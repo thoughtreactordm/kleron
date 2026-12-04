@@ -207,7 +207,7 @@ export const kanbanGetBoard = defineTool({
   gate: gateKanban,
   async handler(_args, ctx) {
     try {
-      const snapshot = kanbanFor(ctx).getBoard()
+      const snapshot = await kanbanFor(ctx).getBoard()
       return textResult(
         JSON.stringify(snapshot && { ...snapshot, cards: snapshot.cards.map(kanbanCardListing) })
       )
@@ -246,13 +246,11 @@ export const kanbanListCards = defineTool({
     try {
       const filter = status || workstream ? { status, workstream } : undefined
       const byTask = bindingsByTask(ctx)
-      const cards = kanbanFor(ctx)
-        .listCards(filter)
-        .map((card) => {
-          const listing = kanbanCardListing(card)
-          const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
-          return assignment ? { ...listing, assignment } : listing
-        })
+      const cards = (await kanbanFor(ctx).listCards(filter)).map((card) => {
+        const listing = kanbanCardListing(card)
+        const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
+        return assignment ? { ...listing, assignment } : listing
+      })
       return textResult(JSON.stringify(cards))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -272,7 +270,7 @@ export const kanbanGetCard = defineTool({
   gate: gateKanban,
   async handler({ taskId }, ctx) {
     try {
-      const card = kanbanFor(ctx).getCard(taskId)
+      const card = await kanbanFor(ctx).getCard(taskId)
       if (!card) return textResult(JSON.stringify(card))
       const assignment = assignmentFor(taskId, bindingsByTask(ctx), ctx.conversationId)
       return textResult(JSON.stringify(assignment ? { ...card, assignment } : card))
@@ -350,7 +348,7 @@ export const kanbanCreateCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the card', gate.message)
     try {
-      const card = kanbanFor(ctx).createCard({
+      const card = await kanbanFor(ctx).createCard({
         title,
         status,
         triageKind,
@@ -458,8 +456,8 @@ export const kanbanUpdateCard = defineTool({
     if (!gate.allowed) return declined('update the card', gate.message)
     try {
       const kanban = kanbanFor(ctx)
-      const previousStatus = kanban.getCard(taskId)?.status
-      const card = kanban.updateCard(taskId, {
+      const previousStatus = (await kanban.getCard(taskId))?.status
+      const card = await kanban.updateCard(taskId, {
         title,
         status,
         priority,
@@ -519,8 +517,8 @@ export const kanbanMoveCard = defineTool({
     try {
       // Captured before the move so the chat can render From → To from history.
       const kanban = kanbanFor(ctx)
-      const previousStatus = kanban.getCard(taskId)?.status
-      const card = kanban.moveCard(taskId, status, order)
+      const previousStatus = (await kanban.getCard(taskId))?.status
+      const card = await kanban.moveCard(taskId, status, order)
       releaseCheckoutOnReview(card, toolRoot(ctx))
       startVerifyOnEntry(card, previousStatus, toolRoot(ctx))
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
@@ -551,7 +549,8 @@ export const kanbanDeleteCard = defineTool({
     if (!gate.allowed) return declined('delete the card', gate.message)
     try {
       const archive = settingsService.get('archive.kanban')
-      return textResult(JSON.stringify({ deleted: kanbanFor(ctx).deleteCard(taskId, { archive }) }))
+      const deleted = await kanbanFor(ctx).deleteCard(taskId, { archive })
+      return textResult(JSON.stringify({ deleted }))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -572,7 +571,7 @@ export const openCard = defineTool({
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
     try {
-      card = kanbanFor(ctx).getCard(taskId)
+      card = await kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -614,7 +613,7 @@ export const taskStatus = defineTool({
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
-    const card = boundCard(ctx)
+    const card = await boundCard(ctx)
     if (!card) {
       return textResult(
         JSON.stringify({
@@ -626,7 +625,7 @@ export const taskStatus = defineTool({
     }
     // K34: the cited spec section and the plan section, bounded; the full doc is a wiki read away.
     const kanban = kanbanFor(ctx)
-    const specContext = cardSpecContext(card, {
+    const specContext = await cardSpecContext(card, {
       wiki: wikiFor(ctx),
       getCard: (id) => kanban.getCard(id)
     })
@@ -667,7 +666,7 @@ export const taskInReview = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to In Review', gate.message)
     try {
-      const card = kanbanFor(ctx).moveCard(taskId, status)
+      const card = await kanbanFor(ctx).moveCard(taskId, status)
       if (verify && root) {
         // The checkout is kept until the card reaches In Review: a fail comes back here.
         verifyFlow.start(root, taskId)
@@ -714,7 +713,7 @@ export const taskBlocked = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to Blocked', gate.message)
     try {
-      const card = kanbanFor(ctx).moveCard(taskId, 'blocked')
+      const card = await kanbanFor(ctx).moveCard(taskId, 'blocked')
       // Surface *why* in the chat transcript so the user can unblock it.
       ctx.emit({
         type: 'agent:reasoning',
@@ -751,7 +750,7 @@ export const kanbanAssignToMe = defineTool({
     if (!projectPath) return textResult('No project is open — cannot check out a card.', true)
     let card: KanbanCard | null
     try {
-      card = kanbanFor(ctx).getCard(taskId)
+      card = await kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)

@@ -75,7 +75,10 @@ export class WikiWatcher {
     this.active = true
     this.root = projectPath
     this.service.invalidate()
-    this.service.getIndex()
+    // Warm the index; a read that fails here is retried by the next one.
+    this.service.getIndex().catch((err: unknown) => {
+      console.warn('[wiki:index] could not build the link index', { root: projectPath }, err)
+    })
 
     this.unsubscribeKanban = this.subscribeKanbanChanged(() => {
       this.cardsDirty = true
@@ -122,12 +125,27 @@ export class WikiWatcher {
     const reindexCards = this.cardsDirty
     this.pendingFiles.clear()
     this.cardsDirty = false
+    if (files.length === 0 && !reindexCards) return
+    void this.reindex(files, reindexCards)
+  }
 
-    for (const [filePath, action] of files) {
-      if (action === 'remove') this.service.removeFile(filePath)
-      else this.service.indexFile(filePath)
+  /** Bring the index up to date with the queued files, then tell the windows. Never rejects. */
+  private async reindex(
+    files: [string, PendingFileAction][],
+    reindexCards: boolean
+  ): Promise<void> {
+    try {
+      for (const [filePath, action] of files) {
+        if (action === 'remove') this.service.removeFile(filePath)
+        else await this.service.indexFile(filePath)
+      }
+      if (reindexCards) await this.service.reindexCards()
+    } catch (err) {
+      // The index is dropped, so the next read rebuilds it from disk.
+      console.warn('[wiki:index] could not update the link index', { root: this.root }, err)
+      this.service.invalidate()
     }
-    if (reindexCards) this.service.reindexCards()
-    if (files.length > 0 || reindexCards) this.notifyChanged()
+    // Stopped or moved to another root while reading: this change isn't news any more.
+    if (this.active) this.notifyChanged()
   }
 }

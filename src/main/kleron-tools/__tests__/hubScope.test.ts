@@ -110,15 +110,15 @@ const entry = (
     lastOpened: '2026-11-15T00:00:00.000Z'
   }) as const satisfies SpaceEntry
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-hub-'))
   A = join(root, 'alpha')
   B = join(root, 'beta')
   C = join(root, 'gamma')
   W = join(root, 'ws', 'pm')
   for (const p of [A, B, C, W]) {
-    new KanbanService(() => p).init()
-    new WikiService(() => p).init()
+    await new KanbanService(() => p).init()
+    await new WikiService(() => p).init()
   }
   mkdirSync(join(root, 'ws', 'app'), { recursive: true })
   wsFile = join(root, 'ws', 'team.kleron-workspace.json')
@@ -126,9 +126,9 @@ beforeAll(() => {
     wsFile,
     JSON.stringify({ version: 1, folders: [{ path: 'app' }, { path: 'pm' }], pmRoot: 'pm' })
   )
-  new KanbanService(() => C).createCard({ title: 'Gamma card', status: 'todo' })
-  new WikiService(() => C).create({ title: 'Gamma Notes', body: 'inactive notes' })
-  new KanbanService(() => W).createCard({ title: 'Workspace card', status: 'todo' })
+  await new KanbanService(() => C).createCard({ title: 'Gamma card', status: 'todo' })
+  await new WikiService(() => C).create({ title: 'Gamma Notes', body: 'inactive notes' })
+  await new KanbanService(() => W).createCard({ title: 'Workspace card', status: 'todo' })
 })
 
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -174,17 +174,18 @@ async function ok(
   expect(result.isError, result.content).toBe(false)
   return JSON.parse(result.content)
 }
-const titles = (p: string): string[] => new KanbanService(() => p).listCards().map((c) => c.title)
+const titles = async (p: string): Promise<string[]> =>
+  (await new KanbanService(() => p).listCards()).map((c) => c.title)
 
 describe('a Hub chat names its space (H30)', () => {
   it('refuses a space-scoped call without one, listing the spaces', async () => {
-    const before = [titles(A), titles(B)]
+    const before = [await titles(A), await titles(B)]
     const result = await run(kanbanCreateCard, { title: 'Nowhere', status: 'todo' }, hub())
     expect(result.isError).toBe(true)
     expect(result.content).toContain('Pass "space"')
     expect(result.content).toContain('Alpha (id')
     expect(result.content).toContain('Gamma (id space-gamma, inactive)')
-    expect([titles(A), titles(B)]).toEqual(before)
+    expect([await titles(A), await titles(B)]).toEqual(before)
   })
 
   it('never falls back to the visible space', () => {
@@ -196,15 +197,15 @@ describe('a Hub chat names its space (H30)', () => {
     const byName = await ok(kanbanCreateCard, { title: 'By name', space: 'beta' }, hub())
     const byId = await ok(kanbanCreateCard, { title: 'By id', space: 'space-beta' }, hub())
     const board = new KanbanService(() => B)
-    expect(board.getCard(byName.taskId)?.title).toBe('By name')
-    expect(board.getCard(byId.taskId)?.title).toBe('By id')
-    expect(kanbanService.getCard(byName.taskId)).toBeNull()
+    expect((await board.getCard(byName.taskId))?.title).toBe('By name')
+    expect((await board.getCard(byId.taskId))?.title).toBe('By id')
+    expect(await kanbanService.getCard(byName.taskId)).toBeNull()
   })
 
   it('writes the visible space only when named, as a bound call', async () => {
     const card = await ok(kanbanCreateCard, { title: 'Alpha from Hub', space: 'Alpha' }, hub())
     await ok(kanbanMoveCard, { taskId: card.taskId, status: 'in-progress', space: 'Alpha' }, hub())
-    expect(kanbanService.getCard(card.taskId)?.status).toBe('in-progress')
+    expect((await kanbanService.getCard(card.taskId))?.status).toBe('in-progress')
   })
 
   it('fails an ambiguous name with the matches', async () => {
@@ -237,24 +238,24 @@ describe('inactive spaces (H33)', () => {
   })
 
   it("won't write an inactive space", async () => {
-    const before = titles(C)
+    const before = await titles(C)
     const card = await run(kanbanCreateCard, { title: 'No', space: 'Gamma' }, hub())
     const doc = await run(wikiCreate, { title: 'No', space: 'Gamma' }, hub())
     expect(card.isError && doc.isError).toBe(true)
     expect(card.content).toContain("Gamma isn't open")
-    expect(titles(C)).toEqual(before)
+    expect(await titles(C)).toEqual(before)
   })
 })
 
 describe('no deletes or window tools from the Hub (H32)', () => {
   it('refuses delete and open-card in Hub scope', async () => {
-    const card = new KanbanService(() => B).createCard({ title: 'Keep me', status: 'todo' })
+    const card = await new KanbanService(() => B).createCard({ title: 'Keep me', status: 'todo' })
     for (const tool of [kanbanDeleteCard, openCard]) {
       const result = await run(tool, { taskId: card.taskId, space: 'Beta' }, hub())
       expect(result.isError).toBe(true)
       expect(result.content).toContain("isn't available in a Hub chat")
     }
-    expect(new KanbanService(() => B).getCard(card.taskId)).not.toBeNull()
+    expect(await new KanbanService(() => B).getCard(card.taskId)).not.toBeNull()
   })
 
   it('advertises "space" on space-scoped tools only', () => {
@@ -271,8 +272,8 @@ describe('space chats ignore the argument', () => {
       { title: 'Pinned', space: 'Gamma' },
       ctx({ spaceRoot: B })
     )
-    expect(new KanbanService(() => B).getCard(card.taskId)).not.toBeNull()
-    expect(titles(C)).not.toContain('Pinned')
+    expect(await new KanbanService(() => B).getCard(card.taskId)).not.toBeNull()
+    expect(await titles(C)).not.toContain('Pinned')
   })
 })
 

@@ -96,9 +96,9 @@ export interface SquadHostDeps {
    * null. A schedule slot's job that never ran is dropped there, not stuck.
    */
   familiarsSkip?(spaceId: string): Promise<FamiliarsSkip | null>
-  card(spaceId: string, cardId: string): SquadCard | null
+  card(spaceId: string, cardId: string): Promise<SquadCard | null>
   /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
-  fileCard?(spaceId: string, input: HandoffInput): SquadCard
+  fileCard?(spaceId: string, input: HandoffInput): Promise<SquadCard>
   /** Hub dispatch (`HubChatsBackend.dispatch`). */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
   /**

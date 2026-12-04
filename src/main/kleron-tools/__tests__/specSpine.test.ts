@@ -83,9 +83,9 @@ import {
 let root: string
 let seq = 0
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-spine-'))
-  new KanbanService(() => root).init()
+  await new KanbanService(() => root).init()
 })
 
 afterAll(() => rmSync(root, { recursive: true, force: true }))

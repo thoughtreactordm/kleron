@@ -34,10 +34,10 @@ let root: string
 let deps: PlanDecisionDeps
 let seq = 0
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-decide-'))
   const kanban = new KanbanService(() => root)
-  kanban.init()
+  await kanban.init()
   deps = { kanban, wiki: new WikiService(() => root), store: undefined! }
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -48,10 +48,10 @@ beforeEach(() => {
   deps.store = new SqlitePendingPlanStore(db as unknown as Database.Database)
 })
 
-function propose(over: Partial<PendingPlan> = {}): PendingPlan {
+async function propose(over: Partial<PendingPlan> = {}): Promise<PendingPlan> {
   const spec = `spec-${++seq}`
-  deps.wiki.create({ title: 'Reports', name: spec, body: SPEC })
-  const planning = deps.kanban.createCard({ title: 'Plan exports', status: 'agent-planning' })
+  await deps.wiki.create({ title: 'Reports', name: spec, body: SPEC })
+  const planning = await deps.kanban.createCard({ title: 'Plan exports', status: 'agent-planning' })
   const plan: PendingPlan = {
     id: `plan-${seq}`,
     taskId: planning.taskId,
@@ -92,9 +92,9 @@ function propose(over: Partial<PendingPlan> = {}): PendingPlan {
 }
 
 describe('approvePlan', () => {
-  it('cuts the ticked cards with their links and closes the planning card', () => {
-    const plan = propose()
-    const { created } = approvePlan(deps, {
+  it('cuts the ticked cards with their links and closes the planning card', async () => {
+    const plan = await propose()
+    const { created } = await approvePlan(deps, {
       taskId: plan.taskId,
       planId: plan.id,
       picks: [
@@ -109,19 +109,19 @@ describe('approvePlan', () => {
       expect(c.plannedFrom).toBe(plan.taskId)
       expect(c.specRef).toBe(plan.anchor)
     }
-    const planning = deps.kanban.getCard(plan.taskId)!
+    const planning = (await deps.kanban.getCard(plan.taskId))!
     expect(planning.status).toBe('done')
     expect(planning.planned).toEqual(created.map((c) => c.taskId))
     expect(deps.store.get(plan.taskId)).toBeNull()
-    expect(planApprovalView(deps, plan.taskId, plan.id)).toEqual({
+    expect(await planApprovalView(deps, plan.taskId, plan.id)).toEqual({
       state: 'approved',
       planned: created.map((c) => c.taskId)
     })
   })
 
-  it('drops a wait on an unticked card', () => {
-    const plan = propose()
-    const { created } = approvePlan(deps, {
+  it('drops a wait on an unticked card', async () => {
+    const plan = await propose()
+    const { created } = await approvePlan(deps, {
       taskId: plan.taskId,
       planId: plan.id,
       picks: [{ index: 2, lane: 'todo' }]
@@ -129,67 +129,67 @@ describe('approvePlan', () => {
     expect(created[0].dependsOn ?? []).toEqual([])
   })
 
-  it('refuses a stale plan, no picks, and a second answer', () => {
-    const plan = propose()
+  it('refuses a stale plan, no picks, and a second answer', async () => {
+    const plan = await propose()
     const base = { taskId: plan.taskId, planId: plan.id }
-    expect(() => approvePlan(deps, { ...base, picks: [] })).toThrow(/at least one/)
-    expect(() =>
+    await expect(approvePlan(deps, { ...base, picks: [] })).rejects.toThrow(/at least one/)
+    await expect(
       approvePlan(deps, { ...base, planId: 'old', picks: [{ index: 0, lane: 'todo' }] })
-    ).toThrow(/newer plan/)
-    expect(planApprovalView(deps, plan.taskId, 'old')).toEqual({ state: 'replaced' })
-    approvePlan(deps, { ...base, picks: [{ index: 0, lane: 'todo' }] })
-    expect(() => approvePlan(deps, { ...base, picks: [{ index: 0, lane: 'todo' }] })).toThrow(
-      /already answered/
-    )
+    ).rejects.toThrow(/newer plan/)
+    expect(await planApprovalView(deps, plan.taskId, 'old')).toEqual({ state: 'replaced' })
+    await approvePlan(deps, { ...base, picks: [{ index: 0, lane: 'todo' }] })
+    await expect(
+      approvePlan(deps, { ...base, picks: [{ index: 0, lane: 'todo' }] })
+    ).rejects.toThrow(/already answered/)
   })
 
-  it('rolls the batch back and keeps the plan pending when a card fails', () => {
-    const plan = propose()
-    const before = deps.kanban.listCards().length
+  it('rolls the batch back and keeps the plan pending when a card fails', async () => {
+    const plan = await propose()
+    const before = (await deps.kanban.listCards()).length
     const create = deps.kanban.createCard.bind(deps.kanban)
     let n = 0
-    const spy = vi.spyOn(deps.kanban, 'createCard').mockImplementation((input) => {
+    const spy = vi.spyOn(deps.kanban, 'createCard').mockImplementation(async (input) => {
       if (++n === 2) throw new Error('disk full')
       return create(input)
     })
     try {
-      expect(() =>
+      await expect(
         approvePlan(deps, {
           taskId: plan.taskId,
           planId: plan.id,
           picks: [0, 1, 2].map((index) => ({ index, lane: 'todo' as const }))
         })
-      ).toThrow(/disk full/)
+      ).rejects.toThrow(/disk full/)
     } finally {
       spy.mockRestore()
     }
-    expect(deps.kanban.listCards().length).toBe(before)
-    expect(deps.kanban.getCard(plan.taskId)!.status).toBe('agent-planning')
+    expect((await deps.kanban.listCards()).length).toBe(before)
+    expect((await deps.kanban.getCard(plan.taskId))!.status).toBe('agent-planning')
     expect(deps.store.get(plan.taskId)?.id).toBe(plan.id)
   })
 })
 
 describe('rejectPlan', () => {
-  it('marks the section rejected and returns the card to Backlog with the note', () => {
-    const plan = propose()
-    rejectPlan(deps, { taskId: plan.taskId, planId: plan.id, note: 'Too big.\nSplit it.' })
-    const body = deps.wiki.read(plan.spec)!.body
+  it('marks the section rejected and returns the card to Backlog with the note', async () => {
+    const plan = await propose()
+    await rejectPlan(deps, { taskId: plan.taskId, planId: plan.id, note: 'Too big.\nSplit it.' })
+    const body = (await deps.wiki.read(plan.spec))!.body
     expect(body).toContain('## Export plan (rejected) ^export-plan')
     expect(body).toContain('> **Rejected.** Too big.\n> Split it.')
     expect(body).toContain('Do it in two cards.')
-    const card = deps.kanban.getCard(plan.taskId)!
+    const card = (await deps.kanban.getCard(plan.taskId))!
     expect(card.status).toBe('backlog')
     expect(card.body).toContain('**Plan rejected**')
     expect(card.body).toContain('Too big.')
     expect(deps.store.get(plan.taskId)).toBeNull()
-    expect(planApprovalView(deps, plan.taskId, plan.id)).toEqual({ state: 'closed' })
+    expect(await planApprovalView(deps, plan.taskId, plan.id)).toEqual({ state: 'closed' })
   })
 
-  it('needs a note', () => {
-    const plan = propose()
-    expect(() => rejectPlan(deps, { taskId: plan.taskId, planId: plan.id, note: ' ' })).toThrow(
-      /Say why/
-    )
+  it('needs a note', async () => {
+    const plan = await propose()
+    await expect(
+      rejectPlan(deps, { taskId: plan.taskId, planId: plan.id, note: ' ' })
+    ).rejects.toThrow(/Say why/)
     expect(deps.store.get(plan.taskId)).not.toBeNull()
   })
 })

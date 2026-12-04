@@ -6,17 +6,17 @@ import type { WikiService } from './WikiService'
 /** The services a card's spec context reads, scoped to the card's PM root. */
 export interface SpecContextDeps {
   wiki: Pick<WikiService, 'resolveAnchor'>
-  getCard: (taskId: string) => KanbanCard | null
+  getCard: (taskId: string) => Promise<KanbanCard | null>
 }
 
 /** Resolve one `specRef` to its section; null when the ref is malformed. */
-export function resolveSpecSection(
+export async function resolveSpecSection(
   ref: string,
   wiki: SpecContextDeps['wiki']
-): SpecSectionContext | null {
+): Promise<SpecSectionContext | null> {
   const parsed = parseSpecRef(ref)
   if (!parsed) return null
-  const hit = wiki.resolveAnchor(ref)
+  const hit = await wiki.resolveAnchor(ref)
   if (!hit.found) {
     return { ref, doc: parsed.doc, found: false, title: '', excerpt: '', truncated: false }
   }
@@ -41,16 +41,19 @@ function planRefOf(planningCard: KanbanCard): string | undefined {
  * A work card's spec context (K34): its cited section and, when it was cut by
  * a planning card, that card's plan section. Null when there is neither.
  */
-export function cardSpecContext(card: KanbanCard, deps: SpecContextDeps): CardSpecContext | null {
+export async function cardSpecContext(
+  card: KanbanCard,
+  deps: SpecContextDeps
+): Promise<CardSpecContext | null> {
   const ctx: CardSpecContext = {}
-  const spec = card.specRef ? resolveSpecSection(card.specRef, deps.wiki) : null
+  const spec = card.specRef ? await resolveSpecSection(card.specRef, deps.wiki) : null
   if (spec) ctx.spec = spec
 
-  const planner = card.plannedFrom ? deps.getCard(card.plannedFrom) : null
+  const planner = card.plannedFrom ? await deps.getCard(card.plannedFrom) : null
   const planRef = planner ? planRefOf(planner) : undefined
   // The same section twice adds nothing.
   if (planner && planRef && planRef !== card.specRef) {
-    const plan = resolveSpecSection(planRef, deps.wiki)
+    const plan = await resolveSpecSection(planRef, deps.wiki)
     if (plan) ctx.plan = { ...plan, taskId: planner.taskId }
   }
 

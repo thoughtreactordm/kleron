@@ -64,11 +64,11 @@ export function resolveBoundTaskId(ctx: CardCtx): string | null {
 }
 
 /** The bound card, freshly read, or null when this chat isn't working a card. */
-export function boundCard(ctx: CardCtx): KanbanCard | null {
+export async function boundCard(ctx: CardCtx): Promise<KanbanCard | null> {
   const taskId = resolveBoundTaskId(ctx)
   if (!taskId) return null
   try {
-    return kanbanFor(ctx).getCard(taskId)
+    return await kanbanFor(ctx).getCard(taskId)
   } catch {
     // the card read feeds an optional lifecycle nudge on every tool result: no card, no nudge (no log)
     return null
@@ -82,8 +82,8 @@ export function boundCard(ctx: CardCtx): KanbanCard | null {
  * Null for non-task chats and terminal (done) states. Consumed by the adapters,
  * which append it to a successful result for tools flagged `appendNudge`.
  */
-export function lifecycleNudge(ctx: CardCtx): string | null {
-  const card = boundCard(ctx)
+export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
+  const card = await boundCard(ctx)
   if (!card) return null
   const ref = card.workstreamId || card.taskId
   switch (card.status) {
@@ -112,10 +112,10 @@ export function lifecycleNudge(ctx: CardCtx): string | null {
  * stable order. Shared by both dispatch paths (the http loop and the MCP server)
  * so the prefixes and ordering live in exactly one place.
  */
-export function nudgeBlocks(tool: KleronTool, ctx: CardCtx): string[] {
+export async function nudgeBlocks(tool: KleronTool, ctx: CardCtx): Promise<string[]> {
   const blocks: string[] = []
   if (tool.appendNudge) {
-    const n = lifecycleNudge(ctx)
+    const n = await lifecycleNudge(ctx)
     if (n) blocks.push(`[Kleron lifecycle] ${n}`)
     // The preview belongs to the window's project, not a bound one.
     const p = boundRoot(ctx) ? null : previewNudge()

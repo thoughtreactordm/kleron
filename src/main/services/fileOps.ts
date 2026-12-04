@@ -29,6 +29,24 @@ export async function statOrNull(p: string): Promise<fs.Stats | null> {
   }
 }
 
+/**
+ * Write `content` to `filePath` atomically: a temp file in the same directory,
+ * then a rename over the target, so a crash never leaves a half-written file.
+ */
+export async function atomicWriteFile(filePath: string, content: string): Promise<void> {
+  const dir = path.dirname(filePath)
+  await fs.promises.mkdir(dir, { recursive: true })
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${ulid()}.tmp`)
+  await fs.promises.writeFile(tmp, content, 'utf8')
+  try {
+    await fs.promises.rename(tmp, filePath)
+  } catch (err) {
+    // rename failed: don't leave the temp file behind in a git-tracked folder
+    await fs.promises.rm(tmp, { force: true })
+    throw err
+  }
+}
+
 /** Like `statOrNull`, but a symlink (even a dangling one) counts as present. */
 async function lstatOrNull(p: string): Promise<fs.Stats | null> {
   try {

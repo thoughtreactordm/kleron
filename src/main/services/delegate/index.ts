@@ -205,13 +205,13 @@ export function makeRunTool(
     try {
       if (name === WIKI_READ) {
         return {
-          content: JSON.stringify(wiki.read(String(input.name ?? ''))),
+          content: JSON.stringify(await wiki.read(String(input.name ?? ''))),
           isError: false
         }
       }
       if (name === WIKI_SEARCH) {
         return {
-          content: JSON.stringify(wiki.search(String(input.query ?? ''))),
+          content: JSON.stringify(await wiki.search(String(input.query ?? ''))),
           isError: false
         }
       }
@@ -288,7 +288,7 @@ async function buildPreload(
   }
   for (const name of wikiDocs ?? []) {
     try {
-      const doc = wiki.read(name)
+      const doc = await wiki.read(name)
       docs.push({
         label: `wiki:${name}`,
         content: doc ? doc.body : '(wiki doc not found)',
@@ -622,7 +622,7 @@ async function preloadManifest(
   for (const name of wikiDocs ?? []) {
     let bytes = 0
     try {
-      const doc = wiki.read(name)
+      const doc = await wiki.read(name)
       bytes = doc ? Buffer.byteLength(doc.body, 'utf8') : 0
     } catch {
       // unreadable wiki doc counts as 0 bytes in the manifest; the run reports it when it reads

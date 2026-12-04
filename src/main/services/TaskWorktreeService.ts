@@ -213,7 +213,10 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
  * never throws into the merge handler. `projectPath` may not be the open
  * project (a Familiar run merging off-window).
  */
-export function handleWorktreeMerged(projectPath: string | null, branch: string): void {
+export async function handleWorktreeMerged(
+  projectPath: string | null,
+  branch: string
+): Promise<void> {
   try {
     if (!projectPath) return
     const store = storeFor(projectPath)
@@ -225,7 +228,7 @@ export function handleWorktreeMerged(projectPath: string | null, branch: string)
     // advance. Defaults true.
     if (settingsService.get('kanban.autoDoneOnMerge')) {
       try {
-        kanbanServiceFor(projectPath).updateCard(binding.taskId, { status: 'done' })
+        await kanbanServiceFor(projectPath).updateCard(binding.taskId, { status: 'done' })
       } catch {
         // Card was deleted, or the board has no `done` column — still unbind so a
         // dangling binding never lingers.
@@ -242,13 +245,16 @@ export function handleWorktreeMerged(projectPath: string | null, branch: string)
  * The commit message for a task worktree's auto-commit on Merge: the bound card's
  * title when there is one, otherwise the branch. Never throws.
  */
-export function mergeCommitMessageFor(projectPath: string | null, branch: string): string {
+export async function mergeCommitMessageFor(
+  projectPath: string | null,
+  branch: string
+): Promise<string> {
   try {
     const binding = projectPath
       ? findByWorktreeId(storeFor(projectPath), worktreeIdFromBranch(branch))
       : null
     const card =
-      binding && projectPath ? kanbanServiceFor(projectPath).getCard(binding.taskId) : null
+      binding && projectPath ? await kanbanServiceFor(projectPath).getCard(binding.taskId) : null
     if (card) {
       const ref = card.workstreamId ? ` (${card.workstreamId})` : ''
       return `chore: ${card.title}${ref}`

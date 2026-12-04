@@ -88,9 +88,9 @@ export interface SquadRoutingDeps {
   squad(): SquadSnapshot
   caps(): { maxDomains: number; routingConfidence: number }
   /** The space's cards; null when its board can't be read (no board, space gone). */
-  board(spaceId: string): RoutingCard[] | null
+  board(spaceId: string): Promise<RoutingCard[] | null>
   /** Move a card to a column on the space's board. */
-  moveCard(spaceId: string, cardId: string, status: string): void
+  moveCard(spaceId: string, cardId: string, status: string): Promise<void>
   /**
    * Whether the space's finished cards go through Verify (a `checks.json`,
    * K42). Moving a card there runs its checks; absent means straight to review.
@@ -149,6 +149,8 @@ export class SquadRouting {
   private readonly deciding = new Set<string>()
   /** Each space's latest routing decision: the next one waits for it. */
   private readonly turns = new Map<string, Promise<void>>()
+  /** The sweep in flight: the next one reads the board after it has settled. */
+  private sweeping: Promise<void> = Promise.resolve()
   private disposed = false
 
   constructor(private readonly deps: SquadRoutingDeps) {}
@@ -208,22 +210,30 @@ export class SquadRouting {
 
   /**
    * Settle each space's open routes against its board, then route the cards in
-   * a trigger column that have none. Jev runs in the background; this returns first.
+   * a trigger column that have none. Jev runs in the background; this settles
+   * first. Sweeps run one after another, each on a board read after the last
+   * settled. Never rejects.
    */
-  sweep(spaceIds: Iterable<string>): void {
-    if (this.disposed) return
-    for (const spaceId of new Set(spaceIds)) {
+  sweep(spaceIds: Iterable<string>): Promise<void> {
+    const ids = [...new Set(spaceIds)]
+    this.sweeping = this.sweeping.then(() => this.sweepSpaces(ids))
+    return this.sweeping
+  }
+
+  private async sweepSpaces(spaceIds: string[]): Promise<void> {
+    for (const spaceId of spaceIds) {
+      if (this.disposed) return
       try {
-        this.sweepSpace(spaceId)
+        const cards = await this.deps.board(spaceId)
+        // The board read is the only wait: routes are settled against it in one go.
+        if (cards && !this.disposed) this.sweepSpace(spaceId, cards)
       } catch (err) {
         console.warn(`[squad] routing sweep failed for space ${spaceId}:`, err)
       }
     }
   }
 
-  private sweepSpace(spaceId: string): void {
-    const cards = this.deps.board(spaceId)
-    if (!cards) return
+  private sweepSpace(spaceId: string, cards: RoutingCard[]): void {
     const byId = new Map(cards.map((c) => [c.id, c]))
     const place = new Map(cards.map((c, i) => [c.id, i]))
     const held = new Set<string>()
@@ -383,12 +393,10 @@ export class SquadRouting {
   }
 
   private pickUp(spaceId: string, cardId: string): void {
-    try {
-      this.deps.moveCard(spaceId, cardId, PICKED_UP_STATUS)
-    } catch (err) {
+    this.deps.moveCard(spaceId, cardId, PICKED_UP_STATUS).catch((err: unknown) => {
       // A board without In Progress keeps the card where it is; the job runs regardless.
       console.warn(`[squad] could not move card ${cardId} to ${PICKED_UP_STATUS}:`, err)
-    }
+    })
   }
 
   /**
@@ -463,17 +471,23 @@ export class SquadRouting {
    */
   private toReview(job: Job): void {
     if (job.trigger !== AGENT_PLANNING_STATUS) return this.follow(job, this.reviewColumn(job))
-    const card = this.deps.board(job.spaceId)?.find((c) => c.id === job.cardId)
-    if (card?.status === PICKED_UP_STATUS) this.follow(job, IN_REVIEW_STATUS)
+    this.deps
+      .board(job.spaceId)
+      .then((cards) => {
+        const card = cards?.find((c) => c.id === job.cardId)
+        if (card?.status === PICKED_UP_STATUS) this.follow(job, IN_REVIEW_STATUS)
+      })
+      .catch((err: unknown) => {
+        // Unread, the planning card stays where it is: the plan's answer moves it.
+        console.warn(`[squad] could not read the board for card ${job.cardId}:`, err)
+      })
   }
 
   private follow(job: Job, status: string): void {
-    try {
-      this.deps.moveCard(job.spaceId, job.cardId!, status)
-    } catch (err) {
+    this.deps.moveCard(job.spaceId, job.cardId!, status).catch((err: unknown) => {
       // A board without that column keeps the card where it is.
       console.warn(`[squad] could not move card ${job.cardId} to ${status}:`, err)
-    }
+    })
   }
 
   /** Hold a stuck job's card in its column, so it isn't routed again, then move it there. */
@@ -538,7 +552,7 @@ export class SquadRouting {
    * Move to To Do (U17): the stuck card goes back to you, off the squad's
    * column, and its stuck asks close. The job and its worktree are kept.
    */
-  moveStuckToTodo(jobId: string): void {
+  async moveStuckToTodo(jobId: string): Promise<void> {
     const job = this.deps.store.getJob(jobId)
     if (!job) throw new Error(`No squad job "${jobId}".`)
     if (job.state !== 'stuck') throw new Error(`"${job.title}" isn't stuck: it is ${job.state}.`)
@@ -550,7 +564,7 @@ export class SquadRouting {
     // Closed before the move, so the sweep it sets off finds nothing to settle.
     if (route) this.update(route.id, { state: 'cancelled' })
     this.changed()
-    this.deps.moveCard(job.spaceId, job.cardId, TODO_STATUS)
+    await this.deps.moveCard(job.spaceId, job.cardId, TODO_STATUS)
   }
 
   /**
@@ -581,7 +595,7 @@ export class SquadRouting {
       const pinned = queued.by === 'you' && queued.familiar ? this.familiar(queued.familiar) : null
       if (pinned) {
         if (pinned.on && this.candidates(column).includes(pinned)) {
-          this.claim(routeId, pinned.id, 'you', `You handed it to ${pinned.name}`)
+          await this.claim(routeId, pinned.id, 'you', `You handed it to ${pinned.name}`)
           return
         }
         this.update(routeId, { familiar: null, by: null })
@@ -596,7 +610,7 @@ export class SquadRouting {
       }
       if (candidates.length === 1) {
         const only = candidates[0]
-        this.claim(
+        await this.claim(
           routeId,
           only.id,
           'sole',
@@ -618,7 +632,7 @@ export class SquadRouting {
       const threshold = this.deps.caps().routingConfidence
       if (!('error' in pick) && pick.confidence >= threshold) {
         const f = candidates.find((c) => c.id === pick.ranked[0])!
-        this.claim(
+        await this.claim(
           routeId,
           f.id,
           'jev',
@@ -650,19 +664,25 @@ export class SquadRouting {
     }
   }
 
-  /** Queue the job; the host starts it when the Familiar is free under the caps (§3 Pickup). */
-  private claim(
+  /**
+   * Queue the job; the host starts it when the Familiar is free under the caps (§3 Pickup).
+   * The route counts as deciding while the job is made, so a sweep in that
+   * time doesn't route it again.
+   */
+  private async claim(
     routeId: string,
     familiar: FamiliarId,
     by: CardRouteBy,
     reason: string,
     confidence?: number
-  ): void {
+  ): Promise<void> {
     const route = this.deps.store.getRoute(routeId)
     if (!route) return
+    const ours = !this.deciding.has(routeId)
+    if (ours) this.deciding.add(routeId)
     let job: Job
     try {
-      job = this.deps.host.startJob({
+      job = await this.deps.host.startJob({
         familiar,
         spaceId: route.spaceId,
         cardId: route.cardId,
@@ -677,6 +697,8 @@ export class SquadRouting {
         reason: `Couldn't hand it over: ${err instanceof Error ? err.message : String(err)}`
       })
       return
+    } finally {
+      if (ours) this.deciding.delete(routeId)
     }
     this.update(routeId, {
       state: 'claimed',
@@ -722,7 +744,7 @@ export class SquadRouting {
   }
 
   /** Your answer to a route ask. Kept on the route, for routing memory (R10). */
-  answer(askId: string, familiar: FamiliarId): CardRoute {
+  async answer(askId: string, familiar: FamiliarId): Promise<CardRoute> {
     const rec = this.deps.store.getAsk(askId)
     if (rec?.ask.kind !== 'route') throw new Error(`No routing ask "${askId}".`)
     if (rec.state !== 'open') throw new Error(`That ask is already ${rec.state}.`)
@@ -730,8 +752,9 @@ export class SquadRouting {
       .listRoutes(['asked'], rec.ask.spaceId)
       .find((r) => r.askId === askId)
     if (!route) throw new Error('That card is no longer waiting on you.')
+    if (this.deciding.has(route.id)) throw new Error('That card is already being handed over.')
     const f = this.requireCandidate(familiar, columnOf(route))
-    this.claim(route.id, f.id, 'you', `You picked ${f.name}`)
+    await this.claim(route.id, f.id, 'you', `You picked ${f.name}`)
     const out = this.deps.store.getRoute(route.id)!
     if (out.state === 'claimed') this.deps.store.setAskState(askId, 'done', this.now())
     this.changed()
@@ -745,8 +768,8 @@ export class SquadRouting {
    * elsewhere on the board moves into Agent To Do first. A card whose job has
    * started stays with that job.
    */
-  assign(spaceId: string, cardIds: string[], familiar: FamiliarId): CardRoute[] {
-    const cards = this.deps.board(spaceId)
+  async assign(spaceId: string, cardIds: string[], familiar: FamiliarId): Promise<CardRoute[]> {
+    const cards = await this.deps.board(spaceId)
     if (!cards) throw new Error("That space's board can't be read.")
     const byId = new Map(cards.map((c) => [c.id, c]))
     const out: CardRoute[] = []
@@ -780,14 +803,14 @@ export class SquadRouting {
               reason: this.waitingReason({ ...route, familiar: f.id, by: 'you' }, wait)
             })!
           )
-          if (card.status !== column) this.deps.moveCard(spaceId, cardId, column)
+          if (card.status !== column) await this.deps.moveCard(spaceId, cardId, column)
           continue
         }
-        this.claim(route.id, f.id, 'you', `You handed it to ${f.name}`)
+        await this.claim(route.id, f.id, 'you', `You handed it to ${f.name}`)
         const claimed = this.deps.store.getRoute(route.id)!
         if (claimed.state !== 'claimed')
           throw new Error(claimed.reason ?? 'It could not be handed over.')
-        if (card.status !== column) this.deps.moveCard(spaceId, cardId, column)
+        if (card.status !== column) await this.deps.moveCard(spaceId, cardId, column)
         out.push(claimed)
       }
     } finally {

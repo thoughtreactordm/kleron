@@ -75,15 +75,15 @@ export function checkProposal(p: PlanProposal): string | null {
 }
 
 /** A new doc's name for a plan with nowhere to go (K10): `plan-<slug>`, unused. */
-export function planDocName(
+export async function planDocName(
   spec: string,
   title: string,
-  exists: (name: string) => boolean
-): string {
+  exists: (name: string) => Promise<boolean>
+): Promise<string> {
   const asked = anchorSlug(spec)
   const base = asked.startsWith('plan-') ? asked : `plan-${anchorSlug(title)}`
   let name = base
-  for (let n = 2; exists(name); n++) name = `${base}-${n}`
+  for (let n = 2; await exists(name); n++) name = `${base}-${n}`
   return name
 }
 
@@ -92,9 +92,9 @@ export interface ComposeInput extends PlanProposal {
   doc: string
   body: string
   /** Whether a ref's doc part names `doc` (by name or link). */
-  isDoc(ref: string): boolean
+  isDoc(ref: string): Promise<boolean>
   /** Whether a ref into another doc resolves in this space's wiki. */
-  resolvesElsewhere(ref: string): boolean
+  resolvesElsewhere(ref: string): Promise<boolean>
 }
 
 export type ComposeResult =
@@ -111,24 +111,24 @@ export type ComposeResult =
 /** An anchor's part after `#` when it names `doc`; the whole ref when it names another doc. */
 type AnchorTarget = { local: string } | { elsewhere: string } | { error: string }
 
-function targetOf(raw: string, input: ComposeInput): AnchorTarget {
+async function targetOf(raw: string, input: ComposeInput): Promise<AnchorTarget> {
   const a = raw.trim()
   if (!a.includes('#')) return { local: a }
   const ref = parseSpecRef(a)
   if (!ref)
     return { error: `"${raw}" isn't an anchor: use "^block-id", a decision id or a heading.` }
-  if (input.isDoc(ref.doc)) return { local: ref.kind === 'block' ? `^${ref.id}` : ref.id }
+  if (await input.isDoc(ref.doc)) return { local: ref.kind === 'block' ? `^${ref.id}` : ref.id }
   return { elsewhere: specRefOf(ref.doc, ref.kind, ref.id) }
 }
 
 /** The body with the plan section in it, and every anchor as a specRef. */
-export function composePlan(input: ComposeInput): ComposeResult {
+export async function composePlan(input: ComposeInput): Promise<ComposeResult> {
   let body = input.body
 
   // The section to plan under: it must be in this doc.
   let under: { kind: WikiAnchorKind; id: string } | undefined
   if (input.anchor?.trim()) {
-    const t = targetOf(input.anchor, input)
+    const t = await targetOf(input.anchor, input)
     if ('error' in t) return t
     if ('elsewhere' in t) {
       return { error: `"${input.anchor}" is in another doc. Plan under a section of ${input.doc}.` }
@@ -152,10 +152,10 @@ export function composePlan(input: ComposeInput): ComposeResult {
   const pending: Array<{ index: number; local: string }> = []
   for (const [i, card] of input.cards.entries()) {
     if (!card.anchor?.trim()) continue
-    const t = targetOf(card.anchor, input)
+    const t = await targetOf(card.anchor, input)
     if ('error' in t) return { error: `Card ${i + 1}: ${t.error}` }
     if ('elsewhere' in t) {
-      if (!input.resolvesElsewhere(t.elsewhere)) {
+      if (!(await input.resolvesElsewhere(t.elsewhere))) {
         return {
           error: `Card ${i + 1} cites "${card.anchor}", which isn't in this space's wiki.`
         }

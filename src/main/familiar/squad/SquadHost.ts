@@ -318,7 +318,7 @@ export class SquadHost {
    * A schedule slot whose last job in the space hasn't ended folds into it, so
    * slots a pause held run once on resume, not once each.
    */
-  startJob(input: StartJobInput): Job {
+  async startJob(input: StartJobInput): Promise<Job> {
     const familiar = this.deps.squad().familiars.find((f) => f.id === input.familiar)
     if (!familiar) throw new Error(`No Familiar "${input.familiar}" in the squad.`)
     if (input.spaceId === HUB_JOB_SPACE) return this.startHubJob(familiar, input)
@@ -331,7 +331,7 @@ export class SquadHost {
     let base: string | undefined
     let trigger: Job['trigger'] = 'message'
     if (input.cardId) {
-      const card = this.deps.card(input.spaceId, input.cardId)
+      const card = await this.deps.card(input.spaceId, input.cardId)
       if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
       const origin = this.askFlow.originOf(input.spaceId, input.cardId)
       const column = input.column ?? AGENT_TODO_STATUS
@@ -550,7 +550,7 @@ export class SquadHost {
   }
 
   /** File cross-domain work from `jobId` into Agent To Do, or past the depth ask first (R32, R33). */
-  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome {
+  fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome> {
     return this.askFlow.fileHandoff(jobId, input)
   }
 
@@ -675,7 +675,7 @@ export class SquadHost {
   private async jobMemory(job: Job): Promise<JobMemory | null> {
     const { memory } = this.deps
     if (!memory) return null
-    const card = job.cardId ? this.deps.card(job.spaceId, job.cardId) : null
+    const card = job.cardId ? await this.deps.card(job.spaceId, job.cardId) : null
     const matched = await memory.match({
       familiar: job.familiar,
       spaceId: memorySpaceOf(job),

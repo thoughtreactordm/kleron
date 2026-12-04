@@ -285,8 +285,8 @@ function startSquad(): Running {
     familiarsSkip,
     card: readCard,
     memory: squadMemory(),
-    fileCard: (spaceId, input) => {
-      const card = fileBoardCard(spaceId, input)
+    fileCard: async (spaceId, input) => {
+      const card = await fileBoardCard(spaceId, input)
       // Route it now, after the host records the hand-off, not on the board watcher's beat.
       setTimeout(() => sweep([spaceId]), 0)
       return card
@@ -390,7 +390,8 @@ function startSquad(): Running {
       // an unreadable setting is stored as null (not skipped), so the space keeps working
       ids.map(async (id) => skips.set(id, await familiarsSkip(id).catch(() => null)))
     ).then(() => {
-      if (rosterReady && running?.routing === routing) routing.sweep(ids)
+      // sweep never rejects: it logs a space it couldn't read
+      if (rosterReady && running?.routing === routing) void routing.sweep(ids)
     })
   }
 
@@ -522,16 +523,16 @@ export function installSquad(): void {
   handleIpc('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   handleIpc(
     'squad:assign',
-    (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
+    async (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
       const routing = running?.routing
       if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-      routing.assign(input.spaceId, input.cardIds, input.familiar)
+      await routing.assign(input.spaceId, input.cardIds, input.familiar)
     }
   )
-  handleIpc('squad:answer-route', (_e, input: { askId: string; familiar: FamiliarId }) => {
+  handleIpc('squad:answer-route', async (_e, input: { askId: string; familiar: FamiliarId }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-    routing.answer(input.askId, input.familiar)
+    await routing.answer(input.askId, input.familiar)
   })
   // Needs you's answers (R23, U2): Send, Delete, Allow once, Keep, Dismiss; and a stuck
   // job's ways out (U17): Give a hint and retry, Move to To Do.
@@ -545,10 +546,10 @@ export function installSquad(): void {
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     host.retryJob(input.jobId, input.hint)
   })
-  handleIpc('squad:stuck-to-todo', (_e, input: { jobId: string }) => {
+  handleIpc('squad:stuck-to-todo', async (_e, input: { jobId: string }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-    routing.moveStuckToTodo(input.jobId)
+    await routing.moveStuckToTodo(input.jobId)
   })
   // The job chat (WS37-13): its header reads the job, and Stop and Take over (U14) end it.
   handleIpc('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)

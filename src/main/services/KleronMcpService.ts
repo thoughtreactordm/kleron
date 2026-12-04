@@ -603,7 +603,7 @@ export class KleronMcpService {
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
-        const nudges = result.isError ? [] : nudgeBlocks(tool, ctx)
+        const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
         return toCallToolResult(result, nudges)
       }
     )

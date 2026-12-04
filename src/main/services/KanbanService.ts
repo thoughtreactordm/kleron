@@ -12,6 +12,8 @@
 //    (getPmRoot); work bound to another space uses `kanbanServiceFor(root)`.
 //  - Writes are atomic (write tmp in the same dir, then rename) so a crash mid-
 //    write never leaves a half-written card or board.
+//  - I/O is async (fs.promises). Mutations queue per PM root (`serialByKey`), so
+//    two edits to one card can't interleave and lose one; reads don't queue.
 //  - Unknown frontmatter keys are preserved verbatim (`card.extra`) — Obsidian
 //    users add their own keys and round-tripping must not clobber them.
 //  - This module is intentionally free of Electron imports so it is unit-
@@ -19,13 +21,15 @@
 //    broadcast live in kanbanWatcher.ts.
 // =============================================================================
 
-import fs from 'fs'
+import fs from 'fs/promises'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import { ulid } from 'ulid'
 import { getPmRoot } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import { archiveFile } from './archiveFile'
+import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
+import { createKeyedSerial } from '../util/serialByKey'
 import { hasChecksFile, readChecks } from './checks/checksFile'
 import { VERIFY_COLUMN_TITLE, VERIFY_STATUS } from '../../shared/checks'
 import {
@@ -86,6 +90,9 @@ const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
 
 const VALID_EFFORTS: ReadonlySet<ReasoningEffort> = new Set(KANBAN_AGENT_EFFORTS)
 
+/** Board mutations, queued per PM root across every instance bound to it. */
+const serialByRoot = createKeyedSerial()
+
 /** Trim a single-string field (agent id, spec anchor, taskId); undefined when blank. */
 function normalizeText(value?: string): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -129,43 +136,54 @@ export class KanbanService {
     return path.join(this.kleronDir(), KANBAN_CARDS_DIR)
   }
 
+  /** Run a mutation after every earlier one on this root has finished. */
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    return serialByRoot(this.root(), task)
+  }
+
   // ── Initialization ───────────────────────────────────────────────────────
 
   /** True when `.kleron/board.json` exists for the open project. */
-  isInitialized(): boolean {
+  async isInitialized(): Promise<boolean> {
+    let file: string
     try {
-      return fs.existsSync(this.boardFilePath())
+      file = this.boardFilePath()
     } catch {
-      // existsSync only throws on exotic path errors: treat as not initialized
+      // no project open: nothing is initialized
       return false
     }
+    return (await statOrNull(file)) !== null
   }
 
   /**
    * Create the board scaffold (`board.json` + `board/`) with default columns.
    * Idempotent — returns the existing board untouched if already initialized.
    */
-  init(): KanbanBoard {
-    if (this.isInitialized()) return this.readBoard()
-    fs.mkdirSync(this.cardsDir(), { recursive: true })
-    const board = this.withVerifyColumn({
+  async init(): Promise<KanbanBoard> {
+    return this.serial(() => this.initNow())
+  }
+
+  private async initNow(): Promise<KanbanBoard> {
+    if (await this.isInitialized()) return this.readBoard()
+    await fs.mkdir(this.cardsDir(), { recursive: true })
+    const board = await this.withVerifyColumn({
       version: KANBAN_BOARD_VERSION,
       columns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     })
-    this.writeBoard(board)
+    await this.writeBoard(board)
     return board
   }
 
   /** Initialize lazily on first write so agents never have to call an init tool. */
-  private ensureInitialized(): void {
-    if (!this.isInitialized()) this.init()
+  private async ensureInitialized(): Promise<void> {
+    if (!(await this.isInitialized())) await this.initNow()
   }
 
   // ── Board read/write ───────────────────────────────────────────────────────
 
   /** Read and normalize `board.json`. Throws if the board is not initialized. */
-  readBoard(): KanbanBoard {
-    const raw = fs.readFileSync(this.boardFilePath(), 'utf8')
+  async readBoard(): Promise<KanbanBoard> {
+    const raw = await fs.readFile(this.boardFilePath(), 'utf8')
     let parsed: unknown
     try {
       parsed = JSON.parse(raw)
@@ -188,8 +206,9 @@ export class KanbanService {
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
     const current = board.version < KANBAN_BOARD_VERSION ? this.migrateBoard(board) : board
-    const next = this.withVerifyColumn(current)
-    if (next !== board) this.writeBoard(next)
+    const next = await this.withVerifyColumn(current)
+    // An upgrade writes the same bytes whichever reader gets there first.
+    if (next !== board) await this.writeBoard(next)
     return next
   }
 
@@ -199,7 +218,7 @@ export class KanbanService {
    * board without one; deleting the file leaves the column (cards may be in it).
    * Returns `board` itself when nothing changes.
    */
-  private withVerifyColumn(board: KanbanBoard): KanbanBoard {
+  private async withVerifyColumn(board: KanbanBoard): Promise<KanbanBoard> {
     if (board.columns.some((c) => c.id === VERIFY_STATUS) || !hasChecksFile(this.root())) {
       return board
     }
@@ -212,19 +231,19 @@ export class KanbanService {
     return { ...board, columns: columns.map((column, index) => ({ ...column, order: index })) }
   }
 
-  private writeBoard(board: KanbanBoard): void {
-    fs.mkdirSync(this.kleronDir(), { recursive: true })
-    atomicWrite(this.boardFilePath(), JSON.stringify(board, null, 2) + '\n')
+  private writeBoard(board: KanbanBoard): Promise<void> {
+    return atomicWrite(this.boardFilePath(), JSON.stringify(board, null, 2) + '\n')
   }
 
   // ── Snapshot / queries ─────────────────────────────────────────────────────
 
   /** Board + all cards, or null when the board has not been initialized. */
-  getBoard(): KanbanBoardSnapshot | null {
-    if (!this.isInitialized()) return null
+  async getBoard(): Promise<KanbanBoardSnapshot | null> {
+    if (!(await this.isInitialized())) return null
+    const board = await this.readBoard()
     return {
-      board: this.readBoard(),
-      cards: this.listCards(),
+      board,
+      cards: await this.listCards(undefined, board),
       checks: readChecks(this.root())
     }
   }
@@ -236,25 +255,31 @@ export class KanbanService {
    * in that stream) or its static workstreamId (e.g. "WA-12" → that one card),
    * so callers handed either form can scope without fetching the whole board.
    */
-  listCards(filter?: { status?: string; workstream?: string }): KanbanCard[] {
-    if (!this.isInitialized()) return []
+  async listCards(
+    filter?: { status?: string; workstream?: string },
+    /** The board already read by the caller, to skip reading it again. */
+    board?: KanbanBoard
+  ): Promise<KanbanCard[]> {
+    if (!board && !(await this.isInitialized())) return []
     const dir = this.cardsDir()
     let files: string[]
     try {
-      files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'))
+      files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
     } catch {
       // cards directory missing: an empty board
       return []
     }
-    const cards: KanbanCard[] = []
-    for (const file of files) {
-      try {
-        cards.push(this.parseCardFile(path.join(dir, file)))
-      } catch {
-        // Skip unparseable files rather than failing the whole listing.
-      }
-    }
-    const columnOrder = new Map(this.readBoard().columns.map((c, i) => [c.id, c.order ?? i]))
+    const parsed = await Promise.all(
+      files.map((file) =>
+        this.parseCardFile(path.join(dir, file)).catch(() => {
+          // Skip unparseable files rather than failing the whole listing.
+          return null
+        })
+      )
+    )
+    const cards = parsed.filter((card): card is KanbanCard => card !== null)
+    const columns = (board ?? (await this.readBoard())).columns
+    const columnOrder = new Map(columns.map((c, i) => [c.id, c.order ?? i]))
     const byStatus = filter?.status ? cards.filter((c) => c.status === filter.status) : cards
     const ws = filter?.workstream
     const scoped = ws
@@ -270,11 +295,11 @@ export class KanbanService {
   }
 
   /** A single card by taskId, or null if not found. */
-  getCard(taskId: string): KanbanCard | null {
-    const file = this.findCardFile(taskId)
+  async getCard(taskId: string): Promise<KanbanCard | null> {
+    const file = await this.findCardFile(taskId)
     if (!file) return null
     try {
-      return this.parseCardFile(file)
+      return await this.parseCardFile(file)
     } catch {
       // unreadable or malformed card file: report it as not found (listCards skips these too)
       return null
@@ -284,18 +309,22 @@ export class KanbanService {
   // ── Mutations ──────────────────────────────────────────────────────────────
 
   /** Create a card; auto-initializes the board on first write. */
-  createCard(input: KanbanCardCreate): KanbanCard {
+  async createCard(input: KanbanCardCreate): Promise<KanbanCard> {
     const title = input.title?.trim()
     if (!title) throw new Error('A card title is required.')
-    this.ensureInitialized()
+    return this.serial(() => this.createCardNow(input, title))
+  }
 
-    const board = this.readBoard()
+  private async createCardNow(input: KanbanCardCreate, title: string): Promise<KanbanCard> {
+    await this.ensureInitialized()
+
+    const board = await this.readBoard()
     const status = input.status ?? board.columns[0]?.id ?? 'backlog'
     this.assertColumn(board, status)
 
     const priority = this.normalizePriority(input.priority)
     const now = new Date().toISOString()
-    const order = input.order ?? this.nextOrderInColumn(status)
+    const order = input.order ?? (await this.nextOrderInColumn(status, board))
     const workstream = input.workstream?.trim() || undefined
     const card: KanbanCard = {
       taskId: ulid(),
@@ -320,15 +349,19 @@ export class KanbanService {
       body: input.body ?? '',
       extra: {}
     }
-    atomicWrite(this.cardFilePath(card), serializeCard(card))
+    await atomicWrite(this.cardFilePath(card), serializeCard(card))
     return card
   }
 
   /** Patch an existing card. Renames the file if the title (slug) changed. */
-  updateCard(taskId: string, patch: KanbanCardUpdate): KanbanCard {
-    const existingPath = this.findCardFile(taskId)
+  async updateCard(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
+    return this.serial(() => this.updateCardNow(taskId, patch))
+  }
+
+  private async updateCardNow(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
+    const existingPath = await this.findCardFile(taskId)
     if (!existingPath) throw new Error(`No card found with taskId "${taskId}".`)
-    const card = this.parseCardFile(existingPath)
+    const card = await this.parseCardFile(existingPath)
     const beforeSignature = cardContentSignature(card)
 
     if (patch.title !== undefined) {
@@ -337,7 +370,7 @@ export class KanbanService {
       card.title = title
     }
     if (patch.status !== undefined) {
-      this.assertColumn(this.readBoard(), patch.status)
+      this.assertColumn(await this.readBoard(), patch.status)
       card.status = patch.status
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'triageKind')) {
@@ -391,22 +424,34 @@ export class KanbanService {
     }
     card.updated = new Date().toISOString()
 
-    atomicWrite(nextPath, serializeCard(card))
-    if (path.resolve(nextPath) !== path.resolve(existingPath)) {
+    // New file first, then drop the old one: a crash between leaves a duplicate, never a loss.
+    await atomicWrite(nextPath, serializeCard(card))
+    if (renamed) {
       try {
-        fs.unlinkSync(existingPath)
-      } catch {
-        // Old file already gone — nothing to clean up.
+        await fs.rm(existingPath, { force: true })
+      } catch (err) {
+        // The card is saved under its new name; the old file is a stale duplicate.
+        console.warn(
+          '[kanban:update] could not remove the renamed card file',
+          {
+            taskId,
+            file: existingPath
+          },
+          err
+        )
       }
     }
     return card
   }
 
   /** Move a card to another column (and optionally a position within it). */
-  moveCard(taskId: string, status: string, order?: number): KanbanCard {
-    this.assertColumn(this.readBoard(), status)
-    const resolvedOrder = order ?? this.nextOrderInColumn(status)
-    return this.updateCard(taskId, { status, order: resolvedOrder })
+  async moveCard(taskId: string, status: string, order?: number): Promise<KanbanCard> {
+    return this.serial(async () => {
+      const board = await this.readBoard()
+      this.assertColumn(board, status)
+      const resolvedOrder = order ?? (await this.nextOrderInColumn(status, board))
+      return this.updateCardNow(taskId, { status, order: resolvedOrder })
+    })
   }
 
   /**
@@ -414,12 +459,16 @@ export class KanbanService {
    * is set, the card is soft-deleted into `.kleron/board/.arch/` instead of being
    * unlinked.
    */
-  deleteCard(taskId: string, opts?: { archive?: boolean }): boolean {
-    const file = this.findCardFile(taskId)
+  async deleteCard(taskId: string, opts?: { archive?: boolean }): Promise<boolean> {
+    return this.serial(() => this.deleteCardNow(taskId, opts))
+  }
+
+  private async deleteCardNow(taskId: string, opts?: { archive?: boolean }): Promise<boolean> {
+    const file = await this.findCardFile(taskId)
     if (!file) return false
     try {
-      if (opts?.archive) archiveFile(file)
-      else fs.unlinkSync(file)
+      if (opts?.archive) await archiveFile(file)
+      else await fs.unlink(file)
       return true
     } catch (err) {
       console.error('[kanban:delete] could not delete card file', { taskId, file }, err)
@@ -448,8 +497,8 @@ export class KanbanService {
   }
 
   /** One past the highest order in the column (cards appended to the bottom). */
-  private nextOrderInColumn(status: string): number {
-    const orders = this.listCards({ status }).map((c) => c.order)
+  private async nextOrderInColumn(status: string, board: KanbanBoard): Promise<number> {
+    const orders = (await this.listCards({ status }, board)).map((c) => c.order)
     return orders.length === 0 ? 0 : Math.max(...orders) + 1
   }
 
@@ -458,16 +507,16 @@ export class KanbanService {
   }
 
   /** Return the on-disk path for a card by taskId, or null if not found. */
-  getCardPath(taskId: string): string | null {
+  async getCardPath(taskId: string): Promise<string | null> {
     return this.findCardFile(taskId)
   }
 
   /** Locate a card file by its `<taskId>-` filename prefix. */
-  private findCardFile(taskId: string): string | null {
+  private async findCardFile(taskId: string): Promise<string | null> {
     const dir = this.cardsDir()
     let files: string[]
     try {
-      files = fs.readdirSync(dir)
+      files = await fs.readdir(dir)
     } catch {
       // cards directory doesn't exist yet: no card file to find
       return null
@@ -476,8 +525,8 @@ export class KanbanService {
     return match ? path.join(dir, match) : null
   }
 
-  private parseCardFile(filePath: string): KanbanCard {
-    const raw = fs.readFileSync(filePath, 'utf8')
+  private async parseCardFile(filePath: string): Promise<KanbanCard> {
+    const raw = await fs.readFile(filePath, 'utf8')
     const { data, content } = parseFrontmatter(raw)
     const fm = data as Record<string, unknown>
 
@@ -489,14 +538,8 @@ export class KanbanService {
     // taskId falls back to the filename prefix so a hand-authored card without
     // an explicit id is still addressable.
     const fileBaseId = path.basename(filePath).split('-')[0]
-    const stat = (() => {
-      try {
-        return fs.statSync(filePath)
-      } catch {
-        // file vanished between listing and stat; mtime is optional
-        return null
-      }
-    })()
+    // null when the file vanished between read and stat; mtime is optional
+    const stat = await statOrNull(filePath)
     const fallbackTime = stat?.mtime.toISOString() ?? new Date().toISOString()
 
     return {
@@ -632,15 +675,6 @@ function slugify(title: string): string {
     .slice(0, 50)
     .replace(/-+$/g, '')
   return slug || 'card'
-}
-
-/** Write `content` to `filePath` atomically via a same-directory temp + rename. */
-function atomicWrite(filePath: string, content: string): void {
-  const dir = path.dirname(filePath)
-  fs.mkdirSync(dir, { recursive: true })
-  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${ulid()}.tmp`)
-  fs.writeFileSync(tmp, content, 'utf8')
-  fs.renameSync(tmp, filePath)
 }
 
 function insertColumnIfMissing(

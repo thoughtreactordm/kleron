@@ -74,10 +74,10 @@ const SPEC = [
   'Tail.'
 ].join('\n')
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-plan-'))
   kanban = new KanbanService(() => root)
-  kanban.init()
+  await kanban.init()
   wiki = new WikiService(() => root)
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -93,9 +93,9 @@ function ctx(emitted: Array<Partial<StreamEvent>> = []): KleronToolContext {
   }
 }
 
-function freshSpec(): string {
+async function freshSpec(): Promise<string> {
   const name = `spec-${++seq}`
-  wiki.create({ title: 'Reports', name, body: SPEC })
+  await wiki.create({ title: 'Reports', name, body: SPEC })
   return name
 }
 
@@ -119,8 +119,8 @@ const args = (
 
 describe('kleron_plan_propose in a chat', () => {
   it('writes the section, records the plan and emits the approval event', async () => {
-    const planner = kanban.createCard({ title: 'Plan CSV export' })
-    const spec = freshSpec()
+    const planner = await kanban.createCard({ title: 'Plan CSV export' })
+    const spec = await freshSpec()
     const emitted: Array<Partial<StreamEvent>> = []
     const res = await planPropose.handler(
       args(planner.taskId, spec, { anchor: 'Export' }),
@@ -130,7 +130,7 @@ describe('kleron_plan_propose in a chat', () => {
     const out = JSON.parse(res.content)
     expect(out).toMatchObject({ spec, anchor: `${spec}#^csv-plan`, createdDoc: false })
 
-    const body = wiki.read(spec)!.body
+    const body = (await wiki.read(spec))!.body
     expect(body).toContain('## Export ^export')
     expect(body).toContain('### CSV plan ^csv-plan')
     expect(body).toContain('#### Writer ^writer')
@@ -152,18 +152,18 @@ describe('kleron_plan_propose in a chat', () => {
       })
     ])
     // Nothing is cut until approval.
-    expect(kanban.listCards().filter((c) => c.title === 'Writer')).toEqual([])
+    expect((await kanban.listCards()).filter((c) => c.title === 'Writer')).toEqual([])
   })
 
   it('replaces a pending plan: one section, one record', async () => {
-    const planner = kanban.createCard({ title: 'Plan again' })
-    const spec = freshSpec()
+    const planner = await kanban.createCard({ title: 'Plan again' })
+    const spec = await freshSpec()
     const first = JSON.parse((await planPropose.handler(args(planner.taskId, spec), ctx())).content)
     const second = JSON.parse(
       (await planPropose.handler(args(planner.taskId, spec, { title: 'CSV plan v2' }), ctx()))
         .content
     )
-    const body = wiki.read(spec)!.body
+    const body = (await wiki.read(spec))!.body
     expect(body).not.toContain('## CSV plan ^')
     expect(body).toContain('## CSV plan v2 ^csv-plan-v2')
     expect(pendingPlansFor(root).get(planner.taskId)?.id).toBe(second.planId)
@@ -171,19 +171,19 @@ describe('kleron_plan_propose in a chat', () => {
   })
 
   it('creates a plan-<slug> doc when the spec does not exist (K10)', async () => {
-    const planner = kanban.createCard({ title: 'Plan new' })
+    const planner = await kanban.createCard({ title: 'Plan new' })
     const res = await planPropose.handler(
       args(planner.taskId, 'spec-not-there', { title: 'Brand new' }),
       ctx()
     )
     expect(res.isError, res.content).toBe(false)
     expect(JSON.parse(res.content)).toMatchObject({ spec: 'plan-brand-new', createdDoc: true })
-    expect(wiki.read('plan-brand-new')!.body).toContain('## Brand new ^brand-new')
+    expect((await wiki.read('plan-brand-new'))!.body).toContain('## Brand new ^brand-new')
   })
 
   it('refuses a card not on this board, too many cards, and bad anchors, writing nothing', async () => {
-    const spec = freshSpec()
-    const planner = kanban.createCard({ title: 'Refusals' })
+    const spec = await freshSpec()
+    const planner = await kanban.createCard({ title: 'Refusals' })
     const refusals: Array<[Record<string, unknown>, RegExp]> = [
       [args('01NOPE', spec), /no card "01NOPE" on this space's board/],
       [
@@ -205,7 +205,7 @@ describe('kleron_plan_propose in a chat', () => {
       expect(res.isError).toBe(true)
       expect(res.content).toMatch(why)
     }
-    expect(wiki.read(spec)!.body).toBe(SPEC)
+    expect((await wiki.read(spec))!.body).toBe(SPEC)
     expect(pendingPlansFor(root).get(planner.taskId)).toBeNull()
   })
 })
@@ -233,8 +233,8 @@ describe('kleron_plan_propose in a squad job', () => {
   }
 
   it('files a plan ask, and a new proposal withdraws the old one', async () => {
-    const planner = kanban.createCard({ title: 'Squad plan' })
-    const spec = freshSpec()
+    const planner = await kanban.createCard({ title: 'Squad plan' })
+    const spec = await freshSpec()
     const { filed, dismissed } = squad({ cardId: planner.taskId })
     const emitted: Array<Partial<StreamEvent>> = []
     const res = await planPropose.handler(args(planner.taskId, spec), ctx(emitted))
@@ -262,16 +262,16 @@ describe('kleron_plan_propose in a squad job', () => {
   })
 
   it("refuses to plan a card other than the job's own", async () => {
-    const planner = kanban.createCard({ title: 'Not mine' })
+    const planner = await kanban.createCard({ title: 'Not mine' })
     squad({ cardId: 'OTHER' })
-    const res = await planPropose.handler(args(planner.taskId, freshSpec()), ctx())
+    const res = await planPropose.handler(args(planner.taskId, await freshSpec()), ctx())
     expect(res.isError).toBe(true)
     expect(res.content).toMatch(/this job plans card OTHER/)
   })
 
   it('takes the section back out when the ask cannot be filed', async () => {
-    const planner = kanban.createCard({ title: 'Ask fails' })
-    const spec = freshSpec()
+    const planner = await kanban.createCard({ title: 'Ask fails' })
+    const spec = await freshSpec()
     setSquadAsksBackend({
       jobFor: () => ({ id: 'job-1', familiar: 'cid' }) as Job,
       fileAsk: () => {
@@ -281,7 +281,7 @@ describe('kleron_plan_propose in a squad job', () => {
     const res = await planPropose.handler(args(planner.taskId, spec), ctx())
     expect(res.isError).toBe(true)
     expect(res.content).toMatch(/approval couldn't be raised/)
-    expect(wiki.read(spec)!.body).toBe(SPEC)
+    expect((await wiki.read(spec))!.body).toBe(SPEC)
     expect(pendingPlansFor(root).get(planner.taskId)).toBeNull()
   })
 })

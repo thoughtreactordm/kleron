@@ -153,7 +153,7 @@ const workstreams = new WorkstreamService(root)
 const kanban = new KanbanService(root, workstreams)
 const wiki = new WikiService(root)
 
-kanban.init()
+await kanban.init()
 
 // What the setup banner would suggest for these scripts (WS43-3).
 write(
@@ -161,7 +161,7 @@ write(
   serializeChecksFile(suggestChecksFile({ scripts, files: ['package.json'] }))
 )
 
-wiki.create({
+await wiki.create({
   name: 'spec-demo',
   title: 'Spec demo',
   body: `# Spec demo
@@ -204,7 +204,7 @@ Excel output, compression.
 `
 })
 
-wiki.create({
+await wiki.create({
   name: 'notes',
   title: 'Notes',
   body: `# Notes
@@ -215,7 +215,7 @@ Scratch notes. The export design lives in [[spec-demo]], and the retry rule in
 })
 
 // Cites a heading that has no id yet, so Kleron writes \`^progress\` (WS43-2).
-const progress = wiki.ensureAnchor('spec-demo', 'Progress')
+const progress = await wiki.ensureAnchor('spec-demo', 'Progress')
 
 const { tag } = workstreams.createWorkstream({
   tag: 'WS1', // explicit: the bare default numbering would mint `WA`
@@ -226,7 +226,7 @@ const { tag } = workstreams.createWorkstream({
 
 const card = (input) => kanban.createCard({ workstream: tag, priority: 'medium', ...input })
 
-const plan = card({
+const plan = await card({
   title: 'Plan the CSV export',
   status: 'done',
   labels: ['planning'],
@@ -234,56 +234,56 @@ const plan = card({
   specRef: 'spec-demo#^plan',
   body: 'Break [[spec-demo]] into cards.'
 })
-const stream = card({
+const stream = await card({
   title: 'Stream export rows to disk',
   status: 'in-review',
   specRef: 'spec-demo#D1',
   plannedFrom: plan.taskId,
   body: 'Write each row as it is produced.'
 })
-const disk = card({
+const disk = await card({
   title: 'Handle a full disk mid-export',
   status: 'todo',
   specRef: 'spec-demo#d1', // case variant: groups with D1
   plannedFrom: plan.taskId,
   dependsOn: [stream.taskId]
 })
-const quoting = card({
+const quoting = await card({
   title: 'Quote CSV fields',
   status: 'done',
   specRef: 'spec-demo#^csv-writer',
   plannedFrom: plan.taskId
 })
-const retries = card({
+const retries = await card({
   title: 'Retry failed writes',
   status: 'in-progress',
   specRef: 'spec-demo#D2',
   plannedFrom: plan.taskId
 })
-const retryDelay = card({
+const retryDelay = await card({
   title: 'Fixed retry delay',
   status: 'agent-todo',
   specRef: 'spec-demo#^retry-rule',
   plannedFrom: plan.taskId,
   dependsOn: [retries.taskId]
 })
-const bar = card({
+const bar = await card({
   title: 'Progress reporting',
   status: 'backlog',
   specRef: progress.ref,
   plannedFrom: plan.taskId
 })
-kanban.updateCard(plan.taskId, {
+await kanban.updateCard(plan.taskId, {
   planned: [stream, disk, quoting, retries, retryDelay, bar].map((c) => c.taskId)
 })
 
-card({
+await card({
   title: 'Gzip exports',
   status: 'blocked',
   specRef: 'spec-demo#^compression', // stale: listed under Missing anchors
   body: 'Its section was cut from the spec.'
 })
-card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })
+await card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })
 
 // ── Git ──────────────────────────────────────────────────────────────────────
 const git = (...args) => execFileSync('git', args, { cwd: target, stdio: 'pipe' })

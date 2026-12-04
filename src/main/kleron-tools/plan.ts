@@ -32,19 +32,19 @@ import { fileSquadAsk, squadJobOf, withdrawSquadAsk } from './squad'
 const gatePlanPropose = (g: KleronToolGateInput): boolean => gateKanban(g) && gateWiki(g)
 
 /** A doc by exact name, else by resolving it as a wikilink target (as `ensureAnchor` does). */
-function docOf(wiki: WikiService, ref: string): WikiDoc | null {
-  const direct = wiki.read(ref)
+async function docOf(wiki: WikiService, ref: string): Promise<WikiDoc | null> {
+  const direct = await wiki.read(ref)
   if (direct) return direct
-  const res = wiki.resolveLink(ref)
+  const res = await wiki.resolveLink(ref)
   return res.status === 'wiki' && res.target ? wiki.read(res.target.name) : null
 }
 
 /** Take a superseded plan's section out of a doc other than the one being written. */
-function dropSection(wiki: WikiService, doc: string, id: string): void {
+async function dropSection(wiki: WikiService, doc: string, id: string): Promise<void> {
   try {
-    const d = wiki.read(doc)
+    const d = await wiki.read(doc)
     const body = d ? removeSection(d.body, id) : null
-    if (body !== null) wiki.update(doc, { body })
+    if (body !== null) await wiki.update(doc, { body })
   } catch (err) {
     console.warn('[plans] could not remove a superseded plan section', { doc, id, err })
   }
@@ -108,7 +108,7 @@ export const planPropose = defineTool({
       textResult(`The plan was not proposed: ${why}`, true)
 
     try {
-      const card = kanbanFor(ctx).getCard(args.taskId.trim())
+      const card = await kanbanFor(ctx).getCard(args.taskId.trim())
       if (!card) {
         return refuse(
           `there is no card "${args.taskId}" on this space's board. Plan a card from the ` +
@@ -128,28 +128,29 @@ export const planPropose = defineTool({
       const previous = store.get(card.taskId)
       const previousId = previous ? parseSpecRef(previous.anchor)?.id : undefined
 
-      const existing = docOf(wiki, args.spec.trim())
+      const existing = await docOf(wiki, args.spec.trim())
       const doc =
-        existing?.name ?? planDocName(args.spec, args.title, (name) => wiki.read(name) !== null)
+        existing?.name ??
+        (await planDocName(args.spec, args.title, async (name) => (await wiki.read(name)) !== null))
       let body = existing?.body ?? ''
       // A replaced plan's section in this same doc goes in the same write.
       if (existing && previous && previousId && previous.spec === doc) {
         body = removeSection(body, previousId) ?? body
       }
 
-      const composed = composePlan({
+      const composed = await composePlan({
         ...args,
         doc,
         body,
-        isDoc: (ref) => ref.trim() === doc || docOf(wiki, ref.trim())?.name === doc,
-        resolvesElsewhere: (ref) => wiki.resolveAnchor(ref).found
+        isDoc: async (ref) => ref.trim() === doc || (await docOf(wiki, ref.trim()))?.name === doc,
+        resolvesElsewhere: async (ref) => (await wiki.resolveAnchor(ref)).found
       })
       if ('error' in composed) return refuse(composed.error)
 
-      if (existing) wiki.update(doc, { body: composed.body })
-      else wiki.create({ title: args.title.trim(), name: doc, body: composed.body })
+      if (existing) await wiki.update(doc, { body: composed.body })
+      else await wiki.create({ title: args.title.trim(), name: doc, body: composed.body })
       if (previous && previousId && previous.spec !== doc) {
-        dropSection(wiki, previous.spec, previousId)
+        await dropSection(wiki, previous.spec, previousId)
       }
       if (previous?.raisedIn.kind === 'squad') {
         try {
@@ -188,8 +189,8 @@ export const planPropose = defineTool({
           }).id
         } catch (err) {
           // Take the section back out, so a retry doesn't leave two.
-          if (existing) dropSection(wiki, doc, parseSpecRef(plan.anchor)!.id)
-          else wiki.delete(doc)
+          if (existing) await dropSection(wiki, doc, parseSpecRef(plan.anchor)!.id)
+          else await wiki.delete(doc)
           store.remove(card.taskId)
           return refuse(`the approval couldn't be raised: ${errMessage(err)}`)
         }

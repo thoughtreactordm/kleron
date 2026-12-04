@@ -19,8 +19,8 @@ const input = (over: Partial<ComposeInput> = {}): ComposeInput => ({
   title: 'Plan',
   markdown: 'The plan.\n\n## Writer\n\nWrite it.',
   cards: [{ title: 'One', body: 'b', lane: 'agent-todo' }],
-  isDoc: (ref) => ref === 'spec-x',
-  resolvesElsewhere: (ref) => ref === 'spec-y#H1',
+  isDoc: async (ref) => ref === 'spec-x',
+  resolvesElsewhere: async (ref) => ref === 'spec-y#H1',
   ...over
 })
 
@@ -56,16 +56,20 @@ describe('checkProposal', () => {
 })
 
 describe('planDocName', () => {
-  it('names a new doc plan-<slug>, keeping a plan- name it was given, and never reuses one', () => {
-    expect(planDocName('spec-missing', 'CSV export', () => false)).toBe('plan-csv-export')
-    expect(planDocName('plan-reports', 'CSV export', () => false)).toBe('plan-reports')
-    expect(planDocName('x', 'CSV export', (n) => n === 'plan-csv-export')).toBe('plan-csv-export-2')
+  it('names a new doc plan-<slug>, keeping a plan- name it was given, and never reuses one', async () => {
+    expect(await planDocName('spec-missing', 'CSV export', async () => false)).toBe(
+      'plan-csv-export'
+    )
+    expect(await planDocName('plan-reports', 'CSV export', async () => false)).toBe('plan-reports')
+    expect(await planDocName('x', 'CSV export', async (n) => n === 'plan-csv-export')).toBe(
+      'plan-csv-export-2'
+    )
   })
 })
 
 describe('composePlan', () => {
-  it('adds the section at the end with a block id, and cites it for cards with no anchor', () => {
-    const out = composePlan(input())
+  it('adds the section at the end with a block id, and cites it for cards with no anchor', async () => {
+    const out = await composePlan(input())
     if ('error' in out) throw new Error(out.error)
     expect(out.anchor).toBe('spec-x#^plan')
     expect(out.body).toContain('## Plan ^plan')
@@ -74,8 +78,8 @@ describe('composePlan', () => {
     ])
   })
 
-  it('plans under a heading, giving it an id too', () => {
-    const out = composePlan(input({ anchor: 'Export' }))
+  it('plans under a heading, giving it an id too', async () => {
+    const out = await composePlan(input({ anchor: 'Export' }))
     if ('error' in out) throw new Error(out.error)
     expect(out.under).toBe('spec-x#^export')
     expect(out.body).toContain('## Export ^export')
@@ -83,8 +87,8 @@ describe('composePlan', () => {
     expect(out.body.indexOf('### Plan')).toBeLessThan(out.body.indexOf('## Later'))
   })
 
-  it("resolves card anchors to the plan's headings first, then the doc, then other docs", () => {
-    const out = composePlan(
+  it("resolves card anchors to the plan's headings first, then the doc, then other docs", async () => {
+    const out = await composePlan(
       input({
         body: `${SPEC}\n\n## Writer\n\nAn older writer.`,
         cards: [
@@ -105,19 +109,25 @@ describe('composePlan', () => {
     expect(d.specRef).toBe('spec-x#^plan')
   })
 
-  it('refuses anchors it cannot place, and writes nothing', () => {
-    expect(composePlan(input({ anchor: 'Nowhere' }))).toMatchObject({ error: /no section/ })
-    expect(composePlan(input({ anchor: 'spec-y#H1' }))).toMatchObject({ error: /another doc/ })
+  it('refuses anchors it cannot place, and writes nothing', async () => {
+    expect(await composePlan(input({ anchor: 'Nowhere' }))).toMatchObject({
+      error: /no section/
+    })
+    expect(await composePlan(input({ anchor: 'spec-y#H1' }))).toMatchObject({
+      error: /another doc/
+    })
     expect(
-      composePlan(input({ cards: [{ title: 'A', body: '', lane: 'todo', anchor: 'Ghost' }] }))
+      await composePlan(input({ cards: [{ title: 'A', body: '', lane: 'todo', anchor: 'Ghost' }] }))
     ).toMatchObject({ error: /Card 1 cites "Ghost"/ })
     expect(
-      composePlan(input({ cards: [{ title: 'A', body: '', lane: 'todo', anchor: 'other#^z' }] }))
+      await composePlan(
+        input({ cards: [{ title: 'A', body: '', lane: 'todo', anchor: 'other#^z' }] })
+      )
     ).toMatchObject({ error: /isn't in this space's wiki/ })
   })
 
-  it("doesn't reuse a block id the doc already holds", () => {
-    const out = composePlan(input({ body: `${SPEC}\n\n## Plan ^plan\n\nOld.` }))
+  it("doesn't reuse a block id the doc already holds", async () => {
+    const out = await composePlan(input({ body: `${SPEC}\n\n## Plan ^plan\n\nOld.` }))
     if ('error' in out) throw new Error(out.error)
     expect(out.anchor).toBe('spec-x#^plan-2')
   })

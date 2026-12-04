@@ -12,10 +12,13 @@ import { handleIpc } from './typedIpc'
 export function maybeAutoInitWiki(root: string): void {
   try {
     if (settingsService.get('wiki.enabled') && settingsService.get('wiki.autoCreateVault')) {
-      new WikiService(() => root).init()
+      new WikiService(() => root).init().catch((err: unknown) => {
+        // Opening the space goes on; the vault is made on its first write instead.
+        console.warn('[wiki:auto-init] could not create the vault', { root }, err)
+      })
     }
   } catch {
-    // No project open, unreadable settings, or a write failure — ignore.
+    // Unreadable settings — ignore.
   }
 }
 
