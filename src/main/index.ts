@@ -76,6 +76,7 @@ import { settingsService } from './services/SettingsService'
 import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
+import { checkRunner } from './services/checks'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
@@ -391,6 +392,9 @@ app.on('before-quit', () => {
       // the app is quitting; sessions that fail to stop die with the process anyway
     })
 
+  // Before the databases close: kills running check trees (their own process
+  // groups would outlive the app) and stops run records being written.
+  checkRunner.shutdown()
   closeAllChatDatabases()
   closeRouteLogDatabase()
   fileWatcherService.stop()

@@ -37,6 +37,7 @@ import {
   type WaitForTerminalExitResponse,
   type WriteTextFileRequest
 } from '@agentclientprotocol/sdk'
+import { killProcessGroup } from '../../platform/processTree'
 import { redactAcpStderr } from '../acp/acpProcess'
 import { evaluateAcpExecution } from '../acp/executionPolicy'
 import { kiroMeta, type KiroPermissionMeta } from './types'
@@ -209,22 +210,6 @@ function trimToLimit(t: ClientTerminal): void {
   t.output = buf.subarray(start).toString('utf8')
   t.bytes = buf.length - start
   t.truncated = true
-}
-
-function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (child.pid === undefined) return
-  try {
-    if (isWindows()) {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true
-      }).on('error', () => {})
-    } else {
-      process.kill(-child.pid, signal)
-    }
-  } catch {
-    // Already gone.
-  }
 }
 
 export class KiroClientTools {
@@ -444,12 +429,12 @@ export class KiroClientTools {
   private kill(t: ClientTerminal): Promise<TerminalExitStatus> {
     if (t.exitStatus) {
       // The shell is gone, but a job it backgrounded may still hold the group.
-      killGroup(t.child, 'SIGKILL')
+      killProcessGroup(t.child, 'SIGKILL')
       return Promise.resolve(t.exitStatus)
     }
     if (t.killing) return t.killing
-    killGroup(t.child, 'SIGTERM')
-    const hard = setTimeout(() => killGroup(t.child, 'SIGKILL'), KILL_GRACE_MS)
+    killProcessGroup(t.child, 'SIGTERM')
+    const hard = setTimeout(() => killProcessGroup(t.child, 'SIGKILL'), KILL_GRACE_MS)
     t.killing = t.exited.finally(() => clearTimeout(hard))
     return t.killing
   }

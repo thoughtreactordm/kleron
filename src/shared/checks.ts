@@ -15,8 +15,25 @@ export const CHECKS_FILE_VERSION = 1
 export const VERIFY_STATUS = 'verify'
 export const VERIFY_COLUMN_TITLE = 'Verify'
 
-export const CHECK_PARSERS = ['exit', 'tsc', 'eslint', 'vitest', 'jest'] as const
+/**
+ * How a failed check's output is read (spec §F Parsers, K25). Parsers follow
+ * output formats, not tools, so one covers many:
+ * - `lines`: `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc and
+ *   cargo test panics, go vet and go test, mypy, ruff, pytest's summary
+ *   lines), or the check's own `match` regex.
+ * - `junit`: JUnit XML (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
+ * - `sarif`: SARIF (gcc, ruff, semgrep, CodeQL, clippy-sarif).
+ * - `vitest` / `jest`: their JSON reporters.
+ * - `exit`: nothing to read; the digest is a summary of the output's error lines.
+ */
+export const CHECK_PARSERS = ['exit', 'lines', 'junit', 'sarif', 'vitest', 'jest'] as const
 export type CheckParser = (typeof CHECK_PARSERS)[number]
+
+/** Parsers that read a report (`report`, else stdout/stderr) rather than log lines. */
+export const REPORT_PARSERS: readonly CheckParser[] = ['junit', 'sarif', 'vitest', 'jest']
+
+/** Names earlier builds wrote, read as their format parser. */
+const LEGACY_PARSERS: Record<string, CheckParser> = { tsc: 'lines', eslint: 'lines' }
 
 /** When a check runs. v1 honours `verify` only; the rest light up in G (K62). */
 export const CHECK_STAGES = ['verify', 'gate', 'watch', 'push'] as const
@@ -33,6 +50,10 @@ export interface CheckEntry {
   cwd?: string
   timeoutSec?: number
   parser?: CheckParser
+  /** Report file or directory the tool writes (`report` parsers), relative to `cwd`. */
+  report?: string
+  /** `lines` only: a regex with named groups (`message`, and `file`, `line`, `column`, `code`, `severity`). */
+  match?: string
   on?: CheckStage[]
   blocking?: CheckBlocking
 }
@@ -50,11 +71,13 @@ export interface CheckDefinition {
   cwd: string
   timeoutSec: number
   parser: CheckParser
+  report?: string
+  match?: string
   on: CheckStage[]
   blocking: CheckBlocking
 }
 
-export const CHECK_DEFAULTS: Omit<CheckDefinition, 'name' | 'command'> = {
+export const CHECK_DEFAULTS: Omit<CheckDefinition, 'name' | 'command' | 'report' | 'match'> = {
   cwd: '.',
   timeoutSec: 600,
   parser: 'exit',
@@ -71,11 +94,86 @@ export type ChecksState =
   | { status: 'ok'; checks: CheckDefinition[] }
   | { status: 'invalid'; error: string }
 
-/** A proposed `checks.json` built from package.json scripts. */
+/** A proposed `checks.json` built from the project's manifests (`suggestChecksFile`). */
 export interface ChecksSuggestion {
   file: ChecksFile
   /** The exact text that "Set up checks" writes. */
   text: string
+}
+
+// --- Runs (WS43-7, spec §v1 F Runner, K25, K27, K46) -------------------------
+
+/** The label a run on the shared main checkout carries (K46). */
+export const SHARED_CHECKOUT_LABEL = 'includes uncommitted changes outside this card'
+
+/**
+ * One check's outcome. `skipped` = an earlier `hard` failure stopped the run;
+ * `error` = the command could not start (not on PATH, bad cwd).
+ */
+export type CheckResultStatus =
+  'pending' | 'running' | 'passed' | 'failed' | 'timed-out' | 'cancelled' | 'skipped' | 'error'
+
+export type CheckRunStatus = 'running' | 'passed' | 'failed' | 'cancelled'
+
+/** One parsed failure: a compiler error, lint error or failed test. */
+export interface CheckFailure {
+  message: string
+  /** Path as the tool printed it, made relative to the run directory when absolute. */
+  file?: string
+  line?: number
+  column?: number
+  /** `TS2322`, an eslint rule id. */
+  code?: string
+  /** A failed test's full name. */
+  test?: string
+}
+
+/** Where a failed check's digest lines came from (K25). */
+export type CheckDigestSource = 'parsed' | 'delegate' | 'tail'
+
+export interface CheckResult {
+  name: string
+  command: string
+  parser: CheckParser
+  blocking: CheckBlocking
+  status: CheckResultStatus
+  exitCode: number | null
+  startedAt?: number
+  finishedAt?: number
+  durationMs?: number
+  /** Parsed failures, capped; `failureCount` is the full count. */
+  failures: CheckFailure[]
+  failureCount: number
+  /** Delegate summary or tail lines when parsing found nothing (failed checks only). */
+  summary?: string[]
+  digestSource?: CheckDigestSource
+  /** Why the check could not start or was skipped. */
+  note?: string
+}
+
+/** A check that counts against the run: it failed, timed out, or could not start. */
+export function isFailedResult(r: Pick<CheckResult, 'status'>): boolean {
+  return r.status === 'failed' || r.status === 'timed-out' || r.status === 'error'
+}
+
+/** A run record: what the chip, the Verify flow and `kleron_run_checks` read. */
+export interface CheckRun {
+  id: string
+  /** The directory the checks ran in: a card worktree or the checkout. */
+  dir: string
+  /** The PM root whose `checks.json` and database the run belongs to. */
+  pmRoot: string
+  cardId: string | null
+  stage: CheckStage
+  status: CheckRunStatus
+  /** True on the shared main checkout: the run carries `SHARED_CHECKOUT_LABEL` (K46). */
+  sharedCheckout: boolean
+  startedAt: number
+  finishedAt?: number
+  durationMs?: number
+  results: CheckResult[]
+  /** The ~40-line digest the model sees (K25); set when the run settles. */
+  digest?: string
 }
 
 export type ChecksParseResult =
@@ -83,6 +181,18 @@ export type ChecksParseResult =
 
 function isStringArrayOf<T extends string>(value: unknown, allowed: readonly T[]): value is T[] {
   return Array.isArray(value) && value.every((v) => allowed.includes(v as T))
+}
+
+/** Why a `match` pattern is unusable, or null. */
+function matchError(match: unknown): string | null {
+  if (typeof match !== 'string' || !match) return 'must be a regex string'
+  let re: RegExp
+  try {
+    re = new RegExp(match)
+  } catch (err) {
+    return `is not a valid regex (${err instanceof Error ? err.message : err})`
+  }
+  return re.source.includes('(?<message>') ? null : 'needs a (?<message>…) group'
 }
 
 /** Validate one entry; returns the resolved check or an error naming it. */
@@ -102,8 +212,25 @@ function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
   ) {
     return `${label}: "timeoutSec" must be a positive number`
   }
-  if (e.parser !== undefined && !CHECK_PARSERS.includes(e.parser as CheckParser)) {
+  const parser =
+    e.parser === undefined
+      ? CHECK_DEFAULTS.parser
+      : (LEGACY_PARSERS[e.parser as string] ?? (e.parser as CheckParser))
+  if (!CHECK_PARSERS.includes(parser)) {
     return `${label}: "parser" must be one of ${CHECK_PARSERS.join(', ')}`
+  }
+  if (e.report !== undefined) {
+    if (typeof e.report !== 'string' || !e.report.trim()) {
+      return `${label}: "report" must be a non-empty path`
+    }
+    if (!REPORT_PARSERS.includes(parser)) {
+      return `${label}: "report" needs parser ${REPORT_PARSERS.join(', ')}`
+    }
+  }
+  if (e.match !== undefined) {
+    if (parser !== 'lines') return `${label}: "match" needs parser "lines"`
+    const error = matchError(e.match)
+    if (error) return `${label}: "match" ${error}`
   }
   if (e.on !== undefined && !isStringArrayOf(e.on, CHECK_STAGES)) {
     return `${label}: "on" must list stages from ${CHECK_STAGES.join(', ')}`
@@ -116,7 +243,9 @@ function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
     command: e.command.trim(),
     cwd: (e.cwd as string | undefined)?.trim() ?? CHECK_DEFAULTS.cwd,
     timeoutSec: (e.timeoutSec as number | undefined) ?? CHECK_DEFAULTS.timeoutSec,
-    parser: (e.parser as CheckParser | undefined) ?? CHECK_DEFAULTS.parser,
+    parser,
+    ...(typeof e.report === 'string' && { report: e.report.trim() }),
+    ...(typeof e.match === 'string' && { match: e.match }),
     on: e.on ? [...new Set(e.on as CheckStage[])] : [...CHECK_DEFAULTS.on],
     blocking: (e.blocking as CheckBlocking | undefined) ?? CHECK_DEFAULTS.blocking
   }
@@ -157,45 +286,169 @@ export function serializeChecksFile(file: ChecksFile): string {
 }
 
 /**
- * Build a `checks.json` from package.json scripts (K24, K62): `typecheck`
- * (or `tsc`), `lint` and `test`. Typecheck and lint are fast, so they also
- * get `watch`. Parsers follow the tool the script calls; anything else falls
- * back to `exit`. Null when none of the scripts exist.
+ * What "Set up checks" looks at in a project root. Main gathers it
+ * (`checksFile.ts`); building the suggestion from it stays pure.
  */
-export function suggestChecksFile(scripts: Record<string, string> | undefined): ChecksFile | null {
-  if (!scripts) return null
-  const checks: CheckEntry[] = []
-  const fastStages: CheckStage[] = ['verify', 'gate', 'watch']
+export interface ProjectSignals {
+  /** package.json `scripts`. */
+  scripts?: Record<string, string>
+  /** Names of the files and folders at the root (manifests, lockfiles, tool configs). */
+  files: string[]
+  /** pyproject.toml, setup.cfg and requirements*.txt text, joined. */
+  pythonConfig?: string
+  /** Cargo.toml text. */
+  cargoToml?: string
+  /** The Python on PATH (`python3` or `python`) for projects with no uv/Poetry/PDM lockfile. */
+  python?: string
+}
 
+/** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
+export const REPORT_DIR_TOKEN = '{reportDir}'
+
+const FAST_STAGES: CheckStage[] = ['verify', 'gate', 'watch']
+
+/** The JS package manager, from the lockfile: how scripts run, and how extra args reach them. */
+function jsRunner(files: string[]): {
+  run: (script: string) => string
+  test: (args: string) => string
+} {
+  const pm = files.includes('pnpm-lock.yaml')
+    ? 'pnpm'
+    : files.includes('yarn.lock')
+      ? 'yarn'
+      : files.includes('bun.lock') || files.includes('bun.lockb')
+        ? 'bun'
+        : 'npm'
+  return {
+    run: (script) => `${pm} run ${script}`,
+    // npm needs `--` before script args; the others pass them through (and `bun test` is bun's own runner).
+    test: (args) =>
+      pm === 'npm'
+        ? `npm test${args ? ` -- ${args}` : ''}`
+        : `${pm} run test${args ? ` ${args}` : ''}`
+  }
+}
+
+function jsChecks(scripts: Record<string, string>, files: string[]): CheckEntry[] {
+  const pm = jsRunner(files)
+  const checks: CheckEntry[] = []
   const typecheckScript = scripts.typecheck ? 'typecheck' : scripts.tsc ? 'tsc' : null
   if (typecheckScript) {
     checks.push({
       name: 'typecheck',
-      command: `npm run ${typecheckScript}`,
-      parser: /\btsc\b/.test(scripts[typecheckScript]) ? 'tsc' : 'exit',
-      on: fastStages
+      command: pm.run(typecheckScript),
+      parser: 'lines',
+      on: FAST_STAGES
     })
   }
   if (scripts.lint) {
-    checks.push({
-      name: 'lint',
-      command: 'npm run lint',
-      parser: /\beslint\b/.test(scripts.lint) ? 'eslint' : 'exit',
-      on: fastStages
-    })
+    checks.push({ name: 'lint', command: pm.run('lint'), parser: 'lines', on: FAST_STAGES })
   }
   // `npm init`'s placeholder test script always fails; it isn't a check.
   if (scripts.test && !/no test specified/.test(scripts.test)) {
-    // The JSON reporters are what the vitest/jest parsers read (spec §F Parsers).
-    const test = scripts.test
-    const vitest = /\bvitest\b/.test(test)
-    const jest = !vitest && /\bjest\b/.test(test)
+    const vitest = /\bvitest\b/.test(scripts.test)
+    const jest = !vitest && /\bjest\b/.test(scripts.test)
     checks.push({
       name: 'test',
-      command: vitest ? 'npm test -- --reporter=json' : jest ? 'npm test -- --json' : 'npm test',
+      command: pm.test(vitest ? '--reporter=json' : jest ? '--json' : ''),
       parser: vitest ? 'vitest' : jest ? 'jest' : 'exit',
       on: [...CHECK_DEFAULTS.on]
     })
   }
+  return checks
+}
+
+function pythonChecks(p: ProjectSignals): CheckEntry[] {
+  const config = p.pythonConfig ?? ''
+  const has = (...names: string[]): boolean => names.some((n) => p.files.includes(n))
+  const uses = (tool: string): boolean => new RegExp(`\\b${tool}\\b`).test(config)
+  // The project's own environment: uv/Poetry/PDM run the tools from it.
+  const runner = has('uv.lock')
+    ? 'uv run '
+    : has('poetry.lock')
+      ? 'poetry run '
+      : has('pdm.lock')
+        ? 'pdm run '
+        : `${p.python ?? 'python3'} -m `
+  const checks: CheckEntry[] = []
+  if (has('ruff.toml', '.ruff.toml') || uses('ruff')) {
+    checks.push({
+      name: 'ruff',
+      command: `${runner}ruff check --output-format concise`,
+      parser: 'lines',
+      on: FAST_STAGES
+    })
+  }
+  if (has('mypy.ini', '.mypy.ini') || uses('mypy')) {
+    checks.push({ name: 'mypy', command: `${runner}mypy .`, parser: 'lines', on: FAST_STAGES })
+  }
+  if (has('pytest.ini', 'conftest.py') || uses('pytest')) {
+    const report = `${REPORT_DIR_TOKEN}/pytest.xml`
+    checks.push({
+      name: 'pytest',
+      command: `${runner}pytest --junitxml="${report}"`,
+      parser: 'junit',
+      report,
+      on: [...CHECK_DEFAULTS.on]
+    })
+  }
+  return checks
+}
+
+function rustChecks(p: ProjectSignals): CheckEntry[] {
+  // Clippy also type-checks, so it replaces `cargo check` when the project lints with it.
+  const clippy =
+    p.files.includes('clippy.toml') ||
+    p.files.includes('.clippy.toml') ||
+    /^\[(workspace\.)?lints\.clippy\]/m.test(p.cargoToml ?? '')
+  return [
+    clippy
+      ? { name: 'clippy', command: 'cargo clippy --all-targets', parser: 'lines', on: FAST_STAGES }
+      : {
+          name: 'cargo check',
+          command: 'cargo check --all-targets',
+          parser: 'lines',
+          on: FAST_STAGES
+        },
+    { name: 'cargo test', command: 'cargo test', parser: 'lines', on: [...CHECK_DEFAULTS.on] }
+  ]
+}
+
+function goChecks(p: ProjectSignals): CheckEntry[] {
+  const checks: CheckEntry[] = [
+    { name: 'go vet', command: 'go vet ./...', parser: 'lines', on: FAST_STAGES }
+  ]
+  if (p.files.some((f) => /^\.golangci\.(ya?ml|toml|json)$/.test(f))) {
+    checks.push({
+      name: 'golangci-lint',
+      command: 'golangci-lint run',
+      parser: 'lines',
+      on: FAST_STAGES
+    })
+  }
+  checks.push({
+    name: 'go test',
+    command: 'go test ./...',
+    parser: 'lines',
+    on: [...CHECK_DEFAULTS.on]
+  })
+  return checks
+}
+
+/**
+ * Build a `checks.json` from what the project root shows (K24, K62):
+ * package.json scripts (run with the lockfile's package manager), Python
+ * tools configured in pyproject.toml/setup.cfg/requirements (run through
+ * uv, Poetry or PDM when locked), Cargo.toml, and go.mod. Fast checks also
+ * get `watch`. Names are per tool, so a repo with several ecosystems gets
+ * them all. Null when nothing is found.
+ */
+export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
+  const checks: CheckEntry[] = [
+    ...(project.scripts ? jsChecks(project.scripts, project.files) : []),
+    ...pythonChecks(project),
+    ...(project.files.includes('Cargo.toml') ? rustChecks(project) : []),
+    ...(project.files.includes('go.mod') ? goChecks(project) : [])
+  ]
   return checks.length > 0 ? { version: CHECKS_FILE_VERSION, checks } : null
 }
