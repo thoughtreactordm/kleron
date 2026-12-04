@@ -3,7 +3,7 @@ taskId: 01M8JR1E19VWMN1AK594Z8WB6F
 title: >-
   Verify flow: route finished cards through Verify, bounce with digest, stuck
   after 3
-status: in-review
+status: done
 priority: high
 labels:
   - v1
@@ -14,9 +14,9 @@ workstreamId: WS43-9
 dependsOn:
   - 01M8JR10XGBK4EVPG5K9K0636E
   - 01M8JR0BXHFEX45998Z0K82P5A
-order: 3
+order: 12
 created: '2026-11-29T04:12:02.471Z'
-updated: '2026-12-04T17:22:11.048Z'
+updated: '2026-12-04T20:53:13.219Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 F, Verify flow (K42, K46, K48, K49).
 

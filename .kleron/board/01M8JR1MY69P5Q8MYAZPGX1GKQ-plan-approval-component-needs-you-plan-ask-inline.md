@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR1MY69P5Q8MYAZPGX1GKQ
 title: 'Plan approval component: Needs-you `plan` ask + inline chat card'
-status: in-review
+status: done
 priority: high
 labels:
   - v1
@@ -11,9 +11,9 @@ workstream: WS43
 workstreamId: WS43-10
 dependsOn:
   - 01M8JR18RJGMW815AA7GR7DS7D
-order: 1
+order: 7
 created: '2026-11-29T04:12:09.540Z'
-updated: '2026-12-04T18:58:14.838Z'
+updated: '2026-12-04T20:53:12.949Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 B-lite, Approval component (K41, K44, K47).
 

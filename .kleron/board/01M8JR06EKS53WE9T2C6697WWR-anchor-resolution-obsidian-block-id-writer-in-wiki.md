@@ -1,7 +1,7 @@
 ---
 taskId: 01M8JR06EKS53WE9T2C6697WWR
 title: Anchor resolution + Obsidian block-id writer in WikiService
-status: in-review
+status: done
 priority: high
 labels:
   - v1
@@ -10,9 +10,9 @@ workstream: WS43
 workstreamId: WS43-2
 dependsOn:
   - 01M8JR00RE2FBN81G9YSCPY8AH
-order: 0
+order: 5
 created: '2026-11-29T04:11:21.937Z'
-updated: '2026-12-02T21:09:06.442Z'
+updated: '2026-12-04T20:53:12.854Z'
 ---
 Spec: [[spec-spec-to-ship]] §v1 A, Anchors (K40).
 
