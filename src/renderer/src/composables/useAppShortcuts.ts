@@ -12,6 +12,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { useChecksStore } from '@renderer/stores/checks'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
@@ -129,6 +130,8 @@ export function useAppShortcuts(): AppShortcuts {
     'explorer.revealActive': () => void revealActiveInExplorer(),
     'projectPicker.open': () => useProjectPicker().toggleProjectPicker(),
     'workspace.addFolder': () => void addFolderToWorkspace(),
+    // WS43-11: reports its own failures.
+    'checks.run': () => void useChecksStore().runAndReport(),
     // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
     // Straight to the destination, in the Hub as in a space.
     'spaces.goToHub': () => spacesStrip.toggleHub(),

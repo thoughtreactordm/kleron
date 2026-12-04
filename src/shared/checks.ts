@@ -176,6 +176,55 @@ export interface CheckRun {
   digest?: string
 }
 
+// --- Run chip and log tab (WS43-11, K27) -------------------------------------
+
+/** What the run chip and the log tab need of a run: no failures, digest or output. */
+export interface CheckRunSummary {
+  id: string
+  dir: string
+  pmRoot: string
+  cardId: string | null
+  status: CheckRunStatus
+  sharedCheckout: boolean
+  startedAt: number
+  finishedAt?: number
+  checks: { name: string; status: CheckResultStatus; durationMs?: number }[]
+}
+
+export function summarizeRun(run: CheckRun): CheckRunSummary {
+  return {
+    id: run.id,
+    dir: run.dir,
+    pmRoot: run.pmRoot,
+    cardId: run.cardId,
+    status: run.status,
+    sharedCheckout: run.sharedCheckout,
+    startedAt: run.startedAt,
+    ...(run.finishedAt !== undefined && { finishedAt: run.finishedAt }),
+    checks: run.results.map((r) => ({
+      name: r.name,
+      status: r.status,
+      ...(r.durationMs !== undefined && { durationMs: r.durationMs })
+    }))
+  }
+}
+
+/** An explicit run (`kleron_run_checks`, the palette). Unset fields → the visible space's checkout. */
+export interface CheckRunStart {
+  pmRoot?: string
+  dir?: string
+  checks?: string[]
+}
+
+/** What `checks:latest` returns: the newest run per card and in the asked directory. */
+export interface CheckRunsSnapshot {
+  pmRoot: string
+  /** The project has a `checks.json`: the chips show only then. */
+  hasChecks: boolean
+  cards: CheckRunSummary[]
+  dir: CheckRunSummary | null
+}
+
 export type ChecksParseResult =
   { ok: true; checks: CheckDefinition[] } | { ok: false; error: string }
 

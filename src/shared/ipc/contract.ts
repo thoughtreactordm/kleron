@@ -92,7 +92,14 @@ import type {
 import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
-import type { ChecksSuggestion, VerifyChatEvent, VerifyStuckInput } from '../checks'
+import type {
+  CheckRunStart,
+  CheckRunSummary,
+  CheckRunsSnapshot,
+  ChecksSuggestion,
+  VerifyChatEvent,
+  VerifyStuckInput
+} from '../checks'
 import type { PlanApprovalView, PlanApproveRequest, PlanRejectRequest, PlanTarget } from '../plans'
 import type { CardSpecContext } from '../specContext'
 import type { WikiAnchorResult, WikiEnsureAnchorResult } from '../wikiAnchors'
@@ -653,6 +660,12 @@ export interface IpcInvokeMap {
   'kanban:specContext': (taskId: string) => CardSpecContext | null
   /** A stuck Verify chat card's way out (WS43-9, K49). */
   'checks:verify-stuck': (input: VerifyStuckInput) => void
+  /** Run the checks now (the palette, WS43-11); resolves when the run settles. */
+  'checks:run': (start: CheckRunStart) => CheckRunSummary
+  /** The run chips' start state: the newest run per card and in `dir` (K27). */
+  'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
+  /** A run's log text for the read-only log tab; null for an unknown run (K27). */
+  'checks:log': (pmRoot: string, runId: string) => string | null
   /** How a planning card's proposal stands, for its approval card (WS43-10). */
   'plans:view': (target: PlanTarget) => PlanApprovalView
   /** Cut the ticked cards and close the planning card (K41, K47); the new taskIds. */
@@ -1016,6 +1029,8 @@ export interface IpcEventMap {
   // checks
   /** A chat-run card failed Verify: send the digest, or post the stuck choices (K48, K49). */
   'checks:verify-chat': (event: VerifyChatEvent) => void
+  /** A run started, or one of its checks changed state (the run chips, WS43-11). */
+  'checks:run-changed': (run: CheckRunSummary) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
   // settings

@@ -44,6 +44,15 @@
               class="size-3 text-muted mr-0.5 shrink-0"
             />
           </UTooltip>
+          <UTooltip
+            v-else-if="getTab(item.value)?.log"
+            text="Check run log (read-only)"
+          >
+            <UIcon
+              name="i-lucide-shield-check"
+              class="size-3 text-muted mr-0.5 shrink-0"
+            />
+          </UTooltip>
           <input
             v-if="renamingTabId === item.value"
             ref="renameInputRef"

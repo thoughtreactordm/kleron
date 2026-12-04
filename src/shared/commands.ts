@@ -780,6 +780,12 @@ const TERMINAL_SEEDS: CommandSeed[] = [
 
 const KANBAN_SEEDS: CommandSeed[] = [
   {
+    id: 'checks:run',
+    label: 'Run Checks',
+    category: 'Kanban',
+    icon: 'i-lucide-shield-check'
+  },
+  {
     id: 'kanban:open-board',
     label: 'Open Kanban Board',
     category: 'Kanban',
@@ -1342,6 +1348,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'kanban:move-card-left': 'kanban.moveCardLeft',
   'kanban:move-card-right': 'kanban.moveCardRight',
   'kanban:rename-card': 'kanban.renameCard',
+  'checks:run': 'checks.run',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',

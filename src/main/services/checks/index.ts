@@ -17,6 +17,7 @@ import { buildAgentSpawnEnv } from '../../platform/environment'
 import { resolveExecutable } from '../../platform/executable'
 import { getChatDatabase } from '../ChatDatabase'
 import { hostCompletion } from '../delegate'
+import { getActiveRepoPath, getPmRoot } from '../projectState'
 import { readChecks } from './checksFile'
 import { CheckRunner, type SummarizeFailure } from './CheckRunner'
 import { SqliteCheckRunStore } from './runStore'
@@ -112,3 +113,8 @@ export const checkRunner = new CheckRunner({
   store: (pmRoot) => new SqliteCheckRunStore(getChatDatabase(pmRoot)),
   summarize
 })
+
+/** Where a project's checks run when no worktree is named: the visible space's active repo, else the PM root (K46). */
+export function checkoutDirOf(pmRoot: string): string {
+  return (pmRoot === getPmRoot() ? getActiveRepoPath() : null) ?? pmRoot
+}

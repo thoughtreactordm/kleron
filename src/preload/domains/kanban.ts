@@ -8,7 +8,12 @@ import type {
   WorkstreamUpdate
 } from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
-import type { VerifyChatEvent, VerifyStuckInput } from '@shared/checks'
+import type {
+  CheckRunStart,
+  CheckRunSummary,
+  VerifyChatEvent,
+  VerifyStuckInput
+} from '@shared/checks'
 import type { PlanApproveRequest, PlanRejectRequest, PlanTarget } from '@shared/plans'
 
 export const kanbanApi = {
@@ -39,6 +44,13 @@ export const kanbanApi = {
   onVerifyChat: (callback: (event: VerifyChatEvent) => void): (() => void) =>
     onIpc('checks:verify-chat', callback),
   verifyStuckAction: (input: VerifyStuckInput) => invokeIpc('checks:verify-stuck', input),
+
+  // Run chips and the log tab (WS43-11, K27).
+  checksRun: (start: CheckRunStart) => invokeIpc('checks:run', start),
+  checksLatest: (pmRoot: string, dir: string | null) => invokeIpc('checks:latest', pmRoot, dir),
+  checksLog: (pmRoot: string, runId: string) => invokeIpc('checks:log', pmRoot, runId),
+  onCheckRunChanged: (callback: (run: CheckRunSummary) => void): (() => void) =>
+    onIpc('checks:run-changed', callback),
 
   // Plan approval (WS43-10): the Needs-you ask and the inline chat card.
   planView: (target: PlanTarget) => invokeIpc('plans:view', target),

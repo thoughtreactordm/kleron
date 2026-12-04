@@ -228,6 +228,17 @@
             {{ bodyExcerpt }}
           </p>
 
+          <!-- The card's newest check run (K27); opens its log. -->
+          <div
+            v-if="checkRun"
+            class="flex mt-1.5"
+          >
+            <CheckRunChip
+              :run="checkRun"
+              size="xs"
+            />
+          </div>
+
           <div
             v-if="density !== 'compact' && card.labels.length"
             class="flex flex-wrap gap-1 mt-2 items-center"
@@ -383,6 +394,8 @@ import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanM
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
+import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
+import { useChecksStore } from '@renderer/stores/checks'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
@@ -549,6 +562,10 @@ const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
+
+// The card's newest check run, while the project has checks (WS43-11).
+const checks = useChecksStore()
+const checkRun = computed(() => checks.cardRun(props.card.taskId))
 
 // ── The squad's chip (WS37-5) ───────────────────────────────────────────────
 const squad = useSquadCard(toRef(() => props.card.taskId))
