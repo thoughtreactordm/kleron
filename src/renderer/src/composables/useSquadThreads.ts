@@ -109,7 +109,8 @@ export function useSquadThreads(): SquadThreadsApi {
   const settings = useSettingsStore()
   const layout = useLayoutStore()
   const strip = useSpacesStrip()
-  const { sendMessage } = useChatSend()
+  // Send into a chat the way its own composer would (U15: "the same as typing in the job chat").
+  const { sendOrQueue: sendAsTyped } = useChatSend()
   const { availableAgents } = useAgentConfig()
 
   /** Each Familiar's thread id, from the Hub's conversation list. */
@@ -195,23 +196,6 @@ export function useSquadThreads(): SquadThreadsApi {
       .squadJobs(familiar)
       .catch(swallowTransient([] as Job[], 'squad threads: jobs'))
     return jobs.find((j) => j.state === 'running' && j.chatId) ?? null
-  }
-
-  /**
-   * Send into a chat the way its own composer would (U15: "the same as typing
-   * in the job chat"): mid-turn it joins the queue, else it goes now.
-   */
-  async function sendAsTyped(convId: string, queued: QueuedChatMessage): Promise<void> {
-    await chat.hydrateConversation(convId)
-    if (chat.isStreamingFor(convId) || !chat.beginQueueDispatch(convId)) {
-      chat.enqueueMessage(convId, queued)
-      return
-    }
-    try {
-      await sendMessage(convId, queued)
-    } finally {
-      chat.endQueueDispatch(convId)
-    }
   }
 
   /** What changed in the thread since the Familiar last spoke: its job lines, as context. */

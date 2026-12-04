@@ -343,6 +343,44 @@ export class SquadHost {
   }
 
   /**
+   * Verify failed on the job's finished work (K42, K48): it queues again in the
+   * same worktree with the digest as where it got to. The failures count as
+   * tries, so past `maxTries` it is stuck instead (K49), with the same three
+   * ways out (U17).
+   */
+  verifyFailed(id: string, digest: string): void {
+    const job = this.deps.store.getJob(id)
+    if (!job) throw new Error(`No squad job "${id}".`)
+    if (job.state !== 'in-review' && job.state !== 'done') return
+    const tries = job.tries + 1
+    const checkpoint = {
+      summary: truncate(
+        `The work was finished, but the project's checks failed on it. Fix these, then finish again:\n\n${digest}`,
+        CHECKPOINT_MAX
+      ),
+      at: this.now()
+    }
+    if (tries < this.deps.caps().maxTries) {
+      this.update(id, {
+        checkpoint,
+        tries,
+        state: 'queued',
+        waitReason: 'Checks failed: retrying with the digest',
+        endedAt: null
+      })
+      void this.pump()
+      return
+    }
+    const times = tries === 1 ? 'once' : `${tries} times`
+    // The digest's headline ("Checks failed: 2 of 3 …"); the whole digest is the checkpoint.
+    const headline = digest.split('\n')[0]
+    this.stick(job, 'Checks failed', `"${job.title}" failed its checks ${times}. ${headline}`, {
+      checkpoint,
+      tries
+    })
+  }
+
+  /**
    * Stop (the job chat's header, or its composer's stop): the turn stops and
    * the job ends stuck, so its card isn't sent to review half done. The ways
    * out are the stuck ones (U17): a hint and retry, Take over, or To Do.
@@ -1271,12 +1309,13 @@ export class SquadHost {
           void this.land(land, { ...job, base: job.base, worktree: job.worktree }, progress)
           continue
         }
-        const prUrl = findPrUrl(report.reply ?? chat.lastReply ?? '')
+        // A run Verify sent back keeps the PR it already opened.
+        const prUrl = findPrUrl(report.reply ?? chat.lastReply ?? '') ?? job.prUrl
         this.update(job.id, {
           ...progress,
           state: prUrl ? 'in-review' : 'done',
           prUrl,
-          prState: prUrl ? 'open' : null,
+          prState: prUrl ? (job.prState ?? 'open') : null,
           waitReason: null,
           endedAt: this.now()
         })

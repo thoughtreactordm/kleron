@@ -90,6 +90,7 @@ import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { landOnBase } from './landJob'
 import { assignTaskToConversation } from '../../services/TaskWorktreeService'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
+import { startVerifyOnEntry, verifyFlow } from '../../services/checks/verifyFlowMain'
 import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 import { handleIpc } from '../../ipc/typedIpc'
 
@@ -278,10 +279,17 @@ function readBoard(spaceId: string): RoutingCard[] | null {
   }))
 }
 
+function spaceRootOf(spaceId: string): string | null {
+  const entry = getSpaceEntry(spaceId)
+  return entry ? spacePmRoot(entry) : null
+}
+
+/** A finished job's card moved into Verify runs its checks (K42). */
 function moveBoardCard(spaceId: string, cardId: string, status: string): void {
   const svc = spaceBoard(spaceId)
   if (!svc) throw new Error("That space's board can't be read.")
-  svc.moveCard(cardId, status)
+  const previousStatus = svc.getCard(cardId)?.status
+  startVerifyOnEntry(svc.moveCard(cardId, status), previousStatus, spaceRootOf(spaceId))
 }
 
 /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
@@ -599,6 +607,7 @@ function startSquad(): Running {
     }),
     board: readBoard,
     moveCard: moveBoardCard,
+    verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     claimCard: claimBoardCard,
     decide: (req) => getDecisionService().decide(req),
     onChange: () => {
@@ -687,6 +696,17 @@ function startSquad(): Running {
   setSquadReadOnlyCheck(
     (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
   )
+  // Verify (WS43-9): a finished job's card runs its checks in the job's worktree; a fail re-briefs it.
+  verifyFlow.setSquad({
+    jobFor: (pmRoot, cardId) => {
+      const job = store
+        .listJobs(['in-review', 'done'])
+        .filter((j) => j.cardId === cardId && spaceRootOf(j.spaceId) === pmRoot)
+        .pop()
+      return job ? { jobId: job.id, dir: jobCheckout(job) } : null
+    },
+    failed: (jobId, digest) => host.verifyFailed(jobId, digest)
+  })
   return {
     roster,
     host,
@@ -709,6 +729,7 @@ function startSquad(): Running {
       setSquadAsksBackend(null)
       setSquadSpendCheck(null)
       setSquadReadOnlyCheck(null)
+      verifyFlow.setSquad(null)
       roster.stop()
       db.close()
       changed()

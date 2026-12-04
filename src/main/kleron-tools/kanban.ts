@@ -10,6 +10,8 @@ import {
   listTaskBindings
 } from '../services/TaskWorktreeService'
 import { releaseCheckoutOnReview } from '../services/KanbanService'
+import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { VERIFY_STATUS } from '../../shared/checks'
 import {
   TRIAGE_STATUS,
   type KanbanCard,
@@ -455,7 +457,9 @@ export const kanbanUpdateCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the card', gate.message)
     try {
-      const card = kanbanFor(ctx).updateCard(taskId, {
+      const kanban = kanbanFor(ctx)
+      const previousStatus = kanban.getCard(taskId)?.status
+      const card = kanban.updateCard(taskId, {
         title,
         status,
         priority,
@@ -472,6 +476,7 @@ export const kanbanUpdateCard = defineTool({
         order
       })
       releaseCheckoutOnReview(card, toolRoot(ctx))
+      startVerifyOnEntry(card, previousStatus, toolRoot(ctx))
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -517,6 +522,7 @@ export const kanbanMoveCard = defineTool({
       const previousStatus = kanban.getCard(taskId)?.status
       const card = kanban.moveCard(taskId, status, order)
       releaseCheckoutOnReview(card, toolRoot(ctx))
+      startVerifyOnEntry(card, previousStatus, toolRoot(ctx))
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -638,24 +644,42 @@ export const taskInReview = defineTool({
   name: 'kleron_task_in_review',
   description:
     'Move the card THIS chat is working to In Review — call it right after you push your ' +
-    'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
-    'Requires user approval.',
+    'branch. When the project has checks (.kleron/checks.json) the card goes to Verify ' +
+    'first: on a pass it moves to In Review, on a fail you get the digest as a follow-up ' +
+    'turn — fix it and call this again. No taskId needed (resolved from the worktree ' +
+    'binding). Never marks a card Done. Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
+    // K42: with checks, finishing goes through Verify first.
+    const root = toolRoot(ctx)
+    const verify = root !== null && verifyFlow.verifies(root)
+    const status = verify ? VERIFY_STATUS : 'in-review'
     const gate = await gateOr(
       ctx,
       'kleron_kanban_move_card',
-      { taskId, status: 'in-review' },
+      { taskId, status },
       'Agent wants to move its card to In Review'
     )
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to In Review', gate.message)
     try {
-      const card = kanbanFor(ctx).moveCard(taskId, 'in-review')
+      const card = kanbanFor(ctx).moveCard(taskId, status)
+      if (verify && root) {
+        // The checkout is kept until the card reaches In Review: a fail comes back here.
+        verifyFlow.start(root, taskId)
+        return textResult(
+          JSON.stringify({
+            ...kanbanCardSummary(card),
+            verify:
+              'The checks are running. A pass moves the card to In Review; a fail sends you ' +
+              'the digest as a follow-up turn. Stop here and end your turn.'
+          })
+        )
+      }
       // Handing the card back to the user — release this chat's checkout (WS1-15).
       releaseCheckoutOnReview(card, toolRoot(ctx))
       boundTaskIdCache.delete(ctx.conversationId)

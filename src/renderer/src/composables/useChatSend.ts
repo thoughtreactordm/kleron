@@ -443,7 +443,25 @@ export function useChatSend() {
     }
   }
 
-  return { sendMessage, streamSessionKickoff, drainQueue }
+  /**
+   * Send `queued` into `convId` as if typed there — focused or not. A chat
+   * that is mid-turn (or already draining its queue) gets it queued instead,
+   * so the owner can still interrupt.
+   */
+  async function sendOrQueue(convId: string, queued: QueuedChatMessage): Promise<void> {
+    await chatStore.hydrateConversation(convId)
+    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+      chatStore.enqueueMessage(convId, queued)
+      return
+    }
+    try {
+      await sendMessage(convId, queued)
+    } finally {
+      chatStore.endQueueDispatch(convId)
+    }
+  }
+
+  return { sendMessage, sendOrQueue, streamSessionKickoff, drainQueue }
 }
 
 /**

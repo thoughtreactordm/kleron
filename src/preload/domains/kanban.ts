@@ -8,6 +8,7 @@ import type {
   WorkstreamUpdate
 } from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
+import type { VerifyChatEvent, VerifyStuckInput } from '@shared/checks'
 
 export const kanbanApi = {
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
@@ -32,6 +33,11 @@ export const kanbanApi = {
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
   onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('kanban:changed', callback),
+
+  // Verify flow (WS43-9): a chat card's bounce or stuck choices, and its ways out.
+  onVerifyChat: (callback: (event: VerifyChatEvent) => void): (() => void) =>
+    onIpc('checks:verify-chat', callback),
+  verifyStuckAction: (input: VerifyStuckInput) => invokeIpc('checks:verify-stuck', input),
 
   // Workstreams (Phase W — .kleron/workstreams.json registry)
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),

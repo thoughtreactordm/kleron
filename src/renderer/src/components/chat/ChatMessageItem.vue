@@ -16,6 +16,13 @@
     />
   </div>
 
+  <!-- A chat card stuck in Verify (WS43-9, K49) -->
+  <VerifyStuckRow
+    v-else-if="msg.role === 'system' && verifyStuckPart"
+    :data-message-id="msg.id"
+    :event="verifyStuckPart.event"
+  />
+
   <!-- System: centered muted -->
   <div
     v-else-if="msg.role === 'system'"
@@ -93,6 +100,7 @@ import ChatFileReference from './ChatFileReference.vue'
 import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
 import SquadJobBrief from './squad/SquadJobBrief.vue'
+import VerifyStuckRow from './VerifyStuckRow.vue'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
 const props = defineProps<{
@@ -107,6 +115,12 @@ const squadPart = computed(
   () =>
     props.msg.parts?.find(
       (p): p is SquadPart => p.type === 'squad-job-line' || p.type === 'squad-route'
+    ) ?? null
+)
+const verifyStuckPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'verify-stuck' }> => p.type === 'verify-stuck'
     ) ?? null
 )
 const emit = defineEmits<{
