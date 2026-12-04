@@ -6,6 +6,8 @@
       :groups="groups"
       :columns="columns"
       :search-text="(r) => r.id"
+      drill
+      :glow="glow"
       refresh-label="Refresh list"
       counted
       :refreshing="installedLoading"
@@ -20,6 +22,7 @@
       "
       :empty="EMPTY"
       @refresh="ollama.listInstalled()"
+      @open="openRow"
     >
       <template #add-row>
         <div class="flex items-center gap-2">
@@ -182,12 +185,6 @@
         </div>
       </template>
     </UModal>
-
-    <OllamaModelRuntimeModal
-      v-if="runtimeTarget"
-      v-model:open="runtimeOpen"
-      :model="runtimeTarget"
-    />
   </div>
 </template>
 
@@ -201,7 +198,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
-import OllamaModelRuntimeModal from './OllamaModelRuntimeModal.vue'
 import {
   describeOllamaModelProfile,
   normalizeOllamaModelProfiles,
@@ -281,11 +277,6 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
   }
   if (row.size !== undefined) {
     items.push(
-      {
-        label: 'Runtime…',
-        icon: 'i-lucide-sliders-horizontal',
-        onSelect: () => openRuntime(row.id)
-      },
       { label: 'Update', icon: 'i-lucide-arrow-down-to-line', onSelect: () => ollama.pull(row.id) },
       {
         label: 'Delete',
@@ -335,12 +326,19 @@ function pullLabel(pull: PullState): string {
 
 // ── Runtime profiles (`ollama.modelProfiles`) ───────────────────────────────
 
-const runtimeOpen = ref(false)
-const runtimeTarget = ref('')
+withDefaults(
+  defineProps<{
+    /** The row to glow: the model whose runtime page was just closed (SettingsDrill). */
+    glow?: string | null
+  }>(),
+  { glow: null }
+)
 
-function openRuntime(model: string): void {
-  runtimeTarget.value = model
-  runtimeOpen.value = true
+const emit = defineEmits<{ open: [model: string] }>()
+
+// An installed row opens its runtime page; a pull still in progress has nothing to tune.
+function openRow(row: ModelRow): void {
+  if (row.size !== undefined) emit('open', row.id)
 }
 
 const profiles = computed(() =>
