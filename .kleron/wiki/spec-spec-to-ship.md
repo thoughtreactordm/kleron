@@ -228,14 +228,19 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 ```
 
 - Defaults: `cwd` "." (the worktree root), `timeoutSec` 600, `parser` "exit", `on` `["verify", "gate"]`, `blocking` "override".
-- `report` (for `junit`, `sarif`, `vitest`, `jest`): a file or a directory of report files the tool writes, relative to `cwd`. Only files written during the run count, so Gradle's and Maven's leftovers from an earlier run are ignored. Without it, the report is read from stdout, then stderr.
+- `report` (for `junit`, `sarif`, `vitest`, `jest`): a file or a directory of report files the tool writes, relative to `cwd`. `{reportDir}` in `command` or `report` becomes a fresh temp folder for each run, removed afterwards, so reports don't land in the project. Only files written during the run count, so Gradle's and Maven's leftovers from an earlier run are ignored. Without it, the report is read from stdout, then stderr.
 - `match` (for `lines`): the check's own regex, with named groups `message` (required) and `file`, `line`, `column`, `code`, `severity`. It replaces the built-in line formats.
 - The parser names `tsc` and `eslint` from earlier builds are read as `lines`.
 - In v1 only `verify` and the explicit runs (`kleron_run_checks`, the palette) are honoured. `gate`, `watch` and `push` light up in G.
 
 **Suggestion**
-- When `checks.json` is absent and package.json has `lint`, `typecheck`/`tsc` or `test` scripts, a one-time banner on the board offers "Set up checks". It shows a preview of the file, and on accept writes it and adds the Verify column (K45).
-- Typecheck and lint get `lines`; vitest and jest get their JSON reporters. Other ecosystems (pyproject, Cargo.toml, go.mod) are not suggested yet: their checks are written by hand.
+- When `checks.json` is absent and the project root shows typecheck, lint or test tooling, a one-time banner on the board offers "Set up checks". It shows a preview of the file, and on accept writes it and adds the Verify column (K45).
+- What it reads, and what it writes (names are per tool, so a repo with several ecosystems gets them all):
+  - package.json `typecheck`/`tsc`, `lint` and `test` scripts, run with the lockfile's package manager (npm, pnpm, yarn, bun). Typecheck and lint get `lines`; vitest and jest get their JSON reporters.
+  - Python (pyproject.toml, setup.cfg, requirements*.txt, pytest.ini, conftest.py): ruff, mypy and pytest when configured or listed as dependencies, run through `uv run`, `poetry run` or `pdm run` when locked, else the Python on PATH. pytest writes JUnit XML to `{reportDir}`.
+  - Cargo.toml: `cargo check --all-targets` (or `cargo clippy --all-targets` when the project configures clippy) and `cargo test`.
+  - go.mod: `go vet ./...`, `golangci-lint run` when configured, and `go test ./...`.
+- Only the root is read; nested projects in a monorepo get their checks by hand (with `cwd`).
 
 **Runner** (main, `src/main/services/checks/`)
 - Plain `child_process` spawns through the shared platform layer (WS22's `resolveExecutable` and login-shell PATH).
@@ -244,7 +249,7 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 - Output is kept per run in memory, with a capped tail persisted beside the run record in per-project SQLite.
 
 **Parsers** (K25). They follow formats, not tools, and keep errors only (warnings and notes don't fail a check).
-- `lines`: `file:line[:col]` diagnostics. Built in: tsc (plain and `--pretty`), eslint/stylelint stylish, gcc/clang, rustc/cargo (`error[E…]` with its `-->` line), go, mypy, ruff/flake8, and pytest's location lines. Or the check's `match` regex.
+- `lines`: `file:line[:col]` diagnostics. Built in: tsc (plain and `--pretty`), eslint/stylelint stylish, gcc/clang, rustc/cargo (`error[E…]` with its `-->` line) and cargo test panics, go build/vet and go test (with the failing test's name), mypy, ruff/flake8, and pytest's location lines. Or the check's `match` regex.
 - `junit`: JUnit XML, giving failed test names, file:line and the first assertion message (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
 - `sarif`: SARIF results at level `error` (gcc, ruff, semgrep, CodeQL, clippy-sarif).
 - `vitest` / `jest`: their JSON reporters (jest emits JUnit only through an extra package).

@@ -1775,7 +1775,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Offer to set up .kleron/checks.json on the board when package.json has lint, typecheck or test scripts.',
+      'Offer to set up .kleron/checks.json on the board when the project has typecheck, lint or test tooling.',
     group: 'kanban',
     tier: 'ungated' // sub-setting of kanban.enabled; checks stay opt-in through the banner (K31)
   },

@@ -102,15 +102,22 @@ const DASH = new RegExp(
 )
 /**
  * gcc/clang, go, mypy, ruff, flake8, eslint unix, pytest summaries:
- * `file:line[:col][:] [severity[CODE]:] message`. May be indented (go test).
+ * `file:line[:col][:] [severity[CODE]:] message`. May be indented (go test)
+ * or carry go vet's `vet: ` prefix.
  */
 const COLON = new RegExp(
-  String.raw`^\s*(${PATH}):(\d+)(?::(\d+))?:?\s+(?:(fatal error|error|warning|note|info|remark|hint)(?:\[[^\]]*\])?:\s*)?(.*)$`,
+  String.raw`^\s*(?:vet: )?(${PATH}):(\d+)(?::(\d+))?:?\s+(?:(fatal error|error|warning|note|info|remark|hint)(?:\[[^\]]*\])?:\s*)?(.*)$`,
   'i'
 )
 /** rustc/cargo: `error[E0308]: message` with `  --> file:line:col` on the next line. */
 const RUST_HEAD = /^(error|warning)(?:\[([A-Za-z0-9]+)\])?: (.+)$/
 const RUST_AT = /^\s*--> (.+?):(\d+):(\d+)\s*$/
+/** cargo test: `thread 'tests::adds' (123) panicked at src/lib.rs:7:17:`, the message on the next line. */
+const RUST_PANIC = new RegExp(
+  String.raw`^thread '([^']+)'(?: \(\d+\))? panicked at (${PATH}):(\d+):(\d+):$`
+)
+/** go test: `--- FAIL: TestAdd (0.00s)`; its indented `file:line:` lines belong to it. */
+const GO_FAIL = /^\s*--- FAIL: (\S+)/
 /** eslint/stylelint stylish: a path header, then `  12:7  error  message  rule-id` rows. */
 const STYLISH_ROW = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$/
 const STYLISH_HEADER = new RegExp(String.raw`^(${PATH})$`)
@@ -158,7 +165,15 @@ function parseBuiltinLines(text: string, dir: string): CheckFailure[] {
   const failures: CheckFailure[] = []
   let stylishFile: string | null = null
   let rust: { code?: string; message: string } | null = null
+  let panic: CheckFailure | null = null
+  let goTest: string | null = null
   for (const line of lines(text)) {
+    if (panic) {
+      if (!line.trim()) continue
+      failures.push({ ...panic, message: line.trim() })
+      panic = null
+      continue
+    }
     const pending = rust
     rust = null
     if (pending) {
@@ -168,6 +183,12 @@ function parseBuiltinLines(text: string, dir: string): CheckFailure[] {
         continue
       }
     }
+    const goFail = GO_FAIL.exec(line)
+    if (goFail) {
+      goTest = goFail[1]
+      continue
+    }
+    if (!/^\s/.test(line)) goTest = null
     const stylish = stylishFile ? STYLISH_ROW.exec(line) : null
     if (stylish) {
       if (stylish[3] === 'error') {
@@ -184,6 +205,10 @@ function parseBuiltinLines(text: string, dir: string): CheckFailure[] {
       }
       continue
     }
+    if ((m = RUST_PANIC.exec(trimmed))) {
+      panic = { test: m[1], ...failure(dir, m[2], m[3], m[4], undefined, 'panicked') }
+      continue
+    }
     if ((m = RUST_HEAD.exec(trimmed))) {
       if (m[1] === 'error') rust = { code: m[2], message: m[3] }
       continue
@@ -191,11 +216,15 @@ function parseBuiltinLines(text: string, dir: string): CheckFailure[] {
     if ((m = COLON.exec(trimmed))) {
       if (NOT_FAILURES.has((m[4] ?? '').toLowerCase())) continue
       const { message, code } = splitCode(m[5])
-      if (message.trim()) failures.push(failure(dir, m[1], m[2], m[3], code, message))
+      if (!message.trim()) continue
+      const found = failure(dir, m[1], m[2], m[3], code, message)
+      failures.push(goTest && /^\s/.test(line) ? { test: goTest, ...found } : found)
       continue
     }
     if (STYLISH_HEADER.test(trimmed)) stylishFile = trimmed
   }
+  // A panic at the very end of the output, with no message after it.
+  if (panic) failures.push(panic)
   return failures
 }
 

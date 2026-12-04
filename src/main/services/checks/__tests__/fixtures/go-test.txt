@@ -1,0 +1,5 @@
+--- FAIL: TestAdd (0.00s)
+    calc_test.go:9: add(1, 1) = 2, want 3
+FAIL
+FAIL	scratch	0.001s
+FAIL

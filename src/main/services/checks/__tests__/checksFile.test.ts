@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { checksFilePath, readChecks, suggestChecks, writeSuggestedChecks } from '../checksFile'
+import {
+  checksFilePath,
+  projectSignals,
+  readChecks,
+  suggestChecks,
+  writeSuggestedChecks
+} from '../checksFile'
 import { parseChecksFile } from '../../../../shared/checks'
 
 describe('checksFile', () => {
@@ -35,7 +41,24 @@ describe('checksFile', () => {
     expect(suggestChecks(root)).toBeNull()
     writePackage({ dev: 'vite' })
     expect(suggestChecks(root)).toBeNull()
-    expect(() => writeSuggestedChecks(root)).toThrow(/no lint, typecheck/)
+    expect(() => writeSuggestedChecks(root)).toThrow(/no typecheck, lint or test setup/)
+  })
+
+  it('reads manifests beyond package.json', () => {
+    fs.writeFileSync(path.join(root, 'pyproject.toml'), '[tool.ruff]\n[tool.pytest.ini_options]\n')
+    fs.writeFileSync(path.join(root, 'uv.lock'), '')
+    fs.writeFileSync(path.join(root, 'Cargo.toml'), '[package]\nname = "x"\n')
+    expect(projectSignals(root)).toMatchObject({
+      files: expect.arrayContaining(['pyproject.toml', 'uv.lock', 'Cargo.toml']),
+      pythonConfig: expect.stringContaining('[tool.ruff]'),
+      cargoToml: expect.stringContaining('[package]')
+    })
+    expect(suggestChecks(root)?.file.checks.map((c) => c.name)).toEqual([
+      'ruff',
+      'pytest',
+      'cargo check',
+      'cargo test'
+    ])
   })
 
   it('writes the previewed suggestion, then stops suggesting', () => {

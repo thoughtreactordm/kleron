@@ -16,8 +16,12 @@ import {
   serializeChecksFile,
   suggestChecksFile,
   type ChecksState,
-  type ChecksSuggestion
+  type ChecksSuggestion,
+  type ProjectSignals
 } from '../../../shared/checks'
+import { isWindows } from '@shared/platform'
+import { resolveLoginShellPATH } from '../../platform/environment'
+import { resolveExecutable } from '../../platform/executable'
 import { readPackageJson } from '../../preview/previewSupportDetection'
 
 export function checksFilePath(root: string): string {
@@ -44,14 +48,54 @@ export function readChecks(root: string): ChecksState {
     : { status: 'invalid', error: result.error }
 }
 
+function readText(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    // absent: the project doesn't use that tool
+    return undefined
+  }
+}
+
+const PYTHON_CONFIG = /^(pyproject\.toml|setup\.cfg|requirements[\w.-]*\.txt)$/
+
+/** The Python a check runs tools with when no uv/Poetry/PDM lockfile picks one. */
+function pythonOnPath(): string {
+  if (isWindows()) return 'python'
+  const pathEnv = resolveLoginShellPATH() ?? undefined
+  return resolveExecutable('python3', { pathEnv }) || !resolveExecutable('python', { pathEnv })
+    ? 'python3'
+    : 'python'
+}
+
+/** What the project root shows "Set up checks" (manifests, lockfiles, tool configs). */
+export function projectSignals(root: string): ProjectSignals {
+  let files: string[] = []
+  try {
+    files = fs.readdirSync(root)
+  } catch (err) {
+    console.warn('[checks] could not list the project root for a checks suggestion', { root }, err)
+  }
+  const pythonFiles = files.filter((f) => PYTHON_CONFIG.test(f))
+  const pythonConfig = pythonFiles.map((f) => readText(path.join(root, f)) ?? '').join('\n')
+  const python = pythonFiles.length > 0 || files.includes('conftest.py')
+  const locked = ['uv.lock', 'poetry.lock', 'pdm.lock'].some((f) => files.includes(f))
+  return {
+    scripts: readPackageJson(root)?.scripts,
+    files,
+    ...(pythonConfig && { pythonConfig }),
+    ...(files.includes('Cargo.toml') && { cargoToml: readText(path.join(root, 'Cargo.toml')) }),
+    ...(python && !locked && { python: pythonOnPath() })
+  }
+}
+
 /**
  * The file "Set up checks" would write: null when `checks.json` already
- * exists or package.json has none of the scripts (reuses Preview's
- * package.json reader).
+ * exists or the project shows no typecheck, lint or test tooling.
  */
 export function suggestChecks(root: string): ChecksSuggestion | null {
   if (hasChecksFile(root)) return null
-  const file = suggestChecksFile(readPackageJson(root)?.scripts)
+  const file = suggestChecksFile(projectSignals(root))
   return file ? { file, text: serializeChecksFile(file) } : null
 }
 
@@ -65,7 +109,7 @@ export function writeSuggestedChecks(root: string): void {
     throw new Error(
       hasChecksFile(root)
         ? '.kleron/checks.json already exists.'
-        : 'package.json has no lint, typecheck, tsc or test script to build checks from.'
+        : 'Found no typecheck, lint or test setup to build checks from (package.json scripts, pyproject.toml, Cargo.toml or go.mod).'
     )
   }
   fs.mkdirSync(path.dirname(checksFilePath(root)), { recursive: true })

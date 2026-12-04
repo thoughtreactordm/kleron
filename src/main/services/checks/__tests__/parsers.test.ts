@@ -10,8 +10,9 @@ import { errorExcerpt, formatFailure, parseCheckOutput, type CheckOutput } from 
 //   `npm run typecheck`, `npm run lint` and vitest's json/junit reporters, run
 //   on a scratch file with a type error and a lint error and a failing test.
 // - gcc.txt, gcc.sarif (gcc 16, -fdiagnostics-format=sarif-stderr), rustc.txt,
-//   go.txt (`go build`), pytest.txt and pytest-junit.xml (pytest 9
-//   --junitxml), each on a small file with deliberate errors.
+//   cargo-test.txt, go.txt (`go build`), go-vet.txt, go-test.txt, pytest.txt
+//   and pytest-junit.xml (pytest 9 --junitxml), each on a small project with
+//   deliberate errors or a failing test.
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 const out = (over: Partial<CheckOutput>): CheckOutput => ({
   stdout: '',
@@ -106,6 +107,33 @@ describe('lines parser', () => {
       'main.go:4:2 declared and not used: x',
       'main.go:5:6 declared and not used: s',
       'main.go:5:17 cannot use 2 (untyped int constant) as string value in variable declaration'
+    ])
+  })
+
+  it('reads go vet past its `vet: ` prefix', () => {
+    const parsed = parseCheckOutput('lines', out({ stdout: fixture('go-vet.txt') }))
+    expect(parsed?.failures).toEqual([
+      { file: 'main.go', line: 4, column: 2, message: 'declared and not used: x' }
+    ])
+  })
+
+  it('reads go test, with the failing test’s name', () => {
+    const parsed = parseCheckOutput('lines', out({ stdout: fixture('go-test.txt') }))
+    expect(parsed?.failures).toEqual([
+      { test: 'TestAdd', file: 'calc_test.go', line: 9, message: 'add(1, 1) = 2, want 3' }
+    ])
+  })
+
+  it('reads a cargo test panic: test, location, then the message line', () => {
+    const parsed = parseCheckOutput('lines', out({ stdout: fixture('cargo-test.txt') }))
+    expect(parsed?.failures).toEqual([
+      {
+        test: 'tests::adds',
+        file: 'src/lib.rs',
+        line: 7,
+        column: 17,
+        message: 'assertion `left == right` failed'
+      }
     ])
   })
 

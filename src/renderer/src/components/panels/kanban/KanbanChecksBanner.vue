@@ -6,7 +6,7 @@
     orientation="horizontal"
     icon="i-lucide-list-checks"
     title="Set up checks"
-    description="Run this project's lint, typecheck and test scripts before a card reaches review. Adds a Verify column to the board."
+    description="Run this project's typecheck, lint and tests before a card reaches review. Adds a Verify column to the board."
     :actions="[
       { label: 'Set up checks', size: 'xs', onClick: () => (previewOpen = true) },
       { label: 'Not now', size: 'xs', color: 'neutral', variant: 'ghost', onClick: dismiss }
@@ -44,9 +44,9 @@
 <script setup lang="ts">
 /**
  * The board's one-time "Set up checks" offer (WS43-3, spec-spec-to-ship K24).
- * Main decides whether there is anything to offer (no checks.json, matching
- * package.json scripts, `kanban.suggestChecks` on, not dismissed for this
- * project); accepting writes the previewed file and the Verify column appears.
+ * Main decides whether there is anything to offer (no checks.json, typecheck,
+ * lint or test tooling in the project root, `kanban.suggestChecks` on, not
+ * dismissed for this project); accepting writes the previewed file and the Verify column appears.
  */
 import { ref, watch } from 'vue'
 import type { ChecksSuggestion } from '@shared/checks'

@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { spawn } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -133,6 +141,23 @@ describePosix('CheckRunner', () => {
       digestSource: 'tail',
       note: 'no new report at "reports/none.xml"'
     })
+  })
+
+  it('gives {reportDir} a fresh temp folder per run and removes it', async () => {
+    const dir = workdir()
+    const command = `cp '${fixture('pytest-junit.xml')}' "{reportDir}/r.xml"; echo "{reportDir}" > where.txt; exit 1`
+    const { runner } = makeRunner([
+      check({ name: 'pytest', command, parser: 'junit', report: '{reportDir}/r.xml' })
+    ])
+    const run = await runner.run({ dir, pmRoot: dir })
+    expect(run.results[0].failures.map((f) => f.test)).toEqual([
+      'test_calc.test_add',
+      'test_calc.test_div'
+    ])
+    expect(run.results[0].command).toBe(command)
+    const used = readFileSync(join(dir, 'where.txt'), 'utf8').trim()
+    expect(used.startsWith(tmpdir())).toBe(true)
+    await vi.waitFor(() => expect(existsSync(used)).toBe(false))
   })
 
   it('stops at the first hard failure', async () => {

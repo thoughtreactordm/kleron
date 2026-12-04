@@ -18,6 +18,7 @@
 
 import { randomBytes } from 'crypto'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type {
@@ -27,7 +28,7 @@ import type {
   CheckStage,
   ChecksState
 } from '../../../shared/checks'
-import { isFailedResult } from '../../../shared/checks'
+import { isFailedResult, REPORT_DIR_TOKEN } from '../../../shared/checks'
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
@@ -398,11 +399,56 @@ export class CheckRunner {
     return structuredClone(run)
   }
 
+  /**
+   * Run one check. A `{reportDir}` in its command or report becomes a fresh
+   * temp folder for this run, removed afterwards, so report files never land
+   * in the project.
+   */
   private async runCheck(
     active: ActiveRun,
     check: CheckDefinition,
     result: CheckResult,
     logs: Map<string, string>
+  ): Promise<void> {
+    const token = (s: string | undefined): boolean => !!s?.includes(REPORT_DIR_TOKEN)
+    if (!token(check.command) && !token(check.report)) {
+      return this.execCheck(active, check, result, logs, check.report)
+    }
+    let reportDir: string
+    try {
+      reportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-check-'))
+    } catch (err) {
+      result.status = 'error'
+      result.note = `could not make a report folder (${err instanceof Error ? err.message : String(err)})`
+      return
+    }
+    const fill = (s: string): string => s.split(REPORT_DIR_TOKEN).join(reportDir)
+    try {
+      await this.execCheck(
+        active,
+        {
+          ...check,
+          command: fill(check.command),
+          ...(check.report && { report: fill(check.report) })
+        },
+        result,
+        logs,
+        check.report
+      )
+    } finally {
+      fs.rm(reportDir, { recursive: true, force: true }, (err) => {
+        if (err) console.warn('[checks] could not remove a report folder', { reportDir }, err)
+      })
+    }
+  }
+
+  private async execCheck(
+    active: ActiveRun,
+    check: CheckDefinition,
+    result: CheckResult,
+    logs: Map<string, string>,
+    /** The report path as checks.json writes it, for notes. */
+    reportLabel: string | undefined
   ): Promise<void> {
     const { run } = active
     const cwd = path.resolve(run.dir, check.cwd)
@@ -498,7 +544,7 @@ export class CheckRunner {
     const reports = check.report
       ? readReports(path.resolve(cwd, check.report), spawnedAt)
       : undefined
-    if (reports?.length === 0) result.note = `no new report at "${check.report}"`
+    if (reports?.length === 0) result.note = `no new report at "${reportLabel}"`
     const parsed = timedOut
       ? null
       : parseCheckOutput(check.parser, {

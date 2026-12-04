@@ -18,8 +18,9 @@ export const VERIFY_COLUMN_TITLE = 'Verify'
 /**
  * How a failed check's output is read (spec §F Parsers, K25). Parsers follow
  * output formats, not tools, so one covers many:
- * - `lines`: `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc, go,
- *   mypy, ruff, pytest's summary lines), or the check's own `match` regex.
+ * - `lines`: `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc and
+ *   cargo test panics, go vet and go test, mypy, ruff, pytest's summary
+ *   lines), or the check's own `match` regex.
  * - `junit`: JUnit XML (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
  * - `sarif`: SARIF (gcc, ruff, semgrep, CodeQL, clippy-sarif).
  * - `vitest` / `jest`: their JSON reporters.
@@ -93,7 +94,7 @@ export type ChecksState =
   | { status: 'ok'; checks: CheckDefinition[] }
   | { status: 'invalid'; error: string }
 
-/** A proposed `checks.json` built from package.json scripts. */
+/** A proposed `checks.json` built from the project's manifests (`suggestChecksFile`). */
 export interface ChecksSuggestion {
   file: ChecksFile
   /** The exact text that "Set up checks" writes. */
@@ -285,46 +286,169 @@ export function serializeChecksFile(file: ChecksFile): string {
 }
 
 /**
- * Build a `checks.json` from package.json scripts (K24, K62): `typecheck`
- * (or `tsc`), `lint` and `test`. Typecheck and lint are fast, so they also
- * get `watch`. Type checkers and linters print `file:line` diagnostics, so
- * they get `lines` (which falls back to a summary when nothing matches);
- * vitest and jest get their JSON reporters. Null when none of the scripts exist.
+ * What "Set up checks" looks at in a project root. Main gathers it
+ * (`checksFile.ts`); building the suggestion from it stays pure.
  */
-export function suggestChecksFile(scripts: Record<string, string> | undefined): ChecksFile | null {
-  if (!scripts) return null
-  const checks: CheckEntry[] = []
-  const fastStages: CheckStage[] = ['verify', 'gate', 'watch']
+export interface ProjectSignals {
+  /** package.json `scripts`. */
+  scripts?: Record<string, string>
+  /** Names of the files and folders at the root (manifests, lockfiles, tool configs). */
+  files: string[]
+  /** pyproject.toml, setup.cfg and requirements*.txt text, joined. */
+  pythonConfig?: string
+  /** Cargo.toml text. */
+  cargoToml?: string
+  /** The Python on PATH (`python3` or `python`) for projects with no uv/Poetry/PDM lockfile. */
+  python?: string
+}
 
+/** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
+export const REPORT_DIR_TOKEN = '{reportDir}'
+
+const FAST_STAGES: CheckStage[] = ['verify', 'gate', 'watch']
+
+/** The JS package manager, from the lockfile: how scripts run, and how extra args reach them. */
+function jsRunner(files: string[]): {
+  run: (script: string) => string
+  test: (args: string) => string
+} {
+  const pm = files.includes('pnpm-lock.yaml')
+    ? 'pnpm'
+    : files.includes('yarn.lock')
+      ? 'yarn'
+      : files.includes('bun.lock') || files.includes('bun.lockb')
+        ? 'bun'
+        : 'npm'
+  return {
+    run: (script) => `${pm} run ${script}`,
+    // npm needs `--` before script args; the others pass them through (and `bun test` is bun's own runner).
+    test: (args) =>
+      pm === 'npm'
+        ? `npm test${args ? ` -- ${args}` : ''}`
+        : `${pm} run test${args ? ` ${args}` : ''}`
+  }
+}
+
+function jsChecks(scripts: Record<string, string>, files: string[]): CheckEntry[] {
+  const pm = jsRunner(files)
+  const checks: CheckEntry[] = []
   const typecheckScript = scripts.typecheck ? 'typecheck' : scripts.tsc ? 'tsc' : null
   if (typecheckScript) {
     checks.push({
       name: 'typecheck',
-      command: `npm run ${typecheckScript}`,
+      command: pm.run(typecheckScript),
       parser: 'lines',
-      on: fastStages
+      on: FAST_STAGES
     })
   }
   if (scripts.lint) {
-    checks.push({
-      name: 'lint',
-      command: 'npm run lint',
-      parser: 'lines',
-      on: fastStages
-    })
+    checks.push({ name: 'lint', command: pm.run('lint'), parser: 'lines', on: FAST_STAGES })
   }
   // `npm init`'s placeholder test script always fails; it isn't a check.
   if (scripts.test && !/no test specified/.test(scripts.test)) {
-    // The JSON reporters are what the vitest/jest parsers read (spec §F Parsers).
-    const test = scripts.test
-    const vitest = /\bvitest\b/.test(test)
-    const jest = !vitest && /\bjest\b/.test(test)
+    const vitest = /\bvitest\b/.test(scripts.test)
+    const jest = !vitest && /\bjest\b/.test(scripts.test)
     checks.push({
       name: 'test',
-      command: vitest ? 'npm test -- --reporter=json' : jest ? 'npm test -- --json' : 'npm test',
+      command: pm.test(vitest ? '--reporter=json' : jest ? '--json' : ''),
       parser: vitest ? 'vitest' : jest ? 'jest' : 'exit',
       on: [...CHECK_DEFAULTS.on]
     })
   }
+  return checks
+}
+
+function pythonChecks(p: ProjectSignals): CheckEntry[] {
+  const config = p.pythonConfig ?? ''
+  const has = (...names: string[]): boolean => names.some((n) => p.files.includes(n))
+  const uses = (tool: string): boolean => new RegExp(`\\b${tool}\\b`).test(config)
+  // The project's own environment: uv/Poetry/PDM run the tools from it.
+  const runner = has('uv.lock')
+    ? 'uv run '
+    : has('poetry.lock')
+      ? 'poetry run '
+      : has('pdm.lock')
+        ? 'pdm run '
+        : `${p.python ?? 'python3'} -m `
+  const checks: CheckEntry[] = []
+  if (has('ruff.toml', '.ruff.toml') || uses('ruff')) {
+    checks.push({
+      name: 'ruff',
+      command: `${runner}ruff check --output-format concise`,
+      parser: 'lines',
+      on: FAST_STAGES
+    })
+  }
+  if (has('mypy.ini', '.mypy.ini') || uses('mypy')) {
+    checks.push({ name: 'mypy', command: `${runner}mypy .`, parser: 'lines', on: FAST_STAGES })
+  }
+  if (has('pytest.ini', 'conftest.py') || uses('pytest')) {
+    const report = `${REPORT_DIR_TOKEN}/pytest.xml`
+    checks.push({
+      name: 'pytest',
+      command: `${runner}pytest --junitxml="${report}"`,
+      parser: 'junit',
+      report,
+      on: [...CHECK_DEFAULTS.on]
+    })
+  }
+  return checks
+}
+
+function rustChecks(p: ProjectSignals): CheckEntry[] {
+  // Clippy also type-checks, so it replaces `cargo check` when the project lints with it.
+  const clippy =
+    p.files.includes('clippy.toml') ||
+    p.files.includes('.clippy.toml') ||
+    /^\[(workspace\.)?lints\.clippy\]/m.test(p.cargoToml ?? '')
+  return [
+    clippy
+      ? { name: 'clippy', command: 'cargo clippy --all-targets', parser: 'lines', on: FAST_STAGES }
+      : {
+          name: 'cargo check',
+          command: 'cargo check --all-targets',
+          parser: 'lines',
+          on: FAST_STAGES
+        },
+    { name: 'cargo test', command: 'cargo test', parser: 'lines', on: [...CHECK_DEFAULTS.on] }
+  ]
+}
+
+function goChecks(p: ProjectSignals): CheckEntry[] {
+  const checks: CheckEntry[] = [
+    { name: 'go vet', command: 'go vet ./...', parser: 'lines', on: FAST_STAGES }
+  ]
+  if (p.files.some((f) => /^\.golangci\.(ya?ml|toml|json)$/.test(f))) {
+    checks.push({
+      name: 'golangci-lint',
+      command: 'golangci-lint run',
+      parser: 'lines',
+      on: FAST_STAGES
+    })
+  }
+  checks.push({
+    name: 'go test',
+    command: 'go test ./...',
+    parser: 'lines',
+    on: [...CHECK_DEFAULTS.on]
+  })
+  return checks
+}
+
+/**
+ * Build a `checks.json` from what the project root shows (K24, K62):
+ * package.json scripts (run with the lockfile's package manager), Python
+ * tools configured in pyproject.toml/setup.cfg/requirements (run through
+ * uv, Poetry or PDM when locked), Cargo.toml, and go.mod. Fast checks also
+ * get `watch`. Names are per tool, so a repo with several ecosystems gets
+ * them all. Null when nothing is found.
+ */
+export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
+  const checks: CheckEntry[] = [
+    ...(project.scripts ? jsChecks(project.scripts, project.files) : []),
+    ...pythonChecks(project),
+    ...(project.files.includes('Cargo.toml') ? rustChecks(project) : []),
+    ...(project.files.includes('go.mod') ? goChecks(project) : [])
+  ]
   return checks.length > 0 ? { version: CHECKS_FILE_VERSION, checks } : null
 }

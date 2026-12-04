@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_DEFAULTS, parseChecksFile, suggestChecksFile } from '../checks'
+import {
+  CHECK_DEFAULTS,
+  parseChecksFile,
+  REPORT_DIR_TOKEN,
+  suggestChecksFile,
+  type ChecksFile
+} from '../checks'
 
 describe('parseChecksFile', () => {
   it('fills the schema defaults', () => {
@@ -103,19 +109,25 @@ describe('parseChecksFile', () => {
 })
 
 describe('suggestChecksFile', () => {
-  it('returns null without matching scripts', () => {
-    expect(suggestChecksFile(undefined)).toBeNull()
-    expect(suggestChecksFile({ dev: 'vite' })).toBeNull()
-    expect(suggestChecksFile({ test: 'echo "Error: no test specified" && exit 1' })).toBeNull()
+  const js = (scripts: Record<string, string>, files: string[] = []): ChecksFile | null =>
+    suggestChecksFile({ scripts, files })
+  const rows = (file: ChecksFile | null): string[][] | undefined =>
+    file?.checks.map((c) => [c.name, c.command, c.parser ?? 'exit'])
+
+  it('returns null when the project shows nothing to check', () => {
+    expect(suggestChecksFile({ files: [] })).toBeNull()
+    expect(js({ dev: 'vite' })).toBeNull()
+    expect(js({ test: 'echo "Error: no test specified" && exit 1' })).toBeNull()
+    expect(
+      suggestChecksFile({
+        files: ['README.md', 'pyproject.toml'],
+        pythonConfig: '[project]\nname = "x"'
+      })
+    ).toBeNull()
   })
 
-  it('builds typecheck, lint and test with parsers and watch on fast checks', () => {
-    const file = suggestChecksFile({
-      typecheck: 'vue-tsc --noEmit',
-      lint: 'eslint .',
-      test: 'vitest'
-    })
-    expect(file).toEqual({
+  it('builds typecheck, lint and test from package.json, with watch on fast checks', () => {
+    expect(js({ typecheck: 'vue-tsc --noEmit', lint: 'eslint .', test: 'vitest' })).toEqual({
       version: 1,
       checks: [
         {
@@ -124,12 +136,7 @@ describe('suggestChecksFile', () => {
           parser: 'lines',
           on: ['verify', 'gate', 'watch']
         },
-        {
-          name: 'lint',
-          command: 'npm run lint',
-          parser: 'lines',
-          on: ['verify', 'gate', 'watch']
-        },
+        { name: 'lint', command: 'npm run lint', parser: 'lines', on: ['verify', 'gate', 'watch'] },
         {
           name: 'test',
           command: 'npm test -- --reporter=json',
@@ -141,16 +148,77 @@ describe('suggestChecksFile', () => {
   })
 
   it('falls back to the tsc script, and reads any linter as lines', () => {
-    const file = suggestChecksFile({ tsc: 'tsc -p .', lint: 'biome check', test: 'jest' })
-    expect(file?.checks.map((c) => [c.name, c.command, c.parser])).toEqual([
+    expect(rows(js({ tsc: 'tsc -p .', lint: 'biome check', test: 'jest' }))).toEqual([
       ['typecheck', 'npm run tsc', 'lines'],
       ['lint', 'npm run lint', 'lines'],
       ['test', 'npm test -- --json', 'jest']
     ])
   })
 
-  it('round-trips through the parser', () => {
-    const file = suggestChecksFile({ lint: 'eslint .', test: 'node --test' })
+  it.each([
+    ['pnpm-lock.yaml', 'pnpm run lint', 'pnpm run test --reporter=json'],
+    ['yarn.lock', 'yarn run lint', 'yarn run test --reporter=json'],
+    ['bun.lock', 'bun run lint', 'bun run test --reporter=json']
+  ])('runs scripts with the package manager of %s', (lockfile, lint, test) => {
+    const file = js({ lint: 'eslint .', test: 'vitest run' }, ['package.json', lockfile])
+    expect(file?.checks.map((c) => c.command)).toEqual([lint, test])
+  })
+
+  it('finds Python tools in pyproject and runs them through uv', () => {
+    const file = suggestChecksFile({
+      files: ['pyproject.toml', 'uv.lock'],
+      pythonConfig:
+        '[tool.ruff]\nline-length = 100\n[dependency-groups]\ndev = ["mypy>=1", "pytest>=8"]'
+    })
+    expect(rows(file)).toEqual([
+      ['ruff', 'uv run ruff check --output-format concise', 'lines'],
+      ['mypy', 'uv run mypy .', 'lines'],
+      ['pytest', 'uv run pytest --junitxml="{reportDir}/pytest.xml"', 'junit']
+    ])
+    expect(file?.checks[2].report).toBe(`${REPORT_DIR_TOKEN}/pytest.xml`)
+  })
+
+  it('runs Python tools with the Python on PATH when nothing is locked', () => {
+    const file = suggestChecksFile({
+      files: ['requirements-dev.txt', 'conftest.py'],
+      pythonConfig: 'pytest==8.3\n',
+      python: 'python3'
+    })
+    expect(rows(file)).toEqual([
+      ['pytest', 'python3 -m pytest --junitxml="{reportDir}/pytest.xml"', 'junit']
+    ])
+  })
+
+  it('checks a Cargo project, with clippy when it lints with clippy', () => {
+    expect(
+      rows(suggestChecksFile({ files: ['Cargo.toml'], cargoToml: '[package]\nname = "x"' }))
+    ).toEqual([
+      ['cargo check', 'cargo check --all-targets', 'lines'],
+      ['cargo test', 'cargo test', 'lines']
+    ])
+    const clippy = suggestChecksFile({
+      files: ['Cargo.toml'],
+      cargoToml: '[lints.clippy]\npedantic = "warn"'
+    })
+    expect(clippy?.checks[0].name).toBe('clippy')
+  })
+
+  it('checks a Go module, with golangci-lint when it is configured', () => {
+    expect(rows(suggestChecksFile({ files: ['go.mod', '.golangci.yml'] }))).toEqual([
+      ['go vet', 'go vet ./...', 'lines'],
+      ['golangci-lint', 'golangci-lint run', 'lines'],
+      ['go test', 'go test ./...', 'lines']
+    ])
+  })
+
+  it('suggests every ecosystem a repo holds, under distinct names', () => {
+    const file = suggestChecksFile({
+      scripts: { lint: 'eslint .' },
+      files: ['package.json', 'go.mod', 'pyproject.toml'],
+      pythonConfig: '[tool.pytest.ini_options]',
+      python: 'python3'
+    })
+    expect(file?.checks.map((c) => c.name)).toEqual(['lint', 'pytest', 'go vet', 'go test'])
     expect(parseChecksFile(JSON.stringify(file)).ok).toBe(true)
   })
 })
