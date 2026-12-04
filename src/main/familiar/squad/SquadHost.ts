@@ -197,6 +197,8 @@ export type JobAskInput =
   | { kind: 'delete'; what: string; target: string }
   | { kind: 'spend'; why: string; usd?: number }
   | { kind: 'stuck'; note: string }
+  /** A plan to approve, filed by `kleron_plan_propose` (K43), never by `kleron_squad_ask`. */
+  | Omit<Extract<SquadAsk, { kind: 'plan' }>, 'jobId'>
 
 /** A click on an ask: its action (Send, Delete, Allow once, or OK for a stuck note), or Dismiss. */
 export type AskAction = 'do' | 'dismiss'
@@ -874,6 +876,9 @@ export class SquadHost {
         }
       case 'stuck':
         return { kind: 'stuck', jobId, note: need(input.note, 'a note') }
+      case 'plan':
+        // Checked by kleron_plan_propose before it wrote the section.
+        return { ...input, jobId }
     }
   }
 

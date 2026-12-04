@@ -5,6 +5,7 @@
 import type { AgentBrand } from '../adapters/types'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
+import type { PlanCard } from '../plans'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
 export type FamiliarId = string
@@ -371,6 +372,21 @@ export type SquadAsk =
    * removes it for `retire`. `entry` is the file as it would land.
    */
   | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
+  /**
+   * A planning job's plan to approve (spec-spec-to-ship K43, K44): the section
+   * it wrote at `anchor` in `spec`, and the cards it proposes for `taskId`.
+   * `planId` is the pending plan's; a newer proposal for the card replaces it.
+   */
+  | {
+      kind: 'plan'
+      jobId: string
+      planId: string
+      taskId: string
+      spec: string
+      anchor: string
+      title: string
+      cards: PlanCard[]
+    }
 
 /** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const

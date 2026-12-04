@@ -5,6 +5,7 @@
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
 import type { PermissionOption } from './permissions'
+import type { AgentPlanPayload } from './plans'
 
 export type StreamEventType =
   | 'agent:started'
@@ -28,6 +29,7 @@ export type StreamEventType =
   | 'agent:task-done'
   | 'agent:artifact'
   | 'agent:screenshot'
+  | 'agent:plan'
   /** The agent named the conversation (ACP `session_info_update.title`). */
   | 'agent:title'
   /** The agent changed its own model/mode/options mid-session. */
@@ -313,6 +315,8 @@ export interface StreamEvent {
   /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);
    *  lands an inline image card in the transcript as visible proof of the shot. */
   screenshot?: AgentScreenshotPayload
+  /** A plan waiting for the owner's OK — present on `agent:plan` (spec-spec-to-ship K44). */
+  plan?: AgentPlanPayload
   /** The agent-generated conversation title — present on `agent:title`. */
   title?: string
   /** The agent's own model/mode change — present on `agent:config`. */
