@@ -144,11 +144,29 @@ export function trackerHttpError(
   )
 }
 
+/** Extract a safe, readable detail string from an error (including Node `fetch` `cause`). */
+function formatNetworkErrorDetail(err: unknown): string {
+  const base = err instanceof Error ? err.message : String(err)
+  const cause = err instanceof Error ? (err as { cause?: unknown }).cause : undefined
+  if (!cause) return base
+  if (cause instanceof Error) {
+    const code = (cause as { code?: unknown }).code
+    const causeMsg = cause.message?.trim()
+    if (causeMsg && causeMsg !== base) {
+      return typeof code === 'string' && !causeMsg.includes(code)
+        ? `${base} (${code}: ${causeMsg})`
+        : `${base} (${causeMsg})`
+    }
+    if (typeof code === 'string') return `${base} (${code})`
+  }
+  return base
+}
+
 /** Wrap a fetch / transport failure as a retryable network `TrackerError`. */
 export function trackerNetworkError(provider: TrackerProvider, err: unknown): TrackerError {
   if (isTrackerError(err)) return err
   const name = trackerProviderLabel(provider)
-  const detail = err instanceof Error ? err.message : String(err)
+  const detail = formatNetworkErrorDetail(err)
   return new TrackerError(provider, 'network', `Could not reach ${name}: ${detail}`, {
     retryable: true,
     cause: err

@@ -6,6 +6,7 @@
 // per-project chat.db `ticket_snapshots` table.
 // =============================================================================
 
+import { net } from 'electron'
 import { WORKSTREAMS_CHANGED_CHANNEL } from '../../../shared/kanban'
 import { getChatDatabase } from '../ChatDatabase'
 import { getPmRoot, spacesWithPmRoot } from '../projectState'
@@ -29,6 +30,10 @@ async function readSecret(
   return getSecretsService().get(key)
 }
 
+function electronFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+  return net.fetch(typeof input === 'string' ? input : input.toString(), init)
+}
+
 function createProductionTrackerService(): TrackerService {
   const jira = new JiraAdapter({
     getBaseUrl: () => settingsService.get('trackers.jira.baseUrl'),
@@ -37,16 +42,19 @@ function createProductionTrackerService(): TrackerService {
       authMode: settingsService.get('trackers.jira.authMode'),
       email: settingsService.get('trackers.jira.email'),
       token: await readSecret('trackers.jira.token')
-    })
+    }),
+    fetchImpl: electronFetch
   })
 
   const github = new GitHubAdapter({
     getToken: () => readSecret('trackers.github.token'),
-    getCwd: () => getPmRoot() ?? undefined
+    getCwd: () => getPmRoot() ?? undefined,
+    fetchImpl: electronFetch
   })
 
   const linear = new LinearAdapter({
-    getApiKey: () => readSecret('trackers.linear.apiKey')
+    getApiKey: () => readSecret('trackers.linear.apiKey'),
+    fetchImpl: electronFetch
   })
 
   const link = new LinkAdapter()
