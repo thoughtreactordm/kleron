@@ -6,6 +6,8 @@
       :groups="groups"
       :columns="columns"
       :search-text="(r) => r.id"
+      drill
+      :glow="glow"
       refresh-label="Refresh list"
       counted
       :refreshing="installedLoading"
@@ -20,6 +22,7 @@
       "
       :empty="EMPTY"
       @refresh="ollama.listInstalled()"
+      @open="openRow"
     >
       <template #add-row>
         <div class="flex items-center gap-2">
@@ -89,7 +92,7 @@
             v-else
             class="truncate text-xs text-muted"
           >
-            {{ details(row.original) }}
+            {{ rowDetails(row.original) }}
           </p>
         </div>
       </template>
@@ -195,6 +198,11 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
+import {
+  describeOllamaModelProfile,
+  normalizeOllamaModelProfiles,
+  ollamaModelKey
+} from '@shared/ollamaRuntime'
 
 const ollama = useOllamaModels()
 const settingsStore = useSettingsStore()
@@ -315,6 +323,35 @@ function pullLabel(pull: PullState): string {
 }
 
 // ── Rows ────────────────────────────────────────────────────────────────────
+
+// ── Runtime profiles (`ollama.modelProfiles`) ───────────────────────────────
+
+withDefaults(
+  defineProps<{
+    /** The row to glow: the model whose runtime page was just closed (SettingsDrill). */
+    glow?: string | null
+  }>(),
+  { glow: null }
+)
+
+const emit = defineEmits<{ open: [model: string] }>()
+
+// An installed row opens its runtime page; a pull still in progress has nothing to tune.
+function openRow(row: ModelRow): void {
+  if (row.size !== undefined) emit('open', row.id)
+}
+
+const profiles = computed(() =>
+  normalizeOllamaModelProfiles(settingsStore.get('ollama.modelProfiles'))
+)
+
+/** The size and date line, plus what the model's runtime profile changes. */
+function rowDetails(row: ModelRow): string {
+  const runtime = describeOllamaModelProfile(profiles.value[ollamaModelKey(row.id)])
+  const base = details(row)
+  if (runtime.length === 0) return base
+  return [base, `runtime: ${runtime.join(', ')}`].filter(Boolean).join(' · ')
+}
 
 function details(row: ModelRow): string {
   const parts: string[] = []

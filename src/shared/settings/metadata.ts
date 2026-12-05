@@ -990,6 +990,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
+    key: 'chat.autoTitleRemote',
+    label: 'Name Chats Without Ollama',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Without a local model, the chat's own cheapest model names chats that start as pins only.",
+    tier: 'ungated', // a background helper; the chat itself is in every mode
+    group: 'chat'
+  },
+  {
     key: 'chat.hud.providerUsage',
     label: 'Show Plan Usage',
     valueType: 'boolean',
@@ -2074,8 +2084,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'ollama.model',
     label: 'Default Model',
     valueType: 'string',
-    default: 'llama3.2',
-    description: 'Default Ollama model for all features.',
+    default: 'gemma3:4b',
+    description:
+      'Default Ollama model for helper features. A missing one falls back to an installed model.',
     group: 'ollama'
   },
   {
@@ -2107,6 +2118,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'How long Ollama keeps a model loaded after a request (keep_alive). Default leaves it to Ollama (5 minutes).',
     group: 'ollama'
+  },
+  {
+    key: 'ollama.modelProfiles',
+    label: 'Model Runtime Profiles',
+    valueType: 'record',
+    default: {},
+    description:
+      'Per-model Ollama runtime settings, keyed by model name. Edit them from Runtime… on each installed model.',
+    group: 'ollama',
+    hidden: true
   },
   {
     key: 'openrouter.apiKey',

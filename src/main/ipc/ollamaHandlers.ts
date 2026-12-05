@@ -7,15 +7,33 @@ import {
 } from '../services/OllamaService'
 import { ollamaDetectService, buildInstallCommand } from '../services/OllamaDetectService'
 import { handleIpc, onIpcMessage } from './typedIpc'
+import { ollamaRuntimeFor } from '../services/ollamaRuntime'
+import { toOllamaWire } from '@shared/ollamaRuntime'
 
 export function registerOllamaHandlers(): void {
   handleIpc(
     'ollama:generate',
-    async (_e, { prompt, model, format }: { prompt: string; model: string; format?: 'json' }) => {
+    async (
+      _e,
+      {
+        prompt,
+        model,
+        format,
+        images
+      }: { prompt: string; model: string; format?: 'json'; images?: string[] }
+    ) => {
       try {
+        // Helper features (titles, tab names, commit drafts) run on the `helper` surface with
+        // reasoning off unless a profile says otherwise; images go only to a vision model.
+        const rt = await ollamaRuntimeFor(model, 'helper', { think: false })
+        const vision = images?.length ? (await ollamaService.probeModel(model)).vision : false
         return {
           ok: true,
-          result: await ollamaService.generate(prompt, model, format ? { format } : undefined)
+          result: await ollamaService.generate(prompt, model, {
+            ...(format && { format }),
+            ...(vision && { images }),
+            wire: toOllamaWire(rt)
+          })
         }
       } catch (err) {
         // surfaced: returned to the renderer as ok:false with an error payload
@@ -102,9 +120,11 @@ export function registerOllamaHandlers(): void {
   })
 
   // Whether a model supports native tool-calling — gates the agentic Plan mode +
-  // selector in the renderer. Failures resolve to false (treat as tool-less).
+  // selector in the renderer — plus the facts the runtime-profile editor bounds its
+  // fields by. Failures resolve to tool-less with no facts.
   handleIpc('ollama:modelCapabilities', async (_e, { model }: { model: string }) => {
-    return { tools: await ollamaService.supportsTools(model) }
+    const { tools, thinking, contextLength, layerCount } = await ollamaService.probeModel(model)
+    return { tools, thinking, contextLength, layerCount }
   })
 
   handleIpc('ollama:pull', async (event, { model }: { model: string }) => {

@@ -135,4 +135,35 @@ describe('OllamaProvider', () => {
     expect(build(-1)).toHaveProperty('keep_alive', -1)
     expect(build()).not.toHaveProperty('keep_alive')
   })
+
+  it('applies a resolved runtime: options, top-level think and keep_alive', () => {
+    const body = provider.buildBody({
+      model: 'qwen3.6:27b',
+      messages: [{ role: 'user', content: 'hi' }],
+      temperature: 0.3,
+      numCtx: 8192,
+      think: true,
+      ollamaRuntime: {
+        numCtx: 16384,
+        numGpu: 66,
+        numPredict: 6000,
+        think: false,
+        keepAlive: '30m'
+      }
+    }) as Record<string, unknown>
+    expect(body.options).toEqual({ num_ctx: 16384, num_gpu: 66, num_predict: 6000 })
+    expect(body.think).toBe(false)
+    expect(body.keep_alive).toBe('30m')
+  })
+
+  it('keeps the loose knobs when no runtime is supplied', () => {
+    const body = provider.buildBody({
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      temperature: 0.3,
+      numCtx: 8192
+    }) as Record<string, unknown>
+    expect(body.options).toEqual({ temperature: 0.3, num_ctx: 8192 })
+    expect('think' in body).toBe(false)
+  })
 })

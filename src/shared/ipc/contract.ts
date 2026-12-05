@@ -554,12 +554,14 @@ export interface IpcInvokeMap {
   'delegator:suggestLadder': () => TierLadder
 
   'delegator:geminiModels': () => Array<{ id: string; label?: string }>
+  'chat:titleFromModel': (input: { brand: string; text: string }) => string | null
   'mcpLibrary:list': () => McpLibraryResult
 
   'ollama:generate': (payload: {
     prompt: string
     model: string
     format: 'json' | undefined
+    images?: string[]
   }) =>
     | { ok: true; result: string }
     | { ok: false; error: { type: string; message: string; model?: string } }
@@ -585,7 +587,12 @@ export interface IpcInvokeMap {
     | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
     | { ok: false; error: { type: string; message: string } }
 
-  'ollama:modelCapabilities': (payload: { model: string }) => { tools: boolean }
+  'ollama:modelCapabilities': (payload: { model: string }) => {
+    tools: boolean
+    thinking?: boolean
+    contextLength?: number
+    layerCount?: number
+  }
   'ollama:pull': (payload: { model: string }) => OllamaPullResult
 
   'ollama:delete': (payload: { model: string }) => OllamaDeleteResult

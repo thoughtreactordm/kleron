@@ -12,13 +12,16 @@ export const agentsApi = {
   delegatorSuggestLadder: () => invokeIpc('delegator:suggestLadder'),
   // Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one.
   delegatorGeminiModels: () => invokeIpc('delegator:geminiModels'),
+  // A chat title from the chat brand's cheapest model, when no Ollama model can name it; null when none.
+  chatTitleFromModel: (input: { brand: string; text: string }) =>
+    invokeIpc('chat:titleFromModel', input),
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () => invokeIpc('mcpLibrary:list'),
 
   // Ollama IPC (OLLA-01)
-  ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
-    invokeIpc('ollama:generate', { prompt, model, format }),
+  ollamaGenerate: (prompt: string, model: string, format?: 'json', images?: string[]) =>
+    invokeIpc('ollama:generate', { prompt, model, format, images }),
   ollamaChat: (
     messages: Array<{ role: string; content: string }>,
     model: string,

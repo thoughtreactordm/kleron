@@ -85,3 +85,37 @@ describe('kleron_delegate task class', () => {
     expect(params).not.toHaveProperty('taskClass')
   })
 })
+
+describe('kleron_delegate runtime', () => {
+  it('passes the normalized override to the job', async () => {
+    h.resolve.mockResolvedValue({ id: 'ollama:qwen3.8:27b-gpu', source: 'explicit' })
+
+    const params = await startedWith({
+      model: 'ollama:qwen3.8:27b-gpu',
+      runtime: { think: 'off', numPredict: 1, numCtx: 32768 }
+    })
+
+    expect(params.runtime).toEqual({ think: 'off', numPredict: 16, numCtx: 32768 })
+  })
+
+  it('starts no job when the model is not an Ollama model', async () => {
+    h.resolve.mockResolvedValue({ id: 'claude:haiku', source: 'explicit' })
+
+    const result = await delegate.handler(
+      { prompt: 'p', model: 'claude:haiku', runtime: { think: 'off' } } as never,
+      ctx
+    )
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toContain('Ollama models only')
+    expect(h.start).not.toHaveBeenCalled()
+  })
+
+  it('carries no runtime when none is passed', async () => {
+    h.resolve.mockResolvedValue({ id: 'ollama:qwen3.8:27b-gpu', source: 'explicit' })
+
+    const params = await startedWith({ model: 'ollama:qwen3.8:27b-gpu' })
+
+    expect(params).not.toHaveProperty('runtime')
+  })
+})

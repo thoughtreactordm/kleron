@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn } from 'child_process'
 import { settingsService } from './SettingsService'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
@@ -15,10 +15,11 @@ export interface OllamaModelProbe {
   thinkLevels?: boolean
   /** Native context window (`model_info.*.context_length`); undefined = unknown. */
   contextLength?: number
+  /** Layers Ollama can place on the GPU: `<arch>.block_count` plus the output layer. */
+  layerCount?: number
 }
 
 export class OllamaService {
-  private startingProcess: ChildProcess | null = null
   private activeStreams = new Map<string, AbortController>()
   private activePulls = new Map<string, AbortController>()
   /** Cache of `/api/show` probe results — stable per installed model. */
@@ -33,7 +34,18 @@ export class OllamaService {
   async generate(
     prompt: string,
     model: string,
-    options?: { format?: 'json'; timeoutMs?: number }
+    options?: {
+      format?: 'json'
+      timeoutMs?: number
+      /** Base64 images, for a vision model. */
+      images?: string[]
+      /** Runtime fields from `toOllamaWire` (options, think, keep_alive). */
+      wire?: {
+        options?: Record<string, number>
+        think?: boolean | string
+        keep_alive?: string | number
+      }
+    }
   ): Promise<string> {
     return this.callWithAutoStart(async () => {
       const url = `${this.getBaseUrl()}/api/generate`
@@ -41,7 +53,9 @@ export class OllamaService {
         model,
         prompt,
         stream: false,
-        ...(options?.format ? { format: options.format } : {})
+        ...(options?.format ? { format: options.format } : {}),
+        ...(options?.images?.length ? { images: options.images } : {}),
+        ...(options?.wire ?? {})
       }
       const res = await fetch(url, {
         method: 'POST',
@@ -228,12 +242,16 @@ export class OllamaService {
         (Array.isArray(details?.families) && details.families.includes('gpt-oss')) ||
         /^gpt-oss/i.test(model)
       const thinking = caps.includes('thinking')
+      // Architecture-qualified on purpose: a vision tower has its own `*.vision.block_count`.
+      const arch = info.model_info?.['general.architecture']
+      const blocks = typeof arch === 'string' ? info.model_info?.[`${arch}.block_count`] : undefined
       const probe: OllamaModelProbe = {
         tools: caps.includes('tools'),
         vision: caps.includes('vision'),
         thinking,
         ...(thinking && isGptOss && { thinkLevels: true }),
-        contextLength: parseOllamaContextLength(info)
+        contextLength: parseOllamaContextLength(info),
+        ...(typeof blocks === 'number' && { layerCount: blocks + 1 })
       }
       this.probeCache.set(model, probe)
       return probe
@@ -375,23 +393,44 @@ export class OllamaService {
     )
   }
 
+  /** The auto-start in flight, shared by every call that hits a refused connection. */
+  private autoStart: Promise<void> | null = null
+  /** When the last auto-start failed; calls inside the cooldown fail at once. */
+  private autoStartFailedAt = 0
+
   private async tryAutoStart(): Promise<void> {
-    try {
-      this.startingProcess = spawn('ollama', ['serve'], {
+    if (Date.now() - this.autoStartFailedAt < 60_000) throw new OllamaNotReadyError()
+    this.autoStart ??= this.startOllama()
+      .catch((err) => {
+        this.autoStartFailedAt = Date.now()
+        throw err
+      })
+      .finally(() => {
+        this.autoStart = null
+      })
+    return this.autoStart
+  }
+
+  private async startOllama(): Promise<void> {
+    // No shell: through `cmd` the server opens a visible terminal window that `windowsHide`
+    // does not hide, and a missing binary only shows up after the poll times out. Without
+    // it, a missing `ollama` is an ENOENT `error` event straight away.
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('ollama', ['serve'], {
         detached: true,
         stdio: 'ignore',
-        shell: true
+        windowsHide: true
       })
-      this.startingProcess.unref()
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      if (msg.includes('ENOENT')) {
-        throw new OllamaNotInstalledError()
-      }
-      throw e
-    }
+      child.once('error', (e: NodeJS.ErrnoException) =>
+        reject(e.code === 'ENOENT' ? new OllamaNotInstalledError() : e)
+      )
+      child.once('spawn', () => {
+        child.unref()
+        resolve()
+      })
+    })
 
-    // Poll until ready or timeout (~5s)
+    // Poll until ready or timeout (~5s). A failed start puts later calls into a 1-minute cooldown.
     const start = Date.now()
     while (Date.now() - start < 5000) {
       await new Promise((r) => setTimeout(r, 500))

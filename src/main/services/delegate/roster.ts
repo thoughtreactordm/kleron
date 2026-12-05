@@ -44,6 +44,7 @@ import {
 import type { DelegateIdAvailability, DelegateModelId, KnownDelegateIds } from './modelIds'
 import { validateLadder } from './router/ladder'
 import { suggestLadder } from './router/suggestLadder'
+import { knownModelTier } from './router/orchestratorTier'
 import type { RouteDeps } from './router/types'
 
 /** Installed Ollama models with tools + context window, or null when Ollama is down. */
@@ -296,6 +297,17 @@ export async function delegateAvailability(id: string): Promise<DelegateIdAvaila
   if (entry.runnable) return { ok: true }
   const available = availableIds(brand, sources)
   return { ok: false, reason: entry.reason, ...(available && { available }) }
+}
+
+/**
+ * The cheapest model a delegate brand can run right now: the first id in its
+ * known list whose family is cheap-tier by name (haiku, flash, -mini, nano).
+ * Null when the brand lists nothing cheap, so callers skip the model call
+ * rather than guess an id the brand may not accept.
+ */
+export function cheapestDelegateModel(brand: string): string | null {
+  const known = knownDelegateIds().find((k) => k.brand === brand)
+  return known?.ids.find((m) => knownModelTier(m.id) === 'cheap')?.id ?? null
 }
 
 // ── What Kleron knows without asking anyone ──────────────────────────────────

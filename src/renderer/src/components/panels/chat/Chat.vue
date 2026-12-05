@@ -1338,12 +1338,18 @@ function onContextCardAction(action: string, card: ContextCard): void {
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
+  // A hint the user wrote names the message best; then each card's own title
+  // (a paste's first line), since every card of a type shares its default hint.
   const cards = convPinnedCards.value
-  const hints = cards.map((c) => resolveCardHint(c).trim()).filter(Boolean)
-  if (hints.length === 1) return hints[0]!
-  if (hints.length > 1) return hints.join(' · ')
+  const custom = cards
+    .filter(isCustomCardHint)
+    .map((c) => resolveCardHint(c).trim())
+    .filter(Boolean)
+  if (custom.length) return custom.join(' · ')
   const titles = cards.map((c) => c.title.trim()).filter(Boolean)
-  return titles.join(' · ') || 'Pinned context'
+  if (titles.length) return titles.join(' · ')
+  const hints = cards.map((c) => resolveCardHint(c).trim()).filter(Boolean)
+  return hints.join(' · ') || 'Pinned context'
 }
 
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
