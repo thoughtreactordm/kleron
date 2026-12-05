@@ -53,7 +53,12 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     labels: card.labels,
     order: card.order,
     ...(card.blocked ? { blocked: true } : {}),
-    ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {})
+    ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {}),
+    ...(card.wave ? { wave: card.wave } : {}),
+    ...(card.repo ? { repo: card.repo } : {}),
+    ...(card.branch ? { branch: card.branch } : {}),
+    ...(card.prUrl ? { prUrl: card.prUrl } : {}),
+    ...(card.ticketKey ? { ticketKey: card.ticketKey } : {})
   }
 }
 
@@ -167,6 +172,11 @@ const specField = z
   .string()
   .optional()
   .describe('Wiki doc name of this workstream\'s spec (e.g. "spec-kanban-v2")')
+
+const ticketKeyField = z
+  .string()
+  .optional()
+  .describe('Optional external Story / ticket key (e.g. "PROJ-123")')
 
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
@@ -292,6 +302,17 @@ export const kanbanCreateCard = defineTool({
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
     blocked: z.boolean().optional().describe('Mark the card blocked in its current column'),
     blockedReason: z.string().optional().describe('Short explanation of what is blocking the card'),
+    wave: z
+      .string()
+      .optional()
+      .describe('Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend")'),
+    repo: z
+      .string()
+      .optional()
+      .describe('Workspace folder name/id this card targets in a multi-repo workspace'),
+    branch: z.string().optional().describe('Git branch associated with this card'),
+    prUrl: z.string().optional().describe('Pull request URL associated with this card'),
+    ticketKey: z.string().optional().describe('Optional external sub-task key (e.g. "PROJ-124")'),
     body: z.string().optional().describe('Markdown description / body of the card')
   },
   hubScope: 'write',
@@ -310,6 +331,11 @@ export const kanbanCreateCard = defineTool({
       effort,
       blocked,
       blockedReason,
+      wave,
+      repo,
+      branch,
+      prUrl,
+      ticketKey,
       body
     },
     ctx
@@ -340,6 +366,11 @@ export const kanbanCreateCard = defineTool({
         effort,
         blocked,
         blockedReason,
+        wave,
+        repo,
+        branch,
+        prUrl,
+        ticketKey,
         body
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -391,6 +422,25 @@ export const kanbanUpdateCard = defineTool({
       .string()
       .optional()
       .describe('Short explanation of what is blocking the card; "" clears it'),
+    wave: z
+      .string()
+      .optional()
+      .describe('Optional wave / phase tag within a workstream; "" clears it'),
+    repo: z
+      .string()
+      .optional()
+      .describe(
+        'Workspace folder name/id this card targets in a multi-repo workspace; "" clears it'
+      ),
+    branch: z.string().optional().describe('Git branch associated with this card; "" clears it'),
+    prUrl: z
+      .string()
+      .optional()
+      .describe('Pull request URL associated with this card; "" clears it'),
+    ticketKey: z
+      .string()
+      .optional()
+      .describe('Optional external sub-task key (e.g. "PROJ-124"); "" clears it'),
     body: z.string().optional().describe('Replace the markdown body'),
     order: z.number().optional().describe('Position within the column'),
     humanInstructed: z
@@ -414,6 +464,11 @@ export const kanbanUpdateCard = defineTool({
       effort,
       blocked,
       blockedReason,
+      wave,
+      repo,
+      branch,
+      prUrl,
+      ticketKey,
       body,
       order,
       humanInstructed
@@ -445,6 +500,11 @@ export const kanbanUpdateCard = defineTool({
         ...(effort !== undefined ? { effort } : {}),
         ...(blocked !== undefined ? { blocked } : {}),
         ...(blockedReason !== undefined ? { blockedReason } : {}),
+        ...(wave !== undefined ? { wave } : {}),
+        ...(repo !== undefined ? { repo } : {}),
+        ...(branch !== undefined ? { branch } : {}),
+        ...(prUrl !== undefined ? { prUrl } : {}),
+        ...(ticketKey !== undefined ? { ticketKey } : {}),
         body,
         order
       })
@@ -851,6 +911,7 @@ export const workstreamCreate = defineTool({
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
       ),
     spec: specField,
+    ticketKey: ticketKeyField,
     humanInstructed: z
       .boolean()
       .optional()
@@ -861,7 +922,17 @@ export const workstreamCreate = defineTool({
   hubScope: 'write',
   gate: gateWorkstreams,
   async handler(
-    { name, tag, description, color, dependsOn, integrationBranch, spec, humanInstructed },
+    {
+      name,
+      tag,
+      description,
+      color,
+      dependsOn,
+      integrationBranch,
+      spec,
+      ticketKey,
+      humanInstructed
+    },
     ctx
   ) {
     const gate = await gateOr(
@@ -882,7 +953,8 @@ export const workstreamCreate = defineTool({
         color,
         dependsOn,
         integrationBranch,
-        spec
+        spec,
+        ticketKey
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
@@ -911,11 +983,17 @@ export const workstreamUpdate = defineTool({
       .describe(
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
       ),
-    spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it')
+    spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it'),
+    ticketKey: ticketKeyField.describe(
+      'Optional external Story / ticket key (e.g. "PROJ-123"); "" clears it'
+    )
   },
   hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ tag, name, description, color, order, dependsOn, integrationBranch, spec }, ctx) {
+  async handler(
+    { tag, name, description, color, order, dependsOn, integrationBranch, spec, ticketKey },
+    ctx
+  ) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_update',
@@ -932,7 +1010,8 @@ export const workstreamUpdate = defineTool({
         ...(order !== undefined ? { order } : {}),
         ...(dependsOn !== undefined ? { dependsOn } : {}),
         ...(integrationBranch !== undefined ? { integrationBranch } : {}),
-        ...(spec !== undefined ? { spec } : {})
+        ...(spec !== undefined ? { spec } : {}),
+        ...(ticketKey !== undefined ? { ticketKey } : {})
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {

@@ -224,6 +224,16 @@ export interface KanbanCard {
   blocked?: boolean
   /** Short explanation of what is blocking this card. */
   blockedReason?: string
+  /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  repo?: string
+  /** Git branch associated with this card. */
+  branch?: string
+  /** Pull request URL associated with this card. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). */
+  ticketKey?: string
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -264,6 +274,16 @@ export interface KanbanCardCreate {
   blocked?: boolean
   /** Short explanation of what is blocking this card. */
   blockedReason?: string
+  /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  repo?: string
+  /** Git branch associated with this card. */
+  branch?: string
+  /** Pull request URL associated with this card. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). */
+  ticketKey?: string
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -292,6 +312,16 @@ export interface KanbanCardUpdate {
   blocked?: boolean
   /** Short explanation of what is blocking this card. An empty string clears it. */
   blockedReason?: string
+  /** Optional wave / phase tag within a workstream. An empty string clears it. */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace. An empty string clears it. */
+  repo?: string
+  /** Git branch associated with this card. An empty string clears it. */
+  branch?: string
+  /** Pull request URL associated with this card. An empty string clears it. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). An empty string clears it. */
+  ticketKey?: string
   body?: string
   order?: number
 }
@@ -376,6 +406,8 @@ export interface Workstream {
   integrationBranch?: string
   /** The wiki doc name of this workstream's spec (e.g. `spec-spec-to-ship`). */
   spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`; spec-kanban-v2 V5, V8). */
+  ticketKey?: string
 }
 
 /**
@@ -418,6 +450,8 @@ export interface WorkstreamCreate {
   integrationBranch?: string
   /** Wiki doc name of the workstream's spec. */
   spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`). */
+  ticketKey?: string
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -431,6 +465,8 @@ export interface WorkstreamUpdate {
   integrationBranch?: string
   /** Wiki doc name of the workstream's spec. An empty string clears it. */
   spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`). An empty string clears it. */
+  ticketKey?: string
 }
 
 /**

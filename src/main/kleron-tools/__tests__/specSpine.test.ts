@@ -74,6 +74,7 @@ import type { KleronTool, KleronToolContext } from '../core'
 import {
   kanbanCreateCard,
   kanbanGetCard,
+  kanbanListCards,
   kanbanUpdateCard,
   workstreamCreate,
   workstreamList,
@@ -130,6 +131,87 @@ describe('tool schemas', () => {
     expect(parses(workstreamUpdate, { tag: 'W1', spec: '' })).toBe(true)
     expect(parses(workstreamCreate, { name: 'W', spec: 3 })).toBe(false)
   })
+
+  it('card create and update accept phase 1 metadata fields', () => {
+    const keys = ['wave', 'repo', 'branch', 'prUrl', 'ticketKey']
+    for (const tool of [kanbanCreateCard, kanbanUpdateCard]) {
+      expect(Object.keys(tool.inputSchema)).toEqual(expect.arrayContaining(keys))
+    }
+    const fields = {
+      wave: 'Wave 1',
+      repo: 'backend',
+      branch: 'feat/PROJ-124-paging',
+      prUrl: 'https://github.com/acme/backend/pull/42',
+      ticketKey: 'PROJ-124'
+    }
+    expect(parses(kanbanCreateCard, { title: 'T', ...fields })).toBe(true)
+    expect(parses(kanbanUpdateCard, { taskId: 'X', ...fields })).toBe(true)
+    expect(parses(kanbanCreateCard, { title: 'T', wave: 1 })).toBe(false)
+    expect(parses(kanbanUpdateCard, { taskId: 'X', prUrl: true })).toBe(false)
+  })
+
+  it('workstream create and update accept ticketKey', () => {
+    expect(parses(workstreamCreate, { name: 'W', ticketKey: 'PROJ-123' })).toBe(true)
+    expect(parses(workstreamUpdate, { tag: 'W1', ticketKey: '' })).toBe(true)
+    expect(parses(workstreamCreate, { name: 'W', ticketKey: 123 })).toBe(false)
+  })
+})
+
+describe('card phase 1 metadata through the tools', () => {
+  it('create echoes metadata in summary, get_card and list_cards read them back, update replaces and clears them', async () => {
+    const created = await call(kanbanCreateCard, {
+      title: 'Metadata card',
+      wave: 'Wave 1',
+      repo: 'api',
+      branch: 'feat/PROJ-124-api',
+      prUrl: 'https://github.com/acme/api/pull/7',
+      ticketKey: 'PROJ-124'
+    })
+    const expected = {
+      wave: 'Wave 1',
+      repo: 'api',
+      branch: 'feat/PROJ-124-api',
+      prUrl: 'https://github.com/acme/api/pull/7',
+      ticketKey: 'PROJ-124'
+    }
+    expect(created).toMatchObject(expected)
+    expect(await call(kanbanGetCard, { taskId: created.taskId })).toMatchObject(expected)
+
+    const listed = (await call(kanbanListCards, {})) as Array<{ taskId: string }>
+    expect(listed.find((c) => c.taskId === created.taskId)).toMatchObject(expected)
+
+    const updated = await call(kanbanUpdateCard, {
+      taskId: created.taskId,
+      wave: 'Wave 2',
+      prUrl: 'https://github.com/acme/api/pull/8'
+    })
+    expect(updated).toMatchObject({
+      ...expected,
+      wave: 'Wave 2',
+      prUrl: 'https://github.com/acme/api/pull/8'
+    })
+
+    const cleared = await call(kanbanUpdateCard, {
+      taskId: created.taskId,
+      wave: '',
+      repo: '',
+      branch: '',
+      prUrl: '',
+      ticketKey: ''
+    })
+    for (const key of ['wave', 'repo', 'branch', 'prUrl', 'ticketKey']) {
+      expect(cleared).not.toHaveProperty(key)
+    }
+    const reread = await call(kanbanGetCard, { taskId: created.taskId })
+    for (const key of ['wave', 'repo', 'branch', 'prUrl', 'ticketKey']) {
+      expect(reread[key]).toBeUndefined()
+    }
+    const relisted = (await call(kanbanListCards, {})) as Array<Record<string, unknown>>
+    const listedCard = relisted.find((c) => c.taskId === created.taskId)
+    for (const key of ['wave', 'repo', 'branch', 'prUrl', 'ticketKey']) {
+      expect(listedCard).not.toHaveProperty(key)
+    }
+  })
 })
 
 describe('card blocked fields through the tools', () => {
@@ -173,5 +255,28 @@ describe('workstream spec through the tools', () => {
     const updated = await call(workstreamUpdate, { tag: ws.tag, spec: '' })
     expect(updated).not.toHaveProperty('spec')
     expect(new WorkstreamService(() => root).getWorkstream(ws.tag)).not.toHaveProperty('spec')
+  })
+})
+
+describe('workstream ticketKey through the tools', () => {
+  it('create, list and update carry ticketKey, and "" clears it', async () => {
+    const ws = await call(workstreamCreate, { name: 'Checkout', ticketKey: 'PROJ-123' })
+    expect(ws.ticketKey).toBe('PROJ-123')
+    const listed = await call(workstreamList, {})
+    expect(listed.workstreams.find((w: { tag: string }) => w.tag === ws.tag)?.ticketKey).toBe(
+      'PROJ-123'
+    )
+    expect(
+      JSON.parse(readFileSync(join(root, '.kleron', 'workstreams.json'), 'utf8')).workstreams
+    ).toEqual(
+      expect.arrayContaining([expect.objectContaining({ tag: ws.tag, ticketKey: 'PROJ-123' })])
+    )
+
+    const renamed = await call(workstreamUpdate, { tag: ws.tag, ticketKey: 'PROJ-456' })
+    expect(renamed.ticketKey).toBe('PROJ-456')
+
+    const cleared = await call(workstreamUpdate, { tag: ws.tag, ticketKey: '' })
+    expect(cleared).not.toHaveProperty('ticketKey')
+    expect(new WorkstreamService(() => root).getWorkstream(ws.tag)).not.toHaveProperty('ticketKey')
   })
 })

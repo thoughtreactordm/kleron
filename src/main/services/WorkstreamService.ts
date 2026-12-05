@@ -133,7 +133,10 @@ export class WorkstreamService {
         ...(typeof w.integrationBranch === 'string' && w.integrationBranch.trim()
           ? { integrationBranch: w.integrationBranch.trim() }
           : {}),
-        ...(typeof w.spec === 'string' && w.spec.trim() ? { spec: w.spec.trim() } : {})
+        ...(typeof w.spec === 'string' && w.spec.trim() ? { spec: w.spec.trim() } : {}),
+        ...(typeof w.ticketKey === 'string' && w.ticketKey.trim()
+          ? { ticketKey: w.ticketKey.trim() }
+          : {})
       }))
       .sort((a, b) => a.order - b.order)
     const rawVersion = typeof obj.version === 'number' ? obj.version : 1
@@ -274,7 +277,8 @@ export class WorkstreamService {
       ...(input.integrationBranch?.trim()
         ? { integrationBranch: input.integrationBranch.trim() }
         : {}),
-      ...(input.spec?.trim() ? { spec: input.spec.trim() } : {})
+      ...(input.spec?.trim() ? { spec: input.spec.trim() } : {}),
+      ...(input.ticketKey?.trim() ? { ticketKey: input.ticketKey.trim() } : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -317,6 +321,11 @@ export class WorkstreamService {
       const spec = patch.spec?.trim()
       if (spec) ws.spec = spec
       else delete ws.spec
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'ticketKey')) {
+      const ticketKey = patch.ticketKey?.trim()
+      if (ticketKey) ws.ticketKey = ticketKey
+      else delete ws.ticketKey
     }
 
     this.writeStore(store)
