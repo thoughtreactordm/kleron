@@ -168,6 +168,20 @@ describe('resolveOllamaRuntime', () => {
     ).toBe(60)
   })
 
+  it('picks the next placement up from an unsorted list, among other models’ profiles', () => {
+    const at = (numCtx: number, numGpu: number): object => ({ numCtx, numGpu })
+    const profiles = {
+      other: { numGpu: 1, placements: [at(8192, 2)] },
+      m: { placements: [at(65536, 30), at(8192, 64), at(32768, 48), at(16384, 56)] }
+    }
+    const gpu = (numCtx: number): number | undefined =>
+      resolveOllamaRuntime('m', 'chat', profiles, { numCtx }, facts).numGpu
+    expect(gpu(16384)).toBe(56)
+    expect(gpu(20000)).toBe(48)
+    expect(gpu(4096)).toBe(64)
+    expect(gpu(131072)).toBeUndefined()
+  })
+
   it('takes keep-alive from the profile, then the fallback', () => {
     expect(
       resolveOllamaRuntime('m', 'chat', { m: { keepAlive: '-1' } }, { keepAlive: '5m' }, facts)
