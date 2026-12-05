@@ -402,11 +402,13 @@ export class JiraAdapter implements TrackerAdapter {
   ): Promise<T> {
     let response = await this.performGet(`${ctx.apiBase}/${pathAndQuery}`, ctx.headers)
 
-    // Scoped Jira Cloud API tokens return 401 on `<site>.atlassian.net/rest/api/3` and must
-    // call `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3` instead. Conversely, if a
-    // user switches from a scoped token back to a classic token, fall back to the site URL.
-    if (response.status === 401 && ctx.authMode === 'cloud') {
-      if (!ctx.usingScopedGateway) {
+    // Scoped Jira Cloud API tokens are rejected on `<site>.atlassian.net/rest/api/3` (returning
+    // 401 on `/myself` & `/search/jql`, and 404 on `/issue/{key}` due to Jira's anti-enumeration
+    // policy) and must call `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3` instead.
+    // Conversely, if a user switches from a scoped token back to a classic token, fall back to
+    // the site URL on 401.
+    if (ctx.authMode === 'cloud') {
+      if (!ctx.usingScopedGateway && (response.status === 401 || response.status === 404)) {
         const scopedBase = await this.resolveCloudScopedApiBase(ctx.baseUrl)
         if (scopedBase) {
           const retry = await this.performGet(`${scopedBase}/${pathAndQuery}`, ctx.headers)
@@ -419,11 +421,13 @@ export class JiraAdapter implements TrackerAdapter {
               403,
               `${context} — scoped token may be missing read:jira-work or read:jira-user`
             )
-          } else {
+          } else if (response.status === 401) {
             response = retry
           }
+          // When initial status was 404 (e.g. classic token + genuinely missing issue) and the
+          // scoped gateway retry did not succeed, keep the original 404 response.
         }
-      } else {
+      } else if (ctx.usingScopedGateway && response.status === 401) {
         this.scopedApiBaseBySite.delete(ctx.baseUrl)
         const retry = await this.performGet(
           `${ctx.baseUrl}/rest/api/3/${pathAndQuery}`,

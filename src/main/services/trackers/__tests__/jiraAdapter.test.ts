@@ -439,4 +439,69 @@ describe('JiraAdapter error classification & testConnection', () => {
       'https://api.atlassian.com/ex/jira/cloud-uuid-123/rest/api/3/issue/PROJ-7'
     )
   })
+
+  it('falls back to the cloudId gateway when a cold issue fetch returns 404 for a scoped token', async () => {
+    const calls: string[] = []
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.startsWith('https://acme.atlassian.net/rest/api/3/issue/PROJ-8')) {
+        return new Response('', { status: 404 })
+      }
+      if (url === 'https://acme.atlassian.net/_edge/tenant_info') {
+        return jsonResponse({ cloudId: 'cloud-uuid-456' })
+      }
+      if (
+        url.startsWith('https://api.atlassian.com/ex/jira/cloud-uuid-456/rest/api/3/issue/PROJ-8')
+      ) {
+        return jsonResponse({
+          key: 'PROJ-8',
+          fields: {
+            summary: 'Cold scoped fetch works',
+            description: null,
+            status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+            labels: [],
+            subtasks: [],
+            updated: '2026-12-05T10:00:00.000Z'
+          }
+        })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    const ticket = await adapter.fetch({
+      key: 'PROJ-8',
+      url: 'https://acme.atlassian.net/browse/PROJ-8'
+    })
+    expect(ticket.title).toBe('Cold scoped fetch works')
+    expect(calls).toEqual([
+      expect.stringContaining('https://acme.atlassian.net/rest/api/3/issue/PROJ-8'),
+      'https://acme.atlassian.net/_edge/tenant_info',
+      expect.stringContaining(
+        'https://api.atlassian.com/ex/jira/cloud-uuid-456/rest/api/3/issue/PROJ-8'
+      )
+    ])
+  })
+
+  it('preserves 404 not-found when a classic token fetches a nonexistent issue', async () => {
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      if (url === 'https://acme.atlassian.net/_edge/tenant_info') {
+        return jsonResponse({ cloudId: 'cloud-uuid-789' })
+      }
+      if (url.startsWith('https://api.atlassian.com/ex/jira/')) {
+        return new Response('', { status: 401 })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    await expect(
+      adapter.fetch({ key: 'PROJ-404', url: 'https://acme.atlassian.net/browse/PROJ-404' })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof TrackerError && err.code === 'not-found' && err.status === 404
+    )
+  })
 })
