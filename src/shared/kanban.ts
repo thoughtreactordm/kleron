@@ -9,6 +9,7 @@
 
 import type { ReasoningEffort } from './modelCapabilities'
 import type { ChecksState } from './checks'
+import type { WorkstreamTicketBinding } from './trackers'
 
 /** Reasoning-effort tokens accepted on a card's `effort` field (validation set). */
 export const KANBAN_AGENT_EFFORTS: ReasoningEffort[] = [
@@ -472,6 +473,8 @@ export interface Workstream {
   spec?: string
   /** Optional external Story / ticket key (e.g. `PROJ-123`; spec-kanban-v2 V5, V8). */
   ticketKey?: string
+  /** Optional pull-only binding to an external Story/Issue (spec-kanban-v2 §5.1, V7). */
+  ticket?: WorkstreamTicketBinding
 }
 
 /**
@@ -516,6 +519,8 @@ export interface WorkstreamCreate {
   spec?: string
   /** Optional external Story / ticket key (e.g. `PROJ-123`). */
   ticketKey?: string
+  /** Optional pull-only binding to an external Story/Issue. */
+  ticket?: WorkstreamTicketBinding
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -531,6 +536,8 @@ export interface WorkstreamUpdate {
   spec?: string
   /** Optional external Story / ticket key (e.g. `PROJ-123`). An empty string clears it. */
   ticketKey?: string
+  /** Bind or update the external Story/Issue; pass `null` to unbind. */
+  ticket?: WorkstreamTicketBinding | null
 }
 
 /**

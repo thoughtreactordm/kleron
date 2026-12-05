@@ -5,6 +5,7 @@
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { KanbanBoardStorage, KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type { JiraAuthMode } from '../trackers'
 import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
@@ -627,6 +628,22 @@ export interface SettingsSchema {
   'workstreams.streamsPinning': { left?: string[]; right?: string[] }
   /** Collapsed workstream group keys in the Streams view (header/toolbar-managed, not edited here) */
   'workstreams.streamsCollapsed': string[]
+
+  // Project Management — External Trackers (spec-kanban-v2 §5, §9)
+  /** Enable pull-only external tracker intake (Jira, GitHub Issues, Linear, Link-only) */
+  'trackers.enabled': boolean
+  /** Jira site base URL (e.g. https://company.atlassian.net or a Server/DC host) */
+  'trackers.jira.baseUrl': string
+  /** Jira auth flavor: Cloud REST v3 (email + API token) or Server/DC PAT */
+  'trackers.jira.authMode': JiraAuthMode
+  /** Account email paired with Jira Cloud API token */
+  'trackers.jira.email': string
+  /** Jira Cloud API token or Server/DC Personal Access Token (encrypted at rest) */
+  'trackers.jira.token': string
+  /** Optional GitHub PAT fallback when gh CLI auth is unavailable (encrypted at rest) */
+  'trackers.github.token': string
+  /** Personal Linear API key for read-only GraphQL queries (encrypted at rest) */
+  'trackers.linear.apiKey': string
 
   // Project Management — Archive (.arch/ soft-delete)
   /** Soft-delete wiki docs into `.kleron/wiki/.arch/` instead of unlinking */

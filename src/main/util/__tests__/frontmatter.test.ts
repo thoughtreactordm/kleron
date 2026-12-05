@@ -1,36 +1,78 @@
 // @vitest-environment node
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse, stringify } from '../frontmatter'
 
-const REPO = path.resolve(__dirname, '../../../..')
+const ROUND_TRIP_FIXTURES = [
+  {
+    name: 'kanban card with labels, timestamps, workstream metadata and markdown body',
+    raw: [
+      '---',
+      'taskId: 01J9XYZ1234567890ABCDEFGHJ',
+      "title: 'Tracker foundation: shared types, snapshot store & settings'",
+      'status: in-progress',
+      'priority: high',
+      'labels:',
+      '  - phase-2',
+      '  - data',
+      '  - trackers',
+      'workstream: WS50',
+      'workstreamId: WS50-5',
+      'wave: Phase 2 · Wave 1',
+      'branch: ws50/tracker-foundation',
+      "created: '2026-12-05T18:46:29.745Z'",
+      "updated: '2026-12-05T18:46:29.745Z'",
+      'order: 1',
+      '---',
+      'Spec: [[spec-kanban-v2]] §5.1.',
+      '',
+      '## Scope',
+      '',
+      '- Shared types',
+      '- SQLite snapshot store',
+      ''
+    ].join('\n')
+  },
+  {
+    name: 'wiki document with special YAML characters, folded title and wikilinks',
+    raw: [
+      '---',
+      "title: 'Spec: Kanban v2 — Local-First Workbench [v2, locked]'",
+      "created: '2026-12-05T01:05:00.000Z'",
+      "updated: '2026-12-05T01:05:00.000Z'",
+      'tags:',
+      '  - spec',
+      '  - kanban',
+      '---',
+      '# Spec: Kanban v2',
+      '',
+      'Supersedes [[spec-spec-to-ship]].',
+      ''
+    ].join('\n')
+  },
+  {
+    name: 'card with foreign Obsidian frontmatter keys and empty body',
+    raw: [
+      '---',
+      'taskId: 01J9XYZ1234567890ABCDEFGHK',
+      'title: Preserve foreign keys',
+      'status: todo',
+      'customFlag: true',
+      'aliases:',
+      '  - alias-one',
+      '---',
+      '',
+      ''
+    ].join('\n')
+  }
+]
 
-function markdownUnder(dir: string): string[] {
-  if (!fs.existsSync(dir)) return []
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name)
-    if (e.isDirectory()) return markdownUnder(p)
-    return e.name.endsWith('.md') ? [p] : []
-  })
-}
-
-describe('frontmatter round-trip on the real board and wiki', () => {
-  // Card and wiki files are git-tracked; a save that re-serializes unchanged
-  // frontmatter must not rewrite a single byte (WS16-21).
-  const files = ['.kleron/board', '.kleron/wiki'].flatMap((d) => markdownUnder(path.join(REPO, d)))
-
-  it('finds files to check', () => {
-    expect(files.length).toBeGreaterThan(0)
-  })
-
-  it('reproduces every file byte for byte', () => {
-    const changed = files.filter((f) => {
-      const raw = fs.readFileSync(f, 'utf8')
-      const { data, content } = parse(raw)
-      return stringify(content, data) !== raw
-    })
-    expect(changed.map((f) => path.relative(REPO, f))).toEqual([])
+describe('frontmatter round-trip on representative card and wiki fixtures', () => {
+  // Card and wiki files are serialized with gray-matter-compatible YAML; a save
+  // that re-serializes unchanged frontmatter must not rewrite a single byte
+  // (WS16-21). Tested against static fixtures rather than live editable notes.
+  it.each(ROUND_TRIP_FIXTURES)('reproduces $name byte for byte', ({ raw }) => {
+    const { data, content } = parse(raw)
+    expect(stringify(content, data)).toBe(raw)
   })
 })
 

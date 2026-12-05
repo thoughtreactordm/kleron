@@ -43,6 +43,7 @@ import {
   normalizePartialWorkstreamConfig,
   stripMatchingGlobalWorkstreamConfig
 } from '../../shared/workstreamConfig'
+import { isTrackerProvider, type WorkstreamTicketBinding } from '../../shared/trackers'
 
 /**
  * The narrow slice of {@link WorkstreamService} that KanbanService depends on to
@@ -136,7 +137,11 @@ export class WorkstreamService {
         ...(typeof w.spec === 'string' && w.spec.trim() ? { spec: w.spec.trim() } : {}),
         ...(typeof w.ticketKey === 'string' && w.ticketKey.trim()
           ? { ticketKey: w.ticketKey.trim() }
-          : {})
+          : {}),
+        ...(() => {
+          const ticket = normalizeTicketBinding(w.ticket)
+          return ticket ? { ticket } : {}
+        })()
       }))
       .sort((a, b) => a.order - b.order)
     const rawVersion = typeof obj.version === 'number' ? obj.version : 1
@@ -266,6 +271,8 @@ export class WorkstreamService {
     const order =
       store.workstreams.length === 0 ? 0 : Math.max(...store.workstreams.map((w) => w.order)) + 1
     const dependsOn = normalizeTags(input.dependsOn)
+    const ticket = input.ticket !== undefined ? requireValidTicketBinding(input.ticket) : undefined
+    const ticketKey = input.ticketKey?.trim() || ticket?.key
     const workstream: Workstream = {
       tag,
       name,
@@ -278,7 +285,8 @@ export class WorkstreamService {
         ? { integrationBranch: input.integrationBranch.trim() }
         : {}),
       ...(input.spec?.trim() ? { spec: input.spec.trim() } : {}),
-      ...(input.ticketKey?.trim() ? { ticketKey: input.ticketKey.trim() } : {})
+      ...(ticketKey ? { ticketKey } : {}),
+      ...(ticket ? { ticket } : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -321,6 +329,22 @@ export class WorkstreamService {
       const spec = patch.spec?.trim()
       if (spec) ws.spec = spec
       else delete ws.spec
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'ticket')) {
+      const previousTicketKey = ws.ticket?.key
+      const hasExplicitTicketKey = Object.prototype.hasOwnProperty.call(patch, 'ticketKey')
+      if (patch.ticket === null || patch.ticket === undefined) {
+        delete ws.ticket
+        if (!hasExplicitTicketKey && previousTicketKey && ws.ticketKey === previousTicketKey) {
+          delete ws.ticketKey
+        }
+      } else {
+        const ticket = requireValidTicketBinding(patch.ticket)
+        ws.ticket = ticket
+        if (!hasExplicitTicketKey && (previousTicketKey !== ticket.key || !ws.ticketKey)) {
+          ws.ticketKey = ticket.key
+        }
+      }
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'ticketKey')) {
       const ticketKey = patch.ticketKey?.trim()
@@ -415,6 +439,39 @@ function normalizeTags(tags?: string[]): string[] | undefined {
     )
   ]
   return cleaned.length > 0 ? cleaned : undefined
+}
+
+/**
+ * Normalize a persisted or incoming `WorkstreamTicketBinding` to its 5 allowed
+ * fields only so full ticket snapshots never leak into `.kleron/workstreams.json`.
+ */
+function normalizeTicketBinding(raw: unknown): WorkstreamTicketBinding | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  if (!isTrackerProvider(obj.provider)) return undefined
+  const key = typeof obj.key === 'string' ? obj.key.trim() : ''
+  const url = typeof obj.url === 'string' ? obj.url.trim() : ''
+  if (!key || !url) return undefined
+  const lastFetchedAt =
+    typeof obj.lastFetchedAt === 'string' && obj.lastFetchedAt.trim()
+      ? obj.lastFetchedAt.trim()
+      : undefined
+  const hasDrift = obj.hasDrift === true ? true : undefined
+  return {
+    provider: obj.provider,
+    key,
+    url,
+    ...(lastFetchedAt ? { lastFetchedAt } : {}),
+    ...(hasDrift ? { hasDrift } : {})
+  }
+}
+
+function requireValidTicketBinding(raw: unknown): WorkstreamTicketBinding {
+  const normalized = normalizeTicketBinding(raw)
+  if (!normalized) {
+    throw new Error('Invalid workstream ticket binding: provider, key, and url are required.')
+  }
+  return normalized
 }
 
 /** Write `content` to `filePath` atomically via a same-directory temp + rename. */

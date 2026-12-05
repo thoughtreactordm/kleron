@@ -279,4 +279,28 @@ describe('workstream ticketKey through the tools', () => {
     expect(cleared).not.toHaveProperty('ticketKey')
     expect(new WorkstreamService(() => root).getWorkstream(ws.tag)).not.toHaveProperty('ticketKey')
   })
+
+  it('kleron_workstream_list surfaces bound external ticket summaries', async () => {
+    const svc = new WorkstreamService(() => root)
+    const ws = svc.createWorkstream({
+      name: 'Auth Story',
+      ticket: {
+        provider: 'jira',
+        key: 'PROJ-789',
+        url: 'https://acme.atlassian.net/browse/PROJ-789',
+        lastFetchedAt: '2026-12-05T14:00:00.000Z',
+        hasDrift: true
+      }
+    })
+    const listed = await call(workstreamList, {})
+    const entry = listed.workstreams.find((w: { tag: string }) => w.tag === ws.tag)
+    expect(entry?.ticketKey).toBe('PROJ-789')
+    expect(entry?.ticket).toEqual({
+      provider: 'jira',
+      key: 'PROJ-789',
+      url: 'https://acme.atlassian.net/browse/PROJ-789',
+      lastFetchedAt: '2026-12-05T14:00:00.000Z',
+      hasDrift: true
+    })
+  })
 })

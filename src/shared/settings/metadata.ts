@@ -2053,6 +2053,82 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true
   },
 
+  // ── Project Management — External Trackers ────────────────────────────────
+  {
+    key: 'trackers.enabled',
+    label: 'External Trackers',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pull Stories and issues from Jira, GitHub Issues, Linear, or URLs into Workstreams.',
+    group: 'kanban',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'trackers.jira.baseUrl',
+    label: 'Jira Base URL',
+    valueType: 'string',
+    default: '',
+    description:
+      'Your Jira site URL, e.g. https://company.atlassian.net or a Server/Data Center host.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.authMode',
+    label: 'Jira Auth Mode',
+    valueType: 'string',
+    default: 'cloud',
+    enum: ['cloud', 'pat'],
+    description:
+      'Jira Cloud uses email + API token (REST v3); Server and Data Center use a Personal Access Token.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.email',
+    label: 'Jira Email',
+    valueType: 'string',
+    default: '',
+    description:
+      'Account email paired with your Jira Cloud API token (not used for Server/DC PATs).',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.token',
+    label: 'Jira API Token',
+    valueType: 'string',
+    default: '',
+    description:
+      'Jira Cloud API token or Server/DC Personal Access Token. Stored encrypted via the OS keyring.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.github.token',
+    label: 'GitHub Token (Fallback)',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional GitHub PAT used when the gh CLI is unavailable or signed out. Stored encrypted.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.linear.apiKey',
+    label: 'Linear API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Personal Linear API key for read-only GraphQL issue lookups. Stored encrypted via the OS keyring.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+
   // ── Project Management — Archive (.arch/ soft-delete) ─────────────────────
   {
     key: 'archive.wiki',
