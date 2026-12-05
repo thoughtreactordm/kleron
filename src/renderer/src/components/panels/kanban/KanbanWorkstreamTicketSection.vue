@@ -192,6 +192,7 @@
               <MarkdownViewer
                 v-if="ticket.description.trim()"
                 :content="ticket.description"
+                compact
                 class="max-h-60 rounded-md ring-1 ring-default"
               />
               <p

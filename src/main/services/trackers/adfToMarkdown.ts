@@ -118,7 +118,20 @@ function renderInline(nodes: AdfNode[], inTableCell = false): string {
     switch (node.type) {
       case 'text': {
         const text = typeof node.text === 'string' ? node.text : ''
-        out += applyMarks(text, node.marks)
+        const hasCode = Array.isArray(node.marks) && node.marks.some((m) => m?.type === 'code')
+        if (!hasCode && /[\r\n]/.test(text)) {
+          // Jira's WYSIWYG editor occasionally stores literal `\n` inside a text run (e.g. from
+          // paste). Convert each line individually so marks and Markdown hard breaks survive
+          // `breaks: false` rendering.
+          const lineBreak = inTableCell ? '<br>' : '  \n'
+          out += text
+            .replace(/\r\n/g, '\n')
+            .split('\n')
+            .map((segment) => applyMarks(segment, node.marks))
+            .join(lineBreak)
+        } else {
+          out += applyMarks(text, node.marks)
+        }
         break
       }
       case 'hardBreak': {

@@ -50,6 +50,11 @@ describe('adfToMarkdown', () => {
     )
   })
 
+  it('preserves literal newlines embedded inside ADF text runs as Markdown hard breaks', () => {
+    const input = doc(p(t('First line\nSecond line', [{ type: 'strong' }])))
+    expect(adfToMarkdown(input)).toBe('**First line**  \n**Second line**')
+  })
+
   it('applies inline text marks and preserves surrounding whitespace outside delimiters', () => {
     const input = doc(
       p(
