@@ -8,6 +8,21 @@
       @create="startCreate"
     >
       <template #badge="slotProps">
+        <UBadge
+          v-if="slotProps.workstream.ticket?.hasDrift"
+          color="warning"
+          variant="subtle"
+          size="sm"
+          icon="i-lucide-git-compare-arrows"
+          label="Ticket updated"
+          role="button"
+          tabindex="0"
+          class="cursor-pointer"
+          data-testid="workstream-list-drift-badge"
+          @click.stop.prevent="kanban.openDriftModal(slotProps.workstream.tag)"
+          @keydown.enter.stop.prevent="kanban.openDriftModal(slotProps.workstream.tag)"
+          @keydown.space.stop.prevent="kanban.openDriftModal(slotProps.workstream.tag)"
+        />
         <slot
           name="badge"
           v-bind="slotProps"
@@ -41,6 +56,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Workstream } from '@shared/kanban'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import KanbanWorkstreamList from './KanbanWorkstreamList.vue'
 import KanbanWorkstreamDetail from './KanbanWorkstreamDetail.vue'
 import KanbanWorkstreamDeleteModal from './KanbanWorkstreamDeleteModal.vue'
@@ -49,6 +65,7 @@ type PanelView = 'list' | 'detail'
 type DetailMode = 'read' | 'edit' | 'create'
 
 const sidePanel = useKanbanSidePanel()
+const kanban = useKanbanStore()
 
 const view = ref<PanelView>('list')
 const detailMode = ref<DetailMode>('read')

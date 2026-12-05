@@ -361,17 +361,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import type { Workstream } from '@shared/kanban'
-import type {
-  NormalizedTicket,
-  TicketSnapshotView,
-  TicketStatusCategory,
-  TrackerParsedUrl,
-  TrackerProvider
-} from '@shared/trackers'
+import type { NormalizedTicket, TicketSnapshotView, TrackerParsedUrl } from '@shared/trackers'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
+import {
+  providerBadgeColor,
+  providerIcon,
+  providerLabel,
+  statusBadgeColor
+} from '@renderer/utils/trackerUi'
 import { WORKSTREAM_COLORS, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import {
   pluralizeTypeName,
@@ -479,58 +479,6 @@ const canSubmit = computed(() => {
   if (targetMode.value === 'bind' && !selectedWorkstreamTag.value) return false
   return true
 })
-
-function providerLabel(provider: TrackerProvider): string {
-  switch (provider) {
-    case 'jira':
-      return 'Jira'
-    case 'github':
-      return 'GitHub'
-    case 'linear':
-      return 'Linear'
-    case 'link':
-      return 'Link'
-  }
-}
-
-function providerIcon(provider: TrackerProvider): string {
-  switch (provider) {
-    case 'jira':
-      return 'i-lucide-ticket'
-    case 'github':
-      return 'i-lucide-github'
-    case 'linear':
-      return 'i-lucide-square-kanban'
-    case 'link':
-      return 'i-lucide-globe'
-  }
-}
-
-function providerBadgeColor(
-  provider: TrackerProvider
-): 'primary' | 'info' | 'secondary' | 'neutral' {
-  switch (provider) {
-    case 'jira':
-      return 'info'
-    case 'github':
-      return 'neutral'
-    case 'linear':
-      return 'secondary'
-    case 'link':
-      return 'neutral'
-  }
-}
-
-function statusBadgeColor(category: TicketStatusCategory): 'success' | 'info' | 'neutral' {
-  switch (category) {
-    case 'done':
-      return 'success'
-    case 'in-progress':
-      return 'info'
-    default:
-      return 'neutral'
-  }
-}
 
 function resetState(): void {
   activeTab.value = 'url'
@@ -739,6 +687,7 @@ async function submit(): Promise<void> {
           })
     })
 
+    kanban.setTicketSnapshot(result.workstream.tag, result.snapshot)
     await kanban.loadWorkstreams()
     toast.add({
       title:

@@ -84,6 +84,11 @@
           </div>
         </div>
 
+        <KanbanWorkstreamTicketSection
+          v-if="workstream.ticket"
+          :workstream="workstream"
+        />
+
         <div class="space-y-1.5">
           <p class="type-section-label text-muted">Description</p>
           <MarkdownViewer
@@ -174,6 +179,7 @@ import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { workstreamColorName } from '@renderer/utils/workstreamLabel'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import KanbanWorkstreamForm from './KanbanWorkstreamForm.vue'
+import KanbanWorkstreamTicketSection from './KanbanWorkstreamTicketSection.vue'
 
 const props = defineProps<{
   mode: 'read' | 'edit' | 'create'
