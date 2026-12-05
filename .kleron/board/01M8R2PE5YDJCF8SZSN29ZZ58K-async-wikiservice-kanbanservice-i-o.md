@@ -1,7 +1,7 @@
 ---
 taskId: 01M8R2PE5YDJCF8SZSN29ZZ58K
 title: Async WikiService & KanbanService I/O
-status: in-progress
+status: in-review
 priority: low
 labels:
   - hardening
@@ -13,9 +13,9 @@ workstreamDependsOn:
   - WS43
 dependsOn:
   - 01M8R2P9FVSVEEWN31A72WGMYS
-order: 2
+order: 1
 created: '2026-12-01T05:54:28.668Z'
-updated: '2026-12-04T21:13:42.496Z'
+updated: '2026-12-04T22:39:09.880Z'
 ---
 Spec: [[spec-codebase-hardening]] §4 Stream C → C2, first bullet, last sentence (placeholder `PRF-4`, D7).
 

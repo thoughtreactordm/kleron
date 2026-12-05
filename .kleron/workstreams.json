@@ -405,6 +405,16 @@
         "WS46"
       ],
       "integrationBranch": "ws49/integration"
+    },
+    {
+      "tag": "WS50",
+      "name": "Kanban v2",
+      "description": "Kanban v2 — Local-First Engineering Workbench ([[spec-kanban-v2]]). Replaces WS43 v1's trigger-column factory with a calm 5-column workbench: Phase 0 Strip & Reset (landed on 0-29-0/integration), Phase 1 Local/gitignored board + wave/repo/branch/PR/ticket metadata, Phase 2 Pull-only external tracker intake (Jira Cloud/DC, GitHub Issues, Linear, Link-only) with Story-as-Workstream and interactive chat refinement, Phase 3 Workspace-wide Inline Diff Review (E1) & Local CI Merge Gate (Core G), Phase 4 Passive local work logs & Tempo-friendly export, and Phase 5 Explicit Spec Reconciliation diff. Target: 0.29.x on 0-29-0/integration.",
+      "color": "emerald",
+      "order": 47,
+      "cardCounter": 4,
+      "integrationBranch": "0-29-0/integration",
+      "spec": "spec-kanban-v2"
     }
   ],
   "config": {
