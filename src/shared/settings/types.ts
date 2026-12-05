@@ -374,6 +374,7 @@ export interface SettingsSchema {
   'chat.defaultCwd': WorkingDirScope
   /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
+  'chat.autoTitleRemote': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
