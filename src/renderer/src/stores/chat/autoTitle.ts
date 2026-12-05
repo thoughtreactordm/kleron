@@ -2,21 +2,46 @@
 
 import { clampTitle, DEFAULT_CHAT_TITLE, DRAFT_KEY, TITLE_MAX } from './shared'
 import type { AutoTitleContext } from './context'
+import { DEFAULT_HELPER_MODEL, OllamaCallError, useOllama } from '@renderer/composables/useOllama'
+import { copyCommandAction, notifyError } from '@renderer/utils/notifyError'
+
+/** The header `contextCards.serialize` puts before pinned context. */
+const CONTEXT_HEADER = /^\[Context: \d+ items? pinned\]\s*/
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
 export function createAutoTitle(c: AutoTitleContext) {
-  const { closedSpaceConvIds, convStates, ownerKeyOf, runConvWrite, settingsStore, summaryOf } = c
+  const { closedSpaceConvIds, convStates, ownerKeyOf, runConvWrite, summaryOf } = c
 
   // ── Auto-titling via Ollama ─────────────────────────────────────────────
   const titledConversations = new Set<string>()
+
+  /** Set once the no-usable-model notice has shown, so it appears once per session. */
+  let reportedNoModel = false
+
+  /**
+   * Say once, with the fix, when Ollama is installed but has no model that can
+   * name chats. An Ollama that is absent or not running is not reported.
+   */
+  function reportNoTitleModel(err: unknown): void {
+    if (reportedNoModel || !(err instanceof OllamaCallError) || err.type !== 'MODEL_NOT_FOUND')
+      return
+    reportedNoModel = true
+    notifyError({
+      title: 'Ollama has no model that can name chats',
+      error: err,
+      description: `Chats keep their first line as the title. Pull ${DEFAULT_HELPER_MODEL} to have them named.`,
+      actions: [copyCommandAction(`ollama pull ${DEFAULT_HELPER_MODEL}`)]
+    })
+  }
 
   /**
    * Title the chat from its first message, as soon as that message is saved
    * rather than after the first reply. A chat opened from a new tab still
    * reads "New conversation" then, so it takes the message text at once, and
    * the Ollama title replaces that when it comes back.
+   * @param label is the send path's own name for the message (typed text, else an edited card intent, else the card titles); it beats the raw prompt for the first-pass title.
    */
-  async function maybeAutoTitle(conversationId: string): Promise<void> {
+  async function maybeAutoTitle(conversationId: string, label?: string): Promise<void> {
     if (titledConversations.has(conversationId) || closedSpaceConvIds.has(conversationId)) return
 
     const conv = summaryOf(conversationId)
@@ -30,22 +55,27 @@ export function createAutoTitle(c: AutoTitleContext) {
     if (userMessages.length !== 1) return
     titledConversations.add(conversationId)
 
-    const userText = userMessages[0].displayContent || userMessages[0].content
-    const overrides = settingsStore.get('ollama.models') as Record<string, string>
-    const model =
-      overrides?.['chatTitle'] || (settingsStore.get('ollama.model') as string) || 'llama3.2'
+    const first = userMessages[0]
+    const userText = first.displayContent || first.content
+    const firstTitle = clampTitle(label?.trim() || userText)
+    const source = userText.replace(CONTEXT_HEADER, '').slice(0, 800)
+    const images = (first.parts ?? []).flatMap((p) =>
+      p.type === 'image' ? [p.dataUri.replace(/^data:[^,]*,/, '')] : []
+    )
 
-    const prompt = `Generate a short, descriptive title (max ${TITLE_MAX - 10} characters) for a conversation that starts with this message. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${userText.slice(0, 800)}`
+    const prompt = `Generate a short, descriptive title (max ${TITLE_MAX - 10} characters) for a conversation that starts with this message. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${source}${images.length ? '\n\n(The message includes the attached image.)' : ''}`
 
     try {
       if (conv?.title === DEFAULT_CHAT_TITLE) {
-        await setAutoTitle(conversationId, clampTitle(userText), 'Naming chat')
+        await setAutoTitle(conversationId, firstTitle, 'Naming chat')
       }
-      const res = await window.api.ollamaGenerate(prompt, model)
-      if (!res.ok) throw new Error(res.error.message)
-      await setAutoTitle(conversationId, clampTitle(res.result), 'Updating chat title')
+      const result = await useOllama().generate(prompt, 'chatTitle', { images })
+      // A model that echoes the context header back has named nothing.
+      if (CONTEXT_HEADER.test(result.trim())) return
+      await setAutoTitle(conversationId, clampTitle(result), 'Updating chat title')
     } catch (err) {
-      console.debug('[auto-title] Ollama unavailable, keeping fallback title:', err)
+      reportNoTitleModel(err)
+      console.debug('[auto-title] Ollama unavailable:', err)
     }
   }
 
