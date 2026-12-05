@@ -13,3 +13,4 @@ updated: '2026-12-05T07:43:40.029Z'
   - Next/Previous panel group keyboard shortcut throws parentElement error
   - Need a way to view/pause/stop parked Familiar jobs
   - Bugs mentioned in codebase-audit-2026012.md
+  - When model names change while the model selector popover is open, the length of the name pushes our decorative tab/button outwards but the swoop visual element does not follow in suit, causing the UI to look broken and disjointed (will provide screen clips of bug visuals)
