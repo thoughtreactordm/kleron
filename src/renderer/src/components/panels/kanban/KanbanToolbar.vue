@@ -475,7 +475,7 @@ const WORK_OPTIONS: { value: KanbanCardWorkState; label: string; icon: string }[
 ]
 const READINESS_OPTIONS: { value: KanbanCardReadiness; label: string; icon: string }[] = [
   { value: 'ready', label: 'Ready to start', icon: 'i-lucide-circle-play' },
-  { value: 'blocked', label: 'Blocked by a dependency', icon: 'i-lucide-octagon-pause' }
+  { value: 'blocked', label: 'Blocked', icon: 'i-lucide-octagon-pause' }
 ]
 const UPDATED_OPTIONS: { value: KanbanCardRecency; label: string; icon: string }[] = [
   { value: 'today', label: 'Today', icon: 'i-lucide-sun' },

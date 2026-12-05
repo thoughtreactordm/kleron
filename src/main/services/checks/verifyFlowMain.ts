@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
-import { VERIFY_STATUS, type VerifyChatEvent } from '../../../shared/checks'
+import type { VerifyChatEvent } from '../../../shared/checks'
 import type { KanbanCard } from '../../../shared/kanban'
 import { boundTaskIdCache } from '../../kleron-tools/conversation'
 import { getMainWindow } from '../../window/mainWindowRef'
@@ -17,7 +17,7 @@ import { listTaskBindings, releaseChatAssignment } from '../TaskWorktreeService'
 import { broadcast } from '../windowBroadcast'
 import { readChecks } from './checksFile'
 import { checkoutDirOf, checkRunner } from './index'
-import { VerifyFlow } from './verifyFlow'
+import { IN_REVIEW_STATUS, VerifyFlow } from './verifyFlow'
 
 /** IpcEventMap 'checks:verify-chat'. */
 const VERIFY_CHAT_CHANNEL = 'checks:verify-chat'
@@ -71,16 +71,21 @@ export const verifyFlow = new VerifyFlow({
 })
 
 /**
- * K42: a card moved into Verify from another column — a drag, an agent's
- * move, a squad job's finish — runs its checks. Edits to a card already in
- * Verify don't. Returns `card` so write paths can chain it.
+ * V11: a card moved into In Review from another column on a project with checks
+ * runs its checks in-place. Edits to a card already in In Review don't.
+ * Returns `card` so write paths can chain it.
  */
 export function startVerifyOnEntry(
   card: KanbanCard,
   previousStatus: string | undefined,
   pmRoot: string | null | undefined
 ): KanbanCard {
-  if (pmRoot && card.status === VERIFY_STATUS && previousStatus !== VERIFY_STATUS) {
+  if (
+    pmRoot &&
+    card.status === IN_REVIEW_STATUS &&
+    previousStatus !== IN_REVIEW_STATUS &&
+    verifyFlow.verifies(pmRoot)
+  ) {
     verifyFlow.start(pmRoot, card.taskId)
   }
   return card

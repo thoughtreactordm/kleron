@@ -17,7 +17,7 @@ import {
   TRIAGE_STATUS,
   type KanbanCard
 } from '../../shared/kanban'
-import { CHECKS_FILE, VERIFY_STATUS } from '../../shared/checks'
+import { CHECKS_FILE } from '../../shared/checks'
 
 describe('KanbanService', () => {
   let tmp: string
@@ -73,8 +73,6 @@ describe('KanbanService', () => {
       expect(board.version).toBe(KANBAN_BOARD_VERSION)
       expect(board.columns.map((c) => c.id)).toEqual([
         'backlog',
-        'blocked',
-        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -84,7 +82,7 @@ describe('KanbanService', () => {
 
       // Idempotent: a second init does not throw or change the columns.
       const again = await svc.init()
-      expect(again.columns).toHaveLength(8)
+      expect(again.columns).toHaveLength(6)
     })
 
     it('throws when no project is open', async () => {
@@ -165,66 +163,38 @@ describe('KanbanService', () => {
     })
   })
 
-  describe('checks.json and the Verify column (WS43-3)', () => {
+  describe('checks.json in board snapshot (spec-kanban-v2 V11)', () => {
     const checksJson = (): string => path.join(tmp, KLERON_DIR, CHECKS_FILE)
     const writeChecks = (text: string): void => {
       fs.mkdirSync(path.dirname(checksJson()), { recursive: true })
       fs.writeFileSync(checksJson(), text)
     }
-    const columnIds = async (): Promise<string[]> =>
-      (await svc.readBoard()).columns.map((c) => c.id)
 
-    it('never adds Verify to a board without checks', async () => {
+    it('reports missing checks without adding any column', async () => {
       await svc.init()
-      expect(await columnIds()).not.toContain(VERIFY_STATUS)
+      expect((await svc.readBoard()).columns.map((c) => c.id)).not.toContain('verify')
       expect((await svc.getBoard())!.checks).toEqual({ status: 'missing' })
     })
 
-    it('adds Verify between In Progress and In Review when checks.json appears', async () => {
+    it('surfaces valid checks in the snapshot without adding a Verify column', async () => {
       await svc.init()
       writeChecks('{"version":1,"checks":[{"name":"lint","command":"npm run lint"}]}')
-      const ids = await columnIds()
-      expect(ids.indexOf(VERIFY_STATUS)).toBe(ids.indexOf('in-progress') + 1)
-      expect(ids.indexOf('in-review')).toBe(ids.indexOf(VERIFY_STATUS) + 1)
-      const onDisk = JSON.parse(fs.readFileSync(boardJson(), 'utf8'))
-      expect(onDisk.columns.map((c: { id: string }) => c.id)).toEqual(ids)
-      expect(onDisk.columns.map((c: { order: number }) => c.order)).toEqual(ids.map((_, i) => i))
+      expect((await svc.readBoard()).columns.map((c) => c.id)).not.toContain('verify')
       expect((await svc.getBoard())!.checks).toMatchObject({
         status: 'ok',
         checks: [{ name: 'lint' }]
       })
     })
 
-    it('creates a board with Verify when checks.json already exists', async () => {
-      writeChecks('{"version":1,"checks":[]}')
-      expect((await svc.init()).columns.map((c) => c.id)).toContain(VERIFY_STATUS)
-    })
-
-    it('adds Verify for a malformed file and reports the error in the snapshot', async () => {
+    it('reports a malformed checks.json error in the snapshot', async () => {
       await svc.init()
       writeChecks('{ nope')
-      expect(await columnIds()).toContain(VERIFY_STATUS)
       expect((await svc.getBoard())!.checks).toMatchObject({ status: 'invalid' })
-    })
-
-    it('keeps Verify after checks.json is deleted', async () => {
-      await svc.init()
-      writeChecks('{"version":1,"checks":[]}')
-      await svc.readBoard()
-      fs.rmSync(checksJson())
-      expect(await columnIds()).toContain(VERIFY_STATUS)
-    })
-
-    it('accepts cards in Verify', async () => {
-      writeChecks('{"version":1,"checks":[]}')
-      expect((await svc.createCard({ title: 'V', status: VERIFY_STATUS })).status).toBe(
-        VERIFY_STATUS
-      )
     })
   })
 
   describe('readBoard migration', () => {
-    it('migrates a default v1 board to the canonical columns', async () => {
+    it('migrates a default v1 board to the canonical v5 columns', async () => {
       writeBoard({
         version: 1,
         columns: [
@@ -240,8 +210,6 @@ describe('KanbanService', () => {
       expect(board.version).toBe(KANBAN_BOARD_VERSION)
       expect(board.columns.map((column) => column.id)).toEqual([
         'backlog',
-        'blocked',
-        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -268,8 +236,6 @@ describe('KanbanService', () => {
       expect(board.columns.map((column) => column.id)).toEqual([
         'backlog',
         'icebox',
-        'blocked',
-        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
@@ -277,35 +243,73 @@ describe('KanbanService', () => {
         'done'
       ])
       expect(board.columns.find((column) => column.id === 'todo')?.title).toBe('Ready')
-      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6])
     })
 
-    it('adds Agent To Do to a v2 board once, ahead of In Progress', async () => {
+    it('migrates a v4 board by dropping retired columns and re-homing stranded cards', async () => {
       writeBoard({
-        version: 2,
+        version: 4,
         columns: [
           { id: 'backlog', title: 'Backlog', order: 0 },
           { id: 'blocked', title: 'Blocked', order: 1 },
-          { id: 'todo', title: 'To Do', order: 2 },
-          { id: 'in-progress', title: 'In Progress', order: 3 },
-          { id: 'in-review', title: 'In Review', order: 4 },
-          { id: 'done', title: 'Done', order: 5 }
+          { id: 'agent-planning', title: 'Agent Planning', order: 2 },
+          { id: 'todo', title: 'To Do', order: 3 },
+          { id: 'agent-todo', title: 'Agent To Do', order: 4 },
+          { id: 'in-progress', title: 'In Progress', order: 5 },
+          { id: 'verify', title: 'Verify', order: 6 },
+          { id: 'in-review', title: 'In Review', order: 7 },
+          { id: 'done', title: 'Done', order: 8 }
         ]
       })
+      const dir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(
+        path.join(dir, '01BLOCKED-card.md'),
+        stringifyFrontmatter('Stuck.', {
+          taskId: '01BLOCKED',
+          title: 'Stuck',
+          status: 'blocked',
+          order: 0,
+          created: '2026-12-01T00:00:00.000Z',
+          updated: '2026-12-01T00:00:00.000Z'
+        })
+      )
+      fs.writeFileSync(
+        path.join(dir, '01PLAN-card.md'),
+        stringifyFrontmatter('', {
+          taskId: '01PLAN',
+          title: 'Plan',
+          status: 'agent-planning',
+          order: 0,
+          created: '2026-12-01T00:00:00.000Z',
+          updated: '2026-12-01T00:00:00.000Z'
+        })
+      )
+      fs.writeFileSync(
+        path.join(dir, '01VERIFY-card.md'),
+        stringifyFrontmatter('', {
+          taskId: '01VERIFY',
+          title: 'Check',
+          status: 'verify',
+          order: 0,
+          created: '2026-12-01T00:00:00.000Z',
+          updated: '2026-12-01T00:00:00.000Z'
+        })
+      )
 
       const board = await svc.readBoard()
       expect(board.version).toBe(KANBAN_BOARD_VERSION)
-      expect(board.columns.map((column) => column.id)).toEqual([
+      expect(board.columns.map((c) => c.id)).toEqual([
         'backlog',
-        'blocked',
-        'agent-planning',
         'todo',
         'agent-todo',
         'in-progress',
         'in-review',
         'done'
       ])
-      expect(board.columns.find((c) => c.id === 'agent-todo')?.title).toBe('Agent To Do')
+      expect(await svc.getCard('01BLOCKED')).toMatchObject({ status: 'todo', blocked: true })
+      expect(await svc.getCard('01PLAN')).toMatchObject({ status: 'backlog' })
+      expect(await svc.getCard('01VERIFY')).toMatchObject({ status: 'in-review' })
 
       // Once: a second read leaves the file alone.
       const before = fs.readFileSync(boardJson(), 'utf8')
@@ -313,36 +317,9 @@ describe('KanbanService', () => {
       expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
     })
 
-    it('adds Agent Planning to a v3 board once, ahead of To Do, and nothing else', async () => {
+    it('leaves a v5 board untouched', async () => {
       writeBoard({
-        version: 3,
-        columns: [
-          { id: 'todo', title: 'To Do', order: 0 },
-          { id: 'in-progress', title: 'In Progress', order: 1 },
-          { id: 'done', title: 'Done', order: 2 }
-        ]
-      })
-
-      const board = await svc.readBoard()
-
-      expect(board.version).toBe(4)
-      // Agent To Do, Blocked and In Review were removed on the v3 board: they stay gone.
-      expect(board.columns.map((column) => column.id)).toEqual([
-        'agent-planning',
-        'todo',
-        'in-progress',
-        'done'
-      ])
-      expect(board.columns.find((c) => c.id === 'agent-planning')?.title).toBe('Agent Planning')
-
-      const before = fs.readFileSync(boardJson(), 'utf8')
-      await svc.readBoard()
-      expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
-    })
-
-    it('leaves a v4 board without Agent Planning alone', async () => {
-      writeBoard({
-        version: 4,
+        version: KANBAN_BOARD_VERSION,
         columns: [
           { id: 'todo', title: 'To Do', order: 0 },
           { id: 'in-progress', title: 'In Progress', order: 1 },
@@ -522,54 +499,41 @@ describe('KanbanService', () => {
     })
   })
 
-  describe('spec spine frontmatter', () => {
-    it('round-trips specRef, plannedFrom and planned through disk', async () => {
-      const planner = await svc.createCard({ title: 'Planner', planned: [' A ', 'B', 'A', ''] })
+  describe('blocked flag frontmatter (spec-kanban-v2 V4)', () => {
+    it('round-trips blocked and blockedReason through disk', async () => {
       const card = await svc.createCard({
-        title: 'Spine card',
-        specRef: ' spec-x#^csv-writer ',
-        plannedFrom: planner.taskId
+        title: 'Blocked card',
+        blocked: true,
+        blockedReason: ' Waiting on API '
       })
 
-      const fm = parseFrontmatter(fs.readFileSync(cardPath(card.taskId, 'spine-card'), 'utf8')).data
-      expect(fm.specRef).toBe('spec-x#^csv-writer')
-      expect(fm.plannedFrom).toBe(planner.taskId)
-      expect((await svc.getCard(planner.taskId))?.planned).toEqual(['A', 'B'])
+      const fm = parseFrontmatter(
+        fs.readFileSync(cardPath(card.taskId, 'blocked-card'), 'utf8')
+      ).data
+      expect(fm.blocked).toBe(true)
+      expect(fm.blockedReason).toBe('Waiting on API')
 
       const fresh = new KanbanService(() => tmp)
       expect(await fresh.getCard(card.taskId)).toMatchObject({
-        specRef: 'spec-x#^csv-writer',
-        plannedFrom: planner.taskId
+        blocked: true,
+        blockedReason: 'Waiting on API'
       })
       expect((await fresh.getCard(card.taskId))?.extra).toEqual({})
     })
 
-    it('omits unset fields and clears them on an empty update', async () => {
-      const card = await svc.createCard({ title: 'Bare', specRef: 'spec-hub#H21', planned: ['X'] })
-      await svc.updateCard(card.taskId, { specRef: '', planned: [] })
+    it('omits unset fields and clears blockedReason when unblocked', async () => {
+      const card = await svc.createCard({
+        title: 'Bare',
+        blocked: true,
+        blockedReason: 'Waiting'
+      })
+      await svc.updateCard(card.taskId, { blocked: false })
       const raw = fs.readFileSync(cardPath(card.taskId, 'bare'), 'utf8')
-      expect(raw).not.toMatch(/specRef|plannedFrom|planned/)
+      expect(raw).not.toMatch(/blocked|blockedReason/)
       expect(await svc.getCard(card.taskId)).toMatchObject({
-        specRef: undefined,
-        planned: undefined
+        blocked: undefined,
+        blockedReason: undefined
       })
-    })
-
-    it('reads hand-authored spine keys and keeps the file byte-stable on a no-op update', async () => {
-      const card = await svc.createCard({ title: 'Hand' })
-      const file = cardPath(card.taskId, 'hand')
-      const parsed = parseFrontmatter(fs.readFileSync(file, 'utf8'))
-      parsed.data.specRef = 'spec-hub#H21'
-      parsed.data.planned = ['P1']
-      fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
-      const before = fs.readFileSync(file, 'utf8')
-
-      expect(await svc.getCard(card.taskId)).toMatchObject({
-        specRef: 'spec-hub#H21',
-        planned: ['P1']
-      })
-      await svc.updateCard(card.taskId, { specRef: 'spec-hub#H21' })
-      expect(fs.readFileSync(file, 'utf8')).toBe(before)
     })
   })
 

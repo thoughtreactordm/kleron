@@ -42,7 +42,6 @@ import {
 } from '@shared/kanban'
 import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
 import { notifyError } from '../utils/notifyError'
-import { emitAppEvent } from '../utils/appEvents'
 
 /** `checks.json` errors already reported, so each shows once (see reportChecksState). */
 const reportedChecksErrors = new Set<string>()
@@ -69,6 +68,7 @@ function readinessOf(
   statusById: Map<string, string>
 ): KanbanCardReadiness | null {
   if (card.status === DONE_STATUS) return null
+  if (card.blocked) return 'blocked'
   const open = openDependencies(card.dependsOn, (id) => statusById.get(id)).length > 0
   return open ? 'blocked' : 'ready'
 }
@@ -506,7 +506,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     try {
       const serverCard = await window.api.kanbanMoveCard(taskId, status, order)
       replaceCard(taskId, serverCard)
-      if (leavesColumn) announceMove(serverCard, prev.status)
     } catch (e) {
       replaceCard(taskId, prev)
       if (leavesColumn) clearExitIntent(taskId)
@@ -787,16 +786,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     // Status edits leave the old column on refresh, not via an optimistic write.
     if (leavesColumn) setExitIntent(taskId, 'move')
     await refresh()
-    if (leavesColumn) announceMove(card, prev.status)
     return card
-  }
-
-  /** Tell listeners a user move landed (the squad-off planning kickoff, K9). */
-  function announceMove(card: KanbanCard, from: string): void {
-    // Listeners report their own failures; this only catches a throw that escaped one.
-    emitAppEvent('kanban:card-moved', { card, from }).catch((error: unknown) => {
-      console.warn('[kanban] card-moved listener failed', { taskId: card.taskId, error })
-    })
   }
 
   /** Delete a card, then reconcile. Rethrows on failure. */

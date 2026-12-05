@@ -5,7 +5,6 @@
 import type { AgentBrand } from '../adapters/types'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
-import type { PlanCard } from '../plans'
 
 /** A Familiar's id: its file stem, e.g. `vivi`. */
 export type FamiliarId = string
@@ -22,13 +21,11 @@ export interface SquadAvatar {
 }
 
 /**
- * The event triggers (§2). A column trigger is named after its column's id
- * (spec-spec-to-ship K18): `agent-todo`, `agent-planning`. Only those and
- * `schedule` run; the rest wait for P3.
+ * The event triggers (§2). Only `agent-todo` and `schedule` run; the rest wait
+ * for P3.
  */
 export const SQUAD_EVENT_TRIGGERS = [
   'agent-todo',
-  'agent-planning',
   'ci-failed',
   'pr-activity',
   'issue-opened',
@@ -38,13 +35,10 @@ export const SQUAD_EVENT_TRIGGERS = [
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 
 /**
- * The board columns the squad routes from (spec-spec-to-ship K18): a card in
- * one goes to a Familiar holding the trigger of the same name.
+ * The board columns the squad routes from: a card in one goes to a Familiar
+ * holding the trigger of the same name.
  */
-export const SQUAD_COLUMN_TRIGGERS = [
-  'agent-todo',
-  'agent-planning'
-] as const satisfies readonly SquadEventTrigger[]
+export const SQUAD_COLUMN_TRIGGERS = ['agent-todo'] as const satisfies readonly SquadEventTrigger[]
 export type SquadColumnTrigger = (typeof SQUAD_COLUMN_TRIGGERS)[number]
 
 /** Whether a card in column `status` is routed to the squad. */
@@ -372,21 +366,6 @@ export type SquadAsk =
    * removes it for `retire`. `entry` is the file as it would land.
    */
   | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
-  /**
-   * A planning job's plan to approve (spec-spec-to-ship K43, K44): the section
-   * it wrote at `anchor` in `spec`, and the cards it proposes for `taskId`.
-   * `planId` is the pending plan's; a newer proposal for the card replaces it.
-   */
-  | {
-      kind: 'plan'
-      jobId: string
-      planId: string
-      taskId: string
-      spec: string
-      anchor: string
-      title: string
-      cards: PlanCard[]
-    }
 
 /** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
@@ -544,7 +523,6 @@ const dayIndex = (name: string): Weekday | null => {
 
 const EVENT_TRIGGER_WORDS: Record<SquadEventTrigger, string> = {
   'agent-todo': 'Agent To Do cards',
-  'agent-planning': 'Agent Planning cards',
   'ci-failed': 'CI failures',
   'pr-activity': 'PR activity',
   'issue-opened': 'New issues',

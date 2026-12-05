@@ -45,19 +45,17 @@ export async function readCard(spaceId: string, cardId: string): Promise<SquadCa
 }
 
 /**
- * The card's workstream integration branch, where its job lands, and its spec,
- * where a planning job plans. Unreadable reads as none.
+ * The card's workstream integration branch, where its job lands. Unreadable reads as none.
  */
 function workstreamOf(
   pmRoot: string,
   tag: string | undefined
-): Pick<SquadCard, 'integrationBranch' | 'workstreamSpec'> {
+): Pick<SquadCard, 'integrationBranch'> {
   if (!tag) return {}
   try {
     const ws = workstreamService.forRoot(pmRoot).getWorkstream(tag)
     return {
-      ...(ws?.integrationBranch ? { integrationBranch: ws.integrationBranch } : {}),
-      ...(ws?.spec ? { workstreamSpec: ws.spec } : {})
+      ...(ws?.integrationBranch ? { integrationBranch: ws.integrationBranch } : {})
     }
   } catch (err) {
     console.warn(`[squad] reading workstream ${tag} failed:`, err)
@@ -71,7 +69,6 @@ function toSquadCard(card: KanbanCard): SquadCard {
     ...(card.workstreamId ? { ref: card.workstreamId } : {}),
     ...(card.workstream ? { workstream: card.workstream } : {}),
     ...(card.labels?.length ? { labels: card.labels } : {}),
-    ...(card.specRef ? { specRef: card.specRef } : {}),
     title: card.title,
     body: card.body
   }

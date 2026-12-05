@@ -14,7 +14,6 @@ import type {
   VerifyChatEvent,
   VerifyStuckInput
 } from '@shared/checks'
-import type { PlanApproveRequest, PlanRejectRequest, PlanTarget } from '@shared/plans'
 
 export const kanbanApi = {
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
@@ -35,7 +34,6 @@ export const kanbanApi = {
   kanbanGetCardPath: (taskId: string) => invokeIpc('kanban:getCardPath', taskId),
   kanbanGetChecksSuggestion: () => invokeIpc('kanban:getChecksSuggestion'),
   kanbanSetUpChecks: () => invokeIpc('kanban:setUpChecks'),
-  kanbanSpecContext: (taskId: string) => invokeIpc('kanban:specContext', taskId),
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
   onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('kanban:changed', callback),
@@ -51,11 +49,6 @@ export const kanbanApi = {
   checksLog: (pmRoot: string, runId: string) => invokeIpc('checks:log', pmRoot, runId),
   onCheckRunChanged: (callback: (run: CheckRunSummary) => void): (() => void) =>
     onIpc('checks:run-changed', callback),
-
-  // Plan approval (WS43-10): the Needs-you ask and the inline chat card.
-  planView: (target: PlanTarget) => invokeIpc('plans:view', target),
-  planApprove: (input: PlanApproveRequest) => invokeIpc('plans:approve', input),
-  planReject: (input: PlanRejectRequest) => invokeIpc('plans:reject', input),
 
   // Workstreams (Phase W — .kleron/workstreams.json registry)
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),

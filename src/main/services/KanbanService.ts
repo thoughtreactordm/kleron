@@ -30,10 +30,8 @@ import { workstreamService, type WorkstreamAllocator } from './WorkstreamService
 import { archiveFile } from './archiveFile'
 import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
 import { createKeyedSerial } from '../util/serialByKey'
-import { hasChecksFile, readChecks } from './checks/checksFile'
-import { VERIFY_COLUMN_TITLE, VERIFY_STATUS } from '../../shared/checks'
+import { readChecks } from './checks/checksFile'
 import {
-  AGENT_PLANNING_STATUS,
   AGENT_TODO_STATUS,
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
@@ -66,13 +64,15 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'dependsOn',
   'agent',
   'effort',
-  'specRef',
-  'plannedFrom',
-  'planned',
+  'blocked',
+  'blockedReason',
   'order',
   'created',
   'updated'
 ])
+
+/** Columns retired in board v5 (spec-kanban-v2 V1, V2, V4). */
+const RETIRED_COLUMNS = new Set(['blocked', 'agent-planning', 'verify'])
 
 const VALID_PRIORITIES: ReadonlySet<KanbanPriority> = new Set([
   'none',
@@ -166,10 +166,10 @@ export class KanbanService {
   private async initNow(): Promise<KanbanBoard> {
     if (await this.isInitialized()) return this.readBoard()
     await fs.mkdir(this.cardsDir(), { recursive: true })
-    const board = await this.withVerifyColumn({
+    const board: KanbanBoard = {
       version: KANBAN_BOARD_VERSION,
       columns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
-    })
+    }
     await this.writeBoard(board)
     return board
   }
@@ -205,30 +205,49 @@ export class KanbanService {
       version: typeof obj.version === 'number' ? obj.version : KANBAN_BOARD_VERSION,
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
-    const current = board.version < KANBAN_BOARD_VERSION ? this.migrateBoard(board) : board
-    const next = await this.withVerifyColumn(current)
+    const next = board.version < KANBAN_BOARD_VERSION ? this.migrateBoard(board) : board
     // An upgrade writes the same bytes whichever reader gets there first.
-    if (next !== board) await this.writeBoard(next)
+    if (next !== board) {
+      await this.writeBoard(next)
+      if (board.version < 5) await this.migrateRetiredColumnCards()
+    }
     return next
   }
 
   /**
-   * The board with a Verify column between In Progress and In Review when the
-   * project has a `checks.json` (K45). Added when the file appears, never to a
-   * board without one; deleting the file leaves the column (cards may be in it).
-   * Returns `board` itself when nothing changes.
+   * Move cards left in columns retired by board v5 (`blocked` → `todo` with
+   * `blocked: true`, `agent-planning` → `backlog`, `verify` → `in-review`).
    */
-  private async withVerifyColumn(board: KanbanBoard): Promise<KanbanBoard> {
-    if (board.columns.some((c) => c.id === VERIFY_STATUS) || !hasChecksFile(this.root())) {
-      return board
+  private async migrateRetiredColumnCards(): Promise<void> {
+    const dir = this.cardsDir()
+    let files: string[]
+    try {
+      files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
+    } catch {
+      // No cards directory yet — nothing to migrate.
+      return
     }
-    const columns = board.columns.map((column) => ({ ...column }))
-    insertColumnIfMissing(
-      columns,
-      { id: VERIFY_STATUS, title: VERIFY_COLUMN_TITLE, order: 0 },
-      'in-review'
-    )
-    return { ...board, columns: columns.map((column, index) => ({ ...column, order: index })) }
+    for (const file of files) {
+      const filePath = path.join(dir, file)
+      let card: KanbanCard
+      try {
+        card = await this.parseCardFile(filePath)
+      } catch {
+        // Skip unparseable files during migration.
+        continue
+      }
+      if (!RETIRED_COLUMNS.has(card.status)) continue
+      if (card.status === 'blocked') {
+        card.status = 'todo'
+        card.blocked = true
+      } else if (card.status === 'agent-planning') {
+        card.status = 'backlog'
+      } else if (card.status === 'verify') {
+        card.status = 'in-review'
+      }
+      card.updated = new Date().toISOString()
+      await atomicWrite(filePath, serializeCard(card))
+    }
   }
 
   private writeBoard(board: KanbanBoard): Promise<void> {
@@ -340,9 +359,8 @@ export class KanbanService {
       dependsOn: normalizeWorkstreamTags(input.dependsOn),
       agent: normalizeText(input.agent),
       effort: normalizeEffort(input.effort),
-      specRef: normalizeText(input.specRef),
-      plannedFrom: normalizeText(input.plannedFrom),
-      planned: normalizeWorkstreamTags(input.planned),
+      blocked: input.blocked ? true : undefined,
+      blockedReason: input.blocked ? normalizeText(input.blockedReason) : undefined,
       created: now,
       updated: now,
       order,
@@ -401,14 +419,16 @@ export class KanbanService {
     if (Object.prototype.hasOwnProperty.call(patch, 'effort')) {
       card.effort = normalizeEffort(patch.effort)
     }
-    if (Object.prototype.hasOwnProperty.call(patch, 'specRef')) {
-      card.specRef = normalizeText(patch.specRef)
+    if (Object.prototype.hasOwnProperty.call(patch, 'blocked')) {
+      card.blocked = patch.blocked ? true : undefined
+      if (!card.blocked) card.blockedReason = undefined
     }
-    if (Object.prototype.hasOwnProperty.call(patch, 'plannedFrom')) {
-      card.plannedFrom = normalizeText(patch.plannedFrom)
-    }
-    if (Object.prototype.hasOwnProperty.call(patch, 'planned')) {
-      card.planned = normalizeWorkstreamTags(patch.planned)
+    if (Object.prototype.hasOwnProperty.call(patch, 'blockedReason')) {
+      const reason = normalizeText(patch.blockedReason)
+      card.blockedReason = reason
+      if (reason && !Object.prototype.hasOwnProperty.call(patch, 'blocked')) {
+        card.blocked = true
+      }
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
@@ -560,11 +580,11 @@ export class KanbanService {
       ),
       agent: normalizeText(typeof fm.agent === 'string' ? fm.agent : undefined),
       effort: normalizeEffort(typeof fm.effort === 'string' ? fm.effort : undefined),
-      specRef: normalizeText(typeof fm.specRef === 'string' ? fm.specRef : undefined),
-      plannedFrom: normalizeText(typeof fm.plannedFrom === 'string' ? fm.plannedFrom : undefined),
-      planned: normalizeWorkstreamTags(
-        Array.isArray(fm.planned) ? (fm.planned as string[]) : undefined
-      ),
+      blocked: fm.blocked === true ? true : undefined,
+      blockedReason:
+        fm.blocked === true
+          ? normalizeText(typeof fm.blockedReason === 'string' ? fm.blockedReason : undefined)
+          : undefined,
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
       updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
       order: typeof fm.order === 'number' ? fm.order : 0,
@@ -573,13 +593,11 @@ export class KanbanService {
     }
   }
 
-  /** Bring an older board up to date. Each insert is a no-op when the column is there. */
+  /** Bring an older board up to date. Each step runs once for older schema versions. */
   private migrateBoard(board: KanbanBoard): KanbanBoard {
-    const columns = board.columns.map((column) => ({ ...column }))
-    // Each step runs once, from the version before it: a column you removed since stays gone.
+    let columns = board.columns.map((column) => ({ ...column }))
     if (board.version < 3) {
       // v2
-      insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
       insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
       // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
       insertColumnIfMissing(
@@ -588,12 +606,9 @@ export class KanbanService {
         'in-progress'
       )
     }
-    // v4: the planning column, ahead of To Do (spec-spec-to-ship K50).
-    insertColumnIfMissing(
-      columns,
-      { id: AGENT_PLANNING_STATUS, title: 'Agent Planning', order: 0 },
-      'todo'
-    )
+    // v5 (spec-kanban-v2 V1, V2, V4): drop retired columns; Blocked is now a card flag
+    // and Verify runs in-place on In Review.
+    columns = columns.filter((column) => !RETIRED_COLUMNS.has(column.id))
 
     return {
       version: KANBAN_BOARD_VERSION,
@@ -628,9 +643,8 @@ function serializeCard(card: KanbanCard): string {
     ...(card.dependsOn && card.dependsOn.length > 0 ? { dependsOn: card.dependsOn } : {}),
     ...(card.agent ? { agent: card.agent } : {}),
     ...(card.effort ? { effort: card.effort } : {}),
-    ...(card.specRef ? { specRef: card.specRef } : {}),
-    ...(card.plannedFrom ? { plannedFrom: card.plannedFrom } : {}),
-    ...(card.planned && card.planned.length > 0 ? { planned: card.planned } : {}),
+    ...(card.blocked ? { blocked: true } : {}),
+    ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {}),
     order: card.order,
     created: card.created,
     updated: card.updated

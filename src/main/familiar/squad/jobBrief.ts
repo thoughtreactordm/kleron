@@ -3,7 +3,6 @@
 // Its memory lines and the end-of-job memory nudge join it when the job first
 // launches (§9, U24–U26). The job chat shows it as the collapsed job brief (WS37-13).
 
-import { planningPrompt, type PlanningSubject } from '../../../shared/plans'
 import {
   HANDOFF_MAX_DEPTH,
   type Familiar,
@@ -27,8 +26,6 @@ export type JobSubject =
       ref?: string
       title: string
       body: string
-      /** Routed from Agent Planning (K18): the job plans the card rather than works it. */
-      planning?: PlanningSubject
       origin?: JobOrigin
       /** The workstream's integration branch: the job is cut from it and lands on it. */
       base?: string
@@ -40,8 +37,6 @@ export type JobSubject =
 
 /** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
 export const CARD_SECTION = 'Agent To Do cards'
-/** The playbook section planning jobs work (spec-spec-to-ship K8, K13). */
-export const PLANNING_SECTION = 'Agent Planning cards'
 
 /** The playbook section every job keeps: when to stop and hand back. */
 export const HAND_BACK_SECTION = 'Hand back when'
@@ -83,19 +78,13 @@ export function playbookFor(familiar: Familiar, subject: JobSubject): string {
     const scheduled = familiar.triggers.flatMap((t) =>
       typeof t === 'object' && t.section ? [t.section] : []
     )
-    // A planning job doesn't work cards, and a card job doesn't plan them.
-    const other = subject.planning ? CARD_SECTION : PLANNING_SECTION
-    keep = sections.filter(
-      (s) => !sameName(s.name, other) && !scheduled.some((name) => sameName(name, s.name))
-    )
+    keep = sections.filter((s) => !scheduled.some((name) => sameName(name, s.name)))
   } else if (subject.kind === 'schedule' || subject.kind === 'brief') {
     const own = subject.section
     if (own && sections.some((s) => sameName(s.name, own))) {
       keep = sections.filter((s) => sameName(s.name, own) || sameName(s.name, HAND_BACK_SECTION))
     } else if (!own) {
-      keep = sections.filter(
-        (s) => !sameName(s.name, CARD_SECTION) && !sameName(s.name, PLANNING_SECTION)
-      )
+      keep = sections.filter((s) => !sameName(s.name, CARD_SECTION))
     }
   }
   return [intro, ...keep.map((s) => s.text.replace(/^## /gm, '### '))].filter(Boolean).join('\n\n')
@@ -198,10 +187,9 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const task =
     subject.kind === 'card'
       ? [
-          `## The card${subject.planning ? ' to plan' : ''}${subject.ref ? ` ${subject.ref}` : ''}: ${subject.title}`,
+          `## The card${subject.ref ? ` ${subject.ref}` : ''}: ${subject.title}`,
           '',
           subject.body.trim() || '(The card has no description.)',
-          ...(subject.planning ? ['', '## Planning', '', ...planningPrompt(subject.planning)] : []),
           ...(subject.origin ? ['', ...originSection(subject.origin)] : [])
         ]
       : subject.kind === 'schedule'

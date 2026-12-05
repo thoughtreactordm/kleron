@@ -249,7 +249,7 @@ describePosix('CheckRunner', () => {
 
   it('rejects a request it cannot run', async () => {
     const dir = workdir()
-    const { runner } = makeRunner([check({ name: 'lint', command: 'exit 0', on: ['watch'] })])
+    const { runner } = makeRunner([check({ name: 'lint', command: 'exit 0', on: ['push'] })])
     await expect(runner.run({ dir, pmRoot: dir })).rejects.toThrow(
       'No check in checks.json runs on "verify"'
     )

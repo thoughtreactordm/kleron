@@ -1,20 +1,20 @@
 // =============================================================================
-// Verify flow (WS43-9, spec-spec-to-ship §v1 F: K42, K46, K48, K49)
+// Verify flow (spec-kanban-v2 V11)
 // =============================================================================
-// A card that enters Verify runs its project's checks. Pass: In Review (and
-// the chat checkout is released then, not on entering Verify). Fail: back to
-// the author with the digest — a squad job gets it as its next brief, a chat
-// as a follow-up turn — and the card returns to In Progress. After
-// VERIFY_MAX_FAILURES in a row the digest stops going back: a squad job is
-// stuck (its tries run out), and a chat gets the same three ways out.
+// A card that enters In Review on a project with checks runs its project's
+// checks in-place (no separate Verify column). Pass: stays in In Review and
+// releases its chat checkout. Fail: back to the author with the digest — a
+// squad job gets it as its next brief, a chat as a follow-up turn — and the
+// card returns to In Progress. After VERIFY_MAX_FAILURES in a row the digest
+// stops going back: a squad job is stuck (its tries run out), and a chat gets
+// the same three ways out.
 //
-// Every way in — `kleron_task_in_review`, a drag into Verify, a squad job's
+// Every way in — `kleron_task_in_review`, a drag into In Review, a squad job's
 // finish — is a move into the column, so `start` is the one entry point.
 // Electron-free: main wires the deps in `./index.ts`.
 // =============================================================================
 import {
   VERIFY_MAX_FAILURES,
-  VERIFY_STATUS,
   type CheckRun,
   type VerifyChatEvent,
   type VerifyStuckInput
@@ -117,7 +117,7 @@ export class VerifyFlow {
         console.warn('[verify] checks did not run', { pmRoot, cardId, reason })
         this.deps.notify(
           "Couldn't run the checks",
-          `${reason} The card stays in Verify: fix checks.json, then move it in again.`
+          `${reason} Fix checks.json, then run checks again.`
         )
       })
       .finally(() => this.running.delete(key))
@@ -128,12 +128,12 @@ export class VerifyFlow {
     const board = this.deps.board(pmRoot)
     const card = await board.getCard(cardId)
     // Moved out while the checks ran (dragged back, deleted): the result is stale.
-    if (!card || card.status !== VERIFY_STATUS) return
+    if (!card || card.status !== IN_REVIEW_STATUS) return
     const key = keyOf(pmRoot, cardId)
     if (run.status === 'passed') {
       this.streaks.delete(key)
       this.stuck.delete(key)
-      this.deps.reachedReview(await board.moveCard(cardId, IN_REVIEW_STATUS), pmRoot)
+      this.deps.reachedReview(card, pmRoot)
       return
     }
     const digest = run.digest ?? 'Checks failed.'

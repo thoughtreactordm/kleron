@@ -61,7 +61,6 @@ outcome: Keeps the board honest and tells you each morning where things stand.
 on: true
 triggers:
   - agent-todo
-  - agent-planning
   - schedule: 'weekdays 08:00'
     section: Morning pass
 agent: null
@@ -94,11 +93,6 @@ the drafts before they land on the board.
 
 Take the cards that are project management: writing or tidying specs,
 splitting cards, planning a phase. Leave code to Vivi.
-
-## Agent Planning cards
-
-Turn the card into a plan the user can approve: what it changes, in what
-order, and the cards it cuts into. Keep to what the card and its spec ask for.
 
 ## Hand back when
 

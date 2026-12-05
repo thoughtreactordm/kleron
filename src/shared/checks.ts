@@ -11,9 +11,6 @@
 export const CHECKS_FILE = 'checks.json'
 /** Current `checks.json` schema version. */
 export const CHECKS_FILE_VERSION = 1
-/** The board column cards pass through while their checks run (K45). */
-export const VERIFY_STATUS = 'verify'
-export const VERIFY_COLUMN_TITLE = 'Verify'
 
 /**
  * How a failed check's output is read (spec §F Parsers, K25). Parsers follow
@@ -35,8 +32,8 @@ export const REPORT_PARSERS: readonly CheckParser[] = ['junit', 'sarif', 'vitest
 /** Names earlier builds wrote, read as their format parser. */
 const LEGACY_PARSERS: Record<string, CheckParser> = { tsc: 'lines', eslint: 'lines' }
 
-/** When a check runs. v1 honours `verify` only; the rest light up in G (K62). */
-export const CHECK_STAGES = ['verify', 'gate', 'watch', 'push'] as const
+/** When a check runs (spec-kanban-v2 V12). */
+export const CHECK_STAGES = ['verify', 'gate', 'push'] as const
 export type CheckStage = (typeof CHECK_STAGES)[number]
 
 /** `override` offers "Land anyway" on failure; `hard` does not (K65). */
@@ -354,7 +351,7 @@ export interface ProjectSignals {
 /** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
 export const REPORT_DIR_TOKEN = '{reportDir}'
 
-const FAST_STAGES: CheckStage[] = ['verify', 'gate', 'watch']
+const FAST_STAGES: CheckStage[] = ['verify', 'gate']
 
 /** The JS package manager, from the lockfile: how scripts run, and how extra args reach them. */
 function jsRunner(files: string[]): {

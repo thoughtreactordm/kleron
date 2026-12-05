@@ -417,9 +417,6 @@ export function createStreamIngest(c: StreamIngestContext) {
           })
         }
         break
-      case 'agent:plan':
-        if (event.plan) appendPart(terminalId, { type: 'plan-approval', plan: event.plan })
-        break
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.

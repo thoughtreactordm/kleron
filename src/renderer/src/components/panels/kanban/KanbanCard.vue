@@ -63,6 +63,16 @@
 
           <div class="flex gap-1.5 items-center pr-6">
             <LazyTooltip
+              v-if="card.blocked && density === 'compact'"
+              :active="armed"
+              :text="card.blockedReason ? `Blocked: ${card.blockedReason}` : 'Blocked'"
+            >
+              <UIcon
+                name="i-lucide-octagon-alert"
+                class="size-3.5 shrink-0 mt-px text-error"
+              />
+            </LazyTooltip>
+            <LazyTooltip
               v-if="card.priority !== 'none' && density === 'compact'"
               :active="armed"
               :text="`${priorityLabel} priority`"
@@ -227,6 +237,27 @@
           >
             {{ bodyExcerpt }}
           </p>
+
+          <!-- Blocked flag (spec-kanban-v2 V4): keeps the card in its real stage. -->
+          <div
+            v-if="card.blocked && density !== 'compact'"
+            class="flex mt-1.5"
+          >
+            <LazyTooltip
+              :active="armed"
+              :text="card.blockedReason || 'Blocked'"
+            >
+              <UBadge
+                :label="card.blockedReason ? `Blocked · ${card.blockedReason}` : 'Blocked'"
+                icon="i-lucide-octagon-alert"
+                color="error"
+                variant="soft"
+                size="sm"
+                class="max-w-full"
+                :ui="{ label: 'truncate' }"
+              />
+            </LazyTooltip>
+          </div>
 
           <!-- The card's newest check run (K27); opens its log. -->
           <div
@@ -715,9 +746,8 @@ const visibleLabels = computed(() => props.card.labels.slice(0, LABEL_CAP))
 const hiddenLabelCount = computed(() => Math.max(0, props.card.labels.length - LABEL_CAP))
 
 /**
- * Orchestration frontmatter (agent, effort, branch, dependsOn, blocks) lives in
- * `card.extra` — Kleron doesn't own those keys, so they round-trip untyped.
- * Read them defensively for the card's meta footer.
+ * Card footer metadata: first-class fields (`effort`, `agent`, `dependsOn`)
+ * plus foreign orchestration keys (`branch`, `blocks`) preserved in `card.extra`.
  */
 const meta = computed(() => {
   const extra = props.card.extra ?? {}
@@ -725,10 +755,10 @@ const meta = computed(() => {
   const asStringArray = (v: unknown): string[] =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   return {
-    effort: asString(extra.effort),
-    agent: asString(extra.agent),
+    effort: props.card.effort ?? asString(extra.effort),
+    agent: props.card.agent ?? asString(extra.agent),
     branch: asString(extra.branch),
-    dependsOn: asStringArray(extra.dependsOn),
+    dependsOn: props.card.dependsOn?.length ? props.card.dependsOn : asStringArray(extra.dependsOn),
     blocks: asStringArray(extra.blocks)
   }
 })

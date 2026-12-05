@@ -30,7 +30,7 @@ describe('parseChecksFile', () => {
             timeoutSec: 300,
             parser: 'lines',
             match: '^(?<file>\\S+) line (?<line>\\d+): (?<message>.*)$',
-            on: ['verify', 'gate', 'watch'],
+            on: ['verify', 'gate', 'push'],
             blocking: 'hard'
           }
         ]
@@ -43,7 +43,7 @@ describe('parseChecksFile', () => {
       timeoutSec: 300,
       parser: 'lines',
       match: '^(?<file>\\S+) line (?<line>\\d+): (?<message>.*)$',
-      on: ['verify', 'gate', 'watch'],
+      on: ['verify', 'gate', 'push'],
       blocking: 'hard'
     })
   })
@@ -126,7 +126,7 @@ describe('suggestChecksFile', () => {
     ).toBeNull()
   })
 
-  it('builds typecheck, lint and test from package.json, with watch on fast checks', () => {
+  it('builds typecheck, lint and test from package.json', () => {
     expect(js({ typecheck: 'vue-tsc --noEmit', lint: 'eslint .', test: 'vitest' })).toEqual({
       version: 1,
       checks: [
@@ -134,9 +134,9 @@ describe('suggestChecksFile', () => {
           name: 'typecheck',
           command: 'npm run typecheck',
           parser: 'lines',
-          on: ['verify', 'gate', 'watch']
+          on: ['verify', 'gate']
         },
-        { name: 'lint', command: 'npm run lint', parser: 'lines', on: ['verify', 'gate', 'watch'] },
+        { name: 'lint', command: 'npm run lint', parser: 'lines', on: ['verify', 'gate'] },
         {
           name: 'test',
           command: 'npm test -- --reporter=json',

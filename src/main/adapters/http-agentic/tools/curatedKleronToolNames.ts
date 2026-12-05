@@ -21,8 +21,6 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_task_in_review',
   'kleron_task_blocked',
   'kleron_run_checks',
-  // A planner hands its plan over for approval (spec-spec-to-ship K43).
-  'kleron_plan_propose',
   'kleron_workspace_info',
   // Hub chats only (gateHub): how a Hub chat finds its spaces and sends work to them.
   'kleron_spaces_list',

@@ -3,7 +3,6 @@ import { setupHarness, type ApiMock } from './_harness'
 import {
   useKickoff,
   assembleCardPayload,
-  assemblePlanningPayload,
   type WikilinkResolver
 } from '../../composables/useKickoff'
 import { useTaskBindingsStore } from '../taskBindings'
@@ -64,27 +63,6 @@ describe('assembleCardPayload', () => {
     expect(payload).toContain('[[design-doc]]')
     expect(payload).toContain('[[orchestration]]')
     expect(payload).not.toContain('referenced-doc')
-  })
-
-  it('puts the spec context between the preamble and the task details', async () => {
-    const card = makeCard({ body: 'Steps.' })
-
-    const payload = await assembleCardPayload(card, undefined, {
-      spec: {
-        ref: 'spec-x#K5',
-        doc: 'spec-x',
-        found: true,
-        title: 'K5 · Cite sections',
-        excerpt: 'Cards cite sections.',
-        truncated: false
-      }
-    })
-
-    const spec = payload.indexOf('## Spec section')
-    expect(spec).toBeGreaterThan(payload.indexOf('Done is gated'))
-    expect(spec).toBeLessThan(payload.indexOf('## Task details'))
-    expect(payload).toContain('Cards cite sections.')
-    expect(payload.indexOf('## Task details')).toBeLessThan(payload.indexOf('Steps.'))
   })
 
   it('expands wikilinks through an injected resolver (the A3 seam)', async () => {
@@ -156,68 +134,5 @@ describe('useKickoff.kickoffCard — orphan guard (D3)', () => {
 
     expect(h.api.worktreeCreate).toHaveBeenCalledOnce()
     expect(result.status).toBe('error')
-  })
-})
-
-describe('assemblePlanningPayload (WS43-12)', () => {
-  it('cuts a spec-pointing card from its section and names kleron_plan_propose', async () => {
-    const out = await assemblePlanningPayload(
-      makeCard({ taskId: 'TASK-9', specRef: 'spec-x#K6', workstream: 'WS1' }),
-      'spec-x'
-    )
-    expect(out).toContain('<task id="TASK-9">')
-    expect(out).toContain('## Card details\nDo the thing.')
-    expect(out).toContain('`spec-x#K6`')
-    expect(out).toContain('cut that section')
-    expect(out).toContain('`kleron_plan_propose` exactly once')
-    expect(out).toContain('`taskId` `TASK-9`')
-    // A planning chat doesn't get the work lifecycle.
-    expect(out).not.toContain('kleron_task_in_review')
-  })
-
-  it("expands a rough card and plans in the workstream's spec", async () => {
-    const out = await assemblePlanningPayload(makeCard({ workstream: 'WS1' }), 'spec-ws1')
-    expect(out).toContain('expand the idea')
-    expect(out).toContain("`spec` is `spec-ws1`, the workstream's spec")
-  })
-})
-
-describe('useKickoff.kickoffCard — planning (WS43-12)', () => {
-  let h: ApiMock
-
-  beforeEach(() => {
-    h = setupHarness()
-    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-    useAppStore().currentProject = { path: '/proj', name: 'proj' } as Project
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('still refuses a card bound to a worktree', async () => {
-    useTaskBindingsStore().bindings = [
-      { taskId: 'TASK-7', worktreeId: 'wt-old', conversationId: 'c-old', createdAt: '' }
-    ]
-    const { kickoffCard } = useKickoff()
-    const result = await kickoffCard({
-      card: makeCard({ taskId: 'TASK-7' }),
-      agent: { id: 'claude', label: 'Claude' } as AgentConfig,
-      planning: true
-    })
-    expect(result.status).toBe('orphan-confirm-needed')
-  })
-
-  it('re-plans a chat-only card without cutting a worktree', async () => {
-    useTaskBindingsStore().bindings = [
-      { taskId: 'TASK-7', worktreeId: null, conversationId: 'c-old', createdAt: '' }
-    ]
-    const { kickoffCard } = useKickoff()
-    await kickoffCard({
-      card: makeCard({ taskId: 'TASK-7', status: 'agent-planning' }),
-      agent: { id: 'claude', label: 'Claude' } as AgentConfig,
-      planning: true
-    })
-    expect(h.api.worktreeCreate).not.toHaveBeenCalled()
   })
 })

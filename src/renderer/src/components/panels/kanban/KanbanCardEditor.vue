@@ -84,6 +84,25 @@
         </UFormField>
       </div>
 
+      <div class="space-y-2">
+        <UFormField label="Blocked">
+          <div class="flex items-center gap-2">
+            <USwitch v-model="form.blocked" />
+            <span class="text-xs text-muted">
+              {{ form.blocked ? 'Flagged as blocked in its current column' : 'Not blocked' }}
+            </span>
+          </div>
+        </UFormField>
+        <UInput
+          v-if="form.blocked"
+          v-model="form.blockedReason"
+          aria-label="Blocker reason"
+          placeholder="What is blocking this card? (optional)"
+          size="sm"
+          class="w-full"
+        />
+      </div>
+
       <UFormField label="Labels">
         <UInputTags
           v-model="form.labels"
@@ -148,18 +167,6 @@
           </UFormField>
         </div>
       </template>
-
-      <UFormField
-        label="Spec section"
-        :description="
-          form.specRef ? undefined : 'The spec section or decision this card implements'
-        "
-      >
-        <SpecRefPicker
-          v-model="form.specRef"
-          :default-doc="workstreamSpec"
-        />
-      </UFormField>
 
       <UFormField
         label="Depends on cards"
@@ -302,7 +309,6 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
-import SpecRefPicker from './SpecRefPicker.vue'
 import {
   NO_AGENT,
   NO_EFFORT,
@@ -342,7 +348,8 @@ const form = reactive({
   dependsOn: [] as string[],
   agent: '',
   effort: '' as '' | ReasoningEffort,
-  specRef: '',
+  blocked: false,
+  blockedReason: '',
   body: ''
 })
 const baselineKey = ref('')
@@ -358,7 +365,8 @@ function formKey(): string {
     form.dependsOn,
     form.agent,
     form.effort,
-    form.specRef,
+    form.blocked,
+    form.blockedReason,
     form.body
   ])
 }
@@ -380,7 +388,8 @@ function initForm(card: KanbanCard | null): void {
   )
   form.agent = card?.agent ?? ''
   form.effort = card?.effort ?? ''
-  form.specRef = card?.specRef ?? ''
+  form.blocked = !!card?.blocked
+  form.blockedReason = card?.blockedReason ?? ''
   form.body = card?.body ?? ''
   baselineKey.value = formKey()
 }
@@ -468,11 +477,6 @@ const readonlyProps = computed<{ label: string; value: string; mono?: boolean }[
   return rows
 })
 
-/** The spec of the card's workstream: where the spec picker starts (K5). */
-const workstreamSpec = computed(
-  () => kanban.workstreams.find((ws) => ws.tag === form.workstream)?.spec ?? ''
-)
-
 // ── Save ────────────────────────────────────────────────────────────────────
 function save(): void {
   if (!canSave.value) return
@@ -485,7 +489,8 @@ function save(): void {
     dependsOn: [...form.dependsOn],
     agent: form.agent || undefined,
     effort: form.effort || undefined,
-    specRef: form.specRef,
+    blocked: form.blocked,
+    blockedReason: form.blocked ? form.blockedReason.trim() : '',
     body: form.body
   }
   if (workstreamsEnabled.value) {

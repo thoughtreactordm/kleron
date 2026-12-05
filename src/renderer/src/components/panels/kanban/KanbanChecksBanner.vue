@@ -6,7 +6,7 @@
     orientation="horizontal"
     icon="i-lucide-list-checks"
     title="Set up checks"
-    description="Run this project's typecheck, lint and tests before a card reaches review. Adds a Verify column to the board."
+    description="Run this project's typecheck, lint and tests automatically when a card enters In Review."
     :actions="[
       { label: 'Set up checks', size: 'xs', onClick: () => (previewOpen = true) },
       { label: 'Not now', size: 'xs', color: 'neutral', variant: 'ghost', onClick: dismiss }

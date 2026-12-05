@@ -100,9 +100,6 @@ import type {
   VerifyChatEvent,
   VerifyStuckInput
 } from '../checks'
-import type { PlanApprovalView, PlanApproveRequest, PlanRejectRequest, PlanTarget } from '../plans'
-import type { CardSpecContext } from '../specContext'
-import type { WikiAnchorResult, WikiEnsureAnchorResult } from '../wikiAnchors'
 import type {
   KanbanBoard,
   KanbanBoardSnapshot,
@@ -652,26 +649,18 @@ export interface IpcInvokeMap {
   'kanban:getCardPath': (taskId: string) => string | null
   /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
   'kanban:getChecksSuggestion': () => ChecksSuggestion | null
-  /** Write the suggested `checks.json` and add the Verify column. */
+  /** Write the suggested `checks.json`. */
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
   'kanban:dismissChecksSuggestion': () => void
-  /** The card's cited spec section and plan section for its agent (K34); null when it has none. */
-  'kanban:specContext': (taskId: string) => CardSpecContext | null
-  /** A stuck Verify chat card's way out (WS43-9, K49). */
+  /** A stuck Verify chat card's way out (WS43-9). */
   'checks:verify-stuck': (input: VerifyStuckInput) => void
   /** Run the checks now (the palette, WS43-11); resolves when the run settles. */
   'checks:run': (start: CheckRunStart) => CheckRunSummary
-  /** The run chips' start state: the newest run per card and in `dir` (K27). */
+  /** The run chips' start state: the newest run per card and in `dir`. */
   'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
-  /** A run's log text for the read-only log tab; null for an unknown run (K27). */
+  /** A run's log text for the read-only log tab; null for an unknown run. */
   'checks:log': (pmRoot: string, runId: string) => string | null
-  /** How a planning card's proposal stands, for its approval card (WS43-10). */
-  'plans:view': (target: PlanTarget) => PlanApprovalView
-  /** Cut the ticked cards and close the planning card (K41, K47); the new taskIds. */
-  'plans:approve': (input: PlanApproveRequest) => string[]
-  /** Mark the plan rejected and send its card back to Backlog with the note (K41). */
-  'plans:reject': (input: PlanRejectRequest) => void
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -878,10 +867,6 @@ export interface IpcInvokeMap {
   'wiki:getBacklinks': (target: string) => WikiBacklink[]
 
   'wiki:getIndex': () => WikiIndexEntry[]
-  /** Resolve a card `specRef` (`doc#H21`, `doc#^id`) to its place and excerpt (K40). */
-  'wiki:resolveAnchor': (ref: string) => WikiAnchorResult
-  /** Give a heading a block id so a card can cite it; returns the `specRef` to store. */
-  'wiki:ensureAnchor': (doc: string, heading: string) => WikiEnsureAnchorResult
   'prose:get-config': () => ProseState
   'prose:pin': (ref: ProseRef, label?: string) => ProseState
   'prose:unpin': (pinId: string) => ProseState
