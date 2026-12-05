@@ -79,6 +79,48 @@ describe('kanban board filter', () => {
     expect(ids(kanban.filterBoardCards(cards))).toEqual(['01C'])
   })
 
+  it('matches free-text terms across wave, repo, branch, and ticketKey', async () => {
+    const kanban = await loaded()
+    const phase1Cards = [
+      card('P1', {
+        title: 'API pagination',
+        wave: 'Wave Alpha',
+        repo: 'backend-api',
+        branch: 'feat/PROJ-124-pagination',
+        ticketKey: 'PROJ-124'
+      }),
+      card('P2', {
+        title: 'Web table',
+        wave: 'Wave Beta',
+        repo: 'frontend-web',
+        branch: 'feat/PROJ-125-table',
+        ticketKey: 'PROJ-125'
+      })
+    ]
+    kanban.snapshot = { ...snapshot, cards: phase1Cards }
+
+    kanban.setBoardFilter({ text: 'alpha' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'wave beta' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'frontend-web' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'pagination' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'proj-125' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'backend-api proj-124' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'backend-api proj-125' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual([])
+  })
+
   it('ORs values within a facet and ANDs facets together', async () => {
     const kanban = await loaded()
     kanban.setBoardFilter({ priorities: ['high', 'urgent'] })

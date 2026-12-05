@@ -92,6 +92,14 @@
               :label="row.ws.tag"
               class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium"
             />
+            <UBadge
+              v-if="row.ws.ticketKey"
+              icon="i-lucide-ticket"
+              color="neutral"
+              variant="outline"
+              :label="row.ws.ticketKey"
+              class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
+            />
             <span class="type-item-title min-w-0 flex-1 truncate text-left text-default">
               {{ row.ws.name }}
             </span>
@@ -182,7 +190,8 @@ const rows = computed(() => {
     .map((ws, index) => ({ ws, index, count: countsByTag.value.get(ws.tag) ?? 0 }))
     .filter((row) => {
       if (!q) return true
-      const hay = `${row.ws.tag} ${row.ws.name} ${row.ws.description ?? ''}`.toLowerCase()
+      const hay =
+        `${row.ws.tag} ${row.ws.name} ${row.ws.ticketKey ?? ''} ${row.ws.description ?? ''}`.toLowerCase()
       return hay.includes(q)
     })
 })
@@ -192,7 +201,8 @@ function countLabel(count: number): string {
 }
 
 function rowLabel(row: { ws: Workstream; count: number }): string {
-  return `${row.ws.name}, tag ${row.ws.tag}, ${countLabel(row.count)}`
+  const key = row.ws.ticketKey ? `, ticket ${row.ws.ticketKey}` : ''
+  return `${row.ws.name}, tag ${row.ws.tag}${key}, ${countLabel(row.count)}`
 }
 
 async function moveWorkstream(tag: string, dir: 'up' | 'down'): Promise<void> {

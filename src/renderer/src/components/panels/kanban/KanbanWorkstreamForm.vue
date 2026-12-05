@@ -73,6 +73,17 @@
       </div>
     </UFormField>
     <UFormField
+      label="Ticket key"
+      description="External Story or issue key (optional)"
+    >
+      <UInput
+        v-model="form.ticketKey"
+        icon="i-lucide-ticket"
+        placeholder="e.g. PROJ-123"
+        class="w-full"
+      />
+    </UFormField>
+    <UFormField
       label="Spec"
       description="The wiki doc this work implements. Its cards cite sections of it."
     >
@@ -166,6 +177,7 @@ const form = reactive<{
   dependsOn: string[]
   integrationBranch: string
   spec: string
+  ticketKey: string
 }>({
   name: '',
   tag: '',
@@ -173,7 +185,8 @@ const form = reactive<{
   color: '',
   dependsOn: [],
   integrationBranch: '',
-  spec: ''
+  spec: '',
+  ticketKey: ''
 })
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
@@ -218,6 +231,7 @@ function fill(ws: Workstream | null): void {
     form.dependsOn = [...(ws.dependsOn ?? [])]
     form.integrationBranch = ws.integrationBranch ?? ''
     form.spec = ws.spec ?? ''
+    form.ticketKey = ws.ticketKey ?? ''
     return
   }
   form.name = ''
@@ -227,6 +241,7 @@ function fill(ws: Workstream | null): void {
   form.dependsOn = []
   form.integrationBranch = ''
   form.spec = ''
+  form.ticketKey = ''
 }
 
 watch(
@@ -250,7 +265,8 @@ async function submitForm(): Promise<void> {
             color: form.color || undefined,
             dependsOn,
             integrationBranch: form.integrationBranch.trim() || undefined,
-            spec: form.spec.trim() || undefined
+            spec: form.spec.trim() || undefined,
+            ticketKey: form.ticketKey.trim() || undefined
           })
         : props.workstream
           ? await window.api.workstreamUpdate(props.workstream.tag, {
@@ -259,7 +275,8 @@ async function submitForm(): Promise<void> {
               color: form.color,
               dependsOn,
               integrationBranch: form.integrationBranch.trim(),
-              spec: form.spec.trim()
+              spec: form.spec.trim(),
+              ticketKey: form.ticketKey.trim()
             })
           : null
     if (!saved) return

@@ -302,39 +302,95 @@
           </div>
 
           <div
-            v-if="
-              showWorkstream &&
-              (workstreamId || workstreamDependsOn.length) &&
-              density !== 'compact'
-            "
+            v-if="hasIdentityRow && density !== 'compact'"
             class="flex items-center flex-wrap gap-1 mt-2"
           >
             <span
-              v-if="workstreamId"
+              v-if="showWorkstream && workstreamId"
               class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
             >
               [{{ workstreamId }}]
             </span>
             <LazyTooltip
-              v-for="dep in workstreamDependsOn"
-              :key="dep"
+              v-if="card.ticketKey"
               :active="armed"
-              :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+              :text="`Ticket ${card.ticketKey}`"
+            >
+              <span
+                class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
+              >
+                {{ card.ticketKey }}
+              </span>
+            </LazyTooltip>
+            <LazyTooltip
+              v-if="card.wave"
+              :active="armed"
+              :text="`Wave: ${card.wave}`"
             >
               <UBadge
-                :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
-                variant="subtle"
-                leading-icon="i-lucide-link"
-                :label="dep"
-                class="rounded-sm px-1 py-0.5 text-xs"
+                :label="card.wave"
+                icon="i-lucide-layers"
+                variant="soft"
+                color="neutral"
+                size="sm"
+                class="max-w-28"
+                :ui="{ label: 'truncate' }"
               />
             </LazyTooltip>
+            <template v-if="showWorkstream">
+              <LazyTooltip
+                v-for="dep in workstreamDependsOn"
+                :key="dep"
+                :active="armed"
+                :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+              >
+                <UBadge
+                  :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
+                  variant="subtle"
+                  leading-icon="i-lucide-link"
+                  :label="dep"
+                  class="rounded-sm px-1 py-0.5 text-xs"
+                />
+              </LazyTooltip>
+            </template>
           </div>
 
           <div
             v-if="density !== 'compact' && hasMeta"
             class="flex items-center flex-wrap gap-1.5 mt-2"
           >
+            <LazyTooltip
+              v-if="prLabel"
+              :active="armed"
+              :text="card.prUrl ?? ''"
+            >
+              <UButton
+                :label="prLabel"
+                icon="i-lucide-git-pull-request"
+                color="primary"
+                variant="soft"
+                size="xs"
+                class="max-w-28"
+                :ui="{ label: 'truncate' }"
+                @click.stop="openPr"
+                @dblclick.stop
+              />
+            </LazyTooltip>
+            <LazyTooltip
+              v-if="repoLabel"
+              :active="armed"
+              :text="`Repo: ${repoLabel}`"
+            >
+              <UBadge
+                :label="repoLabel"
+                icon="i-lucide-folder-git-2"
+                variant="soft"
+                color="neutral"
+                size="sm"
+                class="max-w-32"
+                :ui="{ label: 'truncate' }"
+              />
+            </LazyTooltip>
             <UBadge
               v-if="meta.effort"
               :label="meta.effort"
@@ -420,8 +476,15 @@ import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { BADGE_COLOR_CLASS, useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
-import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
+import {
+  kanbanPriorityColor,
+  kanbanPriorityIcon,
+  prPillLabel,
+  resolveWorkspaceRepoLabel
+} from '@renderer/utils/kanbanMeta'
+import { openExternal } from '@renderer/utils/openExternal'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
@@ -519,6 +582,7 @@ const inGroupDrag = computed(() => {
 // double-click (or the ⋯ menu) opens the editor.
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const workspace = useWorkspaceStore()
 const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
 
 // ── workstream surface (W4) ─────────────────────────────────────────────────
@@ -541,6 +605,25 @@ const workstreamId = computed(() => props.card.workstreamId ?? '')
 
 /** Depends-on chips: the other stream tags this card waits on. */
 const workstreamDependsOn = computed(() => props.card.workstreamDependsOn ?? [])
+
+const hasIdentityRow = computed(
+  () =>
+    (showWorkstream.value && (!!workstreamId.value || workstreamDependsOn.value.length > 0)) ||
+    !!props.card.ticketKey ||
+    !!props.card.wave
+)
+
+/** Short clickable PR pill label (`#412`, `!42`, hostname, or `PR`). */
+const prLabel = computed(() => (props.card.prUrl ? prPillLabel(props.card.prUrl) : ''))
+
+/** Multi-root repo badge (spec-kanban-v2 §9): hidden in single-folder workspaces. */
+const repoLabel = computed(() =>
+  workspace.isMultiRoot ? resolveWorkspaceRepoLabel(props.card.repo, workspace.folders) : ''
+)
+
+function openPr(): void {
+  if (props.card.prUrl) void openExternal(props.card.prUrl)
+}
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
   kanban.selectCard(props.card.taskId, mode)
@@ -765,10 +848,11 @@ const meta = computed(() => {
 
 const hasMeta = computed(() => {
   const m = meta.value
+  const common = !!(prLabel.value || repoLabel.value || m.effort || m.agent)
   if (props.density === 'detailed') {
-    return !!(m.effort || m.agent || m.branch || m.dependsOn.length || m.blocks.length)
+    return common || !!(m.branch || m.dependsOn.length || m.blocks.length)
   }
-  return !!(m.effort || m.agent)
+  return common
 })
 
 // Plain-text lead-in for the detailed view: strip the common markdown tokens so

@@ -96,6 +96,14 @@
                 :label="group.workstream.tag"
                 class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
               />
+              <UBadge
+                v-if="group.workstream?.ticketKey"
+                icon="i-lucide-ticket"
+                color="neutral"
+                variant="outline"
+                :label="group.workstream.ticketKey"
+                class="rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
+              />
               <span class="type-item-title text-highlighted truncate">
                 {{ group.workstream ? group.workstream.name : 'Unassigned' }}
               </span>
@@ -147,6 +155,24 @@
                 <span class="block truncate text-default">{{ row.original.title }}</span>
               </template>
 
+              <template #wave-cell="{ row }">
+                <UBadge
+                  v-if="row.original.wave"
+                  :label="row.original.wave"
+                  icon="i-lucide-layers"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                  class="max-w-full"
+                  :ui="{ label: 'truncate' }"
+                />
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
               <template #status-cell="{ row }">
                 <UBadge
                   :label="statusTitle(row.original.status)"
@@ -168,6 +194,47 @@
                   />
                   <span class="capitalize">{{ row.original.priority }}</span>
                 </span>
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
+              <template #repo-cell="{ row }">
+                <UBadge
+                  v-if="repoLabelOf(row.original)"
+                  :label="repoLabelOf(row.original)"
+                  icon="i-lucide-folder-git-2"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                  class="max-w-full"
+                  :ui="{ label: 'truncate' }"
+                />
+                <span
+                  v-else
+                  class="text-dimmed"
+                  >—</span
+                >
+              </template>
+
+              <template #pr-cell="{ row }">
+                <UTooltip
+                  v-if="row.original.prUrl"
+                  :text="row.original.prUrl"
+                >
+                  <UButton
+                    :label="prPillLabel(row.original.prUrl)"
+                    icon="i-lucide-git-pull-request"
+                    color="primary"
+                    variant="soft"
+                    size="xs"
+                    class="max-w-full"
+                    :ui="{ label: 'truncate' }"
+                    @click.stop="openPr(row.original.prUrl)"
+                  />
+                </UTooltip>
                 <span
                   v-else
                   class="text-dimmed"
@@ -243,8 +310,15 @@ import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-tab
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
-import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
+import {
+  kanbanPriorityColor,
+  kanbanPriorityIcon,
+  prPillLabel,
+  resolveWorkspaceRepoLabel
+} from '@renderer/utils/kanbanMeta'
+import { openExternal } from '@renderer/utils/openExternal'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import {
   KANBAN_CARD_MENU,
@@ -270,6 +344,7 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const workspaceStore = useWorkspaceStore()
 // Provided by KanbanPanel, which also mounts the menu's confirm dialogs.
 const actions = inject(KANBAN_CARD_MENU)!
 
@@ -307,9 +382,11 @@ const UButton = resolveComponent('UButton')
 const STREAM_COLUMN_META: {
   id: string
   label: string
-  accessor: (c: KanbanCard) => string | number
+  accessor: (c: KanbanCard) => string | number | undefined
   width: string
   size: number
+  naturalSort?: boolean
+  sortUndefinedLast?: boolean
 }[] = [
   {
     id: 'workstreamId',
@@ -326,6 +403,15 @@ const STREAM_COLUMN_META: {
     size: 220
   },
   {
+    id: 'wave',
+    label: 'Wave',
+    accessor: (c) => c.wave?.trim() || undefined,
+    width: 'w-[116px]',
+    size: 116,
+    naturalSort: true,
+    sortUndefinedLast: true
+  },
+  {
     id: 'status',
     label: 'Status',
     accessor: (c) => statusOrder.value[c.status] ?? Number.MAX_SAFE_INTEGER,
@@ -338,6 +424,23 @@ const STREAM_COLUMN_META: {
     accessor: (c) => PRIORITY_RANK[c.priority] ?? 0,
     width: 'w-[120px]',
     size: 120
+  },
+  {
+    id: 'repo',
+    label: 'Repo',
+    accessor: (c) => repoLabelOf(c).toLowerCase() || undefined,
+    width: 'w-[120px]',
+    size: 120,
+    sortUndefinedLast: true
+  },
+  {
+    id: 'pr',
+    label: 'PR',
+    accessor: (c) => (c.prUrl ? prPillLabel(c.prUrl).toLowerCase() : undefined),
+    width: 'w-[100px]',
+    size: 100,
+    naturalSort: true,
+    sortUndefinedLast: true
   },
   {
     id: 'agent',
@@ -367,6 +470,16 @@ const tableColumns = computed<TableColumn<KanbanCard>[]>(() => [
     id: c.id,
     accessorFn: c.accessor,
     enableSorting: true,
+    ...(c.sortUndefinedLast ? { sortUndefined: 'last' as const } : {}),
+    ...(c.naturalSort
+      ? {
+          sortingFn: (rowA, rowB, columnId) => {
+            const a = String(rowA.getValue(columnId) ?? '')
+            const b = String(rowB.getValue(columnId) ?? '')
+            return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+          }
+        }
+      : {}),
     size: c.size,
     header: ({ column }) => columnHeader(column, c.label),
     meta: { class: { th: c.width, td: c.width } }
@@ -457,9 +570,16 @@ function columnHeader(column: Column<KanbanCard>, label: string): VNode {
 // One shared state instance drives every stream table so they sort/pin in lockstep
 // and read as a single grid. All three persist as W2 prefs and are managed from
 // the table itself, not the settings panel.
-const columnVisibility = computed<Record<string, boolean>>(
+const storedColumnVisibility = computed<Record<string, boolean>>(
   () => settingsStore.get('workstreams.streamsColumns') ?? {}
 )
+
+// Default `repo` hidden on single-root workspaces unless the user explicitly toggled it.
+const columnVisibility = computed<Record<string, boolean>>(() => {
+  const stored = storedColumnVisibility.value
+  if (Object.prototype.hasOwnProperty.call(stored, 'repo')) return stored
+  return { ...stored, repo: workspaceStore.isMultiRoot }
+})
 
 const sorting = computed<SortingState>({
   get() {
@@ -499,7 +619,10 @@ function isColumnVisible(id: string): boolean {
 }
 
 function setColumnVisible(id: string, visible: boolean): void {
-  settingsStore.set('workstreams.streamsColumns', { ...columnVisibility.value, [id]: visible })
+  settingsStore.set('workstreams.streamsColumns', {
+    ...storedColumnVisibility.value,
+    [id]: visible
+  })
 }
 
 // Checkbox menu mirrors the board toolbar's Columns menu; kept open on toggle so
@@ -670,10 +793,19 @@ function statusTitle(status: string): string {
   return props.columns.find((c) => c.id === status)?.title ?? status
 }
 
-/** Orchestration `agent` lives untyped in `card.extra` (see KanbanCard meta). */
+/** First-class `agent` field, falling back to legacy `card.extra.agent`. */
 function agentOf(card: KanbanCard): string {
+  if (card.agent) return card.agent
   const agent = card.extra?.agent
   return typeof agent === 'string' ? agent : ''
+}
+
+function repoLabelOf(card: KanbanCard): string {
+  return resolveWorkspaceRepoLabel(card.repo, workspaceStore.folders)
+}
+
+function openPr(url: string): void {
+  void openExternal(url)
 }
 
 function relativeUpdated(iso: string): string {

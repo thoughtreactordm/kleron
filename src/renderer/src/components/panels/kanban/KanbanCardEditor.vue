@@ -203,6 +203,65 @@
       </UFormField>
 
       <div class="grid grid-cols-2 gap-3">
+        <UFormField label="Wave">
+          <UInput
+            v-model="form.wave"
+            icon="i-lucide-layers"
+            placeholder="e.g. Wave 1"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="Ticket key">
+          <UInput
+            v-model="form.ticketKey"
+            icon="i-lucide-ticket"
+            placeholder="e.g. PROJ-124"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+
+      <UFormField
+        v-if="showRepoField"
+        label="Repo"
+        description="Target workspace folder for this card"
+      >
+        <USelectMenu
+          v-model="repoModel"
+          :items="repoItems"
+          value-key="value"
+          icon="i-lucide-folder-git-2"
+          :filter-fields="['label', 'description', 'value']"
+          :search-input="{ placeholder: 'Search repos…' }"
+          :ui="{ viewport: 'max-h-60' }"
+          placeholder="No repo"
+          class="w-full"
+        />
+      </UFormField>
+
+      <UFormField label="Branch">
+        <UInput
+          v-model="form.branch"
+          icon="i-lucide-git-branch"
+          placeholder="e.g. feat/PROJ-124-add-api"
+          class="w-full font-mono"
+        />
+      </UFormField>
+
+      <UFormField
+        label="Pull request URL"
+        :error="prUrlError"
+      >
+        <UInput
+          v-model="form.prUrl"
+          type="url"
+          icon="i-lucide-git-pull-request"
+          :placeholder="PR_URL_PLACEHOLDER"
+          class="w-full"
+        />
+      </UFormField>
+
+      <div class="grid grid-cols-2 gap-3">
         <UFormField
           label="Agent"
           description="Pre-selects the kickoff picker"
@@ -308,10 +367,12 @@ import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
+import { isValidPrUrl } from '@renderer/utils/kanbanMeta'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import {
   NO_AGENT,
   NO_EFFORT,
+  NO_REPO,
   NO_WORKSTREAM,
   formatKanbanTimestamp,
   useKanbanCardFields
@@ -337,6 +398,9 @@ const isNew = computed(() => props.card === null)
 /** Characters that finalize a typed label in the taglist. */
 const LABEL_DELIMITER = /[,\n]/
 
+/** Kept in script rather than a template literal prop (vue-tsc 3.3 `//` bug). */
+const PR_URL_PLACEHOLDER = 'https://github.com/org/repo/pull/412'
+
 // ── Form state ──────────────────────────────────────────────────────────────
 const form = reactive({
   title: '',
@@ -350,6 +414,11 @@ const form = reactive({
   effort: '' as '' | ReasoningEffort,
   blocked: false,
   blockedReason: '',
+  wave: '',
+  repo: '',
+  branch: '',
+  prUrl: '',
+  ticketKey: '',
   body: ''
 })
 const baselineKey = ref('')
@@ -367,6 +436,11 @@ function formKey(): string {
     form.effort,
     form.blocked,
     form.blockedReason,
+    form.wave,
+    form.repo,
+    form.branch,
+    form.prUrl,
+    form.ticketKey,
     form.body
   ])
 }
@@ -390,6 +464,11 @@ function initForm(card: KanbanCard | null): void {
   form.effort = card?.effort ?? ''
   form.blocked = !!card?.blocked
   form.blockedReason = card?.blockedReason ?? ''
+  form.wave = card?.wave ?? ''
+  form.repo = card?.repo ?? ''
+  form.branch = card?.branch ?? ''
+  form.prUrl = card?.prUrl ?? ''
+  form.ticketKey = card?.ticketKey ?? ''
   form.body = card?.body ?? ''
   baselineKey.value = formKey()
 }
@@ -414,15 +493,27 @@ const {
   selectedAgent,
   agentLeadingIcon,
   effortItems,
-  effortEnabled
+  effortEnabled,
+  isMultiRoot,
+  repoItems
 } = useKanbanCardFields({
   columns: () => props.columns,
   taskId: () => props.card?.taskId,
   workstream: () => form.workstream,
-  agentId: () => form.agent
+  agentId: () => form.agent,
+  repo: () => form.repo
 })
 
 const dirty = computed(() => formKey() !== baselineKey.value)
+
+const showRepoField = computed(() => isMultiRoot.value || !!props.card?.repo || !!form.repo.trim())
+
+const repoModel = computed<string>({
+  get: () => form.repo || NO_REPO,
+  set: (value) => {
+    form.repo = value === NO_REPO ? '' : value
+  }
+})
 
 const workstreamModel = computed<string>({
   get: () => form.workstream || NO_WORKSTREAM,
@@ -437,7 +528,15 @@ const workstreamError = computed(
   () => workstreamsEnabled.value && forceAssignment.value && !form.workstream.trim()
 )
 
-const canSave = computed(() => form.title.trim() !== '' && !workstreamError.value)
+const prUrlError = computed(() => {
+  const raw = form.prUrl.trim()
+  if (!raw) return undefined
+  return isValidPrUrl(raw) ? undefined : 'Enter a valid http:// or https:// URL'
+})
+
+const canSave = computed(
+  () => form.title.trim() !== '' && !workstreamError.value && !prUrlError.value
+)
 
 const agentModel = computed<string>({
   get: () => form.agent || NO_AGENT,
@@ -491,6 +590,11 @@ function save(): void {
     effort: form.effort || undefined,
     blocked: form.blocked,
     blockedReason: form.blocked ? form.blockedReason.trim() : '',
+    wave: form.wave.trim(),
+    ...(showRepoField.value ? { repo: form.repo.trim() } : {}),
+    branch: form.branch.trim(),
+    prUrl: form.prUrl.trim(),
+    ticketKey: form.ticketKey.trim(),
     body: form.body
   }
   if (workstreamsEnabled.value) {
