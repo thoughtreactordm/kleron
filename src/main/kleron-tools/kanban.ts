@@ -11,7 +11,6 @@ import {
 } from '../services/TaskWorktreeService'
 import { releaseCheckoutOnReview } from '../services/KanbanService'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
-import { VERIFY_STATUS } from '../../shared/checks'
 import {
   TRIAGE_STATUS,
   type KanbanCard,
@@ -27,18 +26,16 @@ import {
   defineTool,
   toolRoot,
   kanbanFor,
-  wikiFor,
   workstreamsFor,
   type KleronToolContext
 } from './core'
-import { cardSpecContext } from '../services/specContext'
 import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
 
 const KANBAN_STATUS_LIFECYCLE_HINT =
-  'Use "blocked" when stuck and "in-review" after work is pushed.'
+  'Use blocked:true (or kleron_task_blocked) when stuck and status:"in-review" after work is pushed.'
 const KANBAN_TRIAGE_LIFECYCLE_HINT =
   'Use status:"triage" with triageKind "bug", "suggestion", or "human-verify".'
 const KANBAN_DONE_LIFECYCLE_HINT =
@@ -55,9 +52,8 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     priority: card.priority,
     labels: card.labels,
     order: card.order,
-    ...(card.specRef ? { specRef: card.specRef } : {}),
-    ...(card.plannedFrom ? { plannedFrom: card.plannedFrom } : {}),
-    ...(card.planned ? { planned: card.planned } : {})
+    ...(card.blocked ? { blocked: true } : {}),
+    ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {})
   }
 }
 
@@ -167,25 +163,10 @@ const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
 const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
-/** Spec spine fields on a card (spec-spec-to-ship K5, K34). */
-const specRefField = z
-  .string()
-  .optional()
-  .describe(
-    'The spec anchor this card implements: "<wiki doc>#<decision id>" (e.g. "spec-hub#H21") or "<wiki doc>#^<block id>"'
-  )
-const plannedFromField = z
-  .string()
-  .optional()
-  .describe('taskId of the planning card that produced this card')
-const plannedField = z
-  .array(z.string())
-  .optional()
-  .describe('On a planning card: taskIds of the cards it produced')
 const specField = z
   .string()
   .optional()
-  .describe('Wiki doc name of this workstream\'s spec (e.g. "spec-spec-to-ship")')
+  .describe('Wiki doc name of this workstream\'s spec (e.g. "spec-kanban-v2")')
 
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
@@ -309,9 +290,8 @@ export const kanbanCreateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog (e.g. "claude-opus-4.8")'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
-    specRef: specRefField,
-    plannedFrom: plannedFromField,
-    planned: plannedField,
+    blocked: z.boolean().optional().describe('Mark the card blocked in its current column'),
+    blockedReason: z.string().optional().describe('Short explanation of what is blocking the card'),
     body: z.string().optional().describe('Markdown description / body of the card')
   },
   hubScope: 'write',
@@ -328,9 +308,8 @@ export const kanbanCreateCard = defineTool({
       dependsOn,
       agent,
       effort,
-      specRef,
-      plannedFrom,
-      planned,
+      blocked,
+      blockedReason,
       body
     },
     ctx
@@ -359,9 +338,8 @@ export const kanbanCreateCard = defineTool({
         dependsOn,
         agent,
         effort,
-        specRef,
-        plannedFrom,
-        planned,
+        blocked,
+        blockedReason,
         body
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -384,7 +362,7 @@ export const kanbanUpdateCard = defineTool({
       .string()
       .optional()
       .describe(
-        'Move the card to this column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+        'Move the card to this column id; use "in-review" after push, and "done" only with humanInstructed:true'
       ),
     priority: priorityEnum.optional(),
     labels: z.array(z.string()).optional(),
@@ -405,15 +383,14 @@ export const kanbanUpdateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog; "" clears it'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
-    specRef: specRefField.describe(
-      'The spec anchor this card implements (e.g. "spec-hub#H21"); "" clears it'
-    ),
-    plannedFrom: plannedFromField.describe(
-      'taskId of the planning card that produced this card; "" clears it'
-    ),
-    planned: plannedField.describe(
-      'On a planning card: replace the taskIds of the cards it produced; [] clears it'
-    ),
+    blocked: z
+      .boolean()
+      .optional()
+      .describe('Set or clear the blocked flag on this card without moving its column'),
+    blockedReason: z
+      .string()
+      .optional()
+      .describe('Short explanation of what is blocking the card; "" clears it'),
     body: z.string().optional().describe('Replace the markdown body'),
     order: z.number().optional().describe('Position within the column'),
     humanInstructed: z
@@ -435,9 +412,8 @@ export const kanbanUpdateCard = defineTool({
       dependsOn,
       agent,
       effort,
-      specRef,
-      plannedFrom,
-      planned,
+      blocked,
+      blockedReason,
       body,
       order,
       humanInstructed
@@ -467,14 +443,21 @@ export const kanbanUpdateCard = defineTool({
         ...(dependsOn !== undefined ? { dependsOn } : {}),
         ...(agent !== undefined ? { agent } : {}),
         ...(effort !== undefined ? { effort } : {}),
-        ...(specRef !== undefined ? { specRef } : {}),
-        ...(plannedFrom !== undefined ? { plannedFrom } : {}),
-        ...(planned !== undefined ? { planned } : {}),
+        ...(blocked !== undefined ? { blocked } : {}),
+        ...(blockedReason !== undefined ? { blockedReason } : {}),
         body,
         order
       })
-      releaseCheckoutOnReview(card, toolRoot(ctx))
-      startVerifyOnEntry(card, previousStatus, toolRoot(ctx))
+      const root = toolRoot(ctx)
+      if (
+        card.status === 'in-review' &&
+        previousStatus !== 'in-review' &&
+        verifyFlow.verifies(root)
+      ) {
+        startVerifyOnEntry(card, previousStatus, root)
+      } else {
+        releaseCheckoutOnReview(card, root)
+      }
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -493,7 +476,7 @@ export const kanbanMoveCard = defineTool({
     status: z
       .string()
       .describe(
-        'Destination column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+        'Destination column id; use "in-review" after push, and "done" only with humanInstructed:true'
       ),
     order: z.number().optional().describe('Position within the destination column'),
     humanInstructed: z
@@ -519,8 +502,16 @@ export const kanbanMoveCard = defineTool({
       const kanban = kanbanFor(ctx)
       const previousStatus = (await kanban.getCard(taskId))?.status
       const card = await kanban.moveCard(taskId, status, order)
-      releaseCheckoutOnReview(card, toolRoot(ctx))
-      startVerifyOnEntry(card, previousStatus, toolRoot(ctx))
+      const root = toolRoot(ctx)
+      if (
+        card.status === 'in-review' &&
+        previousStatus !== 'in-review' &&
+        verifyFlow.verifies(root)
+      ) {
+        startVerifyOnEntry(card, previousStatus, root)
+      } else {
+        releaseCheckoutOnReview(card, root)
+      }
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -606,9 +597,7 @@ export const taskStatus = defineTool({
   name: 'kleron_task_status',
   description:
     'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
-    'binding, so no taskId is needed. Includes `specContext` (the cited spec section and, ' +
-    'for a planned card, the plan section, both excerpted) when the card has one. Returns ' +
-    '{ bound: false } when this chat is not linked to a card.',
+    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked to a card.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
@@ -623,17 +612,10 @@ export const taskStatus = defineTool({
         })
       )
     }
-    // K34: the cited spec section and the plan section, bounded; the full doc is a wiki read away.
-    const kanban = kanbanFor(ctx)
-    const specContext = await cardSpecContext(card, {
-      wiki: wikiFor(ctx),
-      getCard: (id) => kanban.getCard(id)
-    })
     return textResult(
       JSON.stringify({
         bound: true,
-        ...kanbanCardSummary(card),
-        ...(specContext ? { specContext } : {})
+        ...kanbanCardSummary(card)
       })
     )
   }
@@ -643,20 +625,19 @@ export const taskInReview = defineTool({
   name: 'kleron_task_in_review',
   description:
     'Move the card THIS chat is working to In Review — call it right after you push your ' +
-    'branch. When the project has checks (.kleron/checks.json) the card goes to Verify ' +
-    'first: on a pass it moves to In Review, on a fail you get the digest as a follow-up ' +
-    'turn — fix it and call this again. No taskId needed (resolved from the worktree ' +
-    'binding). Never marks a card Done. Requires user approval.',
+    'branch. When the project has checks (.kleron/checks.json) they run automatically in-place: ' +
+    'on a pass the card stays in In Review, on a fail it bounces back to In Progress and you get ' +
+    'the digest as a follow-up turn — fix it and call this again. No taskId needed (resolved from ' +
+    'the worktree binding). Never marks a card Done. Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
-    // K42: with checks, finishing goes through Verify first.
     const root = toolRoot(ctx)
     const verify = root !== null && verifyFlow.verifies(root)
-    const status = verify ? VERIFY_STATUS : 'in-review'
+    const status = 'in-review'
     const gate = await gateOr(
       ctx,
       'kleron_kanban_move_card',
@@ -668,14 +649,14 @@ export const taskInReview = defineTool({
     try {
       const card = await kanbanFor(ctx).moveCard(taskId, status)
       if (verify && root) {
-        // The checkout is kept until the card reaches In Review: a fail comes back here.
+        // The checkout is kept until checks pass: a fail comes back here.
         verifyFlow.start(root, taskId)
         return textResult(
           JSON.stringify({
             ...kanbanCardSummary(card),
             verify:
-              'The checks are running. A pass moves the card to In Review; a fail sends you ' +
-              'the digest as a follow-up turn. Stop here and end your turn.'
+              'The checks are running. A pass keeps the card in In Review; a fail moves it back ' +
+              'to In Progress and sends you the digest as a follow-up turn. Stop here and end your turn.'
           })
         )
       }
@@ -693,9 +674,9 @@ export const taskInReview = defineTool({
 export const taskBlocked = defineTool({
   name: 'kleron_task_blocked',
   description:
-    'Move the card THIS chat is working to Blocked when you hit a blocker you cannot resolve, ' +
-    'and surface the reason to the user in chat. No taskId needed (resolved from the worktree ' +
-    'binding). Requires user approval.',
+    'Flag the card THIS chat is working as blocked (without moving its column) when you hit a ' +
+    'blocker you cannot resolve, and surface the reason to the user in chat. No taskId needed ' +
+    '(resolved from the worktree binding). Requires user approval.',
   inputSchema: {
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
@@ -706,14 +687,17 @@ export const taskBlocked = defineTool({
     if (!taskId) return textResult(noCardError, true)
     const gate = await gateOr(
       ctx,
-      'kleron_kanban_move_card',
-      { taskId, status: 'blocked', reason },
+      'kleron_kanban_update_card',
+      { taskId, blocked: true, blockedReason: reason },
       `Agent is blocked: ${reason}`
     )
     if ('error' in gate) return gate.error
-    if (!gate.allowed) return declined('move the card to Blocked', gate.message)
+    if (!gate.allowed) return declined('mark the card blocked', gate.message)
     try {
-      const card = await kanbanFor(ctx).moveCard(taskId, 'blocked')
+      const card = await kanbanFor(ctx).updateCard(taskId, {
+        blocked: true,
+        blockedReason: reason
+      })
       // Surface *why* in the chat transcript so the user can unblock it.
       ctx.emit({
         type: 'agent:reasoning',

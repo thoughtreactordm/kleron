@@ -46,7 +46,6 @@ import {
   workstreamCreate,
   workstreamUpdate
 } from './kanban'
-import { planPropose } from './plan'
 import { runChecks } from './checks'
 import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from './wiki'
 import { createArtifact, screenshotArtifact } from './artifacts'
@@ -126,7 +125,6 @@ export const KLERON_TOOLS: KleronTool[] = [
   workstreamList,
   workstreamCreate,
   workstreamUpdate,
-  planPropose,
   wikiList,
   wikiRead,
   wikiSearch,

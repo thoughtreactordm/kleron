@@ -45,10 +45,4 @@ export function registerWikiHandlers(): void {
   handleIpc('wiki:getBacklinks', (_event, target: string) => wikiService.getBacklinks(target))
 
   handleIpc('wiki:getIndex', () => wikiService.getIndex())
-
-  handleIpc('wiki:resolveAnchor', (_event, ref: string) => wikiService.resolveAnchor(ref))
-
-  handleIpc('wiki:ensureAnchor', (_event, doc: string, heading: string) =>
-    wikiService.ensureAnchor(doc, heading)
-  )
 }

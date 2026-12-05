@@ -87,7 +87,6 @@ describe('parseFamiliarFile', () => {
   })
 
   it('parses every built-in, Vivi and Cid on and the rest off, with P1 triggers only', () => {
-    const planners: string[] = []
     const on = ['vivi', 'cid']
     for (const builtIn of BUILT_IN_FAMILIARS) {
       const result = parseFamiliarFile(builtIn.id, builtIn.file)
@@ -95,12 +94,9 @@ describe('parseFamiliarFile', () => {
       expect(result.familiar.on).toBe(on.includes(builtIn.id))
       expect(result.familiar.playbook).toMatch(/^# Playbook/)
       for (const t of result.familiar.triggers) {
-        expect(t === 'agent-todo' || t === 'agent-planning' || typeof t === 'object').toBe(true)
+        expect(t === 'agent-todo' || typeof t === 'object').toBe(true)
       }
-      if (result.familiar.triggers.includes('agent-planning')) planners.push(builtIn.id)
     }
-    // Cid plans by default (spec-spec-to-ship K8).
-    expect(planners).toEqual(['cid'])
   })
 
   it('reports what is wrong instead of throwing', () => {
@@ -204,7 +200,6 @@ describe('withSectionSchedule', () => {
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.familiar.triggers).toEqual([
       'agent-todo',
-      'agent-planning',
       { schedule: 'mon,wed 07:30', section: CID_BRIEF_SECTION }
     ])
     expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(cid)
@@ -244,16 +239,16 @@ describe('withEventTrigger', () => {
 
   it('adds one line to a block list, and takes it out again', () => {
     const raw = file(VALID)
-    const held = withEventTrigger(raw, 'agent-planning', true)
-    expect(triggersOf(held)).toEqual(['agent-planning', 'agent-todo', { schedule: 'fri 16:00' }])
-    expect(held).toBe(raw.replace('triggers:\n', 'triggers:\n  - agent-planning\n'))
-    expect(withEventTrigger(held, 'agent-planning', false)).toBe(raw)
+    const held = withEventTrigger(raw, 'ci-failed', true)
+    expect(triggersOf(held)).toEqual(['ci-failed', 'agent-todo', { schedule: 'fri 16:00' }])
+    expect(held).toBe(raw.replace('triggers:\n', 'triggers:\n  - ci-failed\n'))
+    expect(withEventTrigger(held, 'ci-failed', false)).toBe(raw)
   })
 
   it('leaves a file that already says so as it was', () => {
     const raw = file(VALID)
     expect(withEventTrigger(raw, 'agent-todo', true)).toBe(raw)
-    expect(withEventTrigger(raw, 'agent-planning', false)).toBe(raw)
+    expect(withEventTrigger(raw, 'ci-failed', false)).toBe(raw)
   })
 
   it('drops a quoted trigger, and leaves the playbook alone', () => {
@@ -268,18 +263,18 @@ describe('withEventTrigger', () => {
 
   it('writes a flow list, or no list, back whole', () => {
     const flow = file(VALID.replace(/triggers:[\s\S]*?(?=agent:)/, 'triggers: [agent-todo]\n'))
-    expect(triggersOf(withEventTrigger(flow, 'agent-planning', true))).toEqual([
+    expect(triggersOf(withEventTrigger(flow, 'ci-failed', true))).toEqual([
       'agent-todo',
-      'agent-planning'
+      'ci-failed'
     ])
     const none = file('name: Pip\noutcome: Docs.\navatar: { species: cat, color: stone }')
-    expect(triggersOf(withEventTrigger(none, 'agent-planning', true))).toEqual(['agent-planning'])
+    expect(triggersOf(withEventTrigger(none, 'ci-failed', true))).toEqual(['ci-failed'])
   })
 
-  it('gives Cid planning back after you take it away', () => {
+  it('gives Cid agent-todo back after you take it away', () => {
     const cid = builtInFile('cid')!
-    const off = withEventTrigger(cid, 'agent-planning', false)
-    expect(off).not.toContain('agent-planning\n')
-    expect(withEventTrigger(off, 'agent-planning', true)).not.toBe(off)
+    const off = withEventTrigger(cid, 'agent-todo', false)
+    expect(off).not.toContain('agent-todo\n')
+    expect(withEventTrigger(off, 'agent-todo', true)).not.toBe(off)
   })
 })

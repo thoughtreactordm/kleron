@@ -13,7 +13,6 @@ import type {
   Job,
   JobPrState,
   JobState,
-  SquadAsk,
   SquadAskRecord,
   SquadColumnTrigger,
   SquadScheduleTrigger,
@@ -54,10 +53,6 @@ export interface SquadCard {
   workstream?: string
   /** The workstream's integration branch: the job is cut from it and lands on it. */
   integrationBranch?: string
-  /** The workstream's spec doc: where a planning job's plan goes. */
-  workstreamSpec?: string
-  /** The card's `specRef`: the spec section a planning job cuts into cards. */
-  specRef?: string
   /** The card's labels: memory keys match them (U25). */
   labels?: string[]
   title: string
@@ -161,8 +156,6 @@ export type JobAskInput =
   | { kind: 'delete'; what: string; target: string }
   | { kind: 'spend'; why: string; usd?: number }
   | { kind: 'stuck'; note: string }
-  /** A plan to approve, filed by `kleron_plan_propose` (K43), never by `kleron_squad_ask`. */
-  | Omit<Extract<SquadAsk, { kind: 'plan' }>, 'jobId'>
 
 /** A click on an ask: its action (Send, Delete, Allow once, or OK for a stuck note), or Dismiss. */
 export type AskAction = 'do' | 'dismiss'

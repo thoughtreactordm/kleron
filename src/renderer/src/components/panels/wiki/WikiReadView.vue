@@ -35,11 +35,6 @@
       </Transition>
     </div>
 
-    <WikiMissingAnchors
-      v-if="specChips.missing.length > 0"
-      :groups="specChips.missing"
-    />
-
     <WikiBacklinks
       v-if="showBacklinks && currentPath"
       :target="backlinkTarget"
@@ -49,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
@@ -62,12 +57,7 @@ import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.
 import DocToc from '../_shared/DocToc.vue'
 import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
-import WikiMissingAnchors from './WikiMissingAnchors.vue'
-import WikiSectionChip from './WikiSectionChip.vue'
-import { findAnchorElement, useSpecChips } from '@renderer/composables/useSpecChips'
-import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
 import { onlyShown } from '@renderer/composables/spaceScope'
-import { pendingWikiAnchor } from '@renderer/composables/useWikiPanel'
 
 const props = withDefaults(
   defineProps<{
@@ -144,35 +134,6 @@ useIpcListener(
   onlyShown(() => void loadDoc())
 )
 
-// ── Section chips (K32) ─────────────────────────────────────────────────────
-// The body is v-html, so each chip is mounted into a host span appended to its
-// anchor's element. A re-render wipes the hosts with the HTML; a board change
-// keeps the HTML, so stale hosts are removed before placing again.
-const specChips = useSpecChips(
-  () => currentPath.value,
-  () => docBody.value
-)
-const chipMounts = useDetachedMounts()
-
-function placeChips(): void {
-  chipMounts.unmountAll()
-  const root = viewerContentEl.value
-  if (!root) return
-  for (const stale of root.querySelectorAll('[data-spec-chip]')) stale.remove()
-  for (const group of specChips.value.found) {
-    const el = findAnchorElement(root, group)
-    if (!el) continue
-    const host = document.createElement('span')
-    host.dataset.specChip = ''
-    host.dataset.tocSkip = ''
-    host.className = 'ms-2 inline-flex align-middle'
-    el.append(host)
-    chipMounts.mount(host, h(WikiSectionChip, { group }))
-  }
-}
-
-watch([viewerRebuildKey, () => specChips.value.found], () => void nextTick(placeChips))
-
 // ── Scroll position memory ──────────────────────────────────────────────────
 // The reader is remounted per doc (keyed in WikiPanel), so this instance owns a
 // single doc's scroll. We persist the offset per project + doc and restore it
@@ -217,64 +178,9 @@ function onScroll(): void {
   }, 150)
 }
 
-/**
- * Scroll to the anchor a card's spec link asked for (useWikiPanel.openSpecRef),
- * once this doc has rendered. Wins over the remembered offset. Returns whether
- * it scrolled.
- */
-function revealPendingAnchor(): boolean {
-  const pending = pendingWikiAnchor.value
-  const root = viewerContentEl.value
-  if (!pending || pending.path !== currentPath.value || !root || !docBody.value) return false
-  pendingWikiAnchor.value = null
-  const el = findAnchorElement(root, pending.anchor)
-  if (!el) return false
-  scrollToAnchor(el)
-  return true
-}
-
-/** How long a revealed anchor is held in place while the reader settles. */
-const ANCHOR_SETTLE_MS = 1500
-let anchorObserver: ResizeObserver | null = null
-
-/**
- * Scroll `el` to the top, and hold it there while the reader settles: the
- * footers (missing anchors, backlinks) render after the body and shrink the
- * scroller, which would leave an anchor near the end short of its spot. A
- * scroll by the user ends the hold.
- */
-function scrollToAnchor(el: HTMLElement): void {
-  anchorObserver?.disconnect()
-  el.scrollIntoView({ block: 'start' })
-  scrollRestored = true
-  persistScroll()
-  const scroller = scrollContainer.value
-  if (!scroller) return
-  let placed = scroller.scrollTop
-  const observer = new ResizeObserver(() => {
-    if (scroller.scrollTop !== placed) {
-      observer.disconnect()
-      return
-    }
-    el.scrollIntoView({ block: 'start' })
-    placed = scroller.scrollTop
-    persistScroll()
-  })
-  observer.observe(scroller)
-  anchorObserver = observer
-  setTimeout(() => observer.disconnect(), ANCHOR_SETTLE_MS)
-}
-
 // Restore once the real document body renders (the viewer bumps rebuildKey from
 // 0 → 1 when content first appears, and again on any later reload).
-watch(viewerRebuildKey, () =>
-  nextTick(() => {
-    if (!revealPendingAnchor()) restoreScroll()
-  })
-)
-
-// The doc may already be open and rendered when a spec link targets it.
-watch(pendingWikiAnchor, () => void nextTick(revealPendingAnchor))
+watch(viewerRebuildKey, () => nextTick(restoreScroll))
 
 watch(scrollContainer, (el, prev) => {
   prev?.removeEventListener('scroll', onScroll)
@@ -296,7 +202,6 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  anchorObserver?.disconnect()
   if (saveTimer) clearTimeout(saveTimer)
   scrollContainer.value?.removeEventListener('scroll', onScroll)
   if (scrollRestored) persistScroll()

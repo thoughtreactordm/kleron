@@ -301,8 +301,6 @@ export function askNote(ask: SquadAsk): string | null {
       return `Wants to spend: ${ask.why}`
     case 'handoff':
       return `Wants to file "${ask.title}" for another Familiar`
-    case 'plan':
-      return `Wants your OK on a plan: "${ask.title}", ${ask.cards.length} card${ask.cards.length === 1 ? '' : 's'}`
     // The stuck line says it; routes, domains and memory aren't a job's.
     default:
       return null

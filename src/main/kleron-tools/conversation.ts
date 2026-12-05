@@ -86,6 +86,10 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
   const card = await boundCard(ctx)
   if (!card) return null
   const ref = card.workstreamId || card.taskId
+  if (card.blocked) {
+    const why = card.blockedReason ? ` (${card.blockedReason})` : ''
+    return `Card ${ref} is marked Blocked${why}. Once unblocked, clear it with kleron_kanban_update_card (blocked: false).`
+  }
   switch (card.status) {
     case 'in-progress':
       return (
@@ -95,8 +99,6 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
       )
     case 'in-review':
       return `Card ${ref} is In Review awaiting human sign-off — no further board action needed.`
-    case 'blocked':
-      return `Card ${ref} is Blocked. Once unblocked, move it back to In Progress with kleron_kanban_move_card.`
     case 'done':
       return null
     default:

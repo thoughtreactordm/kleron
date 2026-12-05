@@ -17,7 +17,6 @@
 
 import { monotonicFactory } from 'ulid'
 import type { DecisionRequest, DecisionResult } from '../../../shared/decision/types'
-import { VERIFY_STATUS } from '../../../shared/checks'
 import {
   OPEN_ROUTE_STATES,
   describeSquadTrigger,
@@ -36,7 +35,6 @@ import {
 } from '../../../shared/familiar/squad'
 import type { SquadMessageRoute } from '../../../shared/familiar/squadThread'
 import {
-  AGENT_PLANNING_STATUS,
   AGENT_TODO_STATUS,
   DONE_STATUS,
   findDependencyCycle,
@@ -459,28 +457,12 @@ export class SquadRouting {
     )
   }
 
-  private reviewColumn(job: Job): string {
-    return this.deps.verifies?.(job.spaceId) ? VERIFY_STATUS : IN_REVIEW_STATUS
-  }
-
   /**
-   * A finished job's card goes for your review, through Verify when the space
-   * has checks (K42). A planning job's card changed no code: it waits on its
-   * plan in In Review, never Verify, and only while still In Progress, since
-   * a plan answered before the job ended has already moved it (WS43-10).
+   * A finished job's card moves to In Review; when the space has checks,
+   * VerifyFlow runs in-place on entry and bounces back to In Progress on fail.
    */
   private toReview(job: Job): void {
-    if (job.trigger !== AGENT_PLANNING_STATUS) return this.follow(job, this.reviewColumn(job))
-    this.deps
-      .board(job.spaceId)
-      .then((cards) => {
-        const card = cards?.find((c) => c.id === job.cardId)
-        if (card?.status === PICKED_UP_STATUS) this.follow(job, IN_REVIEW_STATUS)
-      })
-      .catch((err: unknown) => {
-        // Unread, the planning card stays where it is: the plan's answer moves it.
-        console.warn(`[squad] could not read the board for card ${job.cardId}:`, err)
-      })
+    this.follow(job, IN_REVIEW_STATUS)
   }
 
   private follow(job: Job, status: string): void {

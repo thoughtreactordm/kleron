@@ -601,18 +601,18 @@ describe('the card follows its job (R27, U17)', () => {
     expect(viewOf('c1')?.job?.prUrl).toBeUndefined()
   })
 
-  it('goes through Verify first when the space has checks (K42)', async () => {
+  it('moves directly to In Review even when the space has checks (V11 — checks run in-place)', async () => {
     h.verifies = true
     const job = await pickedUp()
     become(job, { state: 'in-review', prUrl: 'https://x/pull/1', prState: 'open' })
-    expect(h.moves).toEqual([{ cardId: 'c1', status: 'verify' }])
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
   })
 
-  it('a finish without a PR goes through Verify too', async () => {
+  it('a finish without a PR moves directly to In Review too', async () => {
     h.verifies = true
     const job = await pickedUp()
     become(job, { state: 'done', endedAt: Date.now() })
-    expect(h.moves).toEqual([{ cardId: 'c1', status: 'verify' }])
+    expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
   })
 
   it('a job Verify sends back goes back to In Progress with the digest as where it got to (K48)', async () => {
@@ -1042,142 +1042,5 @@ describe('dependency order (WS37-28)', () => {
     await settle()
     expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
     expect(h.asked).toHaveLength(0)
-  })
-})
-
-describe('routing a card into Agent Planning (spec-spec-to-ship K14, K18)', () => {
-  /** Cid and Eiko plan; Vivi only takes Agent To Do. */
-  function planners(...ids: string[]): void {
-    h.squad = {
-      ...h.squad,
-      familiars: [
-        familiar('vivi', 'Keeps main green and your open PRs moving.'),
-        ...ids.map((id) =>
-          familiar(id, `${id} plans.`, { triggers: ['agent-todo', 'agent-planning'] })
-        )
-      ]
-    }
-  }
-
-  it('a lone holder of the trigger claims it, with a planning job, and nobody asks Jev', async () => {
-    planners('cid')
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-
-    const route = routeOf('p1')!
-    expect(route).toMatchObject({
-      state: 'claimed',
-      familiar: 'cid',
-      by: 'sole',
-      column: 'agent-planning'
-    })
-    expect(h.asked).toHaveLength(0)
-    const job = h.store.getJob(route.jobId!)!
-    expect(job.trigger).toBe('agent-planning')
-    expect(job.brief).toContain('## The card to plan')
-    expect(job.brief).toContain('Plan card `p1`')
-    expect(job.brief).toContain('`kleron_plan_propose` exactly once')
-  })
-
-  it('Jev picks among several holders, and only among them', async () => {
-    planners('cid', 'eiko')
-    h.jev = async () => jevSays({ Eiko: 0.8, Cid: 0.2 })
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-
-    const q = h.asked[0].questions.familiar
-    expect(q.type === 'choice' && Object.keys(q.criteria)).toEqual(['Cid', 'Eiko'])
-    expect(routeOf('p1')).toMatchObject({ state: 'claimed', familiar: 'eiko', by: 'jev' })
-  })
-
-  it('waits unrouted while nobody takes planning cards, naming the column', async () => {
-    planners()
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-    expect(routeOf('p1')).toMatchObject({
-      state: 'unrouted',
-      reason: 'No switched-on Familiar takes Agent Planning cards'
-    })
-  })
-
-  it('a card moved from Agent Planning to Agent To Do is routed again, among that column', async () => {
-    planners('cid')
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-    const first = routeOf('p1')!
-
-    h.cards[0].status = 'agent-todo'
-    await h.routing.sweep([SPACE])
-    await settle()
-    expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
-    expect(h.store.getJob(first.jobId!)).toBeNull()
-    expect(routeOf('p1')).toMatchObject({ column: 'agent-todo', state: 'claimed' })
-  })
-
-  it('a drag onto a holder overrides; one that does not plan is refused', async () => {
-    planners('cid', 'eiko')
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-
-    await expect(h.routing.assign(SPACE, ['p1'], 'vivi')).rejects.toThrow(
-      "Vivi doesn't take Agent Planning cards."
-    )
-    const [route] = await h.routing.assign(SPACE, ['p1'], 'eiko')
-    expect(route).toMatchObject({ state: 'claimed', familiar: 'eiko', by: 'you' })
-    // It stays in its column.
-    expect(h.moves).toEqual([])
-  })
-
-  it('a stuck planning job brings its card back to Agent Planning', async () => {
-    planners('cid')
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-    const id = routeOf('p1')!.jobId!
-    h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
-    await h.routing.sweep([SPACE])
-    expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-progress' }])
-
-    const job = h.store.getJob(id)!
-    const next = h.store.updateJob(id, { state: 'stuck', tries: 3 })!
-    h.routing.jobChanged(next, job.state)
-    expect(h.moves.at(-1)).toEqual({ cardId: 'p1', status: 'agent-planning' })
-    expect(routeOf('p1')?.state).toBe('stuck')
-  })
-
-  /** A planning job for p1, started: its card is In Progress. */
-  async function planning(): Promise<Job> {
-    planners('cid')
-    h.cards.push(card('p1', 'agent-planning'))
-    await h.routing.sweep([SPACE])
-    await settle()
-    const id = routeOf('p1')!.jobId!
-    h.store.updateJob(id, { state: 'running', startedAt: Date.now(), chatId: 'chat-1' })
-    await h.routing.sweep([SPACE])
-    h.moves.length = 0
-    return h.store.getJob(id)!
-  }
-
-  it('a finished planning job waits on its plan in In Review, never Verify (WS43-10)', async () => {
-    h.verifies = true
-    const job = await planning()
-    const next = h.store.updateJob(job.id, { state: 'done', endedAt: Date.now() })!
-    h.routing.jobChanged(next, job.state)
-    // A planning card's board is read before it moves.
-    await settle()
-    expect(h.moves).toEqual([{ cardId: 'p1', status: 'in-review' }])
-  })
-
-  it('a plan answered before its job ends keeps the card where the answer put it', async () => {
-    const job = await planning()
-    h.cards[0].status = 'done'
-    const next = h.store.updateJob(job.id, { state: 'done', endedAt: Date.now() })!
-    h.routing.jobChanged(next, job.state)
-    expect(h.moves).toEqual([])
   })
 })

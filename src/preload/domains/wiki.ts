@@ -14,8 +14,6 @@ export const wikiApi = {
   wikiResolveLink: (target: string) => invokeIpc('wiki:resolveLink', target),
   wikiGetBacklinks: (target: string) => invokeIpc('wiki:getBacklinks', target),
   wikiGetIndex: () => invokeIpc('wiki:getIndex'),
-  wikiResolveAnchor: (ref: string) => invokeIpc('wiki:resolveAnchor', ref),
-  wikiEnsureAnchor: (doc: string, heading: string) => invokeIpc('wiki:ensureAnchor', doc, heading),
   onWikiChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('wiki:changed', callback),
   // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)

@@ -46,7 +46,6 @@ import { useThemeSync } from './useThemeSync'
 import { useQueueDrain } from './useChatSend'
 import { useHubDispatch } from './useHubDispatch'
 import { useVerifyChat } from './useVerifyChat'
-import { usePlanningKickoff } from './usePlanningKickoff'
 import { useSquadThreads } from './useSquadThreads'
 import { useSpacesStrip } from './useSpacesStrip'
 import { confirmLeaveAllChats } from './useLeaveChatGate'
@@ -324,8 +323,6 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       useHubDispatch()
       // Verify's failed checks go back into the card's chat (WS43-9).
       useVerifyChat()
-      // Squad off, a card moved into Agent Planning starts a planning chat (WS43-12).
-      usePlanningKickoff()
       // Familiar threads: job lines, routed messages, compaction (WS37-8).
       squadThreads.install()
       useAgentRunsStore().init()

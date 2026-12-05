@@ -5,7 +5,9 @@ updated: '2026-11-29T04:06:07.952Z'
 ---
 # Spec: Spec-to-ship kanban
 
-**Status:** first-pass draft, 2026-11-28, from a design interview with the owner (reasoning and starting point in [[explore-kanban-niche]]). Decisions are the owner's answers unless marked *Spec note*. **Supersedes Part B of [[spec-kanban-upgrades]]** (WS30-7..17, never built). Part A (WS30-1..6) shipped and is unaffected. Workstream **WS43** (Spec-to-ship Kanban), target **0.29.0**. Integration branch not cut yet. v1 cards are cut as WS43-1..12 (label `v1`). Post-v1 cards are cut once both loops work (K39).
+> **Superseded (2026-12-05) by [[spec-kanban-v2]].** Keep this doc for historical reference only. Local CI core (F) carries forward as a workspace primitive; trigger columns (`Agent Planning`, `Verify`, `Agent Review`), `^block-id` anchors/chips, and `kleron_plan_propose` are retired in Phase 0 of [[spec-kanban-v2]].
+
+**Status:** superseded (was first-pass draft, 2026-11-28, from a design interview with the owner; reasoning and starting point in [[explore-kanban-niche]]). Decisions are the owner's answers unless marked *Spec note*. **Supersedes Part B of [[spec-kanban-upgrades]]** (WS30-7..17, never built). Part A (WS30-1..6) shipped and is unaffected. Workstream **WS43** (Spec-to-ship Kanban), target **0.29.0**. Integration branch not cut yet. v1 cards are cut as WS43-1..12 (label `v1`). Post-v1 cards are cut once both loops work (K39).
 **Source:** the interview (K1–K65), a code survey of the current kanban, squad and diff surfaces (2026-11-28), and [[explore-ade-competitors]].
 
 ## Summary
@@ -96,11 +98,11 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 | K46 | Cards without a worktree verify in their own checkout. Runs on the shared main checkout are labelled "includes uncommitted changes outside this card". |
 | K48 | A failed chat-run card gets the digest as a follow-up turn and moves back to In Progress. |
 | K49 | Verify stops after 3 failures in a row and the card is stuck (U17): hint-and-retry, take over, or move to To Do. |
-| K26 | *(G)* Local CI reaches past the column to the merge gate, run checks anywhere, watch and pre-push, and Hub status. `kleron_run_checks` ships in v1. |
+| K26 | *(G)* Local CI reaches past the column to the merge gate, run checks anywhere, pre-push, and Hub status. `kleron_run_checks` ships in v1. (Watch was dropped, K70.) |
 | K61 | *(G)* **The merge gate blocks, with an override.** Card merges, the Changes card's Apply and squad landings stop on red, with "Land anyway" (logged) and "Send back to agent". A squad landing can't override itself; it becomes a stuck ask. The last Verify result is reused when the diff hasn't changed. |
 | K65 | *(G)* A check can be `blocking: "hard"` in `checks.json` (default `"override"`). A hard failure offers no Land anyway. |
-| K62 | Each check lists its stages: `on: [verify, gate, watch, push]`, default `[verify, gate]`. Suggestions add `watch` to fast checks. |
-| K63 | *(G)* **Watch runs at turn end and shows only on a chip.** After an agent turn that changed files in a card's worktree (debounced), the `watch` checks run. The agent hears about it only on a failure, as a short digest at its next turn. |
+| K62 | Each check lists its stages: `on: [verify, gate, push]`, default `[verify, gate]`. |
+| K63 | ~~*(G)* Watch runs at turn end and shows only on a chip.~~ Dropped 2026-12-04 (K70). |
 | K64 | *(G)* Pre-push covers Kleron's own pushes only (Git panel Push, PR creation). Nothing is written into the repo's git hooks. |
 
 ### Review (E1 inline review, E2 Agent Review)
@@ -137,6 +139,27 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 | K33 | *(I)* WS30 D9–D13 are kept (native adapters in main, GitHub Issues, Linear, Jira Cloud and link-only for v1, global credentials in SecretsService, paste or picker linking, focus refresh with a ~5 min TTL), as the first implementations of the stable adapter interface (K18). |
 | K17 | *(J)* The Hub shows a kanban **decisions inbox** across spaces (plans to approve, interview escalations, reconciliation diffs, stuck and blocked cards), reusing Needs you. Boards stay per space. |
 | K12, K37 | *(C, deferred)* When every card with a phase label (`p1`) is Done, the Familiar with `phase-done` proposes "as built" spec edits as one diff. A workstream lists its phase labels in order. |
+
+### Post-v1 design pass (2026-12-04)
+
+Settles the "To settle before cards" lists under §After v1.
+
+| # | Decision |
+| --- | --- |
+| K66 | *(E1)* **Comments start from a gutter +.** It appears on hover. Click for one line, shift-click or drag for a range. The thread renders as a CodeMirror block widget under the range's last line. |
+| K67 | *(E1)* **"Review changes" opens one Review tab**: a DiffTab in review mode with a file-list rail over the worktree's changed files. Drafts collect across files, and one verdict bar (Approve / Request changes) sits at the top. Cards and squad jobs open the same tab. |
+| K68 | *(E1)* **Request changes sends one markdown brief**, grouped by file: `path:line`, a short quoted snippet, the comment and a thread id. The author answers through one tool, `kleron_review_reply` (thread id, reply text, `addressed`). |
+| K69 | *(G)* **The gate shows reuse inline.** Next to the merge / Apply button: "Checks passed · 12 min ago · same diff", with a Rerun link. Green lands with no extra click, and red shows the gate (K61). Runs must record the diff hash they ran against, which the v1 run store doesn't do yet. |
+| K70 | *(G)* **Watch is dropped.** Checks run only at Verify, the gate, push and on explicit runs. G removes the `watch` stage from `CHECK_STAGES` and from the suggested defaults. Why: mid-card code is often broken on purpose (a half-done refactor), so most failures would be noise. A digest injected into the agent's next turn pulls it off its own plan. Several agents each typechecking every turn would load the machine. And agents already run lint and typecheck before finishing, with Verify behind them. |
+| K71 | *(G)* **A Hub card shows one check chip**: the space's latest run (green, red or running, plus time ago). Its peek lists the last run per card. Failures go to the inbox (J). |
+| K72 | *(E2)* **The reviewer sees** the worktree diff, the card body, the linked spec section (specRef) and the last Verify digest. It runs read-only in the card's worktree so it can open files for context. It never sees the author's chat. |
+| K73 | *(E2)* **The reviewer prompt targets spec match and correctness bugs.** No style nits (lint covers those). At most ~10 comments, each with a severity. |
+| K74 | *(E2)* **Brand preference is soft.** Prefer a Familiar on a different brand, and fall back to any other Familiar. If the author is the only Familiar, it reviews in a fresh session and the card notes "same reviewer". Pick through Jev with the brand as a hint, not a filter. |
+| K75 | *(I)* **The ticket key is a workstream field, not its tag.** The workstream keeps a normal tag (auto or typed). The key (`PROJ-123`) is stored on the workstream and shown as a badge on cards, the workstream and the inbox. Card ids and branch names are unchanged, which closes WS30 §10's parsing risk. |
+| K76 | *(I)* **The drift item is a field diff**: changed fields (title, status category, sub-tasks added and removed) plus a text diff of the description against the snapshot taken at plan approval. Actions: Re-plan, Keep plan, Archive. |
+| K77 | *(I)* **The adapter interface is pull-only, in main:** `parseLink(url) → ref`, `fetch(ref) → NormalizedTicket { key, title, body, statusCategory, subtasks[], updatedAt, url }`, `search(query)` for the picker, and auth from SecretsService. Link-only implements just `parseLink`. Drift compares `NormalizedTicket` snapshots. |
+| K78 | *(J)* **The inbox sorts by urgency**: one flat list in Needs you, ordered by kind (stuck > blocked > plan > drift) and then oldest first. Each row carries its space chip. |
+| K79 | **Verify history (open Q2):** the chip popover lists a card's last 5 runs (result, time, same-diff flag), and each opens its log. The store keeps 20 per card and prunes when the card is Done. |
 
 **Spec note (trigger names):** a trigger's name is its column's id, following `agent-todo`: `agent-planning`, `agent-todo`, `agent-review`, and `agent-verify` for the optional agentic QA pass. Verify's checks need no trigger, because Kleron runs them. `phase-done` (C) is an event trigger, not a column.
 
@@ -219,8 +242,8 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 {
   "version": 1,
   "checks": [
-    { "name": "typecheck", "command": "npm run typecheck", "cwd": ".", "timeoutSec": 300, "parser": "lines", "on": ["verify", "gate", "watch"], "blocking": "hard" },
-    { "name": "lint", "command": "npm run lint", "parser": "lines", "on": ["verify", "gate", "watch"] },
+    { "name": "typecheck", "command": "npm run typecheck", "cwd": ".", "timeoutSec": 300, "parser": "lines", "on": ["verify", "gate"], "blocking": "hard" },
+    { "name": "lint", "command": "npm run lint", "parser": "lines", "on": ["verify", "gate"] },
     { "name": "test", "command": "npm test -- --reporter=json", "parser": "vitest", "on": ["verify", "gate"] },
     { "name": "pytest", "command": "pytest --junitxml=.reports/pytest.xml", "parser": "junit", "report": ".reports/pytest.xml" }
   ]
@@ -231,7 +254,7 @@ Everything else is specified here and built after v1, in a fixed order (K60).
 - `report` (for `junit`, `sarif`, `vitest`, `jest`): a file or a directory of report files the tool writes, relative to `cwd`. `{reportDir}` in `command` or `report` becomes a fresh temp folder for each run, removed afterwards, so reports don't land in the project. Only files written during the run count, so Gradle's and Maven's leftovers from an earlier run are ignored. Without it, the report is read from stdout, then stderr.
 - `match` (for `lines`): the check's own regex, with named groups `message` (required) and `file`, `line`, `column`, `code`, `severity`. It replaces the built-in line formats.
 - The parser names `tsc` and `eslint` from earlier builds are read as `lines`.
-- In v1 only `verify` and the explicit runs (`kleron_run_checks`, the palette) are honoured. `gate`, `watch` and `push` light up in G.
+- In v1 only `verify` and the explicit runs (`kleron_run_checks`, the palette) are honoured. `gate` and `push` light up in G. (`watch` shipped as a stage in v1 code and is removed in G, K70.)
 
 **Suggestion**
 - When `checks.json` is absent and the project root shows typecheck, lint or test tooling, a one-time banner on the board offers "Set up checks". It shows a preview of the file, and on accept writes it and adds the Verify column (K45).
@@ -296,39 +319,27 @@ WS43-1, 3, 6 and 8 touch shared types, the board schema or the ask union, so the
 
 ### E1. Inline review
 DiffTab comment gutter and threads (K52), the SQLite store (K53), batched reviews (K54), outdated threads (K57), and every agent worktree diff (K59).
-**To settle before cards:**
-- the gutter UI on CodeMirror (a widget-decoration approach)
-- how the chat Changes card opens DiffTab on a chat worktree
-- the review brief format sent to the author
+**Settled (2026-12-04):** gutter + and block-widget threads (K66), the Review tab with a file rail (K67), and the markdown brief plus `kleron_review_reply` (K68).
 
 ### G. Local CI reach
-The merge gate (K61, K65) at `TaskWorktreeService` merge, the Changes card's Apply and the squad landing. Watch (K63). Pre-push on Kleron's pushes (K64). Hub status: each space's latest run on its Hub card, failures in J.
-**To settle before cards:**
-- how the gate shows a reused Verify result
-- watch debounce and cancel rules
-- the Hub card layout
+The merge gate (K61, K65) at `TaskWorktreeService` merge, the Changes card's Apply and the squad landing. Pre-push on Kleron's pushes (K64). Hub status: each space's latest run on its Hub card, failures in J.
+**Settled (2026-12-04):** inline reuse status, with the diff hash recorded on runs (K69). Watch dropped and its stage removed (K70). One check chip per Hub card (K71). Verify history of 5 shown and 20 kept (K79).
 
 ### E2. Agent Review
 The `agent-review` trigger column (K55), routing to another Familiar and brand (K29), `kleron_review_submit` (K56), the 2-round cap (K58), and the agentic QA pass on `agent-verify` (K23).
-**To settle before cards:**
-- the reviewer prompt
-- what the reviewer sees (diff, spec section, digest)
-- the Jev brand-preference hint
+**Settled (2026-12-04):** reviewer context (K72), prompt focus and cap (K73), soft brand preference through Jev (K74).
 
 ### H. Local board
 WS30 D1–D4 as written (K15): gitignore for new projects, an opt-in migration banner with a staged `git rm --cached`, and no snapshots.
-**To settle before cards:** update the stale "PM files are tracked" comments and docs.
+**In the card:** update the stale "PM files are tracked" comments and docs. No design question left.
 
 ### I. Tracker intake
 The adapter interface plus GitHub Issues, Linear, Jira Cloud and link-only (K33). Linking creates or binds a workstream and a planning card (K16). Sub-tasks feed the planner (K30). Drift detection (K20). No write-back (K19).
-**To settle before cards:**
-- the adapter interface shape
-- the `PROJ-123` tag parsing risk (WS30 §10)
-- the drift diff view
+**Settled (2026-12-04):** the adapter interface (K77), the ticket key as a workstream field rather than the tag (K75), and the drift field diff (K76).
 
 ### J. Hub decisions inbox
 Kanban asks from every live space in Needs you (K17): `plan`, `stuck` and blocked cards, and later reconciliation diffs and interview escalations.
-**To settle before cards:** grouping and sorting across spaces.
+**Settled (2026-12-04):** a flat list sorted by urgency, each row with a space chip (K78).
 
 ### Deferred (K36)
 - C, per-phase reconciliation (K12, K37).
@@ -354,7 +365,7 @@ Kanban asks from every live space in Needs you (K17): `plan`, `stuck` and blocke
 ## Open questions
 
 1. ~~Workstream and release~~: settled 2026-11-28 as a new workstream, WS43, targeting 0.29.0.
-2. Should the Verify run record keep a short history per card (the last N runs), or only the latest?
+2. ~~Verify run history~~: settled 2026-12-04, K79.
 3. Wiki chips in the TipTap editor (WS36 P2): do they render in WYSIWYG mode, or only in the reading view?
    - Partly answered by WS43-4 (2026-12-03): the Wiki's edit mode is still the CodeMirror source editor, not TipTap. Chips render there as widgets at the end of each anchored line and follow edits live. The Missing anchors footer shows in both views. TipTap is used only in the Prose panel, which shows no chips. The WYSIWYG question stays open until WS36 P2 puts TipTap in the Wiki. The chip is a standalone component (`WikiSectionChip`), so a TipTap node view can mount it.
-4. Does `kleron_plan_propose` need a size guard in v1 (for example, refuse more than about 12 cards) until K11's escalation exists?
+4. ~~Plan size guard~~: shipped in WS43-8. `PLAN_CARDS_MAX = 12` (`src/shared/plans.ts`), and `composePlan` refuses a bigger plan and asks for phases.

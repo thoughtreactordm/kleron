@@ -18,8 +18,6 @@ import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
 import { hasNoCliTransport } from '@shared/adapters'
-import { formatSpecContext, type CardSpecContext } from '@shared/specContext'
-import { planningPrompt } from '@shared/plans'
 
 // ───────────────────────────────────────────────────────────────────────────
 // Card kickoff payload assembly (D3)
@@ -117,62 +115,10 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
  */
 export async function assembleCardPayload(
   card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
-  resolve: WikilinkResolver = wikilinkResolver,
-  specContext: CardSpecContext | null = null
+  resolve: WikilinkResolver = wikilinkResolver
 ): Promise<string> {
   const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
-  const spec = formatSpecContext(specContext)
-  return [buildKickoffPreamble(card), ...(spec ? [spec] : []), `## Task details\n${body}`]
-    .join('\n\n')
-    .trimEnd()
-}
-
-/**
- * The squad-off planning chat's payload (spec-spec-to-ship K9): the card, its
- * spec section, and the planning prompt a squad planning job gets too. No
- * worktree lifecycle: a planning chat proposes a plan, it doesn't work the card.
- */
-export async function assemblePlanningPayload(
-  card: Pick<KanbanCard, 'taskId' | 'title' | 'body' | 'specRef' | 'workstream'>,
-  workstreamSpec?: string,
-  resolve: WikilinkResolver = wikilinkResolver,
-  specContext: CardSpecContext | null = null
-): Promise<string> {
-  const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
-  const spec = formatSpecContext(specContext)
-  return [
-    `You are planning a kanban card in Kleron.\n\n<task id="${card.taskId}">\nTitle: ${card.title}\n</task>`,
-    ...(spec ? [spec] : []),
-    `## Card details\n${body.trim() || '(The card has no description.)'}`,
-    [
-      '## Planning',
-      '',
-      ...planningPrompt({
-        taskId: card.taskId,
-        ...(card.specRef ? { specRef: card.specRef } : {}),
-        ...(card.workstream ? { workstream: card.workstream } : {}),
-        ...(workstreamSpec ? { workstreamSpec } : {})
-      })
-    ].join('\n')
-  ]
-    .join('\n\n')
-    .trimEnd()
-}
-
-/**
- * The card's spec and plan sections for the payload (K34). A failed lookup
- * kicks off without them: the agent can still read the spec itself.
- */
-async function loadSpecContext(
-  card: Pick<KanbanCard, 'taskId' | 'specRef' | 'plannedFrom'>
-): Promise<CardSpecContext | null> {
-  if (!card.specRef && !card.plannedFrom) return null
-  try {
-    return await window.api.kanbanSpecContext(card.taskId)
-  } catch (error) {
-    console.warn('[kickoff] spec context lookup failed', { taskId: card.taskId, error })
-    return null
-  }
+  return [buildKickoffPreamble(card), `## Task details\n${body}`].join('\n\n').trimEnd()
 }
 
 /**
@@ -209,11 +155,6 @@ export interface KickoffCardOptions {
   mode?: ExecutionMode
   /** Bypass the orphan warning when re-kicking an already-bound card. */
   force?: boolean
-  /**
-   * Plan the card instead of working it (K9): the planning prompt, the
-   * project root rather than a fresh worktree, and the card bound to the chat.
-   */
-  planning?: boolean
 }
 
 /** Outcome of a card kickoff — the popover drives UI off the discriminant. */
@@ -815,7 +756,7 @@ export function useKickoff() {
    * can warn (the old worktree would be orphaned); pass `force: true` to proceed.
    */
   async function kickoffCard(opts: KickoffCardOptions): Promise<KickoffCardResult> {
-    const { card, agent, mode = 'auto', force = false, planning = false } = opts
+    const { card, agent, mode = 'auto', force = false } = opts
     const effort = chatStore.boundedEffort(agent, opts.effort)
 
     const project = appStore.currentProject
@@ -831,20 +772,11 @@ export function useKickoff() {
 
     // Orphan guard — re-kicking a bound card would strand its current worktree.
     const existing = taskBindingsStore.bindingForTask(card.taskId)
-    // A planning chat cuts no worktree, so only a worktree binding is at risk.
-    if (existing && !force && (!planning || existing.worktreeId)) {
+    if (existing && !force) {
       return { status: 'orphan-confirm-needed', existing }
     }
 
-    const specContext = await loadSpecContext(card)
-    const payload = planning
-      ? await assemblePlanningPayload(
-          card,
-          kanbanStore.workstreams.find((ws) => ws.tag === card.workstream)?.spec,
-          undefined,
-          specContext
-        )
-      : await assembleCardPayload(card, undefined, specContext)
+    const payload = await assembleCardPayload(card)
 
     // A card kickoff always starts a brand-new conversation (never reuses the
     // focused one) so its thread, worktree, and binding stay one-to-one.
@@ -853,9 +785,7 @@ export function useKickoff() {
     void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
-    const wt = planning
-      ? { worktreeId: null, path: project.path }
-      : await createCardWorktree(agent, conversationId, terminalId)
+    const wt = await createCardWorktree(agent, conversationId, terminalId)
     if (!wt) return { status: 'error', message: 'Could not create worktree' }
 
     // hasNoCliTransport brands (Antigravity) must never fall through to the
@@ -880,7 +810,7 @@ export function useKickoff() {
           id: crypto.randomUUID(),
           role: 'user',
           content: payload,
-          displayContent: `${planning ? 'Plan' : 'Kickoff'}: ${card.title}`,
+          displayContent: `Kickoff: ${card.title}`,
           timestamp: new Date().toISOString()
         }
         chatStore.addMessage(userMsg)

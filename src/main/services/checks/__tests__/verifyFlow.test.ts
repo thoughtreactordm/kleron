@@ -31,7 +31,7 @@ describe('VerifyFlow', () => {
   let deps: VerifyFlowDeps
   let flow: VerifyFlow
 
-  const card = (status = 'verify'): KanbanCard =>
+  const card = (status = 'in-review'): KanbanCard =>
     ({ taskId: 'c1', title: 'Card one', status }) as unknown as KanbanCard
 
   beforeEach(() => {
@@ -66,11 +66,11 @@ describe('VerifyFlow', () => {
 
   const fail = async (): Promise<void> => {
     next = Promise.resolve(makeRun('failed'))
-    cards.set('c1', card('verify'))
+    cards.set('c1', card('in-review'))
     await flow.start(ROOT, 'c1')
   }
 
-  it("runs in the chat's folder, and a pass moves the card to In Review and releases it", async () => {
+  it("runs in the chat's folder, and a pass keeps the card in In Review and releases it", async () => {
     await flow.start(ROOT, 'c1')
     expect(runs).toEqual([{ dir: '/proj/wt', pmRoot: ROOT, cardId: 'c1', stage: 'verify' }])
     expect(cards.get('c1')!.status).toBe('in-review')
@@ -103,7 +103,7 @@ describe('VerifyFlow', () => {
   it('a pass resets the run of failures', async () => {
     await fail()
     await fail()
-    cards.set('c1', card('verify'))
+    cards.set('c1', card('in-review'))
     next = Promise.resolve(makeRun('passed'))
     await flow.start(ROOT, 'c1')
     await fail()
@@ -146,11 +146,11 @@ describe('VerifyFlow', () => {
     await flow.start(ROOT, 'c1')
     expect(runs[0].dir).toBe('/wt/job')
     expect(failed).toHaveBeenCalledWith('job-1', expect.stringContaining('✗ lint'))
-    expect(cards.get('c1')!.status).toBe('verify')
+    expect(cards.get('c1')!.status).toBe('in-review')
     expect(events).toEqual([])
   })
 
-  it('ignores a run whose card left Verify meanwhile, and a cancelled run', async () => {
+  it('ignores a run whose card left In Review meanwhile, and a cancelled run', async () => {
     let settle!: (run: CheckRun) => void
     next = new Promise((resolve) => (settle = resolve))
     const done = flow.start(ROOT, 'c1')
@@ -158,10 +158,10 @@ describe('VerifyFlow', () => {
     settle(makeRun('failed'))
     await done
     expect(events).toEqual([])
-    cards.set('c1', card('verify'))
+    cards.set('c1', card('in-review'))
     next = Promise.resolve(makeRun('cancelled'))
     await flow.start(ROOT, 'c1')
-    expect(cards.get('c1')!.status).toBe('verify')
+    expect(cards.get('c1')!.status).toBe('in-review')
   })
 
   it('starts one run per card at a time', async () => {
@@ -174,13 +174,13 @@ describe('VerifyFlow', () => {
     expect(runs).toHaveLength(1)
   })
 
-  it('says why when the checks cannot run, and leaves the card in Verify', async () => {
+  it('says why when the checks cannot run, and leaves the card in In Review', async () => {
     next = Promise.reject(new Error('checks.json is invalid.'))
     await flow.start(ROOT, 'c1')
     expect(deps.notify).toHaveBeenCalledWith(
       "Couldn't run the checks",
       expect.stringContaining('checks.json is invalid.')
     )
-    expect(cards.get('c1')!.status).toBe('verify')
+    expect(cards.get('c1')!.status).toBe('in-review')
   })
 })

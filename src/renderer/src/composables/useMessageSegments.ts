@@ -21,7 +21,6 @@ export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 export type ArtifactPart = Extract<ChatMessagePart, { type: 'artifact' }>
 export type ImagePart = Extract<ChatMessagePart, { type: 'image' }>
-export type PlanApprovalPart = Extract<ChatMessagePart, { type: 'plan-approval' }>
 export type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -47,7 +46,6 @@ export type Segment =
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'artifact'; part: ArtifactPart }
   | { kind: 'image'; part: ImagePart }
-  | { kind: 'plan-approval'; part: PlanApprovalPart }
   | DiffSliceSegment
   | {
       kind: 'round'
@@ -417,11 +415,6 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
     if (part.type === 'artifact') {
       flushRound()
       out.push({ kind: 'artifact', part })
-      continue
-    }
-    if (part.type === 'plan-approval') {
-      flushRound()
-      out.push({ kind: 'plan-approval', part })
       continue
     }
     // Agent preview screenshots (WS18-3) render inline as their own segment.

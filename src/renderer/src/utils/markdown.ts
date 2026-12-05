@@ -3,7 +3,6 @@ import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
 import { wikilinkPlugin, type WikilinkEnv, type WikilinkResolver } from './markdownWikilink'
-import { blockIdPlugin } from './markdownBlockId'
 import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
 import { getHighlighter, currentTheme, grammarEpoch, highlightLanguageNow } from './shiki'
 
@@ -51,9 +50,8 @@ const mdFamiliar: MarkdownIt = createRenderer(true, {
   .use(objectRefPlugin)
 
 /**
- * The wiki's renderer (MarkdownViewer): wikilinks, callouts and hidden block
- * ids, without the chat file-ref chips, so neither syntax bleeds into the
- * other surface.
+ * The wiki's renderer (MarkdownViewer): wikilinks and callouts, without the
+ * chat file-ref chips, so neither syntax bleeds into the other surface.
  */
 const wikiMd = new MarkdownIt({
   html: false,
@@ -63,7 +61,6 @@ const wikiMd = new MarkdownIt({
 })
   .use(taskLists, { enabled: false, label: false })
   .use(wikilinkPlugin)
-  .use(blockIdPlugin)
 
 /** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
 const renderers = [md, mdDocs, mdFamiliar, wikiMd]

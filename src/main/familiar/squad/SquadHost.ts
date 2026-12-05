@@ -35,7 +35,7 @@ import type {
   SquadSummary
 } from '../../../shared/familiar/squadThread'
 import { localDay } from '../../../shared/familiar/wallClock'
-import { AGENT_PLANNING_STATUS, AGENT_TODO_STATUS } from '../../../shared/kanban'
+import { AGENT_TODO_STATUS } from '../../../shared/kanban'
 import { BRIEF_LOOKBACK_MS, briefFactsSection, isBriefSlot } from './crossSpaceBrief'
 import {
   MEMORY_UNUSED_JOBS,
@@ -340,16 +340,6 @@ export class SquadHost {
         ref: card.ref,
         title: card.title,
         body: card.body,
-        ...(column === AGENT_PLANNING_STATUS
-          ? {
-              planning: {
-                taskId: card.id,
-                ...(card.specRef ? { specRef: card.specRef } : {}),
-                ...(card.workstream ? { workstream: card.workstream } : {}),
-                ...(card.workstreamSpec ? { workstreamSpec: card.workstreamSpec } : {})
-              }
-            }
-          : {}),
         ...(origin ? { origin } : {}),
         ...(card.integrationBranch ? { base: card.integrationBranch } : {})
       }
@@ -567,11 +557,6 @@ export class SquadHost {
   /** A click on an ask (§6.2): `do` runs its action, `dismiss` drops it. */
   actOnAsk(id: string, action: AskAction, draft?: string): Promise<SquadAskRecord> {
     return this.askFlow.act(id, action, draft)
-  }
-
-  /** Close an ask answered somewhere else: a plan approved or rejected on its card (WS43-10). */
-  closeAsk(id: string, state: 'done' | 'dismissed'): void {
-    this.askFlow.close(id, state)
   }
 
   // ── Allowance (§5, U18): `squadAllowance.ts` ──────────────────────────────

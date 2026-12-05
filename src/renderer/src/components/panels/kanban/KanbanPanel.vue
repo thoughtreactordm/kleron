@@ -264,7 +264,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
-import { TRIAGE_STATUS } from '@shared/kanban'
+import { AGENT_TODO_STATUS, TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -373,7 +373,16 @@ const effectiveView = computed<KanbanViewMode>(() =>
   workstreamsEnabled.value ? viewMode.value : 'board'
 )
 
-const columns = computed<KanbanColumn[]>(() => kanban.columns)
+// Agent To Do appears only when Familiar Squad is enabled or cards already live in it (V3).
+const showAgentTodo = computed(
+  () =>
+    Boolean(settingsStore.get('familiar.enabled')) ||
+    kanban.allCards.some((c) => c.status === AGENT_TODO_STATUS)
+)
+
+const columns = computed<KanbanColumn[]>(() =>
+  showAgentTodo.value ? kanban.columns : kanban.columns.filter((c) => c.id !== AGENT_TODO_STATUS)
+)
 
 const sidePanelTitle = computed(() => {
   if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'

@@ -114,16 +114,15 @@ const parses = (tool: KleronTool, args: Record<string, unknown>): boolean =>
   z.object(tool.inputSchema).safeParse(args).success
 
 describe('tool schemas', () => {
-  it('card create and update accept the spine fields', () => {
+  it('card create and update accept the blocked fields', () => {
     for (const tool of [kanbanCreateCard, kanbanUpdateCard]) {
       expect(Object.keys(tool.inputSchema)).toEqual(
-        expect.arrayContaining(['specRef', 'plannedFrom', 'planned'])
+        expect.arrayContaining(['blocked', 'blockedReason'])
       )
     }
-    const spine = { specRef: 'spec-hub#H21', plannedFrom: 'P1', planned: ['A', 'B'] }
-    expect(parses(kanbanCreateCard, { title: 'T', ...spine })).toBe(true)
-    expect(parses(kanbanUpdateCard, { taskId: 'X', ...spine })).toBe(true)
-    expect(parses(kanbanCreateCard, { title: 'T', planned: 'A' })).toBe(false)
+    const fields = { blocked: true, blockedReason: 'Waiting on API' }
+    expect(parses(kanbanCreateCard, { title: 'T', ...fields })).toBe(true)
+    expect(parses(kanbanUpdateCard, { taskId: 'X', ...fields })).toBe(true)
   })
 
   it('workstream create and update accept spec', () => {
@@ -133,31 +132,28 @@ describe('tool schemas', () => {
   })
 })
 
-describe('card spine fields through the tools', () => {
+describe('card blocked fields through the tools', () => {
   it('create returns them, get_card reads them back, update replaces and clears them', async () => {
-    const planner = await call(kanbanCreateCard, { title: 'Plan it' })
     const card = await call(kanbanCreateCard, {
-      title: 'Cut card',
-      specRef: ' spec-x#^csv-writer ',
-      plannedFrom: planner.taskId
+      title: 'Blocked card',
+      blocked: true,
+      blockedReason: 'Waiting on backend'
     })
-    expect(card).toMatchObject({ specRef: 'spec-x#^csv-writer', plannedFrom: planner.taskId })
-
-    await call(kanbanUpdateCard, { taskId: planner.taskId, planned: [card.taskId, card.taskId] })
-    expect(await call(kanbanGetCard, { taskId: planner.taskId })).toMatchObject({
-      planned: [card.taskId]
+    expect(card).toMatchObject({ blocked: true, blockedReason: 'Waiting on backend' })
+    expect(await call(kanbanGetCard, { taskId: card.taskId })).toMatchObject({
+      blocked: true,
+      blockedReason: 'Waiting on backend'
     })
 
     const cleared = await call(kanbanUpdateCard, {
       taskId: card.taskId,
-      specRef: 'spec-hub#H21',
-      plannedFrom: ''
+      blocked: false
     })
-    expect(cleared.specRef).toBe('spec-hub#H21')
-    expect(cleared).not.toHaveProperty('plannedFrom')
+    expect(cleared).not.toHaveProperty('blocked')
+    expect(cleared).not.toHaveProperty('blockedReason')
     const read = await call(kanbanGetCard, { taskId: card.taskId })
-    expect(read.specRef).toBe('spec-hub#H21')
-    expect(read.plannedFrom).toBeUndefined()
+    expect(read.blocked).toBeUndefined()
+    expect(read.blockedReason).toBeUndefined()
   })
 })
 

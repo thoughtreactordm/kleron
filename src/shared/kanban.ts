@@ -220,16 +220,10 @@ export interface KanbanCard {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with {@link agent}. */
   effort?: ReasoningEffort
-  /**
-   * The spec anchor this card implements: `<wiki doc>#<anchor>`, where the
-   * anchor is a decision id (`spec-hub#H21`) or an Obsidian block id
-   * (`spec-x#^csv-writer`). See spec-spec-to-ship K5.
-   */
-  specRef?: string
-  /** taskId of the planning card that produced this card. */
-  plannedFrom?: string
-  /** On a planning card: taskIds of the cards it produced. */
-  planned?: string[]
+  /** Card is blocked in its current column (spec-kanban-v2 V4). */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. */
+  blockedReason?: string
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -266,12 +260,10 @@ export interface KanbanCardCreate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
-  /** Spec anchor the card implements (e.g. `spec-hub#H21`). */
-  specRef?: string
-  /** taskId of the planning card that produced this card. */
-  plannedFrom?: string
-  /** On a planning card: taskIds of the cards it produced. */
-  planned?: string[]
+  /** Mark the card blocked in its current column (spec-kanban-v2 V4). */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. */
+  blockedReason?: string
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -296,39 +288,29 @@ export interface KanbanCardUpdate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
-  /** Spec anchor the card implements. An empty string clears it. */
-  specRef?: string
-  /** taskId of the planning card that produced this card. An empty string clears it. */
-  plannedFrom?: string
-  /** On a planning card: taskIds of the cards it produced. An empty list clears it. */
-  planned?: string[]
+  /** Mark or clear the card's blocked flag (spec-kanban-v2 V4). Clearing also clears `blockedReason`. */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. An empty string clears it. */
+  blockedReason?: string
   body?: string
   order?: number
 }
 
-/** Default columns created on board init. */
+/** Default columns created on board init (spec-kanban-v2 V1, V3). */
 export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
-  { id: 'blocked', title: 'Blocked', order: 1 },
-  { id: 'agent-planning', title: 'Agent Planning', order: 2 },
-  { id: 'todo', title: 'To Do', order: 3 },
-  { id: 'agent-todo', title: 'Agent To Do', order: 4 },
-  { id: 'in-progress', title: 'In Progress', order: 5 },
-  { id: 'in-review', title: 'In Review', order: 6 },
-  { id: 'done', title: 'Done', order: 7 }
+  { id: 'todo', title: 'To Do', order: 1 },
+  { id: 'agent-todo', title: 'Agent To Do', order: 2 },
+  { id: 'in-progress', title: 'In Progress', order: 3 },
+  { id: 'in-review', title: 'In Review', order: 4 },
+  { id: 'done', title: 'Done', order: 5 }
 ]
-
-/**
- * The planning column (spec-spec-to-ship K50): cards here are planned by a
- * Familiar holding the `agent-planning` trigger. Always present, ahead of To Do.
- */
-export const AGENT_PLANNING_STATUS = 'agent-planning'
 
 /** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
 export const AGENT_TODO_STATUS = 'agent-todo'
 
-/** Current board schema version. v3 added Agent To Do, v4 Agent Planning. */
-export const KANBAN_BOARD_VERSION = 4
+/** Current board schema version. v5 retires Blocked, Agent Planning and Verify columns (spec-kanban-v2). */
+export const KANBAN_BOARD_VERSION = 5
 
 /** Special card status used for off-board triage items. */
 export const TRIAGE_STATUS = 'triage'

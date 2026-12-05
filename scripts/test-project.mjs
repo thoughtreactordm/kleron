@@ -214,9 +214,6 @@ Scratch notes. The export design lives in [[spec-demo]], and the retry rule in
 `
 })
 
-// Cites a heading that has no id yet, so Kleron writes \`^progress\` (WS43-2).
-const progress = await wiki.ensureAnchor('spec-demo', 'Progress')
-
 const { tag } = workstreams.createWorkstream({
   tag: 'WS1', // explicit: the bare default numbering would mint `WA`
   name: 'CSV export',
@@ -226,61 +223,38 @@ const { tag } = workstreams.createWorkstream({
 
 const card = (input) => kanban.createCard({ workstream: tag, priority: 'medium', ...input })
 
-const plan = await card({
-  title: 'Plan the CSV export',
-  status: 'done',
-  labels: ['planning'],
-  // The plan section its cards get as agent context (K34).
-  specRef: 'spec-demo#^plan',
-  body: 'Break [[spec-demo]] into cards.'
-})
 const stream = await card({
   title: 'Stream export rows to disk',
   status: 'in-review',
-  specRef: 'spec-demo#D1',
-  plannedFrom: plan.taskId,
   body: 'Write each row as it is produced.'
 })
-const disk = await card({
+await card({
   title: 'Handle a full disk mid-export',
   status: 'todo',
-  specRef: 'spec-demo#d1', // case variant: groups with D1
-  plannedFrom: plan.taskId,
   dependsOn: [stream.taskId]
 })
-const quoting = await card({
+await card({
   title: 'Quote CSV fields',
-  status: 'done',
-  specRef: 'spec-demo#^csv-writer',
-  plannedFrom: plan.taskId
+  status: 'done'
 })
 const retries = await card({
   title: 'Retry failed writes',
-  status: 'in-progress',
-  specRef: 'spec-demo#D2',
-  plannedFrom: plan.taskId
+  status: 'in-progress'
 })
-const retryDelay = await card({
+await card({
   title: 'Fixed retry delay',
   status: 'agent-todo',
-  specRef: 'spec-demo#^retry-rule',
-  plannedFrom: plan.taskId,
   dependsOn: [retries.taskId]
 })
-const bar = await card({
+await card({
   title: 'Progress reporting',
-  status: 'backlog',
-  specRef: progress.ref,
-  plannedFrom: plan.taskId
+  status: 'backlog'
 })
-await kanban.updateCard(plan.taskId, {
-  planned: [stream, disk, quoting, retries, retryDelay, bar].map((c) => c.taskId)
-})
-
 await card({
   title: 'Gzip exports',
-  status: 'blocked',
-  specRef: 'spec-demo#^compression', // stale: listed under Missing anchors
+  status: 'in-progress',
+  blocked: true,
+  blockedReason: 'Waiting on streaming compression decision',
   body: 'Its section was cut from the spec.'
 })
 await card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })

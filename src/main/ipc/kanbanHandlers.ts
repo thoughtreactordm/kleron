@@ -5,7 +5,6 @@ import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
 import { checkRunner, checkoutDirOf } from '../services/checks'
 import { broadcast } from '../services/windowBroadcast'
-import { cardSpecContext } from '../services/specContext'
 import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
 import {
   summarizeRun,
@@ -13,18 +12,6 @@ import {
   type CheckRunsSnapshot,
   type VerifyStuckInput
 } from '../../shared/checks'
-import type { PlanTarget } from '../../shared/plans'
-import {
-  approvePlan,
-  planApprovalView,
-  rejectPlan,
-  type PlanDecisionDeps
-} from '../services/plans/decidePlan'
-import { pendingPlansFor } from '../services/plans/planStore'
-import { WikiService, wikiService } from '../services/WikiService'
-import { getSpaceEntry } from './spaceHandlers'
-import { spacePmRoot } from '../kleron-tools/spaces'
-import { closeSquadAsk } from '../kleron-tools/squad'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -45,18 +32,6 @@ export function maybeAutoInitKanban(root: string): void {
     }
   } catch {
     // Unreadable settings — ignore.
-  }
-}
-
-/** The services a plan answer acts on: a Hub ask's space, else the visible one. */
-function planDeps(target: PlanTarget): PlanDecisionDeps {
-  const entry = target.spaceId ? getSpaceEntry(target.spaceId) : null
-  const root = target.spaceId ? (entry ? spacePmRoot(entry) : null) : getPmRoot()
-  if (!root) throw new Error("That plan's space can't be read. Open the space and try again.")
-  return {
-    kanban: kanbanServiceFor(root),
-    wiki: root === getPmRoot() ? wikiService : new WikiService(() => root),
-    store: pendingPlansFor(root)
   }
 }
 
@@ -85,19 +60,34 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  // A card dragged into Verify runs its checks (K42); one reaching In Review releases its chat.
+  // Moving a card into In Review runs checks in-place when checks.json exists (V11);
+  // without checks, the chat checkout releases immediately.
   handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
-    const card = releaseCheckoutOnReview(await kanbanService.updateCard(taskId, patch), root)
-    return startVerifyOnEntry(card, previousStatus, root)
+    const card = await kanbanService.updateCard(taskId, patch)
+    if (
+      card.status === 'in-review' &&
+      previousStatus !== 'in-review' &&
+      verifyFlow.verifies(root)
+    ) {
+      return startVerifyOnEntry(card, previousStatus, root)
+    }
+    return releaseCheckoutOnReview(card, root)
   })
 
   handleIpc('kanban:moveCard', async (_event, taskId: string, status: string, order?: number) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
-    const card = releaseCheckoutOnReview(await kanbanService.moveCard(taskId, status, order), root)
-    return startVerifyOnEntry(card, previousStatus, root)
+    const card = await kanbanService.moveCard(taskId, status, order)
+    if (
+      card.status === 'in-review' &&
+      previousStatus !== 'in-review' &&
+      verifyFlow.verifies(root)
+    ) {
+      return startVerifyOnEntry(card, previousStatus, root)
+    }
+    return releaseCheckoutOnReview(card, root)
   })
 
   // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
@@ -131,22 +121,6 @@ export function registerKanbanHandlers(): void {
 
   handleIpc('checks:log', (_event, pmRoot: string, runId: string) => checkRunner.log(pmRoot, runId))
 
-  // Plan approval (WS43-10, K41, K47): one answer for the chat card and the Needs-you ask.
-  handleIpc('plans:view', (_event, target: PlanTarget) =>
-    planApprovalView(planDeps(target), target.taskId, target.planId)
-  )
-
-  handleIpc('plans:approve', async (_event, input) => {
-    const { plan, created } = await approvePlan(planDeps(input), input)
-    if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'done')
-    return created.map((c) => c.taskId)
-  })
-
-  handleIpc('plans:reject', async (_event, input) => {
-    const { plan } = await rejectPlan(planDeps(input), input)
-    if (plan.raisedIn.kind === 'squad') closeSquadAsk(plan.raisedIn.askId, 'dismissed')
-  })
-
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
   )
@@ -166,18 +140,7 @@ export function registerKanbanHandlers(): void {
     const root = getPmRoot()
     if (!root) throw new Error('No project is open in Kleron.')
     writeSuggestedChecks(root)
-    // The next read adds the Verify column (KanbanService.withVerifyColumn).
     return kanbanService.getBoard()
-  })
-
-  // The kickoff payload's spec and plan sections (K34), resolved on the visible project.
-  handleIpc('kanban:specContext', async (_event, taskId: string) => {
-    const card = await kanbanService.getCard(taskId)
-    if (!card) return null
-    return cardSpecContext(card, {
-      wiki: wikiService,
-      getCard: (id) => kanbanService.getCard(id)
-    })
   })
 
   handleIpc('kanban:dismissChecksSuggestion', () => {

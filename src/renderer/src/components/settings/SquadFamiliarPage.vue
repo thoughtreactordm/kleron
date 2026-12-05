@@ -45,18 +45,6 @@
     <section class="space-y-3">
       <p class="type-section-label">Domain</p>
       <UFormField
-        :id="settingRowId('squad.familiar.planning')"
-        :label="searchEntry('squad.familiar.planning')?.label"
-        :description="searchEntry('squad.familiar.planning')?.description"
-      >
-        <USwitch
-          :model-value="takesPlanning"
-          :loading="savingPlanning"
-          :disabled="savingPlanning"
-          @update:model-value="setPlanning"
-        />
-      </UFormField>
-      <UFormField
         :id="settingRowId('squad.familiar.domain')"
         :label="searchEntry('squad.familiar.domain')?.label"
         :description="searchEntry('squad.familiar.domain')?.description"
@@ -111,7 +99,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { FamiliarAvatar as FamiliarLook } from '@shared/familiar/avatar'
-import { AGENT_PLANNING_STATUS } from '@shared/kanban'
 import FamiliarAvatarPicker from '@renderer/components/panels/familiar/avatar/FamiliarAvatarPicker.vue'
 import { useOpenDomainFile } from '@renderer/composables/useFamiliarControls'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
@@ -164,19 +151,6 @@ function saveLook(look: FamiliarLook): Promise<void> {
     accent: look.eye,
     tone: look.tone
   })
-}
-
-/** Whether its domain file holds the `agent-planning` trigger (spec-spec-to-ship K8, K13). */
-const takesPlanning = computed(() => !!familiar.value?.triggers.includes(AGENT_PLANNING_STATUS))
-const savingPlanning = ref(false)
-
-async function setPlanning(held: boolean): Promise<void> {
-  const name = familiar.value?.name ?? props.id
-  savingPlanning.value = true
-  await act(`${held ? 'give' : 'take'} planning cards ${held ? 'to' : 'from'} ${name}`, () =>
-    squad.setTrigger(props.id, AGENT_PLANNING_STATUS, held)
-  )
-  savingPlanning.value = false
 }
 
 /** The editor shows behind Settings, so Settings gets out of the way first. */

@@ -7,8 +7,7 @@
       "parser": "lines",
       "on": [
         "verify",
-        "gate",
-        "watch"
+        "gate"
       ]
     },
     {
@@ -17,8 +16,7 @@
       "parser": "lines",
       "on": [
         "verify",
-        "gate",
-        "watch"
+        "gate"
       ]
     },
     {

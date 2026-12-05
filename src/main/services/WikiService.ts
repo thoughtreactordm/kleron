@@ -58,13 +58,6 @@ import {
   type WikiResolveVia,
   type WikiSearchResult
 } from '../../shared/wiki'
-import {
-  addHeadingAnchor,
-  findAnchor,
-  parseSpecRef,
-  type WikiAnchorResult,
-  type WikiEnsureAnchorResult
-} from '../../shared/wikiAnchors'
 import { scoreTextMatch, searchTerms } from '../../shared/textSearch'
 
 export const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
@@ -465,48 +458,6 @@ export class WikiService {
       if (score > 0) results.push({ name: doc.name, title: doc.title, score, excerpt })
     }
     return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
-  }
-
-  // ── Spec anchors (spec-spec-to-ship K40) ─────────────────────────────────────
-
-  /**
-   * Resolve a `specRef` (`doc#H21` or `doc#^id`) to its place in the doc. A
-   * missing doc, a malformed ref and a missing anchor all read as not found.
-   */
-  async resolveAnchor(ref: string): Promise<WikiAnchorResult> {
-    const parsed = parseSpecRef(ref)
-    const kind = parsed?.kind ?? (ref.includes('#^') ? 'block' : 'decision')
-    const doc = parsed ? await this.specDoc(parsed.doc) : null
-    if (!parsed || !doc) return { found: false, line: null, kind, excerpt: '' }
-    return findAnchor(doc.body, parsed.kind, parsed.id)
-  }
-
-  /**
-   * Give the section headed `sectionHeading` in `doc` a block id so a card can
-   * cite it, writing `^<slug>` to the end of the heading line. A heading that
-   * already has an id keeps it and nothing is written. Throws when the doc or
-   * the heading does not exist.
-   */
-  async ensureAnchor(docRef: string, sectionHeading: string): Promise<WikiEnsureAnchorResult> {
-    // Queued as one write: the doc read here is the one the anchor is added to.
-    return this.serial(async () => {
-      const doc = await this.specDoc(docRef)
-      if (!doc) throw new Error(`No wiki document named "${docRef}".`)
-      const edit = addHeadingAnchor(doc.body, sectionHeading)
-      if (!edit) throw new Error(`No heading "${sectionHeading}" in "${doc.name}".`)
-      if (edit.body !== null) {
-        await this.updateNow(doc.name, this.vaultPathFor(doc.name), { body: edit.body })
-      }
-      return { id: edit.id, ref: `${doc.name}#^${edit.id}`, line: edit.line, created: edit.created }
-    })
-  }
-
-  /** A spec doc by exact name, else by resolving it as a wikilink target. */
-  private async specDoc(docRef: string): Promise<WikiDoc | null> {
-    const direct = await this.read(docRef)
-    if (direct) return direct
-    const res = await this.resolveLink(docRef)
-    return res.status === 'wiki' && res.target ? this.read(res.target.name) : null
   }
 
   // ── Internals: nodes ─────────────────────────────────────────────────────────

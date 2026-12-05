@@ -130,34 +130,24 @@
         </USelectMenu>
       </UTooltip>
 
-      <UTooltip text="Spec section">
-        <UPopover v-model:open="specOpen">
-          <UButton
-            variant="ghost"
-            color="neutral"
+      <UTooltip :text="card.blocked ? 'Click to unblock card' : 'Flag card as blocked'">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :class="chipMenu.ui.base"
+          :aria-pressed="!!card.blocked"
+          :aria-label="card.blocked ? 'Unblock card' : 'Flag as blocked'"
+          @click="onToggleBlocked"
+        >
+          <UBadge
+            icon="i-lucide-octagon-alert"
+            :label="card.blocked ? 'Blocked' : 'Block'"
+            :color="card.blocked ? 'error' : 'neutral'"
+            variant="subtle"
             size="xs"
-            :class="chipMenu.ui.base"
-            :aria-label="card.specRef ? `Spec section: ${card.specRef}` : 'Add spec section'"
-          >
-            <UBadge
-              :icon="card.specRef ? 'i-lucide-book-open' : 'i-lucide-plus'"
-              :label="specChipLabel"
-              variant="subtle"
-              color="neutral"
-              size="xs"
-            />
-          </UButton>
-          <template #content>
-            <div class="w-80 p-2">
-              <SpecRefPicker
-                :model-value="card.specRef ?? ''"
-                :default-doc="workstreamSpec"
-                size="sm"
-                @update:model-value="onSpecRef"
-              />
-            </div>
-          </template>
-        </UPopover>
+          />
+        </UButton>
       </UTooltip>
 
       <UTooltip text="Agent">
@@ -207,21 +197,14 @@
     <slot name="parent-ticket" />
 
     <div
-      v-if="card.specRef && specSection"
-      class="flex min-w-0 shrink-0 items-center gap-2 px-3 pb-2"
+      v-if="card.blocked && card.blockedReason"
+      class="mx-3 mb-2 flex items-start gap-2 rounded-md border border-error/30 bg-error/5 px-2.5 py-1.5 text-xs text-error"
     >
-      <span class="shrink-0 text-xs text-dimmed">Spec</span>
-      <UButton
-        variant="link"
-        size="xs"
-        :color="specSection.found ? 'primary' : 'warning'"
-        :icon="specSection.found ? undefined : 'i-lucide-unlink'"
-        :label="specSection.title"
-        :title="specSection.found ? card.specRef : `${card.specRef} no longer resolves`"
-        class="min-w-0 max-w-full"
-        :ui="{ label: 'truncate' }"
-        @click="wikiPanel.openSpecRef(card.specRef)"
+      <UIcon
+        name="i-lucide-octagon-alert"
+        class="size-3.5 shrink-0 mt-0.5"
       />
+      <span class="min-w-0 flex-1 break-words">{{ card.blockedReason }}</span>
     </div>
 
     <div
@@ -319,7 +302,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, inject } from 'vue'
 import type { KanbanCard, KanbanCardUpdate, KanbanColumn, KanbanPriority } from '@shared/kanban'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { errorMessage } from '@shared/errorStrategy'
@@ -330,10 +313,6 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import KanbanCardPopover from './KanbanCardPopover.vue'
-import SpecRefPicker from './SpecRefPicker.vue'
-import { useWikiPanel } from '@renderer/composables/useWikiPanel'
-import { useSpecSection } from '@renderer/composables/useSpecSection'
-import { parseSpecRef } from '@shared/wikiAnchors'
 import {
   NO_AGENT,
   NO_EFFORT,
@@ -490,30 +469,6 @@ function onAgent(value: unknown): void {
   commit('Could not update agent', () => kanban.updateCard(taskId, patch))
 }
 
-// ── Spec section (K5) ────────────────────────────────────────────────────────
-const wikiPanel = useWikiPanel()
-const specOpen = ref(false)
-const specSection = useSpecSection(() => props.card.specRef)
-
-/** The spec of the card's workstream: where the spec picker starts. */
-const workstreamSpec = computed(
-  () => kanban.workstreams.find((ws) => ws.tag === props.card.workstream)?.spec ?? ''
-)
-
-const specChipLabel = computed(() => {
-  const cited = props.card.specRef ? parseSpecRef(props.card.specRef) : null
-  if (!cited) return props.card.specRef ? 'Spec' : 'Add spec'
-  return cited.kind === 'block' ? `^${cited.id}` : cited.id
-})
-
-function onSpecRef(next: string): void {
-  if (next === (props.card.specRef ?? '')) return
-  const taskId = props.card.taskId
-  // Clearing the anchor to pick another doc keeps the popover open.
-  if (next) specOpen.value = false
-  commit('Could not update the spec section', () => kanban.updateCard(taskId, { specRef: next }))
-}
-
 function onEffort(value: unknown): void {
   if (typeof value !== 'string') return
   const next = value === NO_EFFORT ? '' : value
@@ -522,6 +477,14 @@ function onEffort(value: unknown): void {
   const taskId = props.card.taskId
   const patch: KanbanCardUpdate = { effort: (next || '') as ReasoningEffort }
   commit('Could not update effort', () => kanban.updateCard(taskId, patch))
+}
+
+function onToggleBlocked(): void {
+  const taskId = props.card.taskId
+  const next = !props.card.blocked
+  commit(next ? 'Could not flag card as blocked' : 'Could not unblock card', () =>
+    kanban.updateCard(taskId, { blocked: next })
+  )
 }
 
 /**
