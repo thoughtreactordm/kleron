@@ -1,0 +1,425 @@
+// =============================================================================
+// Jira Tracker Adapter — Pull-only (Cloud REST v3 + Server/DC PAT REST v2)
+// =============================================================================
+// Implements TrackerAdapter (spec-kanban-v2 §5.2, §12 Q1, V15).
+// Strictly GET-only: never mutates remote Jira issues.
+// Electron-free with injectable fetch & config getters for unit testing.
+// =============================================================================
+
+import type {
+  JiraAuthMode,
+  NormalizedSubtask,
+  NormalizedTicket,
+  TicketStatusCategory,
+  TrackerConnectionTestResult,
+  TrackerRef
+} from '../../../shared/trackers'
+import { adfToMarkdown } from './adfToMarkdown'
+import {
+  TrackerError,
+  trackerErrorToConnectionResult,
+  trackerHttpError,
+  trackerNetworkError,
+  trackerNotConfiguredError,
+  type TrackerAdapter
+} from './types'
+
+export interface JiraAdapterConfig {
+  baseUrl: string
+  authMode: JiraAuthMode
+  email?: string
+  token: string
+}
+
+export type JiraFetchFn = (input: string | URL, init?: RequestInit) => Promise<Response>
+
+export interface JiraAdapterOptions {
+  /** Reads current Jira configuration and secret token. */
+  getConfig: () => JiraAdapterConfig | Promise<JiraAdapterConfig>
+  /** Optional synchronous baseUrl reader used by `parseLink` when `getConfig` is async. */
+  getBaseUrl?: () => string
+  /** Injectable fetch implementation (defaults to `globalThis.fetch`). */
+  fetchImpl?: JiraFetchFn
+  /** Injectable clock for deterministic `fetchedAt` timestamps in tests. */
+  now?: () => Date
+}
+
+const JIRA_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/
+const BROWSE_PATH_PATTERN = /^(.*?)\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/|$)/
+const ISSUES_PATH_PATTERN = /^(.*?)\/issues\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/|$)/
+
+const ISSUE_FIELDS = 'summary,description,status,labels,assignee,subtasks,updated'
+const DEFAULT_SEARCH_LIMIT = 25
+
+interface JiraStatusCategoryRaw {
+  key?: string
+}
+
+interface JiraStatusRaw {
+  name?: string
+  statusCategory?: JiraStatusCategoryRaw
+}
+
+interface JiraUserRaw {
+  displayName?: string
+  emailAddress?: string
+  name?: string
+}
+
+interface JiraSubtaskRaw {
+  key?: string
+  fields?: {
+    summary?: string
+    status?: JiraStatusRaw
+  }
+}
+
+interface JiraIssueRaw {
+  key?: string
+  fields?: {
+    summary?: string
+    description?: unknown
+    status?: JiraStatusRaw
+    labels?: unknown
+    assignee?: JiraUserRaw | null
+    subtasks?: JiraSubtaskRaw[]
+    updated?: string
+  }
+}
+
+interface JiraSearchResponseRaw {
+  issues?: JiraIssueRaw[]
+}
+
+function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, '')
+}
+
+function isHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** Escape a user search string for inclusion in a JQL double-quoted literal. */
+export function escapeJqlString(value: string): string {
+  return value
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .trim()
+}
+
+/** Map Jira `statusCategory.key` to Kleron's normalized `TicketStatusCategory`. */
+export function mapJiraStatusCategory(categoryKey: string | undefined): TicketStatusCategory {
+  switch (categoryKey?.toLowerCase()) {
+    case 'new':
+      return 'todo'
+    case 'indeterminate':
+      return 'in-progress'
+    case 'done':
+      return 'done'
+    default:
+      return 'unknown'
+  }
+}
+
+/** Build JQL for empty ("Assigned to me") vs non-empty (exact key or summary search) queries. */
+export function buildJiraSearchJql(query: string): string {
+  const trimmed = query.trim()
+  if (!trimmed) {
+    return 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+  }
+  const upper = trimmed.toUpperCase()
+  if (JIRA_KEY_PATTERN.test(upper)) {
+    return `key = "${upper}" ORDER BY updated DESC`
+  }
+  return `summary ~ "${escapeJqlString(trimmed)}" ORDER BY updated DESC`
+}
+
+function buildBrowseUrl(baseUrl: string, key: string): string {
+  return `${normalizeBaseUrl(baseUrl)}/browse/${encodeURIComponent(key)}`
+}
+
+function isKnownJiraHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  return lower.endsWith('.atlassian.net') || lower.endsWith('.jira.com')
+}
+
+export class JiraAdapter implements TrackerAdapter {
+  readonly provider = 'jira' as const
+
+  private readonly getConfig: () => JiraAdapterConfig | Promise<JiraAdapterConfig>
+  private readonly getBaseUrl?: () => string
+  private readonly fetchImpl: JiraFetchFn
+  private readonly now: () => Date
+
+  constructor(options: JiraAdapterOptions) {
+    this.getConfig = options.getConfig
+    this.getBaseUrl = options.getBaseUrl
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init))
+    this.now = options.now ?? (() => new Date())
+  }
+
+  private readConfiguredBaseUrlSync(): string {
+    if (this.getBaseUrl) {
+      return normalizeBaseUrl(this.getBaseUrl())
+    }
+    try {
+      const maybe = this.getConfig()
+      if (maybe && typeof (maybe as Promise<JiraAdapterConfig>).then !== 'function') {
+        return normalizeBaseUrl((maybe as JiraAdapterConfig).baseUrl ?? '')
+      }
+    } catch {
+      // Fall back to host/path heuristics when config getter cannot be read synchronously.
+    }
+    return ''
+  }
+
+  parseLink(rawUrl: string): TrackerRef | null {
+    const trimmed = rawUrl.trim()
+    if (!trimmed) return null
+
+    let parsed: URL
+    try {
+      parsed = new URL(trimmed)
+    } catch {
+      return null
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+
+    const configuredBase = this.readConfiguredBaseUrlSync()
+    let matchesConfiguredOrigin = false
+    if (configuredBase && isHttpUrl(configuredBase)) {
+      const baseParsed = new URL(configuredBase)
+      matchesConfiguredOrigin = parsed.origin.toLowerCase() === baseParsed.origin.toLowerCase()
+    }
+
+    // 1. `?selectedIssue=PROJ-123` (Jira Cloud board/backlog/timeline deep link)
+    const selectedIssue = parsed.searchParams.get('selectedIssue')?.trim().toUpperCase()
+    if (selectedIssue && JIRA_KEY_PATTERN.test(selectedIssue)) {
+      if (
+        matchesConfiguredOrigin ||
+        isKnownJiraHost(parsed.hostname) ||
+        parsed.pathname.includes('/jira/')
+      ) {
+        const siteBase = matchesConfiguredOrigin ? configuredBase : parsed.origin
+        return { key: selectedIssue, url: buildBrowseUrl(siteBase, selectedIssue) }
+      }
+    }
+
+    // 2. `/browse/PROJ-123` (standard Cloud & Server/DC issue URL, including context paths like `/jira/browse/PROJ-123`)
+    const browseMatch = BROWSE_PATH_PATTERN.exec(parsed.pathname)
+    if (browseMatch) {
+      const prefix = browseMatch[1].replace(/\/+$/, '')
+      const key = browseMatch[2].toUpperCase()
+      const siteBase = matchesConfiguredOrigin ? configuredBase : `${parsed.origin}${prefix}`
+      return { key, url: buildBrowseUrl(siteBase, key) }
+    }
+
+    // 3. `/issues/PROJ-123` (Jira Cloud project issues view or Server/DC issue navigator)
+    const issuesMatch = ISSUES_PATH_PATTERN.exec(parsed.pathname)
+    if (issuesMatch) {
+      const key = issuesMatch[2].toUpperCase()
+      if (
+        matchesConfiguredOrigin ||
+        isKnownJiraHost(parsed.hostname) ||
+        parsed.pathname.includes('/jira/')
+      ) {
+        const siteBase = matchesConfiguredOrigin ? configuredBase : parsed.origin
+        return { key, url: buildBrowseUrl(siteBase, key) }
+      }
+    }
+
+    return null
+  }
+
+  async fetch(ref: TrackerRef): Promise<NormalizedTicket> {
+    const key = ref.key.trim().toUpperCase()
+    if (!JIRA_KEY_PATTERN.test(key)) {
+      throw new TrackerError('jira', 'invalid-ref', `Invalid Jira issue key: "${ref.key}".`)
+    }
+
+    const ctx = await this.resolveRequestContext()
+    const url = `${ctx.apiBase}/issue/${encodeURIComponent(key)}?fields=${ISSUE_FIELDS}`
+    const issue = await this.jiraGet<JiraIssueRaw>(url, ctx.headers, `issue ${key}`)
+
+    return this.normalizeIssue(issue, ctx.baseUrl, ref.url)
+  }
+
+  async search(query: string): Promise<NormalizedTicket[]> {
+    const ctx = await this.resolveRequestContext()
+    const jql = buildJiraSearchJql(query)
+    const params = new URLSearchParams({
+      jql,
+      maxResults: String(DEFAULT_SEARCH_LIMIT),
+      fields: ISSUE_FIELDS
+    })
+    const searchEndpoint = ctx.authMode === 'cloud' ? 'search/jql' : 'search'
+    const url = `${ctx.apiBase}/${searchEndpoint}?${params.toString()}`
+    const data = await this.jiraGet<JiraSearchResponseRaw>(url, ctx.headers, 'issue search')
+
+    const issues = Array.isArray(data.issues) ? data.issues : []
+    return issues
+      .filter((item): item is JiraIssueRaw => Boolean(item && typeof item.key === 'string'))
+      .map((item) => this.normalizeIssue(item, ctx.baseUrl))
+  }
+
+  async testConnection(): Promise<TrackerConnectionTestResult> {
+    let authMode: JiraAuthMode = 'cloud'
+    try {
+      const raw = await this.getConfig()
+      authMode = raw.authMode === 'pat' ? 'pat' : 'cloud'
+      const ctx = this.validateConfig(raw)
+      const me = await this.jiraGet<JiraUserRaw>(
+        `${ctx.apiBase}/myself`,
+        ctx.headers,
+        'account check'
+      )
+      const account = me.displayName || me.emailAddress || me.name || undefined
+      return {
+        ok: true,
+        provider: 'jira',
+        authMode: ctx.authMode,
+        ...(account ? { account } : {}),
+        message: account ? `Connected to Jira as ${account}.` : 'Connected to Jira.'
+      }
+    } catch (err) {
+      return trackerErrorToConnectionResult('jira', err, authMode)
+    }
+  }
+
+  private async resolveRequestContext(): Promise<{
+    baseUrl: string
+    apiBase: string
+    authMode: JiraAuthMode
+    headers: Record<string, string>
+  }> {
+    const config = await this.getConfig()
+    return this.validateConfig(config)
+  }
+
+  private validateConfig(config: JiraAdapterConfig): {
+    baseUrl: string
+    apiBase: string
+    authMode: JiraAuthMode
+    headers: Record<string, string>
+  } {
+    const baseUrl = normalizeBaseUrl(config.baseUrl ?? '')
+    const authMode: JiraAuthMode = config.authMode === 'pat' ? 'pat' : 'cloud'
+    const token = (config.token ?? '').trim()
+    const email = (config.email ?? '').trim()
+
+    if (!baseUrl || !isHttpUrl(baseUrl)) {
+      throw trackerNotConfiguredError('jira', 'a valid Jira base URL is required')
+    }
+    if (!token) {
+      throw trackerNotConfiguredError(
+        'jira',
+        authMode === 'cloud' ? 'an API token is required' : 'a Personal Access Token is required'
+      )
+    }
+    if (authMode === 'cloud' && !email) {
+      throw trackerNotConfiguredError('jira', 'an account email is required for Jira Cloud')
+    }
+
+    const authorization =
+      authMode === 'cloud'
+        ? `Basic ${Buffer.from(`${email}:${token}`, 'utf8').toString('base64')}`
+        : `Bearer ${token}`
+
+    const apiVersion = authMode === 'cloud' ? '3' : '2'
+    return {
+      baseUrl,
+      apiBase: `${baseUrl}/rest/api/${apiVersion}`,
+      authMode,
+      headers: {
+        Accept: 'application/json',
+        Authorization: authorization
+      }
+    }
+  }
+
+  private async jiraGet<T>(
+    url: string,
+    headers: Record<string, string>,
+    context: string
+  ): Promise<T> {
+    let response: Response
+    try {
+      response = await this.fetchImpl(url, {
+        method: 'GET',
+        headers
+      })
+    } catch (err) {
+      throw trackerNetworkError('jira', err)
+    }
+
+    if (!response.ok) {
+      throw trackerHttpError('jira', response.status, context)
+    }
+
+    try {
+      return (await response.json()) as T
+    } catch (err) {
+      throw new TrackerError('jira', 'api', `Jira returned invalid JSON (${context}).`, {
+        cause: err
+      })
+    }
+  }
+
+  private normalizeIssue(
+    issue: JiraIssueRaw,
+    baseUrl: string,
+    fallbackUrl?: string
+  ): NormalizedTicket {
+    const key = (issue.key ?? '').trim().toUpperCase()
+    const fields = issue.fields ?? {}
+    const statusName = fields.status?.name?.trim() || 'Unknown'
+    const statusCategory = mapJiraStatusCategory(fields.status?.statusCategory?.key)
+    const labels = Array.isArray(fields.labels)
+      ? fields.labels.filter((l): l is string => typeof l === 'string' && l.length > 0)
+      : []
+    const assignee =
+      fields.assignee?.displayName?.trim() ||
+      fields.assignee?.emailAddress?.trim() ||
+      fields.assignee?.name?.trim() ||
+      undefined
+
+    const subtasks: NormalizedSubtask[] = Array.isArray(fields.subtasks)
+      ? fields.subtasks
+          .filter(
+            (st): st is JiraSubtaskRaw & { key: string } =>
+              typeof st?.key === 'string' && st.key.length > 0
+          )
+          .map((st) => {
+            const stKey = st.key.trim().toUpperCase()
+            return {
+              key: stKey,
+              title: st.fields?.summary?.trim() || stKey,
+              statusCategory: mapJiraStatusCategory(st.fields?.status?.statusCategory?.key),
+              url: buildBrowseUrl(baseUrl, stKey)
+            }
+          })
+      : []
+
+    return {
+      provider: 'jira',
+      key,
+      url: key ? buildBrowseUrl(baseUrl, key) : (fallbackUrl ?? baseUrl),
+      title: fields.summary?.trim() || key,
+      description: adfToMarkdown(fields.description),
+      statusName,
+      statusCategory,
+      labels,
+      ...(assignee ? { assignee } : {}),
+      subtasks,
+      updatedAt: typeof fields.updated === 'string' ? fields.updated : '',
+      fetchedAt: this.now().toISOString()
+    }
+  }
+}
