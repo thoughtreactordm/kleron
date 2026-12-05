@@ -176,6 +176,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
   'chat.freshMode': false,
+  'chat.autoTitleRemote': true,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,
   'usage.readLogin.claude': true,

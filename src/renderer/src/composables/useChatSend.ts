@@ -161,7 +161,13 @@ export function useChatSend() {
     if (persisted === false) return
     // Name the chat from this message now, not after the first reply.
     // It reports nothing on failure, so the send never waits on it.
-    void chatStore.maybeAutoTitle(convId, queued.text)
+    // A config without a brand is a Claude agent, as everywhere else in the send path.
+    const titleAgent = chatStore.agentConfigFor(convId)
+    void chatStore.maybeAutoTitle(
+      convId,
+      queued.text,
+      titleAgent ? (titleAgent.brand ?? 'claude') : undefined
+    )
 
     await opts.onConversation?.(convId)
 

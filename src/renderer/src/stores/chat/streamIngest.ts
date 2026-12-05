@@ -39,6 +39,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     isReplayTerminal,
     keyFor,
     maybeAutoTitle,
+    titleFromReply,
     modelLabel,
     notifyChatEvent,
     notifyScroll,
@@ -650,6 +651,7 @@ export function createStreamIngest(c: StreamIngestContext) {
           .then(() => {
             if (closedSpaceConvIds.has(realConvId)) return
             maybeAutoTitle(realConvId)
+            void titleFromReply(realConvId, msg.content)
             return syncConversationIcon(realConvId)
           })
           .catch(reportPersistFailure('agent message'))

@@ -990,6 +990,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
+    key: 'chat.autoTitleRemote',
+    label: 'Name Chats Without Ollama',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Without a local model, the chat's own cheapest model names chats that start as pins only.",
+    tier: 'ungated', // a background helper; the chat itself is in every mode
+    group: 'chat'
+  },
+  {
     key: 'chat.hud.providerUsage',
     label: 'Show Plan Usage',
     valueType: 'boolean',
