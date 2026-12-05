@@ -106,6 +106,10 @@ import type {
   KanbanCard,
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanInitOptions,
+  KanbanLocalBoardStatus,
+  KanbanMigrateToLocalInput,
+  KanbanMigrateToLocalResult,
   TaskBindingsChangedPayload,
   TaskWorktreeBindInput,
   TaskWorktreeBinding,
@@ -632,7 +636,7 @@ export interface IpcInvokeMap {
   'decision:test': (transport?: DecisionTransportId) => DecisionTestOutcome
 
   'kanban:isInitialized': () => boolean
-  'kanban:init': () => KanbanBoard
+  'kanban:init': (options?: KanbanInitOptions) => KanbanBoard
   'kanban:getBoard': (root?: string) => KanbanBoardSnapshot | null
 
   'kanban:listCards': (filter?: { status?: string }) => KanbanCard[]
@@ -653,6 +657,12 @@ export interface IpcInvokeMap {
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
   'kanban:dismissChecksSuggestion': () => void
+  /** Git tracking / exclude status for the visible project's board (spec-kanban-v2 V6). */
+  'kanban:getStorageStatus': () => KanbanLocalBoardStatus
+  /** Opt-in migration: `git rm --cached` tracked board files + add exclude rule. */
+  'kanban:migrateToLocal': (input: KanbanMigrateToLocalInput) => KanbanMigrateToLocalResult
+  /** Stop offering the "Keep this board local?" migration banner for the visible project. */
+  'kanban:dismissLocalBoardBanner': () => void
   /** A stuck Verify chat card's way out (WS43-9). */
   'checks:verify-stuck': (input: VerifyStuckInput) => void
   /** Run the checks now (the palette, WS43-11); resolves when the run settles. */

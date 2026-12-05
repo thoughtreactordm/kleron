@@ -223,4 +223,40 @@ export function useKanbanCommands(): void {
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))
+
+  registerAction('kanban:keep-board-local', async () => {
+    if (noProject()) return
+    try {
+      const [initialized, status] = await Promise.all([
+        window.api.kanbanIsInitialized(),
+        window.api.kanbanGetStorageStatus()
+      ])
+      if (!status.inGitRepo) {
+        toast.add({
+          title: 'Not a git repository',
+          description: 'Local board excludes only apply inside a git repository.',
+          color: 'warning',
+          icon: 'i-lucide-alert-triangle'
+        })
+        return
+      }
+      if (!initialized && status.trackedFiles.length === 0) {
+        toast.add({
+          title: 'No Kanban board found',
+          description: 'Initialize the board first — new boards default to .git/info/exclude.',
+          color: 'warning',
+          icon: 'i-lucide-kanban-square'
+        })
+        return
+      }
+      const api = dockviewApi.value
+      if (api) {
+        if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
+        else api.getPanel('kanban')?.focus()
+      }
+      kanbanStore.requestLocalBoardModal()
+    } catch (e) {
+      notifyError({ title: 'Could not check board git status', error: e })
+    }
+  })
 }

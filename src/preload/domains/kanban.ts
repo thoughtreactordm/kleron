@@ -3,6 +3,8 @@ import type { DecisionTransportId } from '@shared/decision/types'
 import type {
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanInitOptions,
+  KanbanMigrateToLocalInput,
   WorkstreamConfig,
   WorkstreamCreate,
   WorkstreamUpdate
@@ -21,7 +23,7 @@ export const kanbanApi = {
 
   // Kanban store (0.9 — .kleron/ project data layer)
   kanbanIsInitialized: () => invokeIpc('kanban:isInitialized'),
-  kanbanInit: () => invokeIpc('kanban:init'),
+  kanbanInit: (options?: KanbanInitOptions) => invokeIpc('kanban:init', options),
   kanbanGetBoard: (root?: string) => invokeIpc('kanban:getBoard', root),
   kanbanListCards: (filter?: { status?: string }) => invokeIpc('kanban:listCards', filter),
   kanbanGetCard: (taskId: string) => invokeIpc('kanban:getCard', taskId),
@@ -35,6 +37,10 @@ export const kanbanApi = {
   kanbanGetChecksSuggestion: () => invokeIpc('kanban:getChecksSuggestion'),
   kanbanSetUpChecks: () => invokeIpc('kanban:setUpChecks'),
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
+  kanbanGetStorageStatus: () => invokeIpc('kanban:getStorageStatus'),
+  kanbanMigrateToLocal: (input: KanbanMigrateToLocalInput) =>
+    invokeIpc('kanban:migrateToLocal', input),
+  kanbanDismissLocalBoardBanner: () => invokeIpc('kanban:dismissLocalBoardBanner'),
   onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('kanban:changed', callback),
 

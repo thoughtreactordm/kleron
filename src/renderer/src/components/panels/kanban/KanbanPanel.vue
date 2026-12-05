@@ -58,12 +58,26 @@
           class="size-10 text-muted mb-3"
         />
         <p class="text-sm text-muted mb-4">No board found for this project.</p>
-        <UButton
-          icon="i-lucide-plus"
-          label="Initialize Board"
-          :loading="initializing"
-          @click="initBoard"
-        />
+        <UFieldGroup>
+          <UButton
+            icon="i-lucide-plus"
+            label="Initialize Board"
+            :loading="initializing"
+            @click="initBoard(selectedInitStorage)"
+          />
+          <UDropdownMenu
+            :items="initStorageMenuItems"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              icon="i-lucide-chevron-down"
+              color="primary"
+              aria-label="Choose board storage mode"
+              :disabled="initializing"
+            />
+          </UDropdownMenu>
+        </UFieldGroup>
+        <p class="type-micro text-muted mt-2">{{ initStorageCaption }}</p>
       </div>
 
       <!-- Board loaded -->
@@ -85,6 +99,7 @@
           @refresh="refresh"
           @delete-selected="requestDeleteSelected"
         />
+        <KanbanLocalBoardBanner />
         <KanbanChecksBanner />
         <KanbanTriageSection
           v-if="settingsStore.get('kanban.showTriageSection') && triageCards.length > 0"
@@ -263,9 +278,16 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
+import type {
+  KanbanBoardStorage,
+  KanbanCard,
+  KanbanColumn,
+  KanbanCardDensity,
+  KanbanViewMode
+} from '@shared/kanban'
 import { AGENT_TODO_STATUS, TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -274,6 +296,7 @@ import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
+import KanbanLocalBoardBanner from './KanbanLocalBoardBanner.vue'
 import KanbanChecksBanner from './KanbanChecksBanner.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
@@ -348,6 +371,57 @@ const toast = useToast()
 // columns, and the edit/delete modals.
 const { snapshot, loading, refreshing, error, triageCards } = storeToRefs(kanban)
 const initializing = ref(false)
+const selectedInitStorage = ref<KanbanBoardStorage>(
+  settingsStore.get('kanban.defaultBoardStorage') as KanbanBoardStorage
+)
+watch(
+  () => settingsStore.get('kanban.defaultBoardStorage') as KanbanBoardStorage,
+  (next) => {
+    selectedInitStorage.value = next
+  }
+)
+
+const initStorageCaption = computed(() => {
+  if (selectedInitStorage.value === 'gitignore') {
+    return 'Local via .gitignore — ideal for personal repositories'
+  }
+  if (selectedInitStorage.value === 'tracked') {
+    return 'Tracked in git — board files commit with the project'
+  }
+  return 'Local via .git/info/exclude — keeps git status clean'
+})
+
+const initStorageMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Local (.git/info/exclude)',
+      description: 'Default — zero diff in company repos',
+      type: 'checkbox',
+      checked: selectedInitStorage.value === 'exclude',
+      onSelect: () => {
+        selectedInitStorage.value = 'exclude'
+      }
+    },
+    {
+      label: 'Local (.gitignore)',
+      description: 'Personal repo — adds rules to .gitignore',
+      type: 'checkbox',
+      checked: selectedInitStorage.value === 'gitignore',
+      onSelect: () => {
+        selectedInitStorage.value = 'gitignore'
+      }
+    },
+    {
+      label: 'Tracked in git',
+      description: 'Commit board files alongside the project',
+      type: 'checkbox',
+      checked: selectedInitStorage.value === 'tracked',
+      onSelect: () => {
+        selectedInitStorage.value = 'tracked'
+      }
+    }
+  ]
+])
 const toolbarRef = ref<InstanceType<typeof KanbanToolbar> | null>(null)
 
 // Density is persisted in settings so the choice sticks across sessions; the
@@ -460,10 +534,10 @@ const filteredBoardCards = computed(() => kanban.filterBoardCards(boardCards.val
 const load = (): Promise<void> => kanban.load()
 const refresh = (): Promise<void> => kanban.refresh()
 
-async function initBoard(): Promise<void> {
+async function initBoard(storage?: KanbanBoardStorage): Promise<void> {
   initializing.value = true
   try {
-    await kanban.initBoard()
+    await kanban.initBoard(storage ? { storage } : undefined)
   } catch (e) {
     notifyError({ title: 'Could not initialize board', error: e })
   } finally {

@@ -798,6 +798,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-kanban-square'
   },
   {
+    id: 'kanban:keep-board-local',
+    label: 'Keep board local (git-exclude)',
+    category: 'Kanban',
+    icon: 'i-lucide-eye-off'
+  },
+  {
     id: 'kanban:new-card',
     label: 'New Kanban Card',
     category: 'Kanban',

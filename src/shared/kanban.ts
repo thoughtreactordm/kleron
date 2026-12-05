@@ -362,6 +362,70 @@ export const KANBAN_BOARD_FILE = 'board.json'
 /** Card directory, relative to `KLERON_DIR`. */
 export const KANBAN_CARDS_DIR = 'board'
 
+/**
+ * Default git exclude entries for a local Kanban board (spec-kanban-v2 V6).
+ * Keeps `.kleron/checks.json` and `.kleron/wiki/` independent by default.
+ */
+export const KANBAN_LOCAL_GIT_ENTRIES = [
+  '.kleron/board.json',
+  '.kleron/board/',
+  '.kleron/workstreams.json'
+] as const
+
+/** Wholesale exclude entry for strict employer repos that must hide all `.kleron/` files. */
+export const KLERON_ALL_GIT_ENTRY = '.kleron/'
+
+/**
+ * How a project's Kanban board files are handled in git (spec-kanban-v2 V6):
+ * - `exclude`   — `.git/info/exclude` (default; zero repo diff)
+ * - `gitignore` — `.gitignore` (personal repos)
+ * - `tracked`   — committed alongside project files
+ */
+export type KanbanBoardStorage = 'exclude' | 'gitignore' | 'tracked'
+
+/** Target exclude file when keeping a board local (never `'tracked'`). */
+export type KanbanLocalExcludeTarget = 'exclude' | 'gitignore'
+
+/** Options accepted by `KanbanService.init()` and `kanban:init`. */
+export interface KanbanInitOptions {
+  storage?: KanbanBoardStorage
+}
+
+/** Git tracking / exclude status for the active project's Kanban board. */
+export interface KanbanLocalBoardStatus {
+  /** True when the PM root is inside a git repository. */
+  inGitRepo: boolean
+  /** Repo-relative board paths currently tracked by git (`git ls-files`). */
+  trackedFiles: string[]
+  /**
+   * Which ignore source currently covers the board files, if any:
+   * `'exclude'` (`.git/info/exclude`), `'gitignore'` (`.gitignore` / another ignore file),
+   * or `null` when not excluded.
+   */
+  excludedBy: KanbanLocalExcludeTarget | null
+  /**
+   * True when the board has tracked files in git and the user has not dismissed
+   * the one-time "Keep this board local?" banner for this project.
+   */
+  offerMigration: boolean
+}
+
+/** Input for opting an existing board into local-only git exclusion. */
+export interface KanbanMigrateToLocalInput {
+  target: KanbanLocalExcludeTarget
+  /** When true, exclude `.kleron/` wholesale instead of only board files. */
+  excludeAllKleron?: boolean
+}
+
+/** Result returned by `kanban:migrateToLocal`. */
+export interface KanbanMigrateToLocalResult {
+  /** Board files untracked via `git rm --cached` (still intact on disk). */
+  untrackedFiles: string[]
+  /** Ignore entries written to the chosen target file. */
+  excludedEntries: string[]
+  target: KanbanLocalExcludeTarget
+}
+
 /** Renderer ⇆ main broadcast channel fired when the on-disk store changes. */
 export const KANBAN_CHANGED_CHANNEL = 'kanban:changed'
 

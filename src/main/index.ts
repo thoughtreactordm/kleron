@@ -46,7 +46,10 @@ import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
 import { registerDelegateAgentLookup } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
-import { registerReviewCheckoutRelease } from './services/KanbanService'
+import {
+  registerDefaultBoardStorageResolver,
+  registerReviewCheckoutRelease
+} from './services/KanbanService'
 import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
@@ -174,6 +177,7 @@ registerBroadcastTarget(function* () {
 registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
+registerDefaultBoardStorageResolver(() => settingsService.get('kanban.defaultBoardStorage'))
 
 const fileWatcherService = new FileWatcherService({
   appFocused: () => BrowserWindow.getFocusedWindow() !== null

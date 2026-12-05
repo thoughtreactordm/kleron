@@ -1790,6 +1790,28 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     tier: 'ungated' // sub-setting of kanban.suggestChecks
   },
+  {
+    key: 'kanban.defaultBoardStorage',
+    label: 'Default Board Storage',
+    valueType: 'string',
+    default: 'exclude',
+    description:
+      'How new boards are handled in git: local via .git/info/exclude (zero repo diff), .gitignore, or tracked.',
+    group: 'kanban',
+    enum: ['exclude', 'gitignore', 'tracked'],
+    tier: 'ungated' // sub-setting of kanban.enabled; available in Lite+ (spec-kanban-v2 §9)
+  },
+  {
+    key: 'kanban.localBoardBannerDismissed',
+    label: 'Dismissed Local Board Banners',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Projects whose "Keep this board local?" banner was dismissed. Set from the board banner, not edited here.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
 
   // ── Prose panel ───────────────────────────────────────────────────────────
   {
