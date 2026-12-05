@@ -7,6 +7,7 @@ import { useWorktreesStore } from '../stores/worktrees'
 import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
+import { useWorkspaceStore } from '../stores/workspace'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
 import { adapterOf, forkSessionFor, resumeSessionFor } from './useAgentConfig'
 import {
@@ -16,7 +17,13 @@ import {
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
-import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
+import type { KanbanCard, TaskWorktreeBinding, Workstream } from '@shared/kanban'
+import {
+  effectiveTicketKey,
+  formatCardPrMeta,
+  resolveWorkspaceFolder,
+  suggestCardBranchName
+} from '@shared/kanbanGit'
 import { hasNoCliTransport } from '@shared/adapters'
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -90,14 +97,43 @@ async function expandWikilinks(
   })
 }
 
+/** Extra context passed to the card kickoff preamble (workstream ticket key & resolved branch). */
+export interface KickoffPreambleContext {
+  workstream?: Pick<Workstream, 'tag' | 'ticketKey'> | null
+  branch?: string
+}
+
 /** The lifecycle preamble prepended to every card kickoff payload. */
-function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): string {
+function buildKickoffPreamble(
+  card: Pick<KanbanCard, 'taskId' | 'title' | 'ticketKey' | 'branch' | 'repo' | 'workstream'>,
+  ctx?: KickoffPreambleContext
+): string {
+  const ticketKey = effectiveTicketKey(card, ctx?.workstream)
+  const branch = ctx?.branch?.trim() || card.branch?.trim() || undefined
+  const prMeta = formatCardPrMeta(card, ctx?.workstream)
+
+  const taskLines = [`<task id="${card.taskId}">`, `Title: ${card.title}`]
+  if (ticketKey) taskLines.push(`Ticket: ${ticketKey}`)
+  if (branch) taskLines.push(`Branch: ${branch}`)
+  if (card.repo?.trim()) taskLines.push(`Repo: ${card.repo.trim()}`)
+  taskLines.push('</task>')
+
+  const gitLines: string[] = []
+  if (branch || ticketKey) {
+    gitLines.push('', '## Git & PR conventions')
+    if (branch) gitLines.push(`- Working branch: \`${branch}\``)
+    if (ticketKey) {
+      gitLines.push(`- Ticket key: \`${ticketKey}\``)
+      gitLines.push(`- Suggested PR title: \`${prMeta.title}\``)
+      gitLines.push(`- Suggested PR footer: \`${prMeta.footer}\``)
+    }
+  }
+
   return [
     'You are picking up a kanban task in Kleron. Work it to completion in this isolated worktree.',
     '',
-    `<task id="${card.taskId}">`,
-    `Title: ${card.title}`,
-    '</task>',
+    ...taskLines,
+    ...gitLines,
     '',
     '## Lifecycle & sign-off rules',
     '- This card is now **In Progress**. When you push your branch, call `kleron_task_in_review` to move it to **In Review** — do not mark it Done yourself.',
@@ -114,11 +150,15 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
  * tested with the no-op stub (preamble + body, no expansion).
  */
 export async function assembleCardPayload(
-  card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
-  resolve: WikilinkResolver = wikilinkResolver
+  card: Pick<
+    KanbanCard,
+    'taskId' | 'title' | 'body' | 'ticketKey' | 'branch' | 'repo' | 'workstream'
+  >,
+  resolve: WikilinkResolver = wikilinkResolver,
+  ctx?: KickoffPreambleContext
 ): Promise<string> {
   const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
-  return [buildKickoffPreamble(card), `## Task details\n${body}`].join('\n\n').trimEnd()
+  return [buildKickoffPreamble(card, ctx), `## Task details\n${body}`].join('\n\n').trimEnd()
 }
 
 /**
@@ -330,6 +370,7 @@ export function useKickoff() {
   const kanbanStore = useKanbanStore()
   const taskBindingsStore = useTaskBindingsStore()
   const layoutStore = useLayoutStore()
+  const workspaceStore = useWorkspaceStore()
   const toast = useToast()
 
   /**
@@ -719,15 +760,19 @@ export function useKickoff() {
   async function createCardWorktree(
     agent: AgentConfig,
     conversationId: string,
-    terminalId: string
-  ): Promise<{ worktreeId: string; path: string } | null> {
+    terminalId: string,
+    opts?: { branchName?: string; folderPath?: string }
+  ): Promise<{ worktreeId: string; path: string; branch: string } | null> {
     const project = appStore.currentProject
     if (!project) return null
+    const targetPath = opts?.folderPath || project.path
     try {
       const wtInfo = await window.api.worktreeCreate({
-        projectPath: project.path,
+        projectPath: targetPath,
         agentLabel: agent.label,
-        terminalId
+        terminalId,
+        ...(opts?.branchName ? { branchName: opts.branchName } : {}),
+        ...(opts?.folderPath ? { folderPath: opts.folderPath } : {})
       })
       worktreesStore.add({
         id: wtInfo.id,
@@ -740,7 +785,7 @@ export function useKickoff() {
         createdAt: wtInfo.createdAt
       })
       chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
-      return { worktreeId: wtInfo.id, path: wtInfo.path }
+      return { worktreeId: wtInfo.id, path: wtInfo.path, branch: wtInfo.branch }
     } catch (err: unknown) {
       notifyError({ title: 'Worktree creation failed', error: err })
       return null
@@ -776,7 +821,10 @@ export function useKickoff() {
       return { status: 'orphan-confirm-needed', existing }
     }
 
-    const payload = await assembleCardPayload(card)
+    const workstream = kanbanStore.workstreamByTag(card.workstream)
+    const suggestedBranch = card.branch?.trim() || suggestCardBranchName(card, workstream)
+    const matchedFolder = resolveWorkspaceFolder(card.repo, workspaceStore.folders)
+    const targetFolderPath = matchedFolder?.available !== false ? matchedFolder?.path : undefined
 
     // A card kickoff always starts a brand-new conversation (never reuses the
     // focused one) so its thread, worktree, and binding stay one-to-one.
@@ -785,8 +833,25 @@ export function useKickoff() {
     void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
-    const wt = await createCardWorktree(agent, conversationId, terminalId)
+    const wt = await createCardWorktree(agent, conversationId, terminalId, {
+      branchName: suggestedBranch,
+      folderPath: targetFolderPath
+    })
     if (!wt) return { status: 'error', message: 'Could not create worktree' }
+
+    // Auto-capture the created branch back onto the card when unset (V10).
+    if (!card.branch?.trim() && wt.branch) {
+      try {
+        await kanbanStore.updateCard(card.taskId, { branch: wt.branch })
+      } catch (err: unknown) {
+        console.warn('[kickoff-card] auto-capture branch failed:', err)
+      }
+    }
+
+    const payload = await assembleCardPayload(card, undefined, {
+      workstream,
+      branch: wt.branch
+    })
 
     // hasNoCliTransport brands (Antigravity) must never fall through to the
     // one-shot terminal branch below — matches kickoff()'s own gate above.

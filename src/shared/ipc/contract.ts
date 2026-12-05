@@ -320,7 +320,7 @@ export interface IpcInvokeMap {
 
   'git:remoteUrl': () => string | null
   'git:branches': () => GitBranchList
-  'git:createBranch': (payload: { name: string; checkout: boolean | undefined }) => void
+  'git:createBranch': (payload: { name: string; checkout?: boolean; folderPath?: string }) => void
   'git:checkoutBranch': (payload: { name: string }) => void
   'git:fileStatuses': () => { filepath: string; status: string }[]
   'git:statusesForRoots': (
@@ -350,7 +350,13 @@ export interface IpcInvokeMap {
   'git:stashPop': () => void
   'git:discardAll': () => void
   'git:discardFile': (payload: { filepath: string }) => void
-  'worktree:create': (opts: { projectPath: string; agentLabel: string; terminalId: string }) => {
+  'worktree:create': (opts: {
+    projectPath: string
+    agentLabel: string
+    terminalId: string
+    branchName?: string
+    folderPath?: string
+  }) => {
     id: string
     branch: string
     path: string

@@ -118,6 +118,10 @@ interface Harness {
   /** What landing a finished job answers; unset, the host has no `land`. */
   landResult?: LandResult
   landed: { branch: string; base: string; worktree: string }[]
+  /** Every card git metadata write (branch / prUrl auto-capture, WS50-4). */
+  cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
+  /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
+  cardUpdateError?: Error
   /** The squad's memory; unset, the host has none. */
   memory?: SquadMemory
   /** Why automatic runs skip SPACE; unset, they run there. */
@@ -154,6 +158,7 @@ function harness(db = openDb()): Harness {
     prReads: 0,
     transitions: [],
     landed: [],
+    cardUpdates: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
       const branch = wt?.branch ?? 'none'
@@ -185,6 +190,10 @@ function harness(db = openDb()): Harness {
                 ...(self.cardBase ? { integrationBranch: self.cardBase } : {})
               }
             : null,
+        updateCard: async (spaceId, cardId, patch) => {
+          self.cardUpdates.push({ spaceId, cardId, patch })
+          if (self.cardUpdateError) throw self.cardUpdateError
+        },
         land: async (j) => {
           self.landed.push({ branch: j.branch, base: j.base, worktree: j.worktree })
           if (!self.landResult) throw new Error('no landResult set')
@@ -1355,5 +1364,52 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
         schedule: { trigger: BRIEF, slot: SLOT }
       })
     ).rejects.toThrow(/Only the morning brief/)
+  })
+})
+
+describe('card git auto-capture (WS50-4)', () => {
+  it('writes branch on worktree creation and prUrl on PR detection back onto the bound card', async () => {
+    const j = await h.host.startJob({
+      familiar: 'vivi',
+      spaceId: SPACE.id,
+      cardId: 'card-1'
+    })
+    await h.host.pump()
+
+    expect(h.cardUpdates).toContainEqual({
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      patch: { branch: j.branch }
+    })
+
+    const prUrl = 'https://github.com/acme/kleron/pull/412'
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: `Opened ${prUrl}` },
+      costUsd: 0.1,
+      lastReply: `Opened ${prUrl}`
+    })
+    await h.host.pump()
+
+    expect(h.cardUpdates).toContainEqual({
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      patch: { prUrl }
+    })
+  })
+
+  it('keeps job transitions non-blocking when updateCard rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      h.cardUpdateError = new Error('disk full')
+      const j = await h.host.startJob({
+        familiar: 'vivi',
+        spaceId: SPACE.id,
+        cardId: 'card-1'
+      })
+      await h.host.pump()
+      expect(h.store.getJob(j.id)?.state).toBe('running')
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

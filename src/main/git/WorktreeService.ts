@@ -1,5 +1,6 @@
 import path from 'path'
 import os from 'os'
+import fs from 'fs'
 import { execFile } from 'child_process'
 import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
 import { getGit, createGit } from './gitService'
@@ -10,6 +11,7 @@ import type {
   WorktreeFileChange
 } from '../../shared/worktree'
 import { worktreeDirFor } from '../../shared/familiar/squad'
+import { sanitizeGitBranchName } from '../../shared/kanbanGit'
 
 export interface WorktreeInfo {
   id: string // e.g. 'wt-1711234567890-a1b2c3'
@@ -104,15 +106,27 @@ export async function initProjectRepo(dir: string): Promise<void> {
   ])
 }
 
+/** Max deduplication suffix (`-2`, `-3`, …) when a requested card branch already exists. */
+const MAX_BRANCH_SUFFIX = 50
+
 /**
  * Create a new git worktree with an isolated branch for an agent run.
+ *
+ * When `branchName` is supplied (e.g. from a Kanban card), the worktree uses
+ * that name (deduplicated with `-2`, `-3`, … if already taken) and stores it at
+ * `.claude/worktrees/<worktreeDirFor(branch)>` so `listWorktrees` recognizes it.
+ * When `folderPath` is supplied, git commands and the worktree directory target
+ * that folder instead of the active repo (multi-repo workspaces, V10).
  */
 export async function createWorktree(opts: {
   projectPath: string
   agentLabel: string
   terminalId: string
+  branchName?: string
+  folderPath?: string
 }): Promise<WorktreeInfo> {
-  const git = getGit()
+  const targetRoot = opts.folderPath || opts.projectPath
+  const git = opts.folderPath ? createGit(opts.folderPath) : getGit()
   const now = Date.now()
 
   let shortHash: string
@@ -124,16 +138,48 @@ export async function createWorktree(opts: {
     shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
   }
 
-  const id = `wt-${now}-${shortHash}`
-  const branch = `wt/${now}-${shortHash}`
-  const wtPath = path.join(opts.projectPath, '.claude', 'worktrees', id)
-
-  await ensureGitignore(opts.projectPath)
+  await ensureGitignore(targetRoot)
 
   // Prune stale worktree refs before creating (handles leftover state from crashed sessions)
   await git.raw(['worktree', 'prune']).catch(() => {
     // prune only tidies stale refs; if it fails, `worktree add` below reports the real problem
   })
+
+  const requested = opts.branchName ? sanitizeGitBranchName(opts.branchName) : ''
+  let id: string
+  let branch: string
+  let wtPath: string
+
+  if (requested) {
+    let chosen: { id: string; branch: string; wtPath: string } | null = null
+    for (let n = 1; n <= MAX_BRANCH_SUFFIX; n++) {
+      const candidate = n === 1 ? requested : `${requested}-${n}`
+      const candidateId = worktreeDirFor(candidate)
+      const candidatePath = path.join(targetRoot, '.claude', 'worktrees', candidateId)
+      if (fs.existsSync(candidatePath)) continue
+      const existing = (
+        await git
+          .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`])
+          .catch(() => '')
+      ) // missing branch resolves empty: candidate is free
+        .trim()
+      if (existing) continue
+      chosen = { id: candidateId, branch: candidate, wtPath: candidatePath }
+      break
+    }
+    if (!chosen) {
+      throw new Error(
+        `Every branch name from ${requested} to ${requested}-${MAX_BRANCH_SUFFIX} is already taken.`
+      )
+    }
+    id = chosen.id
+    branch = chosen.branch
+    wtPath = chosen.wtPath
+  } else {
+    id = `wt-${now}-${shortHash}`
+    branch = `wt/${now}-${shortHash}`
+    wtPath = path.join(targetRoot, '.claude', 'worktrees', id)
+  }
 
   await git.raw(['worktree', 'add', '-b', branch, wtPath])
 

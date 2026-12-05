@@ -448,12 +448,17 @@ export async function listBranches(): Promise<GitBranchList> {
   return result
 }
 
-export async function createBranch(name: string, checkout?: boolean): Promise<void> {
+export async function createBranch(
+  name: string,
+  checkout?: boolean,
+  folderPath?: string
+): Promise<void> {
   assertSafeRef(name)
+  const g = folderPath ? createGit(folderPath) : getGit()
   if (checkout) {
-    await getGit().checkoutLocalBranch(name)
+    await g.checkoutLocalBranch(name)
   } else {
-    await getGit().branch([name])
+    await g.branch([name])
   }
 }
 

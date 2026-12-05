@@ -53,7 +53,8 @@ import {
   readCard,
   readJobChat,
   readPrState,
-  spaceRootOf
+  spaceRootOf,
+  updateBoardCard
 } from './squadHostIo'
 import { carryBriefSchedule, installListIpc, listRoster, squadMemory } from './squadListMain'
 import { SquadRoster } from './SquadRoster'
@@ -284,6 +285,7 @@ function startSquad(): Running {
     space: getSpaceEntry,
     familiarsSkip,
     card: readCard,
+    updateCard: updateBoardCard,
     memory: squadMemory(),
     fileCard: async (spaceId, input) => {
       const card = await fileBoardCard(spaceId, input)

@@ -9,6 +9,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from '../useKickoff'
 import { useKanbanSidePanel } from '../useKanbanSidePanel'
+import { useKanbanCardActions } from '../useKanbanCardActions'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useKanbanCardMoves, type KanbanMoveDirection } from '../useKanbanCardMoves'
 import type { KanbanCard } from '@shared/kanban'
@@ -22,6 +23,7 @@ export function useKanbanCommands(): void {
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
   const sidePanel = useKanbanSidePanel()
+  const { createCardBranch, copyCardBranchName, copyCardPrMeta } = useKanbanCardActions()
   const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
@@ -219,6 +221,46 @@ export function useKanbanCommands(): void {
     if (noProject()) return
     const card = selectedCard()
     if (card) setTimeout(() => kanbanStore.setRenamingCard(card.taskId))
+  })
+
+  /** Resolve the card targeted by palette git actions: selected card, open detail card, or pinned card. */
+  function activeCard(): KanbanCard | null {
+    if (kanbanStore.selectedCards.length === 1) return kanbanStore.selectedCards[0]
+    if (sidePanel.editingCard.value) return sidePanel.editingCard.value
+    const pinned = contextCardsStore.cards.find(
+      (c) => c.type === 'kanban-card' && typeof c.source?.metadata?.taskId === 'string'
+    )
+    const taskId = pinned?.source?.metadata?.taskId as string | undefined
+    const pinnedCard = taskId ? kanbanStore.cardByTaskId(taskId) : undefined
+    if (pinnedCard) return pinnedCard
+    toast.add({
+      title: 'No kanban card selected',
+      description: 'Select a card on the board, open it in the detail panel, or pin it to chat.',
+      color: 'warning',
+      icon: 'i-lucide-square-kanban'
+    })
+    return null
+  }
+
+  registerAction('kanban:create-branch', async () => {
+    if (noProject()) return
+    const card = activeCard()
+    if (!card) return
+    await createCardBranch(card)
+  })
+
+  registerAction('kanban:copy-branch-name', async () => {
+    if (noProject()) return
+    const card = activeCard()
+    if (!card) return
+    await copyCardBranchName(card)
+  })
+
+  registerAction('kanban:copy-pr-meta', async () => {
+    if (noProject()) return
+    const card = activeCard()
+    if (!card) return
+    await copyCardPrMeta(card)
   })
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))

@@ -19,6 +19,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -50,6 +51,7 @@ export interface KanbanCardMenu {
   buildCardMenuItems: (card: KanbanCard) => ContextMenuItem[][]
   statusMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   priorityMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
+  gitMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   agentMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   agentPickerItems: (
     onSelect: (agent: AgentConfig) => void,
@@ -75,6 +77,9 @@ export interface KanbanCardMenu {
   edit: (card: KanbanCard) => void
   pinToChat: (card: KanbanCard) => void
   deleteCard: (card: KanbanCard) => void
+  createBranch: (card: KanbanCard) => Promise<boolean>
+  copyBranchName: (card: KanbanCard) => Promise<boolean>
+  copyPrMeta: (card: KanbanCard) => Promise<boolean>
   openInWiki: (card: KanbanCard) => Promise<boolean>
   assignToChat: (card: KanbanCard) => Promise<boolean>
   unassign: (card: KanbanCard) => Promise<boolean>
@@ -132,6 +137,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   const { agents, availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
   const { openWiki } = useWikiPanel()
+  const { createCardBranch, copyCardBranchName, copyCardPrMeta } = useKanbanCardActions()
   const toast = useToast()
   const {
     discardDialogOpen,
@@ -255,6 +261,37 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           after?.()
         }
       }))
+    ]
+  }
+
+  function gitMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
+    return [
+      [
+        {
+          label: 'Create branch…',
+          icon: 'i-lucide-git-branch-plus',
+          onSelect: () => {
+            after?.()
+            void createCardBranch(card)
+          }
+        },
+        {
+          label: 'Copy branch name',
+          icon: 'i-lucide-copy',
+          onSelect: () => {
+            after?.()
+            void copyCardBranchName(card)
+          }
+        },
+        {
+          label: 'Copy PR title & footer',
+          icon: 'i-lucide-git-pull-request',
+          onSelect: () => {
+            after?.()
+            void copyCardPrMeta(card)
+          }
+        }
+      ]
     ]
   }
 
@@ -614,6 +651,11 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         children: priorityMenuItems(card)
       },
       {
+        label: 'Git',
+        icon: 'i-lucide-git-branch',
+        children: gitMenuItems(card)
+      },
+      {
         label: 'Set agent…',
         icon: 'i-lucide-bot',
         onSelect: () => openCardPicker('agent', card)
@@ -681,6 +723,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     buildCardMenuItems,
     statusMenuItems,
     priorityMenuItems,
+    gitMenuItems,
     agentMenuItems,
     agentPickerItems,
     effortPickerItems,
@@ -697,6 +740,9 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     edit,
     pinToChat,
     deleteCard,
+    createBranch: createCardBranch,
+    copyBranchName: copyCardBranchName,
+    copyPrMeta: copyCardPrMeta,
     openInWiki,
     assignToChat,
     unassign,
