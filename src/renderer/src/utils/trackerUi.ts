@@ -111,13 +111,19 @@ export interface DescriptionDiffLine {
   text: string
 }
 
+const BASE64_IMAGE_DATA_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi
+
+function collapseBase64DataUris(text: string): string {
+  return text.replace(BASE64_IMAGE_DATA_URI_RE, 'data:image/…')
+}
+
 /**
  * Lightweight line-level LCS diff for external ticket descriptions.
  * Keeps output compact and readable without pulling in a diff dependency.
  */
 export function computeDescriptionDiff(before: string, after: string): DescriptionDiffLine[] {
-  const normBefore = before.replace(/\r\n/g, '\n')
-  const normAfter = after.replace(/\r\n/g, '\n')
+  const normBefore = collapseBase64DataUris(before.replace(/\r\n/g, '\n'))
+  const normAfter = collapseBase64DataUris(after.replace(/\r\n/g, '\n'))
   if (normBefore === normAfter) return []
 
   const a = normBefore === '' ? [] : normBefore.split('\n')

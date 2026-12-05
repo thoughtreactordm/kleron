@@ -55,4 +55,16 @@ describe('computeDescriptionDiff', () => {
       { kind: 'context', text: 'Tail' }
     ])
   })
+
+  it('collapses base64 image data URIs so drift diffs stay concise', () => {
+    const diff = computeDescriptionDiff(
+      'Intro\n![a](data:image/png;base64,AAAA1111)',
+      'Intro\n![b](data:image/png;base64,BBBB2222)'
+    )
+    expect(diff).toEqual([
+      { kind: 'context', text: 'Intro' },
+      { kind: 'removed', text: '![a](data:image/…)' },
+      { kind: 'added', text: '![b](data:image/…)' }
+    ])
+  })
 })

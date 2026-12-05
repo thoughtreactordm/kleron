@@ -237,6 +237,10 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   max-width: 100%;
   border-radius: 0.4rem;
 }
+.wiki-prose--compact img {
+  max-height: 20rem;
+  object-fit: contain;
+}
 
 /* ── Wikilinks ───────────────────────────────────────────────────────────── */
 .wiki-prose .wiki-link {

@@ -14,7 +14,12 @@ import type {
   TrackerConnectionTestResult,
   TrackerRef
 } from '../../../shared/trackers'
-import { adfToMarkdown } from './adfToMarkdown'
+import {
+  adfToMarkdown,
+  collectAdfMediaNodes,
+  type AdfMediaNodeInfo,
+  type AdfMediaResolved
+} from './adfToMarkdown'
 import {
   TrackerError,
   trackerErrorToConnectionResult,
@@ -48,8 +53,19 @@ const JIRA_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/
 const BROWSE_PATH_PATTERN = /^(.*?)\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/|$)/
 const ISSUES_PATH_PATTERN = /^(.*?)\/issues\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/|$)/
 
-const ISSUE_FIELDS = 'summary,description,status,labels,assignee,subtasks,updated'
+const SEARCH_ISSUE_FIELDS = 'summary,description,status,labels,assignee,subtasks,updated'
+const FETCH_ISSUE_FIELDS = `${SEARCH_ISSUE_FIELDS},attachment`
 const DEFAULT_SEARCH_LIMIT = 25
+const MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024
+const MAX_INLINE_IMAGES = 10
+
+const INLINE_IMAGE_MIMES: Record<string, string> = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/jpg': 'image/jpeg',
+  'image/gif': 'image/gif',
+  'image/webp': 'image/webp'
+}
 
 interface JiraStatusCategoryRaw {
   key?: string
@@ -74,6 +90,14 @@ interface JiraSubtaskRaw {
   }
 }
 
+interface JiraAttachmentRaw {
+  id?: string
+  filename?: string
+  mimeType?: string
+  size?: number
+  content?: string
+}
+
 interface JiraIssueRaw {
   key?: string
   fields?: {
@@ -83,6 +107,7 @@ interface JiraIssueRaw {
     labels?: unknown
     assignee?: JiraUserRaw | null
     subtasks?: JiraSubtaskRaw[]
+    attachment?: JiraAttachmentRaw[]
     updated?: string
   }
 }
@@ -252,12 +277,23 @@ export class JiraAdapter implements TrackerAdapter {
 
     const ctx = await this.resolveRequestContext()
     const issue = await this.jiraGet<JiraIssueRaw>(
-      `issue/${encodeURIComponent(key)}?fields=${ISSUE_FIELDS}`,
+      `issue/${encodeURIComponent(key)}?fields=${FETCH_ISSUE_FIELDS}`,
       ctx,
       `issue ${key}`
     )
 
-    return this.normalizeIssue(issue, ctx.baseUrl, ref.url)
+    // Re-resolve active apiBase in case `jiraGet` just discovered the scoped Cloud gateway.
+    const activeApiBase =
+      ctx.authMode === 'cloud'
+        ? (this.scopedApiBaseBySite.get(ctx.baseUrl) ?? ctx.apiBase)
+        : ctx.apiBase
+    const mediaMap = await this.resolveIssueMedia(
+      issue.fields?.description,
+      issue.fields?.attachment,
+      { ...ctx, apiBase: activeApiBase }
+    )
+
+    return this.normalizeIssue(issue, ctx.baseUrl, ref.url, mediaMap)
   }
 
   async search(query: string): Promise<NormalizedTicket[]> {
@@ -266,7 +302,7 @@ export class JiraAdapter implements TrackerAdapter {
     const params = new URLSearchParams({
       jql,
       maxResults: String(DEFAULT_SEARCH_LIMIT),
-      fields: ISSUE_FIELDS
+      fields: SEARCH_ISSUE_FIELDS
     })
     const searchEndpoint = ctx.authMode === 'cloud' ? 'search/jql' : 'search'
     const data = await this.jiraGet<JiraSearchResponseRaw>(
@@ -452,10 +488,146 @@ export class JiraAdapter implements TrackerAdapter {
     }
   }
 
+  private mediaKey(media: AdfMediaNodeInfo): string {
+    return `${media.mediaType}:${media.id ?? ''}:${media.url ?? ''}:${media.alt ?? ''}`
+  }
+
+  private normalizeImageMime(raw: string | null | undefined): string | null {
+    if (!raw) return null
+    const base = raw.split(';')[0].trim().toLowerCase()
+    return INLINE_IMAGE_MIMES[base] ?? null
+  }
+
+  private async downloadImageDataUri(
+    url: string,
+    headers: Record<string, string>,
+    hintMime?: string
+  ): Promise<string | null> {
+    try {
+      const res = await this.fetchImpl(url, { method: 'GET', headers })
+      if (!res.ok) return null
+      const mime = this.normalizeImageMime(res.headers.get('content-type') ?? hintMime)
+      if (!mime) return null
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.byteLength === 0 || buf.byteLength > MAX_INLINE_IMAGE_BYTES) return null
+      return `data:${mime};base64,${buf.toString('base64')}`
+    } catch {
+      // Best-effort inline image fetch — fall back to link or omit without failing the ticket.
+      return null
+    }
+  }
+
+  /**
+   * Resolve ADF `media` nodes in a Jira description against `fields.attachment`
+   * (or external URLs) and inline small images as `data:image/...;base64,...`.
+   */
+  private async resolveIssueMedia(
+    description: unknown,
+    rawAttachments: JiraAttachmentRaw[] | undefined,
+    ctx: {
+      baseUrl: string
+      apiBase: string
+      headers: Record<string, string>
+    }
+  ): Promise<Map<string, AdfMediaResolved>> {
+    const resolved = new Map<string, AdfMediaResolved>()
+    const mediaNodes = collectAdfMediaNodes(description)
+    if (mediaNodes.length === 0) return resolved
+
+    const attachments = Array.isArray(rawAttachments) ? rawAttachments : []
+    const usedAttachmentIds = new Set<string>()
+    let inlinedCount = 0
+
+    const matchAttachment = (media: AdfMediaNodeInfo): JiraAttachmentRaw | undefined => {
+      if (media.id) {
+        const byId = attachments.find((a) => a.id && a.id === media.id)
+        if (byId) return byId
+      }
+      if (media.alt) {
+        const needle = media.alt.trim().toLowerCase()
+        const byName = attachments.find(
+          (a) =>
+            a.filename &&
+            a.filename.trim().toLowerCase() === needle &&
+            (!a.id || !usedAttachmentIds.has(a.id))
+        )
+        if (byName) return byName
+      }
+      // Fallback: Jira ADF `media.attrs.id` is a Media Services UUID rather than the REST
+      // numeric `attachment.id`, and pasted screenshots sometimes omit `alt`. Match the next
+      // unclaimed image attachment in upload order.
+      return attachments.find(
+        (a) =>
+          Boolean(this.normalizeImageMime(a.mimeType)) && (!a.id || !usedAttachmentIds.has(a.id))
+      )
+    }
+
+    const authHeaders = {
+      Authorization: ctx.headers.Authorization,
+      Accept: '*/*'
+    }
+
+    for (const media of mediaNodes) {
+      const key = this.mediaKey(media)
+      if (resolved.has(key)) continue
+
+      if (media.mediaType === 'external' && media.url && isHttpUrl(media.url)) {
+        if (inlinedCount < MAX_INLINE_IMAGES) {
+          // Never send Jira Authorization headers to third-party image hosts.
+          const dataUri = await this.downloadImageDataUri(media.url, { Accept: 'image/*' })
+          if (dataUri) {
+            inlinedCount++
+            resolved.set(key, { src: dataUri, alt: media.alt })
+            continue
+          }
+        }
+        resolved.set(key, { src: media.url, alt: media.alt, asLink: true })
+        continue
+      }
+
+      if (media.mediaType === 'file') {
+        const att = matchAttachment(media)
+        if (!att) continue
+        if (att.id) usedAttachmentIds.add(att.id)
+
+        const mime = this.normalizeImageMime(att.mimeType)
+        const label = media.alt || att.filename || 'attachment'
+        const fallbackHref = att.content && isHttpUrl(att.content) ? att.content : undefined
+
+        if (
+          mime &&
+          inlinedCount < MAX_INLINE_IMAGES &&
+          (att.size === undefined || att.size <= MAX_INLINE_IMAGE_BYTES)
+        ) {
+          // Route through `ctx.apiBase` when we have an attachment id so scoped Cloud tokens
+          // hit `api.atlassian.com/ex/jira/{cloudId}/rest/api/3/attachment/content/{id}`.
+          const fetchUrl = att.id
+            ? `${ctx.apiBase}/attachment/content/${encodeURIComponent(att.id)}`
+            : fallbackHref
+          if (fetchUrl) {
+            const dataUri = await this.downloadImageDataUri(fetchUrl, authHeaders, mime)
+            if (dataUri) {
+              inlinedCount++
+              resolved.set(key, { src: dataUri, alt: label })
+              continue
+            }
+          }
+        }
+
+        if (fallbackHref) {
+          resolved.set(key, { src: fallbackHref, alt: label, asLink: true })
+        }
+      }
+    }
+
+    return resolved
+  }
+
   private normalizeIssue(
     issue: JiraIssueRaw,
     baseUrl: string,
-    fallbackUrl?: string
+    fallbackUrl?: string,
+    mediaMap?: Map<string, AdfMediaResolved>
   ): NormalizedTicket {
     const key = (issue.key ?? '').trim().toUpperCase()
     const fields = issue.fields ?? {}
@@ -492,7 +664,12 @@ export class JiraAdapter implements TrackerAdapter {
       key,
       url: key ? buildBrowseUrl(baseUrl, key) : (fallbackUrl ?? baseUrl),
       title: fields.summary?.trim() || key,
-      description: adfToMarkdown(fields.description),
+      description: adfToMarkdown(
+        fields.description,
+        mediaMap && mediaMap.size > 0
+          ? { resolveMedia: (media) => mediaMap.get(this.mediaKey(media)) }
+          : undefined
+      ),
       statusName,
       statusCategory,
       labels,
