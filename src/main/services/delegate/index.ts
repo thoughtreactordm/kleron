@@ -83,7 +83,13 @@ export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
-export { ladderStatus, suggestRouterLadder, knownDelegateIds, geminiDelegateModels } from './roster'
+export {
+  cheapestDelegateModel,
+  ladderStatus,
+  suggestRouterLadder,
+  knownDelegateIds,
+  geminiDelegateModels
+} from './roster'
 export { describeDelegateIds, type KnownDelegateIds, type DelegateModelId } from './modelIds'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
@@ -845,6 +851,8 @@ export interface HostCompletionOptions {
   /** An empty scratch folder, so a CLI brand that keeps file tools has nothing to read or write. */
   cwd: string
   hints: RouteHints
+  /** A model id that wins over routing (e.g. the chat brand's cheapest model). */
+  explicit?: string
   timeoutSeconds: number
 }
 
@@ -861,12 +869,14 @@ export interface HostCompletion {
  * fall back to something plain.
  */
 export async function hostCompletion(opts: HostCompletionOptions): Promise<HostCompletion | null> {
-  const resolved = await resolveDelegateModel({ prompt: opts.prompt, hints: opts.hints }).catch(
-    (err) => {
-      console.warn('[delegate] no model for a host completion:', err)
-      return null
-    }
-  )
+  const resolved = await resolveDelegateModel({
+    prompt: opts.prompt,
+    hints: opts.hints,
+    explicit: opts.explicit
+  }).catch((err) => {
+    console.warn('[delegate] no model for a host completion:', err)
+    return null
+  })
   if (!resolved) return null
   const jobId = delegateJobService.start({
     conversationId: opts.owner,

@@ -8,6 +8,7 @@
           'chat.defaultCwd',
           'chat.permissionMode',
           'chat.freshMode',
+          'chat.autoTitleRemote',
           'chat.hud.providerUsage',
           'chat.hud.bottomBarUsage'
         )
@@ -79,6 +80,13 @@
           :description="desc('chat.freshMode')"
         >
           <USwitch v-model="chatFreshMode" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.autoTitleRemote')"
+          :label="label('chat.autoTitleRemote')"
+          :description="desc('chat.autoTitleRemote')"
+        >
+          <USwitch v-model="chatAutoTitleRemote" />
         </UFormField>
         <UFormField
           v-show="vis('chat.hud.providerUsage')"
@@ -396,6 +404,7 @@ const lastComposerEffort = computed({
 })
 
 const chatFreshMode = settingModel('chat.freshMode')
+const chatAutoTitleRemote = settingModel('chat.autoTitleRemote')
 const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
 const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')
 const chatMessageWindowSize = settingModel('chat.messageWindowSize')

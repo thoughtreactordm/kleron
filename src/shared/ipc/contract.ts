@@ -529,6 +529,7 @@ export interface IpcInvokeMap {
   'delegator:suggestLadder': () => TierLadder
 
   'delegator:geminiModels': () => Array<{ id: string; label?: string }>
+  'chat:titleFromModel': (input: { brand: string; text: string }) => string | null
   'mcpLibrary:list': () => McpLibraryResult
 
   'ollama:generate': (payload: {
