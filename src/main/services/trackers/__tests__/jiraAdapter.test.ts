@@ -387,4 +387,56 @@ describe('JiraAdapter error classification & testConnection', () => {
     expect(missing.ok).toBe(false)
     expect(missing.message).toContain('Settings → Kanban')
   })
+
+  it('automatically falls back to api.atlassian.com/ex/jira/{cloudId} for scoped Jira Cloud tokens', async () => {
+    const calls: string[] = []
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      calls.push(url)
+      if (url === 'https://acme.atlassian.net/rest/api/3/myself') {
+        return new Response('', { status: 401 })
+      }
+      if (url === 'https://acme.atlassian.net/_edge/tenant_info') {
+        return jsonResponse({ cloudId: 'cloud-uuid-123' })
+      }
+      if (url === 'https://api.atlassian.com/ex/jira/cloud-uuid-123/rest/api/3/myself') {
+        return jsonResponse({ displayName: 'Scoped User' })
+      }
+      if (
+        url.startsWith('https://api.atlassian.com/ex/jira/cloud-uuid-123/rest/api/3/issue/PROJ-7')
+      ) {
+        return jsonResponse({
+          key: 'PROJ-7',
+          fields: {
+            summary: 'Scoped fetch works',
+            description: null,
+            status: { name: 'To Do', statusCategory: { key: 'new' } },
+            labels: [],
+            subtasks: [],
+            updated: '2026-12-05T10:00:00.000Z'
+          }
+        })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    const conn = await adapter.testConnection()
+    expect(conn).toEqual({
+      ok: true,
+      provider: 'jira',
+      authMode: 'cloud-scoped',
+      account: 'Scoped User',
+      message: 'Connected to Jira as Scoped User.'
+    })
+
+    const ticket = await adapter.fetch({
+      key: 'PROJ-7',
+      url: 'https://acme.atlassian.net/browse/PROJ-7'
+    })
+    expect(ticket.title).toBe('Scoped fetch works')
+    expect(calls[calls.length - 1]).toContain(
+      'https://api.atlassian.com/ex/jira/cloud-uuid-123/rest/api/3/issue/PROJ-7'
+    )
+  })
 })

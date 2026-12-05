@@ -633,7 +633,7 @@ async function detectConfiguredProviders(): Promise<void> {
     const secrets = await window.api.secretsStatus()
     const hasSecret = (
       k: 'trackers.jira.token' | 'trackers.github.token' | 'trackers.linear.apiKey'
-    ): boolean => Boolean(secrets[k]?.set)
+    ): boolean => Boolean(secrets.configured?.[k])
 
     const jiraBaseUrl = settingsStore.get('trackers.jira.baseUrl').trim()
     const jiraAuthMode = settingsStore.get('trackers.jira.authMode')
