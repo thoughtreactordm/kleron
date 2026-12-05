@@ -34,7 +34,18 @@ export class OllamaService {
   async generate(
     prompt: string,
     model: string,
-    options?: { format?: 'json'; timeoutMs?: number }
+    options?: {
+      format?: 'json'
+      timeoutMs?: number
+      /** Base64 images, for a vision model. */
+      images?: string[]
+      /** Runtime fields from `toOllamaWire` (options, think, keep_alive). */
+      wire?: {
+        options?: Record<string, number>
+        think?: boolean | string
+        keep_alive?: string | number
+      }
+    }
   ): Promise<string> {
     return this.callWithAutoStart(async () => {
       const url = `${this.getBaseUrl()}/api/generate`
@@ -42,7 +53,9 @@ export class OllamaService {
         model,
         prompt,
         stream: false,
-        ...(options?.format ? { format: options.format } : {})
+        ...(options?.format ? { format: options.format } : {}),
+        ...(options?.images?.length ? { images: options.images } : {}),
+        ...(options?.wire ?? {})
       }
       const res = await fetch(url, {
         method: 'POST',

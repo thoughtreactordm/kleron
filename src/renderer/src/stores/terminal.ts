@@ -1,6 +1,7 @@
 import { isMac, isWindows } from '@shared/platform'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { useOllama } from '../composables/useOllama'
 import type { TerminalTab, TerminalPane, TerminalGroup } from '../types/terminal'
 import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
 import { useWorktreesStore } from './worktrees'
@@ -620,19 +621,13 @@ export const useTerminalStore = defineStore('terminal', () => {
                 if (!currentTab || currentTab.manualTitle) return
                 if (currentTab.title !== currentTab.shellLabel) return
                 try {
-                  const settingsStore = useSettingsStore()
-                  const overrides = settingsStore.get('ollama.models') as Record<string, string>
-                  const model =
-                    overrides?.tabNaming ||
-                    (settingsStore.get('ollama.model') as string) ||
-                    'llama3.2'
                   const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
                   const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
-                  const res = await window.api.ollamaGenerate(prompt, model)
-                  if (!res.ok) return
+                  // The shared helper picks an installed model when the configured one is missing.
+                  const result = await useOllama().generate(prompt, 'tabNaming')
                   const finalTab = findTab(id)
                   if (finalTab && !finalTab.manualTitle) {
-                    finalTab.title = res.result.trim().slice(0, 40)
+                    finalTab.title = result.trim().slice(0, 40)
                   }
                 } catch {
                   // Ollama not available — keep default title
