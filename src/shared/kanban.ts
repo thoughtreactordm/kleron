@@ -46,7 +46,7 @@ export type KanbanViewMode = 'board' | 'streams'
  * Values within one facet OR together and facets AND, so "High or Urgent in
  * WS31" is two facets. An empty facet imposes no constraint. `text` is split on
  * whitespace and every term must appear in the card's id, workstream, title,
- * labels, agent or body.
+ * labels, agent, wave, repo, branch, ticketKey or body.
  */
 export interface KanbanBoardFilter {
   text: string

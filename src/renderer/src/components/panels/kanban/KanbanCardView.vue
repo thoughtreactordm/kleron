@@ -191,6 +191,29 @@
           />
         </USelectMenu>
       </UTooltip>
+
+      <UTooltip
+        v-if="showRepoField"
+        text="Target repo"
+      >
+        <USelectMenu
+          v-bind="chipMenu"
+          :model-value="repoModel"
+          :items="repoItems"
+          value-key="value"
+          :filter-fields="['label', 'description', 'value']"
+          :search-input="{ placeholder: 'Search repos…' }"
+          @update:model-value="onRepo"
+        >
+          <UBadge
+            icon="i-lucide-folder-git-2"
+            :label="repoChipLabel"
+            variant="subtle"
+            color="neutral"
+            size="xs"
+          />
+        </USelectMenu>
+      </UTooltip>
     </div>
 
     <!-- Parent-ticket strip (0.27.0 Part B) -->
@@ -233,7 +256,78 @@
       </template>
     </div>
 
-    <dl class="shrink-0 space-y-0.5 px-3 pb-3 text-xs text-dimmed">
+    <dl class="shrink-0 space-y-1 px-3 pb-3 text-xs text-dimmed">
+      <div
+        v-if="card.ticketKey"
+        class="flex min-w-0 items-center gap-2"
+      >
+        <dt class="w-16 shrink-0">Ticket</dt>
+        <dd class="min-w-0">
+          <UBadge
+            :label="card.ticketKey"
+            icon="i-lucide-ticket"
+            variant="subtle"
+            color="neutral"
+            size="xs"
+            class="font-mono"
+          />
+        </dd>
+      </div>
+      <div
+        v-if="card.wave"
+        class="flex min-w-0 items-center gap-2"
+      >
+        <dt class="w-16 shrink-0">Wave</dt>
+        <dd class="min-w-0">
+          <UBadge
+            :label="card.wave"
+            icon="i-lucide-layers"
+            variant="subtle"
+            color="neutral"
+            size="xs"
+          />
+        </dd>
+      </div>
+      <div
+        v-if="card.branch"
+        class="flex min-w-0 items-center gap-2"
+      >
+        <dt class="w-16 shrink-0">Branch</dt>
+        <dd class="min-w-0">
+          <UTooltip :text="card.branch">
+            <UBadge
+              :label="card.branch"
+              icon="i-lucide-git-branch"
+              variant="subtle"
+              color="neutral"
+              size="xs"
+              class="max-w-full font-mono"
+              :ui="{ label: 'truncate' }"
+            />
+          </UTooltip>
+        </dd>
+      </div>
+      <div
+        v-if="card.prUrl"
+        class="flex min-w-0 items-center gap-2"
+      >
+        <dt class="w-16 shrink-0">PR</dt>
+        <dd class="min-w-0">
+          <UTooltip :text="card.prUrl">
+            <UButton
+              :label="prLabel"
+              icon="i-lucide-git-pull-request"
+              trailing-icon="i-lucide-external-link"
+              color="primary"
+              variant="soft"
+              size="xs"
+              class="max-w-full"
+              :ui="{ label: 'truncate' }"
+              @click="openPr"
+            />
+          </UTooltip>
+        </dd>
+      </div>
       <div class="flex min-w-0 items-baseline gap-2">
         <dt class="w-16 shrink-0">ID</dt>
         <dd class="min-w-0">
@@ -310,12 +404,15 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { KANBAN_CARD_MENU } from '@renderer/composables/useKanbanCardMenu'
 import { notifyError } from '@renderer/utils/notifyError'
+import { openExternal } from '@renderer/utils/openExternal'
+import { prPillLabel } from '@renderer/utils/kanbanMeta'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import {
   NO_AGENT,
   NO_EFFORT,
+  NO_REPO,
   NO_WORKSTREAM,
   effortOptionLabel,
   formatKanbanTimestamp,
@@ -350,12 +447,16 @@ const {
   effortItems,
   effortEnabled,
   labelItems,
+  isMultiRoot,
+  repoItems,
+  resolveRepoLabel,
   acceptsStoredEffort
 } = useKanbanCardFields({
   columns: () => props.columns,
   taskId: () => props.card.taskId,
   workstream: () => props.card.workstream ?? '',
-  agentId: () => props.card.agent ?? ''
+  agentId: () => props.card.agent ?? '',
+  repo: () => props.card.repo ?? ''
 })
 
 const chipMenu = {
@@ -400,6 +501,15 @@ const effortModel = computed(() => props.card.effort || NO_EFFORT)
 const effortLabel = computed(() =>
   props.card.effort ? effortOptionLabel(props.card.effort) : 'Default'
 )
+
+const showRepoField = computed(() => isMultiRoot.value || !!props.card.repo)
+const repoModel = computed(() => props.card.repo || NO_REPO)
+const repoChipLabel = computed(() => resolveRepoLabel(props.card.repo) || 'No repo')
+const prLabel = computed(() => (props.card.prUrl ? prPillLabel(props.card.prUrl) : ''))
+
+function openPr(): void {
+  if (props.card.prUrl) void openExternal(props.card.prUrl)
+}
 
 const dependencies = computed(() =>
   (props.card.dependsOn ?? []).map((id) => {
@@ -477,6 +587,14 @@ function onEffort(value: unknown): void {
   const taskId = props.card.taskId
   const patch: KanbanCardUpdate = { effort: (next || '') as ReasoningEffort }
   commit('Could not update effort', () => kanban.updateCard(taskId, patch))
+}
+
+function onRepo(value: unknown): void {
+  if (typeof value !== 'string') return
+  const next = value === NO_REPO ? '' : value
+  if (next === (props.card.repo ?? '')) return
+  const taskId = props.card.taskId
+  commit('Could not update repo', () => kanban.updateCard(taskId, { repo: next }))
 }
 
 function onToggleBlocked(): void {

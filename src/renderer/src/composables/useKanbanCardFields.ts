@@ -5,19 +5,25 @@ import type { AgentConfig } from '@renderer/types'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
-import { kanbanPriorityColor, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
+import {
+  kanbanPriorityColor,
+  kanbanStatusMeta,
+  resolveWorkspaceRepoLabel
+} from '@renderer/utils/kanbanMeta'
 
 /**
  * Select lists shared by the card read view and the card editor.
  *
  * reka-ui reserves `''` for the cleared state, so "no workstream", "default
- * agent", and "default effort" use sentinels. Callers map those back to `''`
- * before writing the card.
+ * agent", "default effort", and "no repo" use sentinels. Callers map those
+ * back to `''` before writing the card.
  */
 export const NO_WORKSTREAM = '__none__'
 export const NO_AGENT = '__default__'
 export const NO_EFFORT = '__default__'
+export const NO_REPO = '__none__'
 
 export interface StatusFieldItem {
   label: string
@@ -63,6 +69,13 @@ export interface EffortFieldItem {
 export interface LabelFieldItem {
   label: string
   value: string
+}
+
+export interface RepoFieldItem {
+  label: string
+  description?: string
+  value: string
+  disabled?: boolean
 }
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
@@ -125,6 +138,7 @@ export interface KanbanCardFieldSource {
   taskId?: MaybeRefOrGetter<string | null | undefined>
   workstream?: MaybeRefOrGetter<string>
   agentId?: MaybeRefOrGetter<string>
+  repo?: MaybeRefOrGetter<string>
 }
 
 // The return is a bag of computed lists; spelling it out adds noise without a
@@ -133,6 +147,7 @@ export interface KanbanCardFieldSource {
 export function useKanbanCardFields(source: KanbanCardFieldSource) {
   const kanban = useKanbanStore()
   const settingsStore = useSettingsStore()
+  const workspaceStore = useWorkspaceStore()
   const { agents, isAgentAvailable, getAgentById } = useAgentConfig()
   // Antigravity and Kiro discovery is lazy (each spawns a process). Both the
   // read view and the editor mount only while the slideout is open.
@@ -142,6 +157,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
   const taskId = computed(() => toValue(source.taskId) ?? null)
   const workstream = computed(() => toValue(source.workstream) ?? '')
   const agentId = computed(() => toValue(source.agentId) ?? '')
+  const repo = computed(() => toValue(source.repo) ?? '')
 
   const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
   const workstreamConfig = computed(() => kanban.workstreamConfig)
@@ -274,6 +290,42 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
       .map((label) => ({ label, value: label }))
   })
 
+  const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
+
+  /** Resolve a stored `card.repo` (folder name or legacy folder id) to its display name. */
+  function resolveRepoLabel(value: string | undefined): string {
+    return resolveWorkspaceRepoLabel(value, workspaceStore.folders)
+  }
+
+  /**
+   * Workspace folders for the Repo selector (spec-kanban-v2 V10). Preserves any
+   * already-stored repo value not present in the active workspace so editing a
+   * card never silently clears it.
+   */
+  const repoItems = computed<RepoFieldItem[]>(() => {
+    const items: RepoFieldItem[] = [{ label: 'No repo', value: NO_REPO }]
+    const seen = new Set<string>()
+    for (const folder of workspaceStore.folders) {
+      seen.add(folder.name)
+      items.push({
+        label: folder.name,
+        description: folder.available ? folder.path : `${folder.path} · unavailable`,
+        value: folder.name,
+        disabled: !folder.available && folder.name !== repo.value
+      })
+    }
+    const current = repo.value.trim()
+    if (current && !seen.has(current)) {
+      const byId = workspaceStore.folders.find((f) => f.id === current)
+      items.push({
+        label: byId ? byId.name : current,
+        description: byId ? byId.path : 'Not in current workspace',
+        value: current
+      })
+    }
+    return items
+  })
+
   /** Whether `effort` is still in the list the agent (or an unset agent) accepts. */
   function acceptsStoredEffort(nextAgentId: string, effort: string): boolean {
     if (!effort) return true
@@ -299,6 +351,9 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     effortItems,
     effortEnabled,
     labelItems,
+    isMultiRoot,
+    repoItems,
+    resolveRepoLabel,
     acceptsStoredEffort
   }
 }

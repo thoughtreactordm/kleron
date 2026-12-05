@@ -57,12 +57,22 @@
             <p class="type-item-title text-default">{{ workstream.name }}</p>
             <p class="text-xs text-muted">{{ workstreamColorName(workstream.color) }}</p>
           </div>
-          <UBadge
-            :color="workstreamBadgeColor(workstream.color)"
-            variant="subtle"
-            :label="workstream.tag"
-            class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium"
-          />
+          <div class="flex shrink-0 items-center gap-1">
+            <UBadge
+              v-if="workstream.ticketKey"
+              icon="i-lucide-ticket"
+              color="neutral"
+              variant="outline"
+              :label="workstream.ticketKey"
+              class="rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
+            />
+            <UBadge
+              :color="workstreamBadgeColor(workstream.color)"
+              variant="subtle"
+              :label="workstream.tag"
+              class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
+            />
+          </div>
         </div>
 
         <div class="space-y-1.5">

@@ -638,7 +638,19 @@ export const useKanbanStore = defineStore('kanban', () => {
     for (const c of allCards.value) {
       index.set(
         c.taskId,
-        [c.taskId, c.workstreamId, c.workstream, c.title, c.agent, ...c.labels, c.body]
+        [
+          c.taskId,
+          c.workstreamId,
+          c.workstream,
+          c.title,
+          c.agent,
+          c.wave,
+          c.repo,
+          c.branch,
+          c.ticketKey,
+          ...c.labels,
+          c.body
+        ]
           .filter(Boolean)
           .join('\n')
           .toLowerCase()
