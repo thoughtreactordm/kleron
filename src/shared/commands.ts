@@ -858,6 +858,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:import-ticket',
+    label: 'Import external ticket',
+    category: 'Kanban',
+    icon: 'i-lucide-ticket'
+  },
+  {
     id: 'kanban:move-card-up',
     label: 'Move Selected Card Up',
     category: 'Kanban',

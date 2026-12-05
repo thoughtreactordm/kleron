@@ -55,6 +55,17 @@ import type {
   ChatMessagesPage,
   ChatMessagesPageOptions
 } from '../chatDb'
+import type {
+  TicketSnapshotView,
+  TrackerBindWorkstreamInput,
+  TrackerBindWorkstreamResult,
+  TrackerConnectionTestResult,
+  TrackerParsedUrl,
+  TrackerProvider,
+  TrackerRefreshOptions,
+  TrackerRefreshResult,
+  TrackerSearchResult
+} from '../trackers'
 import type { EditCommand, EditContextMenuParams } from '../contextMenu'
 import type { DecisionTestOutcome, DecisionTransportId } from '../decision/types'
 import type { LadderStatus, TierLadder } from '../delegate/route'
@@ -697,6 +708,18 @@ export interface IpcInvokeMap {
 
   'workstream:delete': (tag: string) => boolean
   'workstream:setProjectConfig': (config: Partial<WorkstreamConfig> | null) => void
+  // external trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
+  'tracker:parseUrl': (url: string) => TrackerParsedUrl | null
+  'tracker:search': (provider: TrackerProvider, query: string) => TrackerSearchResult
+  'tracker:testConnection': (provider: TrackerProvider) => TrackerConnectionTestResult
+  'tracker:bindWorkstream': (
+    input: TrackerBindWorkstreamInput
+  ) => TrackerBindWorkstreamResult<Workstream>
+  'tracker:unbindWorkstream': (tag: string) => boolean
+  'tracker:getSnapshot': (tag: string) => TicketSnapshotView | null
+  'tracker:listSnapshots': () => TicketSnapshotView[]
+  'tracker:refreshWorkstream': (tag: string, opts?: TrackerRefreshOptions) => TrackerRefreshResult
+  'tracker:markDriftReviewed': (tag: string) => TicketSnapshotView | null
   // chat
   'slashCommands:list': (
     projectPath?: string

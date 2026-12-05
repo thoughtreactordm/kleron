@@ -16,6 +16,11 @@ import type {
   VerifyChatEvent,
   VerifyStuckInput
 } from '@shared/checks'
+import type {
+  TrackerBindWorkstreamInput,
+  TrackerProvider,
+  TrackerRefreshOptions
+} from '@shared/trackers'
 
 export const kanbanApi = {
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
@@ -68,5 +73,20 @@ export const kanbanApi = {
   workstreamSetProjectConfig: (config: Partial<WorkstreamConfig> | null) =>
     invokeIpc('workstream:setProjectConfig', config),
   onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
-    onIpc('workstreams:changed', callback)
+    onIpc('workstreams:changed', callback),
+
+  // External trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
+  trackerParseUrl: (url: string) => invokeIpc('tracker:parseUrl', url),
+  trackerSearch: (provider: TrackerProvider, query: string) =>
+    invokeIpc('tracker:search', provider, query),
+  trackerTestConnection: (provider: TrackerProvider) =>
+    invokeIpc('tracker:testConnection', provider),
+  trackerBindWorkstream: (input: TrackerBindWorkstreamInput) =>
+    invokeIpc('tracker:bindWorkstream', input),
+  trackerUnbindWorkstream: (tag: string) => invokeIpc('tracker:unbindWorkstream', tag),
+  trackerGetSnapshot: (tag: string) => invokeIpc('tracker:getSnapshot', tag),
+  trackerListSnapshots: () => invokeIpc('tracker:listSnapshots'),
+  trackerRefreshWorkstream: (tag: string, opts?: TrackerRefreshOptions) =>
+    invokeIpc('tracker:refreshWorkstream', tag, opts),
+  trackerMarkDriftReviewed: (tag: string) => invokeIpc('tracker:markDriftReviewed', tag)
 }

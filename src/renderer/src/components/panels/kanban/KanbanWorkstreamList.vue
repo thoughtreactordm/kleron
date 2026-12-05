@@ -3,15 +3,29 @@
     <div class="shrink-0 space-y-2 px-3 pb-2 pt-3">
       <div class="flex items-center justify-between gap-2">
         <p class="type-section-label text-muted min-w-0 truncate">{{ pluralName }}</p>
-        <UButton
+        <div
           v-if="tab === 'active'"
-          class="shrink-0"
-          size="xs"
-          variant="soft"
-          icon="i-lucide-plus"
-          :label="`New ${singularLower}`"
-          @click="emit('create')"
-        />
+          class="flex shrink-0 items-center gap-1"
+        >
+          <UButton
+            v-if="trackersEnabled"
+            class="shrink-0"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-download"
+            label="Import ticket"
+            @click="kanban.requestImportTicketModal()"
+          />
+          <UButton
+            class="shrink-0"
+            size="xs"
+            variant="soft"
+            icon="i-lucide-plus"
+            :label="`New ${singularLower}`"
+            @click="emit('create')"
+          />
+        </div>
       </div>
       <UInput
         v-if="tab === 'active'"
@@ -152,6 +166,7 @@
 import { computed, ref } from 'vue'
 import type { Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { pluralizeTypeName, reportWorkstreamError } from '@renderer/utils/workstreamLabel'
 
@@ -165,6 +180,8 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
+const trackersEnabled = computed(() => settingsStore.get('trackers.enabled'))
 
 /** Archived streams arrive with external-ticket archive. This tab is the placeholder. */
 const tab = ref<'active' | 'archived'>('active')

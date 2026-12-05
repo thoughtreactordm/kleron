@@ -16,6 +16,15 @@
         class="flex shrink-0 items-center gap-1"
       >
         <UButton
+          v-if="mode === 'read' && trackersEnabled && !workstream.ticket"
+          size="xs"
+          variant="soft"
+          color="neutral"
+          icon="i-lucide-link"
+          label="Bind ticket"
+          @click="kanban.requestImportTicketModal(workstream.tag)"
+        />
+        <UButton
           v-if="mode === 'read'"
           size="xs"
           icon="i-lucide-pencil"
@@ -159,6 +168,7 @@ import { computed, watch } from 'vue'
 import type { Workstream } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { workstreamColorName } from '@renderer/utils/workstreamLabel'
@@ -180,6 +190,8 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
+const trackersEnabled = computed(() => settingsStore.get('trackers.enabled'))
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const singularLower = computed(() => typeName.value.toLowerCase())

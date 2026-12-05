@@ -70,6 +70,68 @@ export interface TrackerRef {
   url: string
 }
 
+/** Result of `TrackerService.parseUrl(url)` including the matched provider. */
+export interface TrackerParsedUrl extends TrackerRef {
+  provider: TrackerProvider
+}
+
+/** Default passive refresh TTL (5 minutes) for focus-triggered ticket refreshes. */
+export const DEFAULT_TRACKER_REFRESH_TTL_MS = 5 * 60 * 1000
+
+/** Optional fields when creating a new Workstream while binding a ticket. */
+export interface TrackerBindCreateWorkstream {
+  name?: string
+  tag?: string
+  color?: string
+  description?: string
+  spec?: string
+  dependsOn?: string[]
+  integrationBranch?: string
+}
+
+/** Input to `tracker:bindWorkstream`. */
+export interface TrackerBindWorkstreamInput {
+  /** Existing workstream tag to bind (ignored when `createWorkstream` is set). */
+  workstreamTag?: string
+  /** Create a new workstream for this ticket (true or partial creation fields). */
+  createWorkstream?: boolean | TrackerBindCreateWorkstream
+  /** External ticket URL or shorthand (e.g. `owner/repo#42`). */
+  url: string
+  /** Optional explicit provider override (inferred via `parseUrl` when omitted). */
+  provider?: TrackerProvider
+  /** Optional explicit ticket key override (inferred via `parseUrl` when omitted). */
+  key?: string
+}
+
+/** Options for `tracker:refreshWorkstream`. */
+export interface TrackerRefreshOptions {
+  /**
+   * Minimum age in ms before re-fetching from the remote tracker.
+   * Pass `0` for an explicit manual refresh; omit for the default passive TTL (~5 min).
+   */
+  minTtlMs?: number
+}
+
+/** Snapshot record enriched with its computed drift diff (`baseline` → `current`). */
+export interface TicketSnapshotView extends TicketSnapshotRecord {
+  drift: TicketDriftDiff
+}
+
+/** Result of `tracker:refreshWorkstream`. */
+export interface TrackerRefreshResult {
+  snapshot: TicketSnapshotView
+  /** True when the remote tracker was queried; false when served from the TTL cache. */
+  refreshed: boolean
+  /** True when `snapshot.drift.hasDrift` is true. */
+  hasDrift: boolean
+}
+
+/** Result of `tracker:bindWorkstream` (generic over `Workstream` to keep trackers.ts acyclic). */
+export interface TrackerBindWorkstreamResult<TWorkstream = unknown> {
+  workstream: TWorkstream
+  snapshot: TicketSnapshotView
+}
+
 /** Search / "Assigned to me" query result from a tracker provider. */
 export interface TrackerSearchResult {
   provider: TrackerProvider

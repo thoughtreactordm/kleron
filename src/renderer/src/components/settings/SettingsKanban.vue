@@ -255,7 +255,30 @@
           "
           class="space-y-4"
         >
-          <p class="text-xs font-medium text-muted">Jira</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-medium text-muted">Jira</p>
+            <UButton
+              size="xs"
+              variant="soft"
+              color="neutral"
+              icon="i-lucide-plug-zap"
+              label="Test connection"
+              :loading="testing.jira"
+              :disabled="!trackersEnabled"
+              @click="testTracker('jira')"
+            />
+          </div>
+          <p
+            v-if="testResults.jira"
+            class="flex items-center gap-1.5 text-xs"
+            :class="testResults.jira.ok ? 'text-success' : 'text-error'"
+          >
+            <UIcon
+              :name="testResults.jira.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              class="size-3.5 shrink-0"
+            />
+            <span>{{ connectionResultText(testResults.jira) }}</span>
+          </p>
           <UFormField
             v-show="vis('trackers.jira.authMode')"
             :label="label('trackers.jira.authMode')"
@@ -277,7 +300,7 @@
             <UInput
               v-model="trackersJiraBaseUrl"
               :disabled="!trackersEnabled"
-              placeholder="https://company.atlassian.net"
+              :placeholder="JIRA_BASE_URL_PLACEHOLDER"
               class="w-full max-w-xl"
             />
           </UFormField>
@@ -317,7 +340,30 @@
           v-show="vis('trackers.github.token')"
           class="space-y-4"
         >
-          <p class="text-xs font-medium text-muted">GitHub Issues</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-medium text-muted">GitHub Issues</p>
+            <UButton
+              size="xs"
+              variant="soft"
+              color="neutral"
+              icon="i-lucide-plug-zap"
+              label="Test connection"
+              :loading="testing.github"
+              :disabled="!trackersEnabled"
+              @click="testTracker('github')"
+            />
+          </div>
+          <p
+            v-if="testResults.github"
+            class="flex items-center gap-1.5 text-xs"
+            :class="testResults.github.ok ? 'text-success' : 'text-error'"
+          >
+            <UIcon
+              :name="testResults.github.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              class="size-3.5 shrink-0"
+            />
+            <span>{{ connectionResultText(testResults.github) }}</span>
+          </p>
           <UFormField
             :label="label('trackers.github.token')"
             :description="desc('trackers.github.token')"
@@ -336,7 +382,30 @@
           v-show="vis('trackers.linear.apiKey')"
           class="space-y-4"
         >
-          <p class="text-xs font-medium text-muted">Linear</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-medium text-muted">Linear</p>
+            <UButton
+              size="xs"
+              variant="soft"
+              color="neutral"
+              icon="i-lucide-plug-zap"
+              label="Test connection"
+              :loading="testing.linear"
+              :disabled="!trackersEnabled"
+              @click="testTracker('linear')"
+            />
+          </div>
+          <p
+            v-if="testResults.linear"
+            class="flex items-center gap-1.5 text-xs"
+            :class="testResults.linear.ok ? 'text-success' : 'text-error'"
+          >
+            <UIcon
+              :name="testResults.linear.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              class="size-3.5 shrink-0"
+            />
+            <span>{{ connectionResultText(testResults.linear) }}</span>
+          </p>
           <UFormField
             :label="label('trackers.linear.apiKey')"
             :description="desc('trackers.linear.apiKey')"
@@ -354,13 +423,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import type { WorkstreamNumberingModel } from '@shared/kanban'
 import type { SettingsSchema } from '@shared/settings'
+import type { TrackerConnectionTestResult } from '@shared/trackers'
 import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
+import { notifyError } from '@renderer/utils/notifyError'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -378,6 +449,8 @@ const BOARD_STORAGE_ITEMS = [
   { label: 'Local (.gitignore)', value: 'gitignore' },
   { label: 'Tracked in git', value: 'tracked' }
 ]
+
+const JIRA_BASE_URL_PLACEHOLDER = 'https://company.atlassian.net'
 
 const JIRA_AUTH_MODE_ITEMS = [
   { label: 'Jira Cloud (Email + API Token)', value: 'cloud' },
@@ -455,4 +528,54 @@ const workstreamsAllowProjectOverride = computed({
 
 const tagPrefix = computed(() => workstreamsTypeInitial.value.trim() || 'W')
 const numberingItems = computed(() => numberingModelItems(tagPrefix.value))
+
+type TestableProvider = 'jira' | 'github' | 'linear'
+
+const PROVIDER_DISPLAY: Record<TestableProvider, string> = {
+  jira: 'Jira',
+  github: 'GitHub',
+  linear: 'Linear'
+}
+
+const testing = reactive<Record<TestableProvider, boolean>>({
+  jira: false,
+  github: false,
+  linear: false
+})
+
+const testResults = reactive<Partial<Record<TestableProvider, TrackerConnectionTestResult>>>({})
+
+function connectionResultText(result: TrackerConnectionTestResult): string {
+  if (result.ok) {
+    if (result.message) return result.message
+    const auth = result.authMode ? ` (${result.authMode})` : ''
+    return result.account ? `Connected as ${result.account}${auth}` : `Connected${auth}`
+  }
+  return result.message || 'Connection failed.'
+}
+
+async function testTracker(provider: TestableProvider): Promise<void> {
+  if (testing[provider]) return
+  testing[provider] = true
+  delete testResults[provider]
+  try {
+    const result = await window.api.trackerTestConnection(provider)
+    testResults[provider] = result
+    if (!result.ok) {
+      notifyError({
+        title: `${PROVIDER_DISPLAY[provider]} connection failed`,
+        error: result.message || 'Verify your settings and credentials.'
+      })
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    testResults[provider] = { ok: false, provider, message }
+    notifyError({
+      title: `${PROVIDER_DISPLAY[provider]} connection failed`,
+      error
+    })
+  } finally {
+    testing[provider] = false
+  }
+}
 </script>
