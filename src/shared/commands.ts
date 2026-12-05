@@ -864,6 +864,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-ticket'
   },
   {
+    id: 'kanban:refresh-tickets',
+    label: 'Refresh linked tickets',
+    category: 'Kanban',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
     id: 'kanban:move-card-up',
     label: 'Move Selected Card Up',
     category: 'Kanban',

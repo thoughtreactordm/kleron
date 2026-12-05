@@ -285,6 +285,62 @@ export function useKanbanCommands(): void {
     kanbanStore.requestImportTicketModal()
   })
 
+  registerAction('kanban:refresh-tickets', async () => {
+    if (noProject()) return
+    if (!settingsStore.get('trackers.enabled')) {
+      toast.add({
+        title: 'External trackers are off',
+        description: 'Enable External Trackers in Settings → Kanban to refresh tickets.',
+        color: 'warning',
+        icon: 'i-lucide-ticket'
+      })
+      return
+    }
+    if (!kanbanStore.workstreamSnapshot) {
+      await kanbanStore.loadWorkstreams()
+    }
+    const result = await kanbanStore.refreshAllBoundWorkstreams({ passive: false })
+    if (result.total === 0) {
+      toast.add({
+        title: 'No linked external tickets',
+        description: 'Bind a Jira, GitHub, or Linear ticket to a workstream first.',
+        color: 'neutral',
+        icon: 'i-lucide-ticket'
+      })
+      return
+    }
+    if (result.failed.length > 0 && result.failed.length === result.total) {
+      notifyError({
+        title: 'Could not refresh linked tickets',
+        error: result.failed[0].error
+      })
+      return
+    }
+    const noun = result.total === 1 ? 'ticket' : 'tickets'
+    if (result.failed.length > 0) {
+      toast.add({
+        title: `Refreshed ${result.refreshed} of ${result.total} ${noun}`,
+        description: `${result.failed.length} failed to refresh.`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+    } else if (result.driftCount > 0) {
+      toast.add({
+        title: `Refreshed ${result.total} linked ${noun}`,
+        description: `${result.driftCount} ${result.driftCount === 1 ? 'ticket has' : 'tickets have'} updates to review.`,
+        color: 'warning',
+        icon: 'i-lucide-git-compare-arrows'
+      })
+    } else {
+      toast.add({
+        title: `Refreshed ${result.total} linked ${noun}`,
+        description: 'All linked tickets are up to date.',
+        color: 'success',
+        icon: 'i-lucide-check'
+      })
+    }
+  })
+
   registerAction('kanban:keep-board-local', async () => {
     if (noProject()) return
     try {

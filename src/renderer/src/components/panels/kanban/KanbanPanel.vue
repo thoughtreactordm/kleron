@@ -205,6 +205,12 @@
         @close="kanban.closeImportTicketModal()"
       />
 
+      <KanbanTicketDriftModal
+        :open="kanban.driftModalTag !== null"
+        :workstream-tag="kanban.driftModalTag"
+        @close="kanban.closeDriftModal()"
+      />
+
       <!-- Discard unsaved changes confirm -->
       <UModal
         :open="sidePanel.confirmDiscardOpen.value"
@@ -292,6 +298,7 @@ import type {
   KanbanViewMode
 } from '@shared/kanban'
 import { AGENT_TODO_STATUS, TRIAGE_STATUS } from '@shared/kanban'
+import { DEFAULT_TRACKER_REFRESH_TTL_MS } from '@shared/trackers'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
@@ -311,6 +318,7 @@ import KanbanCardView from './KanbanCardView.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
 import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
 import KanbanImportTicketModal from './KanbanImportTicketModal.vue'
+import KanbanTicketDriftModal from './KanbanTicketDriftModal.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
@@ -644,11 +652,27 @@ async function onDismissTriage(card: KanbanCard): Promise<void> {
   await requestDelete(card)
 }
 
+function passiveRefreshTickets(): void {
+  if (!appStore.currentProject || !settingsStore.get('trackers.enabled')) return
+  void kanban.refreshAllBoundWorkstreams({
+    passive: true,
+    minTtlMs: DEFAULT_TRACKER_REFRESH_TTL_MS
+  })
+}
+
+function onWindowFocus(): void {
+  passiveRefreshTickets()
+}
+
 onMounted(() => {
-  void kanban.init()
+  window.addEventListener('focus', onWindowFocus)
+  void kanban.init().then(() => {
+    passiveRefreshTickets()
+  })
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', onWindowFocus)
   kanban.teardown()
 })
 </script>

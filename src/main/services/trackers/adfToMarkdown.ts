@@ -19,6 +19,27 @@ export interface AdfNode {
   content?: AdfNode[]
 }
 
+export interface AdfMediaNodeInfo {
+  mediaType: string
+  id?: string
+  url?: string
+  alt?: string
+  collection?: string
+}
+
+export interface AdfMediaResolved {
+  /** Data URI (`data:image/...;base64,...`) or `http(s)` URL. */
+  src: string
+  /** Alt text or link label. */
+  alt?: string
+  /** When true, render as a clickable link `[alt](src)` instead of an inline image. */
+  asLink?: boolean
+}
+
+export interface AdfToMarkdownOptions {
+  resolveMedia?: (media: AdfMediaNodeInfo) => AdfMediaResolved | null | undefined
+}
+
 const PANEL_LABELS: Record<string, string> = {
   info: 'Info',
   note: 'Note',
@@ -112,13 +133,75 @@ function applyMarks(rawText: string, marks?: AdfMark[]): string {
   return result
 }
 
-function renderInline(nodes: AdfNode[], inTableCell = false): string {
+function extractMediaInfo(node: AdfNode): AdfMediaNodeInfo {
+  return {
+    mediaType: getStringAttr(node, 'type') ?? 'file',
+    id: getStringAttr(node, 'id'),
+    url: getStringAttr(node, 'url'),
+    alt: getStringAttr(node, 'alt'),
+    collection: getStringAttr(node, 'collection')
+  }
+}
+
+function formatResolvedMedia(resolved: AdfMediaResolved, fallbackAlt?: string): string {
+  const rawLabel = (resolved.alt ?? fallbackAlt ?? 'image').replace(/[\]\r\n[]+/g, ' ').trim()
+  const label = rawLabel || 'image'
+  return resolved.asLink ? `[${label}](${resolved.src})` : `![${label}](${resolved.src})`
+}
+
+function renderMediaNode(node: AdfNode, options?: AdfToMarkdownOptions): string {
+  const info = extractMediaInfo(node)
+  const resolved = options?.resolveMedia?.(info)
+  if (resolved?.src) {
+    return formatResolvedMedia(resolved, info.alt)
+  }
+  if (info.mediaType === 'external' && info.url) {
+    return formatResolvedMedia({ src: info.url, alt: info.alt, asLink: true })
+  }
+  return ''
+}
+
+/** Collect all ADF `media` / `mediaInline` nodes in document order (for pre-fetching attachments). */
+export function collectAdfMediaNodes(input: unknown): AdfMediaNodeInfo[] {
+  if (!isRecord(input)) return []
+  const out: AdfMediaNodeInfo[] = []
+  const visit = (node: AdfNode): void => {
+    if (node.type === 'media' || node.type === 'mediaInline') {
+      out.push(extractMediaInfo(node))
+      return
+    }
+    for (const child of getChildren(node)) {
+      visit(child)
+    }
+  }
+  visit(input as AdfNode)
+  return out
+}
+
+function renderInline(
+  nodes: AdfNode[],
+  inTableCell = false,
+  options?: AdfToMarkdownOptions
+): string {
   let out = ''
   for (const node of nodes) {
     switch (node.type) {
       case 'text': {
         const text = typeof node.text === 'string' ? node.text : ''
-        out += applyMarks(text, node.marks)
+        const hasCode = Array.isArray(node.marks) && node.marks.some((m) => m?.type === 'code')
+        if (!hasCode && /[\r\n]/.test(text)) {
+          // Jira's WYSIWYG editor occasionally stores literal `\n` inside a text run (e.g. from
+          // paste). Convert each line individually so marks and Markdown hard breaks survive
+          // `breaks: false` rendering.
+          const lineBreak = inTableCell ? '<br>' : '  \n'
+          out += text
+            .replace(/\r\n/g, '\n')
+            .split('\n')
+            .map((segment) => applyMarks(segment, node.marks))
+            .join(lineBreak)
+        } else {
+          out += applyMarks(text, node.marks)
+        }
         break
       }
       case 'hardBreak': {
@@ -159,11 +242,15 @@ function renderInline(nodes: AdfNode[], inTableCell = false): string {
         }
         break
       }
+      case 'mediaInline': {
+        out += renderMediaNode(node, options)
+        break
+      }
       default: {
         // Gracefully extract any nested inline content from unknown inline nodes
         const children = getChildren(node)
         if (children.length > 0) {
-          out += renderInline(children, inTableCell)
+          out += renderInline(children, inTableCell, options)
         } else if (typeof node.text === 'string') {
           out += node.text
         }
@@ -188,7 +275,12 @@ function indentContinuation(text: string, indent: string): string {
     .join('\n')
 }
 
-function renderListItem(node: AdfNode, marker: string, depth: number): string {
+function renderListItem(
+  node: AdfNode,
+  marker: string,
+  depth: number,
+  options?: AdfToMarkdownOptions
+): string {
   const children = getChildren(node)
   if (children.length === 0) return `${marker}`.trimEnd()
 
@@ -197,7 +289,7 @@ function renderListItem(node: AdfNode, marker: string, depth: number): string {
 
   for (const child of children) {
     if (child.type === 'bulletList' || child.type === 'orderedList' || child.type === 'taskList') {
-      const nested = renderBlock(child, depth + 1)
+      const nested = renderBlock(child, depth + 1, options)
       if (nested) {
         parts.push(
           nested
@@ -207,7 +299,7 @@ function renderListItem(node: AdfNode, marker: string, depth: number): string {
         )
       }
     } else {
-      const rendered = renderBlock(child, depth)
+      const rendered = renderBlock(child, depth, options)
       if (rendered) parts.push(rendered)
     }
   }
@@ -239,16 +331,16 @@ function renderListItem(node: AdfNode, marker: string, depth: number): string {
   return combined
 }
 
-function renderTaskList(node: AdfNode, depth: number): string {
+function renderTaskList(node: AdfNode, depth: number, options?: AdfToMarkdownOptions): string {
   const lines: string[] = []
   for (const child of getChildren(node)) {
     if (child.type === 'taskItem') {
       const state = getStringAttr(child, 'state')?.toUpperCase()
       const checked = state === 'DONE' ? 'x' : ' '
-      const text = renderInline(getChildren(child)).trim()
+      const text = renderInline(getChildren(child), false, options).trim()
       lines.push(`- [${checked}] ${text}`.trimEnd())
     } else if (child.type === 'taskList') {
-      const nested = renderTaskList(child, depth + 1)
+      const nested = renderTaskList(child, depth + 1, options)
       if (nested) {
         lines.push(
           nested
@@ -262,21 +354,21 @@ function renderTaskList(node: AdfNode, depth: number): string {
   return lines.join('\n')
 }
 
-function renderTableCell(cell: AdfNode): string {
+function renderTableCell(cell: AdfNode, options?: AdfToMarkdownOptions): string {
   const parts: string[] = []
   for (const child of getChildren(cell)) {
     if (child.type === 'paragraph') {
-      const inline = renderInline(getChildren(child), true).trim()
+      const inline = renderInline(getChildren(child), true, options).trim()
       if (inline) parts.push(inline)
     } else {
-      const block = renderBlock(child, 0).trim()
+      const block = renderBlock(child, 0, options).trim()
       if (block) parts.push(block.replace(/\n+/g, '<br>'))
     }
   }
   return parts.join('<br>').replace(/\|/g, '\\|')
 }
 
-function renderTable(node: AdfNode): string {
+function renderTable(node: AdfNode, options?: AdfToMarkdownOptions): string {
   const rows = getChildren(node).filter((c) => c.type === 'tableRow')
   if (rows.length === 0) return ''
 
@@ -285,7 +377,7 @@ function renderTable(node: AdfNode): string {
 
   for (const row of rows) {
     const cells = getChildren(row).filter((c) => c.type === 'tableHeader' || c.type === 'tableCell')
-    const rendered = cells.map(renderTableCell)
+    const rendered = cells.map((cell) => renderTableCell(cell, options))
     if (rendered.length > maxCols) maxCols = rendered.length
     matrix.push(rendered)
   }
@@ -307,24 +399,24 @@ function renderTable(node: AdfNode): string {
   return lines.join('\n')
 }
 
-function renderBlock(node: AdfNode, depth: number): string {
+function renderBlock(node: AdfNode, depth: number, options?: AdfToMarkdownOptions): string {
   switch (node.type) {
     case 'doc': {
-      return renderBlocks(getChildren(node), depth)
+      return renderBlocks(getChildren(node), depth, options)
     }
     case 'paragraph': {
-      return renderInline(getChildren(node)).trimEnd()
+      return renderInline(getChildren(node), false, options).trimEnd()
     }
     case 'heading': {
       const rawLevel = getNumberAttr(node, 'level') ?? 1
       const level = Math.min(6, Math.max(1, Math.round(rawLevel)))
-      const text = renderInline(getChildren(node)).trim()
+      const text = renderInline(getChildren(node), false, options).trim()
       return text ? `${'#'.repeat(level)} ${text}` : ''
     }
     case 'bulletList': {
       return getChildren(node)
         .filter((c) => c.type === 'listItem')
-        .map((item) => renderListItem(item, '- ', depth))
+        .map((item) => renderListItem(item, '- ', depth, options))
         .filter(Boolean)
         .join('\n')
     }
@@ -332,12 +424,12 @@ function renderBlock(node: AdfNode, depth: number): string {
       const start = getNumberAttr(node, 'order') ?? 1
       return getChildren(node)
         .filter((c) => c.type === 'listItem')
-        .map((item, idx) => renderListItem(item, `${start + idx}. `, depth))
+        .map((item, idx) => renderListItem(item, `${start + idx}. `, depth, options))
         .filter(Boolean)
         .join('\n')
     }
     case 'taskList': {
-      return renderTaskList(node, depth)
+      return renderTaskList(node, depth, options)
     }
     case 'codeBlock': {
       const lang = getStringAttr(node, 'language')
@@ -347,14 +439,14 @@ function renderBlock(node: AdfNode, depth: number): string {
       return formatCodeFence(code, lang)
     }
     case 'blockquote': {
-      const inner = renderBlocks(getChildren(node), depth)
+      const inner = renderBlocks(getChildren(node), depth, options)
       return inner ? prefixBlockquote(inner) : ''
     }
     case 'panel': {
       const panelType = getStringAttr(node, 'panelType')?.toLowerCase() ?? 'info'
       const label =
         PANEL_LABELS[panelType] ?? panelType.charAt(0).toUpperCase() + panelType.slice(1)
-      const inner = renderBlocks(getChildren(node), depth)
+      const inner = renderBlocks(getChildren(node), depth, options)
       if (!inner) return ''
       const content = inner.includes('\n') ? `**${label}**\n\n${inner}` : `**${label}:** ${inner}`
       return prefixBlockquote(content)
@@ -363,7 +455,7 @@ function renderBlock(node: AdfNode, depth: number): string {
       return '---'
     }
     case 'table': {
-      return renderTable(node)
+      return renderTable(node, options)
     }
     case 'blockCard':
     case 'embedCard': {
@@ -373,32 +465,41 @@ function renderBlock(node: AdfNode, depth: number): string {
     case 'expand':
     case 'nestedExpand': {
       const title = getStringAttr(node, 'title')
-      const inner = renderBlocks(getChildren(node), depth)
+      const inner = renderBlocks(getChildren(node), depth, options)
       if (title && inner) return `**${title}**\n\n${inner}`
       return title ? `**${title}**` : inner
     }
+    case 'media': {
+      return renderMediaNode(node, options)
+    }
     case 'mediaSingle':
     case 'mediaGroup': {
-      const captionNode = getChildren(node).find((c) => c.type === 'caption')
-      if (captionNode) {
-        const caption = renderInline(getChildren(captionNode)).trim()
-        if (caption) return `*[${caption}]*`
-      }
-      return ''
+      const children = getChildren(node)
+      const renderedMedia = children
+        .filter((c) => c.type === 'media')
+        .map((m) => renderMediaNode(m, options))
+        .filter(Boolean)
+      const captionNode = children.find((c) => c.type === 'caption')
+      const caption = captionNode
+        ? renderInline(getChildren(captionNode), false, options).trim()
+        : ''
+      const parts: string[] = [...renderedMedia]
+      if (caption) parts.push(`*[${caption}]*`)
+      return parts.join('\n')
     }
     default: {
       const children = getChildren(node)
-      if (children.length > 0) return renderBlocks(children, depth)
+      if (children.length > 0) return renderBlocks(children, depth, options)
       if (typeof node.text === 'string') return applyMarks(node.text, node.marks)
       return ''
     }
   }
 }
 
-function renderBlocks(nodes: AdfNode[], depth: number): string {
+function renderBlocks(nodes: AdfNode[], depth: number, options?: AdfToMarkdownOptions): string {
   const rendered: string[] = []
   for (const node of nodes) {
-    const out = renderBlock(node, depth)
+    const out = renderBlock(node, depth, options)
     if (out.length > 0) rendered.push(out)
   }
   return rendered.join('\n\n')
@@ -551,11 +652,11 @@ function extractCodeLang(params: string): string {
  * Convert a Jira Cloud v3 ADF document (or Jira Server/DC wiki-markup string)
  * into clean Markdown. Safely returns `''` on null, undefined, or malformed input.
  */
-export function adfToMarkdown(input: unknown): string {
+export function adfToMarkdown(input: unknown, options?: AdfToMarkdownOptions): string {
   if (input === null || input === undefined) return ''
   if (typeof input === 'string') return jiraWikiToMarkdown(input)
   if (!isRecord(input)) return ''
 
   const node = input as AdfNode
-  return renderBlock(node, 0).trim()
+  return renderBlock(node, 0, options).trim()
 }

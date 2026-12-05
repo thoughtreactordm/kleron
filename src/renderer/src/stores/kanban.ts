@@ -43,6 +43,9 @@ import {
 } from '@shared/kanban'
 import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
 import { notifyError } from '../utils/notifyError'
+import type { TicketSnapshotView, TrackerRefreshResult } from '@shared/trackers'
+import { DEFAULT_TRACKER_REFRESH_TTL_MS } from '@shared/trackers'
+import { swallowTransient } from '@shared/errorStrategy'
 
 /** `checks.json` errors already reported, so each shows once (see reportChecksState). */
 const reportedChecksErrors = new Set<string>()
@@ -765,6 +768,165 @@ export const useKanbanStore = defineStore('kanban', () => {
     importTicketTargetTag.value = null
   }
 
+  // ── external ticket snapshots & drift (WS50-9) ───────────────────────────────
+  /** Reactive cache of fetched `TicketSnapshotView` records, keyed by workstream tag. */
+  const ticketSnapshots = ref<Record<string, TicketSnapshotView>>({})
+  /** Tags currently undergoing a remote tracker refresh (for spinner UI). */
+  const refreshingTicketTags = ref<Record<string, boolean>>({})
+  /** Deduplicates concurrent refresh calls for the same workstream tag. */
+  const inFlightTicketRefreshes = new Map<string, Promise<TrackerRefreshResult | null>>()
+  /** Workstream tag whose drift diff modal is currently open (null when closed). */
+  const driftModalTag = ref<string | null>(null)
+
+  function ticketSnapshotFor(tag: string): TicketSnapshotView | undefined {
+    return ticketSnapshots.value[tag]
+  }
+
+  function isTicketRefreshing(tag: string): boolean {
+    return Boolean(refreshingTicketTags.value[tag])
+  }
+
+  function setTicketSnapshot(tag: string, view: TicketSnapshotView | null): void {
+    if (view) {
+      ticketSnapshots.value = { ...ticketSnapshots.value, [tag]: view }
+    } else if (tag in ticketSnapshots.value) {
+      const next = { ...ticketSnapshots.value }
+      delete next[tag]
+      ticketSnapshots.value = next
+    }
+  }
+
+  function openDriftModal(tag: string): void {
+    driftModalTag.value = tag
+    if (!ticketSnapshots.value[tag]) {
+      void loadTicketSnapshot(tag)
+    }
+  }
+
+  function closeDriftModal(): void {
+    driftModalTag.value = null
+  }
+
+  /** Load all cached SQLite ticket snapshots for the current project (quiet on transient error). */
+  async function loadTicketSnapshots(): Promise<void> {
+    if (typeof window.api.trackerListSnapshots !== 'function') return
+    const list = await window.api
+      .trackerListSnapshots()
+      .catch(swallowTransient<TicketSnapshotView[]>([], 'tracker list snapshots'))
+    const next: Record<string, TicketSnapshotView> = {}
+    for (const item of list) next[item.workstreamTag] = item
+    ticketSnapshots.value = next
+  }
+
+  /** Fetch a single workstream's cached ticket snapshot from SQLite. */
+  async function loadTicketSnapshot(tag: string): Promise<TicketSnapshotView | null> {
+    if (typeof window.api.trackerGetSnapshot !== 'function') return null
+    const view = await window.api
+      .trackerGetSnapshot(tag)
+      .catch(swallowTransient<TicketSnapshotView | null>(null, `tracker get snapshot (${tag})`))
+    setTicketSnapshot(tag, view)
+    return view
+  }
+
+  /**
+   * Refresh a bound workstream's external ticket.
+   * - Passive refreshes (`passive: true`) apply the ~5 min TTL and swallow
+   *   transient network failures quietly so offline work never spams toasts.
+   * - Manual refreshes (`passive: false`, default) bypass the TTL (`minTtlMs: 0`)
+   *   and rethrow errors so the caller can surface `notifyError`.
+   */
+  async function refreshWorkstreamTicket(
+    tag: string,
+    opts?: { passive?: boolean; minTtlMs?: number }
+  ): Promise<TrackerRefreshResult | null> {
+    const ws = workstreamByTag.value(tag)
+    if (!ws?.ticket || ws.ticket.provider === 'link') return null
+    if (typeof window.api.trackerRefreshWorkstream !== 'function') return null
+
+    const existing = inFlightTicketRefreshes.get(tag)
+    if (existing) return existing
+
+    const passive = opts?.passive ?? false
+    const minTtlMs = opts?.minTtlMs ?? (passive ? DEFAULT_TRACKER_REFRESH_TTL_MS : 0)
+
+    refreshingTicketTags.value = { ...refreshingTicketTags.value, [tag]: true }
+    const task = (async (): Promise<TrackerRefreshResult | null> => {
+      try {
+        const res = passive
+          ? await window.api
+              .trackerRefreshWorkstream(tag, { minTtlMs })
+              .catch(
+                swallowTransient<TrackerRefreshResult | null>(
+                  null,
+                  `tracker passive refresh (${tag})`
+                )
+              )
+          : await window.api.trackerRefreshWorkstream(tag, { minTtlMs })
+        if (res) {
+          setTicketSnapshot(tag, res.snapshot)
+        }
+        return res
+      } finally {
+        inFlightTicketRefreshes.delete(tag)
+        if (tag in refreshingTicketTags.value) {
+          const next = { ...refreshingTicketTags.value }
+          delete next[tag]
+          refreshingTicketTags.value = next
+        }
+      }
+    })()
+
+    inFlightTicketRefreshes.set(tag, task)
+    return task
+  }
+
+  /** Refresh every non-link bound workstream in the active project. */
+  async function refreshAllBoundWorkstreams(opts?: {
+    passive?: boolean
+    minTtlMs?: number
+  }): Promise<{
+    total: number
+    refreshed: number
+    driftCount: number
+    failed: Array<{ tag: string; error: unknown }>
+  }> {
+    const targets = workstreams.value.filter((ws) => ws.ticket && ws.ticket.provider !== 'link')
+    let refreshed = 0
+    let driftCount = 0
+    const failed: Array<{ tag: string; error: unknown }> = []
+
+    await Promise.all(
+      targets.map(async (ws) => {
+        try {
+          const res = await refreshWorkstreamTicket(ws.tag, opts)
+          if (res?.refreshed) refreshed++
+          if (res?.hasDrift) driftCount++
+        } catch (error) {
+          failed.push({ tag: ws.tag, error })
+        }
+      })
+    )
+
+    return { total: targets.length, refreshed, driftCount, failed }
+  }
+
+  /** Advance the reviewed baseline to current and clear `hasDrift`. Rethrows on failure. */
+  async function markTicketDriftReviewed(tag: string): Promise<TicketSnapshotView | null> {
+    const view = await window.api.trackerMarkDriftReviewed(tag)
+    if (view) setTicketSnapshot(tag, view)
+    await loadWorkstreams()
+    return view
+  }
+
+  /** Unbind an external ticket from a workstream and drop its cached snapshot. Rethrows on failure. */
+  async function unbindWorkstreamTicket(tag: string): Promise<boolean> {
+    const ok = await window.api.trackerUnbindWorkstream(tag)
+    setTicketSnapshot(tag, null)
+    if (driftModalTag.value === tag) driftModalTag.value = null
+    await loadWorkstreams()
+    return ok
+  }
+
   // ── per-column display sort ──────────────────────────────────────────────────
   /** The active sort for a column (manual drag order when none is set). */
   function columnSortFor(columnId: string): KanbanColumnSort {
@@ -843,7 +1005,7 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Load the board + workstreams and subscribe to both watchers (idempotent). */
   async function init(): Promise<void> {
-    await Promise.all([load(), loadWorkstreams()])
+    await Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
     if (!unsubscribe) {
       // A hidden space's board changes are dropped: showing it reloads.
       unsubscribe = window.api.onKanbanChanged((tag) => {
@@ -900,6 +1062,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     workstreamSnapshot.value = null
     lastUsedWorkstream.value = null
     localBoardModalPending.value = false
+    ticketSnapshots.value = {}
+    refreshingTicketTags.value = {}
+    inFlightTicketRefreshes.clear()
+    driftModalTag.value = null
   }
 
   const lifecycle = useProjectLifecycle()
@@ -910,7 +1076,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     // Only re-fetch when the panel is actively subscribed (init() ran). An
     // un-instantiated board stays cold until something opens it, then loads B —
     // matching cold-start laziness.
-    if (next && unsubscribe) void Promise.all([load(), loadWorkstreams()])
+    if (next && unsubscribe) void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
   })
 
   /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */
@@ -995,6 +1161,19 @@ export const useKanbanStore = defineStore('kanban', () => {
     importTicketTargetTag,
     requestImportTicketModal,
     closeImportTicketModal,
+    ticketSnapshots,
+    driftModalTag,
+    ticketSnapshotFor,
+    isTicketRefreshing,
+    setTicketSnapshot,
+    openDriftModal,
+    closeDriftModal,
+    loadTicketSnapshots,
+    loadTicketSnapshot,
+    refreshWorkstreamTicket,
+    refreshAllBoundWorkstreams,
+    markTicketDriftReviewed,
+    unbindWorkstreamTicket,
     columnSortFor,
     isColumnSorted,
     setColumnSort,

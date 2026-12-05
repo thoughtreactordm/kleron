@@ -174,7 +174,7 @@ describe('JiraAdapter.fetch & search (Jira Cloud v3)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [calledUrl, calledInit] = fetchMock.mock.calls[0]
     expect(String(calledUrl)).toBe(
-      'https://acme.atlassian.net/rest/api/3/issue/PROJ-123?fields=summary,description,status,labels,assignee,subtasks,updated'
+      'https://acme.atlassian.net/rest/api/3/issue/PROJ-123?fields=summary,description,status,labels,assignee,subtasks,updated,attachment'
     )
     expect(calledInit?.method).toBe('GET')
     const expectedAuth = `Basic ${Buffer.from('dev@acme.com:cloud-secret-token').toString('base64')}`
@@ -277,7 +277,7 @@ describe('JiraAdapter.fetch & search (Jira Server/DC PAT)', () => {
 
     const [calledUrl, calledInit] = fetchMock.mock.calls[0]
     expect(String(calledUrl)).toBe(
-      'https://jira.corp.local/jira/rest/api/2/issue/CORE-9?fields=summary,description,status,labels,assignee,subtasks,updated'
+      'https://jira.corp.local/jira/rest/api/2/issue/CORE-9?fields=summary,description,status,labels,assignee,subtasks,updated,attachment'
     )
     expect(calledInit?.method).toBe('GET')
     expect((calledInit?.headers as Record<string, string>).Authorization).toBe(
@@ -437,6 +437,150 @@ describe('JiraAdapter error classification & testConnection', () => {
     expect(ticket.title).toBe('Scoped fetch works')
     expect(calls[calls.length - 1]).toContain(
       'https://api.atlassian.com/ex/jira/cloud-uuid-123/rest/api/3/issue/PROJ-7'
+    )
+  })
+
+  it('falls back to the cloudId gateway when a cold issue fetch returns 404 for a scoped token', async () => {
+    const calls: string[] = []
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.startsWith('https://acme.atlassian.net/rest/api/3/issue/PROJ-8')) {
+        return new Response('', { status: 404 })
+      }
+      if (url === 'https://acme.atlassian.net/_edge/tenant_info') {
+        return jsonResponse({ cloudId: 'cloud-uuid-456' })
+      }
+      if (
+        url.startsWith('https://api.atlassian.com/ex/jira/cloud-uuid-456/rest/api/3/issue/PROJ-8')
+      ) {
+        return jsonResponse({
+          key: 'PROJ-8',
+          fields: {
+            summary: 'Cold scoped fetch works',
+            description: null,
+            status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+            labels: [],
+            subtasks: [],
+            updated: '2026-12-05T10:00:00.000Z'
+          }
+        })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    const ticket = await adapter.fetch({
+      key: 'PROJ-8',
+      url: 'https://acme.atlassian.net/browse/PROJ-8'
+    })
+    expect(ticket.title).toBe('Cold scoped fetch works')
+    expect(calls).toEqual([
+      expect.stringContaining('https://acme.atlassian.net/rest/api/3/issue/PROJ-8'),
+      'https://acme.atlassian.net/_edge/tenant_info',
+      expect.stringContaining(
+        'https://api.atlassian.com/ex/jira/cloud-uuid-456/rest/api/3/issue/PROJ-8'
+      )
+    ])
+  })
+
+  it('preserves 404 not-found when a classic token fetches a nonexistent issue', async () => {
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      if (url === 'https://acme.atlassian.net/_edge/tenant_info') {
+        return jsonResponse({ cloudId: 'cloud-uuid-789' })
+      }
+      if (url.startsWith('https://api.atlassian.com/ex/jira/')) {
+        return new Response('', { status: 401 })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    await expect(
+      adapter.fetch({ key: 'PROJ-404', url: 'https://acme.atlassian.net/browse/PROJ-404' })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof TrackerError && err.code === 'not-found' && err.status === 404
+    )
+  })
+
+  it('inlines Jira ADF image attachments as base64 data URIs and falls back to links for non-images', async () => {
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47])
+    const fetchMock = vi.fn<JiraFetchFn>(async (input) => {
+      const url = String(input)
+      if (url.startsWith('https://acme.atlassian.net/rest/api/3/issue/PROJ-9')) {
+        return jsonResponse({
+          key: 'PROJ-9',
+          fields: {
+            summary: 'Issue with image',
+            description: {
+              type: 'doc',
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'See screenshot:' }] },
+                {
+                  type: 'mediaSingle',
+                  content: [
+                    {
+                      type: 'media',
+                      attrs: { type: 'file', id: 'media-uuid-1', alt: 'shot.png' }
+                    }
+                  ]
+                },
+                {
+                  type: 'mediaGroup',
+                  content: [
+                    {
+                      type: 'media',
+                      attrs: { type: 'file', id: 'media-uuid-2', alt: 'spec.pdf' }
+                    }
+                  ]
+                }
+              ]
+            },
+            attachment: [
+              {
+                id: '10001',
+                filename: 'shot.png',
+                mimeType: 'image/png',
+                size: 4,
+                content: 'https://acme.atlassian.net/rest/api/3/attachment/content/10001'
+              },
+              {
+                id: '10002',
+                filename: 'spec.pdf',
+                mimeType: 'application/pdf',
+                size: 1024,
+                content: 'https://acme.atlassian.net/rest/api/3/attachment/content/10002'
+              }
+            ],
+            status: { name: 'To Do', statusCategory: { key: 'new' } },
+            labels: [],
+            subtasks: [],
+            updated: '2026-12-05T10:00:00.000Z'
+          }
+        })
+      }
+      if (url === 'https://acme.atlassian.net/rest/api/3/attachment/content/10001') {
+        return new Response(pngBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png' }
+        })
+      }
+      return new Response('', { status: 404 })
+    })
+
+    const adapter = makeAdapter(cloudConfig, fetchMock)
+    const ticket = await adapter.fetch({
+      key: 'PROJ-9',
+      url: 'https://acme.atlassian.net/browse/PROJ-9'
+    })
+
+    expect(ticket.description).toContain(
+      `![shot.png](data:image/png;base64,${Buffer.from(pngBytes).toString('base64')})`
+    )
+    expect(ticket.description).toContain(
+      '[spec.pdf](https://acme.atlassian.net/rest/api/3/attachment/content/10002)'
     )
   })
 })

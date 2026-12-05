@@ -50,6 +50,26 @@ describe('adfToMarkdown', () => {
     )
   })
 
+  it('preserves literal newlines embedded inside ADF text runs as Markdown hard breaks', () => {
+    const input = doc(p(t('First line\nSecond line', [{ type: 'strong' }])))
+    expect(adfToMarkdown(input)).toBe('**First line**  \n**Second line**')
+  })
+
+  it('renders resolved mediaSingle images and captions via resolveMedia', () => {
+    const input = doc({
+      type: 'mediaSingle',
+      content: [
+        { type: 'media', attrs: { type: 'file', id: 'uuid-1', alt: 'wireframe.png' } },
+        { type: 'caption', content: [t('Checkout flow')] }
+      ]
+    })
+    const md = adfToMarkdown(input, {
+      resolveMedia: (media) =>
+        media.id === 'uuid-1' ? { src: 'data:image/png;base64,AAAA', alt: media.alt } : null
+    })
+    expect(md).toBe('![wireframe.png](data:image/png;base64,AAAA)\n*[Checkout flow]*')
+  })
+
   it('applies inline text marks and preserves surrounding whitespace outside delimiters', () => {
     const input = doc(
       p(
