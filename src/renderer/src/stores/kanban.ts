@@ -21,6 +21,7 @@ import type {
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanInitOptions,
   KanbanBoardFilter,
   KanbanCardReadiness,
   KanbanCardRecency,
@@ -447,8 +448,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /** Create the board on disk, then load it. */
-  async function initBoard(): Promise<void> {
-    await window.api.kanbanInit()
+  async function initBoard(options?: KanbanInitOptions): Promise<void> {
+    await window.api.kanbanInit(options)
     await load()
   }
 
@@ -727,6 +728,15 @@ export const useKanbanStore = defineStore('kanban', () => {
     filterFocusPending.value = true
   }
 
+  /**
+   * Set to ask the local-board migration modal to open (palette command). A flag,
+   * not a counter, because the Kanban panel may mount only after the command opens it.
+   */
+  const localBoardModalPending = ref(false)
+  function requestLocalBoardModal(): void {
+    localBoardModalPending.value = true
+  }
+
   // ── per-column display sort ──────────────────────────────────────────────────
   /** The active sort for a column (manual drag order when none is set). */
   function columnSortFor(columnId: string): KanbanColumnSort {
@@ -861,6 +871,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     pendingMoves.clear()
     workstreamSnapshot.value = null
     lastUsedWorkstream.value = null
+    localBoardModalPending.value = false
   }
 
   const lifecycle = useProjectLifecycle()
@@ -950,6 +961,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     clearBoardFilter,
     filterFocusPending,
     requestFilterFocus,
+    localBoardModalPending,
+    requestLocalBoardModal,
     columnSortFor,
     isColumnSorted,
     setColumnSort,

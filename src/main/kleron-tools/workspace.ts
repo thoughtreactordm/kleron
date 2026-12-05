@@ -163,7 +163,9 @@ export const createProject = defineTool({
       await createGit(target).init()
       // Scaffold the board into the NEW project (not the currently-open one) by
       // pointing a one-off KanbanService at the target root.
-      await new KanbanService(() => target).init()
+      await new KanbanService(() => target).init({
+        storage: settingsService.get('kanban.defaultBoardStorage')
+      })
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(`Failed to create project: ${errMessage(err)}`, true)

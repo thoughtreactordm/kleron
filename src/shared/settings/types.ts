@@ -4,7 +4,7 @@
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
-import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type { KanbanBoardStorage, KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
 import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
@@ -567,6 +567,10 @@ export interface SettingsSchema {
   'kanban.sidePanelWidth': number
   'kanban.suggestChecks': boolean
   'kanban.checksSuggestionDismissed': string[]
+  /** Default git storage mode for newly initialized boards (spec-kanban-v2 V6) */
+  'kanban.defaultBoardStorage': KanbanBoardStorage
+  /** Projects whose "Keep this board local?" migration banner was dismissed */
+  'kanban.localBoardBannerDismissed': string[]
 
   // Prose panel (WS27)
   /** Show the Prose navigator rail (left column) */

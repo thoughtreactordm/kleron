@@ -7,8 +7,27 @@ import { execFile } from 'child_process'
 import { promises as fs } from 'fs'
 import { dirname, isAbsolute, resolve } from 'path'
 import { promisify } from 'util'
+import {
+  KANBAN_BOARD_FILE,
+  KANBAN_CARDS_DIR,
+  KANBAN_LOCAL_GIT_ENTRIES,
+  KLERON_ALL_GIT_ENTRY,
+  KLERON_DIR,
+  WORKSTREAMS_FILE,
+  type KanbanBoardStorage,
+  type KanbanLocalExcludeTarget,
+  type KanbanMigrateToLocalInput,
+  type KanbanMigrateToLocalResult
+} from '../../shared/kanban'
 
 const execFileAsync = promisify(execFile)
+
+/** Pathspecs matching the board files managed by local-board storage (never checks.json or wiki/). */
+const KANBAN_BOARD_GIT_PATHSPECS = [
+  `${KLERON_DIR}/${KANBAN_BOARD_FILE}`,
+  `${KLERON_DIR}/${KANBAN_CARDS_DIR}`,
+  `${KLERON_DIR}/${WORKSTREAMS_FILE}`
+] as const
 
 /**
  * Workspace files live runs own, with what they hold and how many runs hold
@@ -39,6 +58,185 @@ export async function excludeFromGit(cwd: string, entry: string): Promise<void> 
   await fs.mkdir(dirname(excludePath), { recursive: true })
   const sep = current === '' || current.endsWith('\n') ? '' : '\n'
   await fs.appendFile(excludePath, `${sep}${entry}\n`, 'utf-8')
+}
+
+/** True when `cwd` sits inside a git work tree. */
+export async function isGitRepo(cwd: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd })
+    return stdout.trim() === 'true'
+  } catch {
+    // not a git repo (or git unavailable): report false
+    return false
+  }
+}
+
+/**
+ * Append `entries` idempotently to `<cwd>/.gitignore`. Existing lines matching
+ * an entry verbatim (ignoring surrounding whitespace) are skipped.
+ */
+export async function appendToGitignore(
+  cwd: string,
+  entries: string | readonly string[]
+): Promise<void> {
+  const list = (Array.isArray(entries) ? entries : [entries]).map((e) => e.trim()).filter(Boolean)
+  if (list.length === 0) return
+  const gitignorePath = resolve(cwd, '.gitignore')
+  const current = await fs.readFile(gitignorePath, 'utf-8').catch(() => '') // no .gitignore yet: start empty
+  const existing = new Set(current.split(/\r?\n/).map((line) => line.trim()))
+  const toAdd = list.filter((entry) => !existing.has(entry))
+  if (toAdd.length === 0) return
+  const sep = current === '' || current.endsWith('\n') ? '' : '\n'
+  await fs.appendFile(gitignorePath, `${sep}${toAdd.join('\n')}\n`, 'utf-8')
+}
+
+/** Repo-root prefix for `cwd` (empty string at the repo root, `"sub/"` inside a subfolder). */
+async function gitRepoPrefix(cwd: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-prefix'], { cwd })
+    return stdout.trim()
+  } catch {
+    // not a git repo or prefix unavailable: treat as root-relative
+    return ''
+  }
+}
+
+/**
+ * Apply the chosen local-board git exclude rules inside `cwd`.
+ * - `'tracked'` or outside a git repo: no-op, returns `[]`.
+ * - `'exclude'`: writes to `.git/info/exclude` via {@link excludeFromGit}.
+ * - `'gitignore'`: writes to `<cwd>/.gitignore` via {@link appendToGitignore}.
+ */
+export async function applyBoardGitExclude(
+  cwd: string,
+  mode: KanbanBoardStorage,
+  opts?: { excludeAllKleron?: boolean }
+): Promise<string[]> {
+  if (mode === 'tracked') return []
+  if (!(await isGitRepo(cwd))) return []
+
+  const rawEntries = opts?.excludeAllKleron ? [KLERON_ALL_GIT_ENTRY] : [...KANBAN_LOCAL_GIT_ENTRIES]
+
+  if (mode === 'gitignore') {
+    await appendToGitignore(cwd, rawEntries)
+    return rawEntries
+  }
+
+  // `.git/info/exclude` anchors slash-containing patterns to the repo root, so
+  // prefix them when the opened folder is a subdirectory of a larger repo.
+  const prefix = await gitRepoPrefix(cwd)
+  const excludeEntries = rawEntries.map((entry) => `${prefix}${entry}`)
+  for (const entry of excludeEntries) {
+    await excludeFromGit(cwd, entry)
+  }
+  return excludeEntries
+}
+
+/** List repo-relative Kanban board paths currently tracked by git (`git ls-files`). */
+async function listTrackedBoardFiles(cwd: string): Promise<string[]> {
+  try {
+    const { stdout } = await execFileAsync(
+      'git',
+      ['ls-files', '-z', '--', ...KANBAN_BOARD_GIT_PATHSPECS],
+      { cwd }
+    )
+    return stdout.split('\0').filter(Boolean)
+  } catch {
+    // not a git repo or git unavailable: report no tracked files
+    return []
+  }
+}
+
+/**
+ * Detect whether git's ignore rules cover the board paths (`git check-ignore`),
+ * distinguishing `.git/info/exclude` from `.gitignore` (or another ignore file).
+ */
+async function detectBoardExcludeSource(cwd: string): Promise<KanbanLocalExcludeTarget | null> {
+  const probePaths = [...KANBAN_LOCAL_GIT_ENTRIES]
+  let stdout = ''
+  try {
+    const res = await execFileAsync(
+      'git',
+      ['check-ignore', '-v', '--no-index', '--', ...probePaths],
+      {
+        cwd
+      }
+    )
+    stdout = res.stdout
+  } catch (err) {
+    // Exit code 1 means none of the paths matched any ignore rule (expected).
+    const code = (err as { code?: number | string } | null)?.code
+    if (code !== 1 && code !== '1') {
+      console.warn('[kanban:git-probe] git check-ignore failed', { cwd }, err)
+    }
+    return null
+  }
+  let sawGitignore = false
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line) continue
+    const tabIdx = line.indexOf('\t')
+    const meta = tabIdx >= 0 ? line.slice(0, tabIdx) : line
+    // Format: `<source>:<linenum>:<pattern>` — pattern starts after the 2nd colon from the right?
+    // Windows paths can contain `C:\`, so match `:<digits>:` to split source and pattern cleanly.
+    const match = /^(.*):(\d+):(.*)$/.exec(meta)
+    if (!match) continue
+    const [, source, , pattern] = match
+    if (pattern.startsWith('!')) continue
+    if (/(?:^|[\\/])info[\\/]exclude$/.test(source)) return 'exclude'
+    if (source) sawGitignore = true
+  }
+  return sawGitignore ? 'gitignore' : null
+}
+
+/**
+ * Inspect `cwd` for git repository status, currently tracked board files, and
+ * which exclude mechanism (if any) ignores board files.
+ */
+export async function probeKanbanGitStatus(cwd: string): Promise<{
+  inGitRepo: boolean
+  trackedFiles: string[]
+  excludedBy: KanbanLocalExcludeTarget | null
+}> {
+  if (!(await isGitRepo(cwd))) {
+    return { inGitRepo: false, trackedFiles: [], excludedBy: null }
+  }
+  const [trackedFiles, excludedBy] = await Promise.all([
+    listTrackedBoardFiles(cwd),
+    detectBoardExcludeSource(cwd)
+  ])
+  return { inGitRepo: true, trackedFiles, excludedBy }
+}
+
+/**
+ * Opt an existing repo's Kanban board into local-only storage:
+ * 1. Runs `git rm --cached` on any currently tracked board paths (files stay intact on disk).
+ * 2. Writes the exclude rules to `.git/info/exclude` or `.gitignore`.
+ *
+ * Only ever invoked on explicit user confirmation.
+ */
+export async function migrateBoardToLocal(
+  cwd: string,
+  input: KanbanMigrateToLocalInput
+): Promise<KanbanMigrateToLocalResult> {
+  if (!(await isGitRepo(cwd))) {
+    throw new Error('This folder is not a git repository.')
+  }
+  const trackedFiles = await listTrackedBoardFiles(cwd)
+  if (trackedFiles.length > 0) {
+    await execFileAsync(
+      'git',
+      ['rm', '--cached', '-r', '--ignore-unmatch', '--', ...KANBAN_BOARD_GIT_PATHSPECS],
+      { cwd }
+    )
+  }
+  const excludedEntries = await applyBoardGitExclude(cwd, input.target, {
+    excludeAllKleron: input.excludeAllKleron
+  })
+  return {
+    untrackedFiles: trackedFiles,
+    excludedEntries,
+    target: input.target
+  }
 }
 
 /**

@@ -5,7 +5,13 @@ import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
 import { checkRunner, checkoutDirOf } from '../services/checks'
 import { broadcast } from '../services/windowBroadcast'
-import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+import { migrateBoardToLocal, probeKanbanGitStatus } from '../util/workspaceFiles'
+import type {
+  KanbanCardCreate,
+  KanbanCardUpdate,
+  KanbanInitOptions,
+  KanbanMigrateToLocalInput
+} from '../../shared/kanban'
 import {
   summarizeRun,
   type CheckRunStart,
@@ -23,8 +29,9 @@ import { handleIpc } from './typedIpc'
 export function maybeAutoInitKanban(root: string): void {
   try {
     if (settingsService.get('kanban.enabled') && settingsService.get('kanban.autoInitBoard')) {
+      const storage = settingsService.get('kanban.defaultBoardStorage')
       kanbanServiceFor(root)
-        .init()
+        .init({ storage })
         .catch((err: unknown) => {
           // Opening the space goes on; the board is made on its first write instead.
           console.warn('[kanban:auto-init] could not create the board', { root }, err)
@@ -43,7 +50,7 @@ export function maybeAutoInitKanban(root: string): void {
 export function registerKanbanHandlers(): void {
   handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
 
-  handleIpc('kanban:init', () => kanbanService.init())
+  handleIpc('kanban:init', (_event, options?: KanbanInitOptions) => kanbanService.init(options))
 
   // A root reads that project's board (Familiar's directive form, for its access's project).
   handleIpc('kanban:getBoard', (_event, root?: string) =>
@@ -149,6 +156,35 @@ export function registerKanbanHandlers(): void {
     const dismissed = settingsService.get('kanban.checksSuggestionDismissed')
     if (!dismissed.includes(root)) {
       settingsService.set('kanban.checksSuggestionDismissed', [...dismissed, root])
+    }
+  })
+
+  // Local / gitignored board (WS50-2, spec-kanban-v2 V6): status probe, opt-in migration, dismiss.
+  handleIpc('kanban:getStorageStatus', async () => {
+    const root = getPmRoot()
+    if (!root) {
+      return { inGitRepo: false, trackedFiles: [], excludedBy: null, offerMigration: false }
+    }
+    const status = await probeKanbanGitStatus(root)
+    const dismissed = settingsService.get('kanban.localBoardBannerDismissed').includes(root)
+    return {
+      ...status,
+      offerMigration: status.inGitRepo && status.trackedFiles.length > 0 && !dismissed
+    }
+  })
+
+  handleIpc('kanban:migrateToLocal', async (_event, input: KanbanMigrateToLocalInput) => {
+    const root = getPmRoot()
+    if (!root) throw new Error('No project is open in Kleron.')
+    return migrateBoardToLocal(root, input)
+  })
+
+  handleIpc('kanban:dismissLocalBoardBanner', () => {
+    const root = getPmRoot()
+    if (!root) return
+    const dismissed = settingsService.get('kanban.localBoardBannerDismissed')
+    if (!dismissed.includes(root)) {
+      settingsService.set('kanban.localBoardBannerDismissed', [...dismissed, root])
     }
   })
 }

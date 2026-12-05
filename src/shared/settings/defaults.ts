@@ -267,6 +267,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.sidePanelWidth': 380,
   'kanban.suggestChecks': true,
   'kanban.checksSuggestionDismissed': [],
+  'kanban.defaultBoardStorage': 'exclude',
+  'kanban.localBoardBannerDismissed': [],
 
   // Prose panel
   'prose.rails.navigator': true,

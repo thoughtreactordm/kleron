@@ -24,6 +24,19 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.defaultBoardStorage')"
+          :label="label('kanban.defaultBoardStorage')"
+          :description="desc('kanban.defaultBoardStorage')"
+        >
+          <USelect
+            v-model="kanbanDefaultBoardStorage"
+            :items="BOARD_STORAGE_ITEMS"
+            value-key="value"
+            :disabled="!kanbanEnabled"
+            class="w-56"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.showTriageSection')"
           :label="label('kanban.showTriageSection')"
           :description="desc('kanban.showTriageSection')"
@@ -214,6 +227,12 @@ const CARD_DENSITY_ITEMS = [
   { label: 'Detailed', value: 'detailed' }
 ]
 
+const BOARD_STORAGE_ITEMS = [
+  { label: 'Local (.git/info/exclude)', value: 'exclude' },
+  { label: 'Local (.gitignore)', value: 'gitignore' },
+  { label: 'Tracked in git', value: 'tracked' }
+]
+
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
@@ -243,6 +262,7 @@ function setWorkstreamGlobal<K extends WorkstreamGlobalKey>(
 
 const kanbanEnabled = settingModel('kanban.enabled')
 const kanbanAutoInitBoard = settingModel('kanban.autoInitBoard')
+const kanbanDefaultBoardStorage = settingModel('kanban.defaultBoardStorage')
 const kanbanShowTriageSection = settingModel('kanban.showTriageSection')
 const kanbanTriageAutoOpen = settingModel('kanban.triageAutoOpen')
 const archiveKanban = settingModel('archive.kanban')

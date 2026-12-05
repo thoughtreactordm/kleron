@@ -30,6 +30,7 @@ import { workstreamService, type WorkstreamAllocator } from './WorkstreamService
 import { archiveFile } from './archiveFile'
 import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
 import { createKeyedSerial } from '../util/serialByKey'
+import { applyBoardGitExclude } from '../util/workspaceFiles'
 import { readChecks } from './checks/checksFile'
 import {
   AGENT_TODO_STATUS,
@@ -41,10 +42,12 @@ import {
   KLERON_DIR,
   type KanbanBoard,
   type KanbanBoardSnapshot,
+  type KanbanBoardStorage,
   type KanbanCard,
   type KanbanCardCreate,
   type KanbanCardUpdate,
   type KanbanColumn,
+  type KanbanInitOptions,
   type KanbanPriority,
   type KanbanTriageKind,
   KANBAN_AGENT_EFFORTS
@@ -161,15 +164,18 @@ export class KanbanService {
   }
 
   /**
-   * Create the board scaffold (`board.json` + `board/`) with default columns.
+   * Create the board scaffold (`board.json` + `board/`) with default columns,
+   * applying the configured git exclude rules inside a git repo (spec-kanban-v2 V6).
    * Idempotent — returns the existing board untouched if already initialized.
    */
-  async init(): Promise<KanbanBoard> {
-    return this.serial(() => this.initNow())
+  async init(options?: KanbanInitOptions): Promise<KanbanBoard> {
+    return this.serial(() => this.initNow(options))
   }
 
-  private async initNow(): Promise<KanbanBoard> {
+  private async initNow(options?: KanbanInitOptions): Promise<KanbanBoard> {
     if (await this.isInitialized()) return this.readBoard()
+    const storage = options?.storage ?? defaultBoardStorageResolver()
+    await applyBoardGitExclude(this.root(), storage)
     await fs.mkdir(this.cardsDir(), { recursive: true })
     const board: KanbanBoard = {
       version: KANBAN_BOARD_VERSION,
@@ -757,6 +763,19 @@ export const kanbanService = new KanbanService()
  */
 export function kanbanServiceFor(root: string | undefined): KanbanService {
   return root ? new KanbanService(() => root, workstreamService.forRoot(root)) : kanbanService
+}
+
+/** Default git storage mode resolver for new boards (injected from SettingsService in main). */
+type DefaultBoardStorageResolver = () => KanbanBoardStorage
+
+let defaultBoardStorageResolver: DefaultBoardStorageResolver = () => 'exclude'
+
+/**
+ * Registered at wiring time in `src/main/index.ts` so KanbanService stays
+ * Electron-free (unit-testable in node) while honouring `kanban.defaultBoardStorage`.
+ */
+export function registerDefaultBoardStorageResolver(fn: DefaultBoardStorageResolver): void {
+  defaultBoardStorageResolver = fn
 }
 
 /** Releases a card's chat-only checkout in `projectPath` (TaskWorktreeService). */

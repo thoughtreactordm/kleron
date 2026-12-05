@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import {
   KanbanService,
+  registerDefaultBoardStorageResolver,
   registerReviewCheckoutRelease,
   releaseCheckoutOnReview
 } from './KanbanService'
 import { WorkstreamService } from './WorkstreamService'
 import {
   KANBAN_BOARD_VERSION,
+  KANBAN_LOCAL_GIT_ENTRIES,
   KLERON_DIR,
   KANBAN_CARDS_DIR,
   KANBAN_BOARD_FILE,
@@ -800,5 +803,79 @@ describe('releaseCheckoutOnReview', () => {
 
     expect(release).toHaveBeenCalledTimes(1)
     expect(release).toHaveBeenCalledWith('/repo', 'T1')
+  })
+})
+
+describe('KanbanService local board storage on init', () => {
+  let repoDir: string
+
+  beforeEach(() => {
+    repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-kanban-git-'))
+    execFileSync('git', ['init', '-q'], { cwd: repoDir })
+    registerDefaultBoardStorageResolver(() => 'exclude')
+  })
+
+  afterEach(() => {
+    registerDefaultBoardStorageResolver(() => 'exclude')
+    fs.rmSync(repoDir, { recursive: true, force: true })
+  })
+
+  it('defaults to .git/info/exclude and keeps git status clean after init and card creation', async () => {
+    const svc = new KanbanService(() => repoDir)
+    await svc.init()
+    await svc.createCard({ title: 'Local task', status: 'todo' })
+
+    const excludeContent = fs.readFileSync(path.join(repoDir, '.git/info/exclude'), 'utf8')
+    for (const entry of KANBAN_LOCAL_GIT_ENTRIES) {
+      expect(excludeContent).toContain(entry)
+    }
+    expect(execFileSync('git', ['status', '--porcelain'], { cwd: repoDir }).toString()).toBe('')
+    expect(fs.existsSync(path.join(repoDir, '.gitignore'))).toBe(false)
+  })
+
+  it('supports .gitignore storage option', async () => {
+    const svc = new KanbanService(() => repoDir)
+    await svc.init({ storage: 'gitignore' })
+
+    const gitignore = fs.readFileSync(path.join(repoDir, '.gitignore'), 'utf8')
+    for (const entry of KANBAN_LOCAL_GIT_ENTRIES) {
+      expect(gitignore).toContain(entry)
+    }
+    const status = execFileSync('git', ['status', '--porcelain'], { cwd: repoDir }).toString()
+    expect(status).toContain('.gitignore')
+    expect(status).not.toContain('.kleron/board.json')
+  })
+
+  it('supports tracked storage option without touching git exclude files', async () => {
+    const svc = new KanbanService(() => repoDir)
+    await svc.init({ storage: 'tracked' })
+
+    expect(fs.existsSync(path.join(repoDir, '.gitignore'))).toBe(false)
+    const excludeContent = fs.readFileSync(path.join(repoDir, '.git/info/exclude'), 'utf8')
+    expect(excludeContent).not.toContain('.kleron/board.json')
+    const status = execFileSync('git', ['status', '--porcelain'], { cwd: repoDir }).toString()
+    expect(status).toContain('.kleron/')
+  })
+
+  it('honours the registered default storage resolver when options are omitted', async () => {
+    registerDefaultBoardStorageResolver(() => 'gitignore')
+    const svc = new KanbanService(() => repoDir)
+    await svc.init()
+
+    const gitignore = fs.readFileSync(path.join(repoDir, '.gitignore'), 'utf8')
+    expect(gitignore).toContain('.kleron/board.json')
+  })
+
+  it('skips git exclude cleanly in a non-git folder', async () => {
+    const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-kanban-plain-'))
+    try {
+      const svc = new KanbanService(() => plainDir)
+      await svc.init({ storage: 'exclude' })
+      expect(await svc.isInitialized()).toBe(true)
+      expect(fs.existsSync(path.join(plainDir, '.gitignore'))).toBe(false)
+      expect(fs.existsSync(path.join(plainDir, '.git'))).toBe(false)
+    } finally {
+      fs.rmSync(plainDir, { recursive: true, force: true })
+    }
   })
 })
