@@ -205,6 +205,151 @@
         />
       </div>
     </UCard>
+
+    <UCard
+      v-show="
+        anyVis(
+          'trackers.enabled',
+          'trackers.jira.authMode',
+          'trackers.jira.baseUrl',
+          'trackers.jira.email',
+          'trackers.jira.token',
+          'trackers.github.token',
+          'trackers.linear.apiKey'
+        )
+      "
+      class="mt-4"
+    >
+      <div class="space-y-4">
+        <p class="type-section-label text-muted">External Trackers</p>
+        <UFormField
+          v-show="vis('trackers.enabled')"
+          :label="label('trackers.enabled')"
+          :description="desc('trackers.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="trackers.enabled" />
+          </template>
+          <USwitch v-model="trackersEnabled" />
+        </UFormField>
+
+        <USeparator
+          v-show="
+            anyVis(
+              'trackers.jira.authMode',
+              'trackers.jira.baseUrl',
+              'trackers.jira.email',
+              'trackers.jira.token'
+            )
+          "
+        />
+
+        <div
+          v-show="
+            anyVis(
+              'trackers.jira.authMode',
+              'trackers.jira.baseUrl',
+              'trackers.jira.email',
+              'trackers.jira.token'
+            )
+          "
+          class="space-y-4"
+        >
+          <p class="text-xs font-medium text-muted">Jira</p>
+          <UFormField
+            v-show="vis('trackers.jira.authMode')"
+            :label="label('trackers.jira.authMode')"
+            :description="desc('trackers.jira.authMode')"
+          >
+            <USelect
+              v-model="trackersJiraAuthMode"
+              :items="JIRA_AUTH_MODE_ITEMS"
+              value-key="value"
+              :disabled="!trackersEnabled"
+              class="w-64"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('trackers.jira.baseUrl')"
+            :label="label('trackers.jira.baseUrl')"
+            :description="desc('trackers.jira.baseUrl')"
+          >
+            <UInput
+              v-model="trackersJiraBaseUrl"
+              :disabled="!trackersEnabled"
+              placeholder="https://company.atlassian.net"
+              class="w-full max-w-xl"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('trackers.jira.email')"
+            :label="label('trackers.jira.email')"
+            :description="desc('trackers.jira.email')"
+          >
+            <UInput
+              v-model="trackersJiraEmail"
+              type="email"
+              :disabled="!trackersEnabled || trackersJiraAuthMode !== 'cloud'"
+              placeholder="you@company.com"
+              class="w-full max-w-xl"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('trackers.jira.token')"
+            :label="label('trackers.jira.token')"
+            :description="desc('trackers.jira.token')"
+          >
+            <SecretInput
+              secret-key="trackers.jira.token"
+              :disabled="!trackersEnabled"
+              :placeholder="
+                trackersJiraAuthMode === 'pat'
+                  ? 'Paste Personal Access Token'
+                  : 'Paste Jira Cloud API token'
+              "
+            />
+          </UFormField>
+        </div>
+
+        <USeparator v-show="vis('trackers.github.token')" />
+
+        <div
+          v-show="vis('trackers.github.token')"
+          class="space-y-4"
+        >
+          <p class="text-xs font-medium text-muted">GitHub Issues</p>
+          <UFormField
+            :label="label('trackers.github.token')"
+            :description="desc('trackers.github.token')"
+          >
+            <SecretInput
+              secret-key="trackers.github.token"
+              :disabled="!trackersEnabled"
+              placeholder="ghp_... (optional when gh CLI is signed in)"
+            />
+          </UFormField>
+        </div>
+
+        <USeparator v-show="vis('trackers.linear.apiKey')" />
+
+        <div
+          v-show="vis('trackers.linear.apiKey')"
+          class="space-y-4"
+        >
+          <p class="text-xs font-medium text-muted">Linear</p>
+          <UFormField
+            :label="label('trackers.linear.apiKey')"
+            :description="desc('trackers.linear.apiKey')"
+          >
+            <SecretInput
+              secret-key="trackers.linear.apiKey"
+              :disabled="!trackersEnabled"
+              placeholder="lin_api_..."
+            />
+          </UFormField>
+        </div>
+      </div>
+    </UCard>
   </SettingsSection>
 </template>
 
@@ -216,6 +361,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
+import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
@@ -231,6 +377,11 @@ const BOARD_STORAGE_ITEMS = [
   { label: 'Local (.git/info/exclude)', value: 'exclude' },
   { label: 'Local (.gitignore)', value: 'gitignore' },
   { label: 'Tracked in git', value: 'tracked' }
+]
+
+const JIRA_AUTH_MODE_ITEMS = [
+  { label: 'Jira Cloud (Email + API Token)', value: 'cloud' },
+  { label: 'Server / Data Center (PAT)', value: 'pat' }
 ]
 
 const props = defineProps<{
@@ -272,6 +423,10 @@ const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
 const kanbanCardDensity = settingModel('kanban.cardDensity')
 const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
 const workstreamsEnabled = settingModel('workstreams.enabled')
+const trackersEnabled = settingModel('trackers.enabled')
+const trackersJiraAuthMode = settingModel('trackers.jira.authMode')
+const trackersJiraBaseUrl = settingModel('trackers.jira.baseUrl')
+const trackersJiraEmail = settingModel('trackers.jira.email')
 
 const workstreamsTypeName = computed({
   get: () => settingsStore.get('workstreams.typeName') as string,

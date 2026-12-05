@@ -871,8 +871,9 @@ export const kanbanUnassign = defineTool({
 export const workstreamList = defineTool({
   name: 'kleron_workstream_list',
   description:
-    'List the workstreams (higher-order card groupings) plus the effective config ' +
-    '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
+    'List the workstreams (higher-order card groupings, including bound external ticket ' +
+    'summaries when linked) plus the effective config (type name, tag prefix, numbering ' +
+    'model, forceAssignment). Returns the registry snapshot.',
   inputSchema: {},
   hubScope: 'read',
   gate: gateWorkstreams,

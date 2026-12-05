@@ -301,6 +301,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.streamsPinning': {},
   'workstreams.streamsCollapsed': [],
 
+  // Project Management — External Trackers
+  'trackers.enabled': true,
+  'trackers.jira.baseUrl': '',
+  'trackers.jira.authMode': 'cloud',
+  'trackers.jira.email': '',
+  'trackers.jira.token': '',
+  'trackers.github.token': '',
+  'trackers.linear.apiKey': '',
+
   // Project Management — Archive (.arch/ soft-delete)
   'archive.wiki': true,
   'archive.kanban': true,

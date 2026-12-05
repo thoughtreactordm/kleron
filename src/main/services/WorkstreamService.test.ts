@@ -425,4 +425,109 @@ describe('WorkstreamService', () => {
       expect(() => make().readStore()).toThrow(/not valid JSON/)
     })
   })
+
+  describe('ticket binding & ticketKey sync', () => {
+    it('persists Workstream.ticket through disk, syncs ticketKey, and strips extra snapshot fields', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const rawTicketWithExtras = {
+        provider: 'jira' as const,
+        key: ' PROJ-123 ',
+        url: ' https://acme.atlassian.net/browse/PROJ-123 ',
+        lastFetchedAt: ' 2026-12-05T10:00:00.000Z ',
+        hasDrift: true,
+        // Extra snapshot fields must never be written into workstreams.json
+        description: 'Huge markdown snapshot body',
+        subtasks: [{ key: 'PROJ-124', title: 'Child', statusCategory: 'todo' }]
+      }
+      const created = svc.createWorkstream({
+        name: 'Pagination',
+        ticket: rawTicketWithExtras
+      })
+
+      expect(created.ticketKey).toBe('PROJ-123')
+      expect(created.ticket).toEqual({
+        provider: 'jira',
+        key: 'PROJ-123',
+        url: 'https://acme.atlassian.net/browse/PROJ-123',
+        lastFetchedAt: '2026-12-05T10:00:00.000Z',
+        hasDrift: true
+      })
+
+      // Verify disk JSON contains no snapshot fields and round-trips identically
+      const onDisk = (readRaw().workstreams as Array<Record<string, unknown>>)[0]
+      expect(onDisk.ticket).toEqual(created.ticket)
+      expect(onDisk.ticket).not.toHaveProperty('description')
+      expect(onDisk.ticket).not.toHaveProperty('subtasks')
+      expect(make({ numberingModel: 'integer' }).getWorkstream(created.tag)).toEqual(created)
+    })
+
+    it('syncs ticketKey on bind/rebind and clears ticketKey on unbind only when it matches', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'Checkout' })
+
+      // Binding sets ticketKey automatically
+      const bound = svc.updateWorkstream(ws.tag, {
+        ticket: {
+          provider: 'github',
+          key: 'acme/app#42',
+          url: 'https://github.com/acme/app/issues/42'
+        }
+      })
+      expect(bound.ticketKey).toBe('acme/app#42')
+
+      // Unbinding clears ticketKey when it matched the bound ticket's key
+      const unbound = svc.updateWorkstream(ws.tag, { ticket: null })
+      expect(unbound).not.toHaveProperty('ticket')
+      expect(unbound).not.toHaveProperty('ticketKey')
+
+      // Bind again, then customize ticketKey manually
+      svc.updateWorkstream(ws.tag, {
+        ticket: {
+          provider: 'linear',
+          key: 'ENG-88',
+          url: 'https://linear.app/acme/issue/ENG-88'
+        }
+      })
+      svc.updateWorkstream(ws.tag, { ticketKey: 'CUSTOM-9' })
+
+      // Refreshing the same ticket preserves the custom ticketKey
+      const refreshed = svc.updateWorkstream(ws.tag, {
+        ticket: {
+          provider: 'linear',
+          key: 'ENG-88',
+          url: 'https://linear.app/acme/issue/ENG-88',
+          lastFetchedAt: '2026-12-05T12:00:00.000Z',
+          hasDrift: false
+        }
+      })
+      expect(refreshed.ticketKey).toBe('CUSTOM-9')
+      expect(refreshed.ticket).not.toHaveProperty('hasDrift')
+
+      // Unbinding preserves custom ticketKey because it didn't match ENG-88
+      const unboundCustom = svc.updateWorkstream(ws.tag, { ticket: null })
+      expect(unboundCustom).not.toHaveProperty('ticket')
+      expect(unboundCustom.ticketKey).toBe('CUSTOM-9')
+    })
+
+    it('rejects invalid ticket bindings on create and update', () => {
+      const svc = make({ numberingModel: 'integer' })
+      expect(() =>
+        svc.createWorkstream({
+          name: 'Bad',
+          ticket: { provider: 'jira', key: '', url: 'https://acme.atlassian.net/browse/X-1' }
+        })
+      ).toThrow(/Invalid workstream ticket binding/)
+
+      const ws = svc.createWorkstream({ name: 'Good' })
+      expect(() =>
+        svc.updateWorkstream(ws.tag, {
+          ticket: {
+            provider: 'bogus' as 'jira',
+            key: 'X-1',
+            url: 'https://example.com/X-1'
+          }
+        })
+      ).toThrow(/Invalid workstream ticket binding/)
+    })
+  })
 })
