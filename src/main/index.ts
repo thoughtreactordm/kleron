@@ -60,6 +60,7 @@ import {
   registerArtifactProtocolHandler
 } from './services/artifacts/artifactProtocol'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
+import { registerTrackerHandlers } from './ipc/trackerHandlers'
 import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
@@ -294,6 +295,7 @@ app.whenReady().then(() => {
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
+  registerTrackerHandlers()
   // Resolve the effective workstream config from the live `workstreams.*`
   // settings (WorkstreamService stays settings-free; main owns the wiring).
   workstreamService.setGlobalConfigResolver(() => ({

@@ -199,6 +199,12 @@
 
       <KanbanCardActionDialogs :actions="cardMenu" />
 
+      <KanbanImportTicketModal
+        :open="kanban.importTicketModalOpen"
+        :target-workstream-tag="kanban.importTicketTargetTag"
+        @close="kanban.closeImportTicketModal()"
+      />
+
       <!-- Discard unsaved changes confirm -->
       <UModal
         :open="sidePanel.confirmDiscardOpen.value"
@@ -304,6 +310,7 @@ import KanbanSidePanel from './KanbanSidePanel.vue'
 import KanbanCardView from './KanbanCardView.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
 import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
+import KanbanImportTicketModal from './KanbanImportTicketModal.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 

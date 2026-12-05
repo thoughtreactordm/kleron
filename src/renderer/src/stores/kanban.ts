@@ -749,6 +749,22 @@ export const useKanbanStore = defineStore('kanban', () => {
     localBoardModalPending.value = true
   }
 
+  /**
+   * Import / Bind external ticket modal state (WS50-8). Shared on the store so
+   * KanbanWorkstreamList, KanbanWorkstreamDetail, and Command Palette can all
+   * open the same modal instance mounted in KanbanPanel.
+   */
+  const importTicketModalOpen = ref(false)
+  const importTicketTargetTag = ref<string | null>(null)
+  function requestImportTicketModal(workstreamTag?: string | null): void {
+    importTicketTargetTag.value = workstreamTag ?? null
+    importTicketModalOpen.value = true
+  }
+  function closeImportTicketModal(): void {
+    importTicketModalOpen.value = false
+    importTicketTargetTag.value = null
+  }
+
   // ── per-column display sort ──────────────────────────────────────────────────
   /** The active sort for a column (manual drag order when none is set). */
   function columnSortFor(columnId: string): KanbanColumnSort {
@@ -975,6 +991,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     requestFilterFocus,
     localBoardModalPending,
     requestLocalBoardModal,
+    importTicketModalOpen,
+    importTicketTargetTag,
+    requestImportTicketModal,
+    closeImportTicketModal,
     columnSortFor,
     isColumnSorted,
     setColumnSort,

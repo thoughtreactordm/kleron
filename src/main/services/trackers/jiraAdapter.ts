@@ -156,6 +156,12 @@ export class JiraAdapter implements TrackerAdapter {
   private readonly getBaseUrl?: () => string
   private readonly fetchImpl: JiraFetchFn
   private readonly now: () => Date
+  /**
+   * Maps a Jira Cloud site `baseUrl` to its `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3`
+   * gateway when the configured API token is a fine-grained scoped token (which returns 401 on
+   * `<site>.atlassian.net/rest/api/3` and requires the `api.atlassian.com/ex/jira/{cloudId}` route).
+   */
+  private readonly scopedApiBaseBySite = new Map<string, string>()
 
   constructor(options: JiraAdapterOptions) {
     this.getConfig = options.getConfig
@@ -245,8 +251,11 @@ export class JiraAdapter implements TrackerAdapter {
     }
 
     const ctx = await this.resolveRequestContext()
-    const url = `${ctx.apiBase}/issue/${encodeURIComponent(key)}?fields=${ISSUE_FIELDS}`
-    const issue = await this.jiraGet<JiraIssueRaw>(url, ctx.headers, `issue ${key}`)
+    const issue = await this.jiraGet<JiraIssueRaw>(
+      `issue/${encodeURIComponent(key)}?fields=${ISSUE_FIELDS}`,
+      ctx,
+      `issue ${key}`
+    )
 
     return this.normalizeIssue(issue, ctx.baseUrl, ref.url)
   }
@@ -260,8 +269,11 @@ export class JiraAdapter implements TrackerAdapter {
       fields: ISSUE_FIELDS
     })
     const searchEndpoint = ctx.authMode === 'cloud' ? 'search/jql' : 'search'
-    const url = `${ctx.apiBase}/${searchEndpoint}?${params.toString()}`
-    const data = await this.jiraGet<JiraSearchResponseRaw>(url, ctx.headers, 'issue search')
+    const data = await this.jiraGet<JiraSearchResponseRaw>(
+      `${searchEndpoint}?${params.toString()}`,
+      ctx,
+      'issue search'
+    )
 
     const issues = Array.isArray(data.issues) ? data.issues : []
     return issues
@@ -275,16 +287,16 @@ export class JiraAdapter implements TrackerAdapter {
       const raw = await this.getConfig()
       authMode = raw.authMode === 'pat' ? 'pat' : 'cloud'
       const ctx = this.validateConfig(raw)
-      const me = await this.jiraGet<JiraUserRaw>(
-        `${ctx.apiBase}/myself`,
-        ctx.headers,
-        'account check'
-      )
+      const me = await this.jiraGet<JiraUserRaw>('myself', ctx, 'account check')
       const account = me.displayName || me.emailAddress || me.name || undefined
+      const resolvedMode =
+        ctx.authMode === 'cloud' && this.scopedApiBaseBySite.has(ctx.baseUrl)
+          ? 'cloud-scoped'
+          : ctx.authMode
       return {
         ok: true,
         provider: 'jira',
-        authMode: ctx.authMode,
+        authMode: resolvedMode,
         ...(account ? { account } : {}),
         message: account ? `Connected to Jira as ${account}.` : 'Connected to Jira.'
       }
@@ -297,6 +309,7 @@ export class JiraAdapter implements TrackerAdapter {
     baseUrl: string
     apiBase: string
     authMode: JiraAuthMode
+    usingScopedGateway: boolean
     headers: Record<string, string>
   }> {
     const config = await this.getConfig()
@@ -307,6 +320,7 @@ export class JiraAdapter implements TrackerAdapter {
     baseUrl: string
     apiBase: string
     authMode: JiraAuthMode
+    usingScopedGateway: boolean
     headers: Record<string, string>
   } {
     const baseUrl = normalizeBaseUrl(config.baseUrl ?? '')
@@ -333,10 +347,13 @@ export class JiraAdapter implements TrackerAdapter {
         : `Bearer ${token}`
 
     const apiVersion = authMode === 'cloud' ? '3' : '2'
+    const cachedScopedBase =
+      authMode === 'cloud' ? this.scopedApiBaseBySite.get(baseUrl) : undefined
     return {
       baseUrl,
-      apiBase: `${baseUrl}/rest/api/${apiVersion}`,
+      apiBase: cachedScopedBase ?? `${baseUrl}/rest/api/${apiVersion}`,
       authMode,
+      usingScopedGateway: Boolean(cachedScopedBase),
       headers: {
         Accept: 'application/json',
         Authorization: authorization
@@ -344,19 +361,78 @@ export class JiraAdapter implements TrackerAdapter {
     }
   }
 
-  private async jiraGet<T>(
-    url: string,
-    headers: Record<string, string>,
-    context: string
-  ): Promise<T> {
-    let response: Response
+  private async resolveCloudScopedApiBase(baseUrl: string): Promise<string | null> {
     try {
-      response = await this.fetchImpl(url, {
+      const res = await this.fetchImpl(`${baseUrl}/_edge/tenant_info`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      })
+      if (!res.ok) return null
+      const data = (await res.json()) as { cloudId?: unknown }
+      const cloudId = typeof data?.cloudId === 'string' ? data.cloudId.trim() : ''
+      if (!cloudId) return null
+      return `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3`
+    } catch {
+      // tenant_info is best-effort discovery for scoped Jira Cloud tokens.
+      return null
+    }
+  }
+
+  private async performGet(url: string, headers: Record<string, string>): Promise<Response> {
+    try {
+      return await this.fetchImpl(url, {
         method: 'GET',
         headers
       })
     } catch (err) {
       throw trackerNetworkError('jira', err)
+    }
+  }
+
+  private async jiraGet<T>(
+    pathAndQuery: string,
+    ctx: {
+      baseUrl: string
+      apiBase: string
+      authMode: JiraAuthMode
+      usingScopedGateway: boolean
+      headers: Record<string, string>
+    },
+    context: string
+  ): Promise<T> {
+    let response = await this.performGet(`${ctx.apiBase}/${pathAndQuery}`, ctx.headers)
+
+    // Scoped Jira Cloud API tokens return 401 on `<site>.atlassian.net/rest/api/3` and must
+    // call `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3` instead. Conversely, if a
+    // user switches from a scoped token back to a classic token, fall back to the site URL.
+    if (response.status === 401 && ctx.authMode === 'cloud') {
+      if (!ctx.usingScopedGateway) {
+        const scopedBase = await this.resolveCloudScopedApiBase(ctx.baseUrl)
+        if (scopedBase) {
+          const retry = await this.performGet(`${scopedBase}/${pathAndQuery}`, ctx.headers)
+          if (retry.ok) {
+            this.scopedApiBaseBySite.set(ctx.baseUrl, scopedBase)
+            response = retry
+          } else if (retry.status === 403) {
+            throw trackerHttpError(
+              'jira',
+              403,
+              `${context} — scoped token may be missing read:jira-work or read:jira-user`
+            )
+          } else {
+            response = retry
+          }
+        }
+      } else {
+        this.scopedApiBaseBySite.delete(ctx.baseUrl)
+        const retry = await this.performGet(
+          `${ctx.baseUrl}/rest/api/3/${pathAndQuery}`,
+          ctx.headers
+        )
+        if (retry.ok) {
+          response = retry
+        }
+      }
     }
 
     if (!response.ok) {

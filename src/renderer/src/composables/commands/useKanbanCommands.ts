@@ -266,6 +266,25 @@ export function useKanbanCommands(): void {
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))
 
+  registerAction('kanban:import-ticket', () => {
+    if (noProject()) return
+    if (!settingsStore.get('trackers.enabled')) {
+      toast.add({
+        title: 'External trackers are off',
+        description: 'Enable External Trackers in Settings → Kanban to import tickets.',
+        color: 'warning',
+        icon: 'i-lucide-ticket'
+      })
+      return
+    }
+    const api = dockviewApi.value
+    if (api) {
+      if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
+      else api.getPanel('kanban')?.focus()
+    }
+    kanbanStore.requestImportTicketModal()
+  })
+
   registerAction('kanban:keep-board-local', async () => {
     if (noProject()) return
     try {
