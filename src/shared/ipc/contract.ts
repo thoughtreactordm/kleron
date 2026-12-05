@@ -535,6 +535,7 @@ export interface IpcInvokeMap {
     prompt: string
     model: string
     format: 'json' | undefined
+    images?: string[]
   }) =>
     | { ok: true; result: string }
     | { ok: false; error: { type: string; message: string; model?: string } }

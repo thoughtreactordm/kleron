@@ -192,7 +192,7 @@ export function normalizeOllamaModelProfile(raw: unknown): OllamaModelProfile {
         }
       ]
     })
-    if (placements.length > 0) profile.placements = placements.sort((a, b) => a.numCtx - b.numCtx)
+    if (placements.length > 0) profile.placements = placements
   }
   if (typeof p.notes === 'string' && p.notes.trim()) profile.notes = p.notes.trim().slice(0, 500)
   return profile
@@ -220,9 +220,28 @@ function pickPlacement(
   numCtx?: number
 ): number | undefined {
   if (!placements?.length || numCtx === undefined) return undefined
-  const exact = placements.find((p) => p.numCtx === numCtx)
-  const chosen = exact ?? placements.find((p) => p.numCtx > numCtx) // sorted ascending
+  // One pass, no sort: the placement measured at this size, else at the next size up.
+  let chosen: OllamaPlacement | undefined
+  for (const p of placements) {
+    if (p.numCtx === numCtx) {
+      chosen = p
+      break
+    }
+    if (p.numCtx > numCtx && (!chosen || p.numCtx < chosen.numCtx)) chosen = p
+  }
   return chosen?.numGpu ?? undefined
+}
+
+/** One model's stored profile, normalized, without normalizing every other model's. */
+function profileOf(profilesRaw: unknown, model: string): OllamaModelProfile {
+  if (!profilesRaw || typeof profilesRaw !== 'object') return {}
+  const key = ollamaModelKey(model)
+  // The last matching entry wins, as in `normalizeOllamaModelProfiles`.
+  let raw: unknown
+  for (const [name, value] of Object.entries(profilesRaw as Record<string, unknown>)) {
+    if (name.trim() && ollamaModelKey(name) === key) raw = value
+  }
+  return raw === undefined ? {} : normalizeOllamaModelProfile(raw)
 }
 
 /**
@@ -238,7 +257,7 @@ export function resolveOllamaRuntime(
   facts: OllamaModelFacts = {},
   override?: OllamaRuntimeOverride
 ): ResolvedOllamaRuntime {
-  const profile = normalizeOllamaModelProfiles(profilesRaw)[ollamaModelKey(model)] ?? {}
+  const profile = profileOf(profilesRaw, model)
 
   // The override goes through the same normalizer as a stored profile, so a bad value is dropped
   // and a number is clamped; the gpt-oss level mapping below then applies to it as well.

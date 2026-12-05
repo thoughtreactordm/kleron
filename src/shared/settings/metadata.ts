@@ -2031,8 +2031,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'ollama.model',
     label: 'Default Model',
     valueType: 'string',
-    default: 'llama3.2',
-    description: 'Default Ollama model for all features.',
+    default: 'gemma3:4b',
+    description:
+      'Default Ollama model for helper features. A missing one falls back to an installed model.',
     group: 'ollama'
   },
   {

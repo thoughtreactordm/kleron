@@ -305,7 +305,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
-  'ollama.model': 'llama3.2',
+  'ollama.model': 'gemma3:4b',
   'ollama.models': {},
   'ollama.numCtx': 16384,
   'ollama.keepAlive': 'default',

@@ -17,8 +17,8 @@ export const agentsApi = {
   mcpLibraryList: () => invokeIpc('mcpLibrary:list'),
 
   // Ollama IPC (OLLA-01)
-  ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
-    invokeIpc('ollama:generate', { prompt, model, format }),
+  ollamaGenerate: (prompt: string, model: string, format?: 'json', images?: string[]) =>
+    invokeIpc('ollama:generate', { prompt, model, format, images }),
   ollamaChat: (
     messages: Array<{ role: string; content: string }>,
     model: string,
