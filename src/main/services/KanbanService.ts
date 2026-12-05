@@ -66,6 +66,11 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'effort',
   'blocked',
   'blockedReason',
+  'wave',
+  'repo',
+  'branch',
+  'prUrl',
+  'ticketKey',
   'order',
   'created',
   'updated'
@@ -361,6 +366,11 @@ export class KanbanService {
       effort: normalizeEffort(input.effort),
       blocked: input.blocked ? true : undefined,
       blockedReason: input.blocked ? normalizeText(input.blockedReason) : undefined,
+      wave: normalizeText(input.wave),
+      repo: normalizeText(input.repo),
+      branch: normalizeText(input.branch),
+      prUrl: normalizeText(input.prUrl),
+      ticketKey: normalizeText(input.ticketKey),
       created: now,
       updated: now,
       order,
@@ -429,6 +439,21 @@ export class KanbanService {
       if (reason && !Object.prototype.hasOwnProperty.call(patch, 'blocked')) {
         card.blocked = true
       }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'wave')) {
+      card.wave = normalizeText(patch.wave)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'repo')) {
+      card.repo = normalizeText(patch.repo)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'branch')) {
+      card.branch = normalizeText(patch.branch)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'prUrl')) {
+      card.prUrl = normalizeText(patch.prUrl)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'ticketKey')) {
+      card.ticketKey = normalizeText(patch.ticketKey)
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
@@ -585,6 +610,11 @@ export class KanbanService {
         fm.blocked === true
           ? normalizeText(typeof fm.blockedReason === 'string' ? fm.blockedReason : undefined)
           : undefined,
+      wave: normalizeText(typeof fm.wave === 'string' ? fm.wave : undefined),
+      repo: normalizeText(typeof fm.repo === 'string' ? fm.repo : undefined),
+      branch: normalizeText(typeof fm.branch === 'string' ? fm.branch : undefined),
+      prUrl: normalizeText(typeof fm.prUrl === 'string' ? fm.prUrl : undefined),
+      ticketKey: normalizeText(typeof fm.ticketKey === 'string' ? fm.ticketKey : undefined),
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
       updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
       order: typeof fm.order === 'number' ? fm.order : 0,
@@ -645,6 +675,11 @@ function serializeCard(card: KanbanCard): string {
     ...(card.effort ? { effort: card.effort } : {}),
     ...(card.blocked ? { blocked: true } : {}),
     ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {}),
+    ...(card.wave ? { wave: card.wave } : {}),
+    ...(card.repo ? { repo: card.repo } : {}),
+    ...(card.branch ? { branch: card.branch } : {}),
+    ...(card.prUrl ? { prUrl: card.prUrl } : {}),
+    ...(card.ticketKey ? { ticketKey: card.ticketKey } : {}),
     order: card.order,
     created: card.created,
     updated: card.updated

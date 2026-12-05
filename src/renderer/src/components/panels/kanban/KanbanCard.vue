@@ -746,8 +746,8 @@ const visibleLabels = computed(() => props.card.labels.slice(0, LABEL_CAP))
 const hiddenLabelCount = computed(() => Math.max(0, props.card.labels.length - LABEL_CAP))
 
 /**
- * Card footer metadata: first-class fields (`effort`, `agent`, `dependsOn`)
- * plus foreign orchestration keys (`branch`, `blocks`) preserved in `card.extra`.
+ * Card footer metadata: first-class fields (`effort`, `agent`, `branch`, `dependsOn`)
+ * plus foreign orchestration keys (`blocks`) preserved in `card.extra`.
  */
 const meta = computed(() => {
   const extra = props.card.extra ?? {}
@@ -757,7 +757,7 @@ const meta = computed(() => {
   return {
     effort: props.card.effort ?? asString(extra.effort),
     agent: props.card.agent ?? asString(extra.agent),
-    branch: asString(extra.branch),
+    branch: props.card.branch ?? asString(extra.branch),
     dependsOn: props.card.dependsOn?.length ? props.card.dependsOn : asStringArray(extra.dependsOn),
     blocks: asStringArray(extra.blocks)
   }

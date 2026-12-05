@@ -537,6 +537,118 @@ describe('KanbanService', () => {
     })
   })
 
+  describe('phase 1 metadata frontmatter (spec-kanban-v2 §4.2)', () => {
+    it('round-trips wave, repo, branch, prUrl, and ticketKey without polluting extra', async () => {
+      const card = await svc.createCard({
+        title: 'Tracked card',
+        wave: ' Wave 1 ',
+        repo: ' api ',
+        branch: ' feat/PROJ-124-paging ',
+        prUrl: ' https://github.com/acme/api/pull/42 ',
+        ticketKey: ' PROJ-124 '
+      })
+
+      expect(card).toMatchObject({
+        wave: 'Wave 1',
+        repo: 'api',
+        branch: 'feat/PROJ-124-paging',
+        prUrl: 'https://github.com/acme/api/pull/42',
+        ticketKey: 'PROJ-124'
+      })
+
+      const fm = parseFrontmatter(
+        fs.readFileSync(cardPath(card.taskId, 'tracked-card'), 'utf8')
+      ).data
+      expect(fm).toMatchObject({
+        wave: 'Wave 1',
+        repo: 'api',
+        branch: 'feat/PROJ-124-paging',
+        prUrl: 'https://github.com/acme/api/pull/42',
+        ticketKey: 'PROJ-124'
+      })
+
+      const fresh = new KanbanService(() => tmp)
+      const fetched = (await fresh.getCard(card.taskId))!
+      expect(fetched).toMatchObject({
+        wave: 'Wave 1',
+        repo: 'api',
+        branch: 'feat/PROJ-124-paging',
+        prUrl: 'https://github.com/acme/api/pull/42',
+        ticketKey: 'PROJ-124'
+      })
+      expect(fetched.extra).toEqual({})
+    })
+
+    it('omits blank values on write', async () => {
+      const card = await svc.createCard({
+        title: 'Blank meta',
+        wave: '   ',
+        repo: '',
+        branch: '',
+        prUrl: ' ',
+        ticketKey: ''
+      })
+
+      const raw = fs.readFileSync(cardPath(card.taskId, 'blank-meta'), 'utf8')
+      expect(raw).not.toMatch(/^(wave|repo|branch|prUrl|ticketKey):/m)
+      expect(card.wave).toBeUndefined()
+      expect(card.repo).toBeUndefined()
+      expect(card.branch).toBeUndefined()
+      expect(card.prUrl).toBeUndefined()
+      expect(card.ticketKey).toBeUndefined()
+    })
+
+    it('updates and clears fields on empty string while preserving foreign keys in extra', async () => {
+      const card = await svc.createCard({
+        title: 'Mutable meta',
+        wave: 'Wave 1',
+        repo: 'web',
+        branch: 'feat/old',
+        prUrl: 'https://github.com/acme/web/pull/1',
+        ticketKey: 'PROJ-10'
+      })
+
+      const file = cardPath(card.taskId, 'mutable-meta')
+      const parsed = parseFrontmatter(fs.readFileSync(file, 'utf8'))
+      parsed.data.customOwner = 'alice'
+      fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
+
+      // Update a subset without disturbing untouched fields or extra.
+      const patched = await svc.updateCard(card.taskId, {
+        wave: 'Wave 2',
+        branch: 'feat/new'
+      })
+      expect(patched).toMatchObject({
+        wave: 'Wave 2',
+        repo: 'web',
+        branch: 'feat/new',
+        prUrl: 'https://github.com/acme/web/pull/1',
+        ticketKey: 'PROJ-10',
+        extra: { customOwner: 'alice' }
+      })
+
+      // Clear all 5 fields with empty strings; foreign key stays intact.
+      const cleared = await svc.updateCard(card.taskId, {
+        wave: '',
+        repo: '',
+        branch: '   ',
+        prUrl: '',
+        ticketKey: ''
+      })
+      expect(cleared.wave).toBeUndefined()
+      expect(cleared.repo).toBeUndefined()
+      expect(cleared.branch).toBeUndefined()
+      expect(cleared.prUrl).toBeUndefined()
+      expect(cleared.ticketKey).toBeUndefined()
+      expect(cleared.extra).toEqual({ customOwner: 'alice' })
+
+      const rawAfter = fs.readFileSync(file, 'utf8')
+      expect(rawAfter).not.toMatch(/^(wave|repo|branch|prUrl|ticketKey):/m)
+      const reread = (await new KanbanService(() => tmp).getCard(card.taskId))!
+      expect(reread.extra).toEqual({ customOwner: 'alice' })
+    })
+  })
+
   describe('atomic writes', () => {
     it('leaves no temp files behind', async () => {
       await svc.createCard({ title: 'A' })

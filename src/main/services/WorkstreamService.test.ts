@@ -365,6 +365,18 @@ describe('WorkstreamService', () => {
       expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)).not.toHaveProperty('spec')
     })
 
+    it('keeps a ticketKey through disk, and an empty one clears it', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'Story', ticketKey: ' PROJ-123 ' })
+      expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)?.ticketKey).toBe('PROJ-123')
+      svc.updateWorkstream(ws.tag, { ticketKey: 'PROJ-456' })
+      expect(svc.getWorkstream(ws.tag)?.ticketKey).toBe('PROJ-456')
+      svc.updateWorkstream(ws.tag, { ticketKey: '' })
+      expect(make({ numberingModel: 'integer' }).getWorkstream(ws.tag)).not.toHaveProperty(
+        'ticketKey'
+      )
+    })
+
     it('assigns ascending order to new workstreams', () => {
       const svc = make({ numberingModel: 'integer' })
       expect(svc.createWorkstream({ name: 'A' }).order).toBe(0)
