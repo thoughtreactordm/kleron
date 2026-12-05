@@ -288,32 +288,50 @@
           />
         </dd>
       </div>
-      <div
-        v-if="card.branch"
-        class="flex min-w-0 items-center gap-2"
-      >
+      <div class="flex min-w-0 items-center gap-2">
         <dt class="w-16 shrink-0">Branch</dt>
-        <dd class="min-w-0">
-          <UTooltip :text="card.branch">
-            <UBadge
-              :label="card.branch"
-              icon="i-lucide-git-branch"
-              variant="subtle"
-              color="neutral"
+        <dd class="flex min-w-0 flex-1 items-center gap-1">
+          <template v-if="card.branch">
+            <UTooltip :text="card.branch">
+              <UBadge
+                :label="card.branch"
+                icon="i-lucide-git-branch"
+                variant="subtle"
+                color="neutral"
+                size="xs"
+                class="max-w-full font-mono"
+                :ui="{ label: 'truncate' }"
+              />
+            </UTooltip>
+          </template>
+          <UButton
+            v-else
+            icon="i-lucide-git-branch-plus"
+            label="Create branch"
+            variant="soft"
+            color="neutral"
+            size="xs"
+            @click="onCreateBranch"
+          />
+          <UTooltip :text="card.branch ? 'Copy branch name' : 'Copy suggested branch name'">
+            <UButton
+              icon="i-lucide-copy"
               size="xs"
-              class="max-w-full font-mono"
-              :ui="{ label: 'truncate' }"
+              variant="ghost"
+              color="neutral"
+              aria-label="Copy branch name"
+              @click="onCopyBranchName"
             />
           </UTooltip>
         </dd>
       </div>
-      <div
-        v-if="card.prUrl"
-        class="flex min-w-0 items-center gap-2"
-      >
+      <div class="flex min-w-0 items-center gap-2">
         <dt class="w-16 shrink-0">PR</dt>
-        <dd class="min-w-0">
-          <UTooltip :text="card.prUrl">
+        <dd class="flex min-w-0 flex-1 items-center gap-1">
+          <UTooltip
+            v-if="card.prUrl"
+            :text="card.prUrl"
+          >
             <UButton
               :label="prLabel"
               icon="i-lucide-git-pull-request"
@@ -324,6 +342,17 @@
               class="max-w-full"
               :ui="{ label: 'truncate' }"
               @click="openPr"
+            />
+          </UTooltip>
+          <UTooltip text="Copy PR title & footer">
+            <UButton
+              icon="i-lucide-copy"
+              :label="card.prUrl ? undefined : 'Copy PR title & footer'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Copy PR title and footer"
+              @click="onCopyPrMeta"
             />
           </UTooltip>
         </dd>
@@ -509,6 +538,18 @@ const prLabel = computed(() => (props.card.prUrl ? prPillLabel(props.card.prUrl)
 
 function openPr(): void {
   if (props.card.prUrl) void openExternal(props.card.prUrl)
+}
+
+function onCreateBranch(): void {
+  void cardMenu.createBranch(props.card)
+}
+
+function onCopyBranchName(): void {
+  void cardMenu.copyBranchName(props.card)
+}
+
+function onCopyPrMeta(): void {
+  void cardMenu.copyPrMeta(props.card)
 }
 
 const dependencies = computed(() =>

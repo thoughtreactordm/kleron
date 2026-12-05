@@ -130,6 +130,27 @@ export async function moveBoardCard(
   startVerifyOnEntry(await svc.moveCard(cardId, status), previousStatus, spaceRootOf(spaceId))
 }
 
+/**
+ * Best-effort auto-capture of a Squad job's git metadata (`branch` / `prUrl`)
+ * back onto its bound card (spec-kanban-v2 §4.2, V10). Skips no-op writes so
+ * repeated transitions do not churn the board watcher.
+ */
+export async function updateBoardCard(
+  spaceId: string,
+  cardId: string,
+  patch: { branch?: string; prUrl?: string }
+): Promise<void> {
+  const svc = await spaceBoard(spaceId)
+  if (!svc) return
+  const card = await svc.getCard(cardId)
+  if (!card) return
+  const update: { branch?: string; prUrl?: string } = {}
+  if (patch.branch && card.branch !== patch.branch) update.branch = patch.branch
+  if (patch.prUrl && card.prUrl !== patch.prUrl) update.prUrl = patch.prUrl
+  if (Object.keys(update).length === 0) return
+  await svc.updateCard(cardId, update)
+}
+
 /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
 export function claimBoardCard(spaceId: string, cardId: string, chatId: string): void {
   const entry = getSpaceEntry(spaceId)

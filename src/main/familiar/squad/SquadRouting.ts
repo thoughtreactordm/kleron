@@ -89,6 +89,12 @@ export interface SquadRoutingDeps {
   board(spaceId: string): Promise<RoutingCard[] | null>
   /** Move a card to a column on the space's board. */
   moveCard(spaceId: string, cardId: string, status: string): Promise<void>
+  /** Best-effort write of a card job's branch or PR URL back onto the card (V10). */
+  updateCard?(
+    spaceId: string,
+    cardId: string,
+    patch: { branch?: string; prUrl?: string }
+  ): Promise<void>
   /**
    * Whether the space's finished cards go through Verify (a `checks.json`,
    * K42). Moving a card there runs its checks; absent means straight to review.
@@ -427,16 +433,28 @@ export class SquadRouting {
    */
   jobChanged(job: Job, from: JobState): void {
     if (this.disposed || !job.cardId) return
-    if (job.state === 'in-review') this.toReview(job)
+    if (job.state === 'running') this.syncCardGit(job)
+    else if (job.state === 'in-review') {
+      this.syncCardGit(job)
+      this.toReview(job)
+    }
     // Landed on its workstream's integration branch: that merge is the card's.
-    else if (job.state === 'done' && job.landedOn) this.follow(job, DONE_STATUS)
+    else if (job.state === 'done' && job.landedOn) {
+      this.syncCardGit(job)
+      this.follow(job, DONE_STATUS)
+    }
     // Finished with no PR (a board job, or a push that failed): the work waits on your check.
-    else if (job.state === 'done' && from === 'running' && !job.prUrl) this.toReview(job)
+    else if (job.state === 'done' && from === 'running' && !job.prUrl) {
+      this.syncCardGit(job)
+      this.toReview(job)
+    }
     // Verify sent it back with the digest (K48): it is being worked again.
     else if (job.state === 'queued' && (from === 'in-review' || from === 'done')) {
       this.follow(job, PICKED_UP_STATUS)
-    } else if (job.state === 'done' && job.prState === 'merged') this.follow(job, DONE_STATUS)
-    else if (job.state === 'stuck') this.holdStuck(job)
+    } else if (job.state === 'done' && job.prState === 'merged') {
+      this.syncCardGit(job)
+      this.follow(job, DONE_STATUS)
+    } else if (job.state === 'stuck') this.holdStuck(job)
     else if (job.state === 'taken-over') this.handOver(job)
     else if (from === 'stuck' && job.state === 'queued') {
       const route = this.routeOfJob(job, ['stuck'])
@@ -445,6 +463,22 @@ export class SquadRouting {
         this.changed()
       }
     }
+  }
+
+  /** Best-effort write of a card job's branch and/or PR URL back onto the card (V10). */
+  private syncCardGit(job: Job): void {
+    if (!job.cardId || !this.deps.updateCard) return
+    const patch: { branch?: string; prUrl?: string } = {}
+    if (job.branch) patch.branch = job.branch
+    if (job.prUrl) patch.prUrl = job.prUrl
+    if (!patch.branch && !patch.prUrl) return
+    this.deps.updateCard(job.spaceId, job.cardId, patch).catch((err: unknown) => {
+      console.warn('[squad] could not capture git metadata on card:', {
+        cardId: job.cardId,
+        spaceId: job.spaceId,
+        err
+      })
+    })
   }
 
   /** `job`'s newest route, in one of `states` (any when omitted). */

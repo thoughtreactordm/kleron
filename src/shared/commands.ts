@@ -828,6 +828,24 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-rocket'
   },
   {
+    id: 'kanban:create-branch',
+    label: 'Create Branch for Card',
+    category: 'Kanban',
+    icon: 'i-lucide-git-branch-plus'
+  },
+  {
+    id: 'kanban:copy-branch-name',
+    label: 'Copy Card Branch Name',
+    category: 'Kanban',
+    icon: 'i-lucide-git-branch'
+  },
+  {
+    id: 'kanban:copy-pr-meta',
+    label: 'Copy Card PR Title & Footer',
+    category: 'Kanban',
+    icon: 'i-lucide-git-pull-request'
+  },
+  {
     id: 'kanban:manage-workstreams',
     label: 'Manage Workstreams',
     category: 'Kanban',

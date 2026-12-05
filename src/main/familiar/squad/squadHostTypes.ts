@@ -94,6 +94,12 @@ export interface SquadHostDeps {
   card(spaceId: string, cardId: string): Promise<SquadCard | null>
   /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
   fileCard?(spaceId: string, input: HandoffInput): Promise<SquadCard>
+  /** Best-effort capture of a job's branch or PR URL back onto its bound Kanban card (V10). */
+  updateCard?(
+    spaceId: string,
+    cardId: string,
+    patch: { branch?: string; prUrl?: string }
+  ): Promise<void>
   /** Hub dispatch (`HubChatsBackend.dispatch`). */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
   /**

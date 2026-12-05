@@ -23,6 +23,7 @@ import { listWorktrees } from '../git/WorktreeService'
 import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
 import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/helpers'
+import { worktreeDirFor } from '../../shared/familiar/squad'
 import {
   SqliteBindingStore,
   bindWorktree,
@@ -61,11 +62,12 @@ function emitChanged(projectPath: string, notice?: TaskBindingsChangedPayload['n
 
 /**
  * Worktree id derived from a branch name, mirroring `WorktreeService.listWorktrees`
- * (`wt/<ts>-<hash>` → `wt-<ts>-<hash>`). The merge/discard handlers only know the
- * branch; the binding is keyed by the worktree id the renderer bound.
+ * (`wt/<ts>-<hash>` → `wt-<ts>-<hash>`, `feat/PROJ-123-foo` → `feat-PROJ-123-foo`).
+ * The merge/discard handlers only know the branch; the binding is keyed by the
+ * worktree id the renderer bound.
  */
 function worktreeIdFromBranch(branch: string): string {
-  return branch.replace('/', '-')
+  return worktreeDirFor(branch)
 }
 
 /**

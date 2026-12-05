@@ -222,6 +222,7 @@ export class SquadPump {
           waitReason: null,
           endedAt: now()
         })
+        if (prUrl) this.captureCardGit(job, { prUrl })
         continue
       }
       // Failed: another attempt in the same worktree, told why, until the tries run out.
@@ -435,11 +436,12 @@ export class SquadPump {
       return
     }
     const ranOn = outcome.brand ?? brand ?? null
+    const branch = outcome.prepared?.branch ?? job.branch
     this.core.update(job.id, {
       state: 'running',
       ...(brief !== job.brief ? { brief } : {}),
       chatId: outcome.chatId,
-      branch: outcome.prepared?.branch ?? job.branch,
+      branch,
       worktree: outcome.prepared?.path ?? job.worktree,
       brand: ranOn,
       paid: !!ranOn && API_BILLED_BRANDS.has(ranOn as AgentBrand),
@@ -448,6 +450,20 @@ export class SquadPump {
       startedAt: job.startedAt ?? this.core.now(),
       waitReason: null,
       parkedBy: null
+    })
+    if (branch) this.captureCardGit(job, { branch })
+  }
+
+  /** Best-effort capture of a job's branch or PR URL onto its bound card (V10). */
+  private captureCardGit(job: Job, patch: { branch?: string; prUrl?: string }): void {
+    if (!job.cardId || !this.deps.updateCard) return
+    if (!patch.branch && !patch.prUrl) return
+    this.deps.updateCard(job.spaceId, job.cardId, patch).catch((err: unknown) => {
+      console.warn('[squad] could not capture git metadata on card:', {
+        cardId: job.cardId,
+        spaceId: job.spaceId,
+        err
+      })
     })
   }
 }

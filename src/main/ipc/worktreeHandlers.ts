@@ -12,8 +12,16 @@ import { handleIpc } from './typedIpc'
 export function registerWorktreeHandlers(): void {
   handleIpc(
     'worktree:create',
-    async (_e, opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
-      WorktreeService.createWorktree(opts)
+    async (
+      _e,
+      opts: {
+        projectPath: string
+        agentLabel: string
+        terminalId: string
+        branchName?: string
+        folderPath?: string
+      }
+    ) => WorktreeService.createWorktree(opts)
   )
 
   // `null` when git can't read the repo (reported once through repo health,

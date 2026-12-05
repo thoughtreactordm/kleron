@@ -195,6 +195,23 @@
             />
           </UDropdownMenu>
 
+          <UDropdownMenu
+            :items="gitMenuItems"
+            :modal="false"
+            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
+          >
+            <UButton
+              block
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-git-branch"
+              label="Git"
+              trailing-icon="i-lucide-chevron-right"
+              class="justify-start"
+            />
+          </UDropdownMenu>
+
           <UButton
             block
             size="sm"
@@ -351,6 +368,9 @@ const setStatusMenuItems = computed(() =>
 )
 const setPriorityMenuItems = computed(() =>
   asDropdown(props.actions.priorityMenuItems(props.card, closePopover))
+)
+const gitMenuItems = computed(() =>
+  asDropdown(props.actions.gitMenuItems(props.card, closePopover))
 )
 const effortMenuItems = computed(() =>
   asDropdown(
