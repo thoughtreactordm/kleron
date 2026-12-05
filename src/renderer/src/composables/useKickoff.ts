@@ -9,7 +9,7 @@ import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
-import { adapterOf, forkSessionFor, resumeSessionFor } from './useAgentConfig'
+import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
 import {
   agentContentForHistory,
   historyBeforeCurrentTurn
@@ -17,7 +17,13 @@ import {
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
-import type { KanbanCard, TaskWorktreeBinding, Workstream } from '@shared/kanban'
+import {
+  TRIAGE_STATUS,
+  type KanbanCard,
+  type TaskWorktreeBinding,
+  type Workstream
+} from '@shared/kanban'
+import { buildWorkstreamRefinementPrompt } from '@shared/kanbanRefinement'
 import {
   effectiveTicketKey,
   formatCardPrMeta,
@@ -202,6 +208,21 @@ export type KickoffCardResult =
   | { status: 'started'; conversationId: string; terminalId: string; worktreeId: string | null }
   | { status: 'orphan-confirm-needed'; existing: TaskWorktreeBinding }
   | { status: 'no-project' }
+  | { status: 'error'; message: string }
+
+/** Options for {@link useKickoff().refineWorkstreamInChat}. */
+export interface RefineWorkstreamOptions {
+  workstream: Workstream
+  agent?: AgentConfig | null
+  effort?: EffortLevel | null
+}
+
+/** Outcome of starting an interactive workstream refinement conversation (V16). */
+export type RefineWorkstreamResult =
+  | { status: 'started'; conversationId: string; terminalId: string }
+  | { status: 'no-project' }
+  | { status: 'chat-unavailable' }
+  | { status: 'no-agent' }
   | { status: 'error'; message: string }
 
 /**
@@ -946,5 +967,152 @@ export function useKickoff() {
     }
   }
 
-  return { kickoff, kickoffCard, resolveStreamCwd }
+  /**
+   * Open a normal chat seeded with a Workstream's ticket snapshot (if bound),
+   * existing local cards, and workspace repos so the user and agent can
+   * interactively refine business case / acceptance criteria and break down
+   * child cards before creating anything (spec-kanban-v2 §5.3.2, V16).
+   */
+  async function refineWorkstreamInChat(
+    opts: RefineWorkstreamOptions
+  ): Promise<RefineWorkstreamResult> {
+    const { workstream } = opts
+    const project = appStore.currentProject
+    if (!project) {
+      toast.add({
+        title: 'No project open',
+        description: 'Open a project folder first to refine a workstream in chat.',
+        color: 'warning',
+        icon: 'i-lucide-folder-open'
+      })
+      return { status: 'no-project' }
+    }
+
+    if (!layoutStore.isPanelAvailable('chat')) {
+      toast.add({
+        title: 'Chat is unavailable',
+        description: 'Chat is not available in the current workspace configuration.',
+        color: 'warning',
+        icon: 'i-lucide-message-square-off'
+      })
+      return { status: 'chat-unavailable' }
+    }
+
+    const agent = opts.agent ?? chatStore.selectedAgent
+    if (!agent) {
+      toast.add({
+        title: 'No agent configured',
+        description: 'Configure or select an agent in Settings to refine workstreams in chat.',
+        color: 'warning',
+        icon: 'i-lucide-bot',
+        actions: [
+          {
+            label: 'Open settings',
+            onClick: () => layoutStore.ensurePanel('settings')
+          }
+        ]
+      })
+      return { status: 'no-agent' }
+    }
+
+    const effort = chatStore.boundedEffort(
+      agent,
+      opts.effort ?? chatStore.effectiveEffortFor(chatStore.currentConversationId)
+    )
+
+    // Ensure the cached external ticket snapshot is loaded when the workstream is bound.
+    let ticket = kanbanStore.ticketSnapshotFor(workstream.tag)?.current ?? null
+    if (!ticket && workstream.ticket && workstream.ticket.provider !== 'link') {
+      const loaded = await kanbanStore.loadTicketSnapshot(workstream.tag).catch(() => null)
+      ticket = loaded?.current ?? null
+    }
+
+    const cards = kanbanStore.allCards.filter(
+      (c) => c.workstream === workstream.tag && c.status !== TRIAGE_STATUS
+    )
+    const repos = workspaceStore.isMultiRoot ? workspaceStore.folders.map((f) => f.name) : undefined
+
+    const prompt = buildWorkstreamRefinementPrompt({
+      workstream,
+      ticket,
+      cards,
+      repos
+    })
+
+    const title = `Refine ${workstream.tag}: ${workstream.name}`
+    chatStore.startNewChat()
+    const conversationId = await chatStore.ensureConversation(title)
+    void layoutStore.showConversationPanel(conversationId)
+
+    const userMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: prompt,
+      displayContent: title,
+      timestamp: new Date().toISOString()
+    }
+    chatStore.addMessage(userMsg)
+    const persisted = await chatStore
+      .persistMessage(conversationId, userMsg)
+      .catch((err: unknown) => {
+        chatStore.reportPersistFailure('saving refinement message')(err)
+        return false
+      })
+    if (persisted === false) {
+      return { status: 'error', message: 'Refinement message could not be saved' }
+    }
+
+    try {
+      if (usesStreamSession(agent, settingsStore)) {
+        const terminalId = `stream:${conversationId}`
+        const streamCwd = await resolveStreamCwd({
+          agent,
+          conversationId,
+          terminalId,
+          fafo: chatStore.fafoFor(conversationId)
+        })
+        await window.api.claudeStreamStart({
+          conversationId,
+          cwd: streamCwd,
+          model: agent.model,
+          effort: effort ?? undefined,
+          brand: agent.brand,
+          agentLabel: agent.label
+        })
+        const session = chatStore.getChatSessionFor(conversationId)
+        session.agentId = agent.id
+        session.brand = agent.brand
+        chatStore.markPersistentStream(conversationId)
+        chatStore.clearSessionEndState(conversationId)
+
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        const sent = await window.api.claudeStreamSendUser(conversationId, prompt)
+        if (!sent) {
+          chatStore.completeAgentMessage(terminalId, false, 'error')
+          notifyError({
+            title: 'Could not start refinement chat',
+            description: 'Agent session rejected the initial refinement prompt.'
+          })
+          return { status: 'error', message: 'Agent session rejected the refinement prompt' }
+        }
+        return { status: 'started', conversationId, terminalId }
+      }
+
+      const tid = await kickoff({
+        agent,
+        prompt,
+        effort,
+        fafo: chatStore.fafoFor(conversationId),
+        userMsgId: userMsg.id
+      })
+      if (!tid) return { status: 'error', message: 'Agent failed to start' }
+      return { status: 'started', conversationId, terminalId: tid }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
+      notifyError({ title: 'Could not start refinement chat', error: err })
+      return { status: 'error', message }
+    }
+  }
+
+  return { kickoff, kickoffCard, refineWorkstreamInChat, resolveStreamCwd }
 }

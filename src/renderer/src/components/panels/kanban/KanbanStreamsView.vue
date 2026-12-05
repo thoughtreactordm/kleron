@@ -79,41 +79,57 @@
             <!-- Header is a plain toggle (no height animation): animating several
                tables at once thrashed the outer virtualizer's ResizeObserver. The
                table simply unmounts when collapsed (v-if), same as before. -->
-            <button
-              type="button"
-              class="flex w-full cursor-pointer select-none items-center gap-1.5 px-1 py-1.5 text-left"
-              :aria-expanded="isOpen(group.key)"
-              @click="setOpen(group.key, !isOpen(group.key))"
-            >
-              <UIcon
-                :name="isOpen(group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                class="size-3.5 text-muted shrink-0"
-              />
-              <UBadge
+            <div class="flex w-full items-center gap-1 px-1 py-1">
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 py-0.5 text-left"
+                :aria-expanded="isOpen(group.key)"
+                @click="setOpen(group.key, !isOpen(group.key))"
+              >
+                <UIcon
+                  :name="isOpen(group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                  class="size-3.5 text-muted shrink-0"
+                />
+                <UBadge
+                  v-if="group.workstream"
+                  :color="workstreamBadgeColor(group.workstream.color)"
+                  variant="subtle"
+                  :label="group.workstream.tag"
+                  class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
+                />
+                <UBadge
+                  v-if="group.workstream?.ticketKey"
+                  icon="i-lucide-ticket"
+                  color="neutral"
+                  variant="outline"
+                  :label="group.workstream.ticketKey"
+                  class="rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
+                />
+                <span class="type-item-title text-highlighted truncate">
+                  {{ group.workstream ? group.workstream.name : 'Unassigned' }}
+                </span>
+                <UBadge
+                  :label="String(group.cards.length)"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                />
+              </button>
+              <UTooltip
                 v-if="group.workstream"
-                :color="workstreamBadgeColor(group.workstream.color)"
-                variant="subtle"
-                :label="group.workstream.tag"
-                class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
-              />
-              <UBadge
-                v-if="group.workstream?.ticketKey"
-                icon="i-lucide-ticket"
-                color="neutral"
-                variant="outline"
-                :label="group.workstream.ticketKey"
-                class="rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
-              />
-              <span class="type-item-title text-highlighted truncate">
-                {{ group.workstream ? group.workstream.name : 'Unassigned' }}
-              </span>
-              <UBadge
-                :label="String(group.cards.length)"
-                variant="soft"
-                color="neutral"
-                size="sm"
-              />
-            </button>
+                text="Copy status summary"
+              >
+                <UButton
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-clipboard-list"
+                  :aria-label="`Copy status summary for ${group.workstream.name}`"
+                  data-testid="stream-copy-summary-btn"
+                  @click.stop="void copyWorkstreamStatusSummary(group.workstream)"
+                />
+              </UTooltip>
+            </div>
 
             <UTable
               v-if="isOpen(group.key)"
@@ -324,6 +340,7 @@ import {
   KANBAN_CARD_MENU,
   preventContextMenuFocusRestore
 } from '@renderer/composables/useKanbanCardMenu'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 
 const props = defineProps<{
   /** Workstreams in registry order (drives one table each). */
@@ -345,6 +362,7 @@ const emit = defineEmits<{
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const workspaceStore = useWorkspaceStore()
+const { copyWorkstreamStatusSummary } = useKanbanCardActions()
 // Provided by KanbanPanel, which also mounts the menu's confirm dialogs.
 const actions = inject(KANBAN_CARD_MENU)!
 

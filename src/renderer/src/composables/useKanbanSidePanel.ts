@@ -8,11 +8,13 @@ export type SidePanelKind = 'card' | 'workstreams' | null
 export interface UseKanbanSidePanelResult {
   activePanel: Ref<SidePanelKind>
   editingCard: ComputedRef<KanbanCard | null>
+  activeWorkstreamTag: Ref<string | null>
   width: ComputedRef<number>
   workstreamCreateOnOpen: Ref<boolean>
   confirmDiscardOpen: Ref<boolean>
   openCard: (taskId: string) => void
   openWorkstreams: (opts?: { create?: boolean }) => void
+  setActiveWorkstreamTag: (tag: string | null) => void
   close: () => void
   /**
    * Run `action` now when the open editor has no unsaved changes; otherwise
@@ -30,6 +32,7 @@ export const MIN_BOARD_WIDTH = 480
 
 const activePanel = ref<SidePanelKind>(null)
 const cardId = ref<string | null>(null)
+const activeWorkstreamTag = ref<string | null>(null)
 const workstreamCreateOnOpen = ref(false)
 const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
@@ -93,11 +96,16 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     })
   }
 
+  function setActiveWorkstreamTag(tag: string | null): void {
+    activeWorkstreamTag.value = tag
+  }
+
   function close(): void {
     if (activePanel.value === null) return
     guardDirty(() => {
       activePanel.value = null
       cardId.value = null
+      activeWorkstreamTag.value = null
     })
   }
 
@@ -113,11 +121,13 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
   return {
     activePanel,
     editingCard,
+    activeWorkstreamTag,
     width,
     workstreamCreateOnOpen,
     confirmDiscardOpen,
     openCard,
     openWorkstreams,
+    setActiveWorkstreamTag,
     close,
     guardDirty,
     resolveDiscard,

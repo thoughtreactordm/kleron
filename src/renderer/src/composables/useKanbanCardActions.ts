@@ -1,11 +1,12 @@
 import { notifyError } from '@renderer/utils/notifyError'
-import type { KanbanCard } from '@shared/kanban'
+import { TRIAGE_STATUS, type KanbanCard, type Workstream } from '@shared/kanban'
 import {
   formatCardPrClipboardText,
   formatCardPrMeta,
   resolveWorkspaceFolder,
   suggestCardBranchName
 } from '@shared/kanbanGit'
+import { formatWorkstreamStatusSummary } from '@shared/kanbanSummary'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { UNASSIGNED_WORKSTREAM, useKanbanStore } from '@renderer/stores/kanban'
@@ -30,6 +31,7 @@ export function useKanbanCardActions(): {
   createCardBranch: (card: KanbanCard) => Promise<boolean>
   copyCardBranchName: (card: KanbanCard) => Promise<boolean>
   copyCardPrMeta: (card: KanbanCard) => Promise<boolean>
+  copyWorkstreamStatusSummary: (workstream: Workstream) => Promise<boolean>
   openInBoard: (taskId: string) => void
   openWorkstream: (tag: string) => void
 } {
@@ -197,12 +199,48 @@ export function useKanbanCardActions(): {
     }
   }
 
+  /** Copy a zero-AI markdown status summary for a workstream (spec-kanban-v2 §5.3.4, V5). */
+  async function copyWorkstreamStatusSummary(workstream: Workstream): Promise<boolean> {
+    const cards = kanban.allCards.filter(
+      (c) => c.workstream === workstream.tag && c.status !== TRIAGE_STATUS
+    )
+    const ticket = kanban.ticketSnapshotFor(workstream.tag)?.current ?? null
+    const summary = formatWorkstreamStatusSummary({
+      workstream,
+      cards,
+      columns: kanban.columns,
+      ticket,
+      isMultiRepo: workspaceStore.isMultiRoot
+    })
+    try {
+      const ok = await copyToClipboard(summary)
+      if (!ok) {
+        notifyError({
+          title: 'Could not copy status summary',
+          description: 'Clipboard write did not take effect. Try again.'
+        })
+        return false
+      }
+      toast.add({
+        title: 'Status summary copied',
+        description: `${workstream.tag} · ${workstream.name}`,
+        icon: 'i-lucide-clipboard-check',
+        color: 'success'
+      })
+      return true
+    } catch (error) {
+      notifyError({ title: 'Could not copy status summary', error })
+      return false
+    }
+  }
+
   return {
     pinToChat,
     requestDelete,
     createCardBranch,
     copyCardBranchName,
     copyCardPrMeta,
+    copyWorkstreamStatusSummary,
     openInBoard,
     openWorkstream
   }
