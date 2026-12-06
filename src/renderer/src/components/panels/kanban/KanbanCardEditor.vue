@@ -299,8 +299,19 @@
     </div>
 
     <!-- Body. The slideout read view owns preview; this form is always the editor. -->
-    <div class="flex items-center px-3 py-1.5 border-t border-default shrink-0">
+    <div
+      class="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-default shrink-0"
+    >
       <span class="text-xs font-medium text-muted">Body</span>
+      <UButton
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        icon="i-lucide-file-text"
+        label="Insert template"
+        data-testid="insert-body-template-btn"
+        @click="insertBodyTemplate"
+      />
     </div>
 
     <div class="relative min-h-0 flex-1">
@@ -400,6 +411,25 @@ const LABEL_DELIMITER = /[,\n]/
 
 /** Kept in script rather than a template literal prop (vue-tsc 3.3 `//` bug). */
 const PR_URL_PLACEHOLDER = 'https://github.com/org/repo/pull/412'
+
+/** Lightweight structured markdown scaffold for card descriptions (spec-kanban-v2 §5.3.3). */
+const CARD_BODY_TEMPLATE = [
+  '## Business case',
+  '',
+  '## Acceptance criteria',
+  '- [ ] ',
+  '',
+  '## Notes',
+  ''
+].join('\n')
+
+function insertBodyTemplate(): void {
+  if (!form.body.trim()) {
+    form.body = CARD_BODY_TEMPLATE
+  } else {
+    form.body = `${form.body.trimEnd()}\n\n${CARD_BODY_TEMPLATE}`
+  }
+}
 
 // ── Form state ──────────────────────────────────────────────────────────────
 const form = reactive({

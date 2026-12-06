@@ -870,6 +870,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-refresh-cw'
   },
   {
+    id: 'kanban:copy-workstream-summary',
+    label: 'Kanban: Copy workstream status summary',
+    category: 'Kanban',
+    icon: 'i-lucide-clipboard-list'
+  },
+  {
     id: 'kanban:move-card-up',
     label: 'Move Selected Card Up',
     category: 'Kanban',

@@ -124,11 +124,20 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () => [view.value, selectedTag.value] as const,
+  ([currentView, tag]) => {
+    sidePanel.setActiveWorkstreamTag(currentView === 'detail' ? tag : null)
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   sidePanel.registerDirty(dirty)
 })
 
 onUnmounted(() => {
   sidePanel.registerDirty(ref(false))
+  sidePanel.setActiveWorkstreamTag(null)
 })
 </script>

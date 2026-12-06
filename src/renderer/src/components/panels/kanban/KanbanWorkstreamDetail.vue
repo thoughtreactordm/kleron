@@ -84,6 +84,38 @@
           </div>
         </div>
 
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UTooltip
+            v-if="chatAvailable"
+            :text="
+              refineAgent
+                ? 'Open a chat seeded with this workstream and its cards to sharpen scope and break down tasks'
+                : 'Configure an agent in Settings to refine in chat'
+            "
+          >
+            <UButton
+              size="xs"
+              variant="soft"
+              color="primary"
+              icon="i-lucide-sparkles"
+              label="Refine / Break down in chat"
+              :loading="refining"
+              :disabled="!refineAgent"
+              data-testid="refine-workstream-chat-btn"
+              @click="void handleRefineInChat()"
+            />
+          </UTooltip>
+          <UButton
+            size="xs"
+            variant="soft"
+            color="neutral"
+            icon="i-lucide-clipboard-list"
+            label="Copy status summary"
+            data-testid="copy-workstream-summary-btn"
+            @click="void copyWorkstreamStatusSummary(workstream)"
+          />
+        </div>
+
         <KanbanWorkstreamTicketSection
           v-if="workstream.ticket"
           :workstream="workstream"
@@ -169,11 +201,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Workstream } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useKickoff } from '@renderer/composables/useKickoff'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { workstreamColorName } from '@renderer/utils/workstreamLabel'
@@ -197,7 +234,28 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const chatStore = useChatStore()
+const layoutStore = useLayoutStore()
+const { availableAgents } = useAgentConfig()
+const { refineWorkstreamInChat } = useKickoff()
+const { copyWorkstreamStatusSummary } = useKanbanCardActions()
 const trackersEnabled = computed(() => settingsStore.get('trackers.enabled'))
+const chatAvailable = computed(() => layoutStore.isPanelAvailable('chat'))
+const refineAgent = computed(() => chatStore.selectedAgent ?? availableAgents.value[0] ?? null)
+const refining = ref(false)
+
+async function handleRefineInChat(): Promise<void> {
+  if (!workstream.value || refining.value) return
+  refining.value = true
+  try {
+    await refineWorkstreamInChat({
+      workstream: workstream.value,
+      agent: refineAgent.value
+    })
+  } finally {
+    refining.value = false
+  }
+}
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const singularLower = computed(() => typeName.value.toLowerCase())

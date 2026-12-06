@@ -12,7 +12,8 @@ import { useKanbanSidePanel } from '../useKanbanSidePanel'
 import { useKanbanCardActions } from '../useKanbanCardActions'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useKanbanCardMoves, type KanbanMoveDirection } from '../useKanbanCardMoves'
-import type { KanbanCard } from '@shared/kanban'
+import type { KanbanCard, Workstream } from '@shared/kanban'
+import KanbanWorkstreamPickerModal from '@renderer/components/panels/kanban/KanbanWorkstreamPickerModal.vue'
 
 export function useKanbanCommands(): void {
   const appStore = useAppStore()
@@ -23,7 +24,9 @@ export function useKanbanCommands(): void {
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
   const sidePanel = useKanbanSidePanel()
-  const { createCardBranch, copyCardBranchName, copyCardPrMeta } = useKanbanCardActions()
+  const { createCardBranch, copyCardBranchName, copyCardPrMeta, copyWorkstreamStatusSummary } =
+    useKanbanCardActions()
+  const overlay = useOverlay()
   const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
@@ -265,6 +268,54 @@ export function useKanbanCommands(): void {
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))
+
+  registerAction('kanban:copy-workstream-summary', async () => {
+    if (noProject()) return
+    if (!kanbanStore.workstreamSnapshot) {
+      await kanbanStore.loadWorkstreams()
+    }
+    const workstreams = kanbanStore.workstreams
+    if (workstreams.length === 0) {
+      toast.add({
+        title: 'No workstreams yet',
+        description: 'Create a workstream first to copy a status summary.',
+        color: 'warning',
+        icon: 'i-lucide-layers'
+      })
+      return
+    }
+
+    // Prefer the workstream open in the detail panel, then the active card's workstream,
+    // then the sole workstream, else prompt the user to pick one.
+    let target: Workstream | undefined
+    if (sidePanel.activePanel.value === 'workstreams' && sidePanel.activeWorkstreamTag.value) {
+      target = kanbanStore.workstreamByTag(sidePanel.activeWorkstreamTag.value)
+    }
+    if (!target) {
+      const card =
+        kanbanStore.selectedCards.length === 1
+          ? kanbanStore.selectedCards[0]
+          : sidePanel.editingCard.value
+      if (card?.workstream) {
+        target = kanbanStore.workstreamByTag(card.workstream)
+      }
+    }
+    if (!target && workstreams.length === 1) {
+      target = workstreams[0]
+    }
+    if (!target) {
+      const picked = (await overlay
+        .create(KanbanWorkstreamPickerModal, {
+          destroyOnClose: true,
+          props: { workstreams }
+        })
+        .open()) as Workstream | null | undefined
+      if (!picked) return
+      target = picked
+    }
+
+    await copyWorkstreamStatusSummary(target)
+  })
 
   registerAction('kanban:import-ticket', () => {
     if (noProject()) return
