@@ -147,6 +147,8 @@ These go in `src/main/kleron-tools/model.ts`, registered in `KLERON_TOOLS`:
 
 Agents and inspectors call the same `ProjectModelService` methods.
 
+- **As built (WS3-17):** records are named by `"<type>/<id>"` refs (the same form as the `entity` card preview; split at the first `/`). `kleron_model_types` gives one field line per type (`name*: string`, `categoryId*: string → category`), not the schema. Query rows cut strings past 160 characters; `kleron_model_get` returns the record whole. `kleron_model_write` takes `{ ref, set?, unset?, create? }`, refuses a read-only type, a missing record or a no-op write without asking, and its approval card (`ChatModelWritePreview.vue`) shows each changed field's before and after. The service resolves by PM root (`projectModelForRoot`), so a model is served only while its space is open. The tools follow `panels.enabled.inspector` and are curated for the http-agentic loop.
+
 ### 4.4 SDK v2
 
 New members, all requiring `apiVersion: 2`:

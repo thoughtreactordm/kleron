@@ -230,7 +230,13 @@
         >
           {{ req.description }}
         </p>
+        <ChatModelWritePreview
+          v-if="modelWritePreview(req)"
+          :preview="modelWritePreview(req)!"
+          class="mx-3 mb-2"
+        />
         <pre
+          v-else
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
           >{{ inputPreview(req) }}</pre>
         <div
@@ -301,8 +307,14 @@ import type { PermissionRequest } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
 import ChatPlanCard from './ChatPlanCard.vue'
+import ChatModelWritePreview from './ChatModelWritePreview.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
-import { permissionCardActions, toolResumeText, type PermissionCardActions } from './permissionCard'
+import {
+  modelWritePreview,
+  permissionCardActions,
+  toolResumeText,
+  type PermissionCardActions
+} from './permissionCard'
 
 const props = defineProps<{
   requests: PermissionRequest[]

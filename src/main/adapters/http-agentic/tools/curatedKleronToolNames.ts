@@ -38,6 +38,11 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_wiki_search',
   'kleron_wiki_create',
   'kleron_wiki_update',
+  // Project model (WS3-17): compact text rows, and the write is approval-gated.
+  'kleron_model_types',
+  'kleron_model_query',
+  'kleron_model_get',
+  'kleron_model_write',
   // Chat history FTS. Text-only and cheap — it returns snippets, not whole
   // messages, unless the caller opts in.
   'kleron_chat_search',
