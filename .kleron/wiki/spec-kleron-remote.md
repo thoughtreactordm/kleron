@@ -5,7 +5,7 @@ updated: '2026-10-01T02:16:55.751Z'
 ---
 # Spec: Kleron Remote (phone access to chats and the board)
 
-**2026-12-06:** the product layer of this spec (its §3.5 screens, D6 and D9/D10) is superseded by [[spec-kleron-pocket]], which drops the transcript surface for a distilled Decide / Watch / Capture one built on the Hub, Spaces and Familiars. The transport layer here (D1–D5, D7, D8, D11–D14, §4, §5, §10) carries forward unchanged and is still the reference. §9's audit of the existing remote features also stands.
+**2026-12-06:** superseded in part by [[spec-kleron-pocket]], which drops the transcript surface for a distilled Decide / Watch / Capture one built on the Hub, Spaces and Familiars, and is a **native Android app rather than a PWA** (owner's call). Superseded: §3.5's screens, §3.6's Web Push, D6, D9, D10, **D4** (the gateway no longer serves the app) and the **cookie and Origin/CSRF half of D11** (a bearer token in the Android Keystore replaces it). Carried forward and still the reference: D1–D3, D5, D7, D8, D11's device registry, D12–D14, §4 and §5. D1's Tailscale choice stands, but no longer because a LAN origin is not a secure context — that constraint was the browser's. §9's audit of the existing remote features also stands.
 
 Workstream: proposed, not created (WS25 and WS26 are taken, so card IDs below use `R<phase>-<n>` placeholders). Status: draft 2026-09-30, cards not cut. Covers a phone PWA that pairs with a desktop running Kleron to read and drive chats, pick agents and models, answer permission prompts, and work the kanban board.
 
