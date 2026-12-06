@@ -41,7 +41,7 @@ This spec adds three things:
 - Panel: a Dockview tab `widget:<id>` via `layout.openWidgetPanel`, placed by `resolvePosition`, listed in the add-panel catalog and the command palette.
 - One iframe per widget, shared by the flyout and the panel.
 - One panel per id: `singleton: false` is ignored.
-- Panel widgets can't pop out (`withHostingLimits`).
+- Panel widgets can't pop out (`withHostingLimits`), and that stays (§4.5).
 - The registry is app-scoped, not per space. Layout persists per project path.
 
 **SDK (`kleron-widget://<id>/__kleron.js`):**
@@ -174,7 +174,7 @@ New members, all requiring `apiVersion: 2`:
 - `fs.list` result cap (SEC-9).
 - The consent screen and re-approval when permissions expand (W5).
 - Builtin id collisions: a reserved id becomes a discovery error naming the clash, not a silent skip.
-- Panel widgets become poppable: add the widget host to `PopoutShell.vue`'s `PANEL_COMPONENTS`, keeping one iframe that moves with the panel.
+- Panel widgets stay docked (decided 2026-12-06). Pop-outs are separate `BrowserWindow`s, so the widget's one iframe can't move into one, and a second instance would split the panel's state from the bar's badge and flyout. `withHostingLimits` keeps `poppable = false` for widget panels. Revisit only alongside a host-synced state model that lets two instances share state.
 
 ### 4.6 Creating widgets: UI for people and agents
 

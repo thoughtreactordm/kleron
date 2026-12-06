@@ -202,7 +202,7 @@ Deny by default. Every iframe → host message is `{ type, widgetId, requestId, 
 | `theme` | (always) | Host pushes `WidgetTheme` (`{ colorMode, vars }`) on `widget:ready` and every repaint: concrete values for every `--kleron-*` token and every `bridge.css` alias (`--ui-bg`, `--ui-primary`, `--radius-md`, …), resolved in `theme/widgetTheme.ts`. The SDK writes `vars` + `color-scheme` + a `dark`/`light` class onto the widget's `<html>`; `kleron.theme` / `onTheme(cb)` (replays) for JS consumers. Widgets must not scrape parent CSS |
 | `contextCards` | `permissions['contextCards']` (default **true**) | Existing `widget:createContextCard` → `useContextCardsStore`. The widget→chat contract |
 | `shell.openExternal` | `permissions['shell.openExternal']` | Existing. **http(s) only** in main (`widgetHandlers.ts:42-44` currently forwards any string) |
-| `fs.widget` | `permissions['fs.widget']` | Read/write/list confined to `~/.kleron/widgets/<id>/data/`. Implemented in main, like ArtifactStoreService |
+| `fs.widget` | `permissions['fs.widget']` | Read/write/list confined to `~/.kleron/widgets/<id>/data/`. Implemented in main, like ArtifactStoreService. Read and write cap a file at 5 MB (`too large`); `fs.list` returns at most 1000 entries and flags a cut-short result: the resolved array carries `truncated: true` |
 | `settings.read` | `permissions['settings.read']` | Read-only. Allowlist (`WIDGET_SAFE_SETTINGS_KEYS`): `appearance.colorMode`, `theme.name`, `theme.darkSurface`, `editor.fontSize`, `editor.fontFamily`, `editor.tabSize`, `editor.formatOnSave`. The `appearance.primaryColor` / `secondaryColor` keys this row once listed were replaced by the theme-token layer. **No secrets, no MCP, no paths** |
 | `network` | `permissions.network` | CSP `connect-src` / `img-src` on the protocol response. Empty = no remote. Not a bridge method |
 
@@ -248,6 +248,15 @@ window.kleron = kleron
 ```
 
 Host listener: drop messages whose `event.source` is not the iframe and whose `event.origin` is not `kleron-widget://<id>`. **No `'*'`**.
+
+### Trust boundary
+
+Two checks, one in each process, and each trusts something the other proves:
+
+- **Renderer** (`stores/widgets.ts`): a message counts only when `event.source` is the widget's own iframe, `event.origin` is `kleron-widget://<id>`, and `msg.widgetId` equals that id. It then forwards `{ widgetId, name, args }` over `widgets:call`, with the id it bound to the iframe, not one read from the message.
+- **Main** (`widgetCapabilities.ts`): re-derives the grants from its own registry (`widgetRegistry.grantsFor(widgetId)`, built from the manifests discovery accepted) and confines every path to that widget's data jail. It never takes a grant from the renderer, but it **trusts the renderer-supplied `widgetId`**: `widgets:call` carries no proof of which iframe asked.
+
+So a widget can only act as itself as long as the renderer's checks hold. Code running in the renderer itself (a compromised app renderer, not a widget) could name any registered widget and use that widget's grants. That is inside the app's trust boundary already, so v1 accepts it; binding the call to the requesting frame in main is the fix if the renderer ever stops being trusted.
 
 ---
 

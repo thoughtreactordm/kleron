@@ -4,6 +4,7 @@ import {
   widgetHasPanelSurface,
   widgetHasGadgetSurface,
   evaluateRule,
+  BUILTIN_WIDGET_IDS,
   type WidgetManifest
 } from '../widgets'
 import { validateWidgetManifest, isSafeRelativePath } from '../widgetPolicy'
@@ -51,7 +52,16 @@ describe('validateWidgetManifest', () => {
   it('rejects a collision with a builtin id (builtins win)', () => {
     const r = validateWidgetManifest(demo({ id: 'todo' }), 'todo')
     expect(r.ok).toBe(false)
-    expect(r.ok ? '' : r.error).toMatch(/built-in/)
+    expect(r.ok ? '' : r.error).toBe(
+      'id "todo" is reserved by a built-in widget. Rename the folder and its manifest id'
+    )
+  })
+
+  it('names the clash for every reserved builtin id', () => {
+    for (const id of BUILTIN_WIDGET_IDS) {
+      const r = validateWidgetManifest(demo({ id }), id)
+      expect(r.ok ? '' : r.error).toContain(`"${id}" is reserved`)
+    }
   })
 
   it('fails closed on an unknown permission key', () => {
