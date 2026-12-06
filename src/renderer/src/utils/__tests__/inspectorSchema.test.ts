@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ModelRecord, ModelType } from '@shared/projectModel'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
@@ -8,7 +10,10 @@ import {
   getPath,
   setPath,
   tableColumns,
+  timelineFields,
   titleKey,
+  treeParentField,
+  buildRecordTree,
   type FieldSpec
 } from '../inspectorSchema'
 import { buildEntityCard } from '../entityContextCard'
@@ -268,5 +273,104 @@ describe('readInspectorParams', () => {
       recordId: 'a',
       view: 'form'
     })
+  })
+})
+
+describe('readInspectorParams: tree and timeline (WS3-19)', () => {
+  it('keeps a list view and refuses an unknown one', () => {
+    expect(readInspectorParams({ typeId: 'place', view: 'tree' }).view).toBe('tree')
+    expect(readInspectorParams({ typeId: 'event', view: 'timeline' }).view).toBe('timeline')
+    expect(readInspectorParams({ typeId: 'event', view: 'graph' }).view).toBe('table')
+  })
+})
+
+// The second domain: the story-vault fixture's own model.json and schemas.
+const VAULT = join(__dirname, '../../../../main/services/projectModel/__fixtures__/story-vault')
+
+function vaultType(id: string): ModelType {
+  const model = JSON.parse(readFileSync(join(VAULT, '.kleron/model.json'), 'utf8')) as {
+    types: Record<string, { label: string; schema: string; relations?: Record<string, string> }>
+  }
+  const decl = model.types[id]
+  return {
+    id,
+    label: decl.label,
+    schema: JSON.parse(readFileSync(join(VAULT, decl.schema), 'utf8')),
+    source: { kind: 'frontmatter', glob: '' },
+    writable: true,
+    idStable: true,
+    relations: decl.relations ?? {},
+    diagnostics: []
+  }
+}
+
+describe('tree and timeline fields on the story vault', () => {
+  it('nests places by their self-relation, and nothing else', () => {
+    expect(treeParentField(vaultType('place'))).toBe('region')
+    // `allies` points back at character but is a list, not a parent.
+    expect(treeParentField(vaultType('character'))).toBeUndefined()
+    expect(treeParentField(vaultType('event'))).toBeUndefined()
+  })
+
+  it('times events by date fields, then order-named integers, never a plain count', () => {
+    expect(timelineFields(vaultType('event'))).toEqual([
+      { key: 'date', label: 'Date', kind: 'date' },
+      { key: 'endDate', label: 'End Date', kind: 'date' },
+      { key: 'chapter', label: 'Chapter', kind: 'order' }
+    ])
+    expect(timelineFields(vaultType('character')).map((f) => f.key)).toEqual(['born'])
+    // `population` is an integer, but not an order.
+    expect(timelineFields(vaultType('place'))).toEqual([])
+  })
+})
+
+describe('buildRecordTree', () => {
+  const rec = (id: string, parent?: string): ModelRecord => ({
+    ref: { typeId: 'place', recordId: id, spaceId: 's' },
+    title: id,
+    data: parent ? { region: parent } : {}
+  })
+  const shape = (nodes: ReturnType<typeof buildRecordTree<ModelRecord>>): unknown =>
+    nodes.map((n) =>
+      n.children.length ? { [n.record.ref.recordId]: shape(n.children) } : n.record.ref.recordId
+    )
+
+  it('nests by parent and keeps sibling order', () => {
+    const tree = buildRecordTree(
+      [rec('harrowgate', 'the-reach'), rec('saltmarsh', 'the-reach'), rec('the-reach')],
+      'region'
+    )
+    expect(shape(tree)).toEqual([{ 'the-reach': ['harrowgate', 'saltmarsh'] }])
+  })
+
+  it('keeps a record whose parent is missing or itself at the root', () => {
+    expect(shape(buildRecordTree([rec('a', 'gone'), rec('b', 'b')], 'region'))).toEqual(['a', 'b'])
+  })
+
+  it('breaks a cycle at the root without dropping records hanging off it', () => {
+    const tree = buildRecordTree([rec('a', 'b'), rec('b', 'a'), rec('c', 'a')], 'region')
+    expect(shape(tree)).toEqual([{ a: ['c'] }, 'b'])
+  })
+})
+
+describe('buildEntityCard on a front-matter record', () => {
+  it('shows the body as prose after the fields, not JSON-escaped', () => {
+    const card = buildEntityCard(
+      {
+        ref: { typeId: 'character', recordId: 'mira-vell', spaceId: 's' },
+        title: 'Mira Vell',
+        data: {
+          name: 'Mira Vell',
+          role: 'protagonist',
+          $body: 'A mapmaker.\n\nShe keeps "true" maps.\n'
+        }
+      },
+      { id: 'character', label: 'Character' },
+      'inspector-1'
+    )
+    expect(card.preview).toBe(
+      'Record character/mira-vell\n{\n  "name": "Mira Vell",\n  "role": "protagonist"\n}\n\nA mapmaker.\n\nShe keeps "true" maps.'
+    )
+    expect(card.content).toHaveProperty('$body')
   })
 })

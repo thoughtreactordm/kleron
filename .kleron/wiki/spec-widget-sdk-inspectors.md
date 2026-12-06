@@ -84,7 +84,7 @@ This spec adds three things:
 | W8 | Versioning | `apiVersion: 2` is **additive**. v1 widgets keep working unchanged; new permissions and SDK members require v2. |
 | W9 | No project code runs to discover schemas | Adapters read **declarative sources only**: JSON Schema, a SQLite schema read-only, front-matter collections with a schema file, JSON/YAML/TOML data. Kleron never imports or evaluates project TS or JS. Zod schemas arrive as JSON Schema emitted at build time (§6 Q2). |
 | W10 | Out of scope | A marketplace, remote or npm install, widget-registered tools or commands, a `WebContentsView` widget host (rejected in v1), and settings writes. |
-| W11 | Tiers | The inspector panel is `minTier: 'advanced'` at first (`panels.enabled.inspector`), moving to `nimble` once the second domain is validated (P5). Project-local widgets follow `widgets.enabled`. Record both in the `spec-experience-modes` tier table. |
+| W11 | Tiers | The inspector panel was `minTier: 'advanced'` at first (`panels.enabled.inspector`). **It moved to `nimble` in WS3-19**, after the worldbuilding vault validated the model (§8). Project-local widgets follow `widgets.enabled`. Record both in the `spec-experience-modes` tier table. |
 
 ## 4. Design
 
@@ -125,16 +125,18 @@ WS3-15 notes: IPC is `model:state|query|get|write|subscribe|unsubscribe` plus th
 
 ### 4.2 Built-in inspectors
 
-- **New panel kind:** `inspector`, `multiInstance`, with params `{ typeId, recordId?, view: 'table' | 'form' | 'tree' }`. It goes into `PANEL_METADATA`, `PanelHost.vue` and `PopoutShell.vue` (inspectors can pop out).
+- **New panel kind:** `inspector`, `multiInstance`, with params `{ typeId, recordId?, view: 'table' | 'form' | 'tree' | 'timeline' }`. It goes into `PANEL_METADATA`, `PanelHost.vue` and `PopoutShell.vue` (inspectors can pop out).
 - **Views:**
   - **Table:** `UTable`, columns from the schema, sort and filter, row selection.
   - **Form:** `UForm`, generated from JSON Schema. Unsupported schema constructs fall back to a CodeMirror JSON field.
   - **Tree:** `UTree`, for types with a parent field.
-  - Graph, timeline and media grid come later.
+  - **Timeline:** `UTimeline`, for types with a date or order field.
+  - Graph and media grid come later.
 - **Selection:** selecting a row emits an `entity` context card (W6).
 - **Agent edits:** these land live through change events. A record the user is editing shows a conflict prompt, reusing the Prose agent-edit pattern.
+- **As built (WS3-19):** `InspectorTree` and `InspectorTimeline` read the whole type (`queryAllRecords`, capped at 2,000 with a notice) and share `InspectorRecordToolbar` (open, add to chat). The **parent field** is the first top-level single-string field whose `relations` entry points at the type itself (`place.region → place`); a list self-relation (`character.allies`) doesn't count. A parent that doesn't resolve, or that closes a cycle, leaves the record at the root. **Timeline fields** are top-level `date`/`date-time` strings, then integers named for an order (`order`, `position`, `chapter`, `episode`, `scene`, `act`…); a plain count like `population` isn't one. With more than one, a picker chooses; the value shows as written and records without one sort last. Each view tab only appears when the type has its field. One click selects in all three list views, a second click within 400 ms opens the form, and the form's Back returns to the view it came from.
 - **Standing policy:** ship command palette entries ("Open inspector…", "Inspect type…"), a shortcut and the `panels.enabled.inspector` key with its control in `SettingsLayout.vue`.
-- **As built (WS3-16):** `InspectorPanel.vue` with `InspectorTable`/`InspectorForm` under `components/panels/inspector/`; the schema walker is `utils/inspectorSchema.ts`; opens go through `openInspector` (`composables/useInspectorPanel.ts`), which reuses a panel already showing the same type and view. "Inspect Type…" is a prefix-less palette scope over the model's types (`Ctrl+Alt+I`); "Open Inspector…" opens one on its type picker (bindable, unbound). Selecting a row registers it with the panel's selection provider (so Pin Selection pins it), the toolbar's Add to chat pins it, and dragging the title cell drops it into chat as an `entity` card (`source.metadata.ref` holds the `RecordRef`). The form validates with `z.fromJSONSchema` minus `$body`, saves the changed top-level fields only (`diffRecord`), and shows the ProseDiskAlert-style Keep mine / Take theirs / Compare prompt when a dirty record changes underneath it. Dates use `UInput type="date"` / `"datetime-local"` rather than `UInputDate`, because `@internationalized/date` isn't a direct dependency; switch when it becomes one. Tree view and the `kleron.workstream` dogfood type are not in WS3-16.
+- **As built (WS3-16):** `InspectorPanel.vue` with `InspectorTable`/`InspectorForm` under `components/panels/inspector/`; the schema walker is `utils/inspectorSchema.ts`; opens go through `openInspector` (`composables/useInspectorPanel.ts`), which reuses a panel already showing the same type and view. "Inspect Type…" is a prefix-less palette scope over the model's types (`Ctrl+Alt+I`); "Open Inspector…" opens one on its type picker (bindable, unbound). Selecting a row registers it with the panel's selection provider (so Pin Selection pins it), the toolbar's Add to chat pins it, and dragging the title cell drops it into chat as an `entity` card (`source.metadata.ref` holds the `RecordRef`). The form validates with `z.fromJSONSchema` minus `$body`, saves the changed top-level fields only (`diffRecord`), and shows the ProseDiskAlert-style Keep mine / Take theirs / Compare prompt when a dirty record changes underneath it. Dates use `UInput type="date"` / `"datetime-local"` rather than `UInputDate`, because `@internationalized/date` isn't a direct dependency; switch when it becomes one. The tree view landed in WS3-19; the `kleron.workstream` dogfood type is not built yet.
 - **Dogfood target:** a small `model.json` in a scratch project and one Kleron-internal type that's already typed data on disk (e.g. workstreams) — read-only, to prove the views.
 
 ### 4.3 Agent tools
@@ -365,4 +367,29 @@ Don't use file events:
 
 **Q4: yes for reading, as built-in types; never for writing.** Kanban cards, wiki docs and workstreams appear as reserved, read-only types (`kleron.card`, `kleron.doc`, `kleron.workstream`; dotted ids can't collide with `model.json` ids, which disallow dots). That puts them on one table, selection and `entity` context-card path. Writes stay with their own services and tools (`kleron_kanban_*`, `kleron_wiki_*`), which carry lifecycle rules (moves, worktree binding, approvals) the generic `kleron_model_write` must not bypass.
 - `kleron.workstream` is the §4.2 dogfood type and lands in P2 (WS3-16).
-- Cards and docs follow in P5 (WS3-19).
+- Cards and docs were planned for P5 (WS3-19) but are not in that card's scope; they need their own card.
+
+## 8. Second domain findings (WS3-19, 2026-12-06)
+
+The `story-vault` fixture (front-matter `character`, `place`, `event`) was used as a working project in a headless dev build, in Nimble mode. Browsing, tree and timeline, editing in the form, selecting into chat (toolbar, Pin Selection, drag) and writes landing live all worked. The `kleron_model_*` tools were exercised against the vault in `modelTools.test.ts` (types, search by prose, front-matter edit, create with a `$body`). **The model holds up with no runtime and the schema in front matter**, so W11's tier move went ahead.
+
+**Fixed in WS3-19**
+
+- **The agent's "no model" hint was web-only.** `NO_MODEL` showed only a `json-dir` `product` example. It now also shows a front-matter `character` example and says the schema covers the YAML fields while the body is `$body`.
+- **Relation pickers read one page.** A target type with more than 200 records lost the rest, and the order was arbitrary. Pickers now read the whole type, sorted by label.
+- **An `entity` card JSON-escaped the prose.** A front-matter body sat inside the JSON as one escaped string and used up the 4,000-character preview. The preview is now the fields as JSON, then the body as markdown.
+
+**Recorded, not fixed (each needs a design call)**
+
+1. **Duplicate basenames drop both records.** Ids are basenames under `**` (§7.2), so `places/north/harbor.md` and `places/south/harbor.md` both disappear, leaving one diagnostic. Name clashes are common in a vault. Options: folder-qualified ids only for clashes, or a diagnostic that names a fix.
+2. **A new front-matter record lands in the glob's base folder.** With `story/places/**/*.md`, a create always writes `story/places/<id>.md` and never a subfolder. The create also checks only that path for a clash, so it can create a basename duplicate (1) and make both records vanish after the write.
+3. **Ids must match `SAFE_ID`** (`[A-Za-z0-9_][A-Za-z0-9._-]*`). Writers name files `The Silver Gate.md` or `Éowyn.md`. Reading works, because ids are basenames, but a create with such an id is refused.
+4. **`format: date` assumes the Gregorian calendar.** ISO dates like `1180-04-12` round-trip, but an in-world calendar (`Year 312 of the Third Age`) fails schema validation and shows blank in the date input. Guidance for vaults: give in-world dates a plain string (no `format`) and add an order field (`chapter`, `order`) for sequencing. The timeline shows values as written but sorts strings by code point, so `Year 9` sorts after `Year 10`.
+5. **Relation ids show raw in the table** (`home: harrowgate`), and `[[wikilinks]]` in a body are not linked to records. Slugs read well enough in a vault. Resolving relation cells to titles is a later polish for every domain.
+6. **The palette's "Inspect Type…" suffix shows the source kind** (`frontmatter`, `json-dir`), which is jargon to a writer.
+7. **The Compare diff for a front-matter record is titled `<type>/<id>.json`** and diffs JSON, not the markdown file.
+8. **Flow lists become block lists on first write** (already accepted in §7.1). In a git-tracked vault, the first edit of a record produces a noisy diff.
+9. **The `$body` editor has a fixed height** (`h-64`), which is short for long prose.
+10. **A schema file is mandatory for every type.** A writer has to hand-write JSON Schema before a single note loads. This is the "Suggest model" action from §7.6 Q1, and it matters more here than for web apps.
+
+**Tier decision:** `panels.enabled.inspector` moves to `minTier: 'nimble'` (the `kleron_model_*` tools follow it). Nothing above blocks a Nimble user on a working vault. Findings 1–3 are the ones a writer would hit first, and are worth a card before the panel reaches Lite.

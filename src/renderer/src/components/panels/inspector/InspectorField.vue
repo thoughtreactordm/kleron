@@ -177,7 +177,7 @@
 
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from 'vue'
-import { MODEL_PAGE_MAX } from '@shared/projectModel'
+import { queryAllRecords } from '@renderer/composables/useProjectModel'
 import { getPath, setPath, type FieldSpec } from '@renderer/utils/inspectorSchema'
 import { swallowTransient } from '@shared/errorStrategy'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
@@ -308,13 +308,15 @@ onMounted(() => {
   const target = props.field.relation
   if (!target) return
   relationLoading.value = true
-  window.api
-    .modelQuery({ typeId: target, limit: MODEL_PAGE_MAX }, form.spaceId() ?? undefined)
-    .then((page) => {
-      relationOptions.value = page.records.map((r) => ({
-        label: r.title === r.ref.recordId ? r.title : `${r.title} (${r.ref.recordId})`,
-        value: r.ref.recordId
-      }))
+  // Every target record, not one page: a vault's cast outgrows a page (WS3-19).
+  queryAllRecords({ typeId: target }, form.spaceId())
+    .then(({ records }) => {
+      relationOptions.value = records
+        .map((r) => ({
+          label: r.title === r.ref.recordId ? r.title : `${r.title} (${r.ref.recordId})`,
+          value: r.ref.recordId
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label))
     })
     // The picker still shows and keeps stored ids as unresolved; the type's own
     // problems show on its inspector.

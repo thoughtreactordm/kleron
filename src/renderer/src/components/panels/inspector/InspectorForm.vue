@@ -39,7 +39,7 @@
           ? [{ label: 'Restore', color: 'error' as const, size: 'xs' as const, onClick: restore }]
           : []),
         {
-          label: 'Back to table',
+          label: `Back to ${backLabel.toLowerCase()}`,
           color: 'error',
           variant: 'outline',
           size: 'xs',
@@ -55,7 +55,7 @@
         size="xs"
         color="neutral"
         variant="ghost"
-        label="Table"
+        :label="backLabel"
         @click="emit('back')"
       />
       <span
@@ -123,7 +123,7 @@
         variant="naked"
         :actions="[
           {
-            label: 'Back to table',
+            label: `Back to ${backLabel.toLowerCase()}`,
             color: 'neutral',
             variant: 'subtle',
             onClick: () => emit('back')
@@ -188,6 +188,8 @@ const props = defineProps<{
   panelId: string
   /** The latest changes to this type, bumped per `model:changed` push. */
   changes: { seq: number; changes: ModelChange[] } | null
+  /** The list view Back returns to (Table, Tree, Timeline). */
+  backLabel: string
 }>()
 
 const emit = defineEmits<{ back: [] }>()

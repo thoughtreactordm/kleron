@@ -10,7 +10,9 @@
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { panelKind } from '@shared/panelId'
 
-export type InspectorView = 'table' | 'form'
+export type InspectorView = 'table' | 'form' | 'tree' | 'timeline'
+
+const LIST_VIEWS: InspectorView[] = ['table', 'tree', 'timeline']
 
 export interface InspectorParams {
   /** Unset: the panel shows the type picker. */
@@ -24,7 +26,14 @@ export interface InspectorParams {
 export function readInspectorParams(raw: Record<string, unknown> | undefined): InspectorParams {
   const typeId = typeof raw?.typeId === 'string' && raw.typeId ? raw.typeId : undefined
   const recordId = typeof raw?.recordId === 'string' && raw.recordId ? raw.recordId : undefined
-  const view: InspectorView = raw?.view === 'form' && recordId ? 'form' : 'table'
+  const view: InspectorView =
+    raw?.view === 'form'
+      ? recordId
+        ? 'form'
+        : 'table'
+      : LIST_VIEWS.includes(raw?.view as InspectorView)
+        ? (raw?.view as InspectorView)
+        : 'table'
   return { typeId, recordId, view }
 }
 
@@ -50,7 +59,7 @@ export function openInspector(target: Partial<InspectorParams> & { typeLabel?: s
       return (
         open.typeId === params.typeId &&
         open.view === params.view &&
-        (params.view === 'table' || open.recordId === params.recordId)
+        (params.view !== 'form' || open.recordId === params.recordId)
       )
     })
     if (existing) {

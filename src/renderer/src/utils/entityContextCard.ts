@@ -1,13 +1,14 @@
 import { CONTEXT_CARD_MIME, type ContextCard } from '@shared/contextCards'
-import type { ModelRecord, ModelType, RecordRef } from '@shared/projectModel'
+import { BODY_FIELD, type ModelRecord, type ModelType, type RecordRef } from '@shared/projectModel'
 
-/** Longest record JSON a card carries into the prompt; the agent can `kleron_model_get` the rest. */
+/** Longest record text (fields, then any body) a card carries into the prompt; the agent can `kleron_model_get` the rest. */
 const ENTITY_PREVIEW_MAX = 4000
 
 /**
  * A project-model record as an `entity` context card (W6). The `RecordRef`
  * rides in `source.metadata.ref`, so the agent can look the record up again
- * rather than trust a stale copy; the preview is the record as stored.
+ * rather than trust a stale copy. The preview is the record as stored, its
+ * front-matter body as markdown after the fields.
  */
 export function buildEntityCard(
   record: ModelRecord,
@@ -15,7 +16,12 @@ export function buildEntityCard(
   panelId: string
 ): ContextCard {
   const ref: RecordRef = { ...record.ref }
-  const json = JSON.stringify(record.data, null, 2)
+  // A front-matter body is prose: show it as written after the fields, not
+  // JSON-escaped inside them, where it would eat the budget (WS3-19).
+  const { [BODY_FIELD]: body, ...fields } = record.data
+  const fieldsJson = JSON.stringify(typeof body === 'string' ? fields : record.data, null, 2)
+  const json =
+    typeof body === 'string' && body.trim() ? `${fieldsJson}\n\n${body.trim()}` : fieldsJson
   const preview =
     json.length > ENTITY_PREVIEW_MAX ? `${json.slice(0, ENTITY_PREVIEW_MAX)}\n…(truncated)` : json
   return {

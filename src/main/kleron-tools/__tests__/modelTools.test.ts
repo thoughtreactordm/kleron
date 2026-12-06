@@ -335,3 +335,65 @@ describe('helpers', () => {
     ])
   })
 })
+
+// The second domain (WS3-19): a front-matter vault with no runtime.
+describe('the story vault', () => {
+  let vault: Fixture
+
+  beforeEach(() => {
+    vault = openFixture('story-vault')
+    served.set(vault.root, vault.service)
+  })
+
+  afterEach(() => {
+    vault.cleanup()
+  })
+
+  it('lists the vault types and finds records by their prose', async () => {
+    const types = await call('kleron_model_types', {}, context(vault.root))
+    expect(types.content).toMatch(/^3 types/)
+    expect(types.content).toContain('home: string → place')
+    const res = await call(
+      'kleron_model_query',
+      { type: 'character', search: 'ferryman' },
+      context(vault.root)
+    )
+    expect(res.content.split('\n')[1]).toMatch(/^character\/tobin-ash · Tobin Ash/)
+  })
+
+  it('edits front matter and keeps the body and unquoted dates as written', async () => {
+    const res = await call(
+      'kleron_model_write',
+      { ref: 'character/mira-vell', set: { home: 'saltmarsh' } },
+      context(vault.root)
+    )
+    expect(res.isError).toBe(false)
+    const text = vault.read('story/characters/mira-vell.md')
+    expect(text).toContain('home: saltmarsh')
+    expect(text).toContain('born: 1180-04-12')
+    expect(text).toContain('A mapmaker who keeps two sets of maps')
+  })
+
+  it('creates an event with a markdown body', async () => {
+    const res = await call(
+      'kleron_model_write',
+      {
+        ref: 'event/warden-unmasked',
+        create: true,
+        set: {
+          title: 'The Warden is unmasked',
+          date: '1201-03-09',
+          place: 'harrowgate',
+          participants: ['mira-vell', 'the-warden'],
+          $body: 'Mira finds the true map.'
+        }
+      },
+      context(vault.root)
+    )
+    expect(res.isError).toBe(false)
+    const text = vault.read('story/events/warden-unmasked.md')
+    expect(text).toMatch(/^---\n/)
+    expect(text).toContain('title: The Warden is unmasked')
+    expect(text.trim().endsWith('Mira finds the true map.')).toBe(true)
+  })
+})
