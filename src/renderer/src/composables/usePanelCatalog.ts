@@ -3,8 +3,8 @@ import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 
 import type { DockviewGroupPanel, IDockviewPanel } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import type { ShortcutAction } from '@shared/shortcuts'
-import { widgetHasPanelSurface, type WidgetManifest } from '@shared/widgets'
-import { panelKind, widgetPanelId } from '@shared/panelId'
+import { widgetHasPanelSurface, widgetIsMultiInstance, type WidgetManifest } from '@shared/widgets'
+import { panelKind, widgetInstancePanelId, widgetPanelId } from '@shared/panelId'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi, panelCapabilitiesFor, useLayoutStore } from '@renderer/stores/layout'
@@ -380,7 +380,16 @@ export function usePanelCatalog(
       })
     },
     widget(widgetId, title) {
-      openHere(widgetPanelId(widgetId), {
+      // A `singleton: false` widget (W7) adds another instance here once its
+      // first panel is docked; any other widget moves its one panel here.
+      const manifest = widgetStore.widgets[widgetId]?.manifest
+      let panelId = widgetPanelId(widgetId)
+      if (manifest && widgetIsMultiInstance(manifest) && findPanel(panelId)) {
+        let n = 2
+        while (findPanel(widgetInstancePanelId(widgetId, n))) n++
+        panelId = widgetInstancePanelId(widgetId, n)
+      }
+      openHere(panelId, {
         component: 'widgetPanel',
         title,
         params: { widgetId }

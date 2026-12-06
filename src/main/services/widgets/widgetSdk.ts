@@ -16,17 +16,23 @@
 // `var(--ui-bg)` and Tailwind's `dark:` variant works. The colour mode is also
 // injected at serve time: an iframe whose `color-scheme` differs from the
 // app's paints an opaque canvas, which would flash before the theme arrives.
+//
+// apiVersion 2 (W8) adds members a v1 widget never sees: `model.*`, `select`,
+// `panel.params`/`panel.onParams` and `space`. The host pushes `host:space`,
+// `host:params` and `host:model-change`; the v1 SDK has no handler for them.
 // =============================================================================
 
 /** Generate the SDK JS for a given widget id and the renderer's origin. */
 export function widgetSdkSource(
   id: string,
   parentOrigin: string,
-  colorMode: 'light' | 'dark' = 'dark'
+  colorMode: 'light' | 'dark' = 'dark',
+  apiVersion: number = 1
 ): string {
   const ID = JSON.stringify(id)
   const PARENT = JSON.stringify(parentOrigin)
   const MODE = JSON.stringify(colorMode)
+  const v2 = apiVersion === 2 ? V2_MEMBERS : ''
   return `(function(){
   var ID = ${ID};
   var PARENT = ${PARENT};
@@ -36,6 +42,7 @@ export function widgetSdkSource(
   var listeners = { refresh: [], theme: [], command: Object.create(null) };
   var root = document.documentElement;
   var themeVars = [];
+  var onHostMessage = null;
   function post(msg){ parent.postMessage(msg, PARENT); }
 
   // Every on*() adds a listener and returns a function that removes it.
@@ -107,6 +114,7 @@ export function widgetSdkSource(
     },
     openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); }
   };
+${v2}
 
   window.addEventListener('message', function(e){
     if (e.origin !== PARENT) return;
@@ -129,9 +137,81 @@ export function widgetSdkSource(
     if (msg.type === 'host:refresh') emit(listeners.refresh);
     if (msg.type === 'host:command' && typeof msg.command === 'string') emit(listeners.command[msg.command] || [], msg.command);
     if (msg.type === 'host:theme') applyTheme(msg.theme);
+    if (onHostMessage) onHostMessage(msg);
   });
 
   window.kleron = kleron;
   post({ type:'widget:ready', widgetId: ID });
 })();`
 }
+
+/**
+ * The apiVersion 2 members, spliced in after the v1 `kleron` object. Model
+ * calls go through `request` and main checks each type id against the
+ * manifest. `subscribe` keeps one host subscription per type however many
+ * callbacks share it, and drops it with the last one.
+ */
+const V2_MEMBERS = `
+  var modelListeners = Object.create(null);
+  var paramsListeners = [];
+  var spaceListeners = [];
+  function plainRef(ref){
+    return ref && typeof ref === 'object' ? { typeId: ref.typeId, recordId: ref.recordId } : ref;
+  }
+  kleron.apiVersion = 2;
+  kleron.space = null;
+  kleron.panel = {
+    id: null,
+    params: {},
+    // Replays the current params, so registering late never misses them.
+    onParams: function(cb){ var off = on(paramsListeners, cb); cb(kleron.panel.params); return off; }
+  };
+  kleron.onSpace = function(cb){ var off = on(spaceListeners, cb); if (kleron.space) cb(kleron.space); return off; };
+  kleron.model = {
+    types: function(){ return kleron.request('model.types', {}); },
+    query: function(q){ return kleron.request('model.query', { query: q }); },
+    get: function(ref){ return kleron.request('model.get', { ref: plainRef(ref) }); },
+    // Resolves with { ok, written, record } or { ok: false, error, issues }.
+    write: function(ref, patch, opts){
+      var args = { ref: plainRef(ref), patch: patch || {} };
+      if (opts && opts.unset) args.unset = opts.unset;
+      if (opts && opts.create) args.create = true;
+      return kleron.request('model.write', args);
+    },
+    subscribe: function(typeId, cb){
+      var list = modelListeners[typeId];
+      if (!list){
+        list = modelListeners[typeId] = [];
+        kleron.request('model.subscribe', { typeId: typeId }).catch(function(err){ console.error('[kleron]', err); });
+      }
+      var off = on(list, cb);
+      return function(){
+        off();
+        if (modelListeners[typeId] === list && list.length === 0){
+          delete modelListeners[typeId];
+          kleron.request('model.unsubscribe', { typeId: typeId }).catch(function(){});
+        }
+      };
+    }
+  };
+  kleron.select = function(ref){ return kleron.request('select', { ref: plainRef(ref) }); };
+  onHostMessage = function(msg){
+    if (msg.type === 'host:space'){
+      kleron.space = msg.space && typeof msg.space === 'object' ? { id: String(msg.space.id), name: String(msg.space.name) } : null;
+      emit(spaceListeners, kleron.space);
+    }
+    if (msg.type === 'host:params' && msg.panel && typeof msg.panel === 'object'){
+      kleron.panel.id = typeof msg.panel.id === 'string' ? msg.panel.id : null;
+      kleron.panel.params = msg.panel.params && typeof msg.panel.params === 'object' ? msg.panel.params : {};
+      emit(paramsListeners, kleron.panel.params);
+    }
+    if (msg.type === 'host:model-change' && Array.isArray(msg.changes)){
+      var byType = Object.create(null);
+      for (var i = 0; i < msg.changes.length; i++){
+        var c = msg.changes[i];
+        if (c && typeof c.typeId === 'string') (byType[c.typeId] = byType[c.typeId] || []).push(c);
+      }
+      for (var t in byType) emit(modelListeners[t] || [], byType[t]);
+    }
+  };
+`

@@ -1,3 +1,4 @@
+import type { WidgetCallRequest } from '../../shared/widgets'
 import { invokeIpc } from '../ipc'
 
 export const widgetsApi = {
@@ -11,6 +12,5 @@ export const widgetsApi = {
     invokeIpc('widgets:approve', id, permissions),
   // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
   // calls here; main authorizes (deny-by-default) and executes.
-  widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>
-    invokeIpc('widgets:call', req)
+  widgetsCall: (req: WidgetCallRequest) => invokeIpc('widgets:call', req)
 }

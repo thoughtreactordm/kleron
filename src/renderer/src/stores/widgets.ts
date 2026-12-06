@@ -7,10 +7,15 @@ import {
   type WidgetCallResult,
   type WidgetDiscoveryResult,
   type WidgetManifest,
+  type WidgetPanelParams,
   type WidgetTheme
 } from '@shared/widgets'
 import type { ContextCard } from '@shared/contextCards'
+import type { ModelChangedEvent, ModelRecord } from '@shared/projectModel'
+import { isForSpace, type SpaceId } from '@shared/spaces'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { buildEntityCard } from '@renderer/utils/entityContextCard'
 import { widgetThemeSnapshot } from '@renderer/theme/widgetTheme'
 import { notifyError } from '@renderer/utils/notifyError'
 // A cycle (openSettingsAt → layout store → this store), but a safe one: none of
@@ -38,6 +43,8 @@ export interface WidgetInstance {
    * (`expanded`). Main has not registered it, so it never starts.
    */
   approval?: Exclude<WidgetApprovalStatus, { state: 'approved' }>
+  /** Non-fatal discovery problems (v2 model types the open project lacks). */
+  warnings?: string[]
 }
 
 export interface WidgetApi {
@@ -65,7 +72,138 @@ const READY_TIMEOUT_MS = 15_000
 const _builtinSetups = new Map<string, BuiltinWidgetOptions['setup']>()
 // Stop functions for every running widget, builtin or external.
 const _runtimes = new Map<string, () => void>()
+// Every external widget document, keyed by frame key: the widget id for its
+// shared frame, the panel id for a further panel instance (see below).
 const _iframes = new Map<string, HTMLIFrameElement>()
+
+// =============================================================================
+// Frames (WS3-18)
+// =============================================================================
+// A widget runs in one shared frame, keyed by its id, that backs its bottom-bar
+// badge, its flyout and its first panel. A `singleton: false` widget's further
+// panels (`widget:<id>:<n>`, W7) each run their own frame, keyed by panel id,
+// for as long as the panel is mounted: one iframe can only be in one place,
+// and each instance has its own params. Instance frames are panel-only: their
+// `setData` is ignored, so the badge has one source.
+//
+// v2 frames also get `host:space`, `host:params` and `host:model-change`.
+
+interface Frame {
+  widgetId: string
+  manifest: WidgetManifest
+  iframe: HTMLIFrameElement
+  /** The panel showing this frame; null for a shared frame with no panel. */
+  panelId: string | null
+  params: WidgetPanelParams
+  /** Model types the widget subscribed to, in `space`. */
+  subscriptions: Set<string>
+  /** The space the frame's model calls and subscriptions are scoped to. */
+  space: SpaceId | null
+  ready: boolean
+}
+
+const _frames = new Map<string, Frame>()
+// The first panel showing each widget's shared frame, and its params, kept so
+// a restarted frame starts with them.
+const _sharedPanel = new Map<string, { panelId: string; params: WidgetPanelParams }>()
+
+function isV2(manifest: WidgetManifest): boolean {
+  return manifest.apiVersion === 2
+}
+
+function postToFrame(frame: Frame, msg: Record<string, unknown>): void {
+  frame.iframe.contentWindow?.postMessage(
+    { ...msg, widgetId: frame.widgetId },
+    widgetOrigin(frame.widgetId)
+  )
+}
+
+function postParams(frame: Frame): void {
+  if (!isV2(frame.manifest) || !frame.ready) return
+  postToFrame(frame, {
+    type: 'host:params',
+    panel: { id: frame.panelId, params: frame.params }
+  })
+}
+
+// Ask main for the space's `{ id, name }` (it never sends a path) and push it.
+async function postSpace(frame: Frame): Promise<void> {
+  if (!isV2(frame.manifest) || !frame.ready) return
+  let space: unknown = null
+  try {
+    const result = await window.api.widgetsCall({
+      widgetId: frame.widgetId,
+      name: 'space',
+      spaceId: frame.space ?? undefined
+    })
+    if (result.ok) space = result.data ?? null
+  } catch (err) {
+    console.warn('[widgets] space lookup failed', { widgetId: frame.widgetId }, err)
+  }
+  postToFrame(frame, { type: 'host:space', space })
+}
+
+/** Release a frame's model subscriptions in main (its space's, or the old space's). */
+function releaseSubscriptions(frame: Frame): void {
+  for (const typeId of frame.subscriptions) {
+    window.api
+      .widgetsCall({
+        widgetId: frame.widgetId,
+        name: 'model.unsubscribe',
+        args: { typeId },
+        spaceId: frame.space ?? undefined
+      })
+      .catch((err: unknown) => {
+        // The space or window is going away; main drops a closed window's subscriptions itself.
+        console.debug('[widgets] model unsubscribe failed', err)
+      })
+  }
+}
+
+// Follow the shown space: move each frame's subscriptions to the new space's
+// model, then tell the widget where it is. Once per app, from the store.
+function followSpace(next: SpaceId | null): void {
+  for (const frame of _frames.values()) {
+    if (!isV2(frame.manifest) || frame.space === next) continue
+    const types = [...frame.subscriptions]
+    releaseSubscriptions(frame)
+    frame.subscriptions.clear()
+    frame.space = next
+    for (const typeId of types) {
+      window.api
+        .widgetsCall({
+          widgetId: frame.widgetId,
+          name: 'model.subscribe',
+          args: { typeId },
+          spaceId: next ?? undefined
+        })
+        .then((r) => {
+          if (r.ok && frame.space === next) frame.subscriptions.add(typeId)
+        })
+        .catch((err: unknown) =>
+          console.warn('[widgets] model resubscribe failed', { widgetId: frame.widgetId }, err)
+        )
+    }
+    void postSpace(frame)
+  }
+}
+
+// Forward a `model:changed` push to the frames subscribed to its types. A
+// types change (model.json, a schema) reaches every subscribed type as an
+// empty upsert, meaning "re-read" (as ModelChange documents).
+function forwardModelChange(event: ModelChangedEvent): void {
+  for (const frame of _frames.values()) {
+    if (frame.subscriptions.size === 0 || !isForSpace(event, frame.space)) continue
+    const changes = event.typesChanged
+      ? [...frame.subscriptions].map((typeId) => ({
+          typeId,
+          recordIds: [] as string[],
+          kind: 'upsert' as const
+        }))
+      : event.changes.filter((c) => frame.subscriptions.has(c.typeId))
+    if (changes.length > 0) postToFrame(frame, { type: 'host:model-change', changes })
+  }
+}
 
 // =============================================================================
 // Iframe placement
@@ -124,26 +262,57 @@ function placeIframe(widgetId: string): void {
 
 // Forward an origin-checked `widget:call` to the main dispatcher and post the
 // result back into the iframe. The renderer never executes privileged work — it
-// only relays. Reply targetOrigin is the widget's own origin, never '*'.
+// only relays, scoping model calls to the frame's space. Reply targetOrigin is
+// the widget's own origin, never '*'.
 async function dispatchWidgetCall(
-  iframe: HTMLIFrameElement,
-  origin: string,
-  widgetId: string,
+  frame: Frame,
   msg: { requestId?: unknown; name?: unknown; args?: unknown }
 ): Promise<void> {
   const requestId = msg.requestId
-  if (typeof requestId !== 'string' || typeof msg.name !== 'string') return
+  const name = msg.name
+  if (typeof requestId !== 'string' || typeof name !== 'string') return
+  const args = msg.args && typeof msg.args === 'object' ? (msg.args as Record<string, unknown>) : {}
+  const space = frame.space
   let result: WidgetCallResult
   try {
     result = await window.api.widgetsCall({
-      widgetId,
-      name: msg.name,
-      args: msg.args && typeof msg.args === 'object' ? (msg.args as Record<string, unknown>) : {}
+      widgetId: frame.widgetId,
+      name,
+      args,
+      spaceId: space ?? undefined
     })
   } catch {
     result = { ok: false, error: 'error' }
   }
-  iframe.contentWindow?.postMessage({ type: 'widget:response', requestId, ...result }, origin)
+  if (result.ok) result = afterCall(frame, name, args, space, result)
+  frame.iframe.contentWindow?.postMessage(
+    { type: 'widget:response', requestId, ...result },
+    widgetOrigin(frame.widgetId)
+  )
+}
+
+// The renderer's half of a granted call: track subscriptions so they can be
+// released and forwarded, and pin a selected record as an `entity` card (W6),
+// built from the record main read, never from what the widget sent.
+function afterCall(
+  frame: Frame,
+  name: string,
+  args: Record<string, unknown>,
+  space: SpaceId | null,
+  result: Extract<WidgetCallResult, { ok: true }>
+): WidgetCallResult {
+  const typeId = typeof args.typeId === 'string' ? args.typeId : ''
+  if (name === 'model.subscribe' && space === frame.space) frame.subscriptions.add(typeId)
+  if (name === 'model.unsubscribe') frame.subscriptions.delete(typeId)
+  if (name === 'select') {
+    const data = result.data as { record?: ModelRecord; type?: { id: string; label: string } }
+    if (!data?.record || !data.type) return { ok: false, error: 'not found' }
+    useContextCardsStore().add(
+      buildEntityCard(data.record, data.type, frame.panelId ?? frame.widgetId)
+    )
+    return { ok: true, data: data.record.ref }
+  }
+  return result
 }
 
 // `setData` feeds trigger bindings (labels, badges, tooltips): a few small
@@ -237,10 +406,15 @@ export const useWidgetStore = defineStore('widgets', () => {
     currentTheme,
     () => {
       _themeSnapshot = null
-      for (const [id, iframe] of _iframes) postTheme(iframe, id)
+      for (const frame of _frames.values()) postTheme(frame.iframe, frame.widgetId)
     },
     { flush: 'post' }
   )
+
+  // v2 frames follow the shown space and receive model changes for the types
+  // they subscribed to. App-scoped, like the store.
+  watch(shownSpaceId, followSpace)
+  window.api.onModelChanged?.(forwardModelChange)
 
   // Turning a widget off stops it (timers, listeners, iframe); turning it on
   // starts it again.
@@ -276,13 +450,18 @@ export const useWidgetStore = defineStore('widgets', () => {
     start(manifest.id)
   }
 
-  function registerExternal(manifest: WidgetManifest, approval?: WidgetApprovalStatus): void {
+  function registerExternal(
+    manifest: WidgetManifest,
+    approval?: WidgetApprovalStatus,
+    warnings?: string[]
+  ): void {
     widgets.value[manifest.id] = {
       manifest,
       data: {},
       status: 'suspended',
       source: 'external',
-      approval: approval && approval.state !== 'approved' ? approval : undefined
+      approval: approval && approval.state !== 'approved' ? approval : undefined,
+      warnings
     }
     if (approval?.state === 'expanded') {
       console.warn(
@@ -329,12 +508,25 @@ export const useWidgetStore = defineStore('widgets', () => {
     w.status = 'active'
   }
 
-  function startExternal(w: WidgetInstance): void {
+  /**
+   * Create one widget document under `key` and wire its bridge. Returns its
+   * stop function. `shared` frames back the badge and flyout too, so only they
+   * take `setData`.
+   */
+  function createFrame(
+    manifest: WidgetManifest,
+    key: string,
+    opts: {
+      shared: boolean
+      panelId: string | null
+      params: WidgetPanelParams
+      onReady?: () => void
+    }
+  ): () => void {
     // WS3-3: external widgets load from the privileged `kleron-widget://<id>`
     // origin (bytes + injected SDK served by main), never `srcdoc`. The origin
     // is a real, per-id security origin, so `allow-same-origin` grants the widget
     // its OWN storage while it stays cross-origin to the shell.
-    const manifest = w.manifest
     const id = manifest.id
     const origin = widgetOrigin(id)
 
@@ -343,6 +535,76 @@ export const useWidgetStore = defineStore('widgets', () => {
     iframe.sandbox.add('allow-same-origin')
     iframe.src = `${origin}/`
     iframe.title = `${manifest.name} widget`
+
+    const frame: Frame = {
+      widgetId: id,
+      manifest,
+      iframe,
+      panelId: opts.panelId,
+      params: opts.params,
+      subscriptions: new Set(),
+      space: shownSpaceId.value,
+      ready: false
+    }
+
+    const messageHandler = (event: MessageEvent): void => {
+      // Origin lock: only this iframe, only its own widget origin. No '*'.
+      if (event.source !== iframe.contentWindow) return
+      if (event.origin !== origin) return
+      const msg = event.data
+      if (!msg || typeof msg !== 'object' || msg.widgetId !== id) return
+
+      switch (msg.type) {
+        case 'widget:ready': {
+          frame.ready = true
+          opts.onReady?.()
+          postTheme(iframe, id)
+          postParams(frame)
+          void postSpace(frame)
+          return
+        }
+        case 'widget:setData': {
+          const current = widgets.value[id]
+          if (opts.shared && current) mergeWidgetData(current.data, msg.data, id)
+          return
+        }
+        case 'widget:call':
+          void dispatchWidgetCall(frame, msg)
+          return
+        case 'widget:createContextCard':
+          addWidgetContextCard(manifest, msg.payload)
+          return
+      }
+    }
+    window.addEventListener('message', messageHandler)
+
+    const refresh = (): void => {
+      iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
+    }
+    const refreshTimer = manifest.refresh?.interval
+      ? window.setInterval(refresh, manifest.refresh.interval)
+      : undefined
+    const refreshOnFocus = manifest.refresh?.onFocus === true
+    if (refreshOnFocus) window.addEventListener('focus', refresh)
+
+    _iframes.set(key, iframe)
+    _frames.set(key, frame)
+    placeIframe(key)
+
+    return () => {
+      window.removeEventListener('message', messageHandler)
+      if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+      if (refreshOnFocus) window.removeEventListener('focus', refresh)
+      releaseSubscriptions(frame)
+      iframe.remove()
+      _iframes.delete(key)
+      _frames.delete(key)
+    }
+  }
+
+  function startExternal(w: WidgetInstance): void {
+    const manifest = w.manifest
+    const id = manifest.id
 
     w.status = 'loading'
     w.error = undefined
@@ -367,59 +629,56 @@ export const useWidgetStore = defineStore('widgets', () => {
       })
     }, READY_TIMEOUT_MS)
 
-    const messageHandler = (event: MessageEvent): void => {
-      // Origin lock: only this iframe, only its own widget origin. No '*'.
-      if (event.source !== iframe.contentWindow) return
-      if (event.origin !== origin) return
-      const msg = event.data
-      if (!msg || typeof msg !== 'object' || msg.widgetId !== id) return
-
-      switch (msg.type) {
-        case 'widget:ready': {
-          window.clearTimeout(readyTimer)
-          const current = widgets.value[id]
-          if (current) {
-            current.status = 'active'
-            current.error = undefined
-          }
-          postTheme(iframe, id)
-          return
+    const stopFrame = createFrame(manifest, id, {
+      shared: true,
+      panelId: _sharedPanel.get(id)?.panelId ?? null,
+      params: _sharedPanel.get(id)?.params ?? {},
+      onReady: () => {
+        window.clearTimeout(readyTimer)
+        const current = widgets.value[id]
+        if (current) {
+          current.status = 'active'
+          current.error = undefined
         }
-        case 'widget:setData': {
-          const current = widgets.value[id]
-          if (current) mergeWidgetData(current.data, msg.data, id)
-          return
-        }
-        case 'widget:call':
-          void dispatchWidgetCall(iframe, origin, id, msg)
-          return
-        case 'widget:createContextCard':
-          addWidgetContextCard(manifest, msg.payload)
-          return
       }
-    }
-    window.addEventListener('message', messageHandler)
-
-    const refresh = (): void => {
-      iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
-    }
-    const refreshTimer = manifest.refresh?.interval
-      ? window.setInterval(refresh, manifest.refresh.interval)
-      : undefined
-    const refreshOnFocus = manifest.refresh?.onFocus === true
-    if (refreshOnFocus) window.addEventListener('focus', refresh)
-
-    _iframes.set(id, iframe)
-    placeIframe(id)
+    })
 
     _runtimes.set(id, () => {
-      window.removeEventListener('message', messageHandler)
       window.clearTimeout(readyTimer)
-      if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
-      if (refreshOnFocus) window.removeEventListener('focus', refresh)
-      iframe.remove()
-      _iframes.delete(id)
+      stopFrame()
     })
+  }
+
+  /**
+   * Run a further panel instance of `widgetId` under `panelId` (W7), placed in
+   * whatever claimed `panelId`. Stopped with {@link stopInstance} when the
+   * panel unmounts. No-op unless the widget is running.
+   */
+  function startInstance(panelId: string, widgetId: string, params: WidgetPanelParams): void {
+    const w = widgets.value[widgetId]
+    if (!w || w.source !== 'external' || !_runtimes.has(widgetId) || _runtimes.has(panelId)) return
+    _runtimes.set(panelId, createFrame(w.manifest, panelId, { shared: false, panelId, params }))
+  }
+
+  function stopInstance(panelId: string): void {
+    const stopFrame = _runtimes.get(panelId)
+    if (!stopFrame) return
+    _runtimes.delete(panelId)
+    stopFrame()
+  }
+
+  /**
+   * Set the params a frame shows (W7). `key` is the panel id of an instance,
+   * or the widget id for its shared frame, which the first panel shows.
+   */
+  function setFrameParams(key: string, panelId: string, params: WidgetPanelParams): void {
+    if (!_frames.has(key) && !widgets.value[key]) return
+    if (widgets.value[key]) _sharedPanel.set(key, { panelId, params })
+    const frame = _frames.get(key)
+    if (!frame) return
+    frame.panelId = panelId
+    frame.params = params
+    postParams(frame)
   }
 
   /** Borrow a running widget's iframe into `host` until `releaseIframe`. */
@@ -432,7 +691,7 @@ export const useWidgetStore = defineStore('widgets', () => {
 
   /**
    * Deliver a manifest command (trigger `action`, `menu` item) to a running
-   * external widget's `kleron.onCommand` handler.
+   * external widget's `kleron.onCommand` handler (its shared frame).
    */
   function sendCommand(widgetId: string, command: string): void {
     const iframe = _iframes.get(widgetId)
@@ -473,7 +732,7 @@ export const useWidgetStore = defineStore('widgets', () => {
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest, result.approval)
+      registerExternal(result.manifest, result.approval, result.warnings)
     }
   }
 
@@ -529,7 +788,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
     const result = results.find((r) => r.id === widgetId)
     unregister(widgetId)
-    if (result?.ok && result.manifest) registerExternal(result.manifest, result.approval)
+    if (result?.ok && result.manifest) {
+      registerExternal(result.manifest, result.approval, result.warnings)
+    }
     toggleWidget(widgetId, true)
     return true
   }
@@ -582,6 +843,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     registerExternal,
     claimIframe,
     refreshIframe,
+    startInstance,
+    stopInstance,
+    setFrameParams,
     sendCommand,
     releaseIframe,
     loadExternalWidgets,

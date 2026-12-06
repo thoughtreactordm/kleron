@@ -35,7 +35,7 @@ interface BootedSdk {
   deliver: (data: unknown, origin?: string) => void
 }
 
-function bootSdk(mode?: 'light' | 'dark'): BootedSdk {
+function bootSdk(mode?: 'light' | 'dark', apiVersion = 1): BootedSdk & { posted: unknown[] } {
   const PARENT = 'http://localhost:5173'
   const props = new Map<string, string>()
   const classes = new Set<string>()
@@ -53,8 +53,9 @@ function bootSdk(mode?: 'light' | 'dark'): BootedSdk {
   const win: { kleron?: Record<string, unknown> } & Record<string, unknown> = {
     addEventListener: (_type: string, fn: (typeof listeners)[number]) => listeners.push(fn)
   }
-  const parent = { postMessage: () => {} }
-  new Function('window', 'document', 'parent', widgetSdkSource('todo', PARENT, mode))(
+  const posted: unknown[] = []
+  const parent = { postMessage: (msg: unknown) => void posted.push(msg) }
+  new Function('window', 'document', 'parent', widgetSdkSource('todo', PARENT, mode, apiVersion))(
     win,
     { documentElement: root },
     parent
@@ -66,7 +67,8 @@ function bootSdk(mode?: 'light' | 'dark'): BootedSdk {
     root,
     props,
     classes,
-    deliver
+    deliver,
+    posted
   }
 }
 
@@ -199,5 +201,89 @@ describe('widgetSdkSource listeners and requests', () => {
     const list = (await result) as typeof entries & { truncated?: boolean }
     expect(Array.isArray(list)).toBe(true)
     expect(list.truncated).toBe(true)
+  })
+})
+
+describe('widgetSdkSource v2 members (WS3-18)', () => {
+  type V2 = {
+    apiVersion?: number
+    model?: Record<string, (...a: unknown[]) => unknown>
+    select?: (ref: unknown) => Promise<unknown>
+    panel?: { id: string | null; params: unknown; onParams: (cb: (p: unknown) => void) => void }
+    space?: unknown
+  }
+  type Call = { name: string; args: Record<string, unknown>; requestId: string }
+  const calls = (posted: unknown[]): Call[] =>
+    posted.filter((m) => (m as { type: string }).type === 'widget:call') as Call[]
+
+  it('leaves a v1 widget without any v2 member', () => {
+    const k = bootSdk('dark', 1).kleron as unknown as V2
+    expect(k.model).toBeUndefined()
+    expect(k.select).toBeUndefined()
+    expect(k.panel).toBeUndefined()
+    expect(k.space).toBeUndefined()
+  })
+
+  it('routes model calls and select through the request bridge', () => {
+    const { kleron, posted } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    expect(k.apiVersion).toBe(2)
+    void k.model!.query({ typeId: 'product', limit: 3 })
+    void k.model!.get({ typeId: 'product', recordId: 'lamp', spaceId: 'ignored' })
+    void k.model!.write({ typeId: 'product', recordId: 'lamp' }, { price: 3 }, { create: true })
+    void k.select!({ typeId: 'product', recordId: 'lamp' })
+    expect(calls(posted).map((c) => [c.name, c.args])).toEqual([
+      ['model.query', { query: { typeId: 'product', limit: 3 } }],
+      ['model.get', { ref: { typeId: 'product', recordId: 'lamp' } }],
+      [
+        'model.write',
+        { ref: { typeId: 'product', recordId: 'lamp' }, patch: { price: 3 }, create: true }
+      ],
+      ['select', { ref: { typeId: 'product', recordId: 'lamp' } }]
+    ])
+  })
+
+  it('subscribes once per type and delivers host:model-change to its callbacks', () => {
+    const { kleron, posted, deliver } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    const a: unknown[] = []
+    const b: unknown[] = []
+    const offA = k.model!.subscribe('product', (c: unknown) => a.push(c)) as () => void
+    const offB = k.model!.subscribe('product', (c: unknown) => b.push(c)) as () => void
+    expect(calls(posted).filter((c) => c.name === 'model.subscribe')).toHaveLength(1)
+    const change = { typeId: 'product', recordIds: ['lamp'], kind: 'upsert' }
+    deliver({
+      type: 'host:model-change',
+      widgetId: 'todo',
+      changes: [change, { typeId: 'order', recordIds: [], kind: 'upsert' }]
+    })
+    expect(a).toEqual([[change]])
+    expect(b).toEqual([[change]])
+    offA()
+    expect(calls(posted).filter((c) => c.name === 'model.unsubscribe')).toHaveLength(0)
+    offB()
+    expect(calls(posted).filter((c) => c.name === 'model.unsubscribe')).toHaveLength(1)
+  })
+
+  it('takes panel params and the space from the host', () => {
+    const { kleron, deliver } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    const seen: unknown[] = []
+    k.panel!.onParams((p) => seen.push(p))
+    deliver({
+      type: 'host:params',
+      widgetId: 'todo',
+      panel: { id: 'widget:todo:2', params: { typeId: 'product' } }
+    })
+    deliver({ type: 'host:space', widgetId: 'todo', space: { id: 's1', name: 'Shop', path: '/x' } })
+    expect(seen).toEqual([{}, { typeId: 'product' }])
+    expect(k.panel!.id).toBe('widget:todo:2')
+    expect(k.space).toEqual({ id: 's1', name: 'Shop' })
+  })
+
+  it('ignores host messages meant for another widget', () => {
+    const { kleron, deliver } = bootSdk('dark', 2)
+    deliver({ type: 'host:space', widgetId: 'other', space: { id: 's1', name: 'Shop' } })
+    expect((kleron as unknown as V2).space).toBeNull()
   })
 })

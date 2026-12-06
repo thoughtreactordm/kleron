@@ -17,12 +17,12 @@
 import { app } from 'electron'
 import * as path from 'path'
 import {
-  WIDGET_API_VERSION,
+  WIDGET_API_VERSIONS,
   type WidgetCapability,
   type WidgetManifest,
   type WidgetPermissionGrant
 } from '../../../shared/widgets'
-import { buildWidgetCsp, deriveWidgetGrants } from '../../../shared/widgetPolicy'
+import { buildWidgetCsp, deriveModelGrants, deriveWidgetGrants } from '../../../shared/widgetPolicy'
 import { normalizeAllowlist } from '../../../shared/hostAllowlist'
 import { JsonFileStore } from '../../store/JsonFileStore'
 import { isValidWidgetId } from './widgetPaths'
@@ -66,7 +66,7 @@ class WidgetRegistryService {
     this.manifests.clear()
     for (const manifest of manifests) {
       if (!isValidWidgetId(manifest?.id)) continue
-      if (manifest.apiVersion !== WIDGET_API_VERSION) continue
+      if (!(WIDGET_API_VERSIONS as readonly unknown[]).includes(manifest.apiVersion)) continue
       this.manifests.set(manifest.id, manifest)
     }
   }
@@ -84,7 +84,14 @@ class WidgetRegistryService {
    * permissions; an unknown widget grants nothing.
    */
   grantsFor(id: string): Set<WidgetCapability> {
-    return deriveWidgetGrants(this.manifests.get(id)?.permissions)
+    const manifest = this.manifests.get(id)
+    return deriveWidgetGrants(manifest?.permissions, manifest?.apiVersion)
+  }
+
+  /** The model type ids `id` may read and write; empty for an unknown or v1 widget. */
+  modelGrantsFor(id: string): { read: Set<string>; write: Set<string> } {
+    const manifest = this.manifests.get(id)
+    return deriveModelGrants(manifest?.permissions, manifest?.apiVersion)
   }
 
   /**
