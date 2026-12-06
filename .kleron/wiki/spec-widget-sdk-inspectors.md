@@ -171,6 +171,15 @@ New members, all requiring `apiVersion: 2`:
 - Global widgets stay app-scoped, with one iframe.
 - Project-local widgets get one iframe per (widget, space). They're unloaded when their space closes and frozen while it's hidden, following the WS35-12 warm-grid rules.
 
+**As built (WS3-18, 2026-12-06):**
+- **Instances get one iframe each.** A `singleton: false` widget's first panel stays `widget:<id>` and shows the widget's shared iframe, the one that also backs its badge and flyout. Each further panel is `widget:<id>:<n>` and runs its own iframe for as long as the panel is mounted. Sharing one iframe can't work, for two reasons. A DOM node is in one place at a time, so two visible panels need two documents. And each instance has its own `params`, which one JS heap would have to multiplex. Instance iframes are panel-only: their `setData` is dropped, so the badge has one source. A widget that needs state shared across instances keeps it in `fs.widget` or the model.
+- **Scope of model calls.** The renderer sets the frame's space on each `widgets:call` (never the widget), and main stamps `RecordRef.spaceId` itself. A frame follows the shown space: its subscriptions move to the new space's model and it gets a fresh `host:space`.
+- **Selection.** `kleron.select` is a main call: main checks `model.read` on the type and `contextCards`, reads the record, and the renderer builds the card with the inspector's `buildEntityCard` from what main returned.
+- **Writes** resolve with the `ModelWriteResult` either way, so a widget sees schema issues the way the inspector form does.
+- **Unknown type ids** are checked at discovery against the visible space's model and shown as warnings in Settings → Widgets. With no space open there is nothing to check against.
+- **Consent.** Each type is its own grant, `model.read:<typeId>` / `model.write:<typeId>`, so adding a type triggers re-approval (W5).
+- `kleron.onSpace(cb)` was added next to `kleron.space`. Global widgets outlive a space switch, so without it a widget showing records would go stale.
+
 ### 4.5 Hardening (folded in)
 
 - Origin check on the `kleron-widget://` handler ([[spec-security-hardening]] SEC-3; land it there, not twice).

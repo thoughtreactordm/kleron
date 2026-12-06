@@ -13,6 +13,7 @@ Kleron widgets are small UI units. Each one is a bottom-bar gadget, a Dockview p
 5. [The Bridge API (External Widgets)](#the-bridge-api-external-widgets)
    - [Entry document](#entry-document)
    - [Theming](#theming)
+   - [API version 2: project model, selection, panels, space](#api-version-2-project-model-selection-panels-space)
 6. [Installing a Widget](#installing-a-widget)
 7. [Examples: Framework-Specific Guides](#examples-framework-specific-guides)
    - [Vanilla JS](./guides/vanilla.md)
@@ -77,9 +78,11 @@ Discovery runs at startup, from **Settings → Widgets → Reload**, and from th
 
 An external widget's `manifest.json` must match this shape. Built-in widgets are not installed from this file and do not declare `apiVersion`.
 
+`apiVersion` is `1` or `2`. Version 2 adds to version 1 and changes nothing in it: a `1` widget keeps working as it is. The `model.read`/`model.write` permissions, `panel.singleton: false` and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2`.
+
 ```ts
 interface WidgetManifest {
-  apiVersion: 1
+  apiVersion: 1 | 2
   id: string
   name: string
   author: string
@@ -126,6 +129,7 @@ interface WidgetPanelConfig {
   defaultSlot?: 'left' | 'right' | 'bottom'
   minWidth?: number
   minHeight?: number
+  singleton?: boolean // default true; false needs apiVersion 2
 }
 
 interface WidgetPermissions {
@@ -134,6 +138,8 @@ interface WidgetPermissions {
   'settings.read'?: boolean
   'shell.openExternal'?: boolean
   contextCards?: boolean
+  'model.read'?: string[]  // apiVersion 2: project model type ids
+  'model.write'?: string[] // apiVersion 2
 }
 
 interface WidgetRefreshConfig {
@@ -223,7 +229,9 @@ Shown on right-click of the trigger. Each item has a `label` and a `command`. Se
 
 A `panel` block opts the widget into a Dockview panel. Omit `surfaces` and the widget is both a gadget and a panel. Set `"surfaces": ["panel"]` for a panel with no bottom-bar trigger.
 
-`title` is the tab title (the palette command is `Open <title> Widget`). Without it, the tab and the command use `name`. `defaultSlot` is `"left"`, `"right"`, or `"bottom"`. `minWidth` and `minHeight` are pixels. There is one panel per widget, and it cannot be popped out.
+`title` is the tab title (the palette command is `Open <title> Widget`). Without it, the tab and the command use `name`. `defaultSlot` is `"left"`, `"right"`, or `"bottom"`. `minWidth` and `minHeight` are pixels. A widget panel cannot be popped out.
+
+There is one panel per widget unless an `apiVersion: 2` manifest sets `"singleton": false`. Then the panel picker's `+` opens another panel once the first is docked. Each further panel is `widget:<id>:<n>` and runs its own copy of the widget, with its own `kleron.panel.params`. The first panel, the flyout and the bottom-bar badge share one copy.
 
 This folder is `~/.kleron/widgets/notes/`. `panel` is set and `surfaces` is omitted, so the widget is a gadget and a panel:
 
@@ -509,6 +517,47 @@ kleron.onRefresh(load)
 
 ---
 
+### API version 2: project model, selection, panels, space
+
+A manifest with `"apiVersion": 2` gets these members as well. A version 1 widget doesn't have them.
+
+```js
+// Project model types the widget may use: { declared, types: ModelType[] }
+const { types } = await kleron.model.types()
+
+// One page of records: { records: [{ ref, title, data, issues? }], nextCursor, total? }
+const page = await kleron.model.query({ typeId: 'product', search: 'knife', limit: 50 })
+const record = await kleron.model.get({ typeId: 'product', recordId: 'chef-knife' })
+
+// Checked against the type's schema in Kleron. Resolves with
+// { ok: true, written, record } or { ok: false, error, issues? }.
+const result = await kleron.model.write(
+  { typeId: 'product', recordId: 'chef-knife' },
+  { stock: 41 },
+  { unset: ['note'], create: false }
+)
+
+// Changes made anywhere (the inspector, an agent, a file edit).
+// Each call gets that type's changes: [{ typeId, recordIds, kind, renames? }].
+// An empty recordIds means "re-read the type".
+const off = kleron.model.subscribe('product', (changes) => refresh())
+
+// Pin a record to chat as an entity card, the same card the inspector makes.
+await kleron.select({ typeId: 'product', recordId: 'chef-knife' })
+
+// This panel's id and params, and their changes (replays the current ones).
+kleron.panel.onParams((params) => render(params))
+
+// The open project: { id, name } only, never a path. null with no project open.
+kleron.onSpace((space) => (title.textContent = space?.name ?? ''))
+```
+
+- `model.types`, `query`, `get` and `subscribe` need the type id in `permissions["model.read"]`. `model.types` lists only the types the widget may read or write.
+- `model.write` needs the type id in `permissions["model.write"]`. Reading the type is a separate grant.
+- `select` needs `model.read` on the type, and `contextCards` not set to `false`.
+- Calls go to the project that is open. A record's `ref.spaceId` is filled in by Kleron, and a `spaceId` the widget passes is ignored.
+- A type id that the open project's model doesn't declare isn't an error. Settings → Widgets shows a warning for it, and calls on it fail until the project declares the type.
+
 ## Installing a Widget
 
 1. Create `~/.kleron/widgets/<id>/`. The folder name must equal `manifest.id`.
@@ -543,14 +592,15 @@ Bundle every dependency into the folder. `permissions.network` does not allow a 
 - **[Vue 3](./guides/vue.md)**: Vite, IIFE bundle
 - **[React](./guides/react.md)**: Vite, IIFE bundle
 - **[Svelte](./guides/svelte.md)**: Vite, IIFE bundle
+- **[Product Records](./examples/product-records/)**: an `apiVersion: 2` panel that lists, restocks and pins project model records. Copy the folder to `~/.kleron/widgets/product-records/` and open a project whose `.kleron/model.json` declares a `product` type (the fixture in `src/main/services/projectModel/__fixtures__/web-app/` does).
 
 ---
 
 ## Permissions
 
-Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. Every other key must be a boolean.
+Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. `model.read` and `model.write` must be arrays of type ids. Every other key must be a boolean.
 
-A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
+A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, a new model type, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
 
 ### `network`
 
@@ -574,7 +624,17 @@ Host names the widget may reach. It may `fetch` and load images over `https://`,
 
 ### `contextCards`
 
-Granted by default. Set `false` to opt out of `kleron.createContextCard`.
+Granted by default. Set `false` to opt out of `kleron.createContextCard` and `kleron.select`.
+
+### `model.read` and `model.write`
+
+Version 2 only. Each is a list of project model type ids from the project's `.kleron/model.json`, such as `"product"`. `model.read` grants `kleron.model.types`, `query`, `get`, `subscribe` and `select` on those types. `model.write` grants `kleron.model.write` on its types. Every write is checked against the type's schema, as the inspector's writes are.
+
+```json
+{ "model.read": ["product", "category"], "model.write": ["product"] }
+```
+
+The consent screen lists each type on its own line: "Can read "product" records in your project". Adding a type to either list asks for approval again.
 
 ### Content Security Policy
 
