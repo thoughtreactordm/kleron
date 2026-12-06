@@ -30,9 +30,10 @@ describe('validateWidgetManifest', () => {
     if (result.ok) expect(result.manifest.id).toBe('demo')
   })
 
-  it('requires apiVersion === 1 (clean break, no pre-v1 adapter)', () => {
+  it('requires apiVersion 1 or 2 (clean break, no pre-v1 adapter)', () => {
     expect(validateWidgetManifest(demo({ apiVersion: undefined }), 'demo').ok).toBe(false)
-    expect(validateWidgetManifest(demo({ apiVersion: 2 }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ apiVersion: 3 }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ apiVersion: 2 }), 'demo').ok).toBe(true)
     const r = validateWidgetManifest(demo({ apiVersion: undefined }), 'demo')
     expect(r.ok ? '' : r.error).toMatch(/apiVersion/)
   })
@@ -276,5 +277,63 @@ describe('evaluateRule (badge color rules)', () => {
     expect(evaluateRule(data, 'label == 1')).toBe(false)
     expect(evaluateRule(data, 'missing > 0')).toBe(false)
     expect(evaluateRule(data, 'nonsense')).toBe(false)
+  })
+})
+
+describe('validateWidgetManifest v2 (WS3-18)', () => {
+  const v2 = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+    demo({ apiVersion: 2, ...overrides })
+  const error = (raw: Record<string, unknown>): string => {
+    const r = validateWidgetManifest(raw, 'demo')
+    return r.ok ? '' : r.error
+  }
+
+  it('accepts model.read and model.write type id lists', () => {
+    const r = validateWidgetManifest(
+      v2({
+        permissions: {
+          'model.read': ['product', 'kleron.workstream'],
+          'model.write': ['product'],
+          contextCards: true
+        }
+      }),
+      'demo'
+    )
+    expect(r.ok).toBe(true)
+  })
+
+  it('accepts type ids the project may not declare yet (a load warning, not a failure)', () => {
+    expect(
+      validateWidgetManifest(v2({ permissions: { 'model.read': ['later'] } }), 'demo').ok
+    ).toBe(true)
+  })
+
+  it('rejects model permissions on a v1 manifest', () => {
+    expect(error(demo({ permissions: { 'model.read': ['product'] } }))).toMatch(/apiVersion": 2/)
+  })
+
+  it('rejects a model permission that is not a list of type ids', () => {
+    expect(error(v2({ permissions: { 'model.read': 'product' } }))).toMatch(/model type ids/)
+    expect(error(v2({ permissions: { 'model.write': [3] } }))).toMatch(/model type ids/)
+    expect(error(v2({ permissions: { 'model.read': ['Bad Id'] } }))).toMatch(/model type ids/)
+  })
+
+  it('still fails closed on an unknown permission key in v2', () => {
+    expect(error(v2({ permissions: { 'model.delete': ['x'] } }))).toMatch(/unknown permission/)
+  })
+
+  it('allows panel.singleton: false only in v2', () => {
+    const panel = { panel: { singleton: false } }
+    expect(validateWidgetManifest(v2(panel), 'demo').ok).toBe(true)
+    expect(error(demo(panel))).toMatch(/singleton/)
+    expect(error(v2({ panel: { singleton: 'no' } }))).toMatch(/singleton/)
+  })
+
+  it('leaves a v1 manifest valid exactly as before', () => {
+    const v1 = demo({
+      permissions: { network: ['api.example.com'], 'fs.widget': true, contextCards: false },
+      panel: { singleton: true }
+    })
+    expect(validateWidgetManifest(v1, 'demo').ok).toBe(true)
   })
 })

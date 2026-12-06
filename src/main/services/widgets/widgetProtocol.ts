@@ -94,7 +94,12 @@ export function serveWidgetRequest(url: string): Response {
     // `themeSource` tracks `appearance.colorMode` (window:setNativeColorMode),
     // so this matches the mode the renderer resolved.
     const mode = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-    return code(widgetSdkSource(id, rendererOrigin(), mode), 'text/javascript; charset=utf-8', csp)
+    const apiVersion = widgetRegistry.get(id)?.apiVersion ?? 1
+    return code(
+      widgetSdkSource(id, rendererOrigin(), mode, apiVersion),
+      'text/javascript; charset=utf-8',
+      csp
+    )
   }
 
   if (rel === '' || rel === 'index.html') {

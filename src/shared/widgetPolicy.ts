@@ -18,9 +18,11 @@
 // =============================================================================
 
 import {
-  WIDGET_API_VERSION,
+  WIDGET_API_VERSIONS,
   WIDGET_ID_PATTERN,
+  WIDGET_MODEL_TYPE_PATTERN,
   WIDGET_PERMISSION_KEYS,
+  WIDGET_V2_PERMISSION_KEYS,
   BUILTIN_WIDGET_IDS,
   type WidgetApprovalStatus,
   type WidgetCapability,
@@ -32,6 +34,8 @@ import {
 import { normalizeAllowlist } from './hostAllowlist'
 
 const PERMISSION_KEYS = new Set<string>(WIDGET_PERMISSION_KEYS)
+const V2_PERMISSION_KEYS = new Set<string>(WIDGET_V2_PERMISSION_KEYS)
+const API_VERSIONS = new Set<unknown>(WIDGET_API_VERSIONS)
 const BUILTIN_IDS = new Set<string>(BUILTIN_WIDGET_IDS)
 const SURFACES = new Set(['gadget', 'panel'])
 const SLOTS = new Set(['left', 'right', 'bottom'])
@@ -52,9 +56,10 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   const name = typeof m.name === 'string' ? (m.name as string) : undefined
   const fail = (error: string): ManifestValidation => ({ ok: false, error, name })
 
-  if (m.apiVersion !== WIDGET_API_VERSION) {
-    return fail(`Missing or unsupported apiVersion (requires ${WIDGET_API_VERSION})`)
+  if (!API_VERSIONS.has(m.apiVersion)) {
+    return fail(`Missing or unsupported apiVersion (requires ${WIDGET_API_VERSIONS.join(' or ')})`)
   }
+  const v2 = m.apiVersion === 2
   if (typeof m.id !== 'string' || !WIDGET_ID_PATTERN.test(m.id)) {
     return fail('id must be lowercase, start with a letter, and contain only a-z 0-9 -')
   }
@@ -82,15 +87,32 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (m.permissions !== undefined) {
     if (!isObject(m.permissions)) return fail('permissions must be an object')
     const perms = m.permissions
-    const unknown = Object.keys(perms).filter((k) => !PERMISSION_KEYS.has(k))
+    const v2Only = Object.keys(perms).filter((k) => V2_PERMISSION_KEYS.has(k))
+    if (v2Only.length > 0 && !v2) {
+      return fail(`permission key(s) ${v2Only.join(', ')} need "apiVersion": 2`)
+    }
+    const unknown = Object.keys(perms).filter(
+      (k) => !PERMISSION_KEYS.has(k) && !V2_PERMISSION_KEYS.has(k)
+    )
     if (unknown.length > 0) return fail(`unknown permission key(s): ${unknown.join(', ')}`)
+    for (const key of v2Only) {
+      const ids = perms[key]
+      if (
+        !Array.isArray(ids) ||
+        ids.some((t) => typeof t !== 'string' || !WIDGET_MODEL_TYPE_PATTERN.test(t))
+      ) {
+        return fail(`permissions["${key}"] must be an array of model type ids`)
+      }
+    }
     if (
       perms.network !== undefined &&
       (!Array.isArray(perms.network) || perms.network.some((h) => typeof h !== 'string'))
     ) {
       return fail('permissions.network must be an array of host names')
     }
-    const flag = Object.keys(perms).find((k) => k !== 'network' && typeof perms[k] !== 'boolean')
+    const flag = Object.keys(perms).find(
+      (k) => k !== 'network' && !V2_PERMISSION_KEYS.has(k) && typeof perms[k] !== 'boolean'
+    )
     if (flag) return fail(`permissions["${flag}"] must be true or false`)
   }
 
@@ -105,6 +127,11 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     if (slot !== undefined && !SLOTS.has(slot as string)) {
       return fail('panel.defaultSlot must be "left" | "right" | "bottom"')
     }
+    const singleton = m.panel.singleton
+    if (singleton !== undefined && typeof singleton !== 'boolean') {
+      return fail('panel.singleton must be true or false')
+    }
+    if (singleton === false && !v2) return fail('panel.singleton: false needs "apiVersion": 2')
   }
 
   // The bottom-bar slot renders straight from `trigger`, so a gadget must have
@@ -247,10 +274,17 @@ export function isSafeRelativePath(rel: string): boolean {
 
 /**
  * The capabilities a manifest's permissions grant to the dispatcher. Deny by
- * default — an absent permission grants nothing.
+ * default — an absent permission grants nothing. The v2 members need
+ * `apiVersion: 2`; the model calls are checked again per type id
+ * ({@link deriveModelGrants}).
  */
-export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<WidgetCapability> {
+export function deriveWidgetGrants(
+  perms: WidgetPermissions | undefined,
+  apiVersion: number = 1
+): Set<WidgetCapability> {
   const granted = new Set<WidgetCapability>()
+  const v2 = apiVersion === 2
+  if (v2) granted.add('space')
   if (!perms) return granted
   if (perms['fs.widget']) {
     granted.add('fs.read')
@@ -259,7 +293,48 @@ export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<Wi
   }
   if (perms['settings.read']) granted.add('settings.get')
   if (perms['shell.openExternal']) granted.add('shell.openExternal')
+  if (!v2) return granted
+  const model = deriveModelGrants(perms, apiVersion)
+  if (model.read.size > 0 || model.write.size > 0) granted.add('model.types')
+  if (model.read.size > 0) {
+    for (const c of ['model.query', 'model.get', 'model.subscribe', 'model.unsubscribe'] as const) {
+      granted.add(c)
+    }
+    if (perms.contextCards !== false) granted.add('select')
+  }
+  if (model.write.size > 0) granted.add('model.write')
   return granted
+}
+
+/** The model type ids a manifest may read and write (W2). Empty below apiVersion 2. */
+export function deriveModelGrants(
+  perms: WidgetPermissions | undefined,
+  apiVersion: number = 1
+): { read: Set<string>; write: Set<string> } {
+  const ids = (list: unknown): Set<string> =>
+    new Set(
+      apiVersion === 2 && Array.isArray(list)
+        ? list.filter((t): t is string => typeof t === 'string')
+        : []
+    )
+  return { read: ids(perms?.['model.read']), write: ids(perms?.['model.write']) }
+}
+
+/**
+ * The `model.read`/`model.write` type ids a model doesn't declare: a load
+ * warning each, not a failure, since the type may be added later.
+ */
+export function unknownModelTypeWarnings(
+  perms: WidgetPermissions | undefined,
+  apiVersion: number | undefined,
+  declared: readonly string[]
+): string[] {
+  const { read, write } = deriveModelGrants(perms, apiVersion)
+  const known = new Set(declared)
+  const missing = [...new Set([...read, ...write])].filter((t) => !known.has(t)).sort()
+  return missing.map(
+    (t) => `This project's model has no "${t}" type yet, so the widget can't see its records.`
+  )
 }
 
 // =============================================================================
@@ -272,19 +347,32 @@ export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<Wi
 
 const FLAG_GRANTS = ['fs.widget', 'settings.read', 'shell.openExternal', 'contextCards'] as const
 const NETWORK_PREFIX = 'network:'
+const MODEL_READ_PREFIX = 'model.read:'
+const MODEL_WRITE_PREFIX = 'model.write:'
 
 /**
  * The atomic grants a manifest asks for, in display order: hosts first, then
- * flags. `contextCards` is granted unless the manifest sets it to false.
+ * model types read and written (`model.read:<typeId>`), then flags.
+ * `contextCards` is granted unless the manifest sets it to false. A widget
+ * that adds a type asks again, like one that adds a host.
  */
 export function widgetPermissionList(
   perms: WidgetPermissions | undefined
 ): WidgetPermissionGrant[] {
   const hosts = normalizeAllowlist(perms?.network ?? []).sort()
+  const types = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((t): t is string => typeof t === 'string'))].sort()
+      : []
   const flags = FLAG_GRANTS.filter((key) =>
     key === 'contextCards' ? perms?.contextCards !== false : perms?.[key] === true
   )
-  return [...hosts.map((h) => `${NETWORK_PREFIX}${h}`), ...flags]
+  return [
+    ...hosts.map((h) => `${NETWORK_PREFIX}${h}`),
+    ...types(perms?.['model.read']).map((t) => `${MODEL_READ_PREFIX}${t}`),
+    ...types(perms?.['model.write']).map((t) => `${MODEL_WRITE_PREFIX}${t}`),
+    ...flags
+  ]
 }
 
 /** One grant in plain language, with an icon for lists. */
@@ -294,6 +382,18 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
 } {
   if (grant.startsWith(NETWORK_PREFIX)) {
     return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
+  }
+  if (grant.startsWith(MODEL_READ_PREFIX)) {
+    return {
+      label: `Can read "${grant.slice(MODEL_READ_PREFIX.length)}" records in your project`,
+      icon: 'i-lucide-database'
+    }
+  }
+  if (grant.startsWith(MODEL_WRITE_PREFIX)) {
+    return {
+      label: `Can change "${grant.slice(MODEL_WRITE_PREFIX.length)}" records in your project`,
+      icon: 'i-lucide-pencil'
+    }
   }
   switch (grant) {
     case 'fs.widget':

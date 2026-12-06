@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The SDK must load before any widget code. -->
+    <script src="/__kleron.js"></script>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        font: var(--text-sm, 13px) / 1.4 var(--font-sans, system-ui);
+        color: var(--ui-text);
+        background: var(--ui-bg);
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        color: var(--ui-text-muted);
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--ui-border);
+      }
+      li span {
+        flex: 1;
+      }
+      button {
+        font: inherit;
+        color: var(--ui-text);
+        background: var(--ui-bg-elevated);
+        border: 1px solid var(--ui-border);
+        border-radius: var(--radius-md, 6px);
+        padding: 2px 8px;
+        cursor: pointer;
+      }
+      .error {
+        color: var(--ui-error);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong id="space"></strong>
+      <span id="status"></span>
+    </header>
+    <ul id="list"></ul>
+    <!-- Inline scripts are blocked by the widget CSP: code lives in its own file. -->
+    <script src="app.js"></script>
+  </body>
+</html>

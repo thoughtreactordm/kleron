@@ -1,7 +1,9 @@
-import type { WebContents } from 'electron'
 import type { SpaceId } from '../../shared/spaces'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
-import type { ProjectModelService } from '../services/projectModel/ProjectModelService'
+import {
+  trackModelSubscription,
+  untrackModelSubscription
+} from '../services/projectModel/subscriptions'
 import { installProjectModelFsTap, projectModelFor } from '../services/projectModel/registry'
 import { handleIpc } from './typedIpc'
 
@@ -36,39 +38,6 @@ function noteModelDiagnostics(root: string, diagnostics: string[]): void {
   )
 }
 
-/** Each window's subscriptions, released when it goes away. */
-const subscriptions = new Map<number, { service: ProjectModelService; typeId: string }[]>()
-
-function trackSubscription(
-  sender: WebContents,
-  service: ProjectModelService,
-  typeId: string
-): void {
-  let list = subscriptions.get(sender.id)
-  if (!list) {
-    list = []
-    subscriptions.set(sender.id, list)
-    const id = sender.id
-    sender.once('destroyed', () => {
-      for (const sub of subscriptions.get(id) ?? []) sub.service.unsubscribe(sub.typeId)
-      subscriptions.delete(id)
-    })
-  }
-  list.push({ service, typeId })
-}
-
-function untrackSubscription(
-  sender: WebContents,
-  service: ProjectModelService,
-  typeId: string
-): boolean {
-  const list = subscriptions.get(sender.id)
-  const index = list?.findIndex((s) => s.service === service && s.typeId === typeId) ?? -1
-  if (index === -1) return false
-  list!.splice(index, 1)
-  return true
-}
-
 /** The project model channels (WS3-15, spec-widget-sdk-inspectors §4.1). */
 export function registerModelHandlers(): void {
   installProjectModelFsTap()
@@ -97,12 +66,12 @@ export function registerModelHandlers(): void {
 
   handleIpc('model:subscribe', async (event, typeId, spaceId?: SpaceId) => {
     const { service } = projectModelFor(spaceId)
-    trackSubscription(event.sender, service, typeId)
+    trackModelSubscription(event.sender, service, typeId)
     await service.subscribe(typeId)
   })
 
   handleIpc('model:unsubscribe', (event, typeId, spaceId?: SpaceId) => {
     const { service } = projectModelFor(spaceId)
-    if (untrackSubscription(event.sender, service, typeId)) service.unsubscribe(typeId)
+    if (untrackModelSubscription(event.sender, service, typeId)) service.unsubscribe(typeId)
   })
 }

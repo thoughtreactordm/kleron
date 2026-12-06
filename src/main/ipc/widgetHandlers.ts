@@ -4,11 +4,14 @@ import * as path from 'path'
 import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
 import {
   checkWidgetApproval,
+  deriveModelGrants,
   isAllowedExternalUrl,
+  unknownModelTypeWarnings,
   validateWidgetManifest,
   widgetPermissionList
 } from '../../shared/widgetPolicy'
 import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
+import { projectModelFor } from '../services/projectModel/registry'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -154,13 +157,58 @@ export function approveWidget(id: unknown, shown: unknown): WidgetDiscoveryResul
   return scanWidgets()
 }
 
+/**
+ * Warn about `model.read`/`model.write` type ids the visible space's model
+ * doesn't declare (v2). A warning, not a failure: the type may be added later,
+ * and a global widget may be meant for another project. Nothing to compare
+ * against when no space with a model is open.
+ */
+async function withModelWarnings(
+  results: WidgetDiscoveryResult[]
+): Promise<WidgetDiscoveryResult[]> {
+  const asking = results.filter((r) => {
+    if (!r.ok || !r.manifest) return false
+    const { read, write } = deriveModelGrants(r.manifest.permissions, r.manifest.apiVersion)
+    return read.size + write.size > 0
+  })
+  if (asking.length === 0) return results
+  let declared: string[]
+  try {
+    const state = await projectModelFor().service.state()
+    if (!state.declared) return results
+    declared = state.types.map((t) => t.id)
+  } catch {
+    // no open space has a model: there is nothing to warn against yet
+    return results
+  }
+  for (const r of asking) {
+    const warnings = unknownModelTypeWarnings(
+      r.manifest!.permissions,
+      r.manifest!.apiVersion,
+      declared
+    )
+    if (warnings.length > 0) {
+      r.warnings = warnings
+      console.warn('[widgets] manifest names model types the project lacks', {
+        widgetId: r.id,
+        warnings
+      })
+    }
+  }
+  return results
+}
+
 export function registerWidgetHandlers(): void {
-  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> =>
+    withModelWarnings(scanWidgets())
+  )
 
   // Re-scan without an app restart. Identical to discover (discovery is a fresh
   // filesystem read each call); a distinct channel keeps the renderer's reload
   // action explicit. No chokidar in v1.
-  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> =>
+    withModelWarnings(scanWidgets())
+  )
 
   // The Settings "Source" link. `url` comes from a third-party manifest, so it
   // gets the same http(s)-only rule as the widget capability.
@@ -174,6 +222,6 @@ export function registerWidgetHandlers(): void {
   handleIpc(
     'widgets:approve',
     async (_e, id: unknown, shown: unknown): Promise<WidgetDiscoveryResult[]> =>
-      approveWidget(id, shown)
+      withModelWarnings(approveWidget(id, shown))
   )
 }
