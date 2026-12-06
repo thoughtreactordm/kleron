@@ -10,6 +10,8 @@
 //   - deriveWidgetGrants      — permissions → dispatcher capabilities (Q5)
 //   - buildWidgetCsp          — manifest network allowlist → CSP (Q5)
 //   - isSafeWidgetSetting / isAllowedExternalUrl — dispatcher allowlists
+//   - widgetPermissionList / describeWidgetPermission / checkWidgetApproval —
+//     the consent screen and re-approval when permissions grow (W5)
 //
 // File existence, path confinement, and the actual privileged execution stay in
 // the electron modules (they need `fs`/`app`/`shell`).
@@ -20,10 +22,14 @@ import {
   WIDGET_ID_PATTERN,
   WIDGET_PERMISSION_KEYS,
   BUILTIN_WIDGET_IDS,
+  type WidgetApprovalStatus,
   type WidgetCapability,
   type WidgetManifest,
+  type WidgetPermissionDiff,
+  type WidgetPermissionGrant,
   type WidgetPermissions
 } from './widgets'
+import { normalizeAllowlist } from './hostAllowlist'
 
 const PERMISSION_KEYS = new Set<string>(WIDGET_PERMISSION_KEYS)
 const BUILTIN_IDS = new Set<string>(BUILTIN_WIDGET_IDS)
@@ -254,6 +260,82 @@ export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<Wi
   if (perms['settings.read']) granted.add('settings.get')
   if (perms['shell.openExternal']) granted.add('shell.openExternal')
   return granted
+}
+
+// =============================================================================
+// Consent (W5)
+// =============================================================================
+// A manifest's permissions flatten to atomic grants so an approval can be
+// stored as a list and diffed against the next discovery. Settings → Widgets,
+// the consent modal and the project-widget trust prompt (P3) all describe the
+// grants through `describeWidgetPermission`.
+
+const FLAG_GRANTS = ['fs.widget', 'settings.read', 'shell.openExternal', 'contextCards'] as const
+const NETWORK_PREFIX = 'network:'
+
+/**
+ * The atomic grants a manifest asks for, in display order: hosts first, then
+ * flags. `contextCards` is granted unless the manifest sets it to false.
+ */
+export function widgetPermissionList(
+  perms: WidgetPermissions | undefined
+): WidgetPermissionGrant[] {
+  const hosts = normalizeAllowlist(perms?.network ?? []).sort()
+  const flags = FLAG_GRANTS.filter((key) =>
+    key === 'contextCards' ? perms?.contextCards !== false : perms?.[key] === true
+  )
+  return [...hosts.map((h) => `${NETWORK_PREFIX}${h}`), ...flags]
+}
+
+/** One grant in plain language, with an icon for lists. */
+export function describeWidgetPermission(grant: WidgetPermissionGrant): {
+  label: string
+  icon: string
+} {
+  if (grant.startsWith(NETWORK_PREFIX)) {
+    return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
+  }
+  switch (grant) {
+    case 'fs.widget':
+      return { label: 'Can save files in its own folder', icon: 'i-lucide-folder' }
+    case 'settings.read':
+      return { label: 'Can read your theme and editor settings', icon: 'i-lucide-palette' }
+    case 'shell.openExternal':
+      return { label: 'Can open links in your browser', icon: 'i-lucide-external-link' }
+    case 'contextCards':
+      return { label: 'Can add context cards to chat', icon: 'i-lucide-message-square-plus' }
+    default:
+      return { label: grant, icon: 'i-lucide-key-round' }
+  }
+}
+
+/** Compare an approved grant list with the manifest's current one. */
+export function diffWidgetPermissions(
+  approved: readonly WidgetPermissionGrant[],
+  current: readonly WidgetPermissionGrant[]
+): WidgetPermissionDiff {
+  const before = new Set(approved)
+  const after = new Set(current)
+  return {
+    added: current.filter((g) => !before.has(g)),
+    removed: approved.filter((g) => !after.has(g)),
+    unchanged: current.filter((g) => before.has(g))
+  }
+}
+
+/**
+ * Whether a widget may load. `approved` is the recorded grant list, undefined
+ * when the user never approved this widget. Fewer permissions than approved
+ * load silently; any added one disables the widget until re-approved.
+ */
+export function checkWidgetApproval(
+  perms: WidgetPermissions | undefined,
+  approved: readonly WidgetPermissionGrant[] | undefined
+): WidgetApprovalStatus {
+  const current = widgetPermissionList(perms)
+  if (approved === undefined) return { state: 'new', diff: diffWidgetPermissions([], current) }
+  const diff = diffWidgetPermissions(approved, current)
+  return diff.added.length > 0 ? { state: 'expanded', diff } : { state: 'approved' }
 }
 
 /**

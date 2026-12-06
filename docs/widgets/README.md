@@ -164,7 +164,7 @@ interface WidgetFlyoutConfig {
 | `trigger` | `object` | Unless panel-only | Required for a gadget. A panel-only widget (`"surfaces": ["panel"]`) may omit it. |
 | `action` | `object` | No | Thin widgets only. Rejected when `type` is `"rich"`. |
 | `menu` | `array` | No | Right-click menu on the trigger. |
-| `permissions` | `object` | No | Granted when the widget is enabled. See [Permissions](#permissions). |
+| `permissions` | `object` | No | Granted once the user approves them. See [Permissions](#permissions). |
 | `refresh` | `object` | No | `interval` is milliseconds, at least `1000`. `onFocus` refreshes when the Kleron window regains focus. |
 | `flyout` | `object` | No | Rich widgets. Width defaults to 280. With no `height`, the flyout sizes to its content, up to 400px. |
 
@@ -549,6 +549,8 @@ Bundle every dependency into the folder. `permissions.network` does not allow a 
 ## Permissions
 
 Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. Every other key must be a boolean.
+
+A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
 
 ### `network`
 

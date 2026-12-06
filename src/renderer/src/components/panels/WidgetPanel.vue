@@ -37,6 +37,7 @@ import type { DockviewPanelRenderer } from 'dockview-core'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { widgetHasPanelSurface } from '@shared/widgets'
 import { parsePanelId } from '@shared/panelId'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import DockviewProviders from './DockviewProviders.vue'
 import WidgetIframeHost from '../layout/WidgetIframeHost.vue'
 
@@ -84,16 +85,39 @@ const unavailable = computed<Unavailable | null>(() => {
   if (!w || !widgetHasPanelSurface(w.manifest)) {
     return { icon: 'i-lucide-blocks', title: 'Widget not available' }
   }
+  // A custom widget turns on through the consent step in Settings → Widgets
+  // (W5), which shows its permissions first.
+  const review: ButtonProps = {
+    label: 'Review permissions',
+    icon: 'i-lucide-shield-check',
+    onClick: () => openSettingsAt({ section: 'widgets', item: widgetId.value })
+  }
+  if (w.approval) {
+    return {
+      icon: 'i-lucide-shield-alert',
+      title:
+        w.approval.state === 'expanded'
+          ? `${w.manifest.name} needs re-approval`
+          : `${w.manifest.name} needs your approval`,
+      description:
+        w.approval.state === 'expanded'
+          ? 'It now asks for more permissions than you approved.'
+          : 'Review what it can do before it runs.',
+      actions: [review]
+    }
+  }
   if (!store.isWidgetEnabled(widgetId.value)) {
     return {
       icon: w.manifest.icon,
       title: `${w.manifest.name} is turned off`,
       actions: [
-        {
-          label: 'Turn on',
-          icon: 'i-lucide-power',
-          onClick: () => store.toggleWidget(widgetId.value, true)
-        }
+        w.source === 'external'
+          ? review
+          : {
+              label: 'Turn on',
+              icon: 'i-lucide-power',
+              onClick: () => store.toggleWidget(widgetId.value, true)
+            }
       ]
     }
   }

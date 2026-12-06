@@ -826,6 +826,7 @@ export interface IpcInvokeMap {
   'widgets:reload': () => WidgetDiscoveryResult[]
   'widgets:openExternal': (url: string) => void
   'widgets:openFolder': (id?: string) => void
+  'widgets:approve': (id: string, permissions: string[]) => WidgetDiscoveryResult[]
   'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
 
   // wiki
