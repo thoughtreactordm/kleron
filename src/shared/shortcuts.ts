@@ -91,7 +91,12 @@ export type ShortcutAction =
   | 'git.discardAll'
   | 'kanban.newCard'
   | 'kanban.filter'
-  | 'kanban.toggleStreamsView'
+  | 'kanban.openScopeDeck'
+  | 'kanban.toggleViewMode'
+  | 'kanban.toggleGroupByWorkstream'
+  | 'kanban.toggleInspectorMode'
+  | 'kanban.prevCard'
+  | 'kanban.nextCard'
   | 'kanban.manageWorkstreams'
   | 'kanban.moveCardUp'
   | 'kanban.moveCardDown'
@@ -225,7 +230,13 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'kanban.newCard': '',
   // Ctrl+F inside the panel focuses the filter too; this binding works anywhere.
   'kanban.filter': '',
-  'kanban.toggleStreamsView': '',
+  // Panel-scoped (KanbanPanel): G opens the Scope Deck, [ / ] step through visible cards.
+  'kanban.openScopeDeck': 'g',
+  'kanban.toggleViewMode': '',
+  'kanban.toggleGroupByWorkstream': '',
+  'kanban.toggleInspectorMode': '',
+  'kanban.prevCard': '[',
+  'kanban.nextCard': ']',
   'kanban.manageWorkstreams': '',
   // Panel-scoped: only while a card on the board has focus (WS49-4). Alt+↑/↓
   // reorder within the column, Alt+←/→ move across columns; the same keys are

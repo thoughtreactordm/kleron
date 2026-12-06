@@ -1,19 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
-import type { KanbanCard, KanbanColumn } from '@shared/kanban'
+import {
+  DEFAULT_KANBAN_CARD_PROPERTIES,
+  DEFAULT_WORKSTREAM_CONFIG,
+  KANBAN_CARD_MIME,
+  type KanbanBoardGroupBy,
+  type KanbanCard,
+  type KanbanCardProperties,
+  type KanbanColumn,
+  type Workstream
+} from '@shared/kanban'
 import KanbanBoard from '@renderer/components/panels/kanban/KanbanBoard.vue'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The keyboard-operable board (WS49-4): cards take focus, arrows walk between
-// them, Enter opens, Space selects, Alt+Arrow moves and the move is announced.
+// The keyboard-operable board (WS49-4) + WS51-2 board overhaul tests:
+// slim collapsed rails (persisted + drop-target), top quick-add, hover-reveal
+// draggable in-column Workstream groups, configurable cards (priority without
+// labels), and floating multi-select Bulk Bar.
 
 const COLUMNS: KanbanColumn[] = [
   { id: 'todo', title: 'To Do', order: 0 },
   { id: 'doing', title: 'In Progress', order: 1 }
 ]
 
-function card(taskId: string, status: string, order: number): KanbanCard {
+const WORKSTREAMS: Workstream[] = [
+  { tag: 'WS1', name: 'Alpha', color: 'blue', order: 0, cardCounter: 3 },
+  { tag: 'WS2', name: 'Beta', color: 'emerald', order: 1, cardCounter: 1 }
+]
+
+function card(
+  taskId: string,
+  status: string,
+  order: number,
+  extra?: Partial<KanbanCard>
+): KanbanCard {
   return {
     taskId,
     title: `Card ${taskId}`,
@@ -24,8 +47,27 @@ function card(taskId: string, status: string, order: number): KanbanCard {
     updated: '2026-12-01T00:00:00.000Z',
     order,
     body: '',
-    extra: {}
+    extra: {},
+    ...extra
   }
+}
+
+function makeDataTransfer(): DataTransfer {
+  const store = new Map<string, string>()
+  return {
+    dropEffect: 'move',
+    effectAllowed: 'copyMove',
+    get types() {
+      return [...store.keys()]
+    },
+    setData(type: string, data: string) {
+      store.set(type, data)
+    },
+    getData(type: string) {
+      return store.get(type) ?? ''
+    },
+    setDragImage: vi.fn()
+  } as unknown as DataTransfer
 }
 
 describe('KanbanBoard', () => {
@@ -44,20 +86,43 @@ describe('KanbanBoard', () => {
     document.body.innerHTML = ''
   })
 
-  async function mountBoard(): Promise<ReturnType<typeof useKanbanStore>> {
-    const cards = [card('a', 'todo', 0), card('b', 'todo', 1), card('c', 'doing', 0)]
+  async function mountBoard(opts?: {
+    cards?: KanbanCard[]
+    cardProperties?: KanbanCardProperties
+    boardGroupBy?: KanbanBoardGroupBy
+    workstreamsEnabled?: boolean
+  }): Promise<{
+    kanban: ReturnType<typeof useKanbanStore>
+    settings: ReturnType<typeof useSettingsStore>
+  }> {
+    const cards = opts?.cards ?? [card('a', 'todo', 0), card('b', 'todo', 1), card('c', 'doing', 0)]
     const mounted = mountInApp(KanbanBoard, {
-      props: { columns: COLUMNS, cards, density: 'comfortable' }
+      props: {
+        columns: COLUMNS,
+        cards,
+        cardProperties: opts?.cardProperties ?? { ...DEFAULT_KANBAN_CARD_PROPERTIES },
+        boardGroupBy: opts?.boardGroupBy ?? 'none'
+      }
     })
     wrapper = mounted.wrapper
     const kanban = useKanbanStore()
+    const settings = useSettingsStore()
+    if (opts?.workstreamsEnabled) {
+      settings.set('workstreams.enabled', true)
+      kanban.workstreamSnapshot = {
+        version: 1,
+        workstreams: WORKSTREAMS,
+        config: { ...DEFAULT_WORKSTREAM_CONFIG },
+        projectOverrideActive: false
+      }
+    }
     kanban.snapshot = {
       board: { version: 1, columns: COLUMNS },
       cards,
       checks: { status: 'missing' }
     }
     await settle()
-    return kanban
+    return { kanban, settings }
   }
 
   const cardEl = (id: string): HTMLElement =>
@@ -92,7 +157,7 @@ describe('KanbanBoard', () => {
   })
 
   it('selects the focused card on Space and clears on Escape', async () => {
-    const kanban = await mountBoard()
+    const { kanban } = await mountBoard()
     cardEl('a').focus()
     press(' ')
     expect([...kanban.selectedCardIds]).toEqual(['a'])
@@ -101,7 +166,7 @@ describe('KanbanBoard', () => {
   })
 
   it('moves the focused card a column with Alt+ArrowRight and announces it', async () => {
-    const kanban = await mountBoard()
+    const { kanban } = await mountBoard()
     cardEl('a').focus()
     press('ArrowRight', { altKey: true })
     await settle()
@@ -109,5 +174,173 @@ describe('KanbanBoard', () => {
     expect(kanban.cardByTaskId('a')?.status).toBe('doing')
     await settle()
     expect(document.querySelector('[role="status"]')?.textContent).toMatch(/In Progress/)
+  })
+
+  it('collapses a column to a persisted slim vertical rail that accepts card drops', async () => {
+    const { kanban, settings } = await mountBoard()
+    const doingCol = document.querySelector<HTMLElement>('[data-column-id="doing"]')!
+    doingCol.querySelector<HTMLButtonElement>('[data-column-collapse-btn]')!.click()
+    await settle()
+
+    expect(settings.get('kanban.collapsedColumns')).toContain('doing')
+    const rail = document.querySelector<HTMLElement>(
+      '[data-column-id="doing"][data-column-collapsed="true"]'
+    )
+    expect(rail).not.toBeNull()
+
+    // Drag card 'a' and drop onto the collapsed rail
+    const dt = makeDataTransfer()
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dt })
+    cardEl('a').dispatchEvent(dragStart)
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: dt })
+    rail!.dispatchEvent(drop)
+    await settle()
+
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', 1)
+    expect(kanban.cardByTaskId('a')?.status).toBe('doing')
+
+    // Expand back
+    rail!.querySelector<HTMLButtonElement>('[data-column-expand-btn]')!.click()
+    await settle()
+    expect(settings.get('kanban.collapsedColumns')).not.toContain('doing')
+    expect(
+      document.querySelector('[data-column-id="doing"][data-column-collapsed="false"]')
+    ).not.toBeNull()
+  })
+
+  it('opens top inline quick-add without losing typed input on blur', async () => {
+    await mountBoard()
+    const todoCol = document.querySelector<HTMLElement>('[data-column-id="todo"]')!
+    todoCol.querySelector<HTMLButtonElement>('[data-column-add-btn]')!.click()
+    await settle()
+
+    const quickAdd = todoCol.querySelector<HTMLElement>('[data-column-quick-add]')
+    expect(quickAdd).not.toBeNull()
+    const input = quickAdd!.querySelector<HTMLInputElement>('input')!
+    input.value = 'Draft card title'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+
+    // Blur with non-empty text keeps the input mounted and preserves the value
+    input.dispatchEvent(new FocusEvent('blur', { bubbles: true }))
+    await settle()
+    expect(todoCol.querySelector('[data-column-quick-add]')).not.toBeNull()
+    expect(todoCol.querySelector<HTMLInputElement>('[data-column-quick-add] input')!.value).toBe(
+      'Draft card title'
+    )
+
+    // Enter confirms and emits create
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    const inner = wrapper.findComponent(KanbanBoard)
+    expect(inner.emitted('create')?.[0]).toEqual(['todo', 'Draft card title', undefined])
+  })
+
+  it('renders priority independently on unlabeled cards and responds to cardProperties', async () => {
+    const cardProps = reactive<KanbanCardProperties>({
+      ...DEFAULT_KANBAN_CARD_PROPERTIES,
+      priority: true
+    })
+    await mountBoard({
+      cards: [card('a', 'todo', 0, { priority: 'high', labels: [] })],
+      cardProperties: cardProps
+    })
+    expect(cardEl('a').querySelector('[data-card-priority]')).not.toBeNull()
+
+    cardProps.priority = false
+    await settle()
+    expect(cardEl('a').querySelector('[data-card-priority]')).toBeNull()
+  })
+
+  it('groups cards by workstream with hover-reveal, per-column collapse, select-group, and group drag', async () => {
+    const cards = [
+      card('a', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' }),
+      card('b', 'todo', 1, { workstream: 'WS1', workstreamId: 'WS1-2' }),
+      card('c', 'todo', 2, { workstream: 'WS2', workstreamId: 'WS2-1' }),
+      card('d', 'doing', 0, { workstream: 'WS1', workstreamId: 'WS1-3' })
+    ]
+    const { kanban } = await mountBoard({
+      cards,
+      boardGroupBy: 'workstream',
+      workstreamsEnabled: true
+    })
+
+    const todoCol = document.querySelector<HTMLElement>('[data-column-id="todo"]')!
+    const ws1Group = todoCol.querySelector<HTMLElement>('[data-workstream-group="WS1"]')!
+    const ws1Header = todoCol.querySelector<HTMLElement>('[data-workstream-group-header="WS1"]')!
+    expect(ws1Group).not.toBeNull()
+    expect(ws1Group.dataset.groupRevealed).toBe('false')
+
+    // Hover reveals container
+    ws1Header.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
+    await settle()
+    expect(ws1Group.dataset.groupRevealed).toBe('true')
+    ws1Header.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
+    await settle()
+    expect(ws1Group.dataset.groupRevealed).toBe('false')
+
+    // Select group selects all visible cards in that workstream within the column
+    todoCol.querySelector<HTMLButtonElement>('[data-select-group="WS1"]')!.click()
+    await settle()
+    expect([...kanban.selectedCardIds].sort()).toEqual(['a', 'b'])
+
+    // Dragging group header onto doing moves every visible card in the group together
+    const dt = makeDataTransfer()
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dt })
+    ws1Header.dispatchEvent(dragStart)
+    expect(dt.getData(KANBAN_CARD_MIME)).toContain('"taskIds":["a","b"]')
+
+    const doingCol = document.querySelector<HTMLElement>('[data-column-id="doing"]')!
+    const doingDropZone = doingCol.querySelector<HTMLElement>('.flex.flex-col.min-h-0.flex-1')!
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: dt })
+    doingDropZone.dispatchEvent(drop)
+    await settle()
+
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', expect.any(Number))
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('b', 'doing', expect.any(Number))
+  })
+
+  it('auto-hides workstream groups when scoped to a single workstream', async () => {
+    const cards = [card('a', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' })]
+    const { kanban } = await mountBoard({
+      cards,
+      boardGroupBy: 'workstream',
+      workstreamsEnabled: true
+    })
+    expect(document.querySelector('[data-workstream-group="WS1"]')).not.toBeNull()
+
+    kanban.setActiveScope('WS1')
+    await settle()
+    expect(document.querySelector('[data-workstream-group="WS1"]')).toBeNull()
+  })
+
+  it('shows floating bulk bar when 2+ visible cards are selected', async () => {
+    const { kanban } = await mountBoard()
+    expect(document.querySelector('[data-kanban-bulk-bar]')).toBeNull()
+
+    kanban.selectCard('a', 'replace')
+    await settle()
+    expect(document.querySelector('[data-kanban-bulk-bar]')).toBeNull()
+
+    kanban.selectCard('b', 'toggle')
+    await settle()
+    const bar = document.querySelector<HTMLElement>('[data-kanban-bulk-bar]')
+    expect(bar).not.toBeNull()
+    expect(bar!.textContent).toContain('2 selected')
+
+    bar!.querySelector<HTMLButtonElement>('[data-bulk-delete]')!.click()
+    await settle()
+    const inner = wrapper.findComponent(KanbanBoard)
+    expect(inner.emitted('delete-selected')).toHaveLength(1)
+
+    bar!.querySelector<HTMLButtonElement>('[data-bulk-clear]')!.click()
+    await settle()
+    expect(kanban.selectedCardIds.size).toBe(0)
+    expect(document.querySelector('[data-kanban-bulk-bar]')).toBeNull()
   })
 })

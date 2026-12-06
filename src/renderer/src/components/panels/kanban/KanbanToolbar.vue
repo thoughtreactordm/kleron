@@ -124,11 +124,11 @@
           @click="emit('update:view-mode', 'board')"
         />
         <UButton
-          :variant="viewMode === 'streams' ? 'subtle' : 'outline'"
-          :color="viewMode === 'streams' ? 'primary' : 'neutral'"
+          :variant="viewMode === 'list' ? 'subtle' : 'outline'"
+          :color="viewMode === 'list' ? 'primary' : 'neutral'"
           icon="i-lucide-table-properties"
-          label="Streams"
-          @click="emit('update:view-mode', 'streams')"
+          label="List"
+          @click="emit('update:view-mode', 'list')"
         />
       </UFieldGroup>
     </div>
@@ -156,19 +156,13 @@
           @click="emit('manage-workstreams')"
         />
       </UTooltip>
-      <UDropdownMenu
-        :items="densityItems"
-        :content="{ align: 'end' }"
-      >
-        <IconButton
-          label="Card density"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :icon="activeDensity.icon"
-          trailing-icon="i-lucide-chevron-down"
-        />
-      </UDropdownMenu>
+      <KanbanPropertiesPopover
+        :card-properties="cardProperties"
+        :board-group-by="boardGroupBy"
+        :workstreams-enabled="workstreamsEnabled"
+        @update:card-properties="emit('update:card-properties', $event)"
+        @update:board-group-by="emit('update:board-group-by', $event)"
+      />
       <UDropdownMenu
         :items="columnItems"
         :content="{ align: 'end' }"
@@ -209,18 +203,20 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import PanelHeader from '../_shared/PanelHeader.vue'
+import KanbanPropertiesPopover from './KanbanPropertiesPopover.vue'
 import type {
   KanbanBoardFilter,
+  KanbanBoardGroupBy,
   KanbanCard,
   KanbanCardReadiness,
   KanbanCardRecency,
   KanbanCardWorkState,
-  KanbanCardDensity,
+  KanbanCardProperties,
   KanbanColumn,
   KanbanPriority,
   KanbanViewMode
 } from '@shared/kanban'
-import { KANBAN_CARD_DENSITIES, KANBAN_FILTER_UNSET } from '@shared/kanban'
+import { KANBAN_FILTER_UNSET } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { effortOptionLabel, priorityMeta } from '@renderer/composables/useKanbanCardFields'
@@ -234,7 +230,8 @@ const props = withDefaults(
     cards: KanbanCard[]
     /** How many of `cards` the filter lets through. */
     shown: number
-    density: KanbanCardDensity
+    cardProperties: KanbanCardProperties
+    boardGroupBy?: KanbanBoardGroupBy
     columns: KanbanColumn[]
     hiddenColumnIds: string[]
     viewMode?: KanbanViewMode
@@ -242,6 +239,7 @@ const props = withDefaults(
     refreshing?: boolean
   }>(),
   {
+    boardGroupBy: 'none',
     viewMode: 'board',
     workstreamsEnabled: false,
     refreshing: false
@@ -249,7 +247,8 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'update:density': [value: KanbanCardDensity]
+  'update:card-properties': [value: KanbanCardProperties]
+  'update:board-group-by': [value: KanbanBoardGroupBy]
   'update:view-mode': [value: KanbanViewMode]
   'toggle-column': [columnId: string]
   'manage-workstreams': []
@@ -541,23 +540,6 @@ const facetItems = computed<DropdownMenuItem[][]>(() => {
     ]
   ]
 })
-
-const DENSITY_META: Record<KanbanCardDensity, { label: string; icon: string }> = {
-  compact: { label: 'Compact', icon: 'i-lucide-rows-4' },
-  comfortable: { label: 'Comfortable', icon: 'i-lucide-rows-3' },
-  detailed: { label: 'Detailed', icon: 'i-lucide-rows-2' }
-}
-
-const activeDensity = computed(() => DENSITY_META[props.density])
-
-const densityItems = computed<DropdownMenuItem[]>(() =>
-  KANBAN_CARD_DENSITIES.map((d) => ({
-    label: DENSITY_META[d].label,
-    icon: DENSITY_META[d].icon,
-    trailingIcon: d === props.density ? 'i-lucide-check' : undefined,
-    onSelect: () => emit('update:density', d)
-  }))
-)
 
 // Checkbox items keep the menu open on toggle; `checked` reflects visibility, so
 // unchecking hides the column. Header label sits above the list.

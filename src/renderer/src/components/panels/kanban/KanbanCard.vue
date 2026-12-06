@@ -19,10 +19,9 @@
              for Enter (open), Space (select), Alt+Arrow (move) and F2 (rename). -->
         <UCard
           ref="cardRef"
-          variant="subtle"
+          variant="soft"
           :ui="cardUi"
           :class="cardClass"
-          :style="cardStyle"
           :draggable="!renaming"
           tabindex="0"
           role="group"
@@ -34,26 +33,8 @@
           @click.stop="onCardClick"
           @dblclick.stop="emit('edit', card)"
         >
-          <div
-            v-if="showWorkstream && density !== 'compact'"
-            class="flex items-center gap-1 mb-1.5 pr-6"
-          >
-            <UBadge
-              :color="workstreamBadge.color"
-              variant="subtle"
-              :label="workstreamBadge.label"
-              class="max-w-full rounded-sm px-1.5 py-0.5 text-xs font-medium"
-            />
-          </div>
-
-          <!-- Card menu — anchored to the card body, independent of the title flow so
-               it stays in the upper-right corner across densities (vertically centred
-               in compact, where the card is a single line). The wrapper carries the
-               positioning; the popover's portaled content can't take the absolute class. -->
-          <div
-            class="absolute right-1.5 z-10"
-            :class="density === 'compact' ? 'top-1/2 -translate-y-1/2' : 'top-1.5'"
-          >
+          <!-- Card menu — anchored in the upper-right corner, independent of the title flow. -->
+          <div class="absolute right-1.5 top-1.5 z-10">
             <KanbanCardPopover
               v-if="armed"
               :card="card"
@@ -61,27 +42,8 @@
             />
           </div>
 
-          <div class="flex gap-1.5 items-center pr-6">
-            <LazyTooltip
-              v-if="card.blocked && density === 'compact'"
-              :active="armed"
-              :text="card.blockedReason ? `Blocked: ${card.blockedReason}` : 'Blocked'"
-            >
-              <UIcon
-                name="i-lucide-octagon-alert"
-                class="size-3.5 shrink-0 mt-px text-error"
-              />
-            </LazyTooltip>
-            <LazyTooltip
-              v-if="card.priority !== 'none' && density === 'compact'"
-              :active="armed"
-              :text="`${priorityLabel} priority`"
-            >
-              <UIcon
-                :name="priorityIcon"
-                :class="['size-3.5 shrink-0 mt-px', priorityColor]"
-              />
-            </LazyTooltip>
+          <!-- Line 1: Title (no eyebrow pushing it down, no hover checkbox shifting it). -->
+          <div class="flex items-start gap-1.5 pr-6">
             <UInput
               v-if="renaming"
               v-model="draftTitle"
@@ -96,87 +58,52 @@
             />
             <span
               v-else
-              class="type-item-title flex-1 min-w-0 text-default leading-snug break-words"
-              :class="titleClamp"
+              class="type-item-title flex-1 min-w-0 text-highlighted leading-snug break-words line-clamp-2"
             >
               {{ card.title }}
             </span>
-            <LazyTooltip
-              v-if="squad && density === 'compact'"
-              :active="armed"
-              :text="[squad.label, squad.tooltip].filter(Boolean).join('\n')"
-            >
-              <FamiliarAvatar
-                v-if="squad.look"
-                :look="squad.look"
-                :expression="squad.expression"
-                :size="16"
-              />
-              <UIcon
-                v-else-if="squad.icon"
-                :name="squad.icon"
-                :class="[
-                  'size-3.5 shrink-0 mt-px',
-                  SQUAD_ICON_CLASS[squad.color],
-                  squad.spin && 'animate-spin'
-                ]"
-              />
-            </LazyTooltip>
-            <LazyTooltip
-              v-else-if="worktreeBadge"
-              :active="armed"
-              :text="worktreeBadge.label"
-            >
-              <UIcon
-                :name="worktreeBadge.icon"
-                :class="[
-                  'size-3.5 shrink-0 mt-px',
-                  worktreeBadge.colorClass,
-                  cw.isRunning.value && 'animate-spin'
-                ]"
-              />
-            </LazyTooltip>
           </div>
 
-          <!-- A hand-off's provenance (WS37-7, R32): the Familiar that filed it and the
-               job it came from. Opens that job's chat. -->
+          <!-- Optional body excerpt (cardProperties.excerpt). -->
+          <p
+            v-if="cardProperties.excerpt && bodyExcerpt"
+            class="type-supporting text-muted mt-1 leading-normal line-clamp-2"
+          >
+            {{ bodyExcerpt }}
+          </p>
+
+          <!-- High-signal attention pills (cardProperties.signals): only genuine attention
+               states (Blocked, Checks, Squad route-ask) earn soft borderless badges. -->
           <div
-            v-if="filedBy && density !== 'compact'"
-            class="flex mt-1"
+            v-if="hasSignalsRow"
+            class="flex flex-wrap items-center gap-1 mt-1.5"
             @click.stop
             @dblclick.stop
           >
-            <UButton
-              :label="`Filed by ${filedBy.familiar.name} · from ${filedBy.from}`"
-              color="neutral"
-              variant="link"
+            <LazyTooltip
+              v-if="card.blocked"
+              :active="armed"
+              :text="card.blockedReason || 'Blocked'"
+            >
+              <UBadge
+                :label="card.blockedReason ? `Blocked · ${card.blockedReason}` : 'Blocked'"
+                icon="i-lucide-octagon-alert"
+                color="error"
+                variant="soft"
+                size="sm"
+                class="max-w-full"
+                :ui="{ label: 'truncate' }"
+              />
+            </LazyTooltip>
+
+            <CheckRunChip
+              v-if="checkRun"
+              :run="checkRun"
               size="xs"
-              class="type-micro max-w-full p-0 text-muted"
-              :ui="{ label: 'truncate' }"
-              :disabled="!filedBy.chatId"
-              @click="openFiledChat"
-            >
-              <template #leading>
-                <FamiliarAvatar
-                  :look="squadLook(filedBy.familiar)"
-                  expression="idle"
-                  :size="14"
-                />
-              </template>
-            </UButton>
-          </div>
+            />
 
-          <!-- The squad's chip (WS37-5, U4): "Vivi · next up" with the routing reason,
-               "Routing…", or "Asked you: Cid or Vivi" with the pick. A card dropped on a
-               Familiar's chip goes to that Familiar (R9). -->
-          <div
-            v-if="squad && density !== 'compact'"
-            class="flex mt-1.5"
-            @click.stop
-            @dblclick.stop
-          >
             <UDropdownMenu
-              v-if="squad.ask"
+              v-if="squad?.ask"
               :items="routeAskItems"
               :content="{ align: 'start' }"
             >
@@ -198,8 +125,39 @@
                 />
               </template>
             </UDropdownMenu>
+          </div>
+
+          <!-- Live execution & Familiar provenance (cardProperties.live). -->
+          <div
+            v-if="hasLiveRow"
+            class="flex flex-wrap items-center gap-1.5 mt-1.5"
+            @click.stop
+            @dblclick.stop
+          >
+            <!-- A hand-off's provenance (WS37-7, R32): opens the originating job chat. -->
+            <UButton
+              v-if="filedBy"
+              :label="`Filed by ${filedBy.familiar.name} · from ${filedBy.from}`"
+              color="neutral"
+              variant="link"
+              size="xs"
+              class="type-micro max-w-full p-0 text-muted"
+              :ui="{ label: 'truncate' }"
+              :disabled="!filedBy.chatId"
+              @click="openFiledChat"
+            >
+              <template #leading>
+                <FamiliarAvatar
+                  :look="squadLook(filedBy.familiar)"
+                  expression="idle"
+                  :size="14"
+                />
+              </template>
+            </UButton>
+
+            <!-- Squad chip (WS37-5, U4): a card dropped on a Familiar's chip goes to them (R9). -->
             <LazyTooltip
-              v-else
+              v-if="squad && !squad.ask"
               :active="armed && !!squad.tooltip"
               :text="squad.tooltip"
               :content="{ side: 'bottom', align: 'start' }"
@@ -229,138 +187,153 @@
                 </template>
               </UBadge>
             </LazyTooltip>
-          </div>
 
-          <p
-            v-if="density === 'detailed' && bodyExcerpt"
-            class="type-supporting text-muted mt-1.5 leading-normal line-clamp-2"
-          >
-            {{ bodyExcerpt }}
-          </p>
-
-          <!-- Blocked flag (spec-kanban-v2 V4): keeps the card in its real stage. -->
-          <div
-            v-if="card.blocked && density !== 'compact'"
-            class="flex mt-1.5"
-          >
+            <!-- Worktree running / merge-ready / bound indicator. -->
             <LazyTooltip
+              v-if="worktreeBadge && !(squad && !squad.ask)"
               :active="armed"
-              :text="card.blockedReason || 'Blocked'"
+              :text="worktreeBadge.label"
             >
-              <UBadge
-                :label="card.blockedReason ? `Blocked · ${card.blockedReason}` : 'Blocked'"
-                icon="i-lucide-octagon-alert"
-                color="error"
-                variant="soft"
-                size="sm"
-                class="max-w-full"
-                :ui="{ label: 'truncate' }"
-              />
+              <span
+                class="inline-flex items-center gap-1 type-micro"
+                :class="worktreeBadge.colorClass"
+              >
+                <UIcon
+                  :name="worktreeBadge.icon"
+                  :class="['size-3 shrink-0', cw.isRunning.value && 'animate-spin']"
+                />
+                <span class="truncate">{{ worktreeBadge.label }}</span>
+              </span>
             </LazyTooltip>
           </div>
 
-          <!-- The card's newest check run (K27); opens its log. -->
+          <!-- Single typographic metadata footer driven strictly by cardProperties. -->
           <div
-            v-if="checkRun"
-            class="flex mt-1.5"
+            v-if="hasFooter"
+            class="flex items-center flex-wrap gap-x-2 gap-y-1 mt-2 type-micro text-muted"
+            data-card-footer
           >
-            <CheckRunChip
-              :run="checkRun"
-              size="xs"
-            />
-          </div>
-
-          <div
-            v-if="density !== 'compact' && card.labels.length"
-            class="flex flex-wrap gap-1 mt-2 items-center"
-          >
+            <!-- Priority renders independently of labels whenever cardProperties.priority is on. -->
             <LazyTooltip
-              v-if="card.priority !== 'none'"
+              v-if="showPriority"
               :active="armed"
               :text="`${priorityLabel} priority`"
             >
-              <UIcon
-                :name="priorityIcon"
-                :class="['size-3.5 shrink-0 mt-px', priorityColor]"
-              />
-            </LazyTooltip>
-            <UBadge
-              v-for="label in visibleLabels"
-              :key="label"
-              :label="label"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-            <UBadge
-              v-if="hiddenLabelCount > 0"
-              :label="`+${hiddenLabelCount}`"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-          </div>
-
-          <div
-            v-if="hasIdentityRow && density !== 'compact'"
-            class="flex items-center flex-wrap gap-1 mt-2"
-          >
-            <span
-              v-if="showWorkstream && workstreamId"
-              class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
-            >
-              [{{ workstreamId }}]
-            </span>
-            <LazyTooltip
-              v-if="card.ticketKey"
-              :active="armed"
-              :text="`Ticket ${card.ticketKey}`"
-            >
               <span
-                class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
+                class="inline-flex items-center"
+                data-card-priority
               >
-                {{ card.ticketKey }}
+                <UIcon
+                  :name="priorityIcon"
+                  :class="['size-3.5 shrink-0', priorityColor]"
+                />
               </span>
             </LazyTooltip>
-            <LazyTooltip
-              v-if="card.wave"
-              :active="armed"
-              :text="`Wave: ${card.wave}`"
+
+            <!-- Static workstream card ID (e.g. WS51-2). -->
+            <span
+              v-if="showCardId"
+              class="font-mono text-dimmed tabular-nums"
+              data-card-id
             >
-              <UBadge
-                :label="card.wave"
-                icon="i-lucide-layers"
-                variant="soft"
-                color="neutral"
-                size="sm"
-                class="max-w-28"
-                :ui="{ label: 'truncate' }"
-              />
+              {{ workstreamId }}
+            </span>
+
+            <!-- Workstream dot + tag (auto-hidden when scoped or inside a workstream group). -->
+            <LazyTooltip
+              v-if="showWorkstreamMeta"
+              :active="armed"
+              :text="workstreamBadge.label"
+            >
+              <span
+                class="inline-flex items-center gap-1 text-toned max-w-28"
+                data-card-workstream
+              >
+                <span
+                  class="size-1.5 shrink-0 rounded-full"
+                  :style="workstreamDotStyle(workstream?.color)"
+                />
+                <span class="truncate font-medium">{{ card.workstream }}</span>
+              </span>
             </LazyTooltip>
-            <template v-if="showWorkstream">
+
+            <!-- Workstream dependencies. -->
+            <template v-if="showWorkstreamMeta && workstreamDependsOn.length">
               <LazyTooltip
                 v-for="dep in workstreamDependsOn"
                 :key="dep"
                 :active="armed"
                 :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
               >
-                <UBadge
-                  :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
-                  variant="subtle"
-                  leading-icon="i-lucide-link"
-                  :label="dep"
-                  class="rounded-sm px-1 py-0.5 text-xs"
-                />
+                <span class="inline-flex items-center gap-0.5 text-dimmed">
+                  <UIcon
+                    name="i-lucide-link"
+                    class="size-3 shrink-0"
+                  />
+                  <span>{{ dep }}</span>
+                </span>
               </LazyTooltip>
             </template>
-          </div>
 
-          <div
-            v-if="density !== 'compact' && hasMeta"
-            class="flex items-center flex-wrap gap-1.5 mt-2"
-          >
+            <!-- External ticket key. -->
             <LazyTooltip
-              v-if="prLabel"
+              v-if="showTicket"
+              :active="armed"
+              :text="`Ticket ${card.ticketKey}`"
+            >
+              <span
+                class="font-mono text-dimmed"
+                data-card-ticket
+              >
+                {{ card.ticketKey }}
+              </span>
+            </LazyTooltip>
+
+            <!-- Wave / phase tag. -->
+            <LazyTooltip
+              v-if="showWave"
+              :active="armed"
+              :text="`Wave: ${card.wave}`"
+            >
+              <span
+                class="inline-flex items-center gap-0.5 text-dimmed max-w-24"
+                data-card-wave
+              >
+                <UIcon
+                  name="i-lucide-layers"
+                  class="size-3 shrink-0"
+                />
+                <span class="truncate">{{ card.wave }}</span>
+              </span>
+            </LazyTooltip>
+
+            <!-- Labels (soft quiet neutral chips, capped at 3 + overflow). -->
+            <template v-if="showLabels">
+              <span
+                class="inline-flex items-center flex-wrap gap-1"
+                data-card-labels
+              >
+                <UBadge
+                  v-for="label in visibleLabels"
+                  :key="label"
+                  :label="label"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                />
+                <UBadge
+                  v-if="hiddenLabelCount > 0"
+                  :label="`+${hiddenLabelCount}`"
+                  variant="soft"
+                  color="neutral"
+                  size="sm"
+                />
+              </span>
+            </template>
+
+            <!-- Linked Pull Request. -->
+            <LazyTooltip
+              v-if="showPr"
               :active="armed"
               :text="card.prUrl ?? ''"
             >
@@ -368,90 +341,53 @@
                 :label="prLabel"
                 icon="i-lucide-git-pull-request"
                 color="primary"
-                variant="soft"
+                variant="link"
                 size="xs"
-                class="max-w-28"
+                class="type-micro p-0 max-w-24"
                 :ui="{ label: 'truncate' }"
+                data-card-pr
                 @click.stop="openPr"
                 @dblclick.stop
               />
             </LazyTooltip>
+
+            <!-- Multi-root workspace repo. -->
             <LazyTooltip
               v-if="repoLabel"
               :active="armed"
               :text="`Repo: ${repoLabel}`"
             >
-              <UBadge
-                :label="repoLabel"
-                icon="i-lucide-folder-git-2"
-                variant="soft"
-                color="neutral"
-                size="sm"
-                class="max-w-32"
-                :ui="{ label: 'truncate' }"
-              />
-            </LazyTooltip>
-            <UBadge
-              v-if="meta.effort"
-              :label="meta.effort"
-              icon="i-lucide-gauge"
-              variant="soft"
-              color="neutral"
-              size="sm"
-            />
-            <template v-if="density === 'detailed'">
-              <LazyTooltip
-                v-if="meta.dependsOn.length"
-                :active="armed"
-                :text="`Depends on: ${meta.dependsOn.join(', ')}`"
-              >
-                <UBadge
-                  :label="String(meta.dependsOn.length)"
-                  icon="i-lucide-link"
-                  variant="soft"
-                  color="neutral"
-                  size="sm"
-                />
-              </LazyTooltip>
-              <LazyTooltip
-                v-if="meta.blocks.length"
-                :active="armed"
-                :text="`Blocks: ${meta.blocks.join(', ')}`"
-              >
-                <UBadge
-                  :label="String(meta.blocks.length)"
-                  icon="i-lucide-ban"
-                  variant="soft"
-                  color="warning"
-                  size="sm"
-                />
-              </LazyTooltip>
-            </template>
-            <div
-              v-if="(density === 'detailed' && meta.branch) || meta.agent"
-              class="flex items-center gap-2 ml-auto"
-            >
-              <LazyTooltip
-                v-if="density === 'detailed' && meta.branch"
-                :active="armed"
-                :text="meta.branch"
-              >
+              <span class="inline-flex items-center gap-0.5 text-dimmed max-w-28">
                 <UIcon
-                  name="i-lucide-git-branch"
-                  class="size-3.5 text-dimmed"
+                  name="i-lucide-folder-git-2"
+                  class="size-3 shrink-0"
                 />
-              </LazyTooltip>
-              <LazyTooltip
-                v-if="meta.agent"
-                :active="armed"
-                :text="meta.agent"
+                <span class="truncate">{{ repoLabel }}</span>
+              </span>
+            </LazyTooltip>
+
+            <!-- Preferred agent (pushed to trailing edge). -->
+            <LazyTooltip
+              v-if="showAgent"
+              :active="armed"
+              :text="meta.agent"
+            >
+              <span
+                class="inline-flex items-center gap-0.5 text-dimmed ml-auto"
+                data-card-agent
               >
                 <UIcon
                   name="i-lucide-bot"
-                  class="size-3.5 text-dimmed"
+                  class="size-3 shrink-0"
                 />
-              </LazyTooltip>
-            </div>
+                <span
+                  v-if="meta.effort"
+                  class="truncate"
+                >
+                  {{ meta.effort }}
+                </span>
+              </span>
+            </LazyTooltip>
           </div>
         </UCard>
       </div>
@@ -467,17 +403,18 @@
 import { ref, computed, inject, toRef, watch, nextTick, type ComponentPublicInstance } from 'vue'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import {
+  DEFAULT_KANBAN_CARD_PROPERTIES,
   KANBAN_CARD_MIME,
   type KanbanCard,
-  type KanbanCardDensity,
-  type KanbanCardDragPayload
+  type KanbanCardDragPayload,
+  type KanbanCardProperties
 } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { BADGE_COLOR_CLASS, useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
+import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import {
   kanbanPriorityColor,
   kanbanPriorityIcon,
@@ -501,10 +438,19 @@ import {
   useKanbanCardMenu
 } from '@renderer/composables/useKanbanCardMenu'
 
-const props = defineProps<{
-  card: KanbanCard
-  density: KanbanCardDensity
-}>()
+const props = withDefaults(
+  defineProps<{
+    card: KanbanCard
+    cardProperties?: KanbanCardProperties
+    /** Suppress the card's workstream indicator when scoped to one workstream or grouped by workstream. */
+    hideWorkstream?: boolean
+  }>(),
+  {
+    cardProperties: () => ({ ...DEFAULT_KANBAN_CARD_PROPERTIES }),
+    hideWorkstream: false
+  }
+)
+
 const emit = defineEmits<{
   edit: [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
@@ -526,14 +472,7 @@ const actions =
     onDelete: (card) => emit('delete', card)
   })
 
-// The card's floating chrome — the ⋯ menu popover and every hover tooltip — is
-// teleport/floating-ui backed and dominates mount cost when a column holds many
-// cards. None of it is visible until the pointer is on the card (the ⋯ reveals on
-// group-hover; tooltips need hover), so we don't create it until first hover or
-// focus. Once armed it stays mounted — re-arming on every enter/leave would just
-// move the cost around rather than remove it. The context-menu trigger stays
-// mounted (it is only a listener); its items are built on right-click, which is
-// preceded by pointerenter/pointerdown, and passed through only while open.
+// Floating chrome (⋯ menu popover and tooltips) mounts lazily on first hover/focus.
 const armed = ref(false)
 function arm(): void {
   armed.value = true
@@ -554,9 +493,7 @@ function onContextOpen(open: boolean): void {
   if (!open) contextItems.value = []
 }
 
-// Right-click must not start a drag. HTML5 drag follows the pointer button that
-// went down; ignore anything but the primary button. `:draggable` flips off for
-// that gesture, and dragstart bails if one still starts.
+// Right-click must not start a drag.
 const pointerButton = ref(0)
 function onPointerDown(event: PointerEvent): void {
   pointerButton.value = event.button
@@ -571,47 +508,31 @@ function onDragStart(event: DragEvent): void {
   dragging.value = true
 }
 
-// Dim every card in the selection while a group drag is in flight — not just the
-// one under the cursor — so the whole moving set reads as picked up.
+// Dim every card in the selection or dragged group while a multi-card drag is in flight.
 const inGroupDrag = computed(() => {
   const ids = activeDrag.value?.taskIds
   return !!ids && ids.includes(props.card.taskId)
 })
 
-// Selection: single click selects (Cmd/Ctrl toggles, Shift range-selects);
-// double-click (or the ⋯ menu) opens the editor.
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const workspace = useWorkspaceStore()
 const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
 
-// ── workstream surface (W4) ─────────────────────────────────────────────────
-// All workstream chrome is gated on the global toggle AND the card actually
-// being assigned; an unassigned card renders exactly as before.
+// ── workstream surface ──────────────────────────────────────────────────────
 const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 const workstream = computed(() => kanban.workstreamByTag(props.card.workstream))
 const showWorkstream = computed(() => workstreamsEnabled.value && !!props.card.workstream)
 
-/** Top badge: tag + name in the stream's color (e.g. `WA · Authentication`). */
 const workstreamBadge = computed(() => {
   const ws = workstream.value
   const tag = props.card.workstream ?? ''
   const label = ws?.name ? `${tag} · ${ws.name}` : tag
-  return { label, color: workstreamBadgeColor(ws?.color) }
+  return { label }
 })
 
-/** Bottom chip: the static re-sequenced id, e.g. `[WA-12]`. */
 const workstreamId = computed(() => props.card.workstreamId ?? '')
-
-/** Depends-on chips: the other stream tags this card waits on. */
 const workstreamDependsOn = computed(() => props.card.workstreamDependsOn ?? [])
-
-const hasIdentityRow = computed(
-  () =>
-    (showWorkstream.value && (!!workstreamId.value || workstreamDependsOn.value.length > 0)) ||
-    !!props.card.ticketKey ||
-    !!props.card.wave
-)
 
 /** Short clickable PR pill label (`#412`, `!42`, hostname, or `PR`). */
 const prLabel = computed(() => (props.card.prUrl ? prPillLabel(props.card.prUrl) : ''))
@@ -624,13 +545,13 @@ const repoLabel = computed(() =>
 function openPr(): void {
   if (props.card.prUrl) void openExternal(props.card.prUrl)
 }
+
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
   kanban.selectCard(props.card.taskId, mode)
 }
 
 // ── Inline rename (F2 or the context menu's Rename) ─────────────────────────
-// Board cards only: the chat widget's standalone cards have no Rename entry.
 const renaming = computed(() => !ownsActions && kanban.renamingCardId === props.card.taskId)
 const draftTitle = ref('')
 const cardRef = ref<ComponentPublicInstance | null>(null)
@@ -656,7 +577,6 @@ async function refocusCard(): Promise<void> {
   if (el instanceof HTMLElement) el.focus()
 }
 
-/** Save the edited title. `refocus` puts focus back on the card (Enter, not blur). */
 async function commitRename(refocus: boolean): Promise<void> {
   if (!renaming.value) return
   kanban.setRenamingCard(null)
@@ -670,27 +590,19 @@ async function commitRename(refocus: boolean): Promise<void> {
   }
 }
 
-// Worktree badge — surfaces whether this card is bound / running / merge-ready.
+// ── Worktree, checks & squad ────────────────────────────────────────────────
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
 
-// The card's newest check run, while the project has checks (WS43-11).
 const checks = useChecksStore()
 const checkRun = computed(() => checks.cardRun(props.card.taskId))
 
-// ── The squad's chip (WS37-5) ───────────────────────────────────────────────
 const squad = useSquadCard(toRef(() => props.card.taskId))
 const squadBoard = useSquadBoardStore()
 
-const SQUAD_ICON_CLASS: Record<string, string> = {
-  ...BADGE_COLOR_CLASS,
-  info: 'text-info'
-}
-
-/** Which Familiar's job filed this card, if one did (R32). */
 const filedBy = computed(() => squadBoard.viewFor(props.card.taskId)?.filedBy)
 
 async function openFiledChat(): Promise<void> {
@@ -703,7 +615,6 @@ async function openFiledChat(): Promise<void> {
   }
 }
 
-/** The route ask's pick: the two Familiars Jev was torn between (R10). */
 const routeAskItems = computed<DropdownMenuItem[][]>(() => {
   const ask = squad.value?.ask
   if (!ask) return []
@@ -766,97 +677,78 @@ async function onAvatarDrop(e: DragEvent): Promise<void> {
   }
 }
 
-// The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
-// `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a
-// bold raised block. `group` enables the popover button's `group-hover` reveal.
-// In compact mode with an active workstream, a background tint replaces the
-// normal hover highlight (inline style wins specificity, so hover:bg-elevated
-// would be a no-op anyway).
-const compactWorkstreamActive = computed(
-  () => props.density === 'compact' && showWorkstream.value && !isSelected.value
-)
-
+// ── Quiet UCard surface + exact Kleron selection visuals ────────────────────
 const cardClass = computed(() => [
-  // The keyboard's active card: an outer outline in the highlighted text colour,
-  // so it reads apart from the selection's inset primary ring. No `outline-none`
-  // here: in Tailwind 4 it sets `--tw-outline-style: none`, which the
-  // focus-visible width utility then inherits, and the outline never draws. The
-  // colour needs `!` to beat PanelHost's unlayered `.panel-host :focus-visible`.
   'group shrink-0 cursor-pointer select-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ui-text-highlighted)!',
-  !compactWorkstreamActive.value && 'hover:bg-elevated',
+  'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
 ])
 
-// Tint the whole card in the workstream color for compact mode — the badge row
-// is suppressed at this density, so color is the only workstream signal.
-const cardStyle = computed(() => {
-  if (!compactWorkstreamActive.value) return {}
-  const color = workstreamBadge.value.color
-  if (color === 'neutral') return {}
-  return {
-    backgroundColor: `color-mix(in oklch, var(--ui-${color}) 15%, transparent)`,
-    boxShadow: `inset 0 0 0 1px color-mix(in oklch, var(--ui-${color}) 40%, transparent)`
-  }
-})
-
-// Override UCard's roomy default padding (p-4/p-6) for dense board cards, and
-// tighten the corner radius to match the rest of the board chrome.
-const cardUi = computed(() => ({
-  body: props.density === 'compact' ? 'relative px-1! py-1!' : 'relative px-2.5! py-2.5!',
+const cardUi = {
+  body: 'relative px-2.5! py-2!',
   header: 'p-0!',
   footer: 'p-0!'
-}))
+}
 
+// ── Property-driven visibility ──────────────────────────────────────────────
 const priorityIcon = computed(() => kanbanPriorityIcon(props.card.priority))
 const priorityColor = computed(() => kanbanPriorityColor(props.card.priority))
 const priorityLabel = computed(
   () => props.card.priority.charAt(0).toUpperCase() + props.card.priority.slice(1)
 )
 
-const titleClamp = computed(() =>
-  props.density === 'compact'
-    ? 'line-clamp-1'
-    : props.density === 'detailed'
-      ? 'line-clamp-3'
-      : 'line-clamp-2'
-)
-
-// Labels are capped so a card with many tags never blows out its height; the
-// remainder collapses into a `+N` chip.
 const LABEL_CAP = 3
 const visibleLabels = computed(() => props.card.labels.slice(0, LABEL_CAP))
 const hiddenLabelCount = computed(() => Math.max(0, props.card.labels.length - LABEL_CAP))
 
-/**
- * Card footer metadata: first-class fields (`effort`, `agent`, `branch`, `dependsOn`)
- * plus foreign orchestration keys (`blocks`) preserved in `card.extra`.
- */
 const meta = computed(() => {
   const extra = props.card.extra ?? {}
   const asString = (v: unknown): string => (typeof v === 'string' ? v : '')
-  const asStringArray = (v: unknown): string[] =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   return {
     effort: props.card.effort ?? asString(extra.effort),
-    agent: props.card.agent ?? asString(extra.agent),
-    branch: props.card.branch ?? asString(extra.branch),
-    dependsOn: props.card.dependsOn?.length ? props.card.dependsOn : asStringArray(extra.dependsOn),
-    blocks: asStringArray(extra.blocks)
+    agent: props.card.agent ?? asString(extra.agent)
   }
 })
 
-const hasMeta = computed(() => {
-  const m = meta.value
-  const common = !!(prLabel.value || repoLabel.value || m.effort || m.agent)
-  if (props.density === 'detailed') {
-    return common || !!(m.branch || m.dependsOn.length || m.blocks.length)
-  }
-  return common
-})
+const hasSignalsRow = computed(
+  () =>
+    props.cardProperties.signals &&
+    (Boolean(props.card.blocked) || Boolean(checkRun.value) || Boolean(squad.value?.ask))
+)
 
-// Plain-text lead-in for the detailed view: strip the common markdown tokens so
-// the excerpt reads cleanly rather than showing raw `**`/`#`/backticks.
+const hasLiveRow = computed(
+  () =>
+    props.cardProperties.live &&
+    (Boolean(filedBy.value) ||
+      Boolean(squad.value && !squad.value.ask) ||
+      Boolean(worktreeBadge.value))
+)
+
+const showPriority = computed(() => props.cardProperties.priority && props.card.priority !== 'none')
+const showCardId = computed(() => props.cardProperties.id && Boolean(workstreamId.value))
+const showWorkstreamMeta = computed(
+  () => props.cardProperties.workstream && showWorkstream.value && !props.hideWorkstream
+)
+const showTicket = computed(() => props.cardProperties.ticket && Boolean(props.card.ticketKey))
+const showWave = computed(() => props.cardProperties.wave && Boolean(props.card.wave))
+const showLabels = computed(() => props.cardProperties.labels && props.card.labels.length > 0)
+const showPr = computed(() => props.cardProperties.pr && Boolean(prLabel.value))
+const showAgent = computed(() => props.cardProperties.agent && Boolean(meta.value.agent))
+
+const hasFooter = computed(
+  () =>
+    showPriority.value ||
+    showCardId.value ||
+    showWorkstreamMeta.value ||
+    showTicket.value ||
+    showWave.value ||
+    showLabels.value ||
+    showPr.value ||
+    Boolean(repoLabel.value) ||
+    showAgent.value
+)
+
 const bodyExcerpt = computed(() => {
   const text = props.card.body
     .replace(/```[\s\S]*?```/g, ' ')

@@ -108,7 +108,7 @@ describe('settings search registry', () => {
   })
 
   it('never surfaces hidden internal state', () => {
-    const query = ref('kanban.sidePanelWidth')
+    const query = ref('kanban.inspectorBottomSize')
     const { matchCount } = useSettingsSearch(query)
 
     expect(matchCount.value).toBe(0)

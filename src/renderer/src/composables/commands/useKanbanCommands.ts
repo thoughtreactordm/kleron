@@ -139,35 +139,75 @@ export function useKanbanCommands(): void {
     }
   })
 
-  // Flip the board ⇄ streams layout. The Streams view only exists when
-  // workstreams are enabled, so warn (and stay on the board) otherwise. Focuses
-  // the panel first so the result is visible even when triggered from elsewhere.
-  registerAction('kanban:toggle-streams-view', () => {
-    if (noProject()) return
-    if (!settingsStore.get('workstreams.enabled')) {
-      toast.add({
-        title: 'Workstreams are off',
-        description: 'Enable workstreams in settings to use the Streams view.',
-        color: 'warning',
-        icon: 'i-lucide-layers'
-      })
-      return
-    }
+  /** Focus or open the Kanban panel so panel-local actions are visible. */
+  function focusKanbanPanel(): void {
     const api = dockviewApi.value
     if (!api) return
     if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
     else api.getPanel('kanban')?.focus()
-    const next = settingsStore.get('kanban.viewMode') === 'streams' ? 'board' : 'streams'
-    settingsStore.set('kanban.viewMode', next)
+  }
+
+  // Open the Scope Deck (G) — focuses the Kanban panel first when triggered from elsewhere.
+  registerAction('kanban:open-scope-deck', () => {
+    if (noProject()) return
+    focusKanbanPanel()
+    kanbanStore.requestScopeDeckOpen()
   })
+
+  // Flip the board ⇄ list layout. Focuses the panel first so the result is visible.
+  registerAction('kanban:toggle-view-mode', () => {
+    if (noProject()) return
+    focusKanbanPanel()
+    const next = settingsStore.get('kanban.viewMode') === 'list' ? 'board' : 'list'
+    void settingsStore.set('kanban.viewMode', next)
+  })
+
+  // Toggle in-column workstream grouping on the board.
+  registerAction('kanban:toggle-group-by-workstream', () => {
+    if (noProject()) return
+    focusKanbanPanel()
+    const next = settingsStore.get('kanban.boardGroupBy') === 'workstream' ? 'none' : 'workstream'
+    void settingsStore.set('kanban.boardGroupBy', next)
+  })
+
+  // Toggle Bottom Split ⇄ Canvas Push card inspector mode.
+  registerAction('kanban:toggle-inspector-mode', () => {
+    if (noProject()) return
+    focusKanbanPanel()
+    const next = settingsStore.get('kanban.inspectorMode') === 'push' ? 'bottom' : 'push'
+    void settingsStore.set('kanban.inspectorMode', next)
+  })
+
+  /** Step to the previous or next visible card in the inspector / selection. */
+  function stepVisibleCard(delta: -1 | 1): void {
+    if (noProject()) return
+    const visible = kanbanStore.visibleCards
+    if (visible.length === 0) return
+    const currentId =
+      sidePanel.editingCard.value?.taskId ??
+      (kanbanStore.selectedCards.length === 1 ? kanbanStore.selectedCards[0].taskId : null)
+    const idx = currentId ? visible.findIndex((c) => c.taskId === currentId) : -1
+    const nextIdx =
+      idx === -1
+        ? delta > 0
+          ? 0
+          : visible.length - 1
+        : (idx + delta + visible.length) % visible.length
+    const target = visible[nextIdx]
+    if (!target) return
+    kanbanStore.selectCard(target.taskId, 'replace')
+    if (sidePanel.editingCard.value) {
+      sidePanel.openCard(target.taskId)
+    }
+  }
+
+  registerAction('kanban:prev-card', () => stepVisibleCard(-1))
+  registerAction('kanban:next-card', () => stepVisibleCard(1))
 
   // Focus the board filter, opening the panel first when it's closed.
   registerAction('kanban:filter', () => {
     if (noProject()) return
-    const api = dockviewApi.value
-    if (!api) return
-    if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
-    else api.getPanel('kanban')?.focus()
+    focusKanbanPanel()
     kanbanStore.requestFilterFocus()
   })
 

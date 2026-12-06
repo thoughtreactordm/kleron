@@ -86,13 +86,15 @@
           ref="toolbarRef"
           :cards="boardCards"
           :shown="filteredBoardCards.length"
-          :density="cardDensity"
+          :card-properties="cardProperties"
+          :board-group-by="boardGroupBy"
           :columns="columns"
           :hidden-column-ids="hiddenColumnIds"
           :view-mode="effectiveView"
           :workstreams-enabled="workstreamsEnabled"
           :refreshing="refreshing"
-          @update:density="cardDensity = $event"
+          @update:card-properties="cardProperties = $event"
+          @update:board-group-by="boardGroupBy = $event"
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
           @manage-workstreams="sidePanel.openWorkstreams()"
@@ -117,8 +119,10 @@
               ref="boardRef"
               class="min-w-[480px]"
               :columns="visibleColumns"
+              :all-columns="columns"
               :cards="filteredBoardCards"
-              :density="cardDensity"
+              :card-properties="cardProperties"
+              :board-group-by="boardGroupBy"
               :has-hidden-columns="hiddenColumnIds.length > 0"
               @edit="(card) => openCardReadView(card.taskId)"
               @pin-to-chat="pinToChat"
@@ -291,13 +295,14 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import type {
+  KanbanBoardGroupBy,
   KanbanBoardStorage,
   KanbanCard,
   KanbanColumn,
-  KanbanCardDensity,
+  KanbanCardProperties,
   KanbanViewMode
 } from '@shared/kanban'
-import { AGENT_TODO_STATUS, TRIAGE_STATUS } from '@shared/kanban'
+import { AGENT_TODO_STATUS, TRIAGE_STATUS, normalizeKanbanCardProperties } from '@shared/kanban'
 import { DEFAULT_TRACKER_REFRESH_TTL_MS } from '@shared/trackers'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -439,11 +444,16 @@ const initStorageMenuItems = computed<DropdownMenuItem[][]>(() => [
 ])
 const toolbarRef = ref<InstanceType<typeof KanbanToolbar> | null>(null)
 
-// Density is persisted in settings so the choice sticks across sessions; the
-// toolbar control and the Project Management settings tab both write here.
-const cardDensity = computed<KanbanCardDensity>({
-  get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
-  set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
+// Card properties are persisted in settings so the choice sticks across sessions;
+// the toolbar control and the Kanban settings tab both write here.
+const cardProperties = computed<KanbanCardProperties>({
+  get: () => normalizeKanbanCardProperties(settingsStore.get('kanban.cardProperties')),
+  set: (v: KanbanCardProperties) => settingsStore.set('kanban.cardProperties', v)
+})
+
+const boardGroupBy = computed<KanbanBoardGroupBy>({
+  get: () => (settingsStore.get('kanban.boardGroupBy') as KanbanBoardGroupBy) ?? 'none',
+  set: (v: KanbanBoardGroupBy) => settingsStore.set('kanban.boardGroupBy', v)
 })
 
 const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)

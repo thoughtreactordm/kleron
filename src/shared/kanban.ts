@@ -26,21 +26,160 @@ export type KanbanPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
 export type KanbanTriageKind = 'bug' | 'suggestion' | 'human-verify'
 
 /**
- * How much information a card surfaces on the board.
- * - `compact` — title + priority only (maximize cards visible)
- * - `comfortable` — title, labels, key meta (the default)
- * - `detailed` — adds a body excerpt and dependency/branch chips
+ * Individual metadata properties toggleable on board cards (WS51-1, replacing
+ * the legacy `compact` / `comfortable` / `detailed` density enum).
  */
-export type KanbanCardDensity = 'compact' | 'comfortable' | 'detailed'
+export type KanbanCardProperty =
+  | 'id'
+  | 'workstream'
+  | 'priority'
+  | 'signals'
+  | 'live'
+  | 'labels'
+  | 'pr'
+  | 'wave'
+  | 'ticket'
+  | 'agent'
+  | 'excerpt'
 
-/** Selectable densities, ordered least → most information. */
-export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortable', 'detailed']
+/** Ordered list of all configurable card properties. */
+export const KANBAN_CARD_PROPERTIES: readonly KanbanCardProperty[] = [
+  'id',
+  'workstream',
+  'priority',
+  'signals',
+  'live',
+  'labels',
+  'pr',
+  'wave',
+  'ticket',
+  'agent',
+  'excerpt'
+] as const
 
-/**
- * Kanban panel layout: the column board, or the per-workstream Streams tables.
- * Streams is only available when workstreams are enabled.
- */
-export type KanbanViewMode = 'board' | 'streams'
+/** Visibility map for board card properties, persisted in `kanban.cardProperties`. */
+export type KanbanCardProperties = Record<KanbanCardProperty, boolean>
+
+/** Metadata for rendering card-property toggles in Settings and the Properties popover. */
+export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<{
+  key: KanbanCardProperty
+  label: string
+  description: string
+}> = [
+  { key: 'id', label: 'Card ID', description: 'Workstream static ID (e.g. WS51-1)' },
+  {
+    key: 'workstream',
+    label: 'Workstream',
+    description: 'Workstream tag badge (auto-hidden when scoped or grouped)'
+  },
+  { key: 'priority', label: 'Priority', description: 'Priority indicator icon' },
+  {
+    key: 'signals',
+    label: 'Attention signals',
+    description: 'Blocked state, check failures, and squad questions'
+  },
+  {
+    key: 'live',
+    label: 'Live status',
+    description: 'Running worktree, merge-ready state, and active Familiar'
+  },
+  { key: 'labels', label: 'Labels', description: 'Freeform card labels' },
+  { key: 'pr', label: 'Pull request', description: 'Linked pull request indicator' },
+  { key: 'wave', label: 'Wave', description: 'Optional wave or phase tag' },
+  { key: 'ticket', label: 'External ticket', description: 'Linked external issue key' },
+  { key: 'agent', label: 'Agent', description: 'Preferred kickoff agent badge' },
+  { key: 'excerpt', label: 'Body excerpt', description: 'Short preview of the card description' }
+]
+
+/** One-click presets for `kanban.cardProperties`. */
+export type KanbanCardPropertyPreset = 'minimal' | 'default' | 'all'
+
+export const KANBAN_CARD_PROPERTY_PRESETS: Record<KanbanCardPropertyPreset, KanbanCardProperties> =
+  {
+    minimal: {
+      id: false,
+      workstream: false,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      pr: false,
+      wave: false,
+      ticket: false,
+      agent: false,
+      excerpt: false
+    },
+    default: {
+      id: true,
+      workstream: true,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: true,
+      pr: true,
+      wave: false,
+      ticket: false,
+      agent: true,
+      excerpt: false
+    },
+    all: {
+      id: true,
+      workstream: true,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: true,
+      pr: true,
+      wave: true,
+      ticket: true,
+      agent: true,
+      excerpt: true
+    }
+  }
+
+/** Default card properties for new profiles (matches the `default` preset). */
+export const DEFAULT_KANBAN_CARD_PROPERTIES: KanbanCardProperties = {
+  ...KANBAN_CARD_PROPERTY_PRESETS.default
+}
+
+/** Merge a partial/unknown stored record with defaults so every property key is boolean. */
+export function normalizeKanbanCardProperties(raw: unknown): KanbanCardProperties {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const result = { ...DEFAULT_KANBAN_CARD_PROPERTIES }
+  for (const key of KANBAN_CARD_PROPERTIES) {
+    if (typeof source[key] === 'boolean') result[key] = source[key]
+  }
+  return result
+}
+
+/** Map legacy `kanban.cardDensity` (`compact` | `comfortable` | `detailed`) to card properties. */
+export function migrateLegacyCardDensity(density: unknown): KanbanCardProperties | null {
+  switch (density) {
+    case 'compact':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.minimal }
+    case 'comfortable':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.default }
+    case 'detailed':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.all }
+    default:
+      return null
+  }
+}
+
+/** Kanban panel layout: the column board, or the fluid grouped list view. */
+export type KanbanViewMode = 'board' | 'list'
+
+/** Optional in-column clustering on the board. */
+export type KanbanBoardGroupBy = 'none' | 'workstream'
+
+/** How the non-modal card inspector docks inside the Kanban panel. */
+export type KanbanInspectorMode = 'bottom' | 'push'
+
+/** Built-in navigation scopes in the Scope Deck. */
+export type KanbanBuiltInScope = 'all' | 'live' | 'triage' | 'workstreams'
+
+/** Active Kanban navigation scope: a built-in view or a specific workstream tag. */
+export type KanbanScope = KanbanBuiltInScope | (string & {})
 
 /**
  * Board-wide card filter (renderer view state — never persisted to a card).

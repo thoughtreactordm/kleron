@@ -73,6 +73,34 @@ export function useKanbanDnd() {
     }
   }
 
+  /**
+   * Drag an entire in-column workstream group (all its visible cards) together
+   * in one operation, without disturbing the user's card selection.
+   */
+  function onGroupDragStart(e: DragEvent, cards: KanbanCard[], label: string): void {
+    if (!cards.length) return
+    const taskIds = cards.map((c) => c.taskId)
+    const payload: KanbanCardDragPayload = {
+      taskId: cards[0].taskId,
+      fromStatus: cards[0].status,
+      taskIds
+    }
+    activeDrag.value = payload
+    if (e.dataTransfer) {
+      e.dataTransfer.setData(KANBAN_CARD_MIME, JSON.stringify(payload))
+      const dragCards = cards.map(buildContextCard)
+      e.dataTransfer.setData(
+        CONTEXT_CARD_MIME,
+        JSON.stringify(dragCards.length === 1 ? dragCards[0] : dragCards)
+      )
+      e.dataTransfer.effectAllowed = 'copyMove'
+      setPillDragImage(
+        e.dataTransfer,
+        `${label} · ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`
+      )
+    }
+  }
+
   function onCardDragEnd(): void {
     activeDrag.value = null
   }
@@ -85,6 +113,14 @@ export function useKanbanDnd() {
     dropIndex.value = computeDropIndex(e)
   }
 
+  /** Collapsed column rail drop-over: accepts card/group drops at the end of the column. */
+  function onRailDragOver(e: DragEvent, appendIndex: number): void {
+    if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    dropIndex.value = appendIndex
+  }
+
   function onColumnDragLeave(e: DragEvent): void {
     const related = e.relatedTarget as Node | null
     if (!related || !(e.currentTarget as HTMLElement).contains(related)) {
@@ -93,9 +129,9 @@ export function useKanbanDnd() {
   }
 
   /** DOM drop handler: decode the payload, compute the index, delegate to onDrop. */
-  function onColumnDrop(e: DragEvent, targetStatus: string): void {
+  function onColumnDrop(e: DragEvent, targetStatus: string, fixedIndex?: number): void {
     e.preventDefault()
-    const index = dropIndex.value ?? computeDropIndex(e)
+    const index = fixedIndex ?? dropIndex.value ?? computeDropIndex(e)
     dropIndex.value = null
 
     const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
@@ -132,7 +168,7 @@ export function useKanbanDnd() {
   /** The index a drop at the current pointer position would insert at. */
   function computeDropIndex(e: DragEvent): number {
     const body = e.currentTarget as HTMLElement
-    const cardEls = Array.from(body.querySelectorAll<HTMLElement>('[draggable="true"]'))
+    const cardEls = Array.from(body.querySelectorAll<HTMLElement>('[data-kanban-card]'))
     if (!cardEls.length) return 0
     for (let i = 0; i < cardEls.length; i++) {
       const rect = cardEls[i].getBoundingClientRect()
@@ -145,8 +181,10 @@ export function useKanbanDnd() {
     dropIndex,
     activeDrag,
     onCardDragStart,
+    onGroupDragStart,
     onCardDragEnd,
     onColumnDragOver,
+    onRailDragOver,
     onColumnDragLeave,
     onColumnDrop,
     onDrop

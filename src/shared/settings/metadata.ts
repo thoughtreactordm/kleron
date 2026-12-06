@@ -5,6 +5,7 @@
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
@@ -1740,13 +1741,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'kanban.cardDensity',
-    label: 'Card Density',
-    valueType: 'string',
-    default: 'comfortable',
-    description: 'How much each board card shows: compact, comfortable or detailed.',
+    key: 'kanban.cardProperties',
+    label: 'Card Properties',
+    valueType: 'record',
+    default: { ...DEFAULT_KANBAN_CARD_PROPERTIES },
+    description: 'Choose which metadata properties appear on each board card.',
     group: 'kanban',
-    enum: ['compact', 'comfortable', 'detailed']
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
     key: 'kanban.hiddenColumns',
@@ -1756,28 +1757,77 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here.',
     group: 'kanban',
-    hidden: true
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.collapsedColumns',
+    label: 'Collapsed Columns',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Column IDs collapsed to slim vertical rails on the board — toggled directly on each column.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.boardGroupBy',
+    label: 'Board Grouping',
+    valueType: 'string',
+    default: 'none',
+    description: 'Group cards inside each board column by workstream, or show a flat list.',
+    group: 'kanban',
+    enum: ['none', 'workstream'],
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
     key: 'kanban.viewMode',
     label: 'View Mode',
     valueType: 'string',
     default: 'board',
-    description: 'The active Kanban layout, board or streams. Switched from the toolbar.',
+    description: 'The active Kanban layout, board or list. Switched from the Kanban header.',
     group: 'kanban',
     hidden: true,
-    enum: ['board', 'streams']
+    enum: ['board', 'list'],
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
-    key: 'kanban.sidePanelWidth',
-    label: 'Side Panel Width',
+    key: 'kanban.inspectorMode',
+    label: 'Card Inspector Layout',
+    valueType: 'string',
+    default: 'bottom',
+    description:
+      'Open the card inspector as a bottom split below the board or push it full-canvas.',
+    group: 'kanban',
+    enum: ['bottom', 'push'],
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.inspectorBottomSize',
+    label: 'Inspector Bottom Split Size',
     valueType: 'number',
-    default: 380,
-    description: 'Width in pixels of the Kanban side panel. Set by dragging its edge.',
+    default: 42,
+    description:
+      'Percentage height of the bottom card inspector pane. Set by dragging the splitter.',
     group: 'kanban',
     hidden: true,
-    min: 360,
-    max: 1200
+    min: 20,
+    max: 75,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.inspectorBodySplitSize',
+    label: 'Inspector Body Split Size',
+    valueType: 'number',
+    default: 66,
+    description:
+      'Percentage width of the editorial pane inside the card inspector. Set by dragging the splitter.',
+    group: 'kanban',
+    hidden: true,
+    min: 35,
+    max: 80,
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
     key: 'kanban.suggestChecks',

@@ -50,10 +50,10 @@ export function useKanbanCardActions(): {
     kanbanSidePanel.openCard(taskId)
   }
 
-  /** Show one workstream from outside the board: Streams view, only its group open. */
+  /** Show one workstream from outside the board: List view, only its group open. */
   function openWorkstream(tag: string): void {
     layoutStore.ensurePanel('kanban')
-    settingsStore.set('kanban.viewMode', 'streams')
+    settingsStore.set('kanban.viewMode', 'list')
     const keys = [...kanban.workstreams.map((w) => w.tag), UNASSIGNED_WORKSTREAM]
     settingsStore.set(
       'workstreams.streamsCollapsed',

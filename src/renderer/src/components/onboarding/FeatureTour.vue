@@ -159,14 +159,13 @@ const index = ref(0)
 const current = computed(() => steps.value[index.value])
 const isLast = computed(() => index.value === steps.value.length - 1)
 
-// The Kanban step should showcase the board. If the user runs the Streams view,
+// The Kanban step should showcase the board. If the user runs the List view,
 // switch to the board for the tour and restore their choice on exit.
-const savedKanbanViewMode = ref<'board' | 'streams' | null>(null)
+const savedKanbanViewMode = ref<'board' | 'list' | null>(null)
 
 function showKanbanBoardForTour(): void {
-  if (!settingsStore.get('workstreams.enabled')) return
-  if (settingsStore.get('kanban.viewMode') !== 'streams') return
-  if (savedKanbanViewMode.value === null) savedKanbanViewMode.value = 'streams'
+  if (settingsStore.get('kanban.viewMode') !== 'list') return
+  if (savedKanbanViewMode.value === null) savedKanbanViewMode.value = 'list'
   void settingsStore.set('kanban.viewMode', 'board')
 }
 

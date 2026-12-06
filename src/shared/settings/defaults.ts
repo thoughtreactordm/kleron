@@ -5,6 +5,7 @@
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { DEFAULT_THEME_ID } from '../theme/themes'
 import type { SettingsSchema } from './types'
 
@@ -262,10 +263,14 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.confirmCardDelete': true,
   'kanban.autoDoneOnMerge': true,
   'kanban.moveToInProgressOnKickoff': true,
-  'kanban.cardDensity': 'comfortable',
+  'kanban.cardProperties': { ...DEFAULT_KANBAN_CARD_PROPERTIES },
   'kanban.hiddenColumns': [],
+  'kanban.collapsedColumns': [],
+  'kanban.boardGroupBy': 'none',
   'kanban.viewMode': 'board',
-  'kanban.sidePanelWidth': 380,
+  'kanban.inspectorMode': 'bottom',
+  'kanban.inspectorBottomSize': 42,
+  'kanban.inspectorBodySplitSize': 66,
   'kanban.suggestChecks': true,
   'kanban.checksSuggestionDismissed': [],
   'kanban.defaultBoardStorage': 'exclude',

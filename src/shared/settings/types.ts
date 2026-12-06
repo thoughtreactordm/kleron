@@ -4,7 +4,14 @@
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
-import type { KanbanBoardStorage, KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type {
+  KanbanBoardGroupBy,
+  KanbanBoardStorage,
+  KanbanCardProperties,
+  KanbanInspectorMode,
+  KanbanViewMode,
+  WorkstreamNumberingModel
+} from '../kanban'
 import type { JiraAuthMode } from '../trackers'
 import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
@@ -560,14 +567,22 @@ export interface SettingsSchema {
   'kanban.autoDoneOnMerge': boolean
   /** Move a card to `in-progress` automatically when it is kicked off */
   'kanban.moveToInProgressOnKickoff': boolean
-  /** How much information each kanban card surfaces on the board */
-  'kanban.cardDensity': KanbanCardDensity
+  /** Which metadata properties each kanban card surfaces on the board */
+  'kanban.cardProperties': KanbanCardProperties
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
   'kanban.hiddenColumns': string[]
-  /** Active Kanban layout — board columns or per-workstream streams tables (toolbar toggle) */
-  'kanban.viewMode': 'board' | 'streams'
-  /** Persisted pixel width of the right-docked card detail side panel */
-  'kanban.sidePanelWidth': number
+  /** Column IDs collapsed to slim vertical rails on the board */
+  'kanban.collapsedColumns': string[]
+  /** Optional in-column grouping on the board */
+  'kanban.boardGroupBy': KanbanBoardGroupBy
+  /** Active Kanban layout — board columns or fluid grouped list */
+  'kanban.viewMode': KanbanViewMode
+  /** How the card inspector docks inside the Kanban panel (`bottom` split or `push` full-canvas) */
+  'kanban.inspectorMode': KanbanInspectorMode
+  /** Persisted percentage height of the bottom inspector pane in vertical USplitter */
+  'kanban.inspectorBottomSize': number
+  /** Persisted percentage width of the editorial pane inside the horizontal inspector USplitter */
+  'kanban.inspectorBodySplitSize': number
   'kanban.suggestChecks': boolean
   'kanban.checksSuggestionDismissed': string[]
   /** Default git storage mode for newly initialized boards (spec-kanban-v2 V6) */

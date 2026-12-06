@@ -810,16 +810,46 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:open-scope-deck',
+    label: 'Open Kanban Scope Deck',
+    category: 'Kanban',
+    icon: 'i-lucide-compass'
+  },
+  {
     id: 'kanban:filter',
     label: 'Filter Kanban Cards',
     category: 'Kanban',
     icon: 'i-lucide-list-filter'
   },
   {
-    id: 'kanban:toggle-streams-view',
-    label: 'Toggle Streams View',
+    id: 'kanban:toggle-view-mode',
+    label: 'Toggle Kanban Board / List View',
     category: 'Kanban',
     icon: 'i-lucide-table-2'
+  },
+  {
+    id: 'kanban:toggle-group-by-workstream',
+    label: 'Toggle Kanban Group by Workstream',
+    category: 'Kanban',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'kanban:toggle-inspector-mode',
+    label: 'Toggle Kanban Inspector Layout (Bottom Split / Canvas Push)',
+    category: 'Kanban',
+    icon: 'i-lucide-panel-bottom'
+  },
+  {
+    id: 'kanban:prev-card',
+    label: 'Previous Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-chevron-left'
+  },
+  {
+    id: 'kanban:next-card',
+    label: 'Next Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-chevron-right'
   },
   {
     id: 'kanban:kickoff-card',
@@ -1382,8 +1412,13 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:open-folder': 'widgets.openFolder',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
+  'kanban:open-scope-deck': 'kanban.openScopeDeck',
   'kanban:filter': 'kanban.filter',
-  'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
+  'kanban:toggle-view-mode': 'kanban.toggleViewMode',
+  'kanban:toggle-group-by-workstream': 'kanban.toggleGroupByWorkstream',
+  'kanban:toggle-inspector-mode': 'kanban.toggleInspectorMode',
+  'kanban:prev-card': 'kanban.prevCard',
+  'kanban:next-card': 'kanban.nextCard',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   'kanban:move-card-up': 'kanban.moveCardUp',
   'kanban:move-card-down': 'kanban.moveCardDown',

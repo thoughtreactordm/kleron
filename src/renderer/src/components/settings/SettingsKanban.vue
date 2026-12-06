@@ -107,17 +107,68 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('kanban.cardDensity')"
-          :label="label('kanban.cardDensity')"
-          :description="desc('kanban.cardDensity')"
+          v-show="vis('kanban.boardGroupBy')"
+          :label="label('kanban.boardGroupBy')"
+          :description="desc('kanban.boardGroupBy')"
         >
           <USelect
-            v-model="kanbanCardDensity"
-            :items="CARD_DENSITY_ITEMS"
+            v-model="kanbanBoardGroupBy"
+            :items="BOARD_GROUP_BY_ITEMS"
             value-key="value"
             :disabled="!kanbanEnabled"
             class="w-48"
           />
+        </UFormField>
+        <UFormField
+          v-show="vis('kanban.inspectorMode')"
+          :label="label('kanban.inspectorMode')"
+          :description="desc('kanban.inspectorMode')"
+        >
+          <USelect
+            v-model="kanbanInspectorMode"
+            :items="INSPECTOR_MODE_ITEMS"
+            value-key="value"
+            :disabled="!kanbanEnabled"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('kanban.cardProperties')"
+          :label="label('kanban.cardProperties')"
+          :description="desc('kanban.cardProperties')"
+        >
+          <div class="space-y-3">
+            <UFieldGroup size="xs">
+              <UButton
+                v-for="preset in CARD_PROPERTY_PRESET_ITEMS"
+                :key="preset.value"
+                :label="preset.label"
+                :variant="activeCardPreset === preset.value ? 'subtle' : 'outline'"
+                :color="activeCardPreset === preset.value ? 'primary' : 'neutral'"
+                :disabled="!kanbanEnabled"
+                @click="applyCardPropertyPreset(preset.value)"
+              />
+            </UFieldGroup>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div
+                v-for="item in KANBAN_CARD_PROPERTY_META"
+                :key="item.key"
+                class="flex items-center justify-between gap-3 rounded-md border border-default px-2.5 py-1.5"
+              >
+                <div class="min-w-0">
+                  <p class="type-item-title truncate">{{ item.label }}</p>
+                  <p class="type-micro text-muted truncate">{{ item.description }}</p>
+                </div>
+                <USwitch
+                  :model-value="cardProperties[item.key]"
+                  :disabled="!kanbanEnabled"
+                  size="sm"
+                  :aria-label="item.label"
+                  @update:model-value="setCardProperty(item.key, Boolean($event))"
+                />
+              </div>
+            </div>
+          </div>
         </UFormField>
       </div>
     </UCard>
@@ -424,7 +475,16 @@
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import type { WorkstreamNumberingModel } from '@shared/kanban'
+import {
+  KANBAN_CARD_PROPERTIES,
+  KANBAN_CARD_PROPERTY_META,
+  KANBAN_CARD_PROPERTY_PRESETS,
+  normalizeKanbanCardProperties,
+  type KanbanCardProperties,
+  type KanbanCardProperty,
+  type KanbanCardPropertyPreset,
+  type WorkstreamNumberingModel
+} from '@shared/kanban'
 import type { SettingsSchema } from '@shared/settings'
 import type { TrackerConnectionTestResult } from '@shared/trackers'
 import { useAppStore } from '@renderer/stores/app'
@@ -438,10 +498,23 @@ import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
 import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 
-const CARD_DENSITY_ITEMS = [
-  { label: 'Compact', value: 'compact' },
-  { label: 'Comfortable', value: 'comfortable' },
-  { label: 'Detailed', value: 'detailed' }
+const BOARD_GROUP_BY_ITEMS = [
+  { label: 'None (flat columns)', value: 'none' },
+  { label: 'Workstream', value: 'workstream' }
+]
+
+const INSPECTOR_MODE_ITEMS = [
+  { label: 'Bottom split', value: 'bottom' },
+  { label: 'Canvas push', value: 'push' }
+]
+
+const CARD_PROPERTY_PRESET_ITEMS: ReadonlyArray<{
+  label: string
+  value: KanbanCardPropertyPreset
+}> = [
+  { label: 'Minimal', value: 'minimal' },
+  { label: 'Default', value: 'default' },
+  { label: 'All', value: 'all' }
 ]
 
 const BOARD_STORAGE_ITEMS = [
@@ -493,8 +566,35 @@ const archiveKanban = settingModel('archive.kanban')
 const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
 const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
-const kanbanCardDensity = settingModel('kanban.cardDensity')
+const kanbanBoardGroupBy = settingModel('kanban.boardGroupBy')
+const kanbanInspectorMode = settingModel('kanban.inspectorMode')
 const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
+
+const cardProperties = computed<KanbanCardProperties>(() =>
+  normalizeKanbanCardProperties(settingsStore.get('kanban.cardProperties'))
+)
+
+const activeCardPreset = computed<KanbanCardPropertyPreset | null>(() => {
+  const current = cardProperties.value
+  for (const preset of ['minimal', 'default', 'all'] as const) {
+    const target = KANBAN_CARD_PROPERTY_PRESETS[preset]
+    if (KANBAN_CARD_PROPERTIES.every((k) => current[k] === target[k])) return preset
+  }
+  return null
+})
+
+function setCardProperty(key: KanbanCardProperty, value: boolean): void {
+  void settingsStore.set('kanban.cardProperties', {
+    ...cardProperties.value,
+    [key]: value
+  })
+}
+
+function applyCardPropertyPreset(preset: KanbanCardPropertyPreset): void {
+  void settingsStore.set('kanban.cardProperties', {
+    ...KANBAN_CARD_PROPERTY_PRESETS[preset]
+  })
+}
 const workstreamsEnabled = settingModel('workstreams.enabled')
 const trackersEnabled = settingModel('trackers.enabled')
 const trackersJiraAuthMode = settingModel('trackers.jira.authMode')

@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------------------
 
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { isShown } from '../composables/spaceScope'
 import type {
@@ -26,6 +26,7 @@ import type {
   KanbanCardReadiness,
   KanbanCardRecency,
   KanbanColumnSort,
+  KanbanScope,
   KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
@@ -58,6 +59,15 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
+
+/** Visible cards inside a single board column clustered under one workstream. */
+export interface KanbanWorkstreamGroup {
+  /** Workstream tag, or {@link UNASSIGNED_WORKSTREAM} for cards without a workstream. */
+  key: string
+  /** Resolved workstream metadata, or null for the unassigned bucket. */
+  workstream: Workstream | null
+  cards: KanbanCard[]
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const STALE_DAYS = 30
@@ -141,7 +151,13 @@ export const useKanbanStore = defineStore('kanban', () => {
   const announcement = ref('')
 
   /**
-   * Board-wide filter shared by the board and streams views. View-only state —
+   * Active Scope Deck selection: `'all'`, `'live'`, `'triage'`, `'workstreams'`,
+   * or a specific workstream tag (e.g. `'WS51'`). View-only state.
+   */
+  const activeScope = ref<KanbanScope>('all')
+
+  /**
+   * Board-wide filter shared by the board and list views. View-only state —
    * never written back to a card, and not persisted across sessions.
    */
   const boardFilter = ref<KanbanBoardFilter>({ ...EMPTY_KANBAN_BOARD_FILTER })
@@ -537,14 +553,32 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── selection actions ─────────────────────────────────────────────────────
+  /** Drop any selected card IDs or anchor no longer visible under the active scope/filter. */
+  function pruneHiddenSelection(): void {
+    const visible = visibleCardIds.value
+    if (selectedCardIds.value.size > 0) {
+      let pruned = false
+      const next = new Set<string>()
+      for (const id of selectedCardIds.value) {
+        if (visible.has(id)) next.add(id)
+        else pruned = true
+      }
+      if (pruned) selectedCardIds.value = next
+    }
+    if (selectionAnchor.value && !visible.has(selectionAnchor.value)) {
+      selectionAnchor.value = null
+    }
+  }
+
   /**
    * Select a card. `replace` (default) selects only it; `toggle` adds/removes it
    * (Cmd/Ctrl-click); `range` selects from the anchor to it within the same
-   * column (Shift-click). Selecting a card also selects its parent column.
+   * column's **visible** cards (Shift-click). Selecting a card also selects its
+   * parent column. Hidden cards are never selected.
    */
   function selectCard(taskId: string, mode: 'replace' | 'toggle' | 'range' = 'replace'): void {
     const card = cardByTaskId.value(taskId)
-    if (!card) return
+    if (!card || !visibleCardIds.value.has(taskId)) return
 
     if (mode === 'toggle') {
       const next = new Set(selectedCardIds.value)
@@ -556,7 +590,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       const anchor = cardByTaskId.value(selectionAnchor.value)
       const ids =
         anchor && anchor.status === card.status
-          ? (cardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
+          ? (visibleCardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
           : []
       const a = ids.indexOf(selectionAnchor.value)
       const b = ids.indexOf(taskId)
@@ -583,12 +617,36 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Select every card in a column; if the column is already fully selected,
-   * clear instead (toggle). Also marks the column as the active selection.
+   * Select every **visible** card in a column; if all visible cards in the column
+   * are already selected, clear instead (toggle). Also marks the column active.
    */
   function selectAllInColumn(columnId: string): void {
-    const ids = cardsByColumn.value[columnId]?.map((c) => c.taskId) ?? []
+    const ids = visibleCardsByColumn.value[columnId]?.map((c) => c.taskId) ?? []
     const allSelected = ids.length > 0 && ids.every((id) => selectedCardIds.value.has(id))
+    if (allSelected) {
+      selectedCardIds.value = new Set()
+      selectionAnchor.value = null
+    } else {
+      selectedCardIds.value = new Set(ids)
+      selectionAnchor.value = ids[ids.length - 1] ?? null
+    }
+    selectedColumnId.value = columnId
+    addingInColumnId.value = null
+  }
+
+  /**
+   * Select every **visible** card belonging to `workstreamKey` (a tag or
+   * {@link UNASSIGNED_WORKSTREAM}) within a column; toggles off if that group is
+   * already fully selected.
+   */
+  function selectGroupInColumn(columnId: string, workstreamKey: string): void {
+    const ids = (visibleCardsByColumn.value[columnId] ?? [])
+      .filter((c) => (c.workstream ?? UNASSIGNED_WORKSTREAM) === workstreamKey)
+      .map((c) => c.taskId)
+    const allSelected =
+      ids.length > 0 &&
+      selectedCardIds.value.size === ids.length &&
+      ids.every((id) => selectedCardIds.value.has(id))
     if (allSelected) {
       selectedCardIds.value = new Set()
       selectionAnchor.value = null
@@ -719,6 +777,99 @@ export const useKanbanStore = defineStore('kanban', () => {
     return match ? cards.filter(match) : cards
   }
 
+  /** Whether a board card belongs to the currently active Scope Deck scope. */
+  function matchesScope(card: KanbanCard, scope: KanbanScope): boolean {
+    if (scope === 'all') return card.status !== TRIAGE_STATUS
+    if (scope === 'live') {
+      return (
+        card.status !== TRIAGE_STATUS &&
+        (Boolean(card.blocked) || cardWorktreeSnapshot(card.taskId).state !== 'unbound')
+      )
+    }
+    if (scope === 'triage') return card.status === TRIAGE_STATUS
+    if (scope === 'workstreams') return false
+    return card.status !== TRIAGE_STATUS && card.workstream === scope
+  }
+
+  /**
+   * Currently visible board cards per column: active scope + board filter +
+   * per-column display sort. Single source of truth for rendering and
+   * filter-safe selection (WS51-1).
+   */
+  const visibleCardsByColumn = computed<Record<string, KanbanCard[]>>(() => {
+    const scope = activeScope.value
+    const match = boardMatcher.value
+    const map: Record<string, KanbanCard[]> = {}
+    for (const col of columns.value) {
+      const base = cardsByColumn.value[col.id] ?? []
+      if (scope === 'triage' || scope === 'workstreams') {
+        map[col.id] = []
+        continue
+      }
+      const scoped = scope === 'all' ? base : base.filter((c) => matchesScope(c, scope))
+      const filtered = match ? scoped.filter(match) : scoped
+      map[col.id] = sortColumnCards(col.id, filtered)
+    }
+    return map
+  })
+
+  /** Flat list of currently visible cards in visual order (columns order, or triage). */
+  const visibleCards = computed<KanbanCard[]>(() => {
+    if (activeScope.value === 'triage') {
+      return filterBoardCards(triageCards.value)
+    }
+    if (activeScope.value === 'workstreams') return []
+    const out: KanbanCard[] = []
+    for (const col of columns.value) {
+      const list = visibleCardsByColumn.value[col.id]
+      if (list) out.push(...list)
+    }
+    return out
+  })
+
+  /** Fast membership lookup for currently visible cards. */
+  const visibleCardIds = computed<Set<string>>(
+    () => new Set(visibleCards.value.map((c) => c.taskId))
+  )
+
+  /**
+   * Each column's visible cards clustered by workstream (registry order, with
+   * unassigned last). Only non-empty groups are emitted.
+   */
+  const visibleGroupsByColumn = computed<Record<string, KanbanWorkstreamGroup[]>>(() => {
+    const wsOrder = new Map(workstreams.value.map((w, i) => [w.tag, i]))
+    const result: Record<string, KanbanWorkstreamGroup[]> = {}
+    for (const col of columns.value) {
+      const cards = visibleCardsByColumn.value[col.id] ?? []
+      const buckets = new Map<string, KanbanCard[]>()
+      for (const card of cards) {
+        const key = card.workstream ?? UNASSIGNED_WORKSTREAM
+        const list = buckets.get(key)
+        if (list) list.push(card)
+        else buckets.set(key, [card])
+      }
+      const keys = [...buckets.keys()].sort((a, b) => {
+        if (a === UNASSIGNED_WORKSTREAM) return 1
+        if (b === UNASSIGNED_WORKSTREAM) return -1
+        const oa = wsOrder.get(a) ?? Number.MAX_SAFE_INTEGER
+        const ob = wsOrder.get(b) ?? Number.MAX_SAFE_INTEGER
+        return oa !== ob ? oa - ob : a.localeCompare(b)
+      })
+      result[col.id] = keys.map((key) => ({
+        key,
+        workstream: key === UNASSIGNED_WORKSTREAM ? null : (workstreamByTag.value(key) ?? null),
+        cards: buckets.get(key) ?? []
+      }))
+    }
+    return result
+  })
+
+  // Keep selection strictly within visible cards even when external board updates
+  // or worktree state changes hide a previously selected card.
+  watch(visibleCardIds, () => {
+    pruneHiddenSelection()
+  })
+
   /** True when the card exists but the board filter hides it (not moved or deleted). */
   function isHiddenByFilter(taskId: string): boolean {
     const match = boardMatcher.value
@@ -726,12 +877,27 @@ export const useKanbanStore = defineStore('kanban', () => {
     return !!card && !match!(card)
   }
 
+  function setActiveScope(scope: KanbanScope): void {
+    activeScope.value = scope
+    pruneHiddenSelection()
+  }
+
   function setBoardFilter(patch: Partial<KanbanBoardFilter>): void {
     boardFilter.value = { ...boardFilter.value, ...patch }
+    pruneHiddenSelection()
   }
 
   function clearBoardFilter(): void {
     boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
+    pruneHiddenSelection()
+  }
+
+  /**
+   * Set to ask the Scope Deck popover to open (G shortcut / palette command).
+   */
+  const scopeDeckOpenRequested = ref(false)
+  function requestScopeDeckOpen(): void {
+    scopeDeckOpenRequested.value = true
   }
 
   /**
@@ -1055,6 +1221,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectionAnchor.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
+    activeScope.value = 'all'
+    scopeDeckOpenRequested.value = false
     boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
     columnSort.value = {}
     exitIntent.value = {}
@@ -1101,10 +1269,12 @@ export const useKanbanStore = defineStore('kanban', () => {
     // selection state
     selectedCardIds,
     selectedColumnId,
+    selectionAnchor,
     addingInColumnId,
     renamingCardId,
     announcement,
     // board + per-column view state
+    activeScope,
     boardFilter,
     columnSort,
     exitIntent,
@@ -1118,6 +1288,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     columnTitle,
     allCards,
     cardsByColumn,
+    visibleCardsByColumn,
+    visibleCards,
+    visibleCardIds,
+    visibleGroupsByColumn,
     triageCards,
     triageByKind,
     cardByTaskId,
@@ -1143,6 +1317,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectCard,
     selectColumn,
     selectAllInColumn,
+    selectGroupInColumn,
     clearSelection,
     setAddingColumn,
     setRenamingCard,
@@ -1151,8 +1326,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     boardFilterActive,
     filterBoardCards,
     isHiddenByFilter,
+    setActiveScope,
     setBoardFilter,
     clearBoardFilter,
+    scopeDeckOpenRequested,
+    requestScopeDeckOpen,
     filterFocusPending,
     requestFilterFocus,
     localBoardModalPending,

@@ -1,21 +1,90 @@
 <template>
+  <!-- Slim vertical rail when collapsed: still accepts card & workstream-group drops. -->
   <div
-    class="flex flex-col flex-1 min-w-66 max-h-full scroll-m-3"
-    :class="{ 'self-start': collapsed }"
+    v-if="collapsed"
+    class="w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
+    :class="
+      dropIndex !== null
+        ? 'bg-primary/10 ring-2 ring-primary/40'
+        : isColumnSelected
+          ? 'bg-elevated/60 ring-1 ring-default'
+          : 'hover:bg-elevated/50'
+    "
     :data-column-id="column.id"
+    data-column-collapsed="true"
+    @dragover="onRailDragOver($event, totalCount)"
+    @dragleave="onColumnDragLeave"
+    @drop="onColumnDrop($event, column.id, totalCount)"
   >
+    <IconButton
+      :label="`Expand ${column.title} column`"
+      icon="i-lucide-panel-left-open"
+      size="xs"
+      variant="ghost"
+      color="neutral"
+      data-column-expand-btn
+      @click.stop="emit('toggle-collapse', column.id)"
+    />
+
+    <UIcon
+      :name="statusMeta.icon"
+      :class="['size-3.5 shrink-0', statusMeta.color]"
+      aria-hidden="true"
+    />
+
+    <UTooltip
+      v-if="column.wipLimit && totalCount >= column.wipLimit"
+      :text="`WIP limit: ${column.wipLimit}`"
+    >
+      <UBadge
+        :label="`${totalCount}/${column.wipLimit}`"
+        variant="soft"
+        color="warning"
+        size="sm"
+        class="tabular-nums"
+      />
+    </UTooltip>
+    <UBadge
+      v-else
+      :label="countLabel"
+      variant="subtle"
+      :color="isColumnSelected ? 'primary' : 'neutral'"
+      size="sm"
+      class="tabular-nums"
+    />
+
+    <button
+      type="button"
+      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm"
+      :aria-label="`Expand ${column.title} column`"
+      @click.stop="emit('toggle-collapse', column.id)"
+    >
+      <span
+        class="[writing-mode:vertical-rl] rotate-180 type-section-label truncate select-none max-h-full"
+      >
+        {{ column.title }}
+      </span>
+    </button>
+  </div>
+
+  <!-- Expanded borderless column -->
+  <div
+    v-else
+    class="flex flex-col flex-1 min-w-66 max-h-full scroll-m-3"
+    :data-column-id="column.id"
+    data-column-collapsed="false"
+  >
+    <!-- Borderless column header -->
     <div
-      class="group flex items-center gap-1.5 p-1 mb-1 shrink-0 rounded-md transition-colors"
+      class="group flex items-center gap-1.5 px-1.5 py-1 mb-1 shrink-0 rounded-md transition-colors"
       :class="{ 'bg-primary/5': isColumnSelected }"
     >
-      <UButton
-        :icon="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :aria-label="collapsed ? 'Expand column' : 'Collapse column'"
-        @click.stop="collapsed = !collapsed"
+      <UIcon
+        :name="statusMeta.icon"
+        :class="['size-3.5 shrink-0', statusMeta.color]"
+        aria-hidden="true"
       />
+
       <!-- Selecting the column is what Enter-to-add acts on, so the title is a
            real button: Tab reaches it and Enter/Space select it. -->
       <UButton
@@ -24,54 +93,12 @@
         size="xs"
         :label="column.title"
         :aria-pressed="isColumnSelected"
-        class="type-section-label flex-1 min-w-0 p-0"
+        class="type-section-label min-w-0 p-0"
         :class="isColumnSelected ? 'text-primary' : 'text-highlighted'"
         :ui="{ label: 'truncate' }"
         @click.stop="onSelectColumn"
       />
-      <UDropdownMenu
-        :items="sortMenuItems"
-        :content="{ align: 'end' }"
-      >
-        <UTooltip text="Sort cards">
-          <UButton
-            icon="i-lucide-arrow-up-down"
-            size="xs"
-            variant="ghost"
-            :color="sortActive ? 'primary' : 'neutral'"
-            :aria-label="sortActive ? 'Edit column sort' : 'Sort column'"
-            class="transition focus-visible:opacity-100"
-            :class="sortActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-            @click.stop
-          />
-        </UTooltip>
-      </UDropdownMenu>
-      <UTooltip
-        v-if="columnCards.length > 0"
-        :text="allSelected ? 'Clear selection' : 'Select all'"
-      >
-        <UButton
-          icon="i-lucide-check-check"
-          size="xs"
-          variant="ghost"
-          :color="allSelected ? 'primary' : 'neutral'"
-          :aria-label="allSelected ? 'Clear selection' : 'Select all cards in column'"
-          class="transition focus-visible:opacity-100"
-          :class="allSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-          @click.stop="kanban.selectAllInColumn(column.id)"
-        />
-      </UTooltip>
-      <UTooltip text="Hide column">
-        <UButton
-          icon="i-lucide-eye-off"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          aria-label="Hide column"
-          class="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
-          @click="emit('hide', column.id)"
-        />
-      </UTooltip>
+
       <UTooltip
         v-if="column.wipLimit && totalCount >= column.wipLimit"
         :text="`WIP limit: ${column.wipLimit}`"
@@ -81,6 +108,7 @@
           variant="soft"
           color="warning"
           size="sm"
+          class="tabular-nums"
         />
       </UTooltip>
       <UTooltip
@@ -92,30 +120,166 @@
           variant="subtle"
           :color="isColumnSelected ? 'primary' : 'neutral'"
           size="sm"
+          class="tabular-nums"
         />
       </UTooltip>
+
+      <div class="flex items-center gap-0.5 ml-auto shrink-0">
+        <IconButton
+          label="Add card"
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          class="opacity-70 transition group-hover:opacity-100 focus-visible:opacity-100"
+          data-column-add-btn
+          @click.stop="startAdd"
+        />
+
+        <UDropdownMenu
+          :items="sortMenuItems"
+          :content="{ align: 'end' }"
+        >
+          <UTooltip text="Sort cards">
+            <UButton
+              icon="i-lucide-arrow-up-down"
+              size="xs"
+              variant="ghost"
+              :color="sortActive ? 'primary' : 'neutral'"
+              :aria-label="sortActive ? 'Edit column sort' : 'Sort column'"
+              class="transition focus-visible:opacity-100"
+              :class="sortActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+              @click.stop
+            />
+          </UTooltip>
+        </UDropdownMenu>
+
+        <UTooltip
+          v-if="columnCards.length > 0"
+          :text="allSelected ? 'Clear selection' : 'Select all'"
+        >
+          <UButton
+            icon="i-lucide-check-check"
+            size="xs"
+            variant="ghost"
+            :color="allSelected ? 'primary' : 'neutral'"
+            :aria-label="allSelected ? 'Clear selection' : 'Select all cards in column'"
+            class="transition focus-visible:opacity-100"
+            :class="allSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+            @click.stop="kanban.selectAllInColumn(column.id)"
+          />
+        </UTooltip>
+
+        <IconButton
+          :label="`Collapse ${column.title} column`"
+          icon="i-lucide-panel-left-close"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          class="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+          data-column-collapse-btn
+          @click.stop="emit('toggle-collapse', column.id)"
+        />
+
+        <IconButton
+          label="Hide column"
+          icon="i-lucide-eye-off"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          class="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+          @click.stop="emit('hide', column.id)"
+        />
+      </div>
     </div>
 
+    <!-- Top inline quick-add (triggered via header '+' or Enter on selected column).
+         Blur only closes when the input is empty so typed text is never lost unexpectedly. -->
+    <div
+      v-if="adding"
+      class="px-1.5 pb-2 shrink-0"
+      data-column-quick-add
+    >
+      <UInput
+        v-model="newCardTitle"
+        aria-label="New card title"
+        autofocus
+        size="sm"
+        placeholder="Card title…"
+        class="w-full"
+        @keydown.enter.prevent="confirmAdd"
+        @keydown.escape.stop="cancelAdd"
+        @blur="onQuickAddBlur"
+      />
+      <div class="flex items-center gap-1 mt-1.5">
+        <UButton
+          size="xs"
+          label="Add"
+          :disabled="!newCardTitle.trim()"
+          @mousedown.prevent="confirmAdd"
+        />
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          label="Cancel"
+          @mousedown.prevent="cancelAdd"
+        />
+      </div>
+    </div>
+
+    <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
-      v-if="!collapsed"
-      class="flex flex-col min-h-0 flex-1 rounded-lg ring-2 transition-colors"
+      class="flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
       :class="
         dropIndex !== null
-          ? 'bg-elevated/40 ring-primary/40'
+          ? 'bg-elevated/35 ring-1 ring-primary/40'
           : isColumnSelected
-            ? 'ring-muted/50'
-            : 'ring-transparent'
+            ? 'ring-1 ring-default/60'
+            : ''
       "
       @click.self="onSelectColumn"
       @dragover="onColumnDragOver"
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
+      <!-- Grouped by workstream inside the column -->
+      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button -->
+      <div
+        v-if="showWorkstreamGroups"
+        ref="groupedScrollRef"
+        class="flex flex-col gap-2.5 px-2 py-1 min-h-0 flex-1 overflow-y-auto"
+        :class="canScrollDown ? SCROLL_FADE_MASK : ''"
+        @scroll="updateScrollFade"
+        @click.self="onSelectColumn"
+      >
+        <KanbanColumnWorkstreamGroup
+          v-for="entry in groupedEntries"
+          :key="entry.group.key"
+          :column-id="column.id"
+          :group="entry.group"
+          :card-properties="cardProperties"
+          :collapsed="collapsedGroups.has(entry.group.key)"
+          :drop-index="dropIndex"
+          :start-index="entry.startIndex"
+          @toggle-collapse="toggleGroupCollapse(entry.group.key)"
+          @edit="emit('edit', $event)"
+          @pin-to-chat="emit('pin-to-chat', $event)"
+          @delete="emit('delete', $event)"
+        />
+        <div
+          v-show="dropIndex === columnCards.length"
+          class="h-0.5 -my-0.5 rounded-full bg-secondary shrink-0"
+        />
+      </div>
+
+      <!-- Flat card list -->
       <TransitionGroup
+        v-else
         ref="listRef"
         tag="div"
-        class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto"
+        class="flex flex-col gap-1.5 px-1.5 py-1 min-h-0 flex-1 overflow-y-auto"
         :class="canScrollDown ? SCROLL_FADE_MASK : ''"
         :css="false"
         @before-leave="exit.onBeforeLeave"
@@ -137,7 +301,8 @@
           />
           <KanbanCard
             :card="card"
-            :density="density"
+            :card-properties="cardProperties"
+            :hide-workstream="singleWorkstreamScoped"
             @edit="emit('edit', $event)"
             @pin-to-chat="emit('pin-to-chat', $event)"
             @delete="emit('delete', $event)"
@@ -148,51 +313,6 @@
           key="drop-tail"
           class="h-0.5 -my-0.5 rounded-full bg-secondary"
         />
-
-        <UButton
-          v-if="!adding"
-          key="add-card"
-          icon="i-lucide-plus"
-          label="Add card"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          block
-          class="justify-start"
-          @click.stop="startAdd"
-        />
-        <div
-          v-else
-          key="add-form"
-          class="py-0.5"
-        >
-          <UInput
-            v-model="newCardTitle"
-            aria-label="New card title"
-            autofocus
-            size="sm"
-            placeholder="Card title…"
-            class="w-full"
-            @keydown.enter.prevent="confirmAdd"
-            @keydown.escape="cancelAdd"
-            @blur="cancelAdd"
-          />
-          <div class="flex gap-1 mt-1">
-            <UButton
-              size="xs"
-              label="Add"
-              :disabled="!newCardTitle.trim()"
-              @mousedown.prevent="confirmAdd"
-            />
-            <UButton
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              label="Cancel"
-              @mousedown.prevent="cancelAdd"
-            />
-          </div>
-        </div>
       </TransitionGroup>
     </div>
   </div>
@@ -202,23 +322,42 @@
 import { ref, computed, nextTick, watch, type ComponentPublicInstance } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
+  KanbanBoardGroupBy,
   KanbanCard as KanbanCardType,
   KanbanColumn,
-  KanbanCardDensity,
+  KanbanCardProperties,
   KanbanColumnSortKey
 } from '@shared/kanban'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
-import { useKanbanStore } from '@renderer/stores/kanban'
+import {
+  UNASSIGNED_WORKSTREAM,
+  useKanbanStore,
+  type KanbanWorkstreamGroup
+} from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
 import { useCardExitTransition } from '@renderer/composables/useCardExitTransition'
+import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import KanbanCard from './KanbanCard.vue'
+import KanbanColumnWorkstreamGroup from './KanbanColumnWorkstreamGroup.vue'
 
-const props = defineProps<{
-  column: KanbanColumn
-  cards: KanbanCardType[]
-  density: KanbanCardDensity
-}>()
+const props = withDefaults(
+  defineProps<{
+    column: KanbanColumn
+    cards: KanbanCardType[]
+    cardProperties?: KanbanCardProperties
+    collapsed?: boolean
+    groupBy?: KanbanBoardGroupBy
+    /** True when the board is scoped/filtered to a single workstream. */
+    singleWorkstreamScoped?: boolean
+  }>(),
+  {
+    collapsed: false,
+    groupBy: 'none',
+    singleWorkstreamScoped: false
+  }
+)
 
 const emit = defineEmits<{
   edit: [card: KanbanCardType]
@@ -226,30 +365,80 @@ const emit = defineEmits<{
   delete: [card: KanbanCardType]
   create: [status: string, title: string, workstream?: string]
   hide: [columnId: string]
+  'toggle-collapse': [columnId: string]
 }>()
 
-// Card moves go straight to the kanban store via the shared DnD composable;
-// `dropIndex` is this column's own drop-indicator position.
-const { dropIndex, onColumnDragOver, onColumnDragLeave, onColumnDrop } = useKanbanDnd()
+const { dropIndex, onColumnDragOver, onRailDragOver, onColumnDragLeave, onColumnDrop } =
+  useKanbanDnd()
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+
+const statusMeta = computed(() => kanbanStatusMeta(props.column.id))
 const isColumnSelected = computed(() => kanban.selectedColumnId === props.column.id)
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 
-// The inline "add card" input is store-driven so the board's Enter shortcut can
-// open it on the selected column.
+// Inline "add card" input at the top of the column, store-driven so Enter on a
+// selected column opens it too.
 const adding = computed(() => kanban.addingInColumnId === props.column.id)
-
-const collapsed = ref(false)
 const newCardTitle = ref('')
 
-// Display list: the column's cards (already narrowed by the board filter) in
-// its display sort. Manual sort falls back to drag order; the store helper is
-// pure (no `props.cards` mutation).
+// Display list: the column's visible cards in its display sort.
 const columnCards = computed(() => kanban.sortColumnCards(props.column.id, props.cards))
 
-// The board filter narrows `props.cards`; the WIP limit and the badge's
-// denominator count every card in the column.
+// In-column workstream grouping: auto-hidden when scoped to a single workstream.
+const showWorkstreamGroups = computed(
+  () =>
+    props.groupBy === 'workstream' &&
+    workstreamsEnabled.value &&
+    !props.singleWorkstreamScoped &&
+    columnCards.value.length > 0
+)
+
+// Per-column collapsed workstream groups (independent across columns).
+const collapsedGroups = ref<Set<string>>(new Set())
+function toggleGroupCollapse(key: string): void {
+  const next = new Set(collapsedGroups.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  collapsedGroups.value = next
+}
+
+/** Cluster `columnCards` by workstream in registry order (unassigned last), with global start indices. */
+const groupedEntries = computed<Array<{ group: KanbanWorkstreamGroup; startIndex: number }>>(() => {
+  if (!showWorkstreamGroups.value) return []
+  const wsOrder = new Map(kanban.workstreams.map((w, i) => [w.tag, i]))
+  const buckets = new Map<string, KanbanCardType[]>()
+  for (const card of columnCards.value) {
+    const key = card.workstream ?? UNASSIGNED_WORKSTREAM
+    const list = buckets.get(key)
+    if (list) list.push(card)
+    else buckets.set(key, [card])
+  }
+  const keys = [...buckets.keys()].sort((a, b) => {
+    if (a === UNASSIGNED_WORKSTREAM) return 1
+    if (b === UNASSIGNED_WORKSTREAM) return -1
+    const oa = wsOrder.get(a) ?? Number.MAX_SAFE_INTEGER
+    const ob = wsOrder.get(b) ?? Number.MAX_SAFE_INTEGER
+    return oa !== ob ? oa - ob : a.localeCompare(b)
+  })
+  let offset = 0
+  return keys.map((key) => {
+    const cards = buckets.get(key) ?? []
+    const entry = {
+      group: {
+        key,
+        workstream: key === UNASSIGNED_WORKSTREAM ? null : (kanban.workstreamByTag(key) ?? null),
+        cards
+      },
+      startIndex: offset
+    }
+    offset += cards.length
+    return entry
+  })
+})
+
+// The board filter narrows `props.cards`; WIP limit and denominator count every card in the column.
 const totalCount = computed(() => kanban.cardsByColumn[props.column.id]?.length ?? 0)
 const filterActive = computed(() => kanban.boardFilterActive)
 const countLabel = computed(() =>
@@ -267,8 +456,6 @@ const SORT_OPTIONS: { key: KanbanColumnSortKey; label: string; icon: string }[] 
   { key: 'priority', label: 'Priority', icon: 'i-lucide-flag' }
 ]
 
-// First group picks the key (check-marked when active); the second group toggles
-// direction (disabled under Manual, where order is the persisted drag sequence).
 const sortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const s = sort.value
   const keyItems: DropdownMenuItem[] = SORT_OPTIONS.map((o) => ({
@@ -286,24 +473,25 @@ const sortMenuItems = computed<DropdownMenuItem[][]>(() => {
   return [keyItems, [dirItem]]
 })
 
-// True when every card in this column is selected — drives the Select-All
-// button's active state and clear-vs-select toggle label.
 const allSelected = computed(
   () =>
     columnCards.value.length > 0 &&
     columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
 
-// TransitionGroup's template ref is the component instance. Class and the
-// scroll listener fall through to the rendered tag; the ref does not, so the
-// scroll-fade watcher reads `$el`.
+// Scroll fade tracks whichever list container is currently mounted (flat vs grouped).
 const listRef = ref<ComponentPublicInstance | null>(null)
+const groupedScrollRef = ref<HTMLElement | null>(null)
 const scrollEl = ref<HTMLElement | null>(null)
 watch(
-  listRef,
-  (inst) => {
-    const el = inst?.$el
-    scrollEl.value = el instanceof HTMLElement ? el : null
+  [listRef, groupedScrollRef, showWorkstreamGroups],
+  () => {
+    if (showWorkstreamGroups.value) {
+      scrollEl.value = groupedScrollRef.value
+    } else {
+      const el = listRef.value?.$el
+      scrollEl.value = el instanceof HTMLElement ? el : null
+    }
   },
   { flush: 'post' }
 )
@@ -320,25 +508,17 @@ function onLeaveCancelled(el: Element): void {
   nextTick(updateScrollFade)
 }
 
-// Re-evaluate whenever the card list changes (height shifts without a scroll or
-// element-size change). useScrollFade's ResizeObserver covers column resize.
 watch(columnCards, () => nextTick(updateScrollFade))
 
 function onSelectColumn(): void {
   kanban.selectColumn(props.column.id)
 }
 
-// The input is freshly mounted each time `adding` flips true, so the UInput
-// `autofocus` prop focuses it on open — whether opened by the Add button or the
-// Enter shortcut. Start from an empty title each time.
 function startAdd(): void {
   newCardTitle.value = ''
   kanban.setAddingColumn(props.column.id)
 }
 
-// When workstreams force assignment, seed the quick-add with the last-used
-// stream so the card lands assigned (editable after); fall back to the first
-// stream so the card is never orphaned. Otherwise leave it unassigned.
 function quickAddWorkstream(): string | undefined {
   const cfg = kanban.workstreamConfig
   if (!settingsStore.get('workstreams.enabled') || !cfg.forceAssignment) return undefined
@@ -349,6 +529,11 @@ function confirmAdd(): void {
   const title = newCardTitle.value.trim()
   if (title) emit('create', props.column.id, title, quickAddWorkstream())
   cancelAdd()
+}
+
+function onQuickAddBlur(): void {
+  // Preserve typed text if focus drifts away; only auto-dismiss an empty input.
+  if (!newCardTitle.value.trim()) cancelAdd()
 }
 
 function cancelAdd(): void {

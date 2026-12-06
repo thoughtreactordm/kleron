@@ -12,6 +12,7 @@
 // wherever the old value expressed one.
 
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
+import { migrateLegacyCardDensity } from '../kanban'
 import { renameLegacyPanels } from '../panelId'
 import { SETTINGS_METADATA } from './metadata'
 import { SECRET_PLAIN_PREFIX, isStoredSecretValue } from './secrets'
@@ -144,6 +145,10 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
     // WS17-4: the second workspace mode shipped as Editor Mode, not Agent Mode.
     case 'layout.defaultMode':
       return value === 'agent' ? 'editor' : undefined
+
+    // WS51-1: Streams view became the fluid grouped List view.
+    case 'kanban.viewMode':
+      return value === 'streams' ? 'list' : undefined
 
     default:
       return undefined
@@ -418,6 +423,18 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS51-1: Notion-style card properties replace the 3-step `kanban.cardDensity`
+  // enum. Preserve the user's density intent when `kanban.cardProperties` hasn't
+  // been customised yet, then drop the legacy key.
+  if (raw['kanban.cardDensity'] !== undefined) {
+    if (raw['kanban.cardProperties'] === undefined) {
+      const migrated = migrateLegacyCardDensity(raw['kanban.cardDensity'])
+      if (migrated) raw['kanban.cardProperties'] = migrated
+    }
+    delete raw['kanban.cardDensity']
+    changed = true
+  }
+
   // WS27: the Markdown panel became Prose. Custom presets name panels by id, and
   // shortcut overrides key off the panel's toggle action.
   for (const key of ['layout.customLayouts', 'layout.editorCustomLayouts']) {
@@ -433,6 +450,14 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   if (shortcuts && 'markdown.toggle' in shortcuts) {
     const { 'markdown.toggle': binding, ...rest } = shortcuts
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
+    changed = true
+  }
+  // WS51-1: `kanban.toggleStreamsView` became `kanban.toggleViewMode`.
+  const kanbanShortcuts = raw['shortcuts'] as Record<string, unknown> | undefined
+  if (kanbanShortcuts && 'kanban.toggleStreamsView' in kanbanShortcuts) {
+    const { 'kanban.toggleStreamsView': binding, ...rest } = kanbanShortcuts
+    raw['shortcuts'] =
+      'kanban.toggleViewMode' in rest ? rest : { 'kanban.toggleViewMode': binding, ...rest }
     changed = true
   }
   // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it (WS37-15).

@@ -693,3 +693,73 @@ describe('legacyBriefSchedule', () => {
     expect(legacyBriefSchedule({ 'familiar.brief.weekdays': [] })).toBeNull()
   })
 })
+
+describe('migrateStoredSettings — Kanban overhaul (WS51-1)', () => {
+  it('migrates legacy kanban.cardDensity presets into kanban.cardProperties', () => {
+    const compact: Record<string, unknown> = { 'kanban.cardDensity': 'compact' }
+    expect(migrateStoredSettings(compact)).toBe(true)
+    expect(compact['kanban.cardDensity']).toBeUndefined()
+    expect(compact['kanban.cardProperties']).toMatchObject({
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      excerpt: false
+    })
+
+    const comfortable: Record<string, unknown> = { 'kanban.cardDensity': 'comfortable' }
+    expect(migrateStoredSettings(comfortable)).toBe(true)
+    expect(comfortable['kanban.cardProperties']).toMatchObject({
+      id: true,
+      workstream: true,
+      labels: true,
+      excerpt: false
+    })
+
+    const detailed: Record<string, unknown> = { 'kanban.cardDensity': 'detailed' }
+    expect(migrateStoredSettings(detailed)).toBe(true)
+    expect(detailed['kanban.cardProperties']).toMatchObject({
+      id: true,
+      wave: true,
+      ticket: true,
+      excerpt: true
+    })
+  })
+
+  it('preserves existing kanban.cardProperties when legacy cardDensity is also present', () => {
+    const custom = {
+      id: true,
+      workstream: false,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      pr: false,
+      wave: false,
+      ticket: false,
+      agent: false,
+      excerpt: true
+    }
+    const raw: Record<string, unknown> = {
+      'kanban.cardDensity': 'compact',
+      'kanban.cardProperties': custom
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['kanban.cardDensity']).toBeUndefined()
+    expect(raw['kanban.cardProperties']).toEqual(custom)
+  })
+
+  it('migrates kanban.viewMode streams to list, drops sidePanelWidth, and renames shortcut', () => {
+    const raw: Record<string, unknown> = {
+      'kanban.viewMode': 'streams',
+      'kanban.sidePanelWidth': 420,
+      shortcuts: { 'kanban.toggleStreamsView': 'ctrl_alt_l' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['kanban.viewMode']).toBe('list')
+    expect(raw['kanban.sidePanelWidth']).toBeUndefined()
+    expect(raw['shortcuts']).toEqual({ 'kanban.toggleViewMode': 'ctrl_alt_l' })
+    // Idempotent on second run.
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+})

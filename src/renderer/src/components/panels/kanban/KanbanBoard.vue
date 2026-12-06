@@ -1,51 +1,69 @@
 <template>
-  <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- click on the empty board clears the selection; Escape does the same from the keyboard -->
-  <div
-    ref="boardEl"
-    tabindex="0"
-    class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
-    @keydown="onKeydown"
-    @click.self="kanban.clearSelection()"
-  >
-    <KanbanColumn
-      v-for="col in columns"
-      :key="col.id"
-      :column="col"
-      :cards="cardsByStatus[col.id] ?? NO_CARDS"
-      :density="density"
-      @edit="emit('edit', $event)"
-      @pin-to-chat="emit('pin-to-chat', $event)"
-      @delete="emit('delete', $event)"
-      @create="(status, title, workstream) => emit('create', status, title, workstream)"
-      @hide="emit('hide-column', $event)"
-    />
-
+  <div class="relative flex flex-1 min-h-0 overflow-hidden">
+    <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- click on the empty board clears the selection; Escape does the same from the keyboard -->
     <div
-      v-if="!columns.length && hasHiddenColumns"
-      class="flex-1 flex flex-col items-center justify-center gap-1 text-center text-muted self-center"
+      ref="boardEl"
+      tabindex="0"
+      class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
+      @keydown="onKeydown"
+      @click.self="kanban.clearSelection()"
     >
-      <UIcon
-        name="i-lucide-columns-3"
-        class="size-6"
+      <KanbanColumn
+        v-for="col in columns"
+        :key="col.id"
+        :column="col"
+        :cards="cardsByStatus[col.id] ?? NO_CARDS"
+        :card-properties="cardProperties"
+        :collapsed="collapsedColumnSet.has(col.id)"
+        :group-by="effectiveGroupBy"
+        :single-workstream-scoped="singleWorkstreamScoped"
+        @edit="emit('edit', $event)"
+        @pin-to-chat="emit('pin-to-chat', $event)"
+        @delete="emit('delete', $event)"
+        @create="(status, title, workstream) => emit('create', status, title, workstream)"
+        @hide="emit('hide-column', $event)"
+        @toggle-collapse="toggleColumnCollapsed"
       />
-      <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>
+
+      <div
+        v-if="!columns.length && hasHiddenColumns"
+        class="flex-1 flex flex-col items-center justify-center gap-1 text-center text-muted self-center"
+      >
+        <UIcon
+          name="i-lucide-columns-3"
+          class="size-6"
+        />
+        <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>
+      </div>
+
+      <!-- Keyboard moves announce where the card landed (polite: after speech). -->
+      <p
+        class="sr-only"
+        role="status"
+      >
+        {{ kanban.announcement }}
+      </p>
     </div>
 
-    <!-- Keyboard moves announce where the card landed (polite: after speech). -->
-    <p
-      class="sr-only"
-      role="status"
-    >
-      {{ kanban.announcement }}
-    </p>
+    <!-- Floating bulk action bar when 2+ visible cards are selected -->
+    <KanbanBulkBar
+      :columns="allColumns ?? columns"
+      @delete-selected="emit('delete-selected')"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import type { KanbanCard, KanbanColumn as KanbanColumnDef, KanbanCardDensity } from '@shared/kanban'
+import type {
+  KanbanBoardGroupBy,
+  KanbanCard,
+  KanbanColumn as KanbanColumnDef,
+  KanbanCardProperties
+} from '@shared/kanban'
 import type { ShortcutAction } from '@shared/shortcuts'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import {
@@ -53,11 +71,15 @@ import {
   type KanbanMoveDirection
 } from '@renderer/composables/useKanbanCardMoves'
 import KanbanColumn from './KanbanColumn.vue'
+import KanbanBulkBar from './KanbanBulkBar.vue'
 
 const props = defineProps<{
   columns: KanbanColumnDef[]
+  /** Full list of columns (including hidden) for the Bulk Bar's Move To menu. */
+  allColumns?: KanbanColumnDef[]
   cards: KanbanCard[]
-  density: KanbanCardDensity
+  cardProperties?: KanbanCardProperties
+  boardGroupBy?: KanbanBoardGroupBy
   hasHiddenColumns?: boolean
 }>()
 
@@ -71,6 +93,7 @@ const emit = defineEmits<{
 }>()
 
 const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
 const boardEl = ref<HTMLElement | null>(null)
 
 /** One shared empty list, so an empty column's `cards` prop is stable across filter changes. */
@@ -84,6 +107,32 @@ const cardsByStatus = computed(() => {
   }
   return map
 })
+
+// Persisted slim vertical-rail collapse (`kanban.collapsedColumns`).
+const collapsedColumns = computed<string[]>({
+  get: () => (settingsStore.get('kanban.collapsedColumns') as string[]) ?? [],
+  set: (next: string[]) => settingsStore.set('kanban.collapsedColumns', next)
+})
+const collapsedColumnSet = computed(() => new Set(collapsedColumns.value))
+
+function toggleColumnCollapsed(columnId: string): void {
+  const current = collapsedColumns.value
+  if (current.includes(columnId)) {
+    collapsedColumns.value = current.filter((id) => id !== columnId)
+  } else {
+    collapsedColumns.value = [...current, columnId]
+  }
+}
+
+const effectiveGroupBy = computed<KanbanBoardGroupBy>(
+  () =>
+    props.boardGroupBy ?? (settingsStore.get('kanban.boardGroupBy') as KanbanBoardGroupBy) ?? 'none'
+)
+
+const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
+const singleWorkstreamScoped = computed(
+  () => !BUILT_IN_SCOPES.has(kanban.activeScope) || kanban.boardFilter.workstreams.length === 1
+)
 
 function isTextEntry(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null
@@ -163,8 +212,7 @@ function onCardKeydown(e: KeyboardEvent, card: KanbanCard): boolean {
 
 // Board-level keyboard. A focused card takes its own keys first (above). Then
 // Enter opens the selected column's add-card input; Delete/Backspace deletes the
-// selected cards; Escape clears selection. Ignored while typing in an input
-// (e.g. the add-card field, a card's rename, or the filter box).
+// selected cards; Escape clears selection. Ignored while typing in an input.
 function onKeydown(e: KeyboardEvent): void {
   if (isTextEntry(e.target)) return
   const taskId = (e.target as HTMLElement).dataset?.kanbanCard
@@ -173,11 +221,13 @@ function onKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     return
   }
-  // Enter and Delete belong to whatever button or menu trigger has focus.
   const onBoard = e.target === boardEl.value || !!card
   if (e.key === 'Enter') {
     if (!onBoard) return
     if (kanban.selectedColumnId && !kanban.addingInColumnId) {
+      if (collapsedColumnSet.value.has(kanban.selectedColumnId)) {
+        toggleColumnCollapsed(kanban.selectedColumnId)
+      }
       kanban.setAddingColumn(kanban.selectedColumnId)
       e.preventDefault()
     }
@@ -192,9 +242,6 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-// Pull focus to the board when a selection becomes active so the shortcuts
-// above fire — but never steal focus from the add-card / filter inputs, or from
-// a card or control already focused inside the board.
 watch(
   () => [kanban.selectedColumnId, kanban.selectedCardIds, kanban.addingInColumnId] as const,
   () => {

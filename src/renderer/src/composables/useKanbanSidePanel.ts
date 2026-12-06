@@ -1,6 +1,5 @@
 import { computed, ref, type Ref, type ComputedRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
 
 export type SidePanelKind = 'card' | 'workstreams' | null
@@ -33,6 +32,7 @@ export const MIN_BOARD_WIDTH = 480
 const activePanel = ref<SidePanelKind>(null)
 const cardId = ref<string | null>(null)
 const activeWorkstreamTag = ref<string | null>(null)
+const sidePanelWidth = ref(380)
 const workstreamCreateOnOpen = ref(false)
 const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
@@ -63,12 +63,13 @@ function resolveDiscard(confirmed: boolean): void {
 }
 
 export function useKanbanSidePanel(): UseKanbanSidePanelResult {
-  const settingsStore = useSettingsStore()
   const kanban = useKanbanStore()
 
   const width = computed<number>({
-    get: () => settingsStore.get('kanban.sidePanelWidth'),
-    set: (v: number) => settingsStore.set('kanban.sidePanelWidth', v)
+    get: () => sidePanelWidth.value,
+    set: (v: number) => {
+      sidePanelWidth.value = v
+    }
   })
 
   const editingCard = computed<KanbanCard | null>(() => {
