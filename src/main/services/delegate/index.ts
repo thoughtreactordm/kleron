@@ -489,8 +489,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     if (!signIn) {
       return fail(
         readAntigravityEnabled()
-          ? 'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Agent runtimes → Antigravity.'
-          : 'Antigravity is turned off, so Gemini delegates are too. Turn on Settings → Agent runtimes → Use Antigravity to use them.'
+          ? 'Gemini delegates need a Gemini API key or Vertex: set one up in Settings → Providers → Antigravity.'
+          : 'Antigravity is turned off, so Gemini delegates are too. Turn on Settings → Providers → Antigravity → Use Antigravity to use them.'
       )
     }
     return requireAnswer(await runAgyDelegate({ ...oneShot, signIn }))

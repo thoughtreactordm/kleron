@@ -50,7 +50,7 @@ describe('parseDelegateId', () => {
       expect((err as DelegateIdError).kind).toBe('excluded')
       expect((err as DelegateIdError).note).toBe(ANTIGRAVITY_DELEGATE_NOTE)
       expect((err as Error).message).toMatch(/Gemini API key or Vertex/)
-      expect((err as Error).message).toMatch(/Settings → Agent runtimes → Antigravity/)
+      expect((err as Error).message).toMatch(/Settings → Providers → Antigravity/)
     }
     expect(() => pickDelegateId(undefined, 'antigravity:gemini-3')).toThrow(/Gemini API key/)
   })
