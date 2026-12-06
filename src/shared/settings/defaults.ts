@@ -267,6 +267,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.hiddenColumns': [],
   'kanban.collapsedColumns': [],
   'kanban.boardGroupBy': 'none',
+  'kanban.listGroupBy': 'status',
   'kanban.viewMode': 'board',
   'kanban.inspectorMode': 'bottom',
   'kanban.inspectorBottomSize': 42,
@@ -301,9 +302,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.numberingModel': 'alpha',
   'workstreams.forceAssignment': false,
   'workstreams.allowProjectOverride': true,
-  'workstreams.streamsColumns': {},
-  'workstreams.streamsSort': {},
-  'workstreams.streamsPinning': {},
   'workstreams.streamsCollapsed': [],
 
   // Project Management — External Trackers

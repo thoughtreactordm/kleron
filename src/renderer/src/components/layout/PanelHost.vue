@@ -45,6 +45,7 @@ const WellbeingPanel = defineAsyncComponent(() => import('../panels/WellbeingPan
 const SettingsPanel = defineAsyncComponent(() => import('../panels/SettingsPanel.vue'))
 const DynamicTimerPanel = defineAsyncComponent(() => import('../panels/DynamicTimerPanel.vue'))
 const KanbanPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanPanel.vue'))
+const KanbanCardPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanCardPanel.vue'))
 const WidgetPanel = defineAsyncComponent(() => import('../panels/WidgetPanel.vue'))
 
 export default {
@@ -66,6 +67,7 @@ export default {
     settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,
     kanbanPanel: KanbanPanel,
+    kanbanCardPanel: KanbanCardPanel,
     widgetPanel: WidgetPanel,
     panelTab: PanelTab,
     panelActions: PanelActions,

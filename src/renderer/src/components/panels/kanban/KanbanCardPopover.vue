@@ -10,7 +10,11 @@
       variant="ghost"
       color="neutral"
       class="shrink-0 transition focus-visible:opacity-100"
-      :class="alwaysShowTrigger ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+      :class="
+        alwaysShowTrigger || popoverOpen
+          ? 'opacity-100'
+          : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+      "
       aria-label="Card actions"
       @click.stop
     />
@@ -32,7 +36,9 @@
               :color="badge.color"
               variant="soft"
               size="sm"
-              :ui="{ leadingIcon: cw.isRunning.value ? 'animate-spin' : '' }"
+              :ui="{
+                leadingIcon: cw.isRunning.value ? 'animate-spin motion-reduce:animate-none' : ''
+              }"
             />
             <UButton
               v-if="cw.binding.value?.conversationId"
@@ -329,6 +335,10 @@ const props = withDefaults(
   { alwaysShowTrigger: false }
 )
 
+const emit = defineEmits<{
+  'update:open': [open: boolean]
+}>()
+
 const chatStore = useChatStore()
 
 const popoverOpen = ref(false)
@@ -337,6 +347,7 @@ const popoverOpen = ref(false)
 // here because this popover builds its own agent menu instead of using
 // <AgentSelector>.
 watch(popoverOpen, (isOpen) => {
+  emit('update:open', isOpen)
   if (isOpen) ensureLazyCatalogsLoaded()
 })
 const cw = useCardWorktree(toRef(() => props.card.taskId))

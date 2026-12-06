@@ -169,7 +169,10 @@
                 size="sm"
                 class="max-w-full transition"
                 :class="avatarDropOver && 'ring-2 ring-primary'"
-                :ui="{ label: 'truncate', leadingIcon: squad.spin ? 'animate-spin' : undefined }"
+                :ui="{
+                  label: 'truncate',
+                  leadingIcon: squad.spin ? 'animate-spin motion-reduce:animate-none' : undefined
+                }"
                 :icon="squad.look ? undefined : squad.icon"
                 @dragover="onAvatarDragOver"
                 @dragleave="avatarDropOver = false"
@@ -200,7 +203,10 @@
               >
                 <UIcon
                   :name="worktreeBadge.icon"
-                  :class="['size-3 shrink-0', cw.isRunning.value && 'animate-spin']"
+                  :class="[
+                    'size-3 shrink-0',
+                    cw.isRunning.value && 'animate-spin motion-reduce:animate-none'
+                  ]"
                 />
                 <span class="truncate">{{ worktreeBadge.label }}</span>
               </span>

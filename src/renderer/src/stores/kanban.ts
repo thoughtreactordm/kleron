@@ -143,6 +143,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   const selectedColumnId = ref<string | null>(null)
   /** Anchor card for shift-range selection. */
   const selectionAnchor = ref<string | null>(null)
+  /** Mode of the most recent `selectCard` gesture (used to live-sync Bottom Split on plain single-click). */
+  const lastSelectionMode = ref<'replace' | 'toggle' | 'range' | null>(null)
   /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
   const addingInColumnId = ref<string | null>(null)
   /** Card whose title is being edited inline (F2 or the context menu's Rename). */
@@ -199,7 +201,7 @@ export const useKanbanStore = defineStore('kanban', () => {
    * `forceAssignment` is on. Resets to null when that stream is deleted.
    */
   const lastUsedWorkstream = ref<string | null>(null)
-  /** Stream the Streams view should scroll to once; it clears this when done. */
+  /** Stream the List view should scroll to once; it clears this when done. */
   const focusedStream = ref<string | null>(null)
 
   let wsUnsubscribe: (() => void) | null = null
@@ -241,6 +243,15 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Off-board triage items (status === `triage`). */
   const triageCards = computed<KanbanCard[]>(() =>
     allCards.value.filter((c) => c.status === TRIAGE_STATUS)
+  )
+
+  /** Board cards that are currently live (bound/running/merge-ready worktree) or blocked. */
+  const liveCards = computed<KanbanCard[]>(() =>
+    allCards.value.filter(
+      (c) =>
+        c.status !== TRIAGE_STATUS &&
+        (Boolean(c.blocked) || cardWorktreeSnapshot(c.taskId).state !== 'unbound')
+    )
   )
 
   /** Triage cards grouped by kind, with empty buckets preserved for stable UIs. */
@@ -572,11 +583,16 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /**
    * Select a card. `replace` (default) selects only it; `toggle` adds/removes it
-   * (Cmd/Ctrl-click); `range` selects from the anchor to it within the same
-   * column's **visible** cards (Shift-click). Selecting a card also selects its
-   * parent column. Hidden cards are never selected.
+   * (Cmd/Ctrl-click); `range` selects from the anchor to it within `orderedIds`
+   * when supplied (List view), or within the same column's **visible** cards
+   * (Board view). Selecting a card also selects its parent column. Hidden cards
+   * are never selected.
    */
-  function selectCard(taskId: string, mode: 'replace' | 'toggle' | 'range' = 'replace'): void {
+  function selectCard(
+    taskId: string,
+    mode: 'replace' | 'toggle' | 'range' = 'replace',
+    orderedIds?: readonly string[]
+  ): void {
     const card = cardByTaskId.value(taskId)
     if (!card || !visibleCardIds.value.has(taskId)) return
 
@@ -587,11 +603,16 @@ export const useKanbanStore = defineStore('kanban', () => {
       selectedCardIds.value = next
       selectionAnchor.value = taskId
     } else if (mode === 'range' && selectionAnchor.value) {
-      const anchor = cardByTaskId.value(selectionAnchor.value)
-      const ids =
-        anchor && anchor.status === card.status
-          ? (visibleCardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
-          : []
+      let ids: string[]
+      if (orderedIds) {
+        ids = orderedIds.filter((id) => visibleCardIds.value.has(id))
+      } else {
+        const anchor = cardByTaskId.value(selectionAnchor.value)
+        ids =
+          anchor && anchor.status === card.status
+            ? (visibleCardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
+            : []
+      }
       const a = ids.indexOf(selectionAnchor.value)
       const b = ids.indexOf(taskId)
       if (a !== -1 && b !== -1) {
@@ -605,6 +626,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       selectedCardIds.value = new Set([taskId])
       selectionAnchor.value = taskId
     }
+    lastSelectionMode.value = mode
     selectedColumnId.value = card.status
     addingInColumnId.value = null
   }
@@ -613,6 +635,7 @@ export const useKanbanStore = defineStore('kanban', () => {
   function selectColumn(columnId: string): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
+    lastSelectionMode.value = null
     selectedColumnId.value = columnId
   }
 
@@ -662,6 +685,7 @@ export const useKanbanStore = defineStore('kanban', () => {
   function clearSelection(): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
+    lastSelectionMode.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
   }
@@ -901,6 +925,23 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
+   * Requests the full-canvas Workstreams Manager to open in inline Create or
+   * Edit mode (from Scope Deck, Context Strip, or palette commands).
+   */
+  const workstreamCreateRequested = ref(false)
+  const workstreamEditRequestedTag = ref<string | null>(null)
+  function requestNewWorkstream(): void {
+    activeScope.value = 'workstreams'
+    workstreamEditRequestedTag.value = null
+    workstreamCreateRequested.value = true
+  }
+  function requestEditWorkstream(tag: string): void {
+    activeScope.value = 'workstreams'
+    workstreamCreateRequested.value = false
+    workstreamEditRequestedTag.value = tag
+  }
+
+  /**
    * Set to ask the toolbar to focus its filter box (palette command). A flag,
    * not a counter, because the toolbar may only mount once the panel opens.
    */
@@ -920,8 +961,8 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /**
    * Import / Bind external ticket modal state (WS50-8). Shared on the store so
-   * KanbanWorkstreamList, KanbanWorkstreamDetail, and Command Palette can all
-   * open the same modal instance mounted in KanbanPanel.
+   * KanbanWorkstreamsManager, KanbanWorkstreamContextStrip, KanbanScopeDeck, and
+   * Command Palette can all open the same modal instance mounted in KanbanPanel.
    */
   const importTicketModalOpen = ref(false)
   const importTicketTargetTag = ref<string | null>(null)
@@ -1219,10 +1260,13 @@ export const useKanbanStore = defineStore('kanban', () => {
     error.value = null
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
+    lastSelectionMode.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
     activeScope.value = 'all'
     scopeDeckOpenRequested.value = false
+    workstreamCreateRequested.value = false
+    workstreamEditRequestedTag.value = null
     boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
     columnSort.value = {}
     exitIntent.value = {}
@@ -1270,6 +1314,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     selectionAnchor,
+    lastSelectionMode,
     addingInColumnId,
     renamingCardId,
     announcement,
@@ -1293,6 +1338,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     visibleCardIds,
     visibleGroupsByColumn,
     triageCards,
+    liveCards,
     triageByKind,
     cardByTaskId,
     hasCardSelection,
@@ -1331,6 +1377,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     clearBoardFilter,
     scopeDeckOpenRequested,
     requestScopeDeckOpen,
+    workstreamCreateRequested,
+    workstreamEditRequestedTag,
+    requestNewWorkstream,
+    requestEditWorkstream,
     filterFocusPending,
     requestFilterFocus,
     localBoardModalPending,

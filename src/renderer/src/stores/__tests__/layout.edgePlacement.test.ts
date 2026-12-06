@@ -550,6 +550,25 @@ describe('reopening a preset-seeded rail panel', () => {
       skipSetGroupActive: true
     })
   })
+
+  it('openKanbanCardPanel opens a card tab in the main grid (never an edge rail) and focuses on repeat calls', () => {
+    allow(PANEL_METADATA.kanbanCard)
+    const { api, grid, adds } = makeFakeApi()
+    dockviewApi.value = api
+
+    const id = layout.openKanbanCardPanel('task-42', 'WS51-4 · Inspector')
+
+    expect(id).toBe('kanbanCard:task-42')
+    expect(adds).toHaveLength(1)
+    expect(adds[0].id).toBe('kanbanCard:task-42')
+    expectLandsInGrid(api, grid, adds[0].position)
+
+    // Repeat open focuses the existing panel without adding a duplicate
+    const again = layout.openKanbanCardPanel('task-42', 'WS51-4 · Inspector')
+    expect(again).toBe('kanbanCard:task-42')
+    expect(adds).toHaveLength(1)
+    expect(api.getPanel('kanbanCard:task-42')?.api.setActive).toHaveBeenCalled()
+  })
 })
 
 describe('repairChatPanels re-seed', () => {

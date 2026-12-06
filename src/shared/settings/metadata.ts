@@ -1782,6 +1782,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
+    key: 'kanban.listGroupBy',
+    label: 'List Grouping',
+    valueType: 'string',
+    default: 'status',
+    description: 'Group cards in the Kanban List view by status or by workstream.',
+    group: 'kanban',
+    enum: ['status', 'workstream'],
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
     key: 'kanban.viewMode',
     label: 'View Mode',
     valueType: 'string',
@@ -2065,40 +2075,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'workstreams.streamsColumns',
-    label: 'Streams Columns',
-    valueType: 'record',
-    default: {},
-    description: 'Which columns the Streams view table shows. Set from the Streams view toolbar.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
-    key: 'workstreams.streamsSort',
-    label: 'Streams Sort',
-    valueType: 'record',
-    default: {},
-    description:
-      'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
-    key: 'workstreams.streamsPinning',
-    label: 'Streams Pinned Columns',
-    valueType: 'record',
-    default: {},
-    description:
-      'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
     key: 'workstreams.streamsCollapsed',
-    label: 'Collapsed Streams',
+    label: 'Collapsed List Groups',
     valueType: 'string[]',
     default: [],
-    description: 'Collapsed workstream groups in the Streams view. Set from the stream headers.',
+    description: 'Collapsed group keys in the List view. Set from the group headers.',
     group: 'kanban',
     hidden: true
   },

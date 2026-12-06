@@ -9,6 +9,7 @@ import type {
   KanbanBoardStorage,
   KanbanCardProperties,
   KanbanInspectorMode,
+  KanbanListGroupBy,
   KanbanViewMode,
   WorkstreamNumberingModel
 } from '../kanban'
@@ -575,6 +576,8 @@ export interface SettingsSchema {
   'kanban.collapsedColumns': string[]
   /** Optional in-column grouping on the board */
   'kanban.boardGroupBy': KanbanBoardGroupBy
+  /** Grouping mode for the fluid List view (`status` or `workstream`) */
+  'kanban.listGroupBy': KanbanListGroupBy
   /** Active Kanban layout — board columns or fluid grouped list */
   'kanban.viewMode': KanbanViewMode
   /** How the card inspector docks inside the Kanban panel (`bottom` split or `push` full-canvas) */
@@ -635,13 +638,7 @@ export interface SettingsSchema {
   'workstreams.forceAssignment': boolean
   /** Allow individual projects to override these global workstream defaults via .kleron/workstreams.json */
   'workstreams.allowProjectOverride': boolean
-  /** Per-column visibility for the Streams view table, keyed by column id (toolbar-managed, not edited here) */
-  'workstreams.streamsColumns': Record<string, boolean>
-  /** Active sort (column id + direction) for the Streams view tables (header-managed, not edited here) */
-  'workstreams.streamsSort': { id?: string; desc?: boolean }
-  /** Pinned columns (left/right) for the Streams view tables (header-managed, not edited here) */
-  'workstreams.streamsPinning': { left?: string[]; right?: string[] }
-  /** Collapsed workstream group keys in the Streams view (header/toolbar-managed, not edited here) */
+  /** Collapsed group keys in the List view (header/toolbar-managed, not edited here) */
   'workstreams.streamsCollapsed': string[]
 
   // Project Management — External Trackers (spec-kanban-v2 §5, §9)

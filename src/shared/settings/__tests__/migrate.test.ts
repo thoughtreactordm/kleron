@@ -749,15 +749,21 @@ describe('migrateStoredSettings — Kanban overhaul (WS51-1)', () => {
     expect(raw['kanban.cardProperties']).toEqual(custom)
   })
 
-  it('migrates kanban.viewMode streams to list, drops sidePanelWidth, and renames shortcut', () => {
+  it('migrates kanban.viewMode streams to list, drops sidePanelWidth and obsolete streams table keys, and renames shortcut', () => {
     const raw: Record<string, unknown> = {
       'kanban.viewMode': 'streams',
       'kanban.sidePanelWidth': 420,
+      'workstreams.streamsColumns': { repo: true },
+      'workstreams.streamsSort': { id: 'priority', desc: true },
+      'workstreams.streamsPinning': { left: ['title'], right: [] },
       shortcuts: { 'kanban.toggleStreamsView': 'ctrl_alt_l' }
     }
     expect(migrateStoredSettings(raw)).toBe(true)
     expect(raw['kanban.viewMode']).toBe('list')
     expect(raw['kanban.sidePanelWidth']).toBeUndefined()
+    expect(raw['workstreams.streamsColumns']).toBeUndefined()
+    expect(raw['workstreams.streamsSort']).toBeUndefined()
+    expect(raw['workstreams.streamsPinning']).toBeUndefined()
     expect(raw['shortcuts']).toEqual({ 'kanban.toggleViewMode': 'ctrl_alt_l' })
     // Idempotent on second run.
     expect(migrateStoredSettings(raw)).toBe(false)

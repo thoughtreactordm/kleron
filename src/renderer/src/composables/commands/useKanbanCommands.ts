@@ -222,12 +222,12 @@ export function useKanbanCommands(): void {
       })
       return
     }
-    const api = dockviewApi.value
-    if (api) {
-      if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
-      else api.getPanel('kanban')?.focus()
+    focusKanbanPanel()
+    if (create) {
+      kanbanStore.requestNewWorkstream()
+    } else {
+      kanbanStore.setActiveScope('workstreams')
     }
-    sidePanel.openWorkstreams({ create })
   }
 
   /** The one card selected on the board, or a warning when there isn't exactly one. */
@@ -325,11 +325,12 @@ export function useKanbanCommands(): void {
       return
     }
 
-    // Prefer the workstream open in the detail panel, then the active card's workstream,
-    // then the sole workstream, else prompt the user to pick one.
+    // Prefer the scoped workstream, then the active card's workstream, then the
+    // sole workstream, else prompt.
     let target: Workstream | undefined
-    if (sidePanel.activePanel.value === 'workstreams' && sidePanel.activeWorkstreamTag.value) {
-      target = kanbanStore.workstreamByTag(sidePanel.activeWorkstreamTag.value)
+    const scope = kanbanStore.activeScope
+    if (scope !== 'all' && scope !== 'live' && scope !== 'triage' && scope !== 'workstreams') {
+      target = kanbanStore.workstreamByTag(scope)
     }
     if (!target) {
       const card =

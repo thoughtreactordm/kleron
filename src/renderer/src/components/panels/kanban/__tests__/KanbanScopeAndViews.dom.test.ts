@@ -1,0 +1,251 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import {
+  DEFAULT_WORKSTREAM_CONFIG,
+  TRIAGE_STATUS,
+  type KanbanCard,
+  type KanbanColumn,
+  type Workstream
+} from '@shared/kanban'
+import KanbanScopeDeck from '@renderer/components/panels/kanban/KanbanScopeDeck.vue'
+import KanbanActiveFilterStrip from '@renderer/components/panels/kanban/KanbanActiveFilterStrip.vue'
+import KanbanTriageQueue from '@renderer/components/panels/kanban/KanbanTriageQueue.vue'
+import KanbanWorkstreamsManager from '@renderer/components/panels/kanban/KanbanWorkstreamsManager.vue'
+import KanbanWorkstreamContextStrip from '@renderer/components/panels/kanban/KanbanWorkstreamContextStrip.vue'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+
+const COLUMNS: KanbanColumn[] = [
+  { id: 'todo', title: 'To Do', order: 0 },
+  { id: 'in-progress', title: 'In Progress', order: 1 },
+  { id: 'done', title: 'Done', order: 2 }
+]
+
+const WORKSTREAMS: Workstream[] = [
+  {
+    tag: 'WS1',
+    name: 'Auth Overhaul',
+    color: 'blue',
+    order: 0,
+    cardCounter: 2,
+    description: 'Upgrade auth tokens and session handling.',
+    spec: 'spec-auth',
+    integrationBranch: 'ws1/integration',
+    ticketKey: 'PROJ-101',
+    ticket: {
+      provider: 'jira',
+      key: 'PROJ-101',
+      url: 'https://example.atlassian.net/browse/PROJ-101',
+      hasDrift: true,
+      lastFetchedAt: '2026-12-01T00:00:00.000Z'
+    }
+  },
+  {
+    tag: 'WS2',
+    name: 'Billing',
+    color: 'emerald',
+    order: 1,
+    cardCounter: 1
+  }
+]
+
+function makeCard(
+  taskId: string,
+  status: string,
+  order: number,
+  extra?: Partial<KanbanCard>
+): KanbanCard {
+  return {
+    taskId,
+    title: `Card ${taskId}`,
+    status,
+    priority: 'medium',
+    labels: [],
+    created: '2026-12-01T00:00:00.000Z',
+    updated: '2026-12-01T00:00:00.000Z',
+    order,
+    body: '',
+    extra: {},
+    ...extra
+  }
+}
+
+describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', () => {
+  let wrapper: VueWrapper
+
+  beforeEach(() => {
+    stubWindowApi({
+      trackerGetSnapshot: vi.fn(async () => null),
+      trackerListSnapshots: vi.fn(async () => []),
+      wikiGetIndex: vi.fn(async () => [])
+    })
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+  })
+
+  function seedStore(cards: KanbanCard[]): {
+    kanban: ReturnType<typeof useKanbanStore>
+    settings: ReturnType<typeof useSettingsStore>
+  } {
+    const kanban = useKanbanStore()
+    const settings = useSettingsStore()
+    settings.set('workstreams.enabled', true)
+    settings.set('trackers.enabled', true)
+    kanban.workstreamSnapshot = {
+      version: 1,
+      workstreams: WORKSTREAMS,
+      config: { ...DEFAULT_WORKSTREAM_CONFIG },
+      projectOverrideActive: false
+    }
+    kanban.snapshot = {
+      board: { version: 1, columns: COLUMNS },
+      cards,
+      checks: { status: 'missing' }
+    }
+    return { kanban, settings }
+  }
+
+  it('KanbanScopeDeck opens on requestScopeDeckOpen and handles 1-9 capture-phase quick-pick', async () => {
+    const mounted = mountInApp(KanbanScopeDeck, {
+      props: { workstreamsEnabled: true }
+    })
+    wrapper = mounted.wrapper
+    const { kanban } = seedStore([
+      makeCard('c1', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' }),
+      makeCard('c2', 'done', 0, { workstream: 'WS1', workstreamId: 'WS1-2' }),
+      makeCard('t1', TRIAGE_STATUS, 0, { triageKind: 'bug' })
+    ])
+    await settle()
+
+    expect(wrapper.find('[data-kanban-scope-deck-trigger]').text()).toContain('All Work')
+
+    // Trigger via G-shortcut store flag
+    kanban.requestScopeDeckOpen()
+    await settle()
+    expect(kanban.scopeDeckOpenRequested).toBe(false)
+
+    // Quick-pick '5' selects the first workstream (WS1)
+    const input = document.body.querySelector<HTMLInputElement>('input[placeholder*="Switch view"]')
+    expect(input).not.toBeNull()
+    input!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true })
+    )
+    await settle()
+
+    expect(kanban.activeScope).toBe('WS1')
+    expect(wrapper.find('[data-kanban-scope-deck-trigger]').text()).toContain('WS1 · Auth Overhaul')
+  })
+
+  it('KanbanActiveFilterStrip shows removable chips and clears individual or all filters', async () => {
+    const mounted = mountInApp(KanbanActiveFilterStrip, {
+      props: { shown: 1, total: 3 }
+    })
+    wrapper = mounted.wrapper
+    const { kanban } = seedStore([makeCard('c1', 'todo', 0, { priority: 'high', labels: ['ux'] })])
+    await settle()
+
+    // Hidden when no filters are active
+    expect(wrapper.find('[data-kanban-active-filter-strip]').exists()).toBe(false)
+
+    kanban.setBoardFilter({ text: 'auth', priorities: ['high'], labels: ['ux'] })
+    await settle()
+
+    expect(wrapper.find('[data-kanban-active-filter-strip]').exists()).toBe(true)
+    expect(wrapper.find('[data-kanban-filter-chip="priority:high"]').exists()).toBe(true)
+    expect(wrapper.find('[data-kanban-filter-chip="label:ux"]').exists()).toBe(true)
+
+    // Dismiss individual chip
+    await wrapper.find('[data-kanban-filter-chip="priority:high"]').trigger('click')
+    await settle()
+    expect(kanban.boardFilter.priorities).toEqual([])
+    expect(kanban.boardFilter.labels).toEqual(['ux'])
+
+    // Clear all
+    await wrapper.find('[data-kanban-clear-filters]').trigger('click')
+    await settle()
+    expect(kanban.boardFilterActive).toBe(false)
+    expect(wrapper.find('[data-kanban-active-filter-strip]').exists()).toBe(false)
+  })
+
+  it('KanbanTriageQueue renders full-canvas triage items and emits open and dismiss', async () => {
+    const t1 = makeCard('t1', TRIAGE_STATUS, 0, {
+      title: 'Fix flaky test',
+      triageKind: 'bug',
+      body: 'Fails intermittently on Linux'
+    })
+    const mounted = mountInApp(KanbanTriageQueue, {
+      props: { cards: [t1], columns: COLUMNS }
+    })
+    wrapper = mounted.wrapper
+    seedStore([t1])
+    await settle()
+
+    expect(wrapper.find('[data-kanban-triage-queue]').exists()).toBe(true)
+    const row = wrapper.find('[data-kanban-triage-item="t1"]')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('Fix flaky test')
+
+    await row.find('button').trigger('click')
+    const queue = wrapper.findComponent(KanbanTriageQueue)
+    expect(queue.emitted('open')?.[0]?.[0]).toEqual(t1)
+
+    await row.find('button[aria-label="Dismiss Fix flaky test"]').trigger('click')
+    expect(queue.emitted('dismiss')?.[0]?.[0]).toEqual(t1)
+  })
+
+  it('KanbanWorkstreamsManager renders workstream cards, drift badge, stage counts, and inline create form', async () => {
+    const mounted = mountInApp(KanbanWorkstreamsManager)
+    wrapper = mounted.wrapper
+    const { kanban } = seedStore([
+      makeCard('c1', 'todo', 0, { workstream: 'WS1' }),
+      makeCard('c2', 'done', 0, { workstream: 'WS1' })
+    ])
+    await settle()
+
+    const ws1Card = wrapper.find('[data-kanban-workstream-card="WS1"]')
+    expect(ws1Card.exists()).toBe(true)
+    expect(ws1Card.text()).toContain('Auth Overhaul')
+    expect(ws1Card.text()).toContain('1/2 done')
+    expect(ws1Card.text()).toContain('spec-auth')
+    expect(ws1Card.text()).toContain('ws1/integration')
+    expect(ws1Card.find('[data-testid="workstream-list-drift-badge"]').exists()).toBe(true)
+
+    // Clicking drift badge opens drift modal
+    await ws1Card.find('[data-testid="workstream-list-drift-badge"]').trigger('click')
+    expect(kanban.driftModalTag).toBe('WS1')
+
+    // Clicking New workstream opens inline form
+    await wrapper.find('[data-kanban-new-workstream-btn]').trigger('click')
+    await settle()
+    expect(wrapper.find('[data-kanban-workstream-inline-form]').exists()).toBe(true)
+  })
+
+  it('KanbanWorkstreamContextStrip expands Brief & Ticket drawer with KanbanWorkstreamTicketSection', async () => {
+    const mounted = mountInApp(KanbanWorkstreamContextStrip, {
+      props: { workstream: WORKSTREAMS[0] }
+    })
+    wrapper = mounted.wrapper
+    seedStore([
+      makeCard('c1', 'todo', 0, { workstream: 'WS1' }),
+      makeCard('c2', 'done', 0, { workstream: 'WS1' })
+    ])
+    await settle()
+
+    const strip = wrapper.find('[data-kanban-workstream-context-strip]')
+    expect(strip.exists()).toBe(true)
+    expect(strip.text()).not.toContain('Auth Overhaul')
+    expect(strip.text()).toContain('1/2 done')
+    expect(strip.text()).toContain('spec-auth')
+
+    // Expand Brief & Ticket drawer
+    await strip.find('[data-kanban-brief-ticket-toggle]').trigger('click')
+    await settle()
+
+    expect(wrapper.find('[data-kanban-brief-ticket-drawer]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="workstream-ticket-section"]').exists()).toBe(true)
+  })
+})

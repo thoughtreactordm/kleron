@@ -13,7 +13,7 @@
       <!-- Draggable workstream sub-header: hovering softly reveals the container
            around this group's cards with zero layout shift. -->
       <div
-        class="group/ws flex items-center gap-1.5 px-1 py-1 rounded-md select-none cursor-grab active:cursor-grabbing"
+        class="group/ws relative flex items-center gap-1.5 px-1 py-1 rounded-md select-none cursor-grab active:cursor-grabbing"
         draggable="true"
         :data-workstream-group-header="group.key"
         @pointerenter="headerHovered = true"
@@ -26,6 +26,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
+          :aria-expanded="!collapsed"
           :aria-label="collapsed ? `Expand ${groupLabel} group` : `Collapse ${groupLabel} group`"
           :data-group-collapse-btn="group.key"
           @click.stop="emit('toggle-collapse')"
@@ -35,27 +36,39 @@
           v-if="group.workstream"
           class="size-2 shrink-0 rounded-full"
           :style="workstreamDotStyle(group.workstream.color)"
+          aria-hidden="true"
         />
         <UIcon
           v-else
           name="i-lucide-circle-dashed"
           class="size-3.5 shrink-0 text-dimmed"
+          aria-hidden="true"
         />
 
         <span class="type-micro font-medium text-toned truncate flex-1 min-w-0">
           {{ groupLabel }}
         </span>
 
-        <span class="type-micro text-dimmed tabular-nums shrink-0">
+        <!-- Count sits flush-right at rest; cross-fades out when hover/focus/drag/selection
+             reveals the overlaid action cluster in the same right-edge slot. -->
+        <span
+          class="type-micro text-dimmed tabular-nums shrink-0 pr-1 transition-opacity"
+          :class="
+            actionsVisible
+              ? 'opacity-0 pointer-events-none'
+              : 'opacity-100 group-focus-within/ws:opacity-0'
+          "
+          data-workstream-group-count
+        >
           {{ group.cards.length }}
         </span>
 
         <div
-          class="flex items-center gap-0.5 shrink-0 transition-opacity"
+          class="absolute right-1 inset-y-0 flex items-center gap-0.5 pl-2 rounded-r-md transition-opacity"
           :class="
-            headerHovered || groupDragging || allGroupSelected
-              ? 'opacity-100'
-              : 'opacity-0 group-focus-within/ws:opacity-100'
+            actionsVisible
+              ? 'opacity-100 bg-elevated/90'
+              : 'opacity-0 pointer-events-none group-focus-within/ws:opacity-100 group-focus-within/ws:pointer-events-auto group-focus-within/ws:bg-elevated/90'
           "
         >
           <UIcon
@@ -145,6 +158,10 @@ const allGroupSelected = computed(
   () =>
     props.group.cards.length > 0 &&
     props.group.cards.every((c) => kanban.selectedCardIds.has(c.taskId))
+)
+
+const actionsVisible = computed(
+  () => headerHovered.value || groupDragging.value || allGroupSelected.value
 )
 
 function onDragStart(e: DragEvent): void {

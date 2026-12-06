@@ -25,7 +25,7 @@
       >
         <UIcon
           name="i-lucide-loader-circle"
-          class="size-8 text-muted animate-spin"
+          class="size-8 text-muted animate-spin motion-reduce:animate-none"
         />
       </div>
 
@@ -82,123 +82,147 @@
 
       <!-- Board loaded -->
       <template v-else>
-        <KanbanToolbar
-          ref="toolbarRef"
-          :cards="boardCards"
-          :shown="filteredBoardCards.length"
-          :card-properties="cardProperties"
-          :board-group-by="boardGroupBy"
-          :columns="columns"
-          :hidden-column-ids="hiddenColumnIds"
-          :view-mode="effectiveView"
-          :workstreams-enabled="workstreamsEnabled"
-          :refreshing="refreshing"
-          @update:card-properties="cardProperties = $event"
-          @update:board-group-by="boardGroupBy = $event"
-          @update:view-mode="viewMode = $event"
-          @toggle-column="toggleColumnVisibility"
-          @manage-workstreams="sidePanel.openWorkstreams()"
-          @refresh="refresh"
-          @delete-selected="requestDeleteSelected"
-        />
-        <KanbanLocalBoardBanner />
-        <KanbanChecksBanner />
-        <KanbanTriageSection
-          v-if="settingsStore.get('kanban.showTriageSection') && triageCards.length > 0"
-          :cards="triageCards"
-          :columns="columns"
-          :active-task-id="sidePanel.editingCard.value?.taskId"
-          @accept="onAcceptTriage"
-          @dismiss="onDismissTriage"
-          @open="(card) => openCardReadView(card.taskId)"
-        />
-        <div class="flex flex-1 min-h-0 overflow-hidden">
-          <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
+        <DefineBoardCanvas>
+          <div class="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+            <KanbanTriageQueue
+              v-if="kanban.activeScope === 'triage'"
+              :cards="triageCards"
+              :columns="columns"
+              :active-task-id="sidePanel.editingCard.value?.taskId"
+              @accept="onAcceptTriage"
+              @dismiss="onDismissTriage"
+              @open="(card) => openCardInspector(card.taskId)"
+            />
+            <KanbanWorkstreamsManager v-else-if="kanban.activeScope === 'workstreams'" />
             <KanbanBoard
-              v-if="effectiveView === 'board'"
+              v-else-if="effectiveView === 'board'"
               ref="boardRef"
-              class="min-w-[480px]"
               :columns="visibleColumns"
               :all-columns="columns"
-              :cards="filteredBoardCards"
+              :cards="scopedFilteredCards"
               :card-properties="cardProperties"
               :board-group-by="boardGroupBy"
               :has-hidden-columns="hiddenColumnIds.length > 0"
-              @edit="(card) => openCardReadView(card.taskId)"
+              @edit="(card) => openCardInspector(card.taskId)"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
               @create="createCard"
               @hide-column="setColumnHidden($event, true)"
               @delete-selected="requestDeleteSelected"
             />
-            <KanbanStreamsView
+            <KanbanListView
               v-else
-              class="min-w-[480px]"
               :workstreams="kanban.workstreams"
-              :cards="filteredBoardCards"
+              :cards="scopedFilteredCards"
               :columns="columns"
+              :list-group-by="listGroupBy"
+              :workstreams-enabled="workstreamsEnabled"
               :filter-empty="kanban.boardFilterActive"
-              @edit="(card) => openCardReadView(card.taskId)"
+              :active-task-id="sidePanel.editingCard.value?.taskId"
+              @update:list-group-by="listGroupBy = $event"
+              @edit="(card) => openCardInspector(card.taskId)"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
+              @delete-selected="requestDeleteSelected"
             />
           </div>
-          <Transition
-            enter-active-class="transition-[transform,opacity] duration-200 ease-out"
-            enter-from-class="translate-x-3 opacity-0"
-            enter-to-class="translate-x-0 opacity-100"
-            leave-active-class="transition-[transform,opacity] duration-150 ease-in"
-            leave-from-class="translate-x-0 opacity-100"
-            leave-to-class="translate-x-3 opacity-0"
+        </DefineBoardCanvas>
+
+        <!-- Canvas Push: inspector expands to fill only the Kanban panel canvas (zero modal backdrop) -->
+        <KanbanCardInspector
+          v-if="isPushMode && sidePanel.editingCard.value"
+          ref="inspectorRef"
+          :card="sidePanel.editingCard.value"
+          :columns="columns"
+          mode="push"
+          :card-index="inspectorCardIndex"
+          :card-total="inspectorVisibleCards.length"
+          :initial-edit-body="openBodyEditOnMount"
+          class="flex-1 min-h-0"
+          @close="sidePanel.close()"
+          @toggle-mode="toggleInspectorMode"
+          @step="stepInspectorCard"
+          @dock-tab="onDockTab"
+          @open-card="openCardInspector"
+          @open-file="openFile"
+          @pin-to-chat="pinToChat"
+          @scope-changed="onPeekScopeChanged"
+          @edit-workstream="onPeekEditWorkstream"
+        />
+
+        <!-- Board / List (with optional Bottom Split USplitter inspector) -->
+        <template v-else>
+          <KanbanToolbar
+            ref="toolbarRef"
+            :cards="scopedBoardCards"
+            :shown="scopedFilteredCards.length"
+            :card-properties="cardProperties"
+            :board-group-by="boardGroupBy"
+            :list-group-by="listGroupBy"
+            :columns="columns"
+            :hidden-column-ids="hiddenColumnIds"
+            :view-mode="effectiveView"
+            :workstreams-enabled="workstreamsEnabled"
+            :refreshing="refreshing"
+            @update:card-properties="cardProperties = $event"
+            @update:board-group-by="boardGroupBy = $event"
+            @update:list-group-by="listGroupBy = $event"
+            @update:view-mode="viewMode = $event"
+            @toggle-column="toggleColumnVisibility"
+            @refresh="refresh"
+          />
+          <KanbanLocalBoardBanner />
+          <KanbanChecksBanner />
+          <KanbanActiveFilterStrip
+            v-if="!isDedicatedView && kanban.boardFilterActive"
+            :shown="scopedFilteredCards.length"
+            :total="scopedBoardCards.length"
+          />
+          <KanbanWorkstreamContextStrip
+            v-if="activeScopedWorkstream"
+            :workstream="activeScopedWorkstream"
+          />
+
+          <USplitter
+            v-if="isBottomSplit && sidePanel.editingCard.value"
+            orientation="vertical"
+            :items="verticalSplitterItems"
+            :hit-area-margins="{ coarse: 8, fine: 4 }"
+            class="flex-1 min-h-0"
+            :ui="{
+              handle:
+                'h-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
+            }"
+            data-kanban-vertical-splitter
+            @layout="onVerticalLayout"
           >
-            <KanbanSidePanel
-              v-if="sidePanel.activePanel.value !== null"
-              :title="sidePanelTitle"
-              :width="sidePanel.width.value"
-              @close="sidePanel.close()"
-              @update:width="sidePanel.setWidth($event)"
-            >
-              <!-- Card read view; Edit swaps in the form. -->
-              <template
-                v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value"
-              >
-                <KanbanCardView
-                  v-if="cardMode === 'view'"
-                  :card="sidePanel.editingCard.value"
-                  :columns="columns"
-                  @edit="cardMode = 'edit'"
-                  @open-file="openFile(sidePanel.editingCard.value!)"
-                  @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
-                />
-                <KanbanCardEditor
-                  v-else
-                  :card="sidePanel.editingCard.value"
-                  :columns="columns"
-                  @save="saveCardInline"
-                  @cancel="cancelCardEdit"
-                  @open-file="openFile(sidePanel.editingCard.value!)"
-                  @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
-                />
-              </template>
+            <template #board>
+              <ReuseBoardCanvas />
+            </template>
+            <template #inspector>
+              <KanbanCardInspector
+                ref="inspectorRef"
+                :card="sidePanel.editingCard.value"
+                :columns="columns"
+                mode="bottom"
+                :card-index="inspectorCardIndex"
+                :card-total="inspectorVisibleCards.length"
+                :initial-edit-body="openBodyEditOnMount"
+                @close="sidePanel.close()"
+                @toggle-mode="toggleInspectorMode"
+                @step="stepInspectorCard"
+                @dock-tab="onDockTab"
+                @open-card="openCardInspector"
+                @open-file="openFile"
+                @pin-to-chat="pinToChat"
+                @scope-changed="onPeekScopeChanged"
+                @edit-workstream="onPeekEditWorkstream"
+              />
+            </template>
+          </USplitter>
 
-              <!-- Empty card state -->
-              <template v-else-if="sidePanel.activePanel.value === 'card'">
-                <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
-                  <UIcon
-                    name="i-lucide-mouse-pointer-click"
-                    class="size-8 mb-2"
-                  />
-                  <p class="text-xs">Select a card to view details</p>
-                </div>
-              </template>
-
-              <!-- Workstream manager (CP5) -->
-              <template v-else-if="sidePanel.activePanel.value === 'workstreams'">
-                <KanbanWorkstreamPanel />
-              </template>
-            </KanbanSidePanel>
-          </Transition>
-        </div>
+          <ReuseBoardCanvas v-else />
+        </template>
       </template>
 
       <KanbanCardActionDialogs :actions="cardMenu" />
@@ -294,88 +318,226 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
+import { createReusableTemplate } from '@vueuse/core'
 import type {
   KanbanBoardGroupBy,
   KanbanBoardStorage,
   KanbanCard,
+  KanbanCardCreate,
   KanbanColumn,
   KanbanCardProperties,
+  KanbanInspectorMode,
+  KanbanListGroupBy,
   KanbanViewMode
 } from '@shared/kanban'
 import { AGENT_TODO_STATUS, TRIAGE_STATUS, normalizeKanbanCardProperties } from '@shared/kanban'
 import { DEFAULT_TRACKER_REFRESH_TTL_MS } from '@shared/trackers'
-import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, SplitterItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
-import KanbanTriageSection from './KanbanTriageSection.vue'
+import KanbanActiveFilterStrip from './KanbanActiveFilterStrip.vue'
+import KanbanWorkstreamContextStrip from './KanbanWorkstreamContextStrip.vue'
+import KanbanTriageQueue from './KanbanTriageQueue.vue'
+import KanbanWorkstreamsManager from './KanbanWorkstreamsManager.vue'
 import KanbanLocalBoardBanner from './KanbanLocalBoardBanner.vue'
 import KanbanChecksBanner from './KanbanChecksBanner.vue'
 import KanbanBoard from './KanbanBoard.vue'
-import KanbanStreamsView from './KanbanStreamsView.vue'
-import KanbanSidePanel from './KanbanSidePanel.vue'
-import KanbanCardView from './KanbanCardView.vue'
-import KanbanCardEditor from './KanbanCardEditor.vue'
-import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
+import KanbanListView from './KanbanListView.vue'
+import KanbanCardInspector from './KanbanCardInspector.vue'
 import KanbanImportTicketModal from './KanbanImportTicketModal.vue'
 import KanbanTicketDriftModal from './KanbanTicketDriftModal.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+
+const MIN_BOTTOM_SIZE = 20
+const MAX_BOTTOM_SIZE = 75
+
+const [DefineBoardCanvas, ReuseBoardCanvas] = createReusableTemplate()
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const kanban = useKanbanStore()
+const layoutStore = useLayoutStore()
 const sidePanel = useKanbanSidePanel()
 
-// The slideout opens on the read view. Inline quick-add creates cards on the
-// board, so this panel never mounts the editor for a new (null) card.
-const cardMode = ref<'view' | 'edit'>('view')
+const inspectorRef = ref<InstanceType<typeof KanbanCardInspector> | null>(null)
+const openBodyEditOnMount = ref(false)
 
-function openCardReadView(taskId: string): void {
-  const same =
-    sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value?.taskId === taskId
-  if (same) {
-    sidePanel.guardDirty(() => {
-      cardMode.value = 'view'
-    })
-    return
-  }
+const inspectorMode = computed<KanbanInspectorMode>({
+  get: () => (settingsStore.get('kanban.inspectorMode') as KanbanInspectorMode) || 'bottom',
+  set: (v: KanbanInspectorMode) => void settingsStore.set('kanban.inspectorMode', v)
+})
+
+const isInspectorOpen = computed(
+  () => sidePanel.activePanel.value === 'card' && Boolean(sidePanel.editingCard.value)
+)
+const isPushMode = computed(() => isInspectorOpen.value && inspectorMode.value === 'push')
+const isBottomSplit = computed(() => isInspectorOpen.value && inspectorMode.value === 'bottom')
+
+function clampBottomSize(value: number): number {
+  return Math.min(MAX_BOTTOM_SIZE, Math.max(MIN_BOTTOM_SIZE, Math.round(value)))
+}
+
+const storedBottomSize = clampBottomSize(
+  Number(settingsStore.get('kanban.inspectorBottomSize')) || 42
+)
+
+const verticalSplitterItems = computed<SplitterItem[]>(() => {
+  const bottomSize = clampBottomSize(
+    Number(settingsStore.get('kanban.inspectorBottomSize')) || storedBottomSize
+  )
+  return [
+    {
+      id: 'board',
+      slot: 'board',
+      order: 1,
+      defaultSize: 100 - bottomSize,
+      minSize: 100 - MAX_BOTTOM_SIZE,
+      maxSize: 100 - MIN_BOTTOM_SIZE,
+      class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
+    },
+    {
+      id: 'inspector',
+      slot: 'inspector',
+      order: 2,
+      defaultSize: bottomSize,
+      minSize: MIN_BOTTOM_SIZE,
+      maxSize: MAX_BOTTOM_SIZE,
+      class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
+    }
+  ]
+})
+
+let bottomSplitTimer: ReturnType<typeof setTimeout> | null = null
+let lastPersistedBottomSize = storedBottomSize
+
+function onVerticalLayout(sizes: number[]): void {
+  const bottom = sizes[1]
+  if (typeof bottom !== 'number' || !Number.isFinite(bottom)) return
+  const next = clampBottomSize(bottom)
+  if (next === lastPersistedBottomSize) return
+  if (bottomSplitTimer) clearTimeout(bottomSplitTimer)
+  bottomSplitTimer = setTimeout(() => {
+    bottomSplitTimer = null
+    lastPersistedBottomSize = next
+    void settingsStore.set('kanban.inspectorBottomSize', next)
+  }, 200)
+}
+
+function toggleInspectorMode(): void {
+  inspectorMode.value = inspectorMode.value === 'push' ? 'bottom' : 'push'
+}
+
+function openCardInspector(taskId: string): void {
+  openBodyEditOnMount.value = false
   sidePanel.openCard(taskId)
 }
-
-function cancelCardEdit(): void {
-  sidePanel.guardDirty(() => {
-    cardMode.value = 'view'
-  })
-}
-
-/** Card the ⋯ menu's Edit asked for; it opens straight into the form. */
-let pendingEditTaskId: string | null = null
 
 function openCardEditor(taskId: string): void {
   if (sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value?.taskId === taskId) {
-    cardMode.value = 'edit'
+    inspectorRef.value?.startBodyEdit()
     return
   }
-  pendingEditTaskId = taskId
+  openBodyEditOnMount.value = true
   sidePanel.openCard(taskId)
 }
 
+// Clear one-shot body-edit flag once the newly opened card mounts.
 watch(
   () => sidePanel.editingCard.value?.taskId,
   (taskId) => {
-    cardMode.value = taskId && taskId === pendingEditTaskId ? 'edit' : 'view'
-    pendingEditTaskId = null
+    if (!taskId) {
+      openBodyEditOnMount.value = false
+      return
+    }
+    if (openBodyEditOnMount.value) {
+      queueMicrotask(() => {
+        openBodyEditOnMount.value = false
+      })
+    }
   }
 )
 
+// Single-clicking another card while Bottom Split is open live-syncs the inspector
+// cleanly, while Cmd/Ctrl-click and Shift-click continue multi-selecting.
+watch(
+  () => kanban.selectedCardIds,
+  (ids) => {
+    if (!isBottomSplit.value) return
+    if (kanban.lastSelectionMode !== 'replace' || ids.size !== 1) return
+    const [taskId] = ids
+    if (!taskId || taskId === sidePanel.editingCard.value?.taskId) return
+    openCardInspector(taskId)
+  }
+)
+
+// If the inspected card is deleted externally, close the empty inspector cleanly.
+watch(
+  () => [sidePanel.activePanel.value, sidePanel.editingCard.value] as const,
+  ([panel, card]) => {
+    if (panel === 'card' && !card && kanban.snapshot) {
+      sidePanel.close()
+    }
+  }
+)
+
+const inspectorVisibleCards = computed(() => kanban.visibleCards)
+const inspectorCardIndex = computed(() => {
+  const currentId = sidePanel.editingCard.value?.taskId
+  if (!currentId) return -1
+  return inspectorVisibleCards.value.findIndex((c) => c.taskId === currentId)
+})
+
+function stepInspectorCard(delta: -1 | 1): void {
+  const visible = inspectorVisibleCards.value
+  if (visible.length === 0) return
+  const currentId =
+    sidePanel.editingCard.value?.taskId ??
+    (kanban.selectedCards.length === 1 ? kanban.selectedCards[0].taskId : null)
+  const idx = currentId ? visible.findIndex((c) => c.taskId === currentId) : -1
+  const nextIdx =
+    idx === -1
+      ? delta > 0
+        ? 0
+        : visible.length - 1
+      : (idx + delta + visible.length) % visible.length
+  const target = visible[nextIdx]
+  if (!target) return
+  sidePanel.guardDirty(() => {
+    kanban.selectCard(target.taskId, 'replace')
+    if (isInspectorOpen.value) {
+      openCardInspector(target.taskId)
+    }
+  })
+}
+
+function onDockTab(card: KanbanCard): void {
+  const title = card.workstreamId ? `${card.workstreamId} · ${card.title}` : card.title
+  layoutStore.openKanbanCardPanel(card.taskId, title)
+}
+
+function onPeekScopeChanged(): void {
+  if (isPushMode.value) {
+    inspectorMode.value = 'bottom'
+  }
+}
+
+function onPeekEditWorkstream(): void {
+  if (isPushMode.value) {
+    sidePanel.close()
+  }
+}
+
 const { pinToChat, requestDelete } = useKanbanCardActions()
-// One card-menu instance for every card and Streams row on this board (WS30-3).
+// One card-menu instance for every card and List row on this board (WS30-3).
 const cardMenu = useKanbanCardMenu({
   onEdit: (card) => openCardEditor(card.taskId),
   onPinToChat: pinToChat,
@@ -456,21 +618,22 @@ const boardGroupBy = computed<KanbanBoardGroupBy>({
   set: (v: KanbanBoardGroupBy) => settingsStore.set('kanban.boardGroupBy', v)
 })
 
+const listGroupBy = computed<KanbanListGroupBy>({
+  get: () => (settingsStore.get('kanban.listGroupBy') as KanbanListGroupBy) ?? 'status',
+  set: (v: KanbanListGroupBy) => settingsStore.set('kanban.listGroupBy', v)
+})
+
 const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)
 const bulkDeleteOpen = ref(false)
 
-// Board ⇄ Streams layout. The chosen mode persists in settings (like density),
-// so the palette toggle and the toolbar segmented control share one source. The
-// Streams view only exists when workstreams are on, so the effective view falls
-// back to the board when that toggle is off.
+// Board ⇄ List layout. The chosen mode persists in settings so the palette
+// toggle and the toolbar tabs share one source.
 const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 const viewMode = computed<KanbanViewMode>({
   get: () => settingsStore.get('kanban.viewMode') as KanbanViewMode,
   set: (v: KanbanViewMode) => settingsStore.set('kanban.viewMode', v)
 })
-const effectiveView = computed<KanbanViewMode>(() =>
-  workstreamsEnabled.value ? viewMode.value : 'board'
-)
+const effectiveView = computed<KanbanViewMode>(() => viewMode.value)
 
 // Agent To Do appears only when Familiar Squad is enabled or cards already live in it (V3).
 const showAgentTodo = computed(
@@ -483,11 +646,6 @@ const columns = computed<KanbanColumn[]>(() =>
   showAgentTodo.value ? kanban.columns : kanban.columns.filter((c) => c.id !== AGENT_TODO_STATUS)
 )
 
-const sidePanelTitle = computed(() => {
-  if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'
-  return sidePanel.editingCard.value?.title ?? 'Card Detail'
-})
-
 watch(
   () => sidePanel.activePanel.value,
   (panel, oldPanel) => {
@@ -497,15 +655,29 @@ watch(
   }
 )
 
-// Escape closes the open side panel (card editor / workstream manager). Scoped
-// to the panel root so it only fires while the kanban panel has focus — and we
-// bail when an overlay (select menu, popover, or any confirm modal) is open so
-// Escape dismisses that first. `close()` runs the dirty-guard, prompting before
-// discarding unsaved edits. When no side panel is open this is a no-op and the
-// board's own Escape (clear selection) handles it.
+// Panel-scoped keyboard handling:
+// - Ctrl/Cmd+F jumps to board filter (when not in CodeMirror or Canvas Push)
+// - G opens Scope Deck (when not typing or in Canvas Push)
+// - [ / ] step through visible cards in the inspector / board selection
+// - Escape closes the card inspector (running dirty-edit guard first)
+const { resolve: resolveShortcut } = useShortcuts()
+
+function isTextEntry(el: EventTarget | null): boolean {
+  const node = el as HTMLElement | null
+  return (
+    !!node &&
+    (node.tagName === 'INPUT' ||
+      node.tagName === 'TEXTAREA' ||
+      node.isContentEditable === true ||
+      Boolean(node.closest('.cm-editor')))
+  )
+}
+
+function hasOpenOverlay(): boolean {
+  return Boolean(document.querySelector('[role="listbox"],[role="menu"],[role="dialog"]'))
+}
+
 function onPanelKeydown(e: KeyboardEvent): void {
-  // Ctrl/Cmd+F in the panel jumps to the board filter; an editor in the side
-  // panel keeps it for its own find.
   const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor')
   if (
     e.key.toLowerCase() === 'f' &&
@@ -513,14 +685,46 @@ function onPanelKeydown(e: KeyboardEvent): void {
     !e.shiftKey &&
     !e.altKey &&
     !inEditor &&
+    !isPushMode.value &&
     !e.defaultPrevented
   ) {
     e.preventDefault()
     toolbarRef.value?.focusFilter()
     return
   }
+
+  if (!e.defaultPrevented && !isTextEntry(e.target) && !hasOpenOverlay()) {
+    const scopeDeckKey = resolveShortcut('kanban.openScopeDeck')
+    if (scopeDeckKey && !isPushMode.value && matchesNuxtShortcut(e, scopeDeckKey)) {
+      e.preventDefault()
+      kanban.requestScopeDeckOpen()
+      return
+    }
+
+    const prevKey = resolveShortcut('kanban.prevCard')
+    if (prevKey && matchesNuxtShortcut(e, prevKey)) {
+      e.preventDefault()
+      stepInspectorCard(-1)
+      return
+    }
+
+    const nextKey = resolveShortcut('kanban.nextCard')
+    if (nextKey && matchesNuxtShortcut(e, nextKey)) {
+      e.preventDefault()
+      stepInspectorCard(1)
+      return
+    }
+
+    const toggleModeKey = resolveShortcut('kanban.toggleInspectorMode')
+    if (toggleModeKey && isInspectorOpen.value && matchesNuxtShortcut(e, toggleModeKey)) {
+      e.preventDefault()
+      toggleInspectorMode()
+      return
+    }
+  }
+
   if (e.key !== 'Escape' || sidePanel.activePanel.value === null) return
-  if (document.querySelector('[role="listbox"],[role="menu"],[role="dialog"]')) return
+  if (hasOpenOverlay()) return
   e.preventDefault()
   e.stopPropagation()
   sidePanel.close()
@@ -552,9 +756,39 @@ function toggleColumnVisibility(columnId: string): void {
   setColumnHidden(columnId, !hiddenColumnIds.value.includes(columnId))
 }
 
+const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
+
+const isDedicatedView = computed(
+  () => kanban.activeScope === 'triage' || kanban.activeScope === 'workstreams'
+)
+
+const activeScopedWorkstream = computed(() => {
+  if (!workstreamsEnabled.value || BUILT_IN_SCOPES.has(kanban.activeScope)) return undefined
+  return kanban.workstreamByTag(kanban.activeScope)
+})
+
+// If the currently scoped workstream is deleted, fall back to All Work.
+watch(
+  () => [kanban.activeScope, kanban.workstreamSnapshot] as const,
+  ([scope, snap]) => {
+    if (!snap || BUILT_IN_SCOPES.has(scope)) return
+    if (!kanban.workstreamByTag(scope)) {
+      kanban.setActiveScope('all')
+    }
+  }
+)
+
 const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
 
-const filteredBoardCards = computed(() => kanban.filterBoardCards(boardCards.value))
+const scopedBoardCards = computed(() => {
+  const scope = kanban.activeScope
+  if (scope === 'all') return boardCards.value
+  if (scope === 'live') return kanban.liveCards
+  if (scope === 'triage' || scope === 'workstreams') return []
+  return kanban.cardsByWorkstream[scope] ?? []
+})
+
+const scopedFilteredCards = computed(() => kanban.visibleCards)
 
 const load = (): Promise<void> => kanban.load()
 const refresh = (): Promise<void> => kanban.refresh()
@@ -567,27 +801,6 @@ async function initBoard(storage?: KanbanBoardStorage): Promise<void> {
     notifyError({ title: 'Could not initialize board', error: e })
   } finally {
     initializing.value = false
-  }
-}
-
-async function saveCardInline(
-  taskId: string | null,
-  data: KanbanCardCreate | KanbanCardUpdate
-): Promise<void> {
-  try {
-    if (taskId === null) {
-      await kanban.createCard(data as KanbanCardCreate)
-    } else {
-      await kanban.updateCard(taskId, data as KanbanCardUpdate)
-    }
-    if (taskId !== null) cardMode.value = 'view'
-    toast.add({
-      title: 'Card saved',
-      icon: 'i-lucide-check',
-      color: 'success'
-    })
-  } catch (e) {
-    notifyError({ title: 'Could not save card', error: e })
   }
 }
 
@@ -682,6 +895,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (bottomSplitTimer) clearTimeout(bottomSplitTimer)
   window.removeEventListener('focus', onWindowFocus)
   kanban.teardown()
 })

@@ -254,9 +254,15 @@ watch(
 )
 
 function scrollColumnIntoView(columnId: string): void {
-  boardEl.value
-    ?.querySelector(`[data-column-id="${columnId}"]`)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  boardEl.value?.querySelector(`[data-column-id="${columnId}"]`)?.scrollIntoView({
+    behavior: reducedMotion ? 'auto' : 'smooth',
+    block: 'nearest',
+    inline: 'nearest'
+  })
 }
 
 let _scrollTarget: string | null = null

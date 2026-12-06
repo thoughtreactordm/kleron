@@ -179,7 +179,15 @@ describe('KanbanBoard', () => {
   it('collapses a column to a persisted slim vertical rail that accepts card drops', async () => {
     const { kanban, settings } = await mountBoard()
     const doingCol = document.querySelector<HTMLElement>('[data-column-id="doing"]')!
-    doingCol.querySelector<HTMLButtonElement>('[data-column-collapse-btn]')!.click()
+    const menuBtn = doingCol.querySelector<HTMLButtonElement>('[data-column-menu-btn]')!
+    menuBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    menuBtn.click()
+    await settle()
+    const collapseItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (el) => el.textContent?.includes('Collapse column')
+    )
+    expect(collapseItem).toBeDefined()
+    collapseItem!.click()
     await settle()
 
     expect(settings.get('kanban.collapsedColumns')).toContain('doing')

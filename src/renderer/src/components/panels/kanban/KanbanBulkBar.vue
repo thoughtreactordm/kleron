@@ -1,11 +1,11 @@
 <template>
   <Transition
-    enter-active-class="transition-[transform,opacity] duration-150 ease-out"
-    enter-from-class="translate-y-2 opacity-0"
+    enter-active-class="transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-opacity"
+    enter-from-class="translate-y-2 opacity-0 motion-reduce:translate-y-0"
     enter-to-class="translate-y-0 opacity-100"
-    leave-active-class="transition-[transform,opacity] duration-120 ease-in"
+    leave-active-class="transition-[transform,opacity] duration-120 ease-in motion-reduce:transition-opacity"
     leave-from-class="translate-y-0 opacity-100"
-    leave-to-class="translate-y-2 opacity-0"
+    leave-to-class="translate-y-2 opacity-0 motion-reduce:translate-y-0"
   >
     <div
       v-if="visible"

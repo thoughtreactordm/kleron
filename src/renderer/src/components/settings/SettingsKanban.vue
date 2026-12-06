@@ -120,6 +120,19 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.listGroupBy')"
+          :label="label('kanban.listGroupBy')"
+          :description="desc('kanban.listGroupBy')"
+        >
+          <USelect
+            v-model="kanbanListGroupBy"
+            :items="LIST_GROUP_BY_ITEMS"
+            value-key="value"
+            :disabled="!kanbanEnabled"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.inspectorMode')"
           :label="label('kanban.inspectorMode')"
           :description="desc('kanban.inspectorMode')"
@@ -503,6 +516,11 @@ const BOARD_GROUP_BY_ITEMS = [
   { label: 'Workstream', value: 'workstream' }
 ]
 
+const LIST_GROUP_BY_ITEMS = [
+  { label: 'Status', value: 'status' },
+  { label: 'Workstream', value: 'workstream' }
+]
+
 const INSPECTOR_MODE_ITEMS = [
   { label: 'Bottom split', value: 'bottom' },
   { label: 'Canvas push', value: 'push' }
@@ -567,6 +585,7 @@ const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
 const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
 const kanbanBoardGroupBy = settingModel('kanban.boardGroupBy')
+const kanbanListGroupBy = settingModel('kanban.listGroupBy')
 const kanbanInspectorMode = settingModel('kanban.inspectorMode')
 const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
 

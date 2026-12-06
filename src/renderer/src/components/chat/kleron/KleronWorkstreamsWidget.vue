@@ -57,7 +57,7 @@
 /**
  * `workstream_list` / `create` / `update` result: a coloured row per stream with
  * done/total progress counted live from the board. Rows open the stream in the
- * Kanban panel's Streams view.
+ * Kanban panel's List view.
  */
 import { computed, onMounted, ref } from 'vue'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'

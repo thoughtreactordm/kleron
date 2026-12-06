@@ -2,38 +2,25 @@ import { computed, ref, type Ref, type ComputedRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 
-export type SidePanelKind = 'card' | 'workstreams' | null
+export type SidePanelKind = 'card' | null
 
 export interface UseKanbanSidePanelResult {
   activePanel: Ref<SidePanelKind>
   editingCard: ComputedRef<KanbanCard | null>
-  activeWorkstreamTag: Ref<string | null>
-  width: ComputedRef<number>
-  workstreamCreateOnOpen: Ref<boolean>
   confirmDiscardOpen: Ref<boolean>
   openCard: (taskId: string) => void
-  openWorkstreams: (opts?: { create?: boolean }) => void
-  setActiveWorkstreamTag: (tag: string | null) => void
   close: () => void
   /**
-   * Run `action` now when the open editor has no unsaved changes; otherwise
+   * Run `action` now when the open inspector has no unsaved changes; otherwise
    * confirm discard first. Used for close, card switches, and leaving Edit.
    */
   guardDirty: (action: () => void) => void
   resolveDiscard: (confirmed: boolean) => void
-  setWidth: (px: number) => void
   registerDirty: (isDirty: Ref<boolean>) => void
 }
 
-export const MIN_WIDTH = 360
-export const MAX_WIDTH_ABS = 1200
-export const MIN_BOARD_WIDTH = 480
-
 const activePanel = ref<SidePanelKind>(null)
 const cardId = ref<string | null>(null)
-const activeWorkstreamTag = ref<string | null>(null)
-const sidePanelWidth = ref(380)
-const workstreamCreateOnOpen = ref(false)
 const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
 let _pendingAction: (() => void) | null = null
@@ -65,13 +52,6 @@ function resolveDiscard(confirmed: boolean): void {
 export function useKanbanSidePanel(): UseKanbanSidePanelResult {
   const kanban = useKanbanStore()
 
-  const width = computed<number>({
-    get: () => sidePanelWidth.value,
-    set: (v: number) => {
-      sidePanelWidth.value = v
-    }
-  })
-
   const editingCard = computed<KanbanCard | null>(() => {
     if (activePanel.value !== 'card' || !cardId.value) return null
     return kanban.allCards.find((c) => c.taskId === cardId.value) ?? null
@@ -85,34 +65,12 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     })
   }
 
-  function openWorkstreams(opts?: { create?: boolean }): void {
-    if (activePanel.value === 'workstreams') {
-      if (opts?.create) workstreamCreateOnOpen.value = true
-      return
-    }
-    guardDirty(() => {
-      workstreamCreateOnOpen.value = !!opts?.create
-      activePanel.value = 'workstreams'
-      cardId.value = null
-    })
-  }
-
-  function setActiveWorkstreamTag(tag: string | null): void {
-    activeWorkstreamTag.value = tag
-  }
-
   function close(): void {
     if (activePanel.value === null) return
     guardDirty(() => {
       activePanel.value = null
       cardId.value = null
-      activeWorkstreamTag.value = null
     })
-  }
-
-  function setWidth(px: number): void {
-    const maxW = Math.min(MAX_WIDTH_ABS, window.innerWidth - MIN_BOARD_WIDTH)
-    width.value = Math.min(maxW, Math.max(MIN_WIDTH, px))
   }
 
   function registerDirty(isDirty: Ref<boolean>): void {
@@ -122,17 +80,11 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
   return {
     activePanel,
     editingCard,
-    activeWorkstreamTag,
-    width,
-    workstreamCreateOnOpen,
     confirmDiscardOpen,
     openCard,
-    openWorkstreams,
-    setActiveWorkstreamTag,
     close,
     guardDirty,
     resolveDiscard,
-    setWidth,
     registerDirty
   }
 }

@@ -172,6 +172,9 @@ export type KanbanViewMode = 'board' | 'list'
 /** Optional in-column clustering on the board. */
 export type KanbanBoardGroupBy = 'none' | 'workstream'
 
+/** Grouping mode for the fluid List view. */
+export type KanbanListGroupBy = 'status' | 'workstream'
+
 /** How the non-modal card inspector docks inside the Kanban panel. */
 export type KanbanInspectorMode = 'bottom' | 'push'
 

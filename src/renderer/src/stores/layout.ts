@@ -26,7 +26,13 @@ import {
   type LayoutRole,
   type PanelCapabilities
 } from '@shared/panels'
-import { panelKind, parsePanelId, chatPanelId, widgetPanelId } from '@shared/panelId'
+import {
+  panelKind,
+  parsePanelId,
+  chatPanelId,
+  widgetPanelId,
+  kanbanCardPanelId
+} from '@shared/panelId'
 import { widgetHasPanelSurface } from '@shared/widgets'
 import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
@@ -2008,6 +2014,34 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
+   * Open (or focus, if already docked) a Kanban card as its own native Dockview
+   * main-grid tab (`kanbanCard:<taskId>`, WS51-4). Always resolves through the
+   * `resolvePosition` ladder so programmatic opens stay off the edge rails.
+   */
+  function openKanbanCardPanel(taskId: string, title?: string): string {
+    const api = dockviewApi.value
+    if (!api || !taskId) return ''
+    const id = kanbanCardPanelId(taskId)
+    if (!guardPanel(id)) return ''
+    const existing = api.getPanel(id)
+    if (existing) {
+      if (title && existing.title !== title) existing.api.setTitle?.(title)
+      existing.api.setActive()
+      return id
+    }
+    api.addPanel({
+      id,
+      component: 'kanbanCardPanel',
+      title: title || 'Card',
+      tabComponent: 'panelTab',
+      params: { taskId },
+      position: resolvePosition(api, 'right')
+    })
+    applyPanelConstraints(api, id)
+    return id
+  }
+
+  /**
    * Open (or focus, if already docked) a dynamic timer panel (WellbeingPanel's
    * pop-to-panel button). Ids are `timer-<timerId>` with no corresponding
    * `PANEL_METADATA` kind, so nothing gates availability. `applyPanelConstraints`
@@ -2192,7 +2226,13 @@ export const useLayoutStore = defineStore('layout', () => {
     if (ids.length === 0) return
     for (const id of ids) {
       const parsed = parsePanelId(id)
-      const params = parsed.conversationId ? { conversationId: parsed.conversationId } : undefined
+      const params = parsed.conversationId
+        ? { conversationId: parsed.conversationId }
+        : parsed.taskId
+          ? { taskId: parsed.taskId }
+          : parsed.widgetId
+            ? { widgetId: parsed.widgetId }
+            : undefined
       dockBackPanel(id, params)
     }
     poppedOutPanels.value.clear()
@@ -2610,6 +2650,7 @@ export const useLayoutStore = defineStore('layout', () => {
     multipleChatsAllowed,
     guardPanel,
     openWidgetPanel,
+    openKanbanCardPanel,
     openTimerPanel,
     isPanelOpen,
     openPanelIds,

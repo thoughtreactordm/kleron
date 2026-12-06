@@ -1,169 +1,106 @@
 <template>
   <PanelHeader>
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      <UInput
-        ref="filterInput"
-        v-model="text"
-        aria-label="Filter cards"
-        size="sm"
-        icon="i-lucide-search"
-        placeholder="Filter by title, ID, label…"
-        class="flex-1 max-w-72"
-        :ui="{ trailing: 'gap-1' }"
-        @keydown.esc.stop="onFilterEscape"
-      >
-        <template
-          v-if="kanban.boardFilterActive"
-          #trailing
-        >
-          <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
-          <UButton
-            v-if="text"
-            icon="i-lucide-x"
-            size="xs"
-            variant="link"
-            color="neutral"
-            aria-label="Clear search"
-            @click="setText('')"
-          />
-        </template>
-      </UInput>
-      <UDropdownMenu
-        :items="facetItems"
-        :content="{ align: 'start' }"
-        :ui="{ content: 'w-52' }"
-      >
-        <UTooltip text="Filter by work state, readiness, recency or card fields">
-          <UButton
-            size="xs"
-            :variant="menuFacetCount ? 'soft' : 'ghost'"
-            :color="menuFacetCount ? 'primary' : 'neutral'"
-            icon="i-lucide-list-filter"
-            :label="menuFacetCount ? `Filter · ${menuFacetCount}` : 'Filter'"
-            trailing-icon="i-lucide-chevron-down"
-          />
-        </UTooltip>
-      </UDropdownMenu>
-      <!-- Open-ended lists get searchable USelectMenu pills instead of overflowing submenus. -->
-      <!-- The name starts with the visible text (WCAG 2.5.3 label in name). -->
-      <USelectMenu
-        v-if="workstreamsEnabled && workstreamFilterOptions.length"
-        :aria-label="`${workstreamsText} — filter by workstream`"
-        :model-value="kanban.boardFilter.workstreams"
-        :items="workstreamFilterOptions"
-        value-key="value"
-        :filter-fields="['label', 'description', 'value']"
-        multiple
-        size="xs"
-        :variant="selectedWorkstreams.length ? 'soft' : 'ghost'"
-        :color="selectedWorkstreams.length ? 'primary' : 'neutral'"
-        icon="i-lucide-layers"
-        :search-input="{ placeholder: 'Filter workstreams…' }"
-        :ui="{ base: 'w-auto', content: 'min-w-64', viewport: 'max-h-60' }"
-        @update:model-value="(workstreams: string[]) => kanban.setBoardFilter({ workstreams })"
-      >
-        <template #item-leading="{ item }">
-          <span
-            v-if="item.wsColor"
-            class="size-2.5 shrink-0 rounded-full ring-1 ring-inset ring-default"
-            :style="workstreamDotStyle(item.wsColor)"
-          />
-          <UIcon
-            v-else-if="item.icon"
-            :name="item.icon"
-            class="size-3.5 shrink-0 text-dimmed"
-          />
-        </template>
-        {{ workstreamsText }}
-      </USelectMenu>
-      <USelectMenu
-        v-if="agentFilterOptions.length"
-        :aria-label="`${agentsText} — filter by agent`"
-        :model-value="kanban.boardFilter.agents"
-        :items="agentFilterOptions"
-        value-key="value"
-        :filter-fields="['label', 'description', 'value']"
-        multiple
-        size="xs"
-        :variant="selectedAgents.length ? 'soft' : 'ghost'"
-        :color="selectedAgents.length ? 'primary' : 'neutral'"
-        icon="i-lucide-bot"
-        :search-input="{ placeholder: 'Filter agents…' }"
-        :ui="{ base: 'w-auto', content: 'min-w-64', viewport: 'max-h-60' }"
-        @update:model-value="(agents: string[]) => kanban.setBoardFilter({ agents })"
-      >
-        {{ agentsText }}
-      </USelectMenu>
-      <USelectMenu
-        v-if="labelOptions.length"
-        :aria-label="`${labelsText} — filter by label`"
-        :model-value="kanban.boardFilter.labels"
-        :items="labelOptions"
-        value-key="value"
-        :filter-fields="['label', 'description']"
-        multiple
-        size="xs"
-        :variant="selectedLabels.length ? 'soft' : 'ghost'"
-        :color="selectedLabels.length ? 'primary' : 'neutral'"
-        icon="i-lucide-tag"
-        :search-input="{ placeholder: 'Filter labels…' }"
-        :ui="{ base: 'w-auto', content: 'min-w-52', viewport: 'max-h-60' }"
-        @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
-      >
-        {{ labelsText }}
-      </USelectMenu>
-      <UFieldGroup
-        v-if="workstreamsEnabled"
-        size="xs"
-      >
-        <UButton
-          :variant="viewMode === 'board' ? 'subtle' : 'outline'"
-          :color="viewMode === 'board' ? 'primary' : 'neutral'"
-          icon="i-lucide-columns-3"
-          label="Board"
-          @click="emit('update:view-mode', 'board')"
-        />
-        <UButton
-          :variant="viewMode === 'list' ? 'subtle' : 'outline'"
-          :color="viewMode === 'list' ? 'primary' : 'neutral'"
-          icon="i-lucide-table-properties"
-          label="List"
-          @click="emit('update:view-mode', 'list')"
-        />
-      </UFieldGroup>
-    </div>
-    <template #actions>
-      <UButton
-        v-if="kanban.hasCardSelection && kanban.selectedCount > 1"
-        size="xs"
-        variant="soft"
-        color="error"
-        icon="i-lucide-trash-2"
-        :label="`Delete ${kanban.selectedCount}`"
-        class="mr-1"
-        @click="emit('delete-selected')"
-      />
-      <UTooltip
-        v-if="workstreamsEnabled"
-        text="Manage workstreams"
-      >
-        <UButton
+      <!-- Left: Scope Deck + Board/List tabs + ambient jumps -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <KanbanScopeDeck :workstreams-enabled="workstreamsEnabled" />
+
+        <UTabs
+          v-if="!isDedicatedView"
+          :model-value="viewMode"
+          :items="viewTabItems"
+          :content="false"
+          variant="link"
+          color="primary"
           size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-layers"
-          label="Manage Workstreams"
-          @click="emit('manage-workstreams')"
+          aria-label="Board view mode"
+          class="min-w-0"
+          :ui="{ list: 'border-b-0', trigger: 'px-2 py-1 gap-1' }"
+          data-kanban-view-tabs
+          @update:model-value="(v) => emit('update:view-mode', v as KanbanViewMode)"
         />
-      </UTooltip>
+
+        <!-- Quiet ambient jump pills when viewing All Work -->
+        <template v-if="kanban.activeScope === 'all'">
+          <UButton
+            v-if="kanban.liveCards.length > 0"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-activity"
+            :label="`${kanban.liveCards.length} live`"
+            class="shrink-0 text-muted hover:text-highlighted"
+            data-kanban-ambient-live
+            @click="kanban.setActiveScope('live')"
+          />
+          <UButton
+            v-if="showTriageJump"
+            size="xs"
+            variant="ghost"
+            color="warning"
+            icon="i-lucide-inbox"
+            :label="`${kanban.triageCards.length} triage`"
+            class="shrink-0"
+            data-kanban-ambient-triage
+            @click="kanban.setActiveScope('triage')"
+          />
+        </template>
+      </div>
+
+      <!-- Center: Search + compact multi-facet Filter popover -->
+      <div
+        v-if="!isDedicatedView"
+        class="flex min-w-0 flex-1 items-center justify-center gap-1.5"
+      >
+        <UInput
+          ref="filterInput"
+          v-model="text"
+          aria-label="Filter cards"
+          size="xs"
+          icon="i-lucide-search"
+          placeholder="Filter by title, ID, label…"
+          class="w-full min-w-32 max-w-64"
+          :ui="{ trailing: 'gap-1' }"
+          @keydown.esc.stop="onFilterEscape"
+        >
+          <template
+            v-if="kanban.boardFilterActive"
+            #trailing
+          >
+            <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
+            <UButton
+              v-if="text"
+              icon="i-lucide-x"
+              size="xs"
+              variant="link"
+              color="neutral"
+              aria-label="Clear search"
+              @click="setText('')"
+            />
+          </template>
+        </UInput>
+
+        <KanbanFilterPopover
+          :cards="cards"
+          :workstreams-enabled="workstreamsEnabled"
+        />
+      </div>
+    </div>
+
+    <template #actions>
       <KanbanPropertiesPopover
+        v-if="!isDedicatedView"
+        :view-mode="viewMode"
         :card-properties="cardProperties"
         :board-group-by="boardGroupBy"
+        :list-group-by="listGroupBy"
         :workstreams-enabled="workstreamsEnabled"
         @update:card-properties="emit('update:card-properties', $event)"
         @update:board-group-by="emit('update:board-group-by', $event)"
+        @update:list-group-by="emit('update:list-group-by', $event)"
       />
       <UDropdownMenu
+        v-if="!isDedicatedView && viewMode === 'board'"
         :items="columnItems"
         :content="{ align: 'end' }"
         :ui="{ content: 'w-48' }"
@@ -201,37 +138,31 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, TabsItem } from '@nuxt/ui'
 import PanelHeader from '../_shared/PanelHeader.vue'
+import KanbanScopeDeck from './KanbanScopeDeck.vue'
+import KanbanFilterPopover from './KanbanFilterPopover.vue'
 import KanbanPropertiesPopover from './KanbanPropertiesPopover.vue'
 import type {
-  KanbanBoardFilter,
   KanbanBoardGroupBy,
   KanbanCard,
-  KanbanCardReadiness,
-  KanbanCardRecency,
-  KanbanCardWorkState,
   KanbanCardProperties,
   KanbanColumn,
-  KanbanPriority,
+  KanbanListGroupBy,
   KanbanViewMode
 } from '@shared/kanban'
-import { KANBAN_FILTER_UNSET } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { effortOptionLabel, priorityMeta } from '@renderer/composables/useKanbanCardFields'
-import { CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
-import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
-import { agentBrandLabel } from '@shared/agentBrands'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = withDefaults(
   defineProps<{
-    /** Every board card (triage excluded) before filtering: facet options and the count. */
+    /** Unfiltered board cards in the current scope (for facet options and total count). */
     cards: KanbanCard[]
     /** How many of `cards` the filter lets through. */
     shown: number
     cardProperties: KanbanCardProperties
     boardGroupBy?: KanbanBoardGroupBy
+    listGroupBy?: KanbanListGroupBy
     columns: KanbanColumn[]
     hiddenColumnIds: string[]
     viewMode?: KanbanViewMode
@@ -240,6 +171,7 @@ const props = withDefaults(
   }>(),
   {
     boardGroupBy: 'none',
+    listGroupBy: 'status',
     viewMode: 'board',
     workstreamsEnabled: false,
     refreshing: false
@@ -249,19 +181,29 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:card-properties': [value: KanbanCardProperties]
   'update:board-group-by': [value: KanbanBoardGroupBy]
+  'update:list-group-by': [value: KanbanListGroupBy]
   'update:view-mode': [value: KanbanViewMode]
   'toggle-column': [columnId: string]
-  'manage-workstreams': []
   refresh: []
-  'delete-selected': []
 }>()
 
 const kanban = useKanbanStore()
-const { getAgentById } = useAgentConfig()
+const settingsStore = useSettingsStore()
 
-// ── Board filter ──────────────────────────────────────────────────────────
-// The box is local so typing stays instant; the store (and the board behind
-// it) takes the text once typing pauses.
+const isDedicatedView = computed(
+  () => kanban.activeScope === 'triage' || kanban.activeScope === 'workstreams'
+)
+
+const showTriageJump = computed(
+  () => Boolean(settingsStore.get('kanban.showTriageSection')) && kanban.triageCards.length > 0
+)
+
+const viewTabItems: TabsItem[] = [
+  { label: 'Board', value: 'board', icon: 'i-lucide-columns-3' },
+  { label: 'List', value: 'list', icon: 'i-lucide-list' }
+]
+
+// ── Board filter text ─────────────────────────────────────────────────────
 const TEXT_DEBOUNCE_MS = 120
 const text = ref(kanban.boardFilter.text)
 const filterInput = useTemplateRef<{ inputRef?: HTMLInputElement }>('filterInput')
@@ -271,23 +213,28 @@ watch(text, (value) => {
   clearTimeout(textTimer)
   textTimer = setTimeout(() => kanban.setBoardFilter({ text: value }), TEXT_DEBOUNCE_MS)
 })
-// Cleared from elsewhere (Clear filters, project switch): follow it.
+
 watch(
   () => kanban.boardFilter.text,
   (value) => {
     if (value !== text.value) text.value = value
   }
 )
+
 watch(
   () => kanban.filterFocusPending,
   async (pending) => {
     if (!pending) return
     kanban.filterFocusPending = false
+    if (isDedicatedView.value) {
+      kanban.setActiveScope('all')
+    }
     await nextTick()
     focusFilter()
   },
   { immediate: true }
 )
+
 onUnmounted(() => clearTimeout(textTimer))
 
 function setText(value: string): void {
@@ -307,242 +254,6 @@ function focusFilter(): void {
 
 defineExpose({ focusFilter })
 
-type FacetKey = Exclude<keyof KanbanBoardFilter, 'text'>
-
-function toggleFacet(key: FacetKey, value: string): void {
-  const current = kanban.boardFilter[key] as string[]
-  const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value]
-  kanban.setBoardFilter({ [key]: next })
-}
-
-/** Checkbox submenu for one facet; null when no card carries a value for it. */
-function facetMenu(
-  key: FacetKey,
-  label: string,
-  icon: string,
-  options: { value: string; label: string; icon?: string }[]
-): DropdownMenuItem | null {
-  if (!options.length) return null
-  const selected = kanban.boardFilter[key] as string[]
-  return {
-    label: selected.length ? `${label} · ${selected.length}` : label,
-    icon,
-    children: options.map((o) => ({
-      label: o.label,
-      icon: o.icon,
-      type: 'checkbox' as const,
-      checked: selected.includes(o.value),
-      onUpdateChecked: () => toggleFacet(key, o.value),
-      // Keep the menu open so several values can be picked in one go.
-      onSelect: (e: Event) => e.preventDefault()
-    }))
-  }
-}
-
-const PRIORITY_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
-
-const selectedLabels = computed(() => kanban.boardFilter.labels)
-const labelsText = computed(() =>
-  selectedLabels.value.length ? `Labels · ${selectedLabels.value.length}` : 'Labels'
-)
-const selectedWorkstreams = computed(() => kanban.boardFilter.workstreams)
-const workstreamsText = computed(() =>
-  selectedWorkstreams.value.length
-    ? `Workstream · ${selectedWorkstreams.value.length}`
-    : 'Workstream'
-)
-const selectedAgents = computed(() => kanban.boardFilter.agents)
-const agentsText = computed(() =>
-  selectedAgents.value.length ? `Agent · ${selectedAgents.value.length}` : 'Agent'
-)
-/** Facets picked in the Filter menu; pill pickers count on their own controls. */
-const menuFacetCount = computed(
-  () =>
-    kanban.boardFacetCount -
-    selectedLabels.value.length -
-    selectedWorkstreams.value.length -
-    selectedAgents.value.length
-)
-
-function countLabel(n: number): string {
-  return `${n} ${n === 1 ? 'card' : 'cards'}`
-}
-
-/** Every label on the unfiltered board, plus any still selected after its last card lost it. */
-const labelOptions = computed(() => {
-  const counts = new Map<string, number>()
-  for (const l of selectedLabels.value) counts.set(l, 0)
-  for (const c of props.cards) {
-    for (const l of c.labels) counts.set(l, (counts.get(l) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-    .map(([label, count]) => ({
-      label,
-      description: countLabel(count),
-      value: label
-    }))
-})
-
-const workstreamFilterOptions = computed(() => {
-  const counts = new Map<string, number>()
-  let unsetCount = 0
-  for (const tag of selectedWorkstreams.value) {
-    if (tag !== KANBAN_FILTER_UNSET) counts.set(tag, 0)
-  }
-  for (const c of props.cards) {
-    if (c.workstream) counts.set(c.workstream, (counts.get(c.workstream) ?? 0) + 1)
-    else unsetCount++
-  }
-  const items: Array<{
-    label: string
-    description?: string
-    value: string
-    wsColor?: string
-    icon?: string
-  }> = [...counts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-    .map(([tag, count]) => {
-      const ws = kanban.workstreamByTag(tag)
-      const meta = [countLabel(count)]
-      if (ws?.description) meta.push(ws.description)
-      return {
-        label: ws ? `${ws.tag} · ${ws.name}` : tag,
-        description: meta.join(' · '),
-        value: tag,
-        wsColor: ws?.color
-      }
-    })
-  if (
-    items.length > 0 &&
-    (unsetCount > 0 || selectedWorkstreams.value.includes(KANBAN_FILTER_UNSET))
-  ) {
-    items.push({
-      label: 'None',
-      description: countLabel(unsetCount),
-      value: KANBAN_FILTER_UNSET,
-      icon: 'i-lucide-circle-dashed'
-    })
-  }
-  return items
-})
-
-const agentFilterOptions = computed(() => {
-  const counts = new Map<string, number>()
-  let unsetCount = 0
-  for (const id of selectedAgents.value) {
-    if (id !== KANBAN_FILTER_UNSET) counts.set(id, 0)
-  }
-  for (const c of props.cards) {
-    if (c.agent) counts.set(c.agent, (counts.get(c.agent) ?? 0) + 1)
-    else unsetCount++
-  }
-  const items = [...counts.entries()].map(([id, count]) => {
-    const agent = getAgentById(id)
-    const meta: string[] = []
-    if (agent?.brand) meta.push(agentBrandLabel(agent.brand))
-    meta.push(countLabel(count))
-    return {
-      label: agent?.label ?? id,
-      description: meta.join(' · '),
-      icon: agent?.icon ?? 'i-lucide-bot',
-      value: id
-    }
-  })
-  if (items.length > 0 && (unsetCount > 0 || selectedAgents.value.includes(KANBAN_FILTER_UNSET))) {
-    items.push({
-      label: 'None',
-      description: countLabel(unsetCount),
-      icon: 'i-lucide-circle-dashed',
-      value: KANBAN_FILTER_UNSET
-    })
-  }
-  return items
-})
-
-/** The "no value" choice, offered only when some card leaves the field unset. */
-const UNSET_OPTION = { value: KANBAN_FILTER_UNSET, label: 'None', icon: 'i-lucide-circle-dashed' }
-
-// State facets have fixed choices; they describe the card, not a field on it.
-const WORK_OPTIONS: { value: KanbanCardWorkState; label: string; icon: string }[] = [
-  { value: 'unbound', label: 'Not started', icon: 'i-lucide-circle' },
-  ...(['bound', 'running', 'merge-ready'] as const).map((state) => ({
-    value: state,
-    label: CARD_WORKTREE_BADGE[state].label,
-    icon: CARD_WORKTREE_BADGE[state].icon
-  }))
-]
-const READINESS_OPTIONS: { value: KanbanCardReadiness; label: string; icon: string }[] = [
-  { value: 'ready', label: 'Ready to start', icon: 'i-lucide-circle-play' },
-  { value: 'blocked', label: 'Blocked', icon: 'i-lucide-octagon-pause' }
-]
-const UPDATED_OPTIONS: { value: KanbanCardRecency; label: string; icon: string }[] = [
-  { value: 'today', label: 'Today', icon: 'i-lucide-sun' },
-  { value: 'week', label: 'Past 7 days', icon: 'i-lucide-calendar-days' },
-  { value: 'stale', label: 'Stale (30+ days)', icon: 'i-lucide-hourglass' }
-]
-
-// Field options come from the unfiltered cards, so narrowing one facet never
-// empties the choices offered for another.
-const facetItems = computed<DropdownMenuItem[][]>(() => {
-  const priorities = new Set<KanbanPriority>()
-  const efforts = new Set<string>()
-  const unset = { effort: false }
-  for (const c of props.cards) {
-    priorities.add(c.priority)
-    if (c.effort) efforts.add(c.effort)
-    else unset.effort = true
-  }
-  // A field facet shows once any card sets it, with "None" when some don't.
-  const withUnset = <T,>(options: T[], hasUnset: boolean): (T | typeof UNSET_OPTION)[] =>
-    options.length && hasUnset ? [...options, UNSET_OPTION] : options
-  const hasCards = props.cards.length > 0
-  const stateMenus = hasCards
-    ? [
-        facetMenu('workStates', 'Work', 'i-lucide-git-branch', WORK_OPTIONS),
-        facetMenu('readiness', 'Readiness', 'i-lucide-circle-play', READINESS_OPTIONS),
-        facetMenu('updated', 'Updated', 'i-lucide-clock', UPDATED_OPTIONS)
-      ]
-    : []
-  const fieldMenus = [
-    facetMenu(
-      'priorities',
-      'Priority',
-      'i-lucide-flag',
-      PRIORITY_ORDER.filter((p) => priorities.has(p)).map((p) => ({
-        value: p,
-        label: priorityMeta(p).label,
-        icon: priorityMeta(p).icon
-      }))
-    ),
-    facetMenu(
-      'efforts',
-      'Effort',
-      'i-lucide-gauge',
-      withUnset(
-        [...efforts].map((e) => ({ value: e, label: effortOptionLabel(e) })),
-        unset.effort
-      )
-    )
-  ]
-  const menus = [stateMenus, fieldMenus]
-    .map((group) => group.filter((m): m is DropdownMenuItem => m !== null))
-    .filter((group) => group.length > 0)
-  return [
-    ...(menus.length ? menus : [[{ label: 'No cards to filter', disabled: true }]]),
-    [
-      {
-        label: 'Clear filters',
-        icon: 'i-lucide-filter-x',
-        disabled: !kanban.boardFilterActive,
-        onSelect: () => kanban.clearBoardFilter()
-      }
-    ]
-  ]
-})
-
-// Checkbox items keep the menu open on toggle; `checked` reflects visibility, so
-// unchecking hides the column. Header label sits above the list.
 const columnItems = computed<DropdownMenuItem[]>(() => [
   { label: 'Columns', type: 'label' },
   ...props.columns.map((c): DropdownMenuItem => ({
@@ -550,7 +261,6 @@ const columnItems = computed<DropdownMenuItem[]>(() => [
     type: 'checkbox',
     checked: !props.hiddenColumnIds.includes(c.id),
     onUpdateChecked: () => emit('toggle-column', c.id),
-    // Keep the menu open so several columns can be toggled in one go.
     onSelect: (e: Event) => e.preventDefault()
   }))
 ])

@@ -273,6 +273,20 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
+  // Generic host kind for individual kanban cards docked as Dockview tabs
+  // (`kanbanCard:<taskId>`, WS51-4). Mirrors `widget`: `internal` keeps it out
+  // of the add-tab menu and focus seeds; `multiInstance` legalizes colon ids.
+  kanbanCard: {
+    id: 'kanbanCard',
+    featureKey: 'kanban.enabled',
+    minTier: 'lite',
+    title: 'Card',
+    icon: 'i-lucide-square-kanban',
+    defaultSlot: 'right',
+    multiInstance: true,
+    internal: true,
+    minWidth: 360
+  },
   // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
   // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
   // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that

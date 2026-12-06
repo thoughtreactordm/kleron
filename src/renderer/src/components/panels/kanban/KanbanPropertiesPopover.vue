@@ -11,7 +11,7 @@
   >
     <IconButton
       ref="trigger"
-      label="Card properties & grouping"
+      :label="viewMode === 'list' ? 'List grouping & display' : 'Card properties & grouping'"
       icon="i-lucide-sliders-horizontal"
       trailing-icon="i-lucide-chevron-down"
       size="xs"
@@ -24,66 +24,106 @@
     <template #content>
       <TabJoinSeam :join="join" />
       <div class="w-68 p-2.5 flex flex-col gap-2.5">
-        <!-- Board layout / grouping -->
-        <div
-          v-if="workstreamsEnabled"
-          class="flex items-center justify-between gap-2 pb-2 border-b border-default"
-        >
-          <div class="min-w-0">
-            <div class="type-item-title text-highlighted">Group by workstream</div>
-            <p class="type-micro text-muted">Cluster cards inside each column</p>
-          </div>
-          <USwitch
-            :model-value="boardGroupBy === 'workstream'"
-            size="sm"
-            aria-label="Group by workstream"
-            data-kanban-group-by-switch
-            @update:model-value="
-              (on: boolean) => emit('update:board-group-by', on ? 'workstream' : 'none')
-            "
-          />
-        </div>
-
-        <!-- Presets -->
-        <div class="flex flex-col gap-1.5">
-          <span class="type-section-label text-muted">Presets</span>
-          <UFieldGroup
-            size="xs"
-            class="w-full"
-          >
-            <UButton
-              v-for="preset in PRESETS"
-              :key="preset.key"
-              :label="preset.label"
-              :variant="activePreset === preset.key ? 'soft' : 'outline'"
-              :color="activePreset === preset.key ? 'primary' : 'neutral'"
-              block
-              :data-kanban-preset="preset.key"
-              @click="applyPreset(preset.key)"
-            />
-          </UFieldGroup>
-        </div>
-
-        <!-- Per-property switches -->
-        <div class="flex flex-col gap-1 max-h-72 overflow-y-auto pr-0.5">
-          <span class="type-section-label text-muted mb-0.5">Card properties</span>
-          <div
-            v-for="item in KANBAN_CARD_PROPERTY_META"
-            :key="item.key"
-            class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-elevated/60 transition-colors"
-          >
-            <span class="type-supporting text-default truncate flex-1 min-w-0">
-              {{ item.label }}
-            </span>
-            <USwitch
-              :model-value="cardProperties[item.key]"
+        <!-- List view display / grouping -->
+        <template v-if="viewMode === 'list'">
+          <div class="flex flex-col gap-1.5">
+            <span class="type-section-label text-muted">Group list by</span>
+            <UFieldGroup
               size="xs"
-              :aria-label="item.label"
-              :data-kanban-prop-switch="item.key"
-              @update:model-value="(val: boolean) => toggleProperty(item.key, val)"
+              class="w-full"
+            >
+              <UButton
+                label="Status"
+                icon="i-lucide-columns-3"
+                :variant="listGroupBy === 'status' ? 'soft' : 'outline'"
+                :color="listGroupBy === 'status' ? 'primary' : 'neutral'"
+                block
+                data-kanban-list-group-btn="status"
+                @click="emit('update:list-group-by', 'status')"
+              />
+              <UButton
+                label="Workstream"
+                icon="i-lucide-layers"
+                :variant="listGroupBy === 'workstream' ? 'soft' : 'outline'"
+                :color="listGroupBy === 'workstream' ? 'primary' : 'neutral'"
+                :disabled="!workstreamsEnabled"
+                block
+                data-kanban-list-group-btn="workstream"
+                @click="emit('update:list-group-by', 'workstream')"
+              />
+            </UFieldGroup>
+            <p
+              v-if="!workstreamsEnabled"
+              class="type-micro text-muted"
+            >
+              Enable Workstreams in Settings to group the list by stream.
+            </p>
+          </div>
+        </template>
+
+        <!-- Board view grouping & card properties -->
+        <template v-else>
+          <!-- Board layout / grouping -->
+          <div
+            v-if="workstreamsEnabled"
+            class="flex items-center justify-between gap-2 pb-2 border-b border-default"
+          >
+            <div class="min-w-0">
+              <div class="type-item-title text-highlighted">Group by workstream</div>
+              <p class="type-micro text-muted">Cluster cards inside each column</p>
+            </div>
+            <USwitch
+              :model-value="boardGroupBy === 'workstream'"
+              size="sm"
+              aria-label="Group by workstream"
+              data-kanban-group-by-switch
+              @update:model-value="
+                (on: boolean) => emit('update:board-group-by', on ? 'workstream' : 'none')
+              "
             />
           </div>
-        </div>
+
+          <!-- Presets -->
+          <div class="flex flex-col gap-1.5">
+            <span class="type-section-label text-muted">Presets</span>
+            <UFieldGroup
+              size="xs"
+              class="w-full"
+            >
+              <UButton
+                v-for="preset in PRESETS"
+                :key="preset.key"
+                :label="preset.label"
+                :variant="activePreset === preset.key ? 'soft' : 'outline'"
+                :color="activePreset === preset.key ? 'primary' : 'neutral'"
+                block
+                :data-kanban-preset="preset.key"
+                @click="applyPreset(preset.key)"
+              />
+            </UFieldGroup>
+          </div>
+
+          <!-- Per-property switches -->
+          <div class="flex flex-col gap-1 max-h-72 overflow-y-auto pr-0.5">
+            <span class="type-section-label text-muted mb-0.5">Card properties</span>
+            <div
+              v-for="item in KANBAN_CARD_PROPERTY_META"
+              :key="item.key"
+              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-elevated/60 transition-colors"
+            >
+              <span class="type-supporting text-default truncate flex-1 min-w-0">
+                {{ item.label }}
+              </span>
+              <USwitch
+                :model-value="cardProperties[item.key]"
+                size="xs"
+                :aria-label="item.label"
+                :data-kanban-prop-switch="item.key"
+                @update:model-value="(val: boolean) => toggleProperty(item.key, val)"
+              />
+            </div>
+          </div>
+        </template>
       </div>
     </template>
   </UPopover>
@@ -101,16 +141,22 @@ import {
   type KanbanBoardGroupBy,
   type KanbanCardProperties,
   type KanbanCardProperty,
-  type KanbanCardPropertyPreset
+  type KanbanCardPropertyPreset,
+  type KanbanListGroupBy,
+  type KanbanViewMode
 } from '@shared/kanban'
 
 const props = withDefaults(
   defineProps<{
+    viewMode?: KanbanViewMode
     cardProperties: KanbanCardProperties
     boardGroupBy: KanbanBoardGroupBy
+    listGroupBy?: KanbanListGroupBy
     workstreamsEnabled?: boolean
   }>(),
   {
+    viewMode: 'board',
+    listGroupBy: 'status',
     workstreamsEnabled: false
   }
 )
@@ -118,6 +164,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:card-properties': [value: KanbanCardProperties]
   'update:board-group-by': [value: KanbanBoardGroupBy]
+  'update:list-group-by': [value: KanbanListGroupBy]
 }>()
 
 const open = ref(false)

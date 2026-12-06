@@ -125,6 +125,39 @@
       </UTooltip>
 
       <div class="flex items-center gap-0.5 ml-auto shrink-0">
+        <!-- Active-only indicators: rendered with v-if so inactive controls never leave empty gaps. -->
+        <UDropdownMenu
+          v-if="sortActive"
+          :items="sortMenuItems"
+          :content="{ align: 'end' }"
+        >
+          <UTooltip text="Edit column sort">
+            <UButton
+              icon="i-lucide-arrow-up-down"
+              size="xs"
+              variant="ghost"
+              color="primary"
+              aria-label="Edit column sort"
+              @click.stop
+            />
+          </UTooltip>
+        </UDropdownMenu>
+
+        <UTooltip
+          v-if="allSelected"
+          text="Clear selection"
+        >
+          <UButton
+            icon="i-lucide-check-check"
+            size="xs"
+            variant="ghost"
+            color="primary"
+            aria-label="Clear selection"
+            @click.stop="kanban.selectAllInColumn(column.id)"
+          />
+        </UTooltip>
+
+        <!-- Primary right-edge controls: always visible at quiet opacity, flush to the edge. -->
         <IconButton
           label="Add card"
           icon="i-lucide-plus"
@@ -137,59 +170,22 @@
         />
 
         <UDropdownMenu
-          :items="sortMenuItems"
+          :items="columnMenuItems"
           :content="{ align: 'end' }"
         >
-          <UTooltip text="Sort cards">
+          <UTooltip text="Column actions">
             <UButton
-              icon="i-lucide-arrow-up-down"
+              icon="i-lucide-ellipsis"
               size="xs"
               variant="ghost"
-              :color="sortActive ? 'primary' : 'neutral'"
-              :aria-label="sortActive ? 'Edit column sort' : 'Sort column'"
-              class="transition focus-visible:opacity-100"
-              :class="sortActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+              color="neutral"
+              :aria-label="`${column.title} column actions`"
+              class="opacity-70 transition group-hover:opacity-100 focus-visible:opacity-100"
+              data-column-menu-btn
               @click.stop
             />
           </UTooltip>
         </UDropdownMenu>
-
-        <UTooltip
-          v-if="columnCards.length > 0"
-          :text="allSelected ? 'Clear selection' : 'Select all'"
-        >
-          <UButton
-            icon="i-lucide-check-check"
-            size="xs"
-            variant="ghost"
-            :color="allSelected ? 'primary' : 'neutral'"
-            :aria-label="allSelected ? 'Clear selection' : 'Select all cards in column'"
-            class="transition focus-visible:opacity-100"
-            :class="allSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-            @click.stop="kanban.selectAllInColumn(column.id)"
-          />
-        </UTooltip>
-
-        <IconButton
-          :label="`Collapse ${column.title} column`"
-          icon="i-lucide-panel-left-close"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          class="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
-          data-column-collapse-btn
-          @click.stop="emit('toggle-collapse', column.id)"
-        />
-
-        <IconButton
-          label="Hide column"
-          icon="i-lucide-eye-off"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          class="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
-          @click.stop="emit('hide', column.id)"
-        />
       </div>
     </div>
 
@@ -478,6 +474,36 @@ const allSelected = computed(
     columnCards.value.length > 0 &&
     columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
+
+const columnMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const primary: DropdownMenuItem[] = [
+    {
+      label: sortActive.value ? 'Sort by (active)' : 'Sort by',
+      icon: 'i-lucide-arrow-up-down',
+      children: sortMenuItems.value
+    }
+  ]
+  if (columnCards.value.length > 0) {
+    primary.push({
+      label: allSelected.value ? 'Clear selection' : 'Select all',
+      icon: 'i-lucide-check-check',
+      onSelect: () => kanban.selectAllInColumn(props.column.id)
+    })
+  }
+  const layout: DropdownMenuItem[] = [
+    {
+      label: 'Collapse column',
+      icon: 'i-lucide-panel-left-close',
+      onSelect: () => emit('toggle-collapse', props.column.id)
+    },
+    {
+      label: 'Hide column',
+      icon: 'i-lucide-eye-off',
+      onSelect: () => emit('hide', props.column.id)
+    }
+  ]
+  return [primary, layout]
+})
 
 // Scroll fade tracks whichever list container is currently mounted (flat vs grouped).
 const listRef = ref<ComponentPublicInstance | null>(null)
