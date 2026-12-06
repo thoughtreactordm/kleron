@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "types": {
+    "category": {
+      "label": "Category",
+      "source": {
+        "kind": "json-file",
+        "path": "data/categories.json"
+      },
+      "schema": "schemas/category.schema.json",
+      "id": "slug",
+      "title": "name",
+      "relations": {
+        "parent": "category"
+      }
+    },
+    "product": {
+      "label": "Product",
+      "source": {
+        "kind": "json-dir",
+        "path": "data/products"
+      },
+      "schema": "schemas/product.schema.json",
+      "title": "name",
+      "relations": {
+        "categoryId": "category",
+        "related": "product"
+      }
+    },
+    "order": {
+      "label": "Order",
+      "source": {
+        "kind": "sqlite",
+        "path": "dev.db",
+        "table": "orders"
+      },
+      "title": "customer_email",
+      "relations": {
+        "product_sku": "product"
+      }
+    }
+  }
+}

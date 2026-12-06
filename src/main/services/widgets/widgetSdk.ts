@@ -116,7 +116,12 @@ export function widgetSdkSource(
       var p = pending[msg.requestId];
       if (!p) return;
       delete pending[msg.requestId];
-      if (msg.ok) p.resolve(msg.data);
+      if (msg.ok){
+        var data = msg.data;
+        // A capped result (fs.list) keeps its shape and carries the flag.
+        if (msg.truncated === true && data && typeof data === 'object') data.truncated = true;
+        p.resolve(data);
+      }
       else p.reject(new Error(msg.error || 'denied'));
       return;
     }

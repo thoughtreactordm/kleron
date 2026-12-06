@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event",
+  "type": "object",
+  "required": ["title", "date"],
+  "properties": {
+    "title": { "type": "string" },
+    "date": { "type": "string", "format": "date" },
+    "endDate": { "type": "string", "format": "date" },
+    "place": { "type": "string" },
+    "participants": { "type": "array", "items": { "type": "string" } },
+    "chapter": { "type": "integer", "minimum": 1 }
+  }
+}

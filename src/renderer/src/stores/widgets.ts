@@ -4,6 +4,7 @@ import type { Component } from 'vue'
 import {
   widgetOrigin,
   type WidgetApprovalStatus,
+  type WidgetCallResult,
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetTheme
@@ -132,7 +133,7 @@ async function dispatchWidgetCall(
 ): Promise<void> {
   const requestId = msg.requestId
   if (typeof requestId !== 'string' || typeof msg.name !== 'string') return
-  let result: { ok: true; data?: unknown } | { ok: false; error: string }
+  let result: WidgetCallResult
   try {
     result = await window.api.widgetsCall({
       widgetId,

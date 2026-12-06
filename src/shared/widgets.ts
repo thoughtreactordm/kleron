@@ -114,8 +114,12 @@ export interface WidgetCallRequest {
   args?: Record<string, unknown>
 }
 
-/** Result of a dispatched capability call. */
-export type WidgetCallResult = { ok: true; data?: unknown } | { ok: false; error: string }
+/**
+ * Result of a dispatched capability call. `truncated` marks a capped result
+ * (fs.list); the SDK copies it onto the resolved value as `.truncated`.
+ */
+export type WidgetCallResult =
+  { ok: true; data?: unknown; truncated?: boolean } | { ok: false; error: string }
 
 /**
  * One external widget folder's fate after fail-closed discovery (WS3-6). Main

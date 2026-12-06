@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Place",
+  "type": "object",
+  "required": ["title", "kind"],
+  "properties": {
+    "title": { "type": "string" },
+    "kind": { "type": "string", "enum": ["city", "region", "building", "wilderness"] },
+    "region": { "type": "string" },
+    "population": { "type": "integer", "minimum": 0 }
+  }
+}
