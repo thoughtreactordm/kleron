@@ -7,24 +7,60 @@
 // (widgetHandlers.ts) populates this registry as it scans; the protocol and
 // dispatcher read from it. Grants are deny-by-default and derived purely from
 // `manifest.permissions`.
+//
+// It also keeps the user's approvals (W5): the permission grants each widget
+// was approved with, in `<userData>/widget-approvals.json`. That file sits with
+// the app's own state, never under `~/.kleron/widgets/`, so dropping a widget
+// folder in can't approve it.
 // =============================================================================
 
+import { app } from 'electron'
+import * as path from 'path'
 import {
   WIDGET_API_VERSION,
   type WidgetCapability,
-  type WidgetManifest
+  type WidgetManifest,
+  type WidgetPermissionGrant
 } from '../../../shared/widgets'
 import { buildWidgetCsp, deriveWidgetGrants } from '../../../shared/widgetPolicy'
-import { normalizeAllowlist } from '../artifacts/artifactNetworkPolicy'
+import { normalizeAllowlist } from '../../../shared/hostAllowlist'
+import { JsonFileStore } from '../../store/JsonFileStore'
 import { isValidWidgetId } from './widgetPaths'
+
+type ApprovalMap = Record<string, WidgetPermissionGrant[]>
 
 class WidgetRegistryService {
   private manifests = new Map<string, WidgetManifest>()
+  private approvals: JsonFileStore<ApprovalMap> | null = null
+
+  private approvalStore(): JsonFileStore<ApprovalMap> {
+    this.approvals ??= new JsonFileStore<ApprovalMap>(
+      path.join(app.getPath('userData'), 'widget-approvals.json'),
+      {},
+      {}
+    )
+    return this.approvals
+  }
+
+  /** The grants `id` was last approved with; undefined when never approved. */
+  approvedPermissions(id: string): WidgetPermissionGrant[] | undefined {
+    const value = this.approvalStore().get(id)
+    return Array.isArray(value) && value.every((g) => typeof g === 'string')
+      ? (value as WidgetPermissionGrant[])
+      : undefined
+  }
+
+  /** Record the user's approval of `grants` for `id`. */
+  approve(id: string, grants: readonly WidgetPermissionGrant[]): void {
+    if (!isValidWidgetId(id)) throw new Error(`Invalid widget id: ${JSON.stringify(id)}`)
+    this.approvalStore().set(id, [...grants])
+  }
 
   /**
    * Replace the registry with the manifests from a discovery pass. Only widgets
    * with a valid id and the current apiVersion are retained — the protocol must
    * never serve, nor the dispatcher grant to, a widget the renderer skipped.
+   * Callers pass approved widgets only (see scanWidgets).
    */
   setManifests(manifests: readonly WidgetManifest[]): void {
     this.manifests.clear()

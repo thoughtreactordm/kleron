@@ -3,6 +3,7 @@ import { ref, computed, markRaw, watch } from 'vue'
 import type { Component } from 'vue'
 import {
   widgetOrigin,
+  type WidgetApprovalStatus,
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetTheme
@@ -30,6 +31,12 @@ export interface WidgetInstance {
   /** Why the widget is in `error`, shown in Settings → Widgets and its panel. */
   error?: string
   source: 'builtin' | 'external'
+  /**
+   * Set while an external widget awaits the user's approval (W5): never
+   * approved (`new`), or its manifest asks for more than was approved
+   * (`expanded`). Main has not registered it, so it never starts.
+   */
+  approval?: Exclude<WidgetApprovalStatus, { state: 'approved' }>
 }
 
 export interface WidgetApi {
@@ -268,12 +275,19 @@ export const useWidgetStore = defineStore('widgets', () => {
     start(manifest.id)
   }
 
-  function registerExternal(manifest: WidgetManifest): void {
+  function registerExternal(manifest: WidgetManifest, approval?: WidgetApprovalStatus): void {
     widgets.value[manifest.id] = {
       manifest,
       data: {},
       status: 'suspended',
-      source: 'external'
+      source: 'external',
+      approval: approval && approval.state !== 'approved' ? approval : undefined
+    }
+    if (approval?.state === 'expanded') {
+      console.warn(
+        `[widgets] "${manifest.id}" asks for new permissions; disabled until re-approved`,
+        approval.diff.added
+      )
     }
     start(manifest.id)
   }
@@ -281,7 +295,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   /** Run a registered, enabled widget. No-op if it is already running. */
   function start(widgetId: string): void {
     const w = widgets.value[widgetId]
-    if (!w || _runtimes.has(widgetId) || !isWidgetEnabled(widgetId)) return
+    if (!w || w.approval || _runtimes.has(widgetId) || !isWidgetEnabled(widgetId)) return
     if (w.source === 'builtin') startBuiltin(w)
     else startExternal(w)
   }
@@ -458,7 +472,7 @@ export const useWidgetStore = defineStore('widgets', () => {
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest)
+      registerExternal(result.manifest, result.approval)
     }
   }
 
@@ -492,6 +506,31 @@ export const useWidgetStore = defineStore('widgets', () => {
       if (w.source === 'external') unregister(w.manifest.id)
     }
     applyDiscovery(results)
+  }
+
+  /**
+   * The consent step (W5): record the user's approval of `permissions` (the
+   * grants the consent screen showed) in main, then reload and turn on just this
+   * widget. Reports its own failure and returns whether it worked.
+   */
+  async function approveWidget(widgetId: string, permissions: string[]): Promise<boolean> {
+    let results: WidgetDiscoveryResult[]
+    try {
+      // Copy: a reactive array can't cross IPC (structured clone refuses proxies).
+      results = await window.api.widgetsApprove(widgetId, [...permissions])
+    } catch (error) {
+      notifyError({
+        title: 'Could not turn on the widget',
+        error,
+        actions: [{ label: 'Reload widgets', onClick: () => void reloadExternalWidgets() }]
+      })
+      return false
+    }
+    const result = results.find((r) => r.id === widgetId)
+    unregister(widgetId)
+    if (result?.ok && result.manifest) registerExternal(result.manifest, result.approval)
+    toggleWidget(widgetId, true)
+    return true
   }
 
   /** Open `~/.kleron/widgets/`, or reveal one widget's folder. Reports its own failure. */
@@ -546,6 +585,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     releaseIframe,
     loadExternalWidgets,
     reloadExternalWidgets,
+    approveWidget,
     unregister,
     setData,
     toggleWidget,

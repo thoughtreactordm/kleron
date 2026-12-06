@@ -132,7 +132,34 @@ export interface WidgetDiscoveryResult {
   name?: string
   manifest: WidgetManifest | null
   error?: string
+  /**
+   * Set on `ok` results (W5). Anything but `approved` means main did not
+   * register the widget: the protocol won't serve it and the dispatcher grants
+   * it nothing until the user approves its permissions.
+   */
+  approval?: WidgetApprovalStatus
 }
+
+/**
+ * One atomic permission a manifest asks for, as recorded on approval:
+ * `network:<host>` per normalized host, or a flag key (`fs.widget`, ...).
+ */
+export type WidgetPermissionGrant = string
+
+/** What changed between the approved permission set and the manifest's. */
+export interface WidgetPermissionDiff {
+  added: WidgetPermissionGrant[]
+  removed: WidgetPermissionGrant[]
+  unchanged: WidgetPermissionGrant[]
+}
+
+/**
+ * A discovered widget against its recorded approval: `new` was never
+ * approved, `expanded` asks for more than was approved. Narrowed permissions
+ * stay `approved`.
+ */
+export type WidgetApprovalStatus =
+  { state: 'approved' } | { state: 'new' | 'expanded'; diff: WidgetPermissionDiff }
 
 export interface WidgetManifest {
   // Required on external widgets (must equal WIDGET_API_VERSION). Builtins omit it.

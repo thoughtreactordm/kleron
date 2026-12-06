@@ -3,7 +3,11 @@ import {
   deriveWidgetGrants,
   buildWidgetCsp,
   isSafeWidgetSetting,
-  isAllowedExternalUrl
+  isAllowedExternalUrl,
+  checkWidgetApproval,
+  describeWidgetPermission,
+  diffWidgetPermissions,
+  widgetPermissionList
 } from '../widgetPolicy'
 import { widgetOrigin } from '../widgets'
 
@@ -87,5 +91,65 @@ describe('capability allowlists', () => {
 describe('widgetOrigin', () => {
   it('is the per-id kleron-widget origin', () => {
     expect(widgetOrigin('todo')).toBe('kleron-widget://todo')
+  })
+})
+
+describe('widget consent (W5)', () => {
+  it('flattens permissions to grants: hosts normalized, contextCards on unless false', () => {
+    expect(
+      widgetPermissionList({
+        network: ['https://API.example.com/v1', 'unpkg.com'],
+        'fs.widget': true,
+        'settings.read': false
+      })
+    ).toEqual(['network:api.example.com', 'network:unpkg.com', 'fs.widget', 'contextCards'])
+    expect(widgetPermissionList({ contextCards: false })).toEqual([])
+    expect(widgetPermissionList(undefined)).toEqual(['contextCards'])
+  })
+
+  it('describes every grant in plain language', () => {
+    expect(describeWidgetPermission('network:api.example.com').label).toBe(
+      'Can reach api.example.com'
+    )
+    expect(describeWidgetPermission('fs.widget').label).toBe('Can save files in its own folder')
+    for (const key of ['settings.read', 'shell.openExternal', 'contextCards']) {
+      expect(describeWidgetPermission(key).label).toMatch(/^Can /)
+    }
+  })
+
+  it('diffs approved against current: added, removed, unchanged', () => {
+    expect(
+      diffWidgetPermissions(
+        ['network:a.com', 'fs.widget', 'contextCards'],
+        ['network:a.com', 'network:b.com', 'contextCards']
+      )
+    ).toEqual({
+      added: ['network:b.com'],
+      removed: ['fs.widget'],
+      unchanged: ['network:a.com', 'contextCards']
+    })
+    expect(diffWidgetPermissions(['fs.widget'], ['fs.widget'])).toEqual({
+      added: [],
+      removed: [],
+      unchanged: ['fs.widget']
+    })
+  })
+
+  it('a never-approved widget is new, with every grant added', () => {
+    expect(checkWidgetApproval({ 'fs.widget': true }, undefined)).toEqual({
+      state: 'new',
+      diff: { added: ['fs.widget', 'contextCards'], removed: [], unchanged: [] }
+    })
+  })
+
+  it('an added host needs re-approval; narrowed permissions apply silently', () => {
+    const approved = ['network:a.com', 'fs.widget', 'contextCards']
+    const grown = checkWidgetApproval({ network: ['a.com', 'b.com'], 'fs.widget': true }, approved)
+    expect(grown.state).toBe('expanded')
+    expect(grown.state !== 'approved' && grown.diff.added).toEqual(['network:b.com'])
+    expect(checkWidgetApproval({ network: ['a.com'] }, approved)).toEqual({ state: 'approved' })
+    expect(checkWidgetApproval({ network: ['a.com'], 'fs.widget': true }, approved)).toEqual({
+      state: 'approved'
+    })
   })
 })

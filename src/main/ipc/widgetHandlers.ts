@@ -2,7 +2,12 @@ import { app, shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
-import { isAllowedExternalUrl, validateWidgetManifest } from '../../shared/widgetPolicy'
+import {
+  checkWidgetApproval,
+  isAllowedExternalUrl,
+  validateWidgetManifest,
+  widgetPermissionList
+} from '../../shared/widgetPolicy'
 import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
 import { handleIpc } from './typedIpc'
 
@@ -85,8 +90,13 @@ async function openWidgetsFolder(id: unknown): Promise<void> {
   shell.showItemInFolder(dir)
 }
 
-/** Scan the widgets root, validate each folder, and sync the main registry. */
-function scanWidgets(): WidgetDiscoveryResult[] {
+/**
+ * Scan the widgets root, validate each folder, and sync the main registry.
+ * A valid widget registers only when its permissions are within what the user
+ * approved (W5); one that was never approved, or now asks for more, comes back
+ * with its `approval` diff and stays unregistered, so it can't load.
+ */
+export function scanWidgets(): WidgetDiscoveryResult[] {
   const root = widgetsRoot()
   if (!fs.existsSync(root)) {
     widgetRegistry.setManifests([])
@@ -97,14 +107,51 @@ function scanWidgets(): WidgetDiscoveryResult[] {
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     const result = validateWidgetFolder(root, entry.name)
-    if (result) results.push(result)
+    if (!result) continue
+    if (result.ok && result.manifest) {
+      result.approval = checkWidgetApproval(
+        result.manifest.permissions,
+        widgetRegistry.approvedPermissions(result.manifest.id)
+      )
+    }
+    results.push(result)
   }
 
-  // Only valid widgets reach the protocol (CSP) and dispatcher (grants).
+  // Only valid, approved widgets reach the protocol (CSP) and dispatcher (grants).
   widgetRegistry.setManifests(
-    results.filter((r) => r.ok && r.manifest).map((r) => r.manifest as WidgetManifest)
+    results
+      .filter((r) => r.ok && r.manifest && r.approval?.state === 'approved')
+      .map((r) => r.manifest as WidgetManifest)
   )
   return results
+}
+
+/**
+ * Record the user's approval of widget `id`, then rescan. `shown` is the grant
+ * list the consent screen displayed: the manifest is re-read from disk, and if
+ * it now asks for anything the user wasn't shown, the approval is refused.
+ */
+export function approveWidget(id: unknown, shown: unknown): WidgetDiscoveryResult[] {
+  if (typeof id !== 'string' || !id || id !== path.basename(id) || id === '..') {
+    throw new Error('Not a widget folder name')
+  }
+  if (!Array.isArray(shown) || shown.some((g) => typeof g !== 'string')) {
+    throw new Error('Approved permissions must be a list of strings')
+  }
+  const result = validateWidgetFolder(widgetsRoot(), id)
+  if (!result) throw new Error(`~/.kleron/widgets/${id} no longer has a manifest.json.`)
+  if (!result.ok || !result.manifest) {
+    throw new Error(result.error ?? `~/.kleron/widgets/${id} failed validation.`)
+  }
+  const current = widgetPermissionList(result.manifest.permissions)
+  const seen = new Set<string>(shown)
+  if (current.some((g) => !seen.has(g))) {
+    throw new Error(
+      "The widget's permissions changed while you were reviewing them. Reload widgets and review them again."
+    )
+  }
+  widgetRegistry.approve(id, current)
+  return scanWidgets()
 }
 
 export function registerWidgetHandlers(): void {
@@ -123,4 +170,10 @@ export function registerWidgetHandlers(): void {
   })
 
   handleIpc('widgets:openFolder', (_e, id: unknown) => openWidgetsFolder(id))
+
+  handleIpc(
+    'widgets:approve',
+    async (_e, id: unknown, shown: unknown): Promise<WidgetDiscoveryResult[]> =>
+      approveWidget(id, shown)
+  )
 }

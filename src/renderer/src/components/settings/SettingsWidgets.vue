@@ -5,7 +5,7 @@
       description="Custom widgets load from ~/.kleron/widgets/."
       :groups="groups"
       :columns="columns"
-      :expandable="(r) => !!r.problem"
+      :expandable="(r) => !!r.problem || r.kind === 'custom'"
       :search-text="(r) => `${r.name} ${r.author}`"
       refresh-label="Reload custom widgets"
       :refreshing="reloading"
@@ -42,6 +42,20 @@
               size="sm"
             />
             <UBadge
+              v-else-if="row.original.approval?.state === 'expanded'"
+              label="Needs re-approval"
+              color="warning"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
+              v-else-if="row.original.approval"
+              label="Needs approval"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
               v-else-if="row.original.problem"
               label="Failed to load"
               color="error"
@@ -57,11 +71,11 @@
         <div class="flex items-center justify-end gap-1">
           <USwitch
             v-if="row.original.kind !== 'skipped'"
-            :model-value="widgetStore.isWidgetEnabled(row.original.id)"
+            :model-value="widgetStore.isWidgetEnabled(row.original.id) && !row.original.approval"
             size="sm"
             :aria-label="`${row.original.name} on`"
             @click.stop
-            @update:model-value="widgetStore.toggleWidget(row.original.id, $event)"
+            @update:model-value="setEnabled(row.original, $event)"
           />
           <UDropdownMenu
             v-if="row.original.kind === 'custom'"
@@ -80,7 +94,36 @@
       </template>
 
       <template #panel="{ item }">
+        <div
+          v-if="item.kind === 'custom'"
+          class="space-y-3"
+        >
+          <UAlert
+            v-if="item.approval?.state === 'expanded'"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-shield-alert"
+            title="Needs re-approval"
+            description="It now asks for more than you approved, so it stays off until you review the change."
+            :actions="[
+              {
+                label: 'Review',
+                icon: 'i-lucide-shield-check',
+                color: 'warning',
+                variant: 'outline',
+                onClick: () => askConsent(item)
+              }
+            ]"
+          />
+          <WidgetPermissionList
+            :grants="item.grants ?? []"
+            :added="item.approval?.state === 'expanded' ? item.approval.diff.added : undefined"
+            :removed="item.approval?.state === 'expanded' ? item.approval.diff.removed : undefined"
+          />
+        </div>
         <UAlert
+          v-if="item.problem"
+          :class="item.kind === 'custom' && 'mt-3'"
           :color="item.kind === 'skipped' ? 'warning' : 'error'"
           variant="subtle"
           :icon="item.kind === 'skipped' ? 'i-lucide-folder-x' : 'i-lucide-circle-alert'"
@@ -98,6 +141,19 @@
         />
       </template>
     </InventoryList>
+
+    <WidgetConsentModal
+      v-if="consent"
+      v-model:open="consentOpen"
+      :name="consent.name"
+      :author="consent.author"
+      :grants="consent.grants ?? []"
+      :expanded="consent.approval?.state === 'expanded'"
+      :added="consent.approval?.diff.added"
+      :removed="consent.approval?.diff.removed"
+      :busy="approving"
+      @approve="approveConsent"
+    />
   </SettingsSection>
 </template>
 
@@ -108,9 +164,11 @@ import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import { notifyError } from '@renderer/utils/notifyError'
-import { isAllowedExternalUrl } from '@shared/widgetPolicy'
+import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
+import WidgetConsentModal from './WidgetConsentModal.vue'
+import WidgetPermissionList from './WidgetPermissionList.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -131,6 +189,10 @@ interface WidgetRow {
   /** Folder name under ~/.kleron/widgets/ (custom and skipped). */
   folder?: string
   url?: string
+  /** Custom widgets: the permission grants its manifest asks for (W5). */
+  grants?: string[]
+  /** Custom widgets awaiting approval or re-approval. */
+  approval?: WidgetInstance['approval']
 }
 
 function widgetRow(w: WidgetInstance): WidgetRow {
@@ -145,7 +207,9 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     detail: `by ${m.author} · ${m.type === 'thin' ? 'Status' : 'Interactive'}`,
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
-    url: m.url
+    url: m.url,
+    grants: custom ? widgetPermissionList(m.permissions) : undefined,
+    approval: w.approval
   }
 }
 
@@ -222,6 +286,33 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
     }
   ]
+}
+
+// Turning a custom widget on is a consent step (W5): its permissions show in a
+// modal first. Builtins are trusted in-process code and toggle directly.
+const consent = ref<WidgetRow | null>(null)
+const consentOpen = ref(false)
+const approving = ref(false)
+
+function setEnabled(row: WidgetRow, enabled: boolean): void {
+  if (enabled && row.kind === 'custom') askConsent(row)
+  else widgetStore.toggleWidget(row.id, enabled)
+}
+
+function askConsent(row: WidgetRow): void {
+  consent.value = row
+  consentOpen.value = true
+}
+
+async function approveConsent(): Promise<void> {
+  const row = consent.value
+  if (!row) return
+  approving.value = true
+  try {
+    if (await widgetStore.approveWidget(row.id, row.grants ?? [])) consentOpen.value = false
+  } finally {
+    approving.value = false
+  }
 }
 
 const reloading = ref(false)
