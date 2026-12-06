@@ -33,7 +33,11 @@ vi.mock('../../projectModel/registry', () => ({
 }))
 vi.mock('../../projectState', () => ({
   getVisibleSpaceId: () => 's1',
-  getSpaceWorkspace: (id: string) => (id === 's1' ? { name: 'Shop', folders: [] } : null)
+  getSpaceWorkspace: (id: string) =>
+    id === 's1' || id === 's2' ? { name: 'Untitled Workspace', folders: [] } : null
+}))
+vi.mock('../../../kleron-tools/spaces', () => ({
+  listSpaceEntries: () => [{ id: 's1', name: 'Shop', location: { type: 'local', path: '/p' } }]
 }))
 
 import { handleWidgetCall, MAX_LIST_ENTRIES } from '../widgetCapabilities'
@@ -274,6 +278,11 @@ describe('v2 model calls', () => {
 
   it('gives a v2 widget its space as { id, name } and nothing more', async () => {
     expect(await call('plain', 'space')).toEqual({ ok: true, data: { id: 's1', name: 'Shop' } })
+    // Not in the registry: the workspace's own name, still no path.
+    expect(await call('plain', 'space', {}, 's2')).toEqual({
+      ok: true,
+      data: { id: 's2', name: 'Untitled Workspace' }
+    })
   })
 
   it('grants a v2 widget with no model permissions no model call', async () => {

@@ -36,6 +36,7 @@ import type { ModelQuery, ModelState, RecordRef } from '../../../shared/projectM
 import type { SpaceId } from '../../../shared/spaces'
 import { settingsService } from '../SettingsService'
 import { getSpaceWorkspace, getVisibleSpaceId } from '../projectState'
+import { listSpaceEntries } from '../../kleron-tools/spaces'
 import { projectModelFor } from '../projectModel/registry'
 import { trackModelSubscription, untrackModelSubscription } from '../projectModel/subscriptions'
 import { widgetRegistry } from './WidgetRegistryService'
@@ -280,11 +281,16 @@ async function modelCall(
   }
 }
 
-/** `kleron.space`: the space's id and name, never its path. */
+/**
+ * `kleron.space`: the space's id and the name the user knows it by (its
+ * registry entry; the workspace name for a space not registered), never its path.
+ */
 function spaceInfo(spaceId: SpaceId | undefined): WidgetCallResult {
   const id = spaceId || getVisibleSpaceId()
   const workspace = id ? getSpaceWorkspace(id) : null
-  return { ok: true, data: id && workspace ? { id, name: workspace.name } : null }
+  if (!id || !workspace) return { ok: true, data: null }
+  const name = listSpaceEntries().find((e) => e.id === id)?.name ?? workspace.name
+  return { ok: true, data: { id, name } }
 }
 
 /** Register the `widgets:call` IPC dispatcher. */
