@@ -190,7 +190,7 @@ import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } f
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
-import type { WidgetDiscoveryResult } from '../widgets'
+import type { WidgetCallRequest, WidgetCallResult, WidgetDiscoveryResult } from '../widgets'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -826,11 +826,7 @@ export interface IpcInvokeMap {
   'widgets:reload': () => WidgetDiscoveryResult[]
   'widgets:openExternal': (url: string) => void
   'widgets:openFolder': (id?: string) => void
-  'widgets:call': (req: {
-    widgetId: string
-    name: string
-    args?: Record<string, unknown>
-  }) => { ok: true; data?: unknown } | { ok: false; error: string }
+  'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
 
   // wiki
   'wiki:list': () => WikiDoc[]

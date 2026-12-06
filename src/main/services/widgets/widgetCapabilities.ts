@@ -90,20 +90,35 @@ function fsWrite(id: string, rel: unknown, textValue: unknown): WidgetCallResult
   }
 }
 
+// Entries fs.list returns at most. Past it the result is cut short and flagged
+// `truncated`; the directory is read only as far as the cap.
+export const MAX_LIST_ENTRIES = 1000
+
 function fsList(id: string, rel: unknown): WidgetCallResult {
   const relPath = typeof rel === 'string' && rel.length > 0 ? rel : '.'
   const abs = resolveWidgetDataPath(id, relPath)
   if (!abs) return deny
+  if (!fs.existsSync(widgetDataDir(id))) return { ok: true, data: [] }
+  let dir: fs.Dir
   try {
-    if (!fs.existsSync(widgetDataDir(id))) return { ok: true, data: [] }
-    const entries = fs.readdirSync(abs, { withFileTypes: true })
-    return {
-      ok: true,
-      data: entries.map((e) => ({ name: e.name, dir: e.isDirectory() }))
-    }
+    dir = fs.opendirSync(abs)
   } catch {
     // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
+  }
+  try {
+    const data: { name: string; dir: boolean }[] = []
+    let entry: fs.Dirent | null
+    while ((entry = dir.readSync()) !== null) {
+      if (data.length === MAX_LIST_ENTRIES) return { ok: true, data, truncated: true }
+      data.push({ name: entry.name, dir: entry.isDirectory() })
+    }
+    return { ok: true, data }
+  } catch {
+    // surfaced: returned to the widget as ok:false 'not found'
+    return { ok: false, error: 'not found' }
+  } finally {
+    dir.closeSync()
   }
 }
 

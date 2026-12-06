@@ -55,7 +55,11 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (m.id !== folder) {
     return fail(`id "${String(m.id)}" must equal the folder name "${folder}"`)
   }
-  if (BUILTIN_IDS.has(m.id)) return fail('id collides with a built-in widget')
+  if (BUILTIN_IDS.has(m.id)) {
+    return fail(
+      `id "${m.id}" is reserved by a built-in widget. Rename the folder and its manifest id`
+    )
+  }
   if (typeof m.name !== 'string' || m.name.length === 0) return fail('name is required')
   if (typeof m.author !== 'string' || m.author.length === 0) return fail('author is required')
   if (m.type !== 'thin' && m.type !== 'rich') return fail('type must be "thin" or "rich"')

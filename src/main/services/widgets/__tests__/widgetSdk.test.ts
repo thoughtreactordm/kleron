@@ -183,4 +183,21 @@ describe('widgetSdkSource listeners and requests', () => {
     deliver({ type: 'widget:response', requestId: 'todo:1', ok: true, data: 'hello' })
     expect(await result).toBe('hello')
   })
+
+  it('flags a truncated list on the resolved array', async () => {
+    const { kleron, deliver } = bootSdk()
+    const fsApi = kleron.fs as { list: (p?: string) => Promise<unknown> }
+    const result = fsApi.list()
+    const entries = [{ name: 'a', dir: false }]
+    deliver({
+      type: 'widget:response',
+      requestId: 'todo:1',
+      ok: true,
+      data: entries,
+      truncated: true
+    })
+    const list = (await result) as typeof entries & { truncated?: boolean }
+    expect(Array.isArray(list)).toBe(true)
+    expect(list.truncated).toBe(true)
+  })
 })
