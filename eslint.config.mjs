@@ -140,5 +140,14 @@ export default defineConfig(
     // Unformatted code is an error, not a warning: as a warning it landed in
     // feature commits and came back as churn on the next format-on-save.
     rules: { 'prettier/prettier': 'error' }
+  },
+  {
+    // Sample external widgets: plain browser JS run in a widget iframe, where
+    // the injected SDK provides the `kleron` global. No types to annotate.
+    files: ['docs/widgets/examples/**/*.js'],
+    languageOptions: {
+      globals: { kleron: 'readonly', document: 'readonly', console: 'readonly' }
+    },
+    rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   }
 )
