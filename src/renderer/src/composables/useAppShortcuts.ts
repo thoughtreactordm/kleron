@@ -12,6 +12,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
@@ -28,6 +29,7 @@ import { useSpacesStrip } from './useSpacesStrip'
 import { openFindInFiles, revealActiveInExplorer, runExplorerCommand } from './useExplorerState'
 import { addFolderToWorkspace } from './commands/useWorkspaceCommands'
 import { EDITOR_NAV_COMMANDS } from './commands/useEditorCommands'
+import { openInspector } from './useInspectorPanel'
 
 /**
  * A capture-phase binding. `run` returning `false` declines the key: it isn't
@@ -347,6 +349,18 @@ export function useAppShortcuts(): AppShortcuts {
     ['preview.zoomIn', () => zoomPreview('in')],
     ['preview.zoomOut', () => zoomPreview('out')],
     ['preview.zoomReset', () => zoomPreview('reset')],
+
+    // Inspector (WS3-16), hidden with its panel like the palette commands.
+    [
+      'inspector.open',
+      ifOffered('inspector:open', () => {
+        openInspector({ view: 'table' })
+      })
+    ],
+    [
+      'inspector.inspectType',
+      ifOffered('inspector:inspect-type', () => useCommandPaletteStore().open('inspector'))
+    ],
 
     // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs.
     ['panel.nextTab', inDock(() => layoutStore.cycleTab(1))],

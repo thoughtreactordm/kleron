@@ -3,7 +3,8 @@ import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 
 /** The palette's search scopes; each has a provider module in this folder. */
-export type PaletteMode = 'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact'
+export type PaletteMode =
+  'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact' | 'inspector'
 
 export type PaletteItem = CommandPaletteItem
 export type PaletteGroup = CommandPaletteGroup<PaletteItem>
@@ -32,7 +33,7 @@ export interface PaletteContext {
   dispatchToMain: (payload: PopoutDispatch) => void
 }
 
-/** A scope whose results resolve asynchronously (wiki / kanban / artifact). */
+/** A scope whose results resolve asynchronously (wiki / kanban / artifact / inspector). */
 export interface AsyncPaletteMode {
   /** Result groups for a trimmed query; '' lists recents or the top items. */
   search: (query: string) => Promise<PaletteGroup[]>

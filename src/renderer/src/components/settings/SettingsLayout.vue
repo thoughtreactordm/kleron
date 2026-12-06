@@ -134,7 +134,8 @@ const PANEL_FLAG_KEYS = [
   'panels.enabled.insights',
   'panels.enabled.media',
   'panels.enabled.wellbeing',
-  'panels.enabled.widget'
+  'panels.enabled.widget',
+  'panels.enabled.inspector'
 ] as const satisfies readonly (keyof SettingsSchema)[]
 // The Hub's remembered layout (WS35-8), also toggled in place.
 const HUB_FLAG_KEYS = [
