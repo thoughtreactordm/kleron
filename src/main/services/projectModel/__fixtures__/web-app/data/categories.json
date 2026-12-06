@@ -1,0 +1,5 @@
+[
+  { "slug": "kitchen", "name": "Kitchen", "description": "Pans, knives and the rest." },
+  { "slug": "garden", "name": "Garden", "parent": null },
+  { "slug": "garden-tools", "name": "Garden tools", "parent": "garden" }
+]

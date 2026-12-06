@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "$defs": {
+    "money": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": { "type": "integer", "minimum": 0, "description": "Minor units (cents)" },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

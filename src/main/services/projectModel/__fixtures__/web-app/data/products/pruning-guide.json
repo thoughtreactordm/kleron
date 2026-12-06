@@ -1,0 +1,7 @@
+{
+  "name": "Pruning guide (PDF)",
+  "price": { "amount": 900, "currency": "EUR" },
+  "status": "draft",
+  "categoryId": "garden-tools",
+  "shipping": { "kind": "digital", "downloadUrl": "https://example.com/dl/pruning.pdf" }
+}
