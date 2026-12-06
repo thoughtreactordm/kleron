@@ -102,6 +102,8 @@ export type ShortcutAction =
   | 'wiki.forward'
   | 'artifacts.openLatest'
   | 'artifacts.refine'
+  | 'inspector.open'
+  | 'inspector.inspectType'
   | 'spaces.goToHub'
   | 'spaces.backToLast'
   | 'spaces.toggleStrip'
@@ -240,6 +242,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': '',
   'artifacts.refine': '',
+  // Inspector (WS3-16). I for inspect; unbound by Electron, CodeMirror and TipTap.
+  'inspector.open': '',
+  'inspector.inspectType': 'ctrl_alt_i',
   // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
   // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
   // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform

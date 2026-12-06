@@ -11,6 +11,8 @@ export type ContextCardType =
   | 'widget-output'
   | 'image'
   | 'pasted-text'
+  /** A project-model record (`RecordRef` in `source.metadata.ref`), from an inspector or widget (W6). */
+  | 'entity'
 
 /**
  * Per-type default intent for pinned context cards (WS10-5).
@@ -26,7 +28,8 @@ export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
   'element-selection': 'fix this',
   'pasted-text': 'reference this',
   insight: 'reference this',
-  'widget-output': 'reference this'
+  'widget-output': 'reference this',
+  entity: 'reference this'
 }
 
 export interface ContextCardSource {

@@ -53,5 +53,6 @@ describe('commandPanelId', () => {
     expect(commandPanelId('panel:add-to-group')).toBeNull()
     // Per-widget open commands hide with widget panels.
     expect(commandPanelId('panel:open-widget-hackernews')).toBe('widget')
+    expect(commandPanelId('inspector:inspect-type')).toBe('inspector')
   })
 })

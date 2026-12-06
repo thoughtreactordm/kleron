@@ -951,6 +951,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   panelEnabled('media', 'Media', 'lite'),
   panelEnabled('wellbeing', 'Wellbeing', 'lite'),
   panelEnabled('widget', 'Widget', 'advanced'),
+  // Advanced until a second project domain is validated (spec-widget-sdk-inspectors W11).
+  panelEnabled('inspector', 'Inspector', 'advanced'),
 
   // ── Workspaces ───────────────────────────────────────────────────────────
   {

@@ -273,6 +273,20 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
+  // A generic table/form view over one project-model type (WS3-16,
+  // spec-widget-sdk-inspectors §4.2). Each instance carries its own
+  // `{ typeId, recordId?, view }` params, persisted in the Dockview snapshot.
+  inspector: {
+    id: 'inspector',
+    featureKey: 'panels.enabled.inspector',
+    minTier: 'advanced',
+    title: 'Inspector',
+    icon: 'i-lucide-table-properties',
+    keywords: ['model', 'records', 'data', 'table', 'form', 'schema'],
+    defaultSlot: 'right',
+    multiInstance: true,
+    minWidth: 320
+  },
   // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
   // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
   // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that
