@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PermissionRequest } from '@shared/streamEvents'
 import type { PermissionOption } from '@shared/permissions'
-import { permissionCardActions } from '../permissionCard'
+import { modelWritePreview, permissionCardActions } from '../permissionCard'
 
 const base: PermissionRequest = { requestId: 'r1', toolName: 'shell', toolInput: { cmd: 'ls' } }
 
@@ -57,5 +57,38 @@ describe('permissionCardActions', () => {
       policyDenied: { reason: 'rm -rf is blocked' }
     })
     expect(actions).toEqual({ kind: 'policyDenied', reason: 'rm -rf is blocked' })
+  })
+})
+
+describe('modelWritePreview', () => {
+  const req = (toolName: string, toolInput: Record<string, unknown>): PermissionRequest => ({
+    requestId: 'r1',
+    toolName,
+    toolInput
+  })
+
+  it('reads the record and its field changes from a kleron_model_write request', () => {
+    expect(
+      modelWritePreview(
+        req('kleron_model_write', {
+          ref: 'product/chef-knife',
+          title: "Chef's knife",
+          typeLabel: 'Product',
+          create: false,
+          changes: [{ field: 'stock', before: 42, after: 40 }, 'junk']
+        })
+      )
+    ).toEqual({
+      ref: 'product/chef-knife',
+      title: "Chef's knife",
+      typeLabel: 'Product',
+      create: false,
+      changes: [{ field: 'stock', before: 42, after: 40 }]
+    })
+  })
+
+  it('is null for other tools or a malformed input, so the card shows the raw input', () => {
+    expect(modelWritePreview(req('kleron_wiki_update', { ref: 'a/b', changes: [] }))).toBeNull()
+    expect(modelWritePreview(req('kleron_model_write', { ref: 'a/b' }))).toBeNull()
   })
 })

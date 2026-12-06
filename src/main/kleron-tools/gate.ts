@@ -46,6 +46,8 @@ export interface KleronToolGateInput {
   previewAllowEvaluate: boolean
   /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
+  /** The Inspector panel is available (panels.enabled.inspector): agents get the kleron_model_* tools. */
+  inspectorEnabled: boolean
   /** Familiar is on (`familiar.enabled`): chats get the hand-off tools (sidekick §4.8). */
   familiarEnabled?: boolean
   /**
@@ -120,6 +122,7 @@ export function kleronToolGateInput(opts: {
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
     previewAllowInput: safeBool('agents.preview.allowInput', false),
+    inspectorEnabled: safeBool('panels.enabled.inspector', true),
     familiarEnabled: safeBool('familiar.enabled', false)
   }
 }
@@ -214,4 +217,6 @@ export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowEvaluate
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
+/** The project model tools (WS3-17): they follow the Inspector panel, which shows the same model. */
+export const gateModel = (g: KleronToolGateInput): boolean => g.inspectorEnabled
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled

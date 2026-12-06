@@ -314,6 +314,7 @@ describe('gateHub (H31)', () => {
     previewControlEnabled: true,
     previewAllowEvaluate: false,
     previewAllowInput: false,
+    inspectorEnabled: true,
     ...overrides
   })
 

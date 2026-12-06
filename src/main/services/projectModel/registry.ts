@@ -14,7 +14,13 @@ import Database from 'better-sqlite3'
 import type { ModelChangedEvent } from '../../../shared/projectModel'
 import type { SpaceId } from '../../../shared/spaces'
 import { createProjectIgnore } from '../../util/projectIgnore'
-import { getPmRoot, getSpacePmRoot, getVisibleSpaceId, spacesWithPmRoot } from '../projectState'
+import {
+  getPmRoot,
+  getSpacePmRoot,
+  getVisibleSpaceId,
+  spaceIdForPmRoot,
+  spacesWithPmRoot
+} from '../projectState'
 import { broadcast, onBroadcast } from '../windowBroadcast'
 import { ProjectModelService } from './ProjectModelService'
 import type { SqliteConnection } from './sqliteSource'
@@ -88,6 +94,19 @@ export function projectModelFor(spaceId?: SpaceId | null): {
     throw new Error('No open space has a project model here. Open the project first.')
   }
   return { service, spaceId: id, root: service.root }
+}
+
+/**
+ * The model service serving the PM root `root`, for the agent model tools
+ * (WS3-17), which resolve a root rather than a space id. Null when no live
+ * space has that PM root: a model is served only while its space is open.
+ */
+export function projectModelForRoot(
+  root: string
+): { service: ProjectModelService; spaceId: SpaceId } | null {
+  const service = services.get(root)
+  const spaceId = spaceIdForPmRoot(root)
+  return service && spaceId ? { service, spaceId } : null
 }
 
 let stopTap: (() => void) | null = null
