@@ -106,12 +106,14 @@ The declaration lives in `.kleron/model.json` (git-tracked). The shape below is 
 ```
 
 ```ts
-// src/shared/projectModel.ts
-export interface ModelType { id: string; title: string; schema: JSONSchema; source: ModelSource; writable: boolean }
+// src/shared/projectModel.ts (as built in WS3-15; the file is the reference)
+export interface ModelType { id: string; label: string; titleField?: string; schema: JSONSchema; source: ModelSource; writable: boolean; readOnlyReason?: string; idField?: string; idStable: boolean; relations: Record<string, string>; diagnostics: string[] }
 export interface RecordRef { typeId: string; recordId: string; spaceId: string }
-export interface ModelQuery { typeId: string; filter?: Record<string, unknown>; sort?: { field: string; dir: 'asc' | 'desc' }[]; limit?: number; cursor?: string }
-export interface ModelChange { typeId: string; recordIds: string[]; kind: 'upsert' | 'delete' }
+export interface ModelQuery { typeId: string; filter?: Record<string, unknown>; search?: string; sort?: { field: string; dir: 'asc' | 'desc' }[]; limit?: number; cursor?: string }
+export interface ModelChange { typeId: string; recordIds: string[]; kind: 'upsert' | 'delete'; renames?: { from: string; to: string }[] }
 ```
+
+WS3-15 notes: IPC is `model:state|query|get|write|subscribe|unsubscribe` plus the `model:changed` push (`{ changes, typesChanged, spaceIds }`). An upsert with empty `recordIds` means "re-read the type" (a SQLite poll). Writes take `{ ref, patch, unset?, create? }`. Schema bundling flattens each external `$ref` target into its own top-level def, because zod resolves only one-level `#/$defs/<name>` refs (a nested pointer silently validates nothing).
 
 - **Adapters (v1):** `json-file` (an array), `json-dir` (one file per record), `frontmatter`, `sqlite` (read-only by default). YAML and TOML come later.
 - **Writes:**

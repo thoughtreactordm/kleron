@@ -50,6 +50,7 @@ import { registerReviewCheckoutRelease } from './services/KanbanService'
 import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
+import { registerModelHandlers } from './ipc/modelHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
@@ -285,6 +286,7 @@ app.whenReady().then(() => {
   registerKanbanHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
+  registerModelHandlers()
   registerProseHandlers()
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()

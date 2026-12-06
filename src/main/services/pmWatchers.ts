@@ -3,8 +3,8 @@
 // =============================================================================
 // A hidden space keeps watching its board, workstreams, wiki and prose config,
 // so each PM root a live space owns gets its own KanbanWatcher,
-// WorkstreamWatcher, WikiWatcher and prose watcher. Every event they send is
-// tagged with the spaces whose PM root it is. `syncPmWatchers` reconciles the
+// WorkstreamWatcher, WikiWatcher, prose watcher and project model (WS3-15).
+// Every event they send is tagged with the spaces whose PM root it is. `syncPmWatchers` reconciles the
 // set to `getLivePmRoots()` like FileWatcherService.start does for folders:
 // new roots start, dropped roots stop, the rest are left alone.
 // =============================================================================
@@ -14,6 +14,7 @@ import { WorkstreamWatcher } from './WorkstreamWatcher'
 import { WikiWatcher } from './WikiWatcher'
 import { WikiService, shareLinkCache, unshareLinkCache } from './WikiService'
 import { ProseConfigService } from './ProseConfigService'
+import { startProjectModel, stopProjectModel } from './projectModel/registry'
 
 interface PmWatchSet {
   kanban: KanbanWatcher
@@ -46,6 +47,7 @@ function startRoot(root: string): PmWatchSet {
   } catch (err) {
     console.warn(`[pmWatchers] prose watch failed for ${root}:`, err)
   }
+  startProjectModel(root)
   return set
 }
 
@@ -55,6 +57,7 @@ function stopRoot(root: string, set: PmWatchSet): void {
   set.wiki.stop()
   unshareLinkCache(root)
   set.prose.stop()
+  stopProjectModel(root)
 }
 
 /**
