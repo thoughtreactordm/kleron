@@ -170,6 +170,7 @@ import type {
   HubJobDispatchRequest,
   LiveSpace,
   SpaceEntry,
+  SpaceId,
   SpaceLifecycleResult,
   SpaceOpenInput,
   SpaceOpenResult,
@@ -191,6 +192,16 @@ import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from
 import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
 import type { WidgetDiscoveryResult } from '../widgets'
+import type {
+  ModelChangedEvent,
+  ModelPage,
+  ModelQuery,
+  ModelRecord,
+  ModelState,
+  ModelWriteRequest,
+  ModelWriteResult,
+  RecordRef
+} from '../projectModel'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -821,6 +832,13 @@ export interface IpcInvokeMap {
 
   'preview-config:setConfigs': (configs: PreviewBuildConfig[], projectPath?: string) => void
   'preview-config:setActive': (id: string, projectPath?: string) => void
+  // project model (WS3-15); a missing space id means the visible space
+  'model:state': (spaceId?: SpaceId) => ModelState
+  'model:query': (query: ModelQuery, spaceId?: SpaceId) => ModelPage
+  'model:get': (ref: RecordRef) => ModelRecord | null
+  'model:write': (req: ModelWriteRequest) => ModelWriteResult
+  'model:subscribe': (typeId: string, spaceId?: SpaceId) => void
+  'model:unsubscribe': (typeId: string, spaceId?: SpaceId) => void
   // widgets
   'widgets:discover': () => WidgetDiscoveryResult[]
   'widgets:reload': () => WidgetDiscoveryResult[]
@@ -1029,6 +1047,8 @@ export interface IpcEventMap {
   // kanban
   'kanban:changed': (tag?: SpaceTag) => void
   'workstreams:changed': (tag?: SpaceTag) => void
+  // project model
+  'model:changed': (event: ModelChangedEvent) => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void
