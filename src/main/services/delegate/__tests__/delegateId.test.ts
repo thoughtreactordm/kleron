@@ -40,19 +40,21 @@ describe('parseDelegateId', () => {
     })
   })
 
-  it('refuses Antigravity without a Gemini API key or Vertex sign-in (WS40-1/3)', () => {
+  it('refuses Antigravity when the delegate gate is closed (WS40-1/3)', () => {
     setAntigravityDelegateGate(() => false)
     try {
       parseDelegateId('antigravity:gemini-4-argon-medium')
-      expect.unreachable('antigravity ids must not parse without a key or Vertex')
+      expect.unreachable('antigravity ids must not parse while the gate is closed')
     } catch (err) {
       expect(err).toBeInstanceOf(DelegateIdError)
       expect((err as DelegateIdError).kind).toBe('excluded')
       expect((err as DelegateIdError).note).toBe(ANTIGRAVITY_DELEGATE_NOTE)
-      expect((err as Error).message).toMatch(/Gemini API key or Vertex/)
+      expect((err as Error).message).toMatch(/Google account, Gemini API key, or Vertex/)
       expect((err as Error).message).toMatch(/Settings → Providers → Antigravity/)
     }
-    expect(() => pickDelegateId(undefined, 'antigravity:gemini-3')).toThrow(/Gemini API key/)
+    expect(() => pickDelegateId(undefined, 'antigravity:gemini-3')).toThrow(
+      /Settings → Providers → Antigravity/
+    )
   })
 
   it('parses Antigravity once a key or Vertex sign-in opens the gate (WS40-3)', () => {

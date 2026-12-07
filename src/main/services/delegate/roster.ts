@@ -89,7 +89,7 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
   return provider.listModels().catch(() => null)
 }
 
-// Gemini ids parse only while Antigravity is on with a Gemini API key or Vertex sign-in.
+// Antigravity ids parse while Antigravity is on and has a runnable sign-in.
 setAntigravityDelegateGate(() => agyDelegateSignIn() !== null)
 
 /** How long a roster pass waits for a key session's model list (one takes ~0.1 s). */
@@ -107,9 +107,7 @@ async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { err
   const signIn = agyDelegateSignIn()
   if (!signIn) {
     return {
-      error: readAntigravityEnabled()
-        ? 'no Gemini API key or Vertex sign-in'
-        : 'Antigravity is turned off'
+      error: readAntigravityEnabled() ? 'no Gemini API key saved' : 'Antigravity is turned off'
     }
   }
   const cached = cachedAgyCatalog(signIn)

@@ -1,5 +1,6 @@
-// agyRunner.ts — the Antigravity delegate (WS40-3): one `agy acp` session on a
-// Gemini API key or Vertex sign-in, never a Google subscription. Electron-free.
+// agyRunner.ts — the Antigravity delegate (WS40-3): one `agy acp` session on
+// the configured sign-in (Google subscription, Gemini API key, or Vertex).
+// Electron-free.
 import { promises as fs } from 'fs'
 import { resolve } from 'path'
 import type {
@@ -11,7 +12,7 @@ import type {
 } from '@agentclientprotocol/sdk'
 import {
   type AgyApiSession,
-  type AgyApiSignIn,
+  type AgySignIn,
   agyCommandOf,
   agyDelegateMode,
   agyModelsOf,
@@ -22,7 +23,8 @@ import {
   agyToolPaths,
   describeAgyExecutorError,
   isAgyExecutorError,
-  openAgyApiSession
+  openAgyApiSession,
+  openAgySession
 } from '../../adapters/antigravity/agyAcp'
 import { agyWindowOf, recordAgyCatalog } from '../../adapters/antigravity/agyCatalog'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
@@ -47,8 +49,8 @@ import {
 import type { OneShotDelegateParams } from './cliRunner'
 
 export interface AgyDelegateParams extends Omit<OneShotDelegateParams, 'shellHook'> {
-  /** The Gemini API key or Vertex sign-in. Never a subscription: the session is refused if it lands on one. */
-  signIn: AgyApiSignIn
+  /** The configured agy sign-in (Google subscription, Gemini API key, or Vertex). */
+  signIn: AgySignIn
   /** Tests inject a fake agent. */
   spawn?: AgySessionOptions['spawn']
 }
@@ -183,11 +185,13 @@ function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResu
 }
 
 /**
- * Run one bounded delegate turn on Google's `agy acp` with a Gemini API key or
- * Vertex, and return its result. Never throws.
+ * Run one bounded delegate turn on Google's `agy acp` and return its result.
+ * Never throws.
  *
- * - The session must not be on a subscription: `openAgyApiSession` refuses one
- *   whose `session/new` carries `_meta.antigravity.tier`, and nothing retries.
+ * - On an explicit Gemini API key or Vertex sign-in, `openAgyApiSession` still
+ *   refuses a session that silently fell back to a subscription. On the Google
+ *   sign-in, `openAgySession` runs on the user's subscription (permitted under
+ *   Antigravity Section 6's subagent carve-out for the unmodified harness).
  * - The model is strict: an id the sign-in's catalog doesn't list fails the
  *   start, naming what it does list, instead of running on agy's default.
  * - Mode `plan` when read-only, `accept-edits` when writable. Every
@@ -197,8 +201,7 @@ function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResu
  *   reverted.
  * - agy's in-band `⚠ agent executor error:` reply fails the job with the
  *   provider error and a remedy instead of passing as the answer.
- * - The run costs money on the key's project, and agy reports tokens but no
- *   USD figure, so the result is `costUnknown`.
+ * - agy reports tokens but no USD figure, so the result is `costUnknown`.
  */
 export async function runAgyDelegate(params: AgyDelegateParams): Promise<DelegateRunResult> {
   const startedAt = Date.now()
@@ -304,14 +307,17 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
 
   let session: AgyApiSession
   try {
-    session = await openAgyApiSession({
-      signIn: params.signIn,
+    const openOpts = {
       cwd,
       onUpdate,
       onPermission,
       signal: deadline.signal,
       spawn: params.spawn
-    })
+    }
+    session =
+      params.signIn.kind === 'google'
+        ? await openAgySession({ ...openOpts, signIn: params.signIn })
+        : await openAgyApiSession({ ...openOpts, signIn: params.signIn })
   } catch (err) {
     deadline.dispose()
     const error = deadline.timedOut()

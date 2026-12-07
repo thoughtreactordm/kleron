@@ -92,7 +92,7 @@ describe('Antigravity without a Gemini API key or Vertex is excluded from delega
 
   it('an explicit id is refused with the full remedy', async () => {
     await expect(delegateAvailability('antigravity:gemini-4-argon-medium')).rejects.toThrow(
-      /Gemini API key or Vertex/
+      /Google account, Gemini API key, or Vertex/
     )
   })
 

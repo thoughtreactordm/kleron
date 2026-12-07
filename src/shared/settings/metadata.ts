@@ -2373,7 +2373,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'google',
     description:
-      'How agy signs in: a Google account (chat only), or a Gemini API key or Vertex, which also run Familiars and delegates.',
+      'How agy signs in: a Google account (chat and delegates), or a Gemini API key or Vertex, which also run Familiars.',
     group: 'providers',
     item: 'antigravity',
     enum: ['google', 'api-key', 'vertex'],

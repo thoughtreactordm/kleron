@@ -35,8 +35,10 @@ describe('agyDelegateSignIn', () => {
     expect(agyDelegateSignIn()).toEqual({ kind: 'vertex' })
   })
 
-  it('is null when Antigravity is off, even with a key or Vertex set up', () => {
+  it('is null when Antigravity is off, even with Google, a key, or Vertex set up', () => {
     settings.set('antigravity.enabled', false)
+    settings.set('antigravity.apiAuth', 'google')
+    expect(agyDelegateSignIn()).toBeNull()
     settings.set('antigravity.apiAuth', 'api-key')
     secrets.set('antigravity.geminiApiKey', 'k-123')
     expect(agyApiSignIn()).not.toBeNull()
@@ -45,9 +47,15 @@ describe('agyDelegateSignIn', () => {
     expect(agyDelegateSignIn()).toBeNull()
   })
 
-  it('is null on the Google sign-in, which delegates never use', () => {
+  it('is the Google sign-in while Antigravity is on', () => {
     settings.set('antigravity.enabled', true)
     settings.set('antigravity.apiAuth', 'google')
+    expect(agyDelegateSignIn()).toEqual({ kind: 'google' })
+  })
+
+  it('is null when api-key is selected without a saved key', () => {
+    settings.set('antigravity.enabled', true)
+    settings.set('antigravity.apiAuth', 'api-key')
     expect(agyDelegateSignIn()).toBeNull()
   })
 

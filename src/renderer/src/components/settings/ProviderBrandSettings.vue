@@ -194,8 +194,8 @@
         color="info"
         variant="subtle"
         icon="i-lucide-info"
-        title="Interactive chat only — and Google may review your Interactions"
-        description="Google's Antigravity terms allow wrapping the unmodified agy CLI via ACP for interactive chat, so Kleron restricts unattended Familiars and delegates to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
+        title="Chat and delegates — Familiars need a key or Vertex"
+        description="Google's Antigravity terms allow running the unmodified agy CLI via ACP for interactive chat and subagent delegates, while Kleron still restricts unattended Familiars to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
         class="my-2"
       />
 
@@ -499,11 +499,11 @@ const ANTIGRAVITY_API_AUTH_ITEMS = [
 
 /** What each sign-in method can reach (spec-settings-providers, `antigravity.apiAuth`). */
 const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
-  google: 'Your Google subscription, through agy. Chat only: Familiars and delegates need a key.',
-  'api-key':
-    'A Gemini API key from AI Studio. Runs chat, Familiars and Gemini delegates on API billing.',
+  google:
+    'Your Google subscription, through agy. Runs chat and delegates; Familiars need a key or Vertex.',
+  'api-key': 'A Gemini API key from AI Studio. Runs chat, Familiars and delegates on API billing.',
   vertex:
-    'Vertex AI with your gcloud application-default credentials. Runs chat, Familiars and Gemini delegates.'
+    'Vertex AI with your gcloud application-default credentials. Runs chat, Familiars and delegates.'
 }
 
 // ── Kiro ────────────────────────────────────────────────────────────────────
