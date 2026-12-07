@@ -1,7 +1,9 @@
 <template>
   <UTooltip
     v-if="active"
-    v-bind="$attrs"
+    disable-hoverable-content
+    :ui="tooltipUi"
+    v-bind="restAttrs"
   >
     <slot />
   </UTooltip>
@@ -19,6 +21,31 @@
 // All attrs (`text`, `:delay-duration`, `:content`, …) forward to `UTooltip`
 // when active. The visible trigger (icon/badge) renders identically either way,
 // so arming is imperceptible apart from the hover hint appearing on first hover.
+// Tooltip popups default to non-hoverable `pointer-events-none` so an open hint
+// never blocks clicks or drags on neighboring cards/rows underneath it.
+import { computed, useAttrs } from 'vue'
+import type { TooltipProps } from '@nuxt/ui'
+
 defineOptions({ inheritAttrs: false })
 defineProps<{ active: boolean }>()
+
+const attrs = useAttrs()
+
+const tooltipUi = computed<TooltipProps['ui']>(() => {
+  const callerUi = attrs.ui as TooltipProps['ui']
+  const content = callerUi?.content
+  return {
+    ...callerUi,
+    content:
+      typeof content === 'string'
+        ? `pointer-events-none ${content}`
+        : (content ?? 'pointer-events-none')
+  }
+})
+
+const restAttrs = computed(() => {
+  const rest = { ...attrs }
+  delete rest.ui
+  return rest
+})
 </script>

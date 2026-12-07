@@ -1,7 +1,11 @@
 <template>
   <!-- Run chip (spec-spec-to-ship K27): a check run's state on a kanban card
        and in the bottom bar. Clicking it opens the run's read-only log tab. -->
-  <UTooltip :text="tooltip">
+  <UTooltip
+    :text="tooltip"
+    disable-hoverable-content
+    :ui="{ content: 'pointer-events-none' }"
+  >
     <UBadge
       as="button"
       type="button"
@@ -14,6 +18,7 @@
       :ui="{ leadingIcon: run.status === 'running' ? 'animate-spin' : undefined }"
       :aria-label="`${label}: open the check log`"
       @click.stop="openLog"
+      @dblclick.stop
     />
   </UTooltip>
 </template>

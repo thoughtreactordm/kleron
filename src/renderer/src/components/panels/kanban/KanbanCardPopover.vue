@@ -2,21 +2,21 @@
   <UPopover
     v-model:open="popoverOpen"
     :content="{ align: 'end' }"
-    @click.stop
   >
     <UButton
       icon="i-lucide-ellipsis"
       size="xs"
       variant="ghost"
       color="neutral"
-      class="shrink-0 transition focus-visible:opacity-100"
+      class="shrink-0 transition focus-visible:opacity-100 focus-visible:pointer-events-auto"
       :class="
         alwaysShowTrigger || popoverOpen
-          ? 'opacity-100'
-          : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+          ? 'opacity-100 pointer-events-auto'
+          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
       "
       aria-label="Card actions"
       @click.stop
+      @dblclick.stop
     />
 
     <template #content>

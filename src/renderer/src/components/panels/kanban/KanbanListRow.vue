@@ -12,8 +12,9 @@
     :class="[
       isSelected ? 'ring-2 ring-inset ring-primary bg-elevated' : isActive ? 'bg-elevated/80' : ''
     ]"
-    @pointerenter="arm"
-    @focusin="arm"
+    @pointerenter="onPointerEnter"
+    @focusin="onFocusIn"
+    @pointerdown.capture="onPointerDown"
     @click.stop="onRowClick"
     @dblclick.stop="emit('open', card)"
     @keydown="onRowKeydown"
@@ -74,8 +75,6 @@
       v-if="hasSignals"
       class="flex shrink-0 items-center gap-1.5"
       data-list-row-signals
-      @click.stop
-      @dblclick.stop
     >
       <LazyTooltip
         v-if="card.blocked"
@@ -109,6 +108,8 @@
           color="warning"
           variant="soft"
           size="xs"
+          @click.stop
+          @dblclick.stop
         />
         <template #item-leading="{ item }">
           <FamiliarAvatar
@@ -232,11 +233,7 @@
         {{ updatedLabel }}
       </span>
 
-      <div
-        class="absolute right-0 inset-y-0 flex items-center justify-end"
-        @click.stop
-        @dblclick.stop
-      >
+      <div class="pointer-events-none absolute right-0 inset-y-0 flex items-center justify-end">
         <KanbanCardPopover
           v-if="armed"
           :card="card"
@@ -249,7 +246,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanListGroupBy } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -294,9 +291,30 @@ const squadBoard = useSquadBoardStore()
 const rowEl = ref<HTMLElement | null>(null)
 const armed = ref(false)
 const menuOpen = ref(false)
+let pointerPressed = false
 function arm(): void {
+  if (armed.value) return
   armed.value = true
   props.actions.preloadAgents()
+}
+function clearPointerPressed(): void {
+  pointerPressed = false
+  window.removeEventListener('pointerup', clearPointerPressed)
+  window.removeEventListener('pointercancel', clearPointerPressed)
+}
+onBeforeUnmount(clearPointerPressed)
+function onPointerDown(): void {
+  pointerPressed = true
+  window.addEventListener('pointerup', clearPointerPressed, { once: true })
+  window.addEventListener('pointercancel', clearPointerPressed, { once: true })
+}
+function onPointerEnter(event: PointerEvent): void {
+  if (event.buttons !== 0 || pointerPressed) return
+  arm()
+}
+function onFocusIn(): void {
+  if (pointerPressed) return
+  arm()
 }
 
 const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
@@ -350,14 +368,17 @@ function openPr(): void {
 function onRowClick(e: MouseEvent): void {
   if (e.metaKey || e.ctrlKey) {
     emit('select', props.card, 'toggle')
+    arm()
     return
   }
   if (e.shiftKey) {
     emit('select', props.card, 'range')
+    arm()
     return
   }
   emit('select', props.card, 'replace')
   emit('open', props.card)
+  arm()
 }
 
 function onRowKeydown(e: KeyboardEvent): void {

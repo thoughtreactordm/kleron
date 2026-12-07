@@ -351,4 +351,84 @@ describe('KanbanBoard', () => {
     expect(kanban.selectedCardIds.size).toBe(0)
     expect(document.querySelector('[data-kanban-bulk-bar]')).toBeNull()
   })
+
+  it('selects and opens a card when clicking non-interactive signals/live areas without leaking interactive buttons', async () => {
+    const blockedCard = card('a', 'todo', 0, {
+      blocked: true,
+      blockedReason: 'Waiting on review',
+      prUrl: 'https://github.com/example/repo/pull/42'
+    })
+    const { kanban } = await mountBoard({
+      cards: [blockedCard],
+      cardProperties: { ...DEFAULT_KANBAN_CARD_PROPERTIES, signals: true, pr: true }
+    })
+
+    const el = cardEl('a')
+    const signalsRow = el.querySelector<HTMLElement>('[data-card-signals]')
+    expect(signalsRow).not.toBeNull()
+
+    // Clicking the signals row container whitespace or non-interactive Blocked badge selects the card.
+    signalsRow!.click()
+    await settle()
+    expect([...kanban.selectedCardIds]).toEqual(['a'])
+
+    kanban.clearSelection()
+    await settle()
+
+    const blockedBadge = signalsRow!.querySelector<HTMLElement>('[data-slot="base"]')
+    expect(blockedBadge).not.toBeNull()
+    blockedBadge!.click()
+    await settle()
+    expect([...kanban.selectedCardIds]).toEqual(['a'])
+
+    // Double-clicking a non-interactive signal badge opens the card inspector.
+    blockedBadge!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await settle()
+    const inner = wrapper.findComponent(KanbanBoard)
+    expect(inner.emitted('edit')?.[0]?.[0]).toMatchObject({ taskId: 'a' })
+
+    // Interactive PR link still stops click/dblclick from toggling selection or opening the card.
+    kanban.clearSelection()
+    await settle()
+    const prBtn = el.querySelector<HTMLElement>('[data-card-pr]')
+    expect(prBtn).not.toBeNull()
+    prBtn!.click()
+    prBtn!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await settle()
+    expect(kanban.selectedCardIds.size).toBe(0)
+    expect(inner.emitted('edit')).toHaveLength(1)
+  })
+
+  it('does not tear down LazyTooltip targets during pointerdown/focusin before click or dragstart', async () => {
+    const { kanban } = await mountBoard({
+      cards: [card('a', 'todo', 0, { priority: 'high', workstream: 'WS1', workstreamId: 'WS1-1' })],
+      cardProperties: { ...DEFAULT_KANBAN_CARD_PROPERTIES, priority: true, workstream: true },
+      workstreamsEnabled: true
+    })
+
+    const el = cardEl('a')
+    const priorityTarget = el.querySelector<HTMLElement>('[data-card-priority]')!
+    expect(priorityTarget).not.toBeNull()
+
+    // Simulate a press landing on an unarmed card (e.g. scrolled under cursor):
+    // pointerdown + focusin must not swap the LazyTooltip DOM node mid-gesture.
+    priorityTarget.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    el.focus()
+    await settle()
+    expect(priorityTarget.isConnected).toBe(true)
+
+    // Dragstart from the same gesture still fires cleanly.
+    const dt = makeDataTransfer()
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dt })
+    el.dispatchEvent(dragStart)
+    expect(dt.getData(KANBAN_CARD_MIME)).toContain('"taskId":"a"')
+    el.dispatchEvent(new Event('dragend', { bubbles: true }))
+
+    // Click also selects the card cleanly.
+    kanban.clearSelection()
+    priorityTarget.click()
+    await settle()
+    expect([...kanban.selectedCardIds]).toEqual(['a'])
+  })
 })

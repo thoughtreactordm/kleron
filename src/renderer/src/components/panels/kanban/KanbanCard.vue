@@ -10,8 +10,8 @@
       @update:open="onContextOpen"
     >
       <div
-        @pointerenter="arm"
-        @focusin="arm"
+        @pointerenter="onPointerEnter"
+        @focusin="onFocusIn"
         @pointerdown.capture="onPointerDown"
         @contextmenu.capture="prepareContextMenu"
       >
@@ -29,12 +29,12 @@
           :aria-label="isSelected ? `${card.title}, selected` : card.title"
           :data-kanban-card="card.taskId"
           @dragstart="onDragStart"
-          @dragend="(onCardDragEnd(), (dragging = false))"
+          @dragend="onDragEnd"
           @click.stop="onCardClick"
           @dblclick.stop="emit('edit', card)"
         >
           <!-- Card menu — anchored in the upper-right corner, independent of the title flow. -->
-          <div class="absolute right-1.5 top-1.5 z-10">
+          <div class="pointer-events-none absolute right-1.5 top-1.5 z-10">
             <KanbanCardPopover
               v-if="armed"
               :card="card"
@@ -77,8 +77,7 @@
           <div
             v-if="hasSignalsRow"
             class="flex flex-wrap items-center gap-1 mt-1.5"
-            @click.stop
-            @dblclick.stop
+            data-card-signals
           >
             <LazyTooltip
               v-if="card.blocked"
@@ -115,6 +114,8 @@
                 size="xs"
                 class="max-w-full"
                 :ui="{ label: 'truncate' }"
+                @click.stop
+                @dblclick.stop
               />
               <template #item-leading="{ item }">
                 <FamiliarAvatar
@@ -131,8 +132,7 @@
           <div
             v-if="hasLiveRow"
             class="flex flex-wrap items-center gap-1.5 mt-1.5"
-            @click.stop
-            @dblclick.stop
+            data-card-live
           >
             <!-- A hand-off's provenance (WS37-7, R32): opens the originating job chat. -->
             <UButton
@@ -142,9 +142,11 @@
               variant="link"
               size="xs"
               class="type-micro max-w-full p-0 text-muted"
+              :class="!filedBy.chatId && 'pointer-events-none'"
               :ui="{ label: 'truncate' }"
               :disabled="!filedBy.chatId"
-              @click="openFiledChat"
+              @click.stop="openFiledChat"
+              @dblclick.stop
             >
               <template #leading>
                 <FamiliarAvatar
@@ -406,7 +408,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, toRef, watch, nextTick, type ComponentPublicInstance } from 'vue'
+import {
+  ref,
+  computed,
+  inject,
+  toRef,
+  watch,
+  nextTick,
+  onBeforeUnmount,
+  type ComponentPublicInstance
+} from 'vue'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import {
   DEFAULT_KANBAN_CARD_PROPERTIES,
@@ -479,10 +490,33 @@ const actions =
   })
 
 // Floating chrome (⋯ menu popover and tooltips) mounts lazily on first hover/focus.
+// Never flip `armed` while a pointer button is held: LazyTooltip swaps its slot
+// node on arm(), which tears down the target under the cursor between pointerdown
+// and pointerup/dragstart and aborts both click (selection) and drag.
 const armed = ref(false)
+let pointerPressed = false
 function arm(): void {
+  if (armed.value) return
   armed.value = true
   actions.preloadAgents()
+}
+
+function clearPointerPressed(): void {
+  pointerPressed = false
+  window.removeEventListener('pointerup', clearPointerPressed)
+  window.removeEventListener('pointercancel', clearPointerPressed)
+}
+
+onBeforeUnmount(clearPointerPressed)
+
+function onPointerEnter(event: PointerEvent): void {
+  if (event.buttons !== 0 || pointerPressed) return
+  arm()
+}
+
+function onFocusIn(): void {
+  if (pointerPressed) return
+  arm()
 }
 
 const contextOpen = ref(false)
@@ -503,7 +537,9 @@ function onContextOpen(open: boolean): void {
 const pointerButton = ref(0)
 function onPointerDown(event: PointerEvent): void {
   pointerButton.value = event.button
-  arm()
+  pointerPressed = true
+  window.addEventListener('pointerup', clearPointerPressed, { once: true })
+  window.addEventListener('pointercancel', clearPointerPressed, { once: true })
 }
 function onDragStart(event: DragEvent): void {
   if (pointerButton.value !== 0) {
@@ -512,6 +548,12 @@ function onDragStart(event: DragEvent): void {
   }
   onCardDragStart(event, props.card)
   dragging.value = true
+}
+function onDragEnd(): void {
+  clearPointerPressed()
+  pointerButton.value = 0
+  onCardDragEnd()
+  dragging.value = false
 }
 
 // Dim every card in the selection or dragged group while a multi-card drag is in flight.
@@ -555,6 +597,7 @@ function openPr(): void {
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
   kanban.selectCard(props.card.taskId, mode)
+  arm()
 }
 
 // ── Inline rename (F2 or the context menu's Rename) ─────────────────────────
