@@ -66,7 +66,8 @@ describe('buildPanelCatalog', () => {
     expect(catalog.slice(0, 9).map((e) => e.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
     expect(catalog.slice(9).every((e) => e.number === undefined)).toBe(true)
     // Numbering crosses from Editors into Panels.
-    expect(catalog[6].kind).toBe('panel')
+    expect(catalog[EDITOR_ORDER.length - 1].kind).toBe('editor')
+    expect(catalog[EDITOR_ORDER.length].kind).toBe('panel')
   })
 
   it('keeps ids and numbers stable when a singleton opens or closes', () => {

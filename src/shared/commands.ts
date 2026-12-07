@@ -1228,6 +1228,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Open Widgets Folder',
     category: 'General',
     icon: 'i-lucide-folder-open'
+  },
+  {
+    id: 'widgets:toggle-dev-mode',
+    label: 'Widgets: Toggle Widget Dev Mode',
+    category: 'General',
+    icon: 'i-lucide-bug-play'
   }
 ]
 
@@ -1410,6 +1416,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
+  'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:open-scope-deck': 'kanban.openScopeDeck',

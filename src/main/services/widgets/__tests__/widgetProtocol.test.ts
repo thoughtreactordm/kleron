@@ -55,6 +55,28 @@ describe('serveWidgetRequest', () => {
     expect(await res.text()).toContain('setColorMode("dark")')
   })
 
+  it('serves the UI kit and the SDK types (WS3-21)', async () => {
+    const css = serveWidgetRequest('kleron-widget://demo/__kleron.css')
+    expect(css.status).toBe(200)
+    expect(css.headers.get('content-type')).toBe('text/css; charset=utf-8')
+    expect(await css.text()).toContain('@layer kleron')
+    const types = serveWidgetRequest('kleron-widget://demo/__kleron.d.ts')
+    expect(types.status).toBe(200)
+    expect(await types.text()).toContain('declare namespace KleronWidget')
+  })
+
+  it('links the UI kit from the wrapper it builds around index.js', async () => {
+    const html = await serveWidgetRequest('kleron-widget://demo/').text()
+    expect(html).toContain('<link rel="stylesheet" href="/__kleron.css">')
+    expect(html.indexOf('/__kleron.js')).toBeLessThan(html.indexOf('/index.js'))
+  })
+
+  it('keeps kleron.log a no-op while widget dev mode is off', async () => {
+    const sdk = await serveWidgetRequest('kleron-widget://demo/__kleron.js').text()
+    expect(sdk).toContain('log: function(){}')
+    expect(sdk).not.toContain('kleron.devMode = true')
+  })
+
   it('answers a malformed percent escape with 400 instead of throwing', () => {
     const res = serveWidgetRequest('kleron-widget://demo/%E0%A4%A')
     expect(res.status).toBe(400)

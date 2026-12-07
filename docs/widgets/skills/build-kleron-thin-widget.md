@@ -145,6 +145,18 @@ Options:
 → On focus: `refresh.onFocus = true`. The host also sends `host:refresh` when the Kleron window regains focus.
 → Handle both with `kleron.onRefresh`. Do not add a second timer for the same schedule.
 
+**Q13a — Project records** (multiple choice)
+Ask: "Does the widget read the project's kanban cards or wiki docs?"
+Options:
+- No
+- Kanban cards
+- Wiki docs
+- Both
+
+→ If yes, explain: "This needs `"apiVersion": 2` and a `model.read` permission. Widgets can read the board's cards (`kleron.card`) and the wiki's docs (`kleron.doc`), never write them."
+→ Store `permissions["model.read"]` as `["kleron.card"]`, `["kleron.doc"]` or both.
+→ Scaffold with `kleron.model.query({ typeId, limit })` to read records, `kleron.model.subscribe(typeId, cb)` to update the trigger data when records change (it returns an unsubscribe function), and `kleron.select(ref)` to pin a record to chat. A card's record id is its task id and a doc's is its vault name; `record.data` holds the fields plus the markdown body as `$body`. `docs/widgets/examples/card-status/` is a worked example.
+
 ## Phase 6 — Context menu
 
 **Q14 — Context menu** (multiple choice)
@@ -162,7 +174,7 @@ Show a short summary and wait for confirmation before writing files.
 
 ### Manifest
 
-`type` is `"thin"`. Always include `"apiVersion": 1` and a `trigger` object (`{}` when every trigger field was skipped). Omit `flyout`. Omit every other key the user skipped. Pretty-print with 2-space indent.
+`type` is `"thin"`. Always include `"apiVersion": 2` (version 1 still loads, but new widgets use 2) and a `trigger` object (`{}` when every trigger field was skipped). Omit `flyout`. Omit every other key the user skipped. Pretty-print with 2-space indent.
 
 Checklist:
 - `id` matches `^[a-z][a-z0-9-]*$`, is not `clock`, `todo`, or `pokemon`, and equals the folder name
@@ -173,6 +185,7 @@ Checklist:
 - Menu items are `{ "label", "command", "confirm"? }` or `{ "separator": true }`
 - `refresh.interval`, when set, is a number of milliseconds ≥ 1000
 - `permissions.network`, when set, is an array of hostnames
+- `permissions["model.read"]`, when set, lists only `kleron.card` and/or `kleron.doc`
 - Omit `entry` so the host loads `index.js`
 
 ### index.js
@@ -205,6 +218,9 @@ Do not write `index.html`. Kleron wraps `index.js` as a classic script after `/_
   }
 
   publish()
+  // When the widget reads project records (model.read):
+  // kleron.model.query({ typeId: '<typeId>', limit: 50 }).then(function (page) { /* map page.records onto data, then publish() */ })
+  // kleron.model.subscribe('<typeId>', function () { /* re-run the query */ })
   // When network is set: fetchData()
   // When refresh is set: kleron.onRefresh(fetchData)
   // For the bridge-command action and each menu command:
@@ -231,7 +247,17 @@ The widget folder may be a symlink to a project elsewhere. A symlink inside the 
 - Reload with **Settings → Widgets → Reload**, or the palette command **Widgets: Reload Custom Widgets**. No restart. The widget runs in the background while it is enabled, including before the trigger is used. Turning it off stops the iframe.
 - A rejected manifest is listed under **Skipped** with the validation error.
 - "Failed to load" means `/__kleron.js` never ran (usually a hand-written `index.html` that omitted `<script src="/__kleron.js"></script>` in `<head>`). In DevTools, inspect the `kleron-widget://<id>` frame.
-- Full API: `docs/widgets/README.md`.
+- Full API: `docs/widgets/README.md`. Agents can also read the reference with `kleron_wiki_read` and name `widget-sdk-reference`. The SDK types are served at `kleron-widget://<id>/__kleron.d.ts` (the same file as `packages/widget-testing/kleron-widget.d.ts` in the Kleron repo).
+
+**Check it works**
+
+1. In Kleron, open Settings → Widgets and turn on **Widget dev mode**.
+2. Approve the widget's permissions there. Custom widgets do not run until approved.
+3. After each edit, an agent can call `kleron_widget_reload` with the widget id. It reports what the widget logged while starting.
+4. To read console output, uncaught errors, and unhandled rejections, an agent calls `kleron_widget_logs` (`id`, optional `level` of `"error"` or `"warning"`, `limit`, `clear`).
+5. `kleron.log(...)` writes to that log in dev mode and does nothing otherwise.
+
+For unit tests, the mock host `@kleron/widget-testing` (`packages/widget-testing` in the Kleron repo) gives `createMockHost({ permissions, model, files, settings })`. Its `kleron` object has the same members and the same permission errors as the real SDK, so widget logic can be tested with vitest.
 
 </process>
 

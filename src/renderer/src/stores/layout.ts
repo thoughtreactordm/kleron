@@ -30,10 +30,15 @@ import {
   panelKind,
   parsePanelId,
   chatPanelId,
+  widgetInstancePanelId,
   widgetPanelId,
   kanbanCardPanelId
 } from '@shared/panelId'
-import { widgetHasPanelSurface } from '@shared/widgets'
+import {
+  widgetHasPanelSurface,
+  widgetIsMultiInstance,
+  type WidgetPanelParams
+} from '@shared/widgets'
 import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
@@ -1972,34 +1977,53 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
-   * Open (or focus, if already docked) the panel surface of a widget. One panel
-   * per widget id — the `widget:<id>` colon form (WS3-4), served by the single
-   * generic `widgetPanel` component (WS3-5). No-op for a widget that isn't
-   * registered or doesn't offer a panel surface. Returns the panel id, or ''.
+   * Open (or focus, if already docked) the panel surface of a widget, served by
+   * the single generic `widgetPanel` component (WS3-5). Its first panel is
+   * `widget:<id>` (WS3-4). A `singleton: false` widget (W7) opens a further
+   * `widget:<id>:<n>` when `newInstance` is set and its first panel is already
+   * docked; `params` ride in the panel's Dockview params, so the layout
+   * snapshot keeps them. No-op for a widget that isn't registered or doesn't
+   * offer a panel surface. `beside` names a panel to open next to when that
+   * panel sits in the main grid; otherwise the usual ladder places it. Returns the
+   * panel id, or ''.
    */
-  function openWidgetPanel(widgetId: string): string {
+  function openWidgetPanel(
+    widgetId: string,
+    opts?: { newInstance?: boolean; params?: WidgetPanelParams; beside?: string }
+  ): string {
     const api = dockviewApi.value
     if (!api) return ''
-    const id = widgetPanelId(widgetId)
-    if (!guardPanel(id)) return ''
-    const existing = api.getPanel(id)
-    if (existing) {
-      existing.api.setActive()
-      return id
-    }
+    const first = widgetPanelId(widgetId)
+    if (!guardPanel(first)) return ''
     const instance = useWidgetStore().widgets[widgetId]
+    const multi = !!instance && widgetIsMultiInstance(instance.manifest)
+    let id = first
+    const existing = api.getPanel(first)
+    if (existing) {
+      if (!(multi && opts?.newInstance)) {
+        existing.api.setActive()
+        return first
+      }
+      let n = 2
+      while (api.getPanel(widgetInstancePanelId(widgetId, n))) n++
+      id = widgetInstancePanelId(widgetId, n)
+    }
     if (!instance || !widgetHasPanelSurface(instance.manifest)) return ''
     const cfg = instance.manifest.panel
+    const beside = opts?.beside ? api.getPanel(opts.beside)?.group : undefined
     api.addPanel({
       id,
       component: 'widgetPanel',
       title: cfg?.title ?? instance.manifest.name,
       tabComponent: 'panelTab',
-      params: { widgetId },
+      params: { widgetId, ...(opts?.params ? { widgetParams: { ...opts.params } } : {}) },
       // Keep the content in the document while another tab is showing: the
       // default renderer detaches it, which unloads the widget's iframe.
       renderer: 'always',
-      position: resolvePosition(api, cfg?.defaultSlot ?? 'right')
+      position:
+        beside && isMainGridGroup(beside)
+          ? { referenceGroup: beside, direction: 'right' }
+          : resolvePosition(api, cfg?.defaultSlot ?? 'right')
     })
     // Generic `widget` metadata carries a baseline minWidth; a manifest may
     // tighten it per widget.

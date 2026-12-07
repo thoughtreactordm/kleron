@@ -1,4 +1,6 @@
-import { invokeIpc } from '../ipc'
+import type { WidgetCallRequest } from '../../shared/widgets'
+import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
+import { invokeIpc, onIpc } from '../ipc'
 
 export const widgetsApi = {
   // Widget plugin IPC
@@ -6,8 +8,21 @@ export const widgetsApi = {
   widgetsReload: () => invokeIpc('widgets:reload'),
   widgetsOpenExternal: (url: string) => invokeIpc('widgets:openExternal', url),
   widgetsOpenFolder: (id?: string) => invokeIpc('widgets:openFolder', id),
+  // W5 consent: record the grants the user approved, then rescan.
+  // `hash`: a project widget's folder hash, as its trust prompt showed it (W4).
+  widgetsApprove: (id: string, permissions: string[], hash?: string) =>
+    invokeIpc('widgets:approve', id, permissions, hash),
+  // A live space's `.kleron/widgets/` changed, or a project widget was revoked.
+  onWidgetsChanged: (callback: () => void): (() => void) => onIpc('widgets:changed', callback),
   // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
   // calls here; main authorizes (deny-by-default) and executes.
-  widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>
-    invokeIpc('widgets:call', req)
+  widgetsCall: (req: WidgetCallRequest) => invokeIpc('widgets:call', req),
+  // WS3-21: kleron_widget_reload re-read a changed manifest; re-register custom widgets.
+  onWidgetsRediscover: (callback: () => void): (() => void) =>
+    onIpc('widgets:rediscover', callback),
+  // WS3-22: draft a new widget (from an artifact or a template), then create it
+  // with the grants its consent step showed.
+  widgetsDraft: (req: WidgetScaffoldRequest) => invokeIpc('widgets:draft', req),
+  widgetsCreate: (req: WidgetScaffoldRequest, permissions: string[]) =>
+    invokeIpc('widgets:create', req, permissions)
 }

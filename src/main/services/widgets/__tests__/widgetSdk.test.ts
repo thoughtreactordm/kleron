@@ -15,8 +15,9 @@ describe('widgetSdkSource (origin lock — no srcdoc/* regression)', () => {
     expect(sdk).not.toContain('"*"')
   })
 
-  it('drops inbound messages whose origin is not the parent', () => {
-    expect(sdk).toContain('e.origin !== PARENT')
+  it('drops inbound messages not sent by the parent window from its origin', () => {
+    expect(sdk).toContain('e.source !== parent || e.origin !== INBOUND')
+    expect(sdk).toContain('var INBOUND = "http://localhost:5173"')
   })
 
   it('exposes the request bridge for privileged calls, not direct execution', () => {
@@ -32,14 +33,19 @@ interface BootedSdk {
   root: { style: { colorScheme: string } }
   props: Map<string, string>
   classes: Set<string>
-  deliver: (data: unknown, origin?: string) => void
+  deliver: (data: unknown, origin?: string, source?: unknown) => void
+  /** The `origin` the parent's own messages arrive with. */
+  hostOrigin: string
 }
 
-function bootSdk(mode?: 'light' | 'dark'): BootedSdk {
-  const PARENT = 'http://localhost:5173'
+function bootSdk(
+  mode?: 'light' | 'dark',
+  apiVersion = 1,
+  PARENT = 'http://localhost:5173'
+): BootedSdk & { posted: unknown[] } {
   const props = new Map<string, string>()
   const classes = new Set<string>()
-  const listeners: Array<(e: { origin: string; data: unknown }) => void> = []
+  const listeners: Array<(e: { origin: string; source: unknown; data: unknown }) => void> = []
   const root = {
     style: {
       colorScheme: '',
@@ -53,20 +59,25 @@ function bootSdk(mode?: 'light' | 'dark'): BootedSdk {
   const win: { kleron?: Record<string, unknown> } & Record<string, unknown> = {
     addEventListener: (_type: string, fn: (typeof listeners)[number]) => listeners.push(fn)
   }
-  const parent = { postMessage: () => {} }
-  new Function('window', 'document', 'parent', widgetSdkSource('todo', PARENT, mode))(
+  const posted: unknown[] = []
+  const parent = { postMessage: (msg: unknown) => void posted.push(msg) }
+  new Function('window', 'document', 'parent', widgetSdkSource('todo', PARENT, mode, apiVersion))(
     win,
     { documentElement: root },
     parent
   )
-  const deliver = (data: unknown, origin = PARENT): void =>
-    listeners.forEach((fn) => fn({ origin, data }))
+  // A file:// parent's messages arrive with the opaque origin "null".
+  const hostOrigin = PARENT === 'file://' ? 'null' : PARENT
+  const deliver = (data: unknown, origin = hostOrigin, source: unknown = parent): void =>
+    listeners.forEach((fn) => fn({ origin, source, data }))
   return {
     kleron: win.kleron as BootedSdk['kleron'],
     root,
     props,
     classes,
-    deliver
+    deliver,
+    hostOrigin,
+    posted
   }
 }
 
@@ -119,6 +130,59 @@ describe('widgetSdkSource theming', () => {
     const { props, deliver } = bootSdk()
     deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'https://evil.example')
     deliver({ type: 'host:theme', widgetId: 'other', theme: THEME })
+    expect(props.size).toBe(0)
+  })
+})
+
+// WS3-23: the built app loads the renderer from file://, so the host's
+// messages reach the widget with origin "null". Sandboxed frames report "null"
+// too, so only the parent window itself may get in.
+describe('widgetSdkSource with a file:// parent', () => {
+  it('posts to the parent with the file:// target origin', () => {
+    const { posted } = bootSdk('dark', 1, 'file://')
+    expect(posted).toEqual([{ type: 'widget:ready', widgetId: 'todo' }])
+  })
+
+  it('takes the theme and request responses from the parent window', async () => {
+    const { kleron, props, deliver, posted, hostOrigin } = bootSdk('dark', 1, 'file://')
+    expect(hostOrigin).toBe('null')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME })
+    expect(props.get('--ui-bg')).toBe('#ffffff')
+    expect(kleron.theme).toEqual(THEME)
+
+    const request = (kleron.settings as { get: (k: string) => Promise<unknown> }).get('theme.name')
+    const call = posted.at(-1) as { requestId: string }
+    deliver({ type: 'widget:response', requestId: call.requestId, ok: true, data: 'nord' })
+    await expect(request).resolves.toBe('nord')
+  })
+
+  it('ignores a "null"-origin message from any window but the parent', () => {
+    const { kleron, props, deliver } = bootSdk('dark', 1, 'file://')
+    const sandboxedChild = { postMessage: () => {} }
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null', sandboxedChild)
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null', null)
+    expect(props.size).toBe(0)
+    expect(kleron.theme).toBeNull()
+  })
+
+  it('ignores the parent window posting from a non-opaque origin', () => {
+    const { props, deliver } = bootSdk('dark', 1, 'file://')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'file://')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'https://evil.example')
+    expect(props.size).toBe(0)
+  })
+})
+
+describe('widgetSdkSource with an http dev parent', () => {
+  it('does not accept the opaque origin', () => {
+    const { props, deliver } = bootSdk()
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null')
+    expect(props.size).toBe(0)
+  })
+
+  it('drops a message from the parent origin sent by another window', () => {
+    const { props, deliver, hostOrigin } = bootSdk()
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, hostOrigin, {})
     expect(props.size).toBe(0)
   })
 })
@@ -182,5 +246,101 @@ describe('widgetSdkSource listeners and requests', () => {
     const result = request('fs.read')
     deliver({ type: 'widget:response', requestId: 'todo:1', ok: true, data: 'hello' })
     expect(await result).toBe('hello')
+  })
+
+  it('flags a truncated list on the resolved array', async () => {
+    const { kleron, deliver } = bootSdk()
+    const fsApi = kleron.fs as { list: (p?: string) => Promise<unknown> }
+    const result = fsApi.list()
+    const entries = [{ name: 'a', dir: false }]
+    deliver({
+      type: 'widget:response',
+      requestId: 'todo:1',
+      ok: true,
+      data: entries,
+      truncated: true
+    })
+    const list = (await result) as typeof entries & { truncated?: boolean }
+    expect(Array.isArray(list)).toBe(true)
+    expect(list.truncated).toBe(true)
+  })
+})
+
+describe('widgetSdkSource v2 members (WS3-18)', () => {
+  type V2 = {
+    apiVersion?: number
+    model?: Record<string, (...a: unknown[]) => unknown>
+    select?: (ref: unknown) => Promise<unknown>
+    panel?: { id: string | null; params: unknown; onParams: (cb: (p: unknown) => void) => void }
+    space?: unknown
+  }
+  type Call = { name: string; args: Record<string, unknown>; requestId: string }
+  const calls = (posted: unknown[]): Call[] =>
+    posted.filter((m) => (m as { type: string }).type === 'widget:call') as Call[]
+
+  it('leaves a v1 widget without any v2 member', () => {
+    const k = bootSdk('dark', 1).kleron as unknown as V2
+    expect(k.model).toBeUndefined()
+    expect(k.select).toBeUndefined()
+    expect(k.panel).toBeUndefined()
+    expect(k.space).toBeUndefined()
+  })
+
+  it('routes model calls and select through the request bridge', () => {
+    const { kleron, posted } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    expect(k.apiVersion).toBe(2)
+    void k.model!.query({ typeId: 'product', limit: 3 })
+    void k.model!.get({ typeId: 'product', recordId: 'lamp', spaceId: 'ignored' })
+    void k.select!({ typeId: 'product', recordId: 'lamp' })
+    expect(calls(posted).map((c) => [c.name, c.args])).toEqual([
+      ['model.query', { query: { typeId: 'product', limit: 3 } }],
+      ['model.get', { ref: { typeId: 'product', recordId: 'lamp' } }],
+      ['select', { ref: { typeId: 'product', recordId: 'lamp' } }]
+    ])
+  })
+
+  it('subscribes once per type and delivers host:model-change to its callbacks', () => {
+    const { kleron, posted, deliver } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    const a: unknown[] = []
+    const b: unknown[] = []
+    const offA = k.model!.subscribe('product', (c: unknown) => a.push(c)) as () => void
+    const offB = k.model!.subscribe('product', (c: unknown) => b.push(c)) as () => void
+    expect(calls(posted).filter((c) => c.name === 'model.subscribe')).toHaveLength(1)
+    const change = { typeId: 'product', recordIds: ['lamp'], kind: 'upsert' }
+    deliver({
+      type: 'host:model-change',
+      widgetId: 'todo',
+      changes: [change, { typeId: 'order', recordIds: [], kind: 'upsert' }]
+    })
+    expect(a).toEqual([[change]])
+    expect(b).toEqual([[change]])
+    offA()
+    expect(calls(posted).filter((c) => c.name === 'model.unsubscribe')).toHaveLength(0)
+    offB()
+    expect(calls(posted).filter((c) => c.name === 'model.unsubscribe')).toHaveLength(1)
+  })
+
+  it('takes panel params and the space from the host', () => {
+    const { kleron, deliver } = bootSdk('dark', 2)
+    const k = kleron as unknown as V2
+    const seen: unknown[] = []
+    k.panel!.onParams((p) => seen.push(p))
+    deliver({
+      type: 'host:params',
+      widgetId: 'todo',
+      panel: { id: 'widget:todo:2', params: { typeId: 'product' } }
+    })
+    deliver({ type: 'host:space', widgetId: 'todo', space: { id: 's1', name: 'Shop', path: '/x' } })
+    expect(seen).toEqual([{}, { typeId: 'product' }])
+    expect(k.panel!.id).toBe('widget:todo:2')
+    expect(k.space).toEqual({ id: 's1', name: 'Shop' })
+  })
+
+  it('ignores host messages meant for another widget', () => {
+    const { kleron, deliver } = bootSdk('dark', 2)
+    deliver({ type: 'host:space', widgetId: 'other', space: { id: 's1', name: 'Shop' } })
+    expect((kleron as unknown as V2).space).toBeNull()
   })
 })

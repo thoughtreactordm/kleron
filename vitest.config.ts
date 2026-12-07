@@ -14,7 +14,8 @@ import { nuxtUiOptions } from './scripts/nuxtUiOptions'
 //   friends resolve exactly as in the app. Helpers live in
 //   `src/renderer/src/__tests__/mount.ts`.
 //
-// The `packages/*` workspaces keep their own vitest configs and are not picked up here.
+// The `packages/*` workspaces keep their own vitest configs and are not picked up here,
+// except `packages/widget-testing`'s tests, which the `unit` project includes.
 // `@nuxt/ui/vite` is ESM-only and this config is bundled as CJS (the package has
 // no "type": "module"), so it is loaded with a dynamic import.
 export default defineConfig(async () => {
@@ -28,6 +29,9 @@ export default defineConfig(async () => {
       }
     },
     test: {
+      // Vitest blanks CSS it doesn't process, `?raw` imports included; main
+      // serves the widget UI kit (WS3-21) as raw text, so let it through.
+      css: { include: [/kleron-widget\.css/] },
       setupFiles: [resolve(__dirname, 'vitest.setup.ts')],
       server: {
         deps: {
@@ -44,7 +48,8 @@ export default defineConfig(async () => {
           test: {
             name: 'unit',
             environment: 'node',
-            include: ['src/**/*.{test,spec}.ts'],
+            // The widget mock host (WS3-21) runs here too, so CI covers it.
+            include: ['src/**/*.{test,spec}.ts', 'packages/widget-testing/test/**/*.test.ts'],
             exclude: ['src/**/*.dom.test.ts']
           }
         },

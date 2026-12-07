@@ -49,6 +49,7 @@ import {
 import { runChecks } from './checks'
 import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from './wiki'
 import { createArtifact, screenshotArtifact } from './artifacts'
+import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
@@ -131,6 +132,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiCreate,
   wikiUpdate,
   openDoc,
+  // Widget dev loop (spec-widget-sdk-inspectors §4.6), gated by widgets.devMode.
+  widgetReload,
+  widgetLogs,
   chatSearch,
   createArtifact,
   screenshotArtifact,

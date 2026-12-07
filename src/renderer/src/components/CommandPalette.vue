@@ -652,9 +652,12 @@ watch(
 // authoritative for every other mode; only wiki/kanban/artifact resolve
 // through here into `asyncGroups`. A version token drops any batch that a newer
 // query has already superseded, so fast typing never flashes stale results.
+// `modelValue` is watched too: reopening in the same scope with an empty box
+// changes neither of the others, and `resetTo` has just cleared the results.
 watch(
-  [searchTerm, currentMode],
-  ([query, mode]) => {
+  [searchTerm, currentMode, () => props.modelValue],
+  ([query, mode, open]) => {
+    if (!open) return
     if (mode !== 'wiki' && mode !== 'kanban' && mode !== 'artifact') {
       asyncGroups.value = []
       asyncLoading.value = false

@@ -9,6 +9,7 @@ import { editorApi } from './domains/editor'
 import { fsApi } from './domains/fs'
 import { gitApi } from './domains/git'
 import { kanbanApi } from './domains/kanban'
+import { modelApi } from './domains/model'
 import { popoutApi } from './domains/popout'
 import { previewPanelApi } from './domains/preview'
 import { settingsApi } from './domains/settings'
@@ -69,6 +70,7 @@ const api = {
   ...artifactsApi,
   ...speechApi,
   ...widgetsApi,
+  ...modelApi,
   ...popoutApi
 }
 

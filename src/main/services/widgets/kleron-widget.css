@@ -1,0 +1,528 @@
+/*
+ * Kleron widget UI kit, served at kleron-widget://<id>/__kleron.css (WS3-21).
+ *
+ * Widgets run in iframes and can't use Nuxt UI, so this gives them the same
+ * look with plain classes. Everything reads the theme variables the SDK writes
+ * onto <html> (--ui-bg, --ui-primary, --ui-text-muted, --radius-md, ...), so it
+ * follows the app's theme and light/dark mode without any widget code.
+ *
+ * The recipes copy Nuxt UI v4's default theme (UButton, UInput/USelect/
+ * UTextarea, UTable, UBadge, UCard, UEmpty) at the density Kleron's panels
+ * use: 12px text, and buttons and fields at Nuxt UI's `sm` size.
+ *
+ * Everything sits in `@layer kleron`, so any style the widget writes itself
+ * wins over the kit without fighting specificity.
+ *
+ *   Buttons  .k-btn + a variant (.k-solid default, .k-outline, .k-soft,
+ *            .k-subtle, .k-ghost, .k-link) + a colour (.k-primary default,
+ *            .k-secondary, .k-success, .k-info, .k-warning, .k-error,
+ *            .k-neutral) + a size (.k-xs, default, .k-lg)
+ *   Badges   .k-badge, same variants and colours; sizes .k-sm, default, .k-lg
+ *   Fields   .k-input, .k-select, .k-textarea (+ .k-xs), .k-checkbox, .k-label,
+ *            .k-field (+ .k-field-help, .k-field-error)
+ *   Tables   .k-table (wrap in .k-table-wrap to scroll); .k-compact,
+ *            .k-table-hover, tr[aria-selected="true"], td.k-table-empty
+ *   Empty    .k-empty > .k-empty-icon, .k-empty-title, .k-empty-description,
+ *            .k-empty-actions
+ *   Layout   .k-card (+ .k-card-header/-body/-footer), .k-stack, .k-row,
+ *            .k-separator, .k-muted, .k-dimmed, .k-highlighted
+ */
+
+@layer kleron {
+  /* ── Base ──────────────────────────────────────────────────────────────── */
+
+  body {
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: var(--text-xs, 0.75rem);
+    line-height: 1rem;
+    color: var(--ui-text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(.k-btn, .k-badge, .k-input, .k-select, .k-textarea, .k-card, .k-empty) {
+    box-sizing: border-box;
+  }
+
+  /* Colour roles shared by buttons and badges. */
+  :where(.k-btn, .k-badge) {
+    --k-color: var(--ui-primary);
+  }
+  .k-secondary {
+    --k-color: var(--ui-secondary);
+  }
+  .k-success {
+    --k-color: var(--ui-success);
+  }
+  .k-info {
+    --k-color: var(--ui-info);
+  }
+  .k-warning {
+    --k-color: var(--ui-warning);
+  }
+  .k-error {
+    --k-color: var(--ui-error);
+  }
+
+  .k-muted {
+    color: var(--ui-text-muted);
+  }
+  .k-dimmed {
+    color: var(--ui-text-dimmed);
+  }
+  .k-highlighted {
+    color: var(--ui-text-highlighted);
+  }
+
+  /* ── Buttons (UButton) ─────────────────────────────────────────────────── */
+
+  .k-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.625rem;
+    border: 0;
+    border-radius: calc(var(--ui-radius, 0.25rem) * 1.5);
+    font: inherit;
+    font-size: var(--text-xs, 0.75rem);
+    font-weight: 500;
+    line-height: 1rem;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    color: var(--ui-text-inverted);
+    background: var(--k-color);
+    transition:
+      color var(--default-transition-duration, 150ms),
+      background-color var(--default-transition-duration, 150ms),
+      box-shadow var(--default-transition-duration, 150ms);
+  }
+  .k-btn:hover,
+  .k-btn:active {
+    background: color-mix(in oklab, var(--k-color) 75%, transparent);
+  }
+  .k-btn:focus-visible {
+    outline: 2px solid var(--k-color);
+    outline-offset: 2px;
+  }
+  .k-btn:disabled,
+  .k-btn[aria-disabled='true'] {
+    opacity: 0.75;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+  .k-btn > svg,
+  .k-badge > svg {
+    flex-shrink: 0;
+    width: 1.25em;
+    height: 1.25em;
+  }
+
+  .k-btn.k-outline {
+    color: var(--k-color);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-color) 50%, transparent);
+  }
+  .k-btn.k-soft {
+    color: var(--k-color);
+    background: color-mix(in oklab, var(--k-color) 10%, transparent);
+  }
+  .k-btn.k-subtle {
+    color: var(--k-color);
+    background: color-mix(in oklab, var(--k-color) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-color) 25%, transparent);
+  }
+  .k-btn.k-ghost {
+    color: var(--k-color);
+    background: transparent;
+  }
+  .k-btn.k-outline:hover,
+  .k-btn.k-ghost:hover {
+    background: color-mix(in oklab, var(--k-color) 10%, transparent);
+  }
+  .k-btn.k-soft:hover,
+  .k-btn.k-subtle:hover {
+    background: color-mix(in oklab, var(--k-color) 15%, transparent);
+  }
+  .k-btn.k-outline:focus-visible,
+  .k-btn.k-subtle:focus-visible,
+  .k-btn.k-soft:focus-visible,
+  .k-btn.k-ghost:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--k-color);
+  }
+  .k-btn.k-link {
+    padding-inline: 0;
+    color: var(--k-color);
+    background: transparent;
+  }
+  .k-btn.k-link:hover {
+    background: transparent;
+    color: color-mix(in oklab, var(--k-color) 75%, transparent);
+  }
+
+  /* Neutral is drawn from the surface and text tokens, as in Nuxt UI. */
+  .k-btn.k-neutral {
+    --k-color: var(--ui-text);
+    color: var(--ui-text-inverted);
+    background: var(--ui-bg-inverted);
+  }
+  .k-btn.k-neutral:hover {
+    background: color-mix(in oklab, var(--ui-bg-inverted) 90%, transparent);
+  }
+  .k-btn.k-neutral.k-outline {
+    color: var(--ui-text);
+    background: var(--ui-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+  }
+  .k-btn.k-neutral.k-soft {
+    color: var(--ui-text);
+    background: var(--ui-bg-elevated);
+  }
+  .k-btn.k-neutral.k-subtle {
+    color: var(--ui-text);
+    background: var(--ui-bg-elevated);
+    box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+  }
+  .k-btn.k-neutral.k-ghost {
+    color: var(--ui-text);
+    background: transparent;
+  }
+  .k-btn.k-neutral.k-outline:hover,
+  .k-btn.k-neutral.k-ghost:hover {
+    background: var(--ui-bg-elevated);
+  }
+  .k-btn.k-neutral.k-soft:hover,
+  .k-btn.k-neutral.k-subtle:hover {
+    background: color-mix(in oklab, var(--ui-bg-accented) 75%, transparent);
+  }
+  .k-btn.k-neutral.k-link {
+    color: var(--ui-text-muted);
+    background: transparent;
+  }
+  .k-btn.k-neutral.k-link:hover {
+    color: var(--ui-text);
+  }
+
+  .k-btn.k-xs {
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .k-btn.k-lg {
+    font-size: var(--text-sm, 0.875rem);
+    line-height: 1.25rem;
+  }
+  /* An icon-only button: equal padding on every side. */
+  .k-btn.k-square {
+    padding: 0.375rem;
+  }
+  .k-btn.k-xs.k-square {
+    padding: 0.25rem;
+  }
+
+  /* ── Badges (UBadge) ───────────────────────────────────────────────────── */
+
+  .k-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: calc(var(--ui-radius, 0.25rem) * 1.5);
+    font-size: var(--text-xs, 0.75rem);
+    font-weight: 500;
+    line-height: 1rem;
+    white-space: nowrap;
+    color: var(--ui-text-inverted);
+    background: var(--k-color);
+  }
+  .k-badge.k-outline {
+    color: var(--k-color);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-color) 50%, transparent);
+  }
+  .k-badge.k-soft {
+    color: var(--k-color);
+    background: color-mix(in oklab, var(--k-color) 10%, transparent);
+  }
+  .k-badge.k-subtle {
+    color: var(--k-color);
+    background: color-mix(in oklab, var(--k-color) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k-color) 25%, transparent);
+  }
+  .k-badge.k-neutral {
+    color: var(--ui-text-inverted);
+    background: var(--ui-bg-inverted);
+  }
+  .k-badge.k-neutral.k-outline {
+    color: var(--ui-text);
+    background: var(--ui-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+  }
+  .k-badge.k-neutral.k-soft {
+    color: var(--ui-text);
+    background: var(--ui-bg-elevated);
+  }
+  .k-badge.k-neutral.k-subtle {
+    color: var(--ui-text);
+    background: var(--ui-bg-elevated);
+    box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+  }
+  .k-badge.k-sm {
+    gap: 0.25rem;
+    padding: 0.25rem 0.375rem;
+    border-radius: var(--ui-radius, 0.25rem);
+    font-size: 10px;
+    line-height: 0.75rem;
+  }
+  .k-badge.k-lg {
+    gap: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-sm, 0.875rem);
+    line-height: 1.25rem;
+  }
+
+  /* ── Fields (UInput, USelect, UTextarea) ───────────────────────────────── */
+
+  .k-input,
+  .k-select,
+  .k-textarea {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0.375rem 0.625rem;
+    border: 0;
+    border-radius: calc(var(--ui-radius, 0.25rem) * 1.5);
+    appearance: none;
+    font: inherit;
+    font-size: var(--text-xs, 0.75rem);
+    line-height: 1rem;
+    color: var(--ui-text-highlighted);
+    background: var(--ui-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+    transition: box-shadow var(--default-transition-duration, 150ms);
+  }
+  .k-input::placeholder,
+  .k-textarea::placeholder {
+    color: var(--ui-text-dimmed);
+  }
+  .k-input:focus,
+  .k-select:focus,
+  .k-textarea:focus {
+    outline: none;
+  }
+  .k-input:focus-visible,
+  .k-select:focus-visible,
+  .k-textarea:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--ui-primary);
+  }
+  .k-input:disabled,
+  .k-select:disabled,
+  .k-textarea:disabled {
+    opacity: 0.75;
+    cursor: not-allowed;
+  }
+  .k-input[aria-invalid='true'],
+  .k-select[aria-invalid='true'],
+  .k-textarea[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 1px var(--ui-error);
+  }
+  .k-input[aria-invalid='true']:focus-visible,
+  .k-select[aria-invalid='true']:focus-visible,
+  .k-textarea[aria-invalid='true']:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--ui-error);
+  }
+  .k-textarea {
+    min-height: 4rem;
+    resize: vertical;
+  }
+  /* A chevron drawn from the theme's dimmed text colour (no image to theme). */
+  .k-select {
+    padding-right: 2rem;
+    cursor: pointer;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--ui-text-dimmed) 50%),
+      linear-gradient(135deg, var(--ui-text-dimmed) 50%, transparent 50%);
+    background-position:
+      calc(100% - 0.95rem) 50%,
+      calc(100% - 0.65rem) 50%;
+    background-size: 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+  }
+  .k-select option {
+    color: var(--ui-text);
+    background: var(--ui-bg-elevated);
+  }
+  .k-input.k-xs,
+  .k-select.k-xs,
+  .k-textarea.k-xs {
+    padding: 0.25rem 0.5rem;
+  }
+  .k-select.k-xs {
+    padding-right: 2rem;
+  }
+
+  .k-checkbox {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--ui-primary);
+    cursor: pointer;
+  }
+
+  .k-label {
+    display: block;
+    font-size: var(--text-xs, 0.75rem);
+    font-weight: 500;
+    color: var(--ui-text);
+  }
+  /* A label, its control and an optional .k-field-help / .k-field-error line. */
+  .k-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+  .k-field-help {
+    font-size: var(--text-xs, 0.75rem);
+    color: var(--ui-text-muted);
+  }
+  .k-field-error {
+    font-size: var(--text-xs, 0.75rem);
+    color: var(--ui-error);
+  }
+
+  /* ── Tables (UTable) ───────────────────────────────────────────────────── */
+
+  .k-table-wrap {
+    position: relative;
+    overflow: auto;
+  }
+  .k-table {
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-xs, 0.75rem);
+  }
+  .k-table thead {
+    box-shadow: inset 0 -1px 0 var(--ui-border-accented);
+  }
+  .k-table th {
+    padding: 0.625rem 0.75rem;
+    text-align: left;
+    font-weight: 600;
+    color: var(--ui-text-highlighted);
+    white-space: nowrap;
+  }
+  .k-table td {
+    padding: 0.625rem 0.75rem;
+    color: var(--ui-text-muted);
+    white-space: nowrap;
+  }
+  .k-table tbody tr + tr {
+    border-top: 1px solid var(--ui-border);
+  }
+  .k-table.k-compact th,
+  .k-table.k-compact td {
+    padding: 0.375rem 0.5rem;
+  }
+  .k-table-hover tbody tr:hover {
+    cursor: pointer;
+    background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);
+  }
+  .k-table tbody tr[aria-selected='true'] {
+    background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);
+  }
+  .k-table td.k-table-empty {
+    padding: 1.5rem 1rem;
+    text-align: center;
+    color: var(--ui-text-muted);
+  }
+
+  /* ── Empty states (UEmpty) ─────────────────────────────────────────────── */
+
+  .k-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 1.5rem;
+    text-align: center;
+  }
+  .k-empty.k-outline {
+    border-radius: calc(var(--ui-radius, 0.25rem) * 2);
+    background: var(--ui-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-border);
+  }
+  .k-empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    margin-bottom: 0.25rem;
+    border-radius: 9999px;
+    font-size: 1rem;
+    color: var(--ui-text-muted);
+    background: var(--ui-bg-elevated);
+  }
+  .k-empty-icon > svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .k-empty-title {
+    margin: 0;
+    font-size: var(--text-sm, 0.875rem);
+    font-weight: 500;
+    color: var(--ui-text-highlighted);
+    text-wrap: pretty;
+  }
+  .k-empty-description {
+    max-width: 24rem;
+    margin: 0;
+    font-size: var(--text-xs, 0.75rem);
+    color: var(--ui-text-muted);
+    text-wrap: pretty;
+  }
+  .k-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+  }
+
+  /* ── Layout ────────────────────────────────────────────────────────────── */
+
+  .k-card {
+    overflow: hidden;
+    border-radius: calc(var(--ui-radius, 0.25rem) * 2);
+    background: var(--ui-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-border);
+  }
+  .k-card-header,
+  .k-card-body,
+  .k-card-footer {
+    padding: 0.75rem;
+  }
+  .k-card-header + .k-card-body,
+  .k-card-body + .k-card-footer,
+  .k-card-header + .k-card-footer {
+    border-top: 1px solid var(--ui-border);
+  }
+
+  .k-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .k-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .k-separator {
+    height: 1px;
+    margin: 0;
+    border: 0;
+    background: var(--ui-border);
+  }
+}

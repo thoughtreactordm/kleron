@@ -24,7 +24,8 @@ const LABEL_MAP: Record<string, string> = {
   'kanban-card': 'card',
   'widget-output': 'widget',
   image: 'image',
-  'pasted-text': 'pasted text'
+  'pasted-text': 'pasted text',
+  entity: 'record'
 }
 
 /**

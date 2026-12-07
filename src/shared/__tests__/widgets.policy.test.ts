@@ -3,7 +3,12 @@ import {
   deriveWidgetGrants,
   buildWidgetCsp,
   isSafeWidgetSetting,
-  isAllowedExternalUrl
+  isAllowedExternalUrl,
+  checkWidgetApproval,
+  describeWidgetPermission,
+  diffWidgetPermissions,
+  deriveModelGrants,
+  widgetPermissionList
 } from '../widgetPolicy'
 import { widgetOrigin } from '../widgets'
 
@@ -87,5 +92,119 @@ describe('capability allowlists', () => {
 describe('widgetOrigin', () => {
   it('is the per-id kleron-widget origin', () => {
     expect(widgetOrigin('todo')).toBe('kleron-widget://todo')
+  })
+})
+
+describe('widget consent (W5)', () => {
+  it('flattens permissions to grants: hosts normalized, contextCards on unless false', () => {
+    expect(
+      widgetPermissionList({
+        network: ['https://API.example.com/v1', 'unpkg.com'],
+        'fs.widget': true,
+        'settings.read': false
+      })
+    ).toEqual(['network:api.example.com', 'network:unpkg.com', 'fs.widget', 'contextCards'])
+    expect(widgetPermissionList({ contextCards: false })).toEqual([])
+    expect(widgetPermissionList(undefined)).toEqual(['contextCards'])
+  })
+
+  it('describes every grant in plain language', () => {
+    expect(describeWidgetPermission('network:api.example.com').label).toBe(
+      'Can reach api.example.com'
+    )
+    expect(describeWidgetPermission('fs.widget').label).toBe('Can save files in its own folder')
+    for (const key of ['settings.read', 'shell.openExternal', 'contextCards']) {
+      expect(describeWidgetPermission(key).label).toMatch(/^Can /)
+    }
+  })
+
+  it('diffs approved against current: added, removed, unchanged', () => {
+    expect(
+      diffWidgetPermissions(
+        ['network:a.com', 'fs.widget', 'contextCards'],
+        ['network:a.com', 'network:b.com', 'contextCards']
+      )
+    ).toEqual({
+      added: ['network:b.com'],
+      removed: ['fs.widget'],
+      unchanged: ['network:a.com', 'contextCards']
+    })
+    expect(diffWidgetPermissions(['fs.widget'], ['fs.widget'])).toEqual({
+      added: [],
+      removed: [],
+      unchanged: ['fs.widget']
+    })
+  })
+
+  it('a never-approved widget is new, with every grant added', () => {
+    expect(checkWidgetApproval({ 'fs.widget': true }, undefined)).toEqual({
+      state: 'new',
+      diff: { added: ['fs.widget', 'contextCards'], removed: [], unchanged: [] }
+    })
+  })
+
+  it('an added host needs re-approval; narrowed permissions apply silently', () => {
+    const approved = ['network:a.com', 'fs.widget', 'contextCards']
+    const grown = checkWidgetApproval({ network: ['a.com', 'b.com'], 'fs.widget': true }, approved)
+    expect(grown.state).toBe('expanded')
+    expect(grown.state !== 'approved' && grown.diff.added).toEqual(['network:b.com'])
+    expect(checkWidgetApproval({ network: ['a.com'] }, approved)).toEqual({ state: 'approved' })
+    expect(checkWidgetApproval({ network: ['a.com'], 'fs.widget': true }, approved)).toEqual({
+      state: 'approved'
+    })
+  })
+})
+
+describe('v2 grants (WS3-18)', () => {
+  const perms = { 'model.read': ['kleron.card', 'kleron.doc'] }
+
+  it('derives the read-only model calls only for apiVersion 2', () => {
+    expect([...deriveWidgetGrants(perms, 1)]).toEqual([])
+    const v2 = deriveWidgetGrants(perms, 2)
+    for (const c of [
+      'model.types',
+      'model.query',
+      'model.get',
+      'model.subscribe',
+      'model.unsubscribe',
+      'select',
+      'space'
+    ]) {
+      expect(v2.has(c as never)).toBe(true)
+    }
+  })
+
+  it('needs contextCards for select', () => {
+    const noCards = deriveWidgetGrants({ 'model.read': ['kleron.card'], contextCards: false }, 2)
+    expect(noCards.has('select')).toBe(false)
+    expect(noCards.has('model.query')).toBe(true)
+  })
+
+  it('gives every v2 widget its space and nothing else by default', () => {
+    expect([...deriveWidgetGrants(undefined, 2)]).toEqual(['space'])
+  })
+
+  it('reads the built-in type ids, and none below apiVersion 2', () => {
+    expect([...deriveModelGrants(perms, 2)]).toEqual(['kleron.card', 'kleron.doc'])
+    expect(deriveModelGrants(perms, 1).size).toBe(0)
+  })
+
+  it('lists one consent grant per type read, described in plain language', () => {
+    expect(
+      widgetPermissionList({ 'model.read': ['kleron.doc', 'kleron.card', 'kleron.doc'] })
+    ).toEqual(['model.read:kleron.card', 'model.read:kleron.doc', 'contextCards'])
+    expect(describeWidgetPermission('model.read:kleron.card').label).toBe(
+      'Can read your kanban cards'
+    )
+    expect(describeWidgetPermission('model.read:kleron.doc').label).toBe('Can read your wiki docs')
+  })
+
+  it('asks again when a manifest adds a model type', () => {
+    const approved = widgetPermissionList({ 'model.read': ['kleron.card'] })
+    const status = checkWidgetApproval({ 'model.read': ['kleron.card', 'kleron.doc'] }, approved)
+    expect(status).toEqual({
+      state: 'expanded',
+      diff: expect.objectContaining({ added: ['model.read:kleron.doc'] })
+    })
   })
 })

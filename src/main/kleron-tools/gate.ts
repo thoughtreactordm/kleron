@@ -47,6 +47,8 @@ export interface KleronToolGateInput {
   previewAllowEvaluate: boolean
   /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
+  /** Widget dev mode (`widgets.devMode`): agents get kleron_widget_reload and kleron_widget_logs. */
+  widgetDevMode?: boolean
   /** Familiar is on (`familiar.enabled`): chats get the hand-off tools (sidekick §4.8). */
   familiarEnabled?: boolean
   /**
@@ -126,6 +128,7 @@ export function kleronToolGateInput(opts: {
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
     previewAllowInput: safeBool('agents.preview.allowInput', false),
+    widgetDevMode: safeBool('widgets.devMode', false),
     familiarEnabled: safeBool('familiar.enabled', false)
   }
 }
@@ -221,4 +224,7 @@ export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
 export const gateChecks = (g: KleronToolGateInput): boolean => !!g.checksFile && !g.hub
+
+/** The widget dev loop tools (WS3-21): only while the user has widget dev mode on. */
+export const gateWidgetDev = (g: KleronToolGateInput): boolean => !!g.widgetDevMode
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled

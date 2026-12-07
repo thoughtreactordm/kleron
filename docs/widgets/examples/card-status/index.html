@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The SDK must load before any widget code. -->
+    <script src="/__kleron.js"></script>
+    <!-- The UI kit: k- classes styled like Kleron's own controls, in its theme. -->
+    <link
+      rel="stylesheet"
+      href="/__kleron.css"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      #statuses {
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      #statuses button[aria-pressed='true'] {
+        outline: 2px solid var(--ui-primary);
+      }
+      li {
+        cursor: pointer;
+        padding: 2px 0;
+      }
+      li:hover {
+        color: var(--ui-primary);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="k-row">
+      <strong
+        id="space"
+        class="k-highlighted"
+      ></strong>
+      <span
+        id="total"
+        class="k-muted"
+      ></span>
+    </header>
+    <div
+      id="statuses"
+      class="k-row"
+    ></div>
+    <ul id="cards"></ul>
+    <!-- Inline scripts are blocked by the widget CSP: code lives in its own file. -->
+    <script src="app.js"></script>
+  </body>
+</html>

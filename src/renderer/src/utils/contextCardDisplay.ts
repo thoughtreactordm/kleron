@@ -12,7 +12,8 @@ export const CONTEXT_CARD_ICONS: Record<ContextCardType, string> = {
   'kanban-card': 'i-lucide-kanban',
   'widget-output': 'i-lucide-layout-grid',
   image: 'i-lucide-image',
-  'pasted-text': 'i-lucide-clipboard-paste'
+  'pasted-text': 'i-lucide-clipboard-paste',
+  entity: 'i-lucide-table-properties'
 }
 
 export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
@@ -25,7 +26,8 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'kanban-card': 'Card',
   'widget-output': 'Widget',
   image: 'Image',
-  'pasted-text': 'Pasted Text'
+  'pasted-text': 'Pasted Text',
+  entity: 'Record'
 }
 
 const EXCERPT_MAX_LINES = 8

@@ -188,6 +188,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `notifications.os.enabled` (WS34-1) | min lite | spec-notifications §3.3: every mode wants to hear when an agent waits on it. On by default. |
 | `notifications.ntfy.enabled` (WS34-4) | min nimble | spec-notifications §3.3: phone pushes need an external relay and a phone app, which is setup Lite doesn't ask for. Off by default, so no mode changes it. `lite` stays the alternative if phone pushes should be part of the simplest mode (spec-notifications §7). |
 | `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
+| ~~`panels.enabled.inspector`~~ (WS3-16, WS3-19; removed 2026-12-06 with the panel) | min nimble | spec-widget-sdk-inspectors W11 and §8: Advanced until a second project domain was validated. The worldbuilding vault held up in WS3-19, so it moved to Nimble. Lite waits on the vault findings §8 1–3 (duplicate basenames, where creates land, file-name ids). |
 | Delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |
 

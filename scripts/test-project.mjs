@@ -27,6 +27,8 @@
  *     a stale anchor (Missing anchors footer), a planning card citing its plan
  *     section (the plan excerpt in a planned card's agent context, WS43-5)
  *   - `notes`: a second doc linking into the spec (backlinks)
+ *   - the card-status example widget (docs/widgets/examples) as a project
+ *     widget, reading the board through the built-in `kleron.card` type
  */
 
 import fs from 'node:fs'
@@ -40,6 +42,7 @@ import { CHECKS_FILE, serializeChecksFile, suggestChecksFile } from '../src/shar
 
 const MARKER = '.kleron-test-project'
 const target = path.resolve(process.argv[2] ?? path.join(os.homedir(), 'kleron-test-project'))
+const repo = path.resolve(import.meta.dirname, '..')
 
 // ── Safety: only ever replace our own project ────────────────────────────────
 if (fs.existsSync(target)) {
@@ -69,6 +72,9 @@ write(
 
 A throwaway project for trying Kleron features. Rebuild it with
 \`npm run test-project\` from the Kleron repo (this wipes local changes).
+
+\`.kleron/widgets/card-status\` is a project widget that reads the board.
+Trust it in Settings → Widgets, then open it from the command palette.
 `
 )
 const scripts = {
@@ -146,6 +152,12 @@ for (const file of fs.readdirSync('src')) {
 process.exit(failed ? 1 : 0)
 `
 )
+
+// ── Widget: the card-status example, as a project widget ─────────────────────
+const example = path.join(repo, 'docs/widgets/examples/card-status')
+for (const file of fs.readdirSync(example)) {
+  write(`.kleron/widgets/card-status/${file}`, fs.readFileSync(path.join(example, file)))
+}
 
 // ── .kleron ──────────────────────────────────────────────────────────────────
 const root = () => target

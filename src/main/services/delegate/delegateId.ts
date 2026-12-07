@@ -70,7 +70,7 @@ function antigravityExcluded(id: string): DelegateIdError {
     'excluded',
     `"${id}" can't run as a delegate. Gemini delegates need Antigravity turned on and a ` +
       "Gemini API key or Vertex sign-in (Antigravity's terms don't allow an agent to drive a " +
-      'Google subscription): set both up in Settings → Agent runtimes → Antigravity, pick a ' +
+      'Google subscription): set both up in Settings → Providers → Antigravity, pick a ' +
       'model from another brand, or remove this one from the routing profile in Settings → Routing.',
     ANTIGRAVITY_DELEGATE_NOTE
   )

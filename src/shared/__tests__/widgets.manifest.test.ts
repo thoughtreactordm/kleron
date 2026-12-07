@@ -4,6 +4,7 @@ import {
   widgetHasPanelSurface,
   widgetHasGadgetSurface,
   evaluateRule,
+  BUILTIN_WIDGET_IDS,
   type WidgetManifest
 } from '../widgets'
 import { validateWidgetManifest, isSafeRelativePath } from '../widgetPolicy'
@@ -29,9 +30,10 @@ describe('validateWidgetManifest', () => {
     if (result.ok) expect(result.manifest.id).toBe('demo')
   })
 
-  it('requires apiVersion === 1 (clean break, no pre-v1 adapter)', () => {
+  it('requires apiVersion 1 or 2 (clean break, no pre-v1 adapter)', () => {
     expect(validateWidgetManifest(demo({ apiVersion: undefined }), 'demo').ok).toBe(false)
-    expect(validateWidgetManifest(demo({ apiVersion: 2 }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ apiVersion: 3 }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ apiVersion: 2 }), 'demo').ok).toBe(true)
     const r = validateWidgetManifest(demo({ apiVersion: undefined }), 'demo')
     expect(r.ok ? '' : r.error).toMatch(/apiVersion/)
   })
@@ -51,7 +53,16 @@ describe('validateWidgetManifest', () => {
   it('rejects a collision with a builtin id (builtins win)', () => {
     const r = validateWidgetManifest(demo({ id: 'todo' }), 'todo')
     expect(r.ok).toBe(false)
-    expect(r.ok ? '' : r.error).toMatch(/built-in/)
+    expect(r.ok ? '' : r.error).toBe(
+      'id "todo" is reserved by a built-in widget. Rename the folder and its manifest id'
+    )
+  })
+
+  it('names the clash for every reserved builtin id', () => {
+    for (const id of BUILTIN_WIDGET_IDS) {
+      const r = validateWidgetManifest(demo({ id }), id)
+      expect(r.ok ? '' : r.error).toContain(`"${id}" is reserved`)
+    }
   })
 
   it('fails closed on an unknown permission key', () => {
@@ -266,5 +277,58 @@ describe('evaluateRule (badge color rules)', () => {
     expect(evaluateRule(data, 'label == 1')).toBe(false)
     expect(evaluateRule(data, 'missing > 0')).toBe(false)
     expect(evaluateRule(data, 'nonsense')).toBe(false)
+  })
+})
+
+describe('validateWidgetManifest v2 (WS3-18)', () => {
+  const v2 = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+    demo({ apiVersion: 2, ...overrides })
+  const error = (raw: Record<string, unknown>): string => {
+    const r = validateWidgetManifest(raw, 'demo')
+    return r.ok ? '' : r.error
+  }
+
+  it('accepts model.read of the built-in types', () => {
+    const r = validateWidgetManifest(
+      v2({ permissions: { 'model.read': ['kleron.card', 'kleron.doc'], contextCards: true } }),
+      'demo'
+    )
+    expect(r.ok).toBe(true)
+  })
+
+  it('rejects model permissions on a v1 manifest', () => {
+    expect(error(demo({ permissions: { 'model.read': ['kleron.card'] } }))).toMatch(
+      /apiVersion": 2/
+    )
+  })
+
+  it('rejects anything but a list of the built-in types', () => {
+    expect(error(v2({ permissions: { 'model.read': 'kleron.card' } }))).toMatch(/kleron\.card/)
+    expect(error(v2({ permissions: { 'model.read': ['product'] } }))).toMatch(/kleron\.card/)
+  })
+
+  it('treats model.write as an unknown key: widgets only read', () => {
+    expect(error(v2({ permissions: { 'model.write': ['kleron.card'] } }))).toMatch(
+      /unknown permission/
+    )
+  })
+
+  it('still fails closed on an unknown permission key in v2', () => {
+    expect(error(v2({ permissions: { 'model.delete': ['x'] } }))).toMatch(/unknown permission/)
+  })
+
+  it('allows panel.singleton: false only in v2', () => {
+    const panel = { panel: { singleton: false } }
+    expect(validateWidgetManifest(v2(panel), 'demo').ok).toBe(true)
+    expect(error(demo(panel))).toMatch(/singleton/)
+    expect(error(v2({ panel: { singleton: 'no' } }))).toMatch(/singleton/)
+  })
+
+  it('leaves a v1 manifest valid exactly as before', () => {
+    const v1 = demo({
+      permissions: { network: ['api.example.com'], 'fs.widget': true, contextCards: false },
+      panel: { singleton: true }
+    })
+    expect(validateWidgetManifest(v1, 'demo').ok).toBe(true)
   })
 })

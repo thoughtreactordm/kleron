@@ -27,7 +27,7 @@ const LEGACY_ROUTER_KEYS = {
   escalateOnFailure: 'agents.delegator.router.escalateOnFailure'
 } as const
 
-/** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
+/** Keys no longer in the schema (most the CodeMirror editor has no equivalent for). Dropped on first read. */
 const REMOVED_KEYS = [
   // Gated a theme path that died with the previous engine. The CodeMirror theme always derives from
   // the UI palette, so the switch could not turn "match the UI" off.
@@ -44,7 +44,9 @@ const REMOVED_KEYS = [
   'editor.formatOnType',
   'editor.snippetSuggestions',
   'editor.parameterHints',
-  'editor.inlayHints'
+  'editor.inlayHints',
+  // The Inspector panel, removed with the declared project model (2026-12-06).
+  'panels.enabled.inspector'
 ] as const
 
 /**

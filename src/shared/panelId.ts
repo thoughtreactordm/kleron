@@ -12,6 +12,8 @@
  *    id is carried through so restore can re-open the right widget (WS3-4).
  *  - `kanbanCard:<taskId>`  — a kanban card opened in its own native Dockview
  *    tab. The kind is `kanbanCard` and the task id is carried through (WS51-4).
+ *  - `widget:<widgetId>:<n>` — a further instance of a `singleton: false`
+ *    widget (WS3-18, W7). Widget ids never contain a colon.
  *  - `<kind>-<n>`            — a numeric multi-instance panel (`editor-2`).
  *  - `<kind>`               — a singleton / primary panel (`explorer`, `chat`).
  *
@@ -53,7 +55,7 @@ export function parsePanelId(id: string): ParsedPanelId {
       return { kind: 'chat', instanceId: id, conversationId: id.slice(colon + 1) }
     }
     if (prefix === 'widget') {
-      return { kind: 'widget', instanceId: id, widgetId: id.slice(colon + 1) }
+      return { kind: 'widget', instanceId: id, widgetId: id.slice(colon + 1).split(':')[0] }
     }
     if (prefix === 'kanbanCard') {
       return { kind: 'kanbanCard', instanceId: id, taskId: id.slice(colon + 1) }
@@ -80,6 +82,16 @@ export function isChatPanelId(id: string): boolean {
 /** The canonical Dockview panel id for a widget docked as a panel. */
 export function widgetPanelId(widgetId: string): string {
   return `widget:${widgetId}`
+}
+
+/** The id of a widget's `n`th panel (n ≥ 2); the first is {@link widgetPanelId}. */
+export function widgetInstancePanelId(widgetId: string, n: number): string {
+  return `${widgetPanelId(widgetId)}:${n}`
+}
+
+/** True when `id` is a further instance (`widget:<widgetId>:<n>`), not the first panel. */
+export function isWidgetInstancePanelId(id: string): boolean {
+  return /^widget:[^:]+:\d+$/.test(id)
 }
 
 /** True when `id` names a widget panel (`widget:<widgetId>`). */

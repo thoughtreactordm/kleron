@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { parsePanelId, panelKind, widgetPanelId, isWidgetPanelId } from '../panelId'
+import {
+  parsePanelId,
+  panelKind,
+  widgetPanelId,
+  isWidgetPanelId,
+  widgetInstancePanelId,
+  isWidgetInstancePanelId
+} from '../panelId'
 import { PANEL_METADATA } from '../panels'
 
 describe('widget panel ids (WS3-4)', () => {
@@ -43,5 +50,20 @@ describe('layout restore contract (referencesUnknownPanel)', () => {
 
   it('still reports a genuinely unknown kind as missing', () => {
     expect(PANEL_METADATA[panelKind('cmlab-3')]).toBeUndefined()
+  })
+})
+
+describe('widget instance panel ids (WS3-18, W7)', () => {
+  it('mints widget:<id>:<n> and parses the widget id back out', () => {
+    const id = widgetInstancePanelId('shop', 2)
+    expect(id).toBe('widget:shop:2')
+    expect(parsePanelId(id)).toEqual({ kind: 'widget', instanceId: id, widgetId: 'shop' })
+    expect(panelKind(id)).toBe('widget')
+  })
+
+  it('tells a further instance from the first panel', () => {
+    expect(isWidgetInstancePanelId('widget:shop:3')).toBe(true)
+    expect(isWidgetInstancePanelId('widget:shop')).toBe(false)
+    expect(isWidgetInstancePanelId('widget:my-2')).toBe(false)
   })
 })
