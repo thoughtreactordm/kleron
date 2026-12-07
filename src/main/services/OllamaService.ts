@@ -397,15 +397,17 @@ export class OllamaService {
 
   /** The auto-start in flight, shared by every call that hits a refused connection. */
   private autoStart: Promise<void> | null = null
-  /** When the last auto-start failed; calls inside the cooldown fail at once. */
-  private autoStartFailedAt = 0
+  /** The last failed auto-start; calls inside the cooldown fail at once with the same error. */
+  private autoStartFailure: { at: number; error: unknown } | null = null
 
   private async tryAutoStart(): Promise<void> {
-    if (Date.now() - this.autoStartFailedAt < 60_000) throw new OllamaNotReadyError()
+    const failure = this.autoStartFailure
+    // The same error, so "not installed" stays "not installed" for the whole cooldown.
+    if (failure && Date.now() - failure.at < 60_000) throw failure.error
     this.autoStart ??= this.startOllama()
-      .catch((err) => {
-        this.autoStartFailedAt = Date.now()
-        throw err
+      .catch((error) => {
+        this.autoStartFailure = { at: Date.now(), error }
+        throw error
       })
       .finally(() => {
         this.autoStart = null
