@@ -80,6 +80,9 @@ export function serveWidgetRequest(url: string): Response {
   const id = parsed.hostname
   if (!isValidWidgetId(id)) return text(400, 'Invalid widget id')
   if (!widgetRegistry.has(id)) return text(404, 'Unknown widget')
+  // A project widget whose folder changed since it was trusted is revoked here
+  // (W4): not one byte of the new content is served.
+  if (!widgetRegistry.verify(id)) return text(403, 'Widget changed since it was trusted')
 
   const csp = widgetRegistry.cspFor(id)
   let rel: string

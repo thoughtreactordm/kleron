@@ -49,8 +49,15 @@
               size="sm"
             />
             <UBadge
+              v-else-if="row.original.approval?.state === 'changed'"
+              label="Changed since trusted"
+              color="warning"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
               v-else-if="row.original.approval"
-              label="Needs approval"
+              :label="row.original.project ? 'Not trusted' : 'Needs approval'"
               color="neutral"
               variant="subtle"
               size="sm"
@@ -99,12 +106,12 @@
           class="space-y-3"
         >
           <UAlert
-            v-if="item.approval?.state === 'expanded'"
-            color="warning"
+            v-if="reviewAlert(item)"
+            :color="item.approval?.state === 'new' ? 'neutral' : 'warning'"
             variant="subtle"
             icon="i-lucide-shield-alert"
-            title="Needs re-approval"
-            description="It now asks for more than you approved, so it stays off until you review the change."
+            :title="reviewAlert(item)?.title"
+            :description="reviewAlert(item)?.description"
             :actions="[
               {
                 label: 'Review',
@@ -125,8 +132,14 @@
           />
           <WidgetPermissionList
             :grants="item.grants ?? []"
-            :added="item.approval?.state === 'expanded' ? item.approval.diff.added : undefined"
-            :removed="item.approval?.state === 'expanded' ? item.approval.diff.removed : undefined"
+            :added="
+              item.approval && item.approval.state !== 'new' ? item.approval.diff.added : undefined
+            "
+            :removed="
+              item.approval && item.approval.state !== 'new'
+                ? item.approval.diff.removed
+                : undefined
+            "
           />
         </div>
         <UAlert
@@ -157,6 +170,8 @@
       :author="consent.author"
       :grants="consent.grants ?? []"
       :expanded="consent.approval?.state === 'expanded'"
+      :changed="consent.approval?.state === 'changed'"
+      :trust-from="consent.project?.spaceName"
       :added="consent.approval?.diff.added"
       :removed="consent.approval?.diff.removed"
       :busy="approving"
@@ -173,6 +188,7 @@ import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
+import type { WidgetProjectInfo } from '@shared/widgets'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
@@ -203,6 +219,8 @@ interface WidgetRow {
   approval?: WidgetInstance['approval']
   /** Non-fatal manifest problems, such as model types the project lacks. */
   warnings?: string[]
+  /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
+  project?: WidgetProjectInfo
 }
 
 function widgetRow(w: WidgetInstance): WidgetRow {
@@ -214,13 +232,44 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     name: m.name,
     author: m.author,
     icon: m.icon,
-    detail: `by ${m.author} · ${m.type === 'thin' ? 'Status' : 'Interactive'}`,
+    detail: [
+      `by ${m.author}`,
+      m.type === 'thin' ? 'Status' : 'Interactive',
+      ...(w.project ? [`from ${w.project.spaceName}`] : [])
+    ].join(' · '),
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
     url: m.url,
     grants: custom ? widgetPermissionList(m.permissions) : undefined,
     approval: w.approval,
-    warnings: w.warnings
+    warnings: w.warnings,
+    project: w.project
+  }
+}
+
+/** The alert over a custom widget's permissions that leads to its consent step. */
+function reviewAlert(row: WidgetRow): { title: string; description: string } | null {
+  switch (row.approval?.state) {
+    case 'expanded':
+      return {
+        title: 'Needs re-approval',
+        description:
+          'It now asks for more than you approved, so it stays off until you review the change.'
+      }
+    case 'changed':
+      return {
+        title: 'Changed since you trusted it',
+        description: 'Its files changed, so it stays off until you review it again.'
+      }
+    case 'new':
+      return row.project
+        ? {
+            title: 'Not trusted',
+            description: `${row.project.spaceName} ships this widget. It won't run until you trust it.`
+          }
+        : null
+    default:
+      return null
   }
 }
 
@@ -240,17 +289,23 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       name: s.name,
       author: '',
       icon: 'i-lucide-puzzle',
-      detail: `~/.kleron/widgets/${s.id}`,
+      detail: s.project
+        ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
+        : `~/.kleron/widgets/${s.id}`,
       problem: s.reason,
       folder: s.id
     }))
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
     { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },
+    // Project-local widgets (W4): only while a live space ships some.
+    ...(rows.some((r) => r.project)
+      ? [{ id: 'project', label: 'From projects', items: rows.filter((r) => r.project) }]
+      : []),
     {
       id: 'custom',
       label: 'Custom',
-      items: rows.filter((r) => r.kind === 'custom'),
+      items: rows.filter((r) => r.kind === 'custom' && !r.project),
       empty: {
         icon: 'i-lucide-puzzle',
         title: 'No custom widgets',
