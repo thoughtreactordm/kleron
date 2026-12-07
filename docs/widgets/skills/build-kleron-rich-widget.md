@@ -77,17 +77,19 @@ Options:
 Ask: "How do you want to style the flyout? This chooses the files to generate."
 
 Options:
-1. **Native Kleron style** — Theme CSS variables the SDK applies. No build step.
-2. **Plain CSS + vanilla JS** — Your own layout in one file. No build step. Same theme variables.
+1. **Kleron UI kit (default)** — Ready-made `k-` classes for buttons, inputs, tables, badges, and empty states. They follow the app theme. No build step.
+2. **Plain CSS + vanilla JS** — Your own layout in one file. No build step. Same theme variables. The UI kit is still available.
 3. **Vue 3** — Vite build. The output is one IIFE bundle.
 4. **React** — Vite build. The output is one IIFE bundle.
 5. **Svelte** — Vite build. The output is one IIFE bundle.
 
-→ Store as `styleApproach` ∈ `native | vanilla | vue | react | svelte`.
+→ Store as `styleApproach` ∈ `native | vanilla | vue | react | svelte`. `native` is the UI kit option. If the user has no preference, use `native`.
 
 When they choose native or vanilla, tell them before the next question:
 
-> The SDK writes the current theme onto the widget document and updates it when the theme or color mode changes. Style with `var(--ui-bg)`, `var(--ui-bg-elevated)`, `var(--ui-text)`, `var(--ui-text-muted)`, `var(--ui-border)`, `var(--ui-primary)`, `var(--radius-md)`, `var(--font-sans)`, and `var(--text-sm)`. Leave the page background unset so the flyout or panel surface shows through. Support light and dark. For canvas or chart colors, call `kleron.onTheme(({ colorMode, vars }) => …)` and read `vars['--ui-primary']`. The document origin is `kleron-widget://<id>`. Never read `window.parent`.
+> Kleron serves a UI kit stylesheet at `kleron-widget://<id>/__kleron.css`. The page Kleron wraps around `index.js` already links it. Use its classes instead of writing CSS for common controls: buttons `.k-btn` (variants `.k-outline`, `.k-soft`, `.k-subtle`, `.k-ghost`, `.k-link`; colors `.k-secondary`, `.k-success`, `.k-info`, `.k-warning`, `.k-error`, `.k-neutral`; sizes `.k-xs`, `.k-lg`, `.k-square` for icon-only), badges `.k-badge`, fields `.k-input`, `.k-select`, `.k-textarea`, `.k-checkbox`, `.k-label`, `.k-field`, tables `.k-table` inside `.k-table-wrap`, empty states `.k-empty`, and layout `.k-card`, `.k-stack`, `.k-row`, `.k-separator`. The kit is in `@layer kleron`, so your own CSS always wins. Write your own CSS only for layout specific to the widget.
+>
+> The SDK writes the current theme onto the widget document and updates it when the theme or color mode changes. In your own CSS, use `var(--ui-bg)`, `var(--ui-bg-elevated)`, `var(--ui-text)`, `var(--ui-text-muted)`, `var(--ui-border)`, `var(--ui-primary)`, `var(--radius-md)`, `var(--font-sans)`, and `var(--text-sm)`. Never use hex colors. Leave the page background unset so the flyout or panel surface shows through. Light and dark work without extra code. For canvas or chart colors, call `kleron.onTheme(({ colorMode, vars }) => …)` and read `vars['--ui-primary']`. The document origin is `kleron-widget://<id>`. Never read `window.parent`.
 
 When they choose vue, react, or svelte, ask:
 
@@ -191,6 +193,17 @@ Options:
 → On focus: `refresh.onFocus = true`. The host also sends `host:refresh` when the Kleron window regains focus.
 → The widget handles both with `kleron.onRefresh`. Do not add a second timer for the same schedule.
 
+**Q14a — Project records** (multiple choice)
+Ask: "Does the widget read the project's records (for example tasks or characters defined in `.kleron/model.json`)?"
+Options:
+- No
+- Yes — read only
+- Yes — read and write
+
+→ If yes, explain: "This needs `"apiVersion": 2` and a `model.read` permission listing the type ids. Type ids come from the project's `.kleron/model.json`. An agent can list them with the `kleron_model_types` tool." Ask for the type ids, one per line.
+→ Store `permissions["model.read"] = ["<typeId>", …]`. For read and write, also store `permissions["model.write"] = ["<typeId>", …]`.
+→ Scaffold with `kleron.model.query({ typeId, limit })` to list records, `kleron.model.subscribe(typeId, cb)` to re-read on changes (it returns an unsubscribe function), and `kleron.select(ref)` to show a record in Kleron's selection. For writes, use `kleron.model.write(ref, patch)` and check `ok` on the result.
+
 ## Phase 6 — Context menu
 
 **Q15 — Context menu** (multiple choice)
@@ -208,7 +221,7 @@ Show a short summary and wait for confirmation before writing files.
 
 ### Manifest
 
-`type` is `"rich"`. Always include `"apiVersion": 1` and a `trigger` object (`{}` when every trigger field was skipped). Omit keys the user skipped. Omit `action` — it is rejected on rich widgets. Pretty-print with 2-space indent.
+`type` is `"rich"`. Always include `"apiVersion": 2` (version 1 still loads, but new widgets use 2) and a `trigger` object (`{}` when every trigger field was skipped). Omit keys the user skipped. Omit `action` — it is rejected on rich widgets. Pretty-print with 2-space indent.
 
 Checklist:
 - `id` matches `^[a-z][a-z0-9-]*$`, is not `clock`, `todo`, or `pokemon`, and equals the folder name
@@ -218,6 +231,7 @@ Checklist:
 - Badge colors are only the seven names above; `when` is `<dataKey> <op> <number>`
 - `refresh.interval`, when set, is a number of milliseconds ≥ 1000
 - `permissions.network`, when set, is an array of hostnames
+- `permissions["model.read"]` and `permissions["model.write"]`, when set, are arrays of type ids, and `apiVersion` is 2
 - `panel.defaultSlot`, when set, is `left`, `right`, or `bottom`
 - Framework generate: `"entry": "dist/index.js"`. Native and vanilla: omit `entry` (the host loads `index.js`)
 
@@ -225,7 +239,8 @@ Checklist:
 
 Apply these in every template. Do not hard-code a color palette.
 
-- Use `var(--ui-bg)`, `var(--ui-bg-elevated)`, `var(--ui-text)`, `var(--ui-text-muted)`, `var(--ui-border)`, `var(--ui-primary)`, `var(--radius-md)`, `var(--font-sans)`, `var(--text-sm)`.
+- Prefer the UI kit (`/__kleron.css`) classes for buttons, inputs, tables, badges, and empty states. Write your own CSS only for layout specific to the widget. The kit sits in `@layer kleron`, so your CSS wins without extra specificity.
+- In your own CSS, use `var(--ui-bg)`, `var(--ui-bg-elevated)`, `var(--ui-text)`, `var(--ui-text-muted)`, `var(--ui-border)`, `var(--ui-primary)`, `var(--radius-md)`, `var(--font-sans)`, `var(--text-sm)`.
 - Leave the page background unset. The iframe is transparent.
 - Support light and dark. The SDK sets `color-scheme` and a `light` or `dark` class on `<html>`.
 - For colors read from JavaScript, call `kleron.onTheme`. It returns an unsubscribe function and fires immediately when a theme is already available.
@@ -233,9 +248,9 @@ Apply these in every template. Do not hard-code a color palette.
 
 ### Entry rules
 
-Prefer no `index.html`. Kleron then wraps `entry` (default `index.js`) in a page that loads `/__kleron.js` and then the entry as a classic script. The wrapper body already uses Kleron's font, text size, and text color. The built script must be one IIFE with no `import` and no `export`.
+Prefer no `index.html`. Kleron then wraps `entry` (default `index.js`) in a page that loads `/__kleron.js`, links the UI kit `/__kleron.css`, and then loads the entry as a classic script. The wrapper body already uses Kleron's font, text size, and text color. The built script must be one IIFE with no `import` and no `export`.
 
-Write a root `index.html` only when the widget needs ES modules. `/__kleron.js` goes in `<head>` before any widget code:
+Write a root `index.html` only when the widget needs ES modules. `/__kleron.js` goes in `<head>` before any widget code. Link `/__kleron.css` right after it:
 
 ```html
 <!doctype html>
@@ -243,6 +258,7 @@ Write a root `index.html` only when the widget needs ES modules. `/__kleron.js` 
 <head>
   <meta charset="utf-8">
   <script src="/__kleron.js"></script>
+  <link rel="stylesheet" href="/__kleron.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -259,24 +275,36 @@ Call `kleron.setData` at startup with every trigger bind key. If the description
 
 ### Template: `native` and `vanilla`
 
-Write one `index.js`. Vanilla uses the same script with a fuller layout stylesheet. No hex, `rgb`, or `hsl` colors.
+Write one `index.js`. Kleron's wrapper page already links `/__kleron.css`, so use `k-` classes for controls. Vanilla uses the same script with a fuller layout stylesheet. In your own CSS use only `var(--ui-*)` variables: no hex, `rgb`, or `hsl` colors.
 
 ```js
 (function () {
+  // Layout only. Buttons, inputs, tables, badges, and empty states come from the UI kit.
   var style = document.createElement('style')
   style.textContent = [
-    'body { margin: 0; color: var(--ui-text); font-family: var(--font-sans); font-size: var(--text-sm); }',
-    '.card { background: var(--ui-bg-elevated); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: var(--radius-md); padding: 12px; }',
-    '.muted { color: var(--ui-text-muted); }'
+    'body { margin: 0; padding: 12px; }',
+    '.panel { display: flex; flex-direction: column; gap: 8px; }',
+    '.panel-box { border: 1px solid var(--ui-border); border-radius: var(--radius-md); padding: 12px; }'
   ].join('\n')
   document.head.appendChild(style)
 
   var root = document.createElement('div')
-  root.className = 'card'
+  root.className = 'panel'
   // DOM from the user's description. Do not set a background on html or body.
+  root.innerHTML =
+    '<div class="k-empty">' +
+    '<p class="k-empty-title">Nothing here yet</p>' +
+    '<p class="k-empty-description">Describe the empty state for this widget.</p>' +
+    '<div class="k-empty-actions"><button class="k-btn k-soft k-xs" id="action">Refresh</button></div>' +
+    '</div>'
   document.body.appendChild(root)
+  document.getElementById('action').addEventListener('click', function () { /* TODO */ })
 
   kleron.setData({ /* every trigger bind key */ })
+  // When the widget reads project records (apiVersion 2, model.read):
+  // kleron.model.query({ typeId: '<typeId>', limit: 50 }).then(function (page) { /* render page.records */ })
+  // kleron.model.subscribe('<typeId>', function () { /* re-run the query */ })
+  // kleron.select({ typeId: '<typeId>', recordId: '<id>' }) shows a record in Kleron's selection.
   kleron.onTheme(function (theme) {
     // theme.colorMode is "light" or "dark". theme.vars["--ui-primary"] for canvas or charts.
   })
@@ -289,7 +317,7 @@ When network is set, add `fetchData` to the first allowed host, call it immediat
 
 ### Template: Vue, React, or Svelte
 
-Generate this only when `buildSetup === "generate"`. The host loads `dist/index.js` and no stylesheet, so inject CSS from the entry script. Do not add a component `<style>` block and do not import a CSS file. Bundle every dependency (`rollupOptions.external` is `[]`). The built file must contain no `import`.
+Generate this only when `buildSetup === "generate"`. The host loads `dist/index.js`. With no `index.html`, Kleron's wrapper page links `/__kleron.css`. If you ship your own built `index.html`, it must load `/__kleron.js` first and then link `/__kleron.css` in `<head>`. Components use the same `k-` classes as the vanilla template (`k-btn`, `k-input`, `k-table`, `k-badge`, `k-empty`, and so on). Widget-specific layout CSS must still be injected from the entry script: do not add a component `<style>` block and do not import a CSS file. Bundle every dependency (`rollupOptions.external` is `[]`). The built file must contain no `import`.
 
 `vite.config.js`. Fill in the two framework-specific lines from the table below:
 
@@ -325,6 +353,8 @@ export default defineConfig({
 | Svelte | `import { svelte } from '@sveltejs/vite-plugin-svelte'` | `svelte({ emitCss: false })` | `src/index.js` |
 
 `emitCss: false` keeps any Svelte component styles inside the bundle, which matters because the host never loads a separate CSS file. `package.json` name is the widget id, `"private": true`, scripts `"build": "vite build"` and `"dev": "vite build --watch"`. Dependencies: Vue `vue` + `@vitejs/plugin-vue`; React `react` + `react-dom` + `@vitejs/plugin-react`; Svelte 5 `svelte@^5` + `@sveltejs/vite-plugin-svelte`; Svelte 4 `svelte@^4` + the matching plugin. Dev dependency `vite`.
+
+For TypeScript entries, save the SDK types next to the source. Kleron serves them at `kleron-widget://<id>/__kleron.d.ts`, and the same file is `packages/widget-testing/kleron-widget.d.ts` in the Kleron repo. Add `/// <reference path="./kleron-widget.d.ts" />` to the entry file. Then `kleron` and `window.kleron` are typed. Use only members that appear in that file.
 
 Entry files pass `window.kleron` in. Insert the style element from the native template before mounting. Do not set a page background.
 
@@ -375,7 +405,17 @@ Kleron loads `dist/index.js`. Rebuild after source changes. `npm run dev` watche
 - Reload with **Settings → Widgets → Reload**, or the palette command **Widgets: Reload Custom Widgets** (it can be bound as a shortcut). No restart. An enabled widget keeps running in the background, so badges update before the flyout opens. Turning it off stops the iframe; turning it on starts a fresh one.
 - A rejected manifest is listed under **Skipped** with the validation error.
 - "Failed to load" means `/__kleron.js` never ran. In DevTools, inspect the `kleron-widget://<id>` frame.
-- Point them at `docs/widgets/README.md` for the API.
+- Point them at `docs/widgets/README.md` for the API. Agents can also read the reference with `kleron_wiki_read` and name `widget-sdk-reference`.
+
+**Check it works**
+
+1. In Kleron, open Settings → Widgets and turn on **Widget dev mode**.
+2. Approve the widget's permissions there. Custom widgets do not run until approved.
+3. After each edit, an agent can call `kleron_widget_reload` with the widget id. It reports what the widget logged while starting.
+4. To read console output, uncaught errors, and unhandled rejections, an agent calls `kleron_widget_logs` (`id`, optional `level` of `"error"` or `"warning"`, `limit`, `clear`).
+5. `kleron.log(...)` writes to that log in dev mode and does nothing otherwise.
+
+For unit tests, the mock host `@kleron/widget-testing` (`packages/widget-testing` in the Kleron repo) gives `createMockHost({ permissions, model, files, settings })`. Its `kleron` object has the same members and the same permission errors as the real SDK, so widget logic can be tested with vitest.
 
 </process>
 
