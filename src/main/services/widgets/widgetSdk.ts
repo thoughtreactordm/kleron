@@ -10,6 +10,10 @@
 // the widget runs executes inside the sandboxed iframe on its own
 // `kleron-widget://<id>` origin.
 //
+// Inbound messages are accepted only from the parent window itself
+// (`e.source === parent`) with the origin it posts from (inboundOrigin): the
+// renderer's origin in dev, the opaque "null" in the built `file://` app.
+//
 // Theming: the host answers `widget:ready` with `host:theme` (WidgetTheme) and
 // re-sends it on every theme change. The SDK writes its vars onto `<html>` and
 // sets `color-scheme` plus a `dark`/`light` class, so plain CSS can use
@@ -39,12 +43,14 @@ export function widgetSdkSource(
 ): string {
   const ID = JSON.stringify(id)
   const PARENT = JSON.stringify(parentOrigin)
+  const INBOUND = JSON.stringify(inboundOrigin(parentOrigin))
   const MODE = JSON.stringify(colorMode)
   const v2 = apiVersion === 2 ? V2_MEMBERS : ''
   const dev = devMode ? DEV_MEMBERS : ''
   return `(function(){
   var ID = ${ID};
   var PARENT = ${PARENT};
+  var INBOUND = ${INBOUND};
   var seq = 0;
   var pending = {};
   var REQUEST_TIMEOUT_MS = 30000;
@@ -127,7 +133,10 @@ export function widgetSdkSource(
 ${v2}${dev}
 
   window.addEventListener('message', function(e){
-    if (e.origin !== PARENT) return;
+    // The sender must be the parent window itself, not just share its origin:
+    // a file:// parent's origin is the opaque "null" that every sandboxed frame
+    // also reports, so the origin alone can't tell the host from a stranger.
+    if (e.source !== parent || e.origin !== INBOUND) return;
     var msg = e.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'widget:response'){
@@ -153,6 +162,16 @@ ${v2}${dev}
   window.kleron = kleron;
   post({ type:'widget:ready', widgetId: ID });
 })();`
+}
+
+/**
+ * The `origin` the host's messages arrive with. A renderer loaded from
+ * `file://` (the built app) posts with the opaque origin, serialised "null";
+ * every other parent posts with its own origin. Opaque origins all look alike,
+ * so the SDK also requires `e.source === parent` (see the message listener).
+ */
+export function inboundOrigin(parentOrigin: string): string {
+  return parentOrigin === 'file://' ? 'null' : parentOrigin
 }
 
 /**

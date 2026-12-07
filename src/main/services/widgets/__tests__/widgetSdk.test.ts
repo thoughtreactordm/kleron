@@ -15,8 +15,9 @@ describe('widgetSdkSource (origin lock — no srcdoc/* regression)', () => {
     expect(sdk).not.toContain('"*"')
   })
 
-  it('drops inbound messages whose origin is not the parent', () => {
-    expect(sdk).toContain('e.origin !== PARENT')
+  it('drops inbound messages not sent by the parent window from its origin', () => {
+    expect(sdk).toContain('e.source !== parent || e.origin !== INBOUND')
+    expect(sdk).toContain('var INBOUND = "http://localhost:5173"')
   })
 
   it('exposes the request bridge for privileged calls, not direct execution', () => {
@@ -32,14 +33,19 @@ interface BootedSdk {
   root: { style: { colorScheme: string } }
   props: Map<string, string>
   classes: Set<string>
-  deliver: (data: unknown, origin?: string) => void
+  deliver: (data: unknown, origin?: string, source?: unknown) => void
+  /** The `origin` the parent's own messages arrive with. */
+  hostOrigin: string
 }
 
-function bootSdk(mode?: 'light' | 'dark', apiVersion = 1): BootedSdk & { posted: unknown[] } {
-  const PARENT = 'http://localhost:5173'
+function bootSdk(
+  mode?: 'light' | 'dark',
+  apiVersion = 1,
+  PARENT = 'http://localhost:5173'
+): BootedSdk & { posted: unknown[] } {
   const props = new Map<string, string>()
   const classes = new Set<string>()
-  const listeners: Array<(e: { origin: string; data: unknown }) => void> = []
+  const listeners: Array<(e: { origin: string; source: unknown; data: unknown }) => void> = []
   const root = {
     style: {
       colorScheme: '',
@@ -60,14 +66,17 @@ function bootSdk(mode?: 'light' | 'dark', apiVersion = 1): BootedSdk & { posted:
     { documentElement: root },
     parent
   )
-  const deliver = (data: unknown, origin = PARENT): void =>
-    listeners.forEach((fn) => fn({ origin, data }))
+  // A file:// parent's messages arrive with the opaque origin "null".
+  const hostOrigin = PARENT === 'file://' ? 'null' : PARENT
+  const deliver = (data: unknown, origin = hostOrigin, source: unknown = parent): void =>
+    listeners.forEach((fn) => fn({ origin, source, data }))
   return {
     kleron: win.kleron as BootedSdk['kleron'],
     root,
     props,
     classes,
     deliver,
+    hostOrigin,
     posted
   }
 }
@@ -121,6 +130,59 @@ describe('widgetSdkSource theming', () => {
     const { props, deliver } = bootSdk()
     deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'https://evil.example')
     deliver({ type: 'host:theme', widgetId: 'other', theme: THEME })
+    expect(props.size).toBe(0)
+  })
+})
+
+// WS3-23: the built app loads the renderer from file://, so the host's
+// messages reach the widget with origin "null". Sandboxed frames report "null"
+// too, so only the parent window itself may get in.
+describe('widgetSdkSource with a file:// parent', () => {
+  it('posts to the parent with the file:// target origin', () => {
+    const { posted } = bootSdk('dark', 1, 'file://')
+    expect(posted).toEqual([{ type: 'widget:ready', widgetId: 'todo' }])
+  })
+
+  it('takes the theme and request responses from the parent window', async () => {
+    const { kleron, props, deliver, posted, hostOrigin } = bootSdk('dark', 1, 'file://')
+    expect(hostOrigin).toBe('null')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME })
+    expect(props.get('--ui-bg')).toBe('#ffffff')
+    expect(kleron.theme).toEqual(THEME)
+
+    const request = (kleron.settings as { get: (k: string) => Promise<unknown> }).get('theme.name')
+    const call = posted.at(-1) as { requestId: string }
+    deliver({ type: 'widget:response', requestId: call.requestId, ok: true, data: 'nord' })
+    await expect(request).resolves.toBe('nord')
+  })
+
+  it('ignores a "null"-origin message from any window but the parent', () => {
+    const { kleron, props, deliver } = bootSdk('dark', 1, 'file://')
+    const sandboxedChild = { postMessage: () => {} }
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null', sandboxedChild)
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null', null)
+    expect(props.size).toBe(0)
+    expect(kleron.theme).toBeNull()
+  })
+
+  it('ignores the parent window posting from a non-opaque origin', () => {
+    const { props, deliver } = bootSdk('dark', 1, 'file://')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'file://')
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'https://evil.example')
+    expect(props.size).toBe(0)
+  })
+})
+
+describe('widgetSdkSource with an http dev parent', () => {
+  it('does not accept the opaque origin', () => {
+    const { props, deliver } = bootSdk()
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'null')
+    expect(props.size).toBe(0)
+  })
+
+  it('drops a message from the parent origin sent by another window', () => {
+    const { props, deliver, hostOrigin } = bootSdk()
+    deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, hostOrigin, {})
     expect(props.size).toBe(0)
   })
 })
