@@ -194,8 +194,8 @@
         color="info"
         variant="subtle"
         icon="i-lucide-info"
-        title="Subscription chat isn't in Google's published docs yet"
-        description="Google documents ACP clients like Kleron, and a Gemini API key is the documented way to use one. Chat on your Google subscription works through agy, but Google's docs don't yet say it's allowed for third-party clients, so Familiars and delegates need a Gemini API key or Vertex. Google may also have humans review your Interactions and use them to train its models."
+        title="Interactive chat only — and Google may review your Interactions"
+        description="Google's Antigravity terms allow wrapping the unmodified agy CLI via ACP for interactive chat, so Kleron restricts unattended Familiars and delegates to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
         class="my-2"
       />
 

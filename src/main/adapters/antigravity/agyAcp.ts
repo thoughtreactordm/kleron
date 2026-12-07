@@ -114,7 +114,7 @@ export function agySubscriptionRefusal(tier: AgyTier): string {
   return (
     `agy started this session on your Google subscription${plan}, not the Gemini API key or ` +
     "Vertex sign-in, so Kleron stopped it: Antigravity's terms don't allow delegates on a " +
-    'subscription. Check the key in Settings → Agent runtimes → Antigravity (or your Vertex ' +
+    'subscription. Check the key in Settings → Providers → Antigravity (or your Vertex ' +
     'credentials), then retry.'
   )
 }
@@ -162,7 +162,7 @@ function executorRemedy(
   ) {
     return subscription
       ? AGY_SIGN_IN_REMEDY
-      : 'Check the Gemini API key (or Vertex credentials) in Settings → Agent runtimes → Antigravity.'
+      : 'Check the Gemini API key (or Vertex credentials) in Settings → Providers → Antigravity.'
   }
   if (code === 404 || status === 'NOT_FOUND') {
     return subscription
@@ -485,7 +485,7 @@ export async function agyAuthenticate(
       signIn.kind === 'google'
         ? `agy couldn't use your Google sign-in (${errorText(err)}). ${AGY_SIGN_IN_REMEDY}`
         : signIn.kind === 'api-key'
-          ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Agent runtimes → Antigravity.`
+          ? `agy refused the Gemini API key (${errorText(err)}). Check the key in Settings → Providers → Antigravity.`
           : `agy couldn't sign in to Vertex (${errorText(err)}). Run \`gcloud auth application-default login\` and check your project, then retry.`,
       'auth'
     )
@@ -505,6 +505,6 @@ export function describeAgySessionError(err: unknown, signIn: AgySignIn): string
   if (code !== -32000 && !isAgySignInFailure(errorText(err))) return undefined
   if (signIn.kind === 'google') return `agy isn't signed in to Google. ${AGY_SIGN_IN_REMEDY}`
   return signIn.kind === 'api-key'
-    ? 'agy refused the Gemini API key. Check the key in Settings → Agent runtimes → Antigravity.'
+    ? 'agy refused the Gemini API key. Check the key in Settings → Providers → Antigravity.'
     : "agy couldn't sign in to Vertex. Run `gcloud auth application-default login` and check your project, then retry."
 }
