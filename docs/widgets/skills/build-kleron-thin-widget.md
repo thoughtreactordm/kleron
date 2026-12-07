@@ -155,7 +155,7 @@ Options:
 
 → If yes, explain: "This needs `"apiVersion": 2` and a `model.read` permission. Widgets can read the board's cards (`kleron.card`) and the wiki's docs (`kleron.doc`), never write them."
 → Store `permissions["model.read"]` as `["kleron.card"]`, `["kleron.doc"]` or both.
-→ Scaffold with `kleron.model.query({ typeId, limit })` to read records, `kleron.model.subscribe(typeId, cb)` to update the trigger data when records change (it returns an unsubscribe function), and `kleron.select(ref)` to pin a record to chat. A card's record id is its task id and a doc's is its vault name; `record.data` holds the fields plus the markdown body as `$body`. `docs/widgets/examples/card-status/` is a worked example.
+→ Scaffold with `kleron.model.query({ typeId, limit })` to read records, `kleron.model.subscribe(typeId, cb)` to update the trigger data when records change (it returns an unsubscribe function), and `kleron.select(ref)` to pin a record to chat. A card's record id is its `taskId` (a ULID; the `WS1-3` style id is `data.workstreamId`) and a doc's is its vault name; `record.data` holds the fields plus the markdown body as `$body`. `docs/widgets/examples/card-status/` is a worked example.
 
 ## Phase 6 — Context menu
 

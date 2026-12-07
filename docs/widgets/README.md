@@ -568,7 +568,7 @@ kleron.onRefresh(load)
 
 A manifest with `"apiVersion": 2` gets these members as well. A version 1 widget doesn't have them.
 
-The project model is Kleron's own data, read-only: the board's cards as `kleron.card` and the wiki's docs as `kleron.doc`. A card's record id is its task id (`WS1-3`) and a doc's is its vault-relative name (`notes/setup`). Each record's `data` holds the card's or doc's fields plus its markdown body as `$body`. Cards and docs change through the board, the wiki and their agent tools, never through a widget.
+The project model is Kleron's own data, read-only: the board's cards as `kleron.card` and the wiki's docs as `kleron.doc`. A card's record id is its `taskId`, a ULID such as `01M97AW8S6SWP4P9GB6WRMFR6Z` (its `WS1-3` style id is `data.workstreamId`), and a doc's is its vault-relative name (`notes/setup`). Each record's `data` holds the card's or doc's fields plus its markdown body as `$body`. Cards and docs change through the board, the wiki and their agent tools, never through a widget.
 
 ```js
 // The types the widget may read: { types: [{ id, label, titleField, schema, relations }] }
@@ -581,7 +581,7 @@ const page = await kleron.model.query({
   sort: [{ field: 'order', dir: 'asc' }],
   limit: 50
 })
-const card = await kleron.model.get({ typeId: 'kleron.card', recordId: 'WS1-3' })
+const card = await kleron.model.get({ typeId: 'kleron.card', recordId: '01M97AW8S6SWP4P9GB6WRMFR6Z' })
 
 // Changes made anywhere (the board, the wiki, an agent, a file edit).
 // Each call gets that type's changes: [{ typeId, recordIds, kind, renames? }].
@@ -589,7 +589,7 @@ const card = await kleron.model.get({ typeId: 'kleron.card', recordId: 'WS1-3' }
 const off = kleron.model.subscribe('kleron.card', (changes) => refresh())
 
 // Pin a record to chat as an entity card.
-await kleron.select({ typeId: 'kleron.card', recordId: 'WS1-3' })
+await kleron.select({ typeId: 'kleron.card', recordId: '01M97AW8S6SWP4P9GB6WRMFR6Z' })
 
 // This panel's id and params, and their changes (replays the current ones).
 kleron.panel.onParams((params) => render(params))
@@ -637,7 +637,7 @@ const host = createMockHost({
   permissions: { 'model.read': ['kleron.card'] },
   model: {
     types: [{ id: 'kleron.card', idField: 'taskId' }],
-    records: { 'kleron.card': [{ taskId: 'WS1-1', title: 'Checkout', status: 'Todo' }] }
+    records: { 'kleron.card': [{ taskId: 'card-1', title: 'Checkout', status: 'Todo' }] }
   }
 })
 host.install() // globalThis.kleron = host.kleron
