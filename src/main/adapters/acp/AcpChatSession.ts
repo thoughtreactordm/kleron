@@ -1033,7 +1033,18 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return
     }
     if (entry.turn || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
-      const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
+      const resolveMcpResult = this.deps.resolveMcpResult
+      const ctx = {
+        cwd: entry.cwd,
+        dialect: this.profile.dialect,
+        ...(resolveMcpResult && {
+          resolveMcpResult: (
+            serverName: string,
+            toolName: string,
+            input: Record<string, unknown>
+          ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
+        })
+      }
       for (const event of normalizeAcpUpdate(update, entry.events, ctx)) {
         this.emit(entry, event)
       }

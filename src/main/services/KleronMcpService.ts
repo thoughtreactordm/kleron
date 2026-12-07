@@ -27,7 +27,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { getAdapter } from '../../shared/adapters'
-import type { StreamEvent } from '../../shared/streamEvents'
+import { clipToolResult, type StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import { requestKleronDecision } from './requestKleronDecision'
@@ -189,6 +189,46 @@ function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolRe
   return { content: blocks, ...(result.isError ? { isError: true } : {}) }
 }
 
+/** One Kleron MCP tool result stashed for ACP agents that omit MCP output (`agy acp`). */
+export interface RecentMcpToolResult {
+  content: string
+  truncated?: true
+  isError: boolean
+}
+
+interface RecordedMcpResult extends RecentMcpToolResult {
+  tool: string
+  argsKey: string
+}
+
+/** Upper bound on unconsumed MCP tool results kept per conversation. */
+const MAX_RECENT_RESULTS = 32
+
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue)
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key]
+      if (v !== undefined) out[key] = canonicalValue(v)
+    }
+    return out
+  }
+  return value
+}
+
+/** Deterministic key for correlating an MCP call's args with an ACP `tool_call_update`. */
+export function canonicalMcpArgs(args: Record<string, unknown>): string {
+  const cleaned: Record<string, unknown> = {}
+  for (const key of Object.keys(args).sort()) {
+    // agy injects `toolSummary` into its tool schema and echoes it in rawInput; Zod strips it.
+    if (key === 'toolSummary') continue
+    const v = args[key]
+    if (v !== undefined) cleaned[key] = canonicalValue(v)
+  }
+  return JSON.stringify(cleaned)
+}
+
 export class KleronMcpService {
   private server: Server | null = null
   private port = 0
@@ -196,6 +236,8 @@ export class KleronMcpService {
   private bindings = new Map<string, McpSessionBinding>()
 
   private gates = new Map<string, GateHandler>()
+  /** Recent clipped Kleron tool results per conversation, for ACP agents that omit MCP outputs. */
+  private recentResults = new Map<string, RecordedMcpResult[]>()
   /** The once-per-process sweep of crash-leftover config files. */
   private sweep: Promise<void> | null = null
 
@@ -329,7 +371,63 @@ export class KleronMcpService {
     for (const [token, binding] of this.bindings) {
       if (binding.conversationId === conversationId) this.revoke(token)
     }
+    this.recentResults.delete(conversationId)
     clearKleronToolConversation(conversationId)
+  }
+
+  /**
+   * Stash a clipped Kleron MCP tool result for a conversation so an ACP
+   * session whose agent omits MCP outputs (`agy acp`) can backfill its
+   * `agent:tool-result` event and render rich Kleron tool cards.
+   */
+  recordRecentToolResult(
+    conversationId: string,
+    tool: string,
+    args: Record<string, unknown>,
+    result: { content: string; isError?: boolean }
+  ): void {
+    const queue = this.recentResults.get(conversationId) ?? []
+    const clipped = clipToolResult(result.content)
+    queue.push({
+      tool,
+      argsKey: canonicalMcpArgs(args),
+      ...clipped,
+      isError: result.isError === true
+    })
+    if (queue.length > MAX_RECENT_RESULTS) queue.splice(0, queue.length - MAX_RECENT_RESULTS)
+    this.recentResults.set(conversationId, queue)
+  }
+
+  /**
+   * Consume the stashed Kleron MCP result for `(conversationId, tool, args)`.
+   * Prefers an exact `(tool, args)` match (FIFO) so parallel calls to the same
+   * tool with different arguments never swap; falls back to a tool-only match
+   * only when a single pending entry exists for that tool.
+   */
+  takeRecentToolResult(
+    conversationId: string,
+    tool: string,
+    args: Record<string, unknown>
+  ): RecentMcpToolResult | null {
+    const queue = this.recentResults.get(conversationId)
+    if (!queue?.length) return null
+    const key = canonicalMcpArgs(args)
+    let idx = queue.findIndex((entry) => entry.tool === tool && entry.argsKey === key)
+    if (idx === -1) {
+      const byTool: number[] = []
+      for (let i = 0; i < queue.length; i++) {
+        if (queue[i].tool === tool) byTool.push(i)
+      }
+      if (byTool.length === 1) idx = byTool[0]
+    }
+    if (idx === -1) return null
+    const [hit] = queue.splice(idx, 1)
+    if (queue.length === 0) this.recentResults.delete(conversationId)
+    return {
+      content: hit.content,
+      ...(hit.truncated ? { truncated: true as const } : {}),
+      isError: hit.isError
+    }
   }
 
   /** Revoke sessions bound to a terminal — called when its process exits (one-shot spawns). */
@@ -358,6 +456,7 @@ export class KleronMcpService {
   async stopAll(): Promise<void> {
     for (const token of [...this.bindings.keys()]) this.revoke(token)
     this.gates.clear()
+    this.recentResults.clear()
     kleronMcpInteractionBroker.cancelAll()
     const server = this.server
     this.server = null
@@ -602,7 +701,11 @@ export class KleronMcpService {
       tool.name,
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
-        const result = await tool.handler(args ?? {}, ctx)
+        const safeArgs = args ?? {}
+        const result = await tool.handler(safeArgs, ctx)
+        if (ctx.brand === 'antigravity') {
+          this.recordRecentToolResult(ctx.conversationId, tool.name, safeArgs, result)
+        }
         const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
         return toCallToolResult(result, nudges)
       }

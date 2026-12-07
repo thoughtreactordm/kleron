@@ -92,10 +92,26 @@ export interface AcpEventState {
   creditsUsed: number
 }
 
+/** Fallback MCP tool result when an ACP agent omits output on a completed MCP call. */
+export interface AcpMcpFallbackResult {
+  content: string
+  truncated?: true
+  isError?: boolean
+}
+
 export interface AcpEventContext {
   /** The session cwd; display paths are relative to it. */
   cwd: string
   dialect: AcpEventDialect
+  /**
+   * Optional fallback for completed MCP calls that arrive with empty `content`
+   * and `rawOutput` (e.g. `agy acp`, which omits MCP payloads over ACP).
+   */
+  resolveMcpResult?: (
+    serverName: string,
+    toolName: string,
+    input: Record<string, unknown>
+  ) => AcpMcpFallbackResult | null
 }
 
 export function createAcpEventState(): AcpEventState {
@@ -352,11 +368,30 @@ function toolResultEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
   const output = record(call.rawOutput)
   const code = output.exitCode ?? output.exit_code
   const exitCode = typeof code === 'number' ? code : undefined
-  const isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
+  let isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   const raw = resultText(call, output)
   const cleaned = raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
-  const text = cleaned || (call.status === 'failed' ? 'Tool call failed.' : '')
-  const clipped = clipToolResult(text)
+  let clipped: { content: string; truncated?: true }
+  if (
+    !cleaned &&
+    call.status !== 'failed' &&
+    call.serverName &&
+    call.mcpTool &&
+    ctx.resolveMcpResult
+  ) {
+    const fallback = ctx.resolveMcpResult(call.serverName, call.mcpTool, acpToolInput(call, ctx))
+    if (fallback) {
+      if (fallback.isError) isError = true
+      clipped = fallback.truncated
+        ? { content: fallback.content, truncated: true }
+        : clipToolResult(fallback.content)
+    } else {
+      clipped = clipToolResult('')
+    }
+  } else {
+    const text = cleaned || (call.status === 'failed' ? 'Tool call failed.' : '')
+    clipped = clipToolResult(text)
+  }
   return {
     type: 'agent:tool-result',
     message: `Result: ${clip(clipped.content, 100)}`,

@@ -316,6 +316,37 @@ describe('AgyAcpChat on the probe transcripts', () => {
     expect(answered?.reply).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
   })
 
+  it('backfills empty MCP tool results from resolveMcpResult so rich cards render', async () => {
+    const mcp = fixture('login-mcp')
+    const calls: Array<{
+      conv: string
+      server: string
+      tool: string
+      input: Record<string, unknown>
+    }> = []
+    const h = (current = harness([mcp], {
+      attachMcp: async () => ({
+        server: { type: 'http', name: 'kleron-probe', url: 'http://127.0.0.1:1/mcp', headers: [] },
+        release: () => {}
+      }),
+      resolveMcpResult: (conv, server, tool, input) => {
+        calls.push({ conv, server, tool, input })
+        return { content: '{"echo":"alpha"}', isError: false }
+      }
+    }))
+    await h.chat.start({ conversationId: 'conv-mcp', cwd: cwdOf(mcp) })
+    h.chat.sendUser('conv-mcp', 'call probe_echo')
+    await until(() => h.of('turn:end').length === 1)
+    expect(calls).toEqual([
+      { conv: 'conv-mcp', server: 'kleron-probe', tool: 'probe_echo', input: { text: 'alpha' } }
+    ])
+    const res = h.of('agent:tool-result')[0]
+    expect(res).toMatchObject({
+      content: '{"echo":"alpha"}',
+      isError: false
+    })
+  })
+
   it('reports the plan a Google sign-in session is on', async () => {
     const tools = fixture('login-tools')
     const h = (current = harness([tools]))

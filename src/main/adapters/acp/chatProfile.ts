@@ -30,7 +30,7 @@ import type {
 import type { PermissionHandler, ToolGate } from '../../../shared/permissions'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AcpExit, AcpProcess } from './acpProcess'
-import type { AcpEvent } from './events'
+import type { AcpEvent, AcpMcpFallbackResult } from './events'
 import type { AcpDecide, AcpPermissionDialect } from './permissions'
 
 /** Kleron's composer modes, as they apply to an ACP agent. */
@@ -202,6 +202,16 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   onProcessExit?(conversationId: string): void
   /** A conversation's session was stopped for good (WS28-8 revokes its MCP bridge). */
   onSessionEnd?(conversationId: string): void
+  /**
+   * Optional fallback for completed MCP tool calls that arrive with empty
+   * output over ACP (e.g. `agy acp`), keyed by conversation + server + tool + args.
+   */
+  resolveMcpResult?(
+    conversationId: string,
+    serverName: string,
+    toolName: string,
+    input: Record<string, unknown>
+  ): AcpMcpFallbackResult | null
   log?(event: string, conversationId: string, meta?: Record<string, unknown>): void
   /** Test overrides. */
   watchdogTickMs?: number

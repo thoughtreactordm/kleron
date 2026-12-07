@@ -8,6 +8,7 @@ import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { AGY_HOOK_PASS, agyChatHookAnswer, answerToolHook } from '../../services/delegate/shellGate'
 import { openGateHook } from '../../services/gateHook'
+import { kleronMcpService } from '../../services/KleronMcpService'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
@@ -73,6 +74,10 @@ export const agyAcpChat = new AgyAcpChat({
   },
   modeSteer: sessionSteer,
   onSessionEnd: releaseSessionMcp,
+  // agy acp omits content/rawOutput on completed MCP tool_call_update events;
+  // backfill Kleron's own MCP responses so rich Kleron tool cards render.
+  resolveMcpResult: (conversationId, server, tool, input) =>
+    server === 'kleron' ? kleronMcpService.takeRecentToolResult(conversationId, tool, input) : null,
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false
