@@ -67,7 +67,8 @@ const JOB_CHIP: Record<
   stuck: { label: 'stuck', color: 'error', expression: 'failed' },
   'in-review': { label: 'in review', color: 'info', expression: 'done' },
   done: { label: 'done', color: 'neutral', expression: 'done' },
-  'taken-over': { label: 'yours now', color: 'neutral', expression: 'idle' }
+  'taken-over': { label: 'yours now', color: 'neutral', expression: 'idle' },
+  cancelled: { label: 'cleared', color: 'neutral', expression: 'idle' }
 }
 
 const PR_NUMBER = /\/pull\/(\d+)/

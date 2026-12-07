@@ -14,6 +14,7 @@ import {
   SQUAD_CHANGED_CHANNEL,
   type FamiliarId,
   type Job,
+  type JobParkedBy,
   type SquadEventSwitches
 } from '../../../shared/familiar/squad'
 import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
@@ -145,6 +146,8 @@ let installed = false
 let disposed = false
 /** The weekly allowance as last seen, to spot a raise. */
 let allowance: number | null = null
+/** Whether queueWhilePaused was on, to sweep waiting Agent To Do cards when flipped on. */
+let queueWhilePausedSetting: boolean | null = null
 
 /**
  * squad.db and its WAL files, readable by the owner only (WS38-1): it holds
@@ -211,9 +214,22 @@ function startSquad(): Running {
 
   // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
+  const pauseCount = (): number => {
+    const p = store.pauses()
+    return (p.squad ? 1 : 0) + p.familiars.size
+  }
+  let lastPauseCount = pauseCount()
   const changed = (): void => broadcast(SQUAD_CHANGED_CHANNEL)
   const reconcileSoon = (): void => {
     changed()
+    // Resuming a pause lets Agent To Do cards that waited while paused route right away (SH3).
+    const nextPauseCount = pauseCount()
+    const resumed = nextPauseCount < lastPauseCount
+    lastPauseCount = nextPauseCount
+    if (resumed) {
+      sweep([...liveSpaceIds(), ...routing.openSpaces()])
+      return
+    }
     if (reconcileTimer) return
     reconcileTimer = setTimeout(() => {
       reconcileTimer = null
@@ -338,6 +354,7 @@ function startSquad(): Running {
     host,
     squad: () => roster.squad,
     takesCards: (spaceId) => !skips.get(spaceId),
+    queueWhilePaused: () => settingsService.get('familiar.squad.queueWhilePaused'),
     caps: () => ({
       maxDomains: settingsService.get('familiar.squad.maxDomains'),
       routingConfidence: settingsService.get('familiar.squad.routingConfidence')
@@ -375,6 +392,11 @@ function startSquad(): Running {
     spaces: liveSpaceIds,
     canRunJobs: async (spaceId) => (await familiarsSkip(spaceId)) === null,
     startJob: (input) => host.startJob(input),
+    isPaused: (familiar) => {
+      if (settingsService.get('familiar.squad.queueWhilePaused')) return false
+      const pauses = store.pauses()
+      return pauses.squad || pauses.familiars.has(familiar)
+    },
     onChange: changed
   })
   const syncSchedules = (): void => {
@@ -503,6 +525,12 @@ function apply(): void {
   const next = settingsService.get('familiar.squad.allowanceUsdPerWeek')
   if (running && allowance !== null && next > allowance) void running.host.pump()
   allowance = next
+  // Turning queueWhilePaused on lets paused Agent To Do cards route immediately (SH3).
+  const nextQueuePaused = settingsService.get('familiar.squad.queueWhilePaused')
+  if (running && queueWhilePausedSetting === false && nextQueuePaused) {
+    void running.routing.sweep([...liveSpaceIds(), ...running.routing.openSpaces()])
+  }
+  queueWhilePausedSetting = nextQueuePaused
 }
 
 export function installSquad(): void {
@@ -566,6 +594,24 @@ export function installSquad(): void {
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.takeOver(input.jobId)
   })
+  // Parked jobs (SH4): list, cancel individual, or clear in bulk.
+  handleIpc(
+    'squad:list-parked',
+    (_e, familiar?: FamiliarId) => running?.host.listParkedJobs(familiar) ?? []
+  )
+  handleIpc('squad:cancel-job', (_e, input: { jobId: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.cancelJob(input.jobId)
+  })
+  handleIpc(
+    'squad:clear-parked',
+    (_e, input?: { familiar?: FamiliarId; reasons?: JobParkedBy[] }) => {
+      const host = running?.host
+      if (!host) throw new Error('The squad is off: turn on Familiar first.')
+      return host.clearParkedJobs(input)
+    }
+  )
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
   handleIpc('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>

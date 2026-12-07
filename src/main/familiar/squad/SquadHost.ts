@@ -16,6 +16,7 @@ import path from 'path'
 import {
   HUB_JOB_SPACE,
   OPEN_JOB_STATES,
+  OPEN_ROUTE_STATES,
   TAKE_OVER_STATES,
   jobBranch,
   isHubJob,
@@ -23,6 +24,7 @@ import {
   type Familiar,
   type FamiliarId,
   type Job,
+  type JobParkedBy,
   type SquadAsk,
   type SquadAskRecord,
   type SquadAskState,
@@ -456,6 +458,83 @@ export class SquadHost {
     if (!job || job.startedAt !== undefined || job.state === 'running') return false
     this.deps.store.deleteJob(id)
     this.deps.onChange?.()
+    return true
+  }
+
+  /**
+   * Parked jobs (all reasons: `pause`, `quit`, `allowance`, `lost`), oldest first (SH4).
+   * When `familiar` is given, returns only that Familiar's parked jobs.
+   */
+  listParkedJobs(familiar?: FamiliarId): Job[] {
+    const parked = this.deps.store.listJobs(['parked'])
+    return familiar ? parked.filter((j) => j.familiar === familiar) : parked
+  }
+
+  /**
+   * Cleanly cancel a `queued` or `parked` job without creating a `stuck` ask (SH4).
+   * Closes open `spend`/`stuck` asks (`dismissed`), cancels its open `CardRoute`,
+   * deletes unstarted rows, and marks started rows `cancelled` (releasing squad
+   * worktree hooks and letting routing move the card back to `todo`).
+   */
+  cancelJob(id: string): boolean {
+    const ok = this.cancelOne(id)
+    if (ok) this.deps.onChange?.()
+    return ok
+  }
+
+  /**
+   * Cancel all matching parked jobs in one pass, emitting a single `onChange` (SH4).
+   * Returns the number of jobs cleared.
+   */
+  clearParkedJobs(opts?: { familiar?: FamiliarId; reasons?: JobParkedBy[] }): number {
+    const reasons = opts?.reasons ? new Set(opts.reasons) : null
+    const targets = this.listParkedJobs(opts?.familiar).filter(
+      (j) => !reasons || (j.parkedBy !== undefined && reasons.has(j.parkedBy))
+    )
+    let cleared = 0
+    for (const job of targets) {
+      if (this.cancelOne(job.id)) cleared++
+    }
+    if (cleared > 0) this.deps.onChange?.()
+    return cleared
+  }
+
+  private cancelOne(id: string): boolean {
+    const job = this.deps.store.getJob(id)
+    if (!job || (job.state !== 'queued' && job.state !== 'parked')) return false
+    const at = this.now()
+    for (const kind of ['spend', 'stuck'] as const) {
+      for (const ask of this.deps.store.openAsksFor(id, kind)) {
+        this.deps.store.setAskState(ask.id, 'dismissed', at)
+      }
+    }
+    for (const route of this.deps.store.listRoutes(OPEN_ROUTE_STATES, job.spaceId)) {
+      if (route.jobId === id) {
+        this.deps.store.updateRoute(route.id, { state: 'cancelled', updatedAt: at })
+      }
+    }
+    if (job.startedAt === undefined) {
+      this.deps.store.deleteJob(id)
+      return true
+    }
+    const updated = this.deps.store.updateJob(id, {
+      state: 'cancelled',
+      parkedBy: null,
+      waitReason: 'Cleared by you',
+      endedAt: at
+    })
+    if (job.worktree) {
+      void this.deps.releaseWorktree?.(job.worktree).catch((err: unknown) => {
+        console.warn('[squad] could not release worktree on cancel:', err)
+      })
+    }
+    if (updated && job.state !== updated.state) {
+      try {
+        this.deps.onJobState?.(updated, job.state, job)
+      } catch (err) {
+        console.warn(`[squad] following cancelled job ${id} failed:`, err)
+      }
+    }
     return true
   }
 

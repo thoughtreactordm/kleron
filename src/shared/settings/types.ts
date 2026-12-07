@@ -835,6 +835,8 @@ export interface SettingsSchema {
   'familiar.squad.routingConfidence': number
   /** A Familiar's Hub thread is compacted past this many tokens (R25) */
   'familiar.squad.threadTokenBudget': number
+  /** Queue scheduled triggers and Agent To Do cards while paused (SH3) */
+  'familiar.squad.queueWhilePaused': boolean
   // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
   /** A Familiar asks you something */
   'familiar.notify.needsYou': boolean

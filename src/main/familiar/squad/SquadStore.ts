@@ -582,7 +582,7 @@ export class SquadStore {
   prune(before: number): number {
     const steps = [
       `DELETE FROM squad_jobs
-       WHERE state IN ('done', 'taken-over')
+       WHERE state IN ('done', 'taken-over', 'cancelled')
          AND COALESCE(ended_at, created_at) < @before
          AND (pr_state IS NULL OR pr_state <> 'open')`,
       `DELETE FROM squad_asks WHERE state <> 'open' AND COALESCE(resolved_at, created_at) < @before`,

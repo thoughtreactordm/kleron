@@ -59,6 +59,25 @@
           :class="!squadOn && 'opacity-50'"
         >
           <section
+            v-show="vis('familiar.squad.queueWhilePaused')"
+            class="space-y-2"
+          >
+            <div class="mb-4">
+              <p class="type-section-label">Behaviour</p>
+            </div>
+            <UFormField
+              :id="settingRowId('familiar.squad.queueWhilePaused')"
+              :label="label('familiar.squad.queueWhilePaused')"
+              :description="desc('familiar.squad.queueWhilePaused')"
+            >
+              <USwitch
+                :model-value="!!settingsStore.get('familiar.squad.queueWhilePaused')"
+                @update:model-value="setBool('familiar.squad.queueWhilePaused', $event)"
+              />
+            </UFormField>
+          </section>
+
+          <section
             v-show="anyVis(...CAPS.map((m) => m.key))"
             class="space-y-2"
           >
@@ -270,7 +289,9 @@ const settingsStore = useSettingsStore()
 
 // Caps and pings come straight from the metadata `squad` group (SQ7), in its order.
 const SQUAD_KEYS = SETTINGS_METADATA.filter((m) => m.group === 'squad' && !m.hidden)
-const CAPS = SQUAD_KEYS.filter((m) => m.key.startsWith('familiar.squad.'))
+const CAPS = SQUAD_KEYS.filter(
+  (m) => m.key.startsWith('familiar.squad.') && m.valueType === 'number'
+)
 const PINGS = SQUAD_KEYS.filter((m) => m.key.startsWith('familiar.notify.'))
 
 const PERCENT: Intl.NumberFormatOptions = { style: 'percent', maximumFractionDigits: 0 }

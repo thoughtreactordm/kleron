@@ -76,6 +76,7 @@ import type {
   FamiliarDraftCheck,
   FamiliarLoginItem,
   Job,
+  JobParkedBy,
   SquadAvatar,
   SquadCardView,
   SquadEventTrigger,
@@ -517,6 +518,9 @@ export interface IpcInvokeMap {
 
   'squad:stop-job': (input: { jobId: string }) => Job
   'squad:take-over': (input: { jobId: string }) => Job
+  'squad:list-parked': (familiar?: string) => Job[]
+  'squad:cancel-job': (input: { jobId: string }) => boolean
+  'squad:clear-parked': (input?: { familiar?: string; reasons?: JobParkedBy[] }) => number
   'squad:summary': () => SquadSummary | null
 
   'squad:pause': (input: { familiar?: string; paused: boolean }) => void

@@ -93,7 +93,7 @@ const resuming = ref(false)
 async function resume(): Promise<void> {
   resuming.value = true
   try {
-    await squadStatus.setSquadPaused(false)
+    await squadStatus.requestResume()
   } catch (error) {
     notifyError({ title: "Couldn't resume the squad", error })
   } finally {

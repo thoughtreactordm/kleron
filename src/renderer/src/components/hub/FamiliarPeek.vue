@@ -36,6 +36,27 @@
       <span class="type-supporting min-w-0 flex-1 text-default">{{ banner.text }}</span>
     </div>
 
+    <div
+      v-if="parkedCount > 0"
+      class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
+    >
+      <UIcon
+        name="i-lucide-circle-pause"
+        class="size-3.5 shrink-0 text-warning"
+      />
+      <span class="type-supporting min-w-0 flex-1 text-default">
+        {{ parkedCount === 1 ? '1 job parked' : `${parkedCount} jobs parked` }}
+      </span>
+      <UButton
+        label="Clear"
+        size="xs"
+        color="warning"
+        variant="soft"
+        :loading="clearingParked"
+        @click="clearParked"
+      />
+    </div>
+
     <ul
       v-if="status?.asks.length"
       class="flex flex-col gap-1"
@@ -115,13 +136,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   familiar: SquadRosterEntry
@@ -132,6 +155,20 @@ const props = defineProps<{
 }>()
 
 const chat = useChatStore()
+const squad = useSquadStatusStore()
+const parkedCount = computed(() => squad.parkedFor(props.familiar.id).length)
+const clearingParked = ref(false)
+
+async function clearParked(): Promise<void> {
+  clearingParked.value = true
+  try {
+    await squad.clearParked({ familiar: props.familiar.id })
+  } catch (error) {
+    notifyError({ title: `Couldn't clear ${props.familiar.name}'s parked jobs`, error })
+  } finally {
+    clearingParked.value = false
+  }
+}
 const controls = useFamiliarControls(
   () => props.familiar,
   () => props.status,

@@ -152,7 +152,8 @@ const STATE: Record<
   stuck: { label: 'Stuck', color: 'warning', expression: 'failed' },
   'in-review': { label: 'In review', color: 'info', expression: 'done' },
   done: { label: 'Done', color: 'neutral', expression: 'done' },
-  'taken-over': { label: 'Yours', color: 'neutral', expression: 'idle' }
+  'taken-over': { label: 'Yours', color: 'neutral', expression: 'idle' },
+  cancelled: { label: 'Cleared', color: 'neutral', expression: 'idle' }
 }
 
 const state = computed(() => {

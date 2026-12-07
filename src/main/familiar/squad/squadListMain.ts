@@ -150,7 +150,13 @@ export function installListIpc(current: () => ListedSquad | null): void {
       const open = running()
         ?.host.jobsOf(input.familiar)
         .find((j) => OPEN_JOB_STATES.includes(j.state))
-      if (open) throw new Error(`It has a job open (${open.title}). Stop the job first.`)
+      if (open) {
+        throw new Error(
+          open.state === 'parked'
+            ? `It has a parked job (${open.title}). Clear the parked job first.`
+            : `It has a job open (${open.title}). Stop the job first.`
+        )
+      }
       await roster.remove(input.familiar)
     })
   )

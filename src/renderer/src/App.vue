@@ -146,6 +146,7 @@
 
         <LeaveChatModal />
         <UnsavedEditorsModal />
+        <SquadResumeModal />
 
         <FeatureTour />
 
@@ -202,6 +203,7 @@ const LeaveChatModal = defineAsyncComponent(() => import('./components/chat/Leav
 const UnsavedEditorsModal = defineAsyncComponent(
   () => import('./components/code/UnsavedEditorsModal.vue')
 )
+const SquadResumeModal = defineAsyncComponent(() => import('./components/hub/SquadResumeModal.vue'))
 const FeatureTour = defineAsyncComponent(() => import('./components/onboarding/FeatureTour.vue'))
 const RemoteControlModal = defineAsyncComponent(() => import('./components/RemoteControlModal.vue'))
 const BrutalOverlay = defineAsyncComponent(() => import('./components/BrutalOverlay.vue'))

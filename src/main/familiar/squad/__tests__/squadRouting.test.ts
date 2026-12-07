@@ -85,6 +85,8 @@ interface Harness {
   dispatchOk: boolean
   /** The space takes Agent To Do cards on its own (not switched off, has git). */
   takesCards: boolean
+  /** Queue cards while paused (SH3). */
+  queueWhilePaused: boolean
   /** The space has checks: finished cards go through Verify (WS43-9). */
   verifies: boolean
   chats: Map<string, JobChatState>
@@ -129,6 +131,7 @@ beforeEach(() => {
     jev: async () => jevSays({ Pip: 0.9, Orin: 0.1 }),
     dispatchOk: false,
     takesCards: true,
+    queueWhilePaused: false,
     verifies: false,
     chats: new Map<string, JobChatState>(),
     pr: null,
@@ -206,6 +209,7 @@ beforeEach(() => {
     },
     claimCard: (_s, cardId, chatId) => self.claims.push({ cardId, chatId }),
     takesCards: () => self.takesCards,
+    queueWhilePaused: () => self.queueWhilePaused,
     verifies: () => self.verifies,
     decide: (req) => {
       self.asked.push(req)
@@ -1042,5 +1046,69 @@ describe('dependency order (WS37-28)', () => {
     await settle()
     expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'orin', by: 'you' })
     expect(h.asked).toHaveLength(0)
+  })
+})
+
+describe('queueWhilePaused & cancelled jobs (WS52-2, SH3, SH4)', () => {
+  it('skips paused Familiars and returns [] when squad is paused while queueWhilePaused is off', async () => {
+    h.host.pause()
+    expect(h.routing.candidates()).toEqual([])
+
+    // Automatic sweep leaves Agent To Do cards cleanly untouched (no route, no parked job).
+    h.cards.push(card('c1'))
+    await h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toBeUndefined()
+    expect(h.store.listJobs()).toHaveLength(0)
+
+    // Resuming lets the next sweep route the waiting card.
+    h.host.resume()
+    await h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip' })
+    expect(h.store.listJobs()).toHaveLength(1)
+  })
+
+  it('excludes only the paused Familiar from candidates, while explicit drags still work', async () => {
+    h.host.pause('pip')
+    expect(h.routing.candidates().map((f) => f.id)).toEqual(['orin'])
+
+    // Explicit user drag onto the paused Familiar still claims the card.
+    h.cards.push(card('c1', 'todo'))
+    await h.routing.assign(SPACE, ['c1'], 'pip')
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip', by: 'you' })
+    expect(h.store.listJobs()).toHaveLength(1)
+  })
+
+  it('queues cards while paused when queueWhilePaused is turned on', async () => {
+    h.queueWhilePaused = true
+    h.host.pause()
+    expect(h.routing.candidates().map((f) => f.id)).toEqual(['pip', 'orin'])
+
+    h.cards.push(card('c1'))
+    await h.routing.sweep([SPACE])
+    await settle()
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip' })
+    expect(h.store.listJobs()).toHaveLength(1)
+  })
+
+  it('moves a started parked card job back to todo when cancelled', async () => {
+    h.caps.maxConcurrent = 2
+    h.dispatchOk = true
+    h.cards.push(card('c1'))
+    await h.routing.sweep([SPACE])
+    await settle()
+    await h.host.pump()
+    await h.routing.sweep([SPACE])
+    expect(h.cards[0].status).toBe('in-progress')
+
+    const [j] = h.store.listJobs()
+    h.host.pause()
+    expect(h.store.getJob(j.id)?.state).toBe('parked')
+
+    expect(h.host.cancelJob(j.id)).toBe(true)
+    expect(h.store.getJob(j.id)?.state).toBe('cancelled')
+    expect(h.cards[0].status).toBe('todo')
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
   })
 })

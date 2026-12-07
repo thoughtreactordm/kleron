@@ -402,6 +402,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.maxTries': 3,
   'familiar.squad.routingConfidence': 0.67,
   'familiar.squad.threadTokenBudget': 30000,
+  'familiar.squad.queueWhilePaused': false,
   // U32: only "needs you" pings unless you switch the rest on.
   'familiar.notify.needsYou': true,
   'familiar.notify.brief': false,

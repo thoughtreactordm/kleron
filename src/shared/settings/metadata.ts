@@ -2874,6 +2874,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.squad.queueWhilePaused',
+    label: 'Queue Squad jobs while paused',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Queue scheduled triggers and Agent To Do cards as parked jobs while the squad or a Familiar is paused.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.notify.needsYou',
     label: 'Ping: Needs You',
     valueType: 'boolean',

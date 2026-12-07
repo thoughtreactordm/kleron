@@ -2,6 +2,7 @@ import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
 import type {
   FamiliarChange,
+  JobParkedBy,
   SquadAvatar,
   SquadEventTrigger,
   SquadMemoryScope
@@ -41,6 +42,10 @@ export const squadApi = {
   squadJob: (jobId: string) => invokeIpc('squad:job', jobId),
   squadStopJob: (input: { jobId: string }) => invokeIpc('squad:stop-job', input),
   squadTakeOver: (input: { jobId: string }) => invokeIpc('squad:take-over', input),
+  squadListParked: (familiar?: string) => invokeIpc('squad:list-parked', familiar),
+  squadCancelJob: (input: { jobId: string }) => invokeIpc('squad:cancel-job', input),
+  squadClearParked: (input?: { familiar?: string; reasons?: JobParkedBy[] }) =>
+    invokeIpc('squad:clear-parked', input),
   squadSummary: () => invokeIpc('squad:summary'),
   squadPause: (input: { familiar?: string; paused: boolean }) => invokeIpc('squad:pause', input),
   // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.

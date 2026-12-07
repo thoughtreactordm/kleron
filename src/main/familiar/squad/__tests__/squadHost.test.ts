@@ -1413,3 +1413,96 @@ describe('card git auto-capture (WS50-4)', () => {
     }
   })
 })
+
+describe('parked jobs: listParkedJobs, cancelJob & clearParkedJobs (WS52-2, SH4)', () => {
+  it('lists all parked jobs across pause, quit, allowance, and lost, optionally filtered by Familiar', async () => {
+    h.host.pause('pip')
+    const p1 = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Paused pip' })
+    await h.host.pump()
+    expect(job(p1.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    const p2 = await h.host.startJob({ familiar: 'orin', spaceId: SPACE.id, message: 'Lost orin' })
+    h.store.updateJob(p2.id, { state: 'parked', parkedBy: 'lost', waitReason: 'Chat gone' })
+
+    const p3 = await h.host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      message: 'Allowance pip'
+    })
+    h.store.updateJob(p3.id, { state: 'parked', parkedBy: 'allowance' })
+
+    expect(h.host.listParkedJobs().map((j) => j.id)).toEqual([p1.id, p2.id, p3.id])
+    expect(h.host.listParkedJobs('pip').map((j) => j.id)).toEqual([p1.id, p3.id])
+    expect(h.host.listParkedJobs('orin').map((j) => j.id)).toEqual([p2.id])
+  })
+
+  it('cancels an unstarted parked job by deleting it, dismissing open asks, and cancelling its open route', async () => {
+    h.host.pause('pip')
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Unstarted' })
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    // Attach an open spend ask and an open route for this job.
+    h.host.fileAsk(j.id, { kind: 'spend', why: 'Over allowance' }, 'host')
+    h.store.insertRoute({
+      id: 'route-1',
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      title: 'Card 1',
+      state: 'claimed',
+      familiar: 'pip',
+      jobId: j.id,
+      createdAt: NOW,
+      updatedAt: NOW
+    })
+
+    expect(h.host.cancelJob(j.id)).toBe(true)
+    expect(h.store.getJob(j.id)).toBeNull()
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+    expect(h.store.listAsks(['dismissed'])).toHaveLength(1)
+    expect(h.store.getRoute('route-1')?.state).toBe('cancelled')
+  })
+
+  it('cancels a started parked job by marking it cancelled, releasing worktree hooks, and firing no stuck ask', async () => {
+    const j = await queue()
+    expect(job(j.id).state).toBe('running')
+    h.host.pause('pip')
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    expect(h.host.cancelJob(j.id)).toBe(true)
+    const cancelled = job(j.id)
+    expect(cancelled).toMatchObject({
+      state: 'cancelled',
+      waitReason: 'Cleared by you',
+      endedAt: NOW
+    })
+    expect(cancelled.parkedBy).toBeUndefined()
+    expect(h.released).toContain(j.worktree)
+    expect(h.transitions.at(-1)).toBe('parked>cancelled')
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+
+    // Cancelling a terminal or running job returns false.
+    expect(h.host.cancelJob(j.id)).toBe(false)
+    const active = await queue('orin')
+    expect(h.host.cancelJob(active.id)).toBe(false)
+  })
+
+  it('clearParkedJobs clears matching jobs in bulk by familiar and reasons', async () => {
+    h.host.pause()
+    const a = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Pip pause' })
+    const b = await h.host.startJob({ familiar: 'orin', spaceId: SPACE.id, message: 'Orin pause' })
+    await h.host.pump()
+    const c = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Pip lost' })
+    h.store.updateJob(c.id, { state: 'parked', parkedBy: 'lost' })
+
+    // Clear only pip's pause-parked job.
+    expect(h.host.clearParkedJobs({ familiar: 'pip', reasons: ['pause'] })).toBe(1)
+    expect(h.store.getJob(a.id)).toBeNull()
+    expect(h.store.getJob(b.id)?.state).toBe('parked')
+    expect(h.store.getJob(c.id)?.state).toBe('parked')
+
+    // Clear all remaining parked jobs (both pause and lost).
+    expect(h.host.clearParkedJobs()).toBe(2)
+    expect(h.host.listParkedJobs()).toEqual([])
+  })
+})

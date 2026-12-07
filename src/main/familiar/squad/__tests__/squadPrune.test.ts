@@ -80,6 +80,7 @@ describe('SquadStore.prune', () => {
   it('drops finished jobs past the window, keeping waiting ones and open PRs', () => {
     job('done-old', 'done', OLD)
     job('taken-old', 'taken-over', OLD)
+    job('cancelled-old', 'cancelled', OLD)
     job('done-recent', 'done', RECENT)
     job('done-open-pr', 'done', OLD, 'open')
     job('stuck-old', 'stuck', OLD)

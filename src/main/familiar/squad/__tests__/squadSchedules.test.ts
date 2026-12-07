@@ -58,6 +58,7 @@ let liveSpaces: string[]
 /** The spaces with a git repo; null for all of them. */
 let gitSpaces: Set<string> | null
 let started: StartJobInput[]
+let isPaused: ((familiar: string) => boolean) | undefined
 
 function make(): SquadSchedules {
   const s = new SquadSchedules({
@@ -69,6 +70,7 @@ function make(): SquadSchedules {
       started.push(input)
       return { id: `job-${started.length}` } as Job
     },
+    isPaused: (familiar) => isPaused?.(familiar) ?? false,
     timezone: () => 'UTC',
     now: () => clock
   })
@@ -83,6 +85,7 @@ beforeEach(() => {
   liveSpaces = ['space-a', 'space-b']
   gitSpaces = null
   started = []
+  isPaused = undefined
 })
 
 describe('schedule triggers', () => {
@@ -274,6 +277,40 @@ describe('schedule triggers', () => {
       clock = SLOT + 10_000
       await s.tick()
       expect(started.map((j) => j.spaceId)).toEqual(['space-a', 'space-b'])
+      s.dispose('quit')
+    })
+  })
+
+  describe('queueWhilePaused pause guard (SH3)', () => {
+    it('skips missed slots while paused when isPaused returns true', async () => {
+      let paused = true
+      isPaused = () => paused
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toHaveLength(0)
+
+      // Unpausing later skips the missed slot rather than flooding parked jobs.
+      paused = false
+      clock = SLOT + 5 * MINUTE
+      await s.tick()
+      expect(started).toHaveLength(0)
+
+      // The next day's slot fires normally.
+      clock = Date.parse('2026-11-24T09:00:10Z')
+      await s.tick()
+      expect(started).toHaveLength(2)
+      s.dispose('quit')
+    })
+
+    it('fires normally when isPaused returns false (queueWhilePaused on)', async () => {
+      isPaused = () => false
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toHaveLength(2)
       s.dispose('quit')
     })
   })

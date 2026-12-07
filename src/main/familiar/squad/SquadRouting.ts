@@ -108,6 +108,11 @@ export interface SquadRoutingDeps {
    * one to a Familiar yourself still works. Absent means every space takes them.
    */
   takesCards?(spaceId: string): boolean
+  /**
+   * Whether automatic routing queues cards while the squad or a Familiar is paused (SH3).
+   * Absent / `false`: paused Familiars are skipped by `candidates()`, leaving cards in Agent To Do.
+   */
+  queueWhilePaused?(): boolean
   /** Jev (DecisionService.decide). Without it every card with a choice to make asks you. */
   decide?(req: DecisionRequest): Promise<DecisionResult>
   now?: () => number
@@ -176,10 +181,23 @@ export class SquadRouting {
     return this.deps.store.updateRoute(id, { ...patch, updatedAt: this.now() })
   }
 
-  /** Switched-on Familiars that take `column`'s cards (its trigger), within the domain cap. */
-  candidates(column: SquadColumnTrigger = AGENT_TODO_STATUS): Familiar[] {
+  /**
+   * Switched-on Familiars that take `column`'s cards (its trigger), within the domain cap.
+   * When `queueWhilePaused` is off (default, SH3), paused Familiars are excluded (and the
+   * list is empty while the squad is paused) unless `includePaused` is set (explicit drags).
+   */
+  candidates(
+    column: SquadColumnTrigger = AGENT_TODO_STATUS,
+    opts?: { includePaused?: boolean }
+  ): Familiar[] {
     const on = this.deps.squad().familiars.filter((f) => f.on)
-    return on.slice(0, this.deps.caps().maxDomains).filter((f) => f.triggers.includes(column))
+    const eligible = on
+      .slice(0, this.deps.caps().maxDomains)
+      .filter((f) => f.triggers.includes(column))
+    if (opts?.includePaused || this.deps.queueWhilePaused?.()) return eligible
+    const pauses = this.deps.store.pauses()
+    if (pauses.squad) return []
+    return eligible.filter((f) => !pauses.familiars.has(f.id))
   }
 
   /**
@@ -330,6 +348,13 @@ export class SquadRouting {
     for (const card of cards) {
       if (!takesCards) break
       if (!isSquadColumn(card.status) || held.has(card.id)) continue
+      // SH3: while paused with queueWhilePaused off, leave cards cleanly in Agent To Do.
+      if (
+        this.candidates(card.status).length === 0 &&
+        this.candidates(card.status, { includePaused: true }).length > 0
+      ) {
+        continue
+      }
       const wait = dependencyWait(card, byId)
       const route = this.insertRoute(spaceId, card, card.status, wait)
       touched = true
@@ -456,7 +481,14 @@ export class SquadRouting {
       this.follow(job, DONE_STATUS)
     } else if (job.state === 'stuck') this.holdStuck(job)
     else if (job.state === 'taken-over') this.handOver(job)
-    else if (from === 'stuck' && job.state === 'queued') {
+    else if (job.state === 'cancelled') {
+      const route = this.routeOfJob(job, OPEN_ROUTE_STATES)
+      if (route) {
+        this.update(route.id, { state: 'cancelled' })
+        this.changed()
+      }
+      if (job.startedAt !== undefined) this.follow(job, TODO_STATUS)
+    } else if (from === 'stuck' && job.state === 'queued') {
       const route = this.routeOfJob(job, ['stuck'])
       if (route) {
         this.update(route.id, { state: 'claimed', askId: null, reason: 'Retrying with your hint' })
@@ -610,7 +642,7 @@ export class SquadRouting {
       const column = columnOf(queued)
       const pinned = queued.by === 'you' && queued.familiar ? this.familiar(queued.familiar) : null
       if (pinned) {
-        if (pinned.on && this.candidates(column).includes(pinned)) {
+        if (pinned.on && this.candidates(column, { includePaused: true }).includes(pinned)) {
           await this.claim(routeId, pinned.id, 'you', `You handed it to ${pinned.name}`)
           return
         }
@@ -618,9 +650,12 @@ export class SquadRouting {
       }
       const candidates = this.candidates(column)
       if (candidates.length === 0) {
+        const pausedOnly = this.candidates(column, { includePaused: true }).length > 0
         this.update(routeId, {
           state: 'unrouted',
-          reason: `No switched-on Familiar takes ${describeSquadTrigger(column)}`
+          reason: pausedOnly
+            ? 'Waiting while paused'
+            : `No switched-on Familiar takes ${describeSquadTrigger(column)}`
         })
         return
       }
@@ -839,7 +874,7 @@ export class SquadRouting {
     const f = this.familiar(id)
     if (!f) throw new Error(`No Familiar "${id}" in the squad.`)
     if (!f.on) throw new Error(`${f.name} is switched off.`)
-    if (!this.candidates(column).includes(f)) {
+    if (!this.candidates(column, { includePaused: true }).includes(f)) {
       throw new Error(`${f.name} doesn't take ${describeSquadTrigger(column)}.`)
     }
     return f

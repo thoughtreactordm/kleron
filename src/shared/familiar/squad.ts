@@ -137,9 +137,10 @@ export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settin
 /**
  * `taken-over`: you took the job over (U14). It ended there, and its chat,
  * worktree and branch are yours: the squad never touches them again.
+ * `cancelled`: you cleared a started parked job (SH4).
  */
 export type JobState =
-  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over'
+  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over' | 'cancelled'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 

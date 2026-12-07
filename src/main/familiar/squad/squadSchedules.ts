@@ -34,6 +34,8 @@ export interface SquadSchedulesDeps {
    */
   canRunJobs?(spaceId: string): Promise<boolean>
   startJob(input: StartJobInput): Promise<Job>
+  /** Whether the squad or `familiar` is paused and should not fire schedules (SH3). */
+  isPaused?(familiar: FamiliarId): boolean
   /** The zone slots are read in: the system's, as the Squad box's "Next" reads them. */
   timezone?: () => string
   now?: () => number
@@ -130,7 +132,8 @@ export class SquadSchedules {
       },
       active: () => {
         const f = this.familiar(familiarId)
-        return !!f?.on && this.trigger(f, key) !== null
+        if (!f?.on || this.trigger(f, key) === null) return false
+        return !this.deps.isPaused?.(familiarId)
       },
       fire: async (slot) => {
         const trigger = this.trigger(this.familiar(familiarId), key)
