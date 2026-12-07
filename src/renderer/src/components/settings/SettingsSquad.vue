@@ -59,7 +59,13 @@
           :class="!squadOn && 'opacity-50'"
         >
           <section
-            v-show="anyVis('familiar.squad.defaultAgent', 'familiar.squad.defaultEffort')"
+            v-show="
+              anyVis(
+                'familiar.squad.defaultAgent',
+                'familiar.squad.defaultEffort',
+                'familiar.squad.smartRouting'
+              )
+            "
             class="space-y-4"
           >
             <div class="mb-4">
@@ -95,6 +101,18 @@
                 :disabled="squadDefaultEffortOptions.length === 0"
                 value-key="value"
                 class="w-48"
+              />
+            </UFormField>
+            <UFormField
+              v-show="vis('familiar.squad.smartRouting')"
+              :id="settingRowId('familiar.squad.smartRouting')"
+              :label="label('familiar.squad.smartRouting')"
+              :description="desc('familiar.squad.smartRouting')"
+              :help="smartRoutingHelp"
+            >
+              <USwitch
+                :model-value="!!settingsStore.get('familiar.squad.smartRouting')"
+                @update:model-value="setBool('familiar.squad.smartRouting', $event)"
               />
             </UFormField>
           </section>
@@ -348,6 +366,12 @@ const squadDefaultAgent = computed(
   () =>
     (settingsStore.get('familiar.squad.defaultAgent') as string) ||
     (settingsStore.get('chat.defaultModel') as string)
+)
+
+const smartRoutingHelp = computed(() =>
+  settingsStore.get('agents.delegator.router.enabled')
+    ? 'Smart Routing is currently enabled in Settings → Routing.'
+    : 'Smart Routing is currently off in Settings → Routing — turn it on there for this setting to take effect.'
 )
 
 const squadDefaultEffortOptions = computed(() =>

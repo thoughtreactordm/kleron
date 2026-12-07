@@ -102,6 +102,24 @@ export function resolveJobModel(
   }
 }
 
+/** Short human-readable label explaining why a resolved model was chosen (WS52-4). */
+export function jobRouteReason(resolved: ResolvedJobModel): string | undefined {
+  switch (resolved.source) {
+    case 'router':
+      return resolved.routeReason?.trim() || 'Smart Routing'
+    case 'card':
+      return 'Card'
+    case 'familiar':
+      return 'Familiar default'
+    case 'squad-default':
+      return 'Squad default'
+    case 'chat-default':
+      return 'App default'
+    default:
+      return undefined
+  }
+}
+
 /** The unattended mode jobs run in (R13): no prompts mid-job; hooks hold the hard lines. */
 const UNATTENDED = 'auto' as const
 
@@ -432,7 +450,7 @@ export class SquadPump {
 
   private async resolveModel(job: Job, familiar: Familiar): Promise<ResolvedJobModel> {
     let routed: SquadRoutedModel | null = null
-    if (!job.agent && this.deps.routeModel) {
+    if (!job.agent?.trim() && this.deps.routeModel) {
       try {
         routed = await this.deps.routeModel(job, familiar)
       } catch (err) {
@@ -473,7 +491,7 @@ export class SquadPump {
           ...(job.base ? { base: job.base } : {})
         }
       })
-      this.launched(job, brief, outcome, resolved.brand)
+      this.launched(job, brief, outcome, resolved)
     } catch (err) {
       // surfaced: the job's waitReason shows why it didn't start
       this.core.update(job.id, {
@@ -498,7 +516,7 @@ export class SquadPump {
         effort: resolved.effort,
         permissionMode: UNATTENDED
       })
-      this.launched(job, brief, outcome, resolved.brand)
+      this.launched(job, brief, outcome, resolved)
     } catch (err) {
       // surfaced: the job's waitReason shows why it didn't start
       this.core.update(job.id, {
@@ -512,7 +530,7 @@ export class SquadPump {
     job: Job,
     brief: string,
     outcome: HubDispatchOutcome,
-    brand: string | undefined
+    resolved: ResolvedJobModel
   ): void {
     if (!outcome.ok) {
       // A space another instance holds, or one that can't be reached, stays
@@ -524,8 +542,13 @@ export class SquadPump {
       }
       return
     }
-    const ranOn = outcome.brand ?? brand ?? null
+    const ranOn = outcome.brand ?? resolved.brand ?? null
     const branch = outcome.prepared?.branch ?? job.branch
+    const resolvedAgentId =
+      resolved.agentId ??
+      (resolved.brand && resolved.model ? `${resolved.brand}:${resolved.model}` : resolved.model) ??
+      null
+    const routeReason = jobRouteReason(resolved) ?? null
     this.core.update(job.id, {
       state: 'running',
       ...(brief !== job.brief ? { brief } : {}),
@@ -533,6 +556,9 @@ export class SquadPump {
       branch,
       worktree: outcome.prepared?.path ?? job.worktree,
       brand: ranOn,
+      agentId: resolvedAgentId,
+      effort: resolved.effort,
+      routeReason,
       paid: !!ranOn && API_BILLED_BRANDS.has(ranOn as AgentBrand),
       // A new chat's cost starts at zero: carry what the earlier ones spent.
       costBaseUsd: job.costUsd,

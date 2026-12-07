@@ -66,7 +66,9 @@ interface JobRow {
   pr_state: string | null
   brand: string | null
   agent: string | null
+  agent_id: string | null
   effort: string | null
+  route_reason: string | null
   cost_usd: number
   cost_base_usd: number
   paid: number
@@ -129,7 +131,9 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   prState: 'pr_state',
   brand: 'brand',
   agent: 'agent',
+  agentId: 'agent_id',
   effort: 'effort',
+  routeReason: 'route_reason',
   costUsd: 'cost_usd',
   costBaseUsd: 'cost_base_usd',
   paid: 'paid',
@@ -190,7 +194,9 @@ function rowToJob(row: JobRow): Job {
   if (row.pr_state) job.prState = row.pr_state as JobPrState
   if (row.brand) job.brand = row.brand
   if (row.agent) job.agent = row.agent
+  if (row.agent_id) job.agentId = row.agent_id
   if (row.effort) job.effort = row.effort as ReasoningEffort
+  if (row.route_reason) job.routeReason = row.route_reason
   if (row.spend_allowed === 1) job.spendAllowed = true
   if (row.started_at !== null) job.startedAt = row.started_at
   if (row.ended_at !== null) job.endedAt = row.ended_at

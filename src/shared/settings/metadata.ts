@@ -2904,6 +2904,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.squad.smartRouting',
+    label: 'Smart model routing',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Use Smart Routing to choose a cheaper or stronger model per Squad job when the card does not specify one.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.notify.needsYou',
     label: 'Ping: Needs You',
     valueType: 'boolean',

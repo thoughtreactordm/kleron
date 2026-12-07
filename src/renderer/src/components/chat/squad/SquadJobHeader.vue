@@ -50,19 +50,29 @@
       <p
         v-if="!job.spaceId"
         class="type-micro truncate text-muted"
+        :title="modelLine ?? undefined"
       >
-        {{ jc.name.value }}'s job in the Hub · every space · read-only · unattended
+        {{ jc.name.value }}'s job in the Hub · every space · read-only · unattended<template
+          v-if="modelLine"
+        >
+          · <span class="font-mono">{{ modelLine }}</span>
+        </template>
       </p>
       <p
         v-else
         class="type-micro truncate text-muted"
+        :title="modelLine ?? undefined"
       >
         {{ jc.name.value }}'s job in {{ spaceName }} ·
         <UIcon
           name="i-lucide-git-branch"
           class="size-3 align-[-2px]"
         />
-        <span class="font-mono">{{ job.branch }}</span> · worktree · unattended
+        <span class="font-mono">{{ job.branch }}</span> · worktree · unattended<template
+          v-if="modelLine"
+        >
+          · <span class="font-mono">{{ modelLine }}</span>
+        </template>
       </p>
     </div>
     <!-- A stuck job's ending carries its own Take over, with the other ways out. -->
@@ -116,7 +126,7 @@
  */
 import { computed } from 'vue'
 import { useTimestamp } from '@vueuse/core'
-import type { JobState } from '@shared/familiar/squad'
+import { formatJobModelLine, type JobState } from '@shared/familiar/squad'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { squadLook } from '@renderer/composables/useSquadCard'
@@ -128,6 +138,7 @@ const props = defineProps<{ jobChat: SquadJobChat }>()
 
 const jc = props.jobChat
 const job = computed(() => jc.job.value)
+const modelLine = computed(() => formatJobModelLine(job.value))
 const strip = useSpacesStrip()
 const { busy, run } = useBusyAction()
 

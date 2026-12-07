@@ -254,8 +254,12 @@ export interface Job {
   brand?: string
   /** Card/explicit agent override carried onto the job (SH5, SH6). */
   agent?: string
-  /** Card/explicit effort override carried onto the job (SH5, SH7). */
+  /** Resolved runnable `AgentConfig.id` the job launched with (WS52-4, SH5). */
+  agentId?: string
+  /** Card/explicit or resolved reasoning effort carried onto the job (SH5, SH7). */
   effort?: ReasoningEffort | null
+  /** Why that model was chosen (e.g. `Smart Routing (cheap)`, `Card`, `Squad default`). */
+  routeReason?: string
   costUsd: number
   /** What the job's earlier chats spent, before a resume opened a new one. */
   costBaseUsd: number
@@ -279,6 +283,15 @@ export const HUB_JOB_SPACE = ''
 
 /** Whether a job runs in the Hub rather than in a space. */
 export const isHubJob = (job: Pick<Job, 'spaceId'>): boolean => job.spaceId === HUB_JOB_SPACE
+
+/** Format a job's resolved model, effort, and routing reason for headers and briefs (WS52-4). */
+export function formatJobModelLine(
+  job: Pick<Job, 'agentId' | 'effort' | 'routeReason'> | null | undefined
+): string | null {
+  if (!job?.agentId) return null
+  const model = job.effort ? `${job.agentId} (${job.effort})` : job.agentId
+  return job.routeReason ? `${model} · ${job.routeReason}` : model
+}
 
 /** The morning brief (R22, U34–U36): a brief job's last reply, kept whole. */
 export interface SquadBrief {

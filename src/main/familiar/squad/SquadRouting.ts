@@ -46,6 +46,7 @@ import type { RoutePatch, SquadStore } from './SquadStore'
 
 export {
   ROUTING_EXAMPLES,
+  SQUAD_ROUTE_MIN_TIMEOUT_MS,
   rankFromAnswers,
   routeByJev,
   routeQuestion,

@@ -88,7 +88,7 @@ export {
   type SquadRoutedModel,
   type StartJobInput
 } from './squadHostTypes'
-export { resolveJobModel, type ResolvedJobModel } from './squadPump'
+export { jobRouteReason, resolveJobModel, type ResolvedJobModel } from './squadPump'
 export { nextWeekStart, weekStart } from './squadAllowance'
 export { PR_POLL_MS, findPrUrl } from './squadReviews'
 

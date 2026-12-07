@@ -57,6 +57,13 @@ export function routeQuestion(
 /** How many of your routing answers Jev sees as examples (U29): newest first. */
 export const ROUTING_EXAMPLES = 10
 
+/**
+ * Minimum per-attempt timeout for Squad Familiar routing (WS52-4): Jev's slow
+ * mode runs 5–18 s, so the 1500 ms interactive default would spuriously time out
+ * and raise manual `route` asks.
+ */
+export const SQUAD_ROUTE_MIN_TIMEOUT_MS = 15_000
+
 /** A card's title, workstream and labels on one line, as Jev reads them. */
 function cardLine(c: { title: string; workstream?: string; labels?: string[] }): string {
   return [
@@ -124,7 +131,8 @@ export async function routeByJev(
   decide: (req: DecisionRequest) => Promise<DecisionResult>,
   subject: RoutingCard | { message: string },
   candidates: Familiar[],
-  answered: CardRoute[] = []
+  answered: CardRoute[] = [],
+  opts?: { timeoutMs?: number }
 ): Promise<JevRoute> {
   const isMessage = 'message' in subject
   const { questions, keys } = routeQuestion(candidates, isMessage ? 'message' : 'card')
@@ -136,8 +144,9 @@ export async function routeByJev(
   const state = isMessage
     ? truncateState(subject.message, DECISION_STATE_TOKEN_BUDGET)
     : routeState(subject, examples)
+  const timeoutMs = Math.max(opts?.timeoutMs ?? 0, SQUAD_ROUTE_MIN_TIMEOUT_MS)
   try {
-    const result = await decide({ state, questions })
+    const result = await decide({ state, questions, timeoutMs })
     return rankFromAnswers(result.answers, keys) ?? { error: "Jev's answer named no Familiar" }
   } catch (err) {
     // surfaced: returned to the caller as the JevRoute `error`

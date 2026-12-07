@@ -6,14 +6,24 @@
   >
     <UCollapsible v-model:open="open">
       <UButton
-        :label="label"
         icon="i-lucide-file-text"
         color="neutral"
         variant="ghost"
         size="xs"
         :trailing-icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
         class="text-muted"
-      />
+      >
+        <span>{{ label }}</span>
+        <UBadge
+          v-if="modelLine"
+          :label="modelLine"
+          :icon="isSmartRouted ? 'i-lucide-sparkles' : 'i-lucide-cpu'"
+          color="neutral"
+          variant="subtle"
+          size="xs"
+          class="ml-1 font-mono"
+        />
+      </UButton>
       <template #content>
         <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
         <div
@@ -33,6 +43,8 @@
  * Collapsed by default, with a label naming what it carries.
  */
 import { computed, ref } from 'vue'
+import { formatJobModelLine } from '@shared/familiar/squad'
+import { useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import type { ChatMessage } from '@renderer/types'
 
@@ -42,6 +54,11 @@ const props = defineProps<{
 }>()
 
 const open = ref(false)
+const jobChat = useSquadJobChat()
+const modelLine = computed(() => formatJobModelLine(jobChat.value?.job.value))
+const isSmartRouted = computed(() =>
+  Boolean(jobChat.value?.job.value?.routeReason?.startsWith('Smart Routing'))
+)
 
 /** The brief's sections (`jobBrief.ts`), by heading, as the label names them. */
 const SECTIONS: [RegExp, (m: RegExpExecArray) => string][] = [

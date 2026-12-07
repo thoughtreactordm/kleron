@@ -17,8 +17,10 @@ import type { FamiliarDb } from '../SquadStore'
 import { PR_POLL_MS, SquadHost, type JobChatState, type SquadCaps } from '../SquadHost'
 import {
   ROUTING_EXAMPLES,
+  SQUAD_ROUTE_MIN_TIMEOUT_MS,
   SquadRouting,
   rankFromAnswers,
+  routeByJev,
   routeQuestion,
   routeState,
   type RoutingCard
@@ -1110,5 +1112,31 @@ describe('queueWhilePaused & cancelled jobs (WS52-2, SH3, SH4)', () => {
     expect(h.store.getJob(j.id)?.state).toBe('cancelled')
     expect(h.cards[0].status).toBe('todo')
     expect(h.store.listAsks(['open'])).toHaveLength(0)
+  })
+})
+
+describe('routeByJev timeout safety (WS52-4)', () => {
+  it('passes at least SQUAD_ROUTE_MIN_TIMEOUT_MS (15s) to decide so Jev slow-mode does not time out', async () => {
+    const requests: DecisionRequest[] = []
+    const decide = async (req: DecisionRequest): Promise<DecisionResult> => {
+      requests.push(req)
+      return jevSays({ Pip: 0.9, Orin: 0.1 })
+    }
+    const candidates = [
+      familiar('pip', 'Keeps main green.'),
+      familiar('orin', 'Keeps the board honest.')
+    ]
+
+    await routeByJev(decide, card('c1'), candidates)
+    expect(requests[0].timeoutMs).toBe(SQUAD_ROUTE_MIN_TIMEOUT_MS)
+    expect(requests[0].timeoutMs).toBeGreaterThanOrEqual(15_000)
+
+    // Clamps smaller configured timeouts up to SQUAD_ROUTE_MIN_TIMEOUT_MS
+    await routeByJev(decide, card('c2'), candidates, [], { timeoutMs: 1_500 })
+    expect(requests[1].timeoutMs).toBe(SQUAD_ROUTE_MIN_TIMEOUT_MS)
+
+    // Preserves larger configured timeouts
+    await routeByJev(decide, card('c3'), candidates, [], { timeoutMs: 25_000 })
+    expect(requests[2].timeoutMs).toBe(25_000)
   })
 })

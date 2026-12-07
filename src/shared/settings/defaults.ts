@@ -405,6 +405,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.queueWhilePaused': false,
   'familiar.squad.defaultAgent': 'claude-sonnet',
   'familiar.squad.defaultEffort': 'medium',
+  'familiar.squad.smartRouting': true,
   // U32: only "needs you" pings unless you switch the rest on.
   'familiar.notify.needsYou': true,
   'familiar.notify.brief': false,

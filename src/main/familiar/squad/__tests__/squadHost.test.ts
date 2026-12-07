@@ -1725,3 +1725,216 @@ describe('resolveJobModel & Squad model/effort dispatch (WS52-3)', () => {
     expect(store.getJob(job.id)?.waitReason).toMatch(/allowance is spent/i)
   })
 })
+
+describe('Smart Model Routing & persisted job model metadata (WS52-4, SH5)', () => {
+  it('persists resolved agentId, effort, and routeReason across all 4 tiers and Hub jobs', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const hubDispatches: HubJobDispatchInput[] = []
+    const routeCalls: string[] = []
+    let routerResult: {
+      agent?: string
+      effort?: 'low' | 'medium' | 'high'
+      reason?: string
+    } | null = { agent: 'claude-haiku', effort: 'low', reason: 'Smart Routing (cheap)' }
+
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [
+          familiar('pip', { agent: 'claude-opus-4.8', effort: 'high' }),
+          familiar('orin', { agent: null })
+        ],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 4,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'claude-sonnet',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-opus-4.8'
+      }),
+      routeModel: async (j) => {
+        routeCalls.push(j.title)
+        return routerResult
+      },
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async (_spaceId, cardId) =>
+        cardId === 'card-override'
+          ? {
+              id: 'card-override',
+              title: 'Explicit card',
+              body: 'Details',
+              agent: 'codex-gpt-5.4',
+              effort: 'high'
+            }
+          : { id: cardId, title: 'Routed card', body: 'Fix small typo' },
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: `chat-${dispatches.length}`,
+          agent: input.agentId ?? 'Claude',
+          brand: input.agent ?? 'claude',
+          worktree: true,
+          woke: false
+        }
+      },
+      dispatchHub: async (input) => {
+        hubDispatches.push(input)
+        return {
+          ok: true,
+          chatId: `hub-${hubDispatches.length}`,
+          agent: input.agentId ?? 'Claude',
+          brand: input.agent ?? 'claude',
+          worktree: false,
+          woke: false
+        }
+      },
+      readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+      stopChat: () => undefined,
+      now: () => clock
+    })
+
+    // 1. Card override skips Smart Routing and persists routeReason: 'Card'
+    const cardJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-override'
+    })
+    await host.pump()
+    expect(routeCalls).toEqual([])
+    expect(store.getJob(cardJob.id)).toMatchObject({
+      agentId: 'codex-gpt-5.4',
+      effort: 'high',
+      routeReason: 'Card'
+    })
+    store.updateJob(cardJob.id, { state: 'done', endedAt: clock })
+
+    // 2. Smart Routing beats Familiar Default (claude-opus-4.8) & Squad Default
+    const routedJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-routed'
+    })
+    await host.pump()
+    expect(routeCalls).toEqual(['Routed card'])
+    expect(store.getJob(routedJob.id)).toMatchObject({
+      agentId: 'claude-haiku',
+      effort: 'low',
+      routeReason: 'Smart Routing (cheap)'
+    })
+    store.updateJob(routedJob.id, { state: 'done', endedAt: clock })
+
+    // 2b. Hub brief job also uses Smart Routing and persists metadata
+    const briefJob = await host.startJob({
+      familiar: 'orin',
+      spaceId: HUB_JOB_SPACE,
+      schedule: { trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' }, slot: NOW }
+    })
+    await host.pump()
+    expect(hubDispatches[0]).toMatchObject({ agentId: 'claude-haiku', effort: 'low' })
+    expect(store.getJob(briefJob.id)).toMatchObject({
+      agentId: 'claude-haiku',
+      effort: 'low',
+      routeReason: 'Smart Routing (cheap)'
+    })
+    store.updateJob(briefJob.id, { state: 'done', endedAt: clock })
+
+    // 3. When Smart Routing returns null, Familiar Default wins over Squad Default
+    routerResult = null
+    const familiarJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      message: 'Use familiar default'
+    })
+    await host.pump()
+    expect(store.getJob(familiarJob.id)).toMatchObject({
+      agentId: 'claude-opus-4.8',
+      effort: 'high',
+      routeReason: 'Familiar default'
+    })
+    store.updateJob(familiarJob.id, { state: 'done', endedAt: clock })
+
+    // 4. When Smart Routing returns null and Familiar is unset, Squad Default wins
+    const squadJob = await host.startJob({
+      familiar: 'orin',
+      spaceId: SPACE.id,
+      message: 'Use squad default'
+    })
+    await host.pump()
+    expect(store.getJob(squadJob.id)).toMatchObject({
+      agentId: 'claude-sonnet',
+      effort: 'medium',
+      routeReason: 'Squad default'
+    })
+  })
+
+  it('falls through to Familiar/Squad defaults without failing the job when routeModel throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const dispatches: HubDispatchInput[] = []
+      const db = openDb()
+      const store = new SquadStore(db as unknown as FamiliarDb)
+      const host = new SquadHost({
+        store,
+        squad: () => ({
+          familiars: [familiar('pip', { agent: null })],
+          broken: [],
+          removedBuiltIns: []
+        }),
+        caps: () => ({
+          maxDomains: 10,
+          maxConcurrent: 2,
+          allowanceUsdPerWeek: 5,
+          quotaReserve: 0.8,
+          maxTries: 3
+        }),
+        defaults: () => ({
+          defaultAgent: 'claude-sonnet',
+          defaultEffort: 'medium',
+          chatDefaultModel: 'claude-opus-4.8'
+        }),
+        routeModel: async () => {
+          throw new Error('router unreachable')
+        },
+        space: (id) => (id === SPACE.id ? SPACE : null),
+        card: async () => null,
+        dispatch: async (input) => {
+          dispatches.push(input)
+          return {
+            ok: true,
+            chatId: 'chat-fallback',
+            agent: input.agentId ?? 'Claude Sonnet',
+            brand: input.agent ?? 'claude',
+            worktree: true,
+            woke: false
+          }
+        },
+        readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+        stopChat: () => undefined,
+        now: () => clock
+      })
+
+      const j = await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Fallback job' })
+      await host.pump()
+      expect(dispatches).toHaveLength(1)
+      expect(dispatches[0]).toMatchObject({ agentId: 'claude-sonnet', effort: 'medium' })
+      expect(store.getJob(j.id)).toMatchObject({
+        state: 'running',
+        agentId: 'claude-sonnet',
+        effort: 'medium',
+        routeReason: 'Squad default'
+      })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

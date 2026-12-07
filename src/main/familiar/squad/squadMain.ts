@@ -27,6 +27,7 @@ import { agentSessionService } from '../../services/AgentSessionService'
 import { allowAppRoot } from '../../services/projectState'
 import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
+import { resolveDelegateModel } from '../../services/delegate'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
 import { familiarsSkip } from '../../ipc/hubDispatchHandlers'
@@ -60,6 +61,8 @@ import {
 import { carryBriefSchedule, installListIpc, listRoster, squadMemory } from './squadListMain'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting } from './SquadRouting'
+import { SQUAD_ROUTE_MIN_TIMEOUT_MS } from './squadRouteJev'
+import { routeSquadJobModel } from './squadModelRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore, type FamiliarDb } from './SquadStore'
 import { historyCutoff } from '../../services/historyRetention'
@@ -303,6 +306,14 @@ function startSquad(): Running {
       defaultEffort: settingsService.get('familiar.squad.defaultEffort'),
       chatDefaultModel: settingsService.get('chat.defaultModel')
     }),
+    routeModel: (job, familiar) =>
+      routeSquadJobModel(job, familiar, {
+        enabled: () =>
+          settingsService.get('familiar.squad.smartRouting') &&
+          settingsService.get('agents.delegator.router.enabled'),
+        resolveDelegate: (opts) => resolveDelegateModel(opts),
+        spaceRoot: (spaceId) => spaceRootOf(spaceId) ?? undefined
+      }),
     space: getSpaceEntry,
     familiarsSkip,
     card: readCard,
@@ -366,9 +377,18 @@ function startSquad(): Running {
     }),
     board: readBoard,
     moveCard: moveBoardCard,
+    updateCard: updateBoardCard,
     verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     claimCard: claimBoardCard,
-    decide: (req) => getDecisionService().decide(req),
+    decide: (req) =>
+      getDecisionService().decide({
+        ...req,
+        timeoutMs: Math.max(
+          req.timeoutMs ?? 0,
+          settingsService.get('decision.timeoutMs'),
+          SQUAD_ROUTE_MIN_TIMEOUT_MS
+        )
+      }),
     onChange: () => {
       changed()
       chatApp.syncSoon()
