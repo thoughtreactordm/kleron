@@ -163,6 +163,15 @@
       </template>
     </InventoryList>
 
+    <UFormField
+      v-show="vis('widgets.devMode')"
+      :label="label('widgets.devMode')"
+      :description="desc('widgets.devMode')"
+      class="mt-6"
+    >
+      <USwitch v-model="devMode" />
+    </UFormField>
+
     <WidgetConsentModal
       v-if="consent"
       v-model:open="consentOpen"
@@ -186,6 +195,7 @@ import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
+import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
 import type { WidgetProjectInfo } from '@shared/widgets'
@@ -199,6 +209,8 @@ const props = defineProps<{
 }>()
 
 const widgetStore = useWidgetStore()
+const { vis, label, desc } = useSettingsFields(props)
+const devMode = settingModel('widgets.devMode')
 
 interface WidgetRow {
   /** The widget id, or `skipped:<folder>` (a skipped folder can share a builtin's id). */

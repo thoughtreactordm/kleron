@@ -776,6 +776,12 @@ export interface SettingsSchema {
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
+  /**
+   * Widget dev mode (WS3-21): record each custom widget's console, errors and
+   * unhandled rejections, turn on `kleron.log`, and give agents the
+   * `kleron_widget_reload` and `kleron_widget_logs` tools.
+   */
+  'widgets.devMode': boolean
 
   // Familiar (WS37) — the squad: each Familiar owns a domain
   /** Run the Familiar squad (WS37): its roster, jobs and schedules */

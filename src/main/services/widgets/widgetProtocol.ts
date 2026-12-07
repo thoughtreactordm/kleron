@@ -8,6 +8,8 @@
 //
 //   kleron-widget://<id>/            entry document (index.html or a wrapper)
 //   kleron-widget://<id>/__kleron.js the injected SDK (widgetSdk.ts)
+//   kleron-widget://<id>/__kleron.css the widget UI kit (kleron-widget.css)
+//   kleron-widget://<id>/__kleron.d.ts the SDK's types (packages/widget-testing)
 //   kleron-widget://<id>/assets/...  confined static assets
 //
 // The id is the URL host (Chromium lowercases it for standard schemes; widget
@@ -23,6 +25,9 @@ import { WIDGET_SCHEME } from '../../../shared/widgets'
 import { widgetRegistry } from './WidgetRegistryService'
 import { isValidWidgetId, resolveWidgetAsset } from './widgetPaths'
 import { widgetSdkSource } from './widgetSdk'
+import { settingsService } from '../SettingsService'
+import widgetKitCss from './kleron-widget.css?raw'
+import widgetSdkTypes from '../../../../packages/widget-testing/kleron-widget.d.ts?raw'
 
 /**
  * Declare the scheme as privileged. MUST run before `app.whenReady()` —
@@ -99,11 +104,13 @@ export function serveWidgetRequest(url: string): Response {
     const mode = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
     const apiVersion = widgetRegistry.get(id)?.apiVersion ?? 1
     return code(
-      widgetSdkSource(id, rendererOrigin(), mode, apiVersion),
+      widgetSdkSource(id, rendererOrigin(), mode, apiVersion, widgetDevMode()),
       'text/javascript; charset=utf-8',
       csp
     )
   }
+  if (rel === '__kleron.css') return code(widgetKitCss, 'text/css; charset=utf-8', csp)
+  if (rel === '__kleron.d.ts') return code(widgetSdkTypes, 'text/plain; charset=utf-8', csp)
 
   if (rel === '' || rel === 'index.html') {
     return serveEntryDocument(id, csp)
@@ -121,9 +128,9 @@ export function serveWidgetRequest(url: string): Response {
  * (the author includes `<script src="/__kleron.js">` themselves). Otherwise the
  * manifest's JS entry (default `index.js`) is wrapped in a minimal HTML shell
  * that loads the SDK first — the same convenience the old `srcdoc` path gave.
- * The shell's body reads the theme vars the SDK applies, so an unstyled widget
- * already looks like a panel; a custom `index.html` opts into the same vars
- * itself.
+ * The shell links the UI kit (`__kleron.css`), whose base styles read the theme
+ * vars the SDK applies, so an unstyled widget already looks like a panel; a
+ * custom `index.html` links the kit itself.
  */
 function serveEntryDocument(id: string, csp: string): Response {
   const htmlPath = resolveWidgetAsset(id, 'index.html')
@@ -135,14 +142,24 @@ function serveEntryDocument(id: string, csp: string): Response {
   const entry = widgetRegistry.get(id)?.entry || 'index.js'
   const html = [
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
-    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}' +
-      'body{font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--text-sm,14px);color:var(--ui-text)}</style>',
+    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}</style>',
+    '<link rel="stylesheet" href="/__kleron.css">',
     '<script src="/__kleron.js"></script>',
     '</head><body>',
     `<script src="/${escapeAttr(entry)}"></script>`,
     '</body></html>'
   ].join('\n')
   return code(html, 'text/html; charset=utf-8', csp)
+}
+
+/** `widgets.devMode`, read per SDK serve so a reload picks a change up. */
+function widgetDevMode(): boolean {
+  try {
+    return settingsService.get('widgets.devMode') === true
+  } catch {
+    // settings not readable yet (early boot or tests): dev mode is off by default
+    return false
+  }
 }
 
 function readFile(abs: string): Buffer | null {

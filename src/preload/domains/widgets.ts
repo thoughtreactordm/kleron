@@ -15,5 +15,7 @@ export const widgetsApi = {
   onWidgetsChanged: (callback: () => void): (() => void) => onIpc('widgets:changed', callback),
   // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
   // calls here; main authorizes (deny-by-default) and executes.
-  widgetsCall: (req: WidgetCallRequest) => invokeIpc('widgets:call', req)
+  widgetsCall: (req: WidgetCallRequest) => invokeIpc('widgets:call', req),
+  // WS3-21: kleron_widget_reload re-read a changed manifest; re-register custom widgets.
+  onWidgetsRediscover: (callback: () => void): (() => void) => onIpc('widgets:rediscover', callback)
 }

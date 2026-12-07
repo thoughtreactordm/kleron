@@ -376,6 +376,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Widgets
   'widgets.enabled': {},
+  'widgets.devMode': false,
 
   // Familiar
   'familiar.enabled': false,

@@ -2621,6 +2621,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'widgets',
     tier: 'ungated' // per-widget toggles under panels.enabled.widget
   },
+  {
+    key: 'widgets.devMode',
+    label: 'Widget Dev Mode',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Record custom widgets' console and errors, and let agents reload widgets and read those logs.",
+    group: 'widgets',
+    tier: 'ungated' // off in every mode: an opt-in tool for widget authors
+  },
 
   // ── Familiar (WS31) ────────────────────────────────────────────────────────
   {

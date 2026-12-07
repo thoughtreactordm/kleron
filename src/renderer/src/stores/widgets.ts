@@ -457,6 +457,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   // they subscribed to. App-scoped, like the store.
   watch(shownSpaceId, followSpace)
   window.api.onModelChanged?.(forwardModelChange)
+  // kleron_widget_reload (dev mode) saw a manifest change: register the new one.
+  window.api.onWidgetsRediscover?.(() => void reloadExternalWidgets())
 
   // Turning a widget off stops it (timers, listeners, iframe); turning it on
   // starts it again.

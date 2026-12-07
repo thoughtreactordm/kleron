@@ -1049,6 +1049,8 @@ export interface IpcEventMap {
   'widgets:changed': () => void
   // project model
   'model:changed': (event: ModelChangedEvent) => void
+  // widgets: kleron_widget_reload saw a changed manifest, so re-register custom widgets
+  'widgets:rediscover': () => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void
