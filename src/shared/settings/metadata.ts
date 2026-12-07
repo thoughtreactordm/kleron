@@ -2884,6 +2884,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.squad.defaultAgent',
+    label: 'Default agent',
+    valueType: 'string',
+    default: 'claude-sonnet',
+    description:
+      'Model Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.defaultEffort',
+    label: 'Default effort',
+    valueType: 'string',
+    default: 'medium',
+    description:
+      'Reasoning effort Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.notify.needsYou',
     label: 'Ping: Needs You',
     valueType: 'boolean',

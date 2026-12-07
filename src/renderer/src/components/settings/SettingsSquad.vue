@@ -59,6 +59,47 @@
           :class="!squadOn && 'opacity-50'"
         >
           <section
+            v-show="anyVis('familiar.squad.defaultAgent', 'familiar.squad.defaultEffort')"
+            class="space-y-4"
+          >
+            <div class="mb-4">
+              <p class="type-section-label">Model</p>
+              <p class="type-supporting text-muted">
+                Default model and reasoning effort for Familiar jobs and Hub threads. Never
+                inherited from interactive chat composers.
+              </p>
+            </div>
+            <UFormField
+              v-show="vis('familiar.squad.defaultAgent')"
+              :id="settingRowId('familiar.squad.defaultAgent')"
+              :label="label('familiar.squad.defaultAgent')"
+              :description="desc('familiar.squad.defaultAgent')"
+            >
+              <AgentSelector
+                :selected-id="squadDefaultAgent"
+                block
+                variant="outline"
+                class="w-64"
+                @select="setSquadDefaultAgent"
+              />
+            </UFormField>
+            <UFormField
+              v-show="vis('familiar.squad.defaultEffort')"
+              :id="settingRowId('familiar.squad.defaultEffort')"
+              :label="label('familiar.squad.defaultEffort')"
+              :description="desc('familiar.squad.defaultEffort')"
+            >
+              <USelect
+                v-model="squadDefaultEffort"
+                :items="squadDefaultEffortItems"
+                :disabled="squadDefaultEffortOptions.length === 0"
+                value-key="value"
+                class="w-48"
+              />
+            </UFormField>
+          </section>
+
+          <section
             v-show="vis('familiar.squad.queueWhilePaused')"
             class="space-y-2"
           >
@@ -248,12 +289,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
+import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import {
   settingBounds,
   settingNumberValue,
   useSettingsFields
 } from '@renderer/composables/useSettingsFields'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import { ALLOWANCE_FORMAT, ALLOWANCE_KEY } from '@renderer/composables/useSquadAllowance'
 import { itemEntries, itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
 import { searchEntry } from '@renderer/composables/useSettingsSearch'
@@ -286,6 +331,63 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
+const { getAgentById } = useAgentConfig()
+
+const EFFORT_DEFAULT = '__default__'
+const EFFORT_LABELS: Record<ReasoningEffort, string> = {
+  none: 'None',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
+  ultracode: 'Ultracode'
+}
+
+const squadDefaultAgent = computed(
+  () =>
+    (settingsStore.get('familiar.squad.defaultAgent') as string) ||
+    (settingsStore.get('chat.defaultModel') as string)
+)
+
+const squadDefaultEffortOptions = computed(() =>
+  brandEfforts(getAgentById(squadDefaultAgent.value))
+)
+
+const squadDefaultEffortItems = computed(() => [
+  { label: 'Default (provider)', value: EFFORT_DEFAULT },
+  ...squadDefaultEffortOptions.value.map((level) => ({
+    label: EFFORT_LABELS[level],
+    value: level
+  }))
+])
+
+const squadDefaultEffort = computed({
+  get: () => {
+    const stored = settingsStore.get('familiar.squad.defaultEffort') as ReasoningEffort | null
+    if (!stored) return EFFORT_DEFAULT
+    const clamped = clampEffort(stored, squadDefaultEffortOptions.value)
+    return clamped ?? EFFORT_DEFAULT
+  },
+  set: (value: string) => {
+    void settingsStore.set(
+      'familiar.squad.defaultEffort',
+      value === EFFORT_DEFAULT ? null : (value as ReasoningEffort)
+    )
+  }
+})
+
+async function setSquadDefaultAgent(agentId: string): Promise<void> {
+  await settingsStore.set('familiar.squad.defaultAgent', agentId)
+  const stored = settingsStore.get('familiar.squad.defaultEffort') as ReasoningEffort | null
+  if (stored) {
+    const allowed = brandEfforts(getAgentById(agentId))
+    const clamped = clampEffort(stored, allowed)
+    if (clamped !== stored) {
+      await settingsStore.set('familiar.squad.defaultEffort', clamped)
+    }
+  }
+}
 
 // Caps and pings come straight from the metadata `squad` group (SQ7), in its order.
 const SQUAD_KEYS = SETTINGS_METADATA.filter((m) => m.group === 'squad' && !m.hidden)

@@ -63,11 +63,18 @@ export class SquadAllowance {
 
   /**
    * The brand a Familiar's next job runs on: the one its file names, else the
-   * one its last job ran on. Unknown before its first job on the space default.
+   * Squad default (`familiar.squad.defaultAgent`), else `chat.defaultModel`,
+   * else the one its last job ran on. Always known before its first run when
+   * defaults are wired (SH5).
    */
   brandFor(familiar: Familiar): string | null {
     const named = parseFamiliarAgent(familiar.agent).brand
     if (named) return named
+    const defaults = this.deps.defaults?.()
+    const squadBrand = parseFamiliarAgent(defaults?.defaultAgent).brand
+    if (squadBrand) return squadBrand
+    const chatBrand = parseFamiliarAgent(defaults?.chatDefaultModel).brand
+    if (chatBrand) return chatBrand
     const last = this.deps.store
       .listJobs()
       .filter((j) => j.familiar === familiar.id && j.brand)
@@ -111,7 +118,7 @@ export class SquadAllowance {
       return { reason: `${caps.maxConcurrent} jobs are already running (the cap)` }
     }
 
-    const brand = this.brandFor(familiar)
+    const brand = parseFamiliarAgent(job.agent).brand ?? this.brandFor(familiar)
     if (brand && API_BILLED_BRANDS.has(brand as AgentBrand)) {
       // Allow once lets this one job past it (U18).
       const over = job.spendAllowed ? null : this.spent()

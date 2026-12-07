@@ -175,8 +175,10 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       origin: input.origin,
       prompt: input.prompt,
       ...(input.title ? { title: input.title } : {}),
+      ...(input.agentId ? { agentId: input.agentId } : {}),
       ...(input.agent ? { agent: input.agent } : {}),
       ...(input.model ? { model: input.model } : {}),
+      ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
       worktree: prepared ?? input.worktree === true
     },
@@ -203,8 +205,10 @@ async function dispatchHub(input: HubJobDispatchInput): Promise<HubDispatchOutco
       origin: input.origin,
       prompt: input.prompt,
       ...(input.title ? { title: input.title } : {}),
+      ...(input.agentId ? { agentId: input.agentId } : {}),
       ...(input.agent ? { agent: input.agent } : {}),
       ...(input.model ? { model: input.model } : {}),
+      ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
     },
     "the Hub's chats"

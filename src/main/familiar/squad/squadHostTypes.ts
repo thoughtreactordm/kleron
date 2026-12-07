@@ -6,17 +6,21 @@
 
 import { monotonicFactory } from 'ulid'
 import type { AgentBrand } from '../../../shared/adapters/types'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
-import type {
-  CardHandoff,
-  FamiliarId,
-  Job,
-  JobPrState,
-  JobState,
-  SquadAskRecord,
-  SquadColumnTrigger,
-  SquadScheduleTrigger,
-  SquadSnapshot
+import {
+  parseFamiliarAgent,
+  type CardHandoff,
+  type Familiar,
+  type FamiliarId,
+  type Job,
+  type JobPrState,
+  type JobState,
+  type ParsedFamiliarAgent,
+  type SquadAskRecord,
+  type SquadColumnTrigger,
+  type SquadScheduleTrigger,
+  type SquadSnapshot
 } from '../../../shared/familiar/squad'
 import type { FamiliarsSkip, SpaceEntry } from '../../../shared/spaces'
 import type {
@@ -44,6 +48,23 @@ export interface SquadCaps {
   maxTries: number
 }
 
+/** Squad-wide model and effort defaults (SH5, SH6, SH7). */
+export interface SquadModelDefaults {
+  /** `familiar.squad.defaultAgent` (e.g. `claude-sonnet`). */
+  defaultAgent: string
+  /** `familiar.squad.defaultEffort`, or null for provider default. */
+  defaultEffort: ReasoningEffort | null
+  /** `chat.defaultModel`, final fallback only when `defaultAgent` is empty. */
+  chatDefaultModel: string
+}
+
+/** Optional model/effort recommendation from Smart Model Routing (WS52-4 hook). */
+export interface SquadRoutedModel {
+  agent?: string
+  effort?: ReasoningEffort | null
+  reason?: string
+}
+
 /** A board card as a job reads it. */
 export interface SquadCard {
   id: string
@@ -55,6 +76,10 @@ export interface SquadCard {
   integrationBranch?: string
   /** The card's labels: memory keys match them (U25). */
   labels?: string[]
+  /** Preferred kickoff agent id on the card (SH5). */
+  agent?: string
+  /** Preferred reasoning effort on the card (SH5, SH7). */
+  effort?: ReasoningEffort | null
   title: string
   body: string
 }
@@ -85,6 +110,13 @@ export interface SquadHostDeps {
   store: SquadStore
   squad(): SquadSnapshot
   caps(): SquadCaps
+  /** Squad default agent/effort & app default model fallback (SH5). */
+  defaults?(): SquadModelDefaults
+  /**
+   * Optional Smart Model Routing hook (WS52-4): invoked between Level 1
+   * (Card/Job) and Level 3 (Familiar Default) when no card/job agent is set.
+   */
+  routeModel?(job: Job, familiar: Familiar): Promise<SquadRoutedModel | null>
   space(spaceId: string): SpaceEntry | null
   /**
    * Why Familiars' automatic runs skip the space (switched off, no git), or
@@ -179,6 +211,10 @@ export interface StartJobInput {
   message?: string
   /** A schedule slot (WS37-18): the trigger that fired, and the slot it fired for. */
   schedule?: { trigger: SquadScheduleTrigger; slot: number }
+  /** Explicit agent override for this job (SH5). */
+  agent?: string
+  /** Explicit effort override for this job (SH5, SH7). */
+  effort?: ReasoningEffort | null
 }
 
 /**
@@ -224,11 +260,4 @@ export function jobProgress(job: Job, chat: JobChatState, now: number): JobPatch
   return patch
 }
 
-/** A Familiar's `agent` as a brand and model: `claude:sonnet`, or just `claude`. */
-export function parseFamiliarAgent(agent: string | null): { brand?: string; model?: string } {
-  const text = agent?.trim()
-  if (!text) return {}
-  const at = text.indexOf(':')
-  if (at === -1) return { brand: text }
-  return { brand: text.slice(0, at), model: text.slice(at + 1) || undefined }
-}
+export { parseFamiliarAgent, type ParsedFamiliarAgent }

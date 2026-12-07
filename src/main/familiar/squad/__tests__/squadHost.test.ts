@@ -27,6 +27,7 @@ import {
   PR_POLL_MS,
   SquadHost,
   findPrUrl,
+  resolveJobModel,
   weekStart,
   type JobChatState,
   type SquadCaps,
@@ -1504,5 +1505,223 @@ describe('parked jobs: listParkedJobs, cancelJob & clearParkedJobs (WS52-2, SH4)
     // Clear all remaining parked jobs (both pause and lost).
     expect(h.host.clearParkedJobs()).toBe(2)
     expect(h.host.listParkedJobs()).toEqual([])
+  })
+})
+
+describe('resolveJobModel & Squad model/effort dispatch (WS52-3)', () => {
+  const defaults = {
+    defaultAgent: 'claude-sonnet',
+    defaultEffort: 'medium' as const,
+    chatDefaultModel: 'claude-opus-4.8'
+  }
+
+  it('enforces Card → Router → Familiar → Squad Default → chat.defaultModel precedence', () => {
+    // 1. Card wins over everything
+    expect(
+      resolveJobModel(
+        { agent: 'codex-gpt-5.4', effort: 'max' },
+        { agent: 'claude-opus-4.8', effort: 'high' },
+        defaults,
+        { agent: 'claude-haiku', effort: 'low', reason: 'cheap' }
+      )
+    ).toEqual({
+      agentId: 'codex-gpt-5.4',
+      brand: 'openai',
+      model: 'codex-gpt-5.4',
+      effort: 'xhigh', // clamped from Claude-only 'max'
+      source: 'card'
+    })
+
+    // 2. Smart Routing hook wins over Familiar & Squad default when card is unset
+    expect(
+      resolveJobModel({}, { agent: 'claude-opus-4.8', effort: 'high' }, defaults, {
+        agent: 'claude-haiku',
+        effort: 'low',
+        reason: 'cheap tier'
+      })
+    ).toEqual({
+      agentId: 'claude-haiku',
+      brand: 'claude',
+      model: 'claude-haiku',
+      effort: 'low',
+      source: 'router',
+      routeReason: 'cheap tier'
+    })
+
+    // 3. Familiar override wins over Squad default
+    expect(
+      resolveJobModel({}, { agent: 'claude-opus-4.8', effort: 'ultracode' }, defaults)
+    ).toEqual({
+      agentId: 'claude-opus-4.8',
+      brand: 'claude',
+      model: 'claude-opus-4.8',
+      effort: 'ultracode',
+      source: 'familiar'
+    })
+
+    // 4. Squad default when card & Familiar are unset
+    expect(resolveJobModel({}, { agent: null }, defaults)).toEqual({
+      agentId: 'claude-sonnet',
+      brand: 'claude',
+      model: 'claude-sonnet',
+      effort: 'medium',
+      source: 'squad-default'
+    })
+
+    // 5. chat.defaultModel fallback only when Squad default is empty
+    expect(
+      resolveJobModel(
+        {},
+        { agent: null },
+        { defaultAgent: '', defaultEffort: null, chatDefaultModel: 'claude-opus-4.8' }
+      )
+    ).toEqual({
+      agentId: 'claude-opus-4.8',
+      brand: 'claude',
+      model: 'claude-opus-4.8',
+      effort: null,
+      source: 'chat-default'
+    })
+  })
+
+  it('passes card agent & clamped effort to dispatch and falls back to Squad default', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [familiar('pip', { agent: null })],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 2,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'claude-sonnet',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-opus-4.8'
+      }),
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async (_spaceId, cardId) =>
+        cardId === 'card-codex'
+          ? {
+              id: 'card-codex',
+              title: 'Run on Codex',
+              body: 'Details',
+              agent: 'codex-gpt-5.4',
+              effort: 'ultracode'
+            }
+          : { id: cardId, title: 'Default card', body: 'Details' },
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: `chat-${dispatches.length}`,
+          agent: input.agentId ?? 'Claude Sonnet',
+          brand: input.agent ?? 'claude',
+          worktree: true,
+          woke: false
+        }
+      },
+      readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+      stopChat: () => undefined,
+      now: () => clock
+    })
+
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-codex' })
+    await host.pump()
+    expect(dispatches[0]).toMatchObject({
+      agentId: 'codex-gpt-5.4',
+      agent: 'openai',
+      model: 'codex-gpt-5.4',
+      effort: 'xhigh'
+    })
+
+    // End first job and run an unset card: gets Squad default agent & effort (never undefined)
+    store.updateJob(store.listJobs()[0].id, { state: 'done', endedAt: clock })
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-default' })
+    await host.pump()
+    expect(dispatches[1]).toMatchObject({
+      agentId: 'claude-sonnet',
+      agent: 'claude',
+      model: 'claude-sonnet',
+      effort: 'medium'
+    })
+  })
+
+  it('SquadAllowance enforces weekly USD allowance before a Familiar has ever run', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    // Prior spend by another job already hit the $5 weekly cap.
+    store.insertJob({
+      id: 'prior-spend',
+      familiar: 'orin',
+      spaceId: SPACE.id,
+      trigger: 'message',
+      title: 'Prior',
+      brief: 'Prior',
+      branch: 'orin/prior',
+      worktree: null,
+      chatId: 'c0',
+      state: 'done',
+      brand: 'openrouter',
+      costUsd: 5,
+      costBaseUsd: 0,
+      paid: true,
+      tries: 0,
+      createdAt: NOW
+    })
+
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [familiar('pip', { agent: null })],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 2,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'openrouter:anthropic/claude-sonnet-5.5',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-sonnet'
+      }),
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async () => null,
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: 'c1',
+          agent: 'OR',
+          brand: 'openrouter',
+          worktree: true,
+          woke: false
+        }
+      },
+      readChat: () => null,
+      stopChat: () => undefined,
+      now: () => NOW
+    })
+
+    // Pip has NEVER run a job before, yet its Squad default is OpenRouter (API-billed):
+    // blockFor() must catch the exhausted weekly allowance on its very first job!
+    const job = await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'First job' })
+    await host.pump()
+    expect(dispatches).toHaveLength(0)
+    expect(store.getJob(job.id)?.state).toBe('queued')
+    expect(store.getJob(job.id)?.waitReason).toMatch(/allowance is spent/i)
   })
 })

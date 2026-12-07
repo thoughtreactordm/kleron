@@ -4,6 +4,7 @@
 // be deleted without touching it (R16).
 // Electron-free: tests run it on node:sqlite.
 
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type {
   CardHandoff,
   CardRoute,
@@ -64,6 +65,8 @@ interface JobRow {
   pr_url: string | null
   pr_state: string | null
   brand: string | null
+  agent: string | null
+  effort: string | null
   cost_usd: number
   cost_base_usd: number
   paid: number
@@ -125,6 +128,8 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   prUrl: 'pr_url',
   prState: 'pr_state',
   brand: 'brand',
+  agent: 'agent',
+  effort: 'effort',
   costUsd: 'cost_usd',
   costBaseUsd: 'cost_base_usd',
   paid: 'paid',
@@ -184,6 +189,8 @@ function rowToJob(row: JobRow): Job {
   if (row.pr_url) job.prUrl = row.pr_url
   if (row.pr_state) job.prState = row.pr_state as JobPrState
   if (row.brand) job.brand = row.brand
+  if (row.agent) job.agent = row.agent
+  if (row.effort) job.effort = row.effort as ReasoningEffort
   if (row.spend_allowed === 1) job.spendAllowed = true
   if (row.started_at !== null) job.startedAt = row.started_at
   if (row.ended_at !== null) job.endedAt = row.ended_at

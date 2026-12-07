@@ -7,14 +7,17 @@
 // in the thread steers that job (U15). The thread is compacted past a token
 // budget, and job lines keep their links (R25).
 
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { FamiliarId, Job, JobState, SquadAsk, SquadBrief, SquadFamiliarRef } from './squad'
 
 /** A Familiar as the Hub's threads need it. */
 export interface SquadRosterEntry extends SquadFamiliarRef {
   outcome: string
   on: boolean
-  /** The brand its thread and jobs run on; null for the default agent. */
+  /** The agent/model its thread and jobs run on; null for the Squad default. */
   agent: string | null
+  /** The reasoning effort override for its thread and jobs; null/undefined for the Squad default. */
+  effort?: ReasoningEffort | null
 }
 
 // ── Strip tiles and peeks (§7: R24, U1, U6) ──────────────────────────────────

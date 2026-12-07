@@ -8,7 +8,9 @@ import {
   FAMILIAR_SPECIES_IDS,
   FAMILIAR_TONES
 } from '../../../shared/familiar/avatar'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import {
+  FAMILIAR_EFFORTS,
   FAMILIAR_ID_PATTERN,
   SQUAD_EVENT_TRIGGERS,
   parseSquadSchedule,
@@ -166,6 +168,23 @@ export function withAvatar(raw: string, look: SquadAvatar): string {
   )
 }
 
+/** `raw` with its frontmatter's `agent:` set (`null` clears back to Squad default). Throws when the file has no frontmatter. */
+export function withAgent(raw: string, agent: string | null): string {
+  const trimmed = agent?.trim() || null
+  const yaml =
+    trimmed === null
+      ? 'null'
+      : /[:#\s'"[\]{},&*?|>!%@`]/.test(trimmed)
+        ? JSON.stringify(trimmed)
+        : trimmed
+  return withKey(raw, 'agent', yaml)
+}
+
+/** `raw` with its frontmatter's `effort:` set (`null` clears back to Squad default). Throws when the file has no frontmatter. */
+export function withEffort(raw: string, effort: ReasoningEffort | null): string {
+  return withKey(raw, 'effort', effort ?? 'null')
+}
+
 /**
  * `raw` with the schedule of the trigger that works playbook `section` set, as
  * the shipped files write it (`- schedule: '…'` then `section: …`). Unchanged
@@ -195,6 +214,10 @@ export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
     if (data.agent !== undefined && data.agent !== null && typeof data.agent !== 'string') {
       fail('agent must be a brand/model id or null')
     }
+    const effort =
+      data.effort !== undefined && data.effort !== null
+        ? oneOf(FAMILIAR_EFFORTS, data.effort, 'effort')
+        : null
     if (data.code !== undefined && typeof data.code !== 'boolean') {
       fail('code must be true or false')
     }
@@ -209,6 +232,7 @@ export function parseFamiliarFile(id: string, raw: string): FamiliarFileResult {
         on: data.on === true,
         triggers: triggers(data.triggers),
         agent,
+        ...(effort ? { effort } : {}),
         playbook: content.trim(),
         ...(data.code === false ? { code: false as const } : {})
       }

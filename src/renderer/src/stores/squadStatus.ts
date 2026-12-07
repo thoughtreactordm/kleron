@@ -8,6 +8,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type {
   FamiliarId,
   Job,
@@ -130,7 +131,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     watch(
       () => [
         settings.get('familiar.squad.allowanceUsdPerWeek'),
-        settings.get('familiar.squad.quotaReserve')
+        settings.get('familiar.squad.quotaReserve'),
+        settings.get('familiar.squad.defaultAgent')
       ],
       refreshSoon
     )
@@ -210,6 +212,16 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   /** Change a Familiar's look (its domain file's `avatar:`). Throws with why. */
   function setLook(familiar: FamiliarId, avatar: SquadAvatar): Promise<void> {
     return afterListWrite(window.api.squadSetLook({ familiar, avatar }))
+  }
+
+  /** Set or clear a Familiar's agent override (`null` inherits Squad default). Throws with why. */
+  function setAgent(familiar: FamiliarId, agent: string | null): Promise<void> {
+    return afterListWrite(window.api.squadSetAgent({ familiar, agent }))
+  }
+
+  /** Set or clear a Familiar's effort override (`null` inherits Squad default). Throws with why. */
+  function setEffort(familiar: FamiliarId, effort: ReasoningEffort | null): Promise<void> {
+    return afterListWrite(window.api.squadSetEffort({ familiar, effort }))
   }
 
   /** Hold an event trigger in a Familiar's domain file, or drop it. Throws with why. */
@@ -315,6 +327,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     cancelPendingResume,
     setOn,
     setLook,
+    setAgent,
+    setEffort,
     setTrigger,
     resetBuiltIn,
     remove,

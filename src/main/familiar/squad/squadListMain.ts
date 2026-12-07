@@ -6,6 +6,7 @@
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import {
   DOMAIN_CAP_HINT,
   OPEN_JOB_STATES,
@@ -141,6 +142,14 @@ export function installListIpc(current: () => ListedSquad | null): void {
   )
   handleIpc('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
     listWrite((roster) => roster.setAvatar(input.familiar, input.avatar))
+  )
+  handleIpc('squad:set-agent', (_e, input: { familiar: FamiliarId; agent: string | null }) =>
+    listWrite((roster) => roster.setAgent(input.familiar, input.agent))
+  )
+  handleIpc(
+    'squad:set-effort',
+    (_e, input: { familiar: FamiliarId; effort: ReasoningEffort | null }) =>
+      listWrite((roster) => roster.setEffort(input.familiar, input.effort))
   )
   handleIpc('squad:reset-built-in', (_e, input: { familiar: FamiliarId }) =>
     listWrite((roster) => roster.resetBuiltIn(input.familiar))

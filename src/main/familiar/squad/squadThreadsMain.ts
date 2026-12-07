@@ -244,7 +244,8 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       avatar: f.avatar,
       outcome: f.outcome,
       on: f.on,
-      agent: f.agent ?? null
+      agent: f.agent ?? null,
+      ...(f.effort !== undefined ? { effort: f.effort } : {})
     }))
   )
   // The strip's tiles and peeks (R24, U1), and the peek's Pause.

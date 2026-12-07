@@ -16,7 +16,14 @@
 //   starts posts its reply back there as the Familiar (U33);
 // - past its token budget, a thread folds its older talk into a summary (R25).
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { HUB_JOB_SPACE, type FamiliarId, type Job } from '@shared/familiar/squad'
+import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
+import {
+  HUB_JOB_SPACE,
+  parseFamiliarAgent,
+  type FamiliarId,
+  type Job
+} from '@shared/familiar/squad'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import {
   SQUAD_THREAD_LINE_CHANNEL,
   THREAD_SUMMARY_HEADING,
@@ -41,6 +48,48 @@ import { useChatSend } from './useChatSend'
 import { useCommandRegistry } from './useCommandRegistry'
 import { pickDispatchAgent } from './useHubDispatch'
 import { useSpacesStrip } from './useSpacesStrip'
+
+/**
+ * Resolve a Familiar's Hub thread model & effort (SH5, SH6, SH7):
+ * Familiar override → Squad default → `chat.defaultModel` (never `stickyComposerSelection`).
+ * Parses both catalog `AgentConfig.id` and legacy `brand:model` / `brand` strings.
+ */
+export function resolveFamiliarThreadModel(
+  available: readonly AgentConfig[],
+  forBrand: (brand: string) => AgentConfig | null,
+  familiar: Pick<SquadRosterEntry, 'agent' | 'effort'> | undefined,
+  defaults: {
+    defaultAgent: string
+    defaultEffort: ReasoningEffort | null
+    chatDefaultModel: string
+  }
+): { agentId?: string; effort: ReasoningEffort | null } {
+  const candidates = [familiar?.agent, defaults.defaultAgent, defaults.chatDefaultModel]
+  let resolvedAgent: AgentConfig | null = null
+  for (const raw of candidates) {
+    if (!raw?.trim()) continue
+    const parsed = parseFamiliarAgent(raw)
+    const picked = pickDispatchAgent(
+      available,
+      {
+        ...(parsed.agentId ? { agentId: parsed.agentId } : {}),
+        ...(parsed.brand ? { agent: parsed.brand } : {}),
+        ...(parsed.model ? { model: parsed.model } : {})
+      },
+      forBrand
+    )
+    if ('agent' in picked && picked.agent) {
+      resolvedAgent = picked.agent
+      break
+    }
+  }
+  const rawEffort =
+    familiar?.effort !== undefined && familiar.effort !== null
+      ? familiar.effort
+      : defaults.defaultEffort
+  const effort = resolvedAgent ? clampEffort(rawEffort, brandEfforts(resolvedAgent)) : rawEffort
+  return { ...(resolvedAgent ? { agentId: resolvedAgent.id } : {}), effort }
+}
 
 const roster = ref<SquadRosterEntry[]>([])
 /** Threads being created, so two lines at once don't make two threads. */
@@ -151,17 +200,23 @@ export function useSquadThreads(): SquadThreadsApi {
     const inFlight = creating.get(familiar)
     if (inFlight) return inFlight
     const made = (async () => {
-      const brand = entry(familiar)?.agent ?? undefined
-      const picked = pickDispatchAgent(availableAgents.value, { agent: brand }, (b) =>
-        chat.agentForBrand(b as NonNullable<AgentConfig['brand']>)
+      const fam = entry(familiar)
+      const { agentId, effort } = resolveFamiliarThreadModel(
+        availableAgents.value,
+        (b) => chat.agentForBrand(b as NonNullable<AgentConfig['brand']>),
+        fam,
+        {
+          defaultAgent: settings.get('familiar.squad.defaultAgent'),
+          defaultEffort: settings.get('familiar.squad.defaultEffort'),
+          chatDefaultModel: settings.get('chat.defaultModel')
+        }
       )
-      // A Familiar whose brand isn't runnable here talks on the default agent.
-      const agentId = 'agent' in picked && picked.agent ? picked.agent.id : undefined
       return chat.createConversation(nameOf(familiar), {
         hub: true,
         origin: { kind: 'squad', familiar },
         fixedTitle: true,
-        ...(agentId ? { agentId } : {})
+        ...(agentId ? { agentId } : {}),
+        effort
       })
     })()
     creating.set(familiar, made)

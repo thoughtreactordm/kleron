@@ -5,6 +5,7 @@
 // on a pause or quit, and resumes them. Electron-free.
 
 import type { AgentBrand } from '../../../shared/adapters/types'
+import { clampEffortForBrand } from '../../../shared/agents/chatBounds'
 import {
   API_BILLED_BRANDS,
   isHubJob,
@@ -12,6 +13,7 @@ import {
   type Job,
   type JobParkedBy
 } from '../../../shared/familiar/squad'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobPrompt } from './jobBrief'
 import type { LandResult } from './landJob'
@@ -24,10 +26,81 @@ import {
   jobProgress,
   parseFamiliarAgent,
   truncate,
-  type HostCore
+  type HostCore,
+  type SquadModelDefaults,
+  type SquadRoutedModel
 } from './squadHostTypes'
 import type { JobPatch } from './SquadStore'
 import { findPrUrl, type SquadReviews } from './squadReviews'
+
+/** The resolved agent and clamped effort for a Squad job launch (SH5, SH6, SH7). */
+export interface ResolvedJobModel {
+  agentId?: string
+  brand?: string
+  model?: string
+  effort: ReasoningEffort | null
+  source: 'card' | 'router' | 'familiar' | 'squad-default' | 'chat-default' | 'none'
+  routeReason?: string
+}
+
+/**
+ * Resolve agent & effort for a Squad job using strict precedence (SH5, SH6, SH7):
+ *   1. Card / Job defined (`job.agent` / `job.effort`)
+ *   2. Smart Routing (`routed.agent` / `routed.effort`, WS52-4 hook)
+ *   3. Familiar Default (`familiar.agent` / `familiar.effort`)
+ *   4. Squad Default (`defaults.defaultAgent` / `defaults.defaultEffort`)
+ *   5. App Default (`defaults.chatDefaultModel`)
+ * Never inherits `chat.lastComposerSelection`. Clamps effort to the resolved brand.
+ */
+export function resolveJobModel(
+  job: Pick<Job, 'agent' | 'effort'>,
+  familiar: Pick<Familiar, 'agent' | 'effort'>,
+  defaults?: SquadModelDefaults,
+  routed?: SquadRoutedModel | null
+): ResolvedJobModel {
+  let rawAgent: string | null | undefined
+  let source: ResolvedJobModel['source'] = 'none'
+  if (job.agent?.trim()) {
+    rawAgent = job.agent
+    source = 'card'
+  } else if (routed?.agent?.trim()) {
+    rawAgent = routed.agent
+    source = 'router'
+  } else if (familiar.agent?.trim()) {
+    rawAgent = familiar.agent
+    source = 'familiar'
+  } else if (defaults?.defaultAgent?.trim()) {
+    rawAgent = defaults.defaultAgent
+    source = 'squad-default'
+  } else if (defaults?.chatDefaultModel?.trim()) {
+    rawAgent = defaults.chatDefaultModel
+    source = 'chat-default'
+  }
+
+  const parsed = parseFamiliarAgent(rawAgent)
+
+  let rawEffort: ReasoningEffort | null = null
+  if (job.effort !== undefined) {
+    rawEffort = job.effort
+  } else if (source === 'router' && routed?.effort !== undefined) {
+    rawEffort = routed.effort
+  } else if (familiar.effort !== undefined && familiar.effort !== null) {
+    rawEffort = familiar.effort
+  } else if (defaults?.defaultEffort !== undefined) {
+    rawEffort = defaults.defaultEffort
+  }
+
+  const effort = parsed.brand ? clampEffortForBrand(rawEffort, parsed.brand) : rawEffort
+
+  return {
+    ...(parsed.agentId ? { agentId: parsed.agentId } : {}),
+    ...(parsed.brand ? { brand: parsed.brand } : {}),
+    ...(parsed.model ? { model: parsed.model } : {}),
+    effort,
+    source,
+    ...(source === 'router' && routed?.reason ? { routeReason: routed.reason } : {})
+  }
+}
 
 /** The unattended mode jobs run in (R13): no prompts mid-job; hooks hold the hard lines. */
 const UNATTENDED = 'auto' as const
@@ -357,6 +430,18 @@ export class SquadPump {
     }
   }
 
+  private async resolveModel(job: Job, familiar: Familiar): Promise<ResolvedJobModel> {
+    let routed: SquadRoutedModel | null = null
+    if (!job.agent && this.deps.routeModel) {
+      try {
+        routed = await this.deps.routeModel(job, familiar)
+      } catch (err) {
+        console.warn('[squad] smart model routing failed; falling back to defaults:', err)
+      }
+    }
+    return resolveJobModel(job, familiar, this.deps.defaults?.(), routed)
+  }
+
   private async launch(job: Job): Promise<void> {
     const familiar = this.deps.squad().familiars.find((f) => f.id === job.familiar)
     if (!familiar) return
@@ -370,15 +455,17 @@ export class SquadPump {
     // Queued before the space was switched off, or before skipping existed.
     if (await this.skippedSlot(job)) return this.dropSlotJob(job)
     try {
-      const { brand, model } = parseFamiliarAgent(familiar.agent)
+      const resolved = await this.resolveModel(job, familiar)
       const brief = await this.parts.launchBrief(job)
       const outcome = await this.deps.dispatch({
         origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
         entry,
         prompt: jobPrompt({ ...job, brief }),
         title: `${familiar.name}: ${job.title}`,
-        ...(brand ? { agent: brand } : {}),
-        ...(model ? { model } : {}),
+        ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
+        ...(resolved.brand ? { agent: resolved.brand } : {}),
+        ...(resolved.model ? { model: resolved.model } : {}),
+        effort: resolved.effort,
         permissionMode: UNATTENDED,
         worktree: {
           branch: job.branch,
@@ -386,7 +473,7 @@ export class SquadPump {
           ...(job.base ? { base: job.base } : {})
         }
       })
-      this.launched(job, brief, outcome, brand)
+      this.launched(job, brief, outcome, resolved.brand)
     } catch (err) {
       // surfaced: the job's waitReason shows why it didn't start
       this.core.update(job.id, {
@@ -399,17 +486,19 @@ export class SquadPump {
   private async launchInHub(job: Job, familiar: Familiar): Promise<void> {
     try {
       if (!this.deps.dispatchHub) throw new Error("Kleron can't start a chat in the Hub from here")
-      const { brand, model } = parseFamiliarAgent(familiar.agent)
+      const resolved = await this.resolveModel(job, familiar)
       const brief = await this.parts.launchBrief(job)
       const outcome = await this.deps.dispatchHub({
         origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
         prompt: jobPrompt({ ...job, brief }),
         title: `${familiar.name}: ${job.title}`,
-        ...(brand ? { agent: brand } : {}),
-        ...(model ? { model } : {}),
+        ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
+        ...(resolved.brand ? { agent: resolved.brand } : {}),
+        ...(resolved.model ? { model: resolved.model } : {}),
+        effort: resolved.effort,
         permissionMode: UNATTENDED
       })
-      this.launched(job, brief, outcome, brand)
+      this.launched(job, brief, outcome, resolved.brand)
     } catch (err) {
       // surfaced: the job's waitReason shows why it didn't start
       this.core.update(job.id, {

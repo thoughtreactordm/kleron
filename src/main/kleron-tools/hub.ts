@@ -28,6 +28,7 @@ import {
 } from '../../shared/spaces'
 import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
 import type { PermissionMode } from '../../shared/adapters/types'
+import type { ReasoningEffort } from '../../shared/modelCapabilities'
 import type { ChatMessagePart, ChatMessageRole } from '../../shared/chat'
 import { defineTool, errMessage, textResult } from './core'
 import { gateHub, gateHubDispatch } from './gate'
@@ -147,8 +148,12 @@ export interface HubDispatchInput {
   prompt: string
   /** The chat's title. Defaults to the prompt's first line. */
   title?: string
+  /** Exact catalog `AgentConfig.id` to use (SH6). */
+  agentId?: string
   agent?: string
   model?: string
+  /** Explicit reasoning effort (`null` = provider default; `undefined` = inherit sticky). */
+  effort?: ReasoningEffort | null
   /** This chat's permission mode. Omitted, the space's own. */
   permissionMode?: PermissionMode
   /**

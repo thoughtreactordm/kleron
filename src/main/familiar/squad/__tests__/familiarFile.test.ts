@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { describeSquadTrigger, parseSquadSchedule } from '../../../../shared/familiar/squad'
+import {
+  describeSquadTrigger,
+  parseFamiliarAgent,
+  parseSquadSchedule
+} from '../../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile, ORIN_BRIEF_SECTION } from '../builtIns'
 import {
   parseFamiliarFile,
+  withAgent,
   withAvatar,
+  withEffort,
   withEventTrigger,
   withOn,
   withSectionSchedule
@@ -276,5 +282,87 @@ describe('withEventTrigger', () => {
     const off = withEventTrigger(orin, 'agent-todo', false)
     expect(off).not.toContain('agent-todo\n')
     expect(withEventTrigger(off, 'agent-todo', true)).not.toBe(off)
+  })
+})
+
+describe('effort frontmatter & withAgent / withEffort round-trip', () => {
+  it('parses valid effort levels and rejects invalid ones', () => {
+    const withHigh = parseFamiliarFile('pip', file(`${VALID}\neffort: high`))
+    expect(withHigh.ok && withHigh.familiar.effort).toBe('high')
+
+    const withNull = parseFamiliarFile('pip', file(`${VALID}\neffort: null`))
+    expect(withNull.ok && withNull.familiar.effort).toBeUndefined()
+
+    expect(errorOf(file(`${VALID}\neffort: turbo`))).toMatch(/effort must be one of/)
+  })
+
+  it('round-trips agent and effort overrides including colon catalog ids and null', () => {
+    const raw = builtInFile('pip')!
+    const withSonnet = withAgent(raw, 'claude-sonnet')
+    expect(parseFamiliarFile('pip', withSonnet)).toMatchObject({
+      ok: true,
+      familiar: { agent: 'claude-sonnet' }
+    })
+
+    const withOpenRouter = withAgent(withSonnet, 'openrouter:anthropic/claude-sonnet-5.5')
+    expect(parseFamiliarFile('pip', withOpenRouter)).toMatchObject({
+      ok: true,
+      familiar: { agent: 'openrouter:anthropic/claude-sonnet-5.5' }
+    })
+
+    const clearedAgent = withAgent(withOpenRouter, null)
+    expect(parseFamiliarFile('pip', clearedAgent)).toMatchObject({
+      ok: true,
+      familiar: { agent: null }
+    })
+
+    const withEff = withEffort(clearedAgent, 'xhigh')
+    expect(parseFamiliarFile('pip', withEff)).toMatchObject({
+      ok: true,
+      familiar: { effort: 'xhigh' }
+    })
+
+    const clearedEff = withEffort(withEff, null)
+    const parsedCleared = parseFamiliarFile('pip', clearedEff)
+    expect(parsedCleared.ok && parsedCleared.familiar.effort).toBeUndefined()
+  })
+})
+
+describe('parseFamiliarAgent', () => {
+  it('parses catalog AgentConfig.id values across brands', () => {
+    expect(parseFamiliarAgent('claude-sonnet')).toEqual({
+      agentId: 'claude-sonnet',
+      brand: 'claude',
+      model: 'claude-sonnet'
+    })
+    expect(parseFamiliarAgent('codex-gpt-5.4')).toEqual({
+      agentId: 'codex-gpt-5.4',
+      brand: 'openai',
+      model: 'codex-gpt-5.4'
+    })
+    expect(parseFamiliarAgent('cursor-composer-2.5')).toEqual({
+      agentId: 'cursor-composer-2.5',
+      brand: 'cursor',
+      model: 'cursor-composer-2.5'
+    })
+    expect(parseFamiliarAgent('openrouter:anthropic/claude-sonnet-5.5')).toEqual({
+      agentId: 'openrouter:anthropic/claude-sonnet-5.5',
+      brand: 'openrouter',
+      model: 'anthropic/claude-sonnet-5.5'
+    })
+    expect(parseFamiliarAgent('ollama:gemma4:latest')).toEqual({
+      agentId: 'ollama:gemma4:latest',
+      brand: 'ollama',
+      model: 'gemma4:latest'
+    })
+  })
+
+  it('keeps legacy brand:model and bare brand strings working', () => {
+    expect(parseFamiliarAgent('claude:sonnet')).toEqual({ brand: 'claude', model: 'sonnet' })
+    expect(parseFamiliarAgent('codex:gpt-5.4')).toEqual({ brand: 'openai', model: 'gpt-5.4' })
+    expect(parseFamiliarAgent('claude')).toEqual({ brand: 'claude' })
+    expect(parseFamiliarAgent('codex')).toEqual({ brand: 'openai' })
+    expect(parseFamiliarAgent(null)).toEqual({})
+    expect(parseFamiliarAgent('  ')).toEqual({})
   })
 })

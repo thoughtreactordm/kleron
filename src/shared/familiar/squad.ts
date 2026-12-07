@@ -3,8 +3,70 @@
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
+
+/** Effort levels accepted on a Familiar's frontmatter or Squad settings (SH7). */
+export const FAMILIAR_EFFORTS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultracode'
+] as const satisfies readonly ReasoningEffort[]
+
+/** Parsed Familiar/Squad agent string (catalog `AgentConfig.id`, legacy `brand:model`, or bare `brand`). */
+export interface ParsedFamiliarAgent {
+  /** Exact catalog `AgentConfig.id` when the input is one (e.g. `claude-sonnet`, `codex-gpt-5.4`, `openrouter:...`). */
+  agentId?: string
+  /** Resolved brand (`claude`, `openai`, `cursor`, `openrouter`, `vercel-gateway`, `ollama`, `kimi`, `antigravity`, `kiro`, ...). */
+  brand?: string
+  /** Model id or catalog id to match within `brand` (for `pickDispatchAgent`). */
+  model?: string
+}
+
+/** Brands whose catalog `AgentConfig.id` uses `<brand>:<model>` syntax. */
+const COLON_CATALOG_BRANDS = new Set([
+  'openrouter',
+  'vercel-gateway',
+  'ollama',
+  'kimi',
+  'antigravity',
+  'kiro'
+])
+
+/**
+ * Parse a Familiar or Squad agent string into `{ agentId?, brand?, model? }` (SH6).
+ *
+ * Accepts:
+ * - Catalog `AgentConfig.id` (`claude-sonnet`, `codex-gpt-5.4`, `cursor-composer-2.5`, `openrouter:anthropic/claude-sonnet-5.5`, `ollama:gemma4:latest`)
+ * - Legacy `brand:model` (`claude:sonnet`, `openai:gpt-5.4`, `codex:gpt-5.4`)
+ * - Legacy bare `brand` (`claude`, `openai`, `cursor`, `codex`)
+ */
+export function parseFamiliarAgent(agent: string | null | undefined): ParsedFamiliarAgent {
+  const text = agent?.trim()
+  if (!text) return {}
+  const at = text.indexOf(':')
+  if (at !== -1) {
+    const rawBrand = text.slice(0, at).trim().toLowerCase()
+    const rest = text.slice(at + 1).trim()
+    const brand = rawBrand === 'codex' ? 'openai' : rawBrand
+    if (!brand) return {}
+    if (COLON_CATALOG_BRANDS.has(brand) && rest) {
+      return { agentId: text, brand, model: rest }
+    }
+    return { brand, ...(rest ? { model: rest } : {}) }
+  }
+  const lower = text.toLowerCase()
+  if (lower.startsWith('claude-')) return { agentId: text, brand: 'claude', model: text }
+  if (lower.startsWith('codex-')) return { agentId: text, brand: 'openai', model: text }
+  if (lower.startsWith('openai-')) return { agentId: text, brand: 'openai', model: text }
+  if (lower.startsWith('cursor-')) return { agentId: text, brand: 'cursor', model: text }
+  const brand = lower === 'codex' ? 'openai' : lower
+  return { brand }
+}
 
 /** A Familiar's id: its file stem, e.g. `pip`. */
 export type FamiliarId = string
@@ -86,8 +148,10 @@ export interface Familiar {
   outcome: string
   on: boolean
   triggers: SquadTrigger[]
-  /** Brand/model id. Null uses the routing default. */
+  /** Agent/model id (`claude-sonnet`, `codex-gpt-5.4`, `openrouter:...`, or legacy `brand:model`). Null uses Squad default. */
   agent: string | null
+  /** Reasoning effort override for this Familiar, or null/undefined to inherit Squad default (SH7). */
+  effort?: ReasoningEffort | null
   /** The markdown body below the frontmatter. */
   playbook: string
   /**
@@ -188,6 +252,10 @@ export interface Job {
   prState?: JobPrState
   /** The brand it ran on, once known. */
   brand?: string
+  /** Card/explicit agent override carried onto the job (SH5, SH6). */
+  agent?: string
+  /** Card/explicit effort override carried onto the job (SH5, SH7). */
+  effort?: ReasoningEffort | null
   costUsd: number
   /** What the job's earlier chats spent, before a resume opened a new one. */
   costBaseUsd: number

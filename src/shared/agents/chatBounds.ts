@@ -37,6 +37,42 @@ export function brandEfforts(agent: EffortAgent | null | undefined): ReasoningEf
   )
 }
 
+/**
+ * Clamp `effort` to the supported `allowed` list. Returns `null` when `effort`
+ * is unset or `allowed` is empty; keeps `effort` if supported; otherwise walks
+ * down `EFFORT_ORDER` to the highest supported level below `effort` (falling
+ * back to the lowest allowed level if `effort` is below all of them).
+ */
+export function clampEffort(
+  effort: ReasoningEffort | null | undefined,
+  allowed: readonly ReasoningEffort[]
+): ReasoningEffort | null {
+  if (!effort || allowed.length === 0) return null
+  if (allowed.includes(effort)) return effort
+  const idx = EFFORT_ORDER.indexOf(effort)
+  for (let i = idx - 1; i >= 0; i--) {
+    if (allowed.includes(EFFORT_ORDER[i])) return EFFORT_ORDER[i]
+  }
+  return allowed[0] ?? null
+}
+
+/**
+ * Clamp `effort` to what `brand` supports when only the brand name is known
+ * (e.g. main-process Squad job launch). Non-Claude brands drop `max`/`ultracode`
+ * down to `xhigh`.
+ */
+export function clampEffortForBrand(
+  effort: ReasoningEffort | null | undefined,
+  brand: string | undefined
+): ReasoningEffort | null {
+  if (!effort) return null
+  const allowed = brandEfforts({
+    brand: brand as AgentBrand | undefined,
+    supportsEffort: true
+  })
+  return clampEffort(effort, allowed)
+}
+
 /** Whether `effort` sits at or below the ceiling. */
 export function withinCeiling(effort: ReasoningEffort, ceiling: ChatEffortCeiling): boolean {
   return ceiling === 'unlimited' || EFFORT_ORDER.indexOf(effort) <= EFFORT_ORDER.indexOf(ceiling)

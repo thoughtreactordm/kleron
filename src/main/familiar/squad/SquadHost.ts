@@ -38,6 +38,7 @@ import type {
 } from '../../../shared/familiar/squadThread'
 import { localDay } from '../../../shared/familiar/wallClock'
 import { AGENT_TODO_STATUS } from '../../../shared/kanban'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import { BRIEF_LOOKBACK_MS, briefFactsSection, isBriefSlot } from './crossSpaceBrief'
 import {
   MEMORY_UNUSED_JOBS,
@@ -78,12 +79,16 @@ export {
   type HandoffOutcome,
   type JobAskInput,
   type JobChatState,
+  type ParsedFamiliarAgent,
   type SquadAskActions,
   type SquadCaps,
   type SquadCard,
   type SquadHostDeps,
+  type SquadModelDefaults,
+  type SquadRoutedModel,
   type StartJobInput
 } from './squadHostTypes'
+export { resolveJobModel, type ResolvedJobModel } from './squadPump'
 export { nextWeekStart, weekStart } from './squadAllowance'
 export { PR_POLL_MS, findPrUrl } from './squadReviews'
 
@@ -331,6 +336,8 @@ export class SquadHost {
     let ref: string | undefined
     let branchTitle: string | undefined
     let base: string | undefined
+    let cardAgent: string | undefined
+    let cardEffort: ReasoningEffort | null | undefined
     let trigger: Job['trigger'] = 'message'
     if (input.cardId) {
       const card = await this.deps.card(input.spaceId, input.cardId)
@@ -350,6 +357,8 @@ export class SquadHost {
       title = card.title
       ref = card.ref
       base = card.integrationBranch
+      cardAgent = card.agent
+      cardEffort = card.effort
       trigger = column
     } else if (input.message?.trim()) {
       const text = input.message.trim()
@@ -372,6 +381,8 @@ export class SquadHost {
     } else {
       throw new Error('A job needs a card or a message.')
     }
+    const agent = input.agent?.trim() || cardAgent?.trim() || undefined
+    const effort = input.effort !== undefined ? input.effort : cardEffort
     const job: Job = {
       id: ulid(),
       familiar: familiar.id,
@@ -382,6 +393,8 @@ export class SquadHost {
       brief: jobBrief(familiar, subject),
       branch: jobBranch(familiar.id, branchTitle ?? title, ref),
       ...(base ? { base } : {}),
+      ...(agent ? { agent } : {}),
+      ...(effort !== undefined ? { effort } : {}),
       worktree: null,
       chatId: null,
       state: 'queued',
@@ -414,6 +427,7 @@ export class SquadHost {
     const waiting = this.openScheduleJob(familiar.id, HUB_JOB_SPACE, fired.schedule)
     if (waiting) return waiting
     const section = fired.section!
+    const agent = input.agent?.trim() || undefined
     return this.queue({
       id: ulid(),
       familiar: familiar.id,
@@ -422,6 +436,8 @@ export class SquadHost {
       title: section,
       brief: jobBrief(familiar, { kind: 'brief', schedule: fired.schedule, section }),
       branch: '',
+      ...(agent ? { agent } : {}),
+      ...(input.effort !== undefined ? { effort: input.effort } : {}),
       worktree: null,
       chatId: null,
       state: 'queued',

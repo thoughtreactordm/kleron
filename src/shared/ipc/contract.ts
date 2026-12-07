@@ -23,6 +23,7 @@
  * can load it: the wrappers take the Electron object structurally.
  */
 import type { AgentBrand } from '../adapters/types'
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
@@ -535,6 +536,8 @@ export interface IpcInvokeMap {
   }) => SquadList
 
   'squad:set-look': (input: { familiar: string; avatar: SquadAvatar }) => SquadList
+  'squad:set-agent': (input: { familiar: string; agent: string | null }) => SquadList
+  'squad:set-effort': (input: { familiar: string; effort: ReasoningEffort | null }) => SquadList
 
   'squad:reset-built-in': (input: { familiar: string }) => SquadList
 

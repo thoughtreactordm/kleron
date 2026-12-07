@@ -1,5 +1,6 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type {
   FamiliarChange,
   JobParkedBy,
@@ -58,6 +59,10 @@ export const squadApi = {
     invokeIpc('squad:set-trigger', input),
   squadSetLook: (input: { familiar: string; avatar: SquadAvatar }) =>
     invokeIpc('squad:set-look', input),
+  squadSetAgent: (input: { familiar: string; agent: string | null }) =>
+    invokeIpc('squad:set-agent', input),
+  squadSetEffort: (input: { familiar: string; effort: ReasoningEffort | null }) =>
+    invokeIpc('squad:set-effort', input),
   squadResetBuiltIn: (input: { familiar: string }) => invokeIpc('squad:reset-built-in', input),
   squadRemove: (input: { familiar: string }) => invokeIpc('squad:remove', input),
   squadRestoreBuiltIns: () => invokeIpc('squad:restore-built-ins'),

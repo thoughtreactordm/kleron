@@ -84,6 +84,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
       "A Familiar's animal, fur and accent: how it shows on the Hub, in its thread and as its chat app avatar."
   },
   {
+    id: 'squad.familiar.model',
+    section: 'squad',
+    label: 'Model',
+    description:
+      "Override the Squad default agent and reasoning effort for this Familiar's jobs and Hub thread."
+  },
+  {
     id: 'squad.familiar.domain',
     section: 'squad',
     label: 'Domain file',

@@ -11,6 +11,7 @@
 import fs from 'fs/promises'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type {
   BrokenFamiliar,
   Familiar,
@@ -24,7 +25,9 @@ import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
 import { migrateBuiltInFamiliars } from './migrateBuiltIns'
 import {
   parseFamiliarFile,
+  withAgent,
   withAvatar,
+  withEffort,
   withEventTrigger,
   withOn,
   withSectionSchedule
@@ -197,6 +200,16 @@ export class SquadRoster {
   /** Change a Familiar's look by rewriting its frontmatter's `avatar:`. */
   setAvatar(id: FamiliarId, look: SquadAvatar): Promise<SquadSnapshot> {
     return this.rewrite(id, (raw) => withAvatar(raw, look))
+  }
+
+  /** Set or clear a Familiar's agent override (`null` inherits Squad default). */
+  setAgent(id: FamiliarId, agent: string | null): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withAgent(raw, agent))
+  }
+
+  /** Set or clear a Familiar's effort override (`null` inherits Squad default). */
+  setEffort(id: FamiliarId, effort: ReasoningEffort | null): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withEffort(raw, effort))
   }
 
   /** The squad list's view (U7, U9): each Familiar marked built-in or not, and what can be restored. */

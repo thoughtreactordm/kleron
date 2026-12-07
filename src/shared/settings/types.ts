@@ -837,6 +837,10 @@ export interface SettingsSchema {
   'familiar.squad.threadTokenBudget': number
   /** Queue scheduled triggers and Agent To Do cards while paused (SH3) */
   'familiar.squad.queueWhilePaused': boolean
+  /** Default agent/model id for Familiar Squad jobs & threads (SH5, SH6) */
+  'familiar.squad.defaultAgent': string
+  /** Default reasoning effort for Familiar Squad jobs & threads, or null for provider default (SH5, SH7) */
+  'familiar.squad.defaultEffort': ReasoningEffort | null
   // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
   /** A Familiar asks you something */
   'familiar.notify.needsYou': boolean

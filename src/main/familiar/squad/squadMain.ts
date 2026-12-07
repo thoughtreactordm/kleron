@@ -298,6 +298,11 @@ function startSquad(): Running {
       quotaReserve: settingsService.get('familiar.squad.quotaReserve'),
       maxTries: settingsService.get('familiar.squad.maxTries')
     }),
+    defaults: () => ({
+      defaultAgent: settingsService.get('familiar.squad.defaultAgent'),
+      defaultEffort: settingsService.get('familiar.squad.defaultEffort'),
+      chatDefaultModel: settingsService.get('chat.defaultModel')
+    }),
     space: getSpaceEntry,
     familiarsSkip,
     card: readCard,
