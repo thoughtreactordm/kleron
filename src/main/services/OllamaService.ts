@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import { settingsService } from './SettingsService'
+import { isWindows } from '@shared/platform'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
 import { throttleProgress } from '../util/throttleProgress'
@@ -415,9 +416,14 @@ export class OllamaService {
     // No shell: through `cmd` the server opens a visible terminal window that `windowsHide`
     // does not hide, and a missing binary only shows up after the poll times out. Without
     // it, a missing `ollama` is an ENOENT `error` event straight away.
+    //
+    // Not detached on Windows: a detached child has no console, so each helper process the
+    // server launches (its GPU probes, its model runners) opens a console window of its own.
+    // Attached with `windowsHide`, the server owns one hidden console and they inherit it.
+    // The cost: Windows then stops a server Kleron started when Kleron quits.
     await new Promise<void>((resolve, reject) => {
       const child = spawn('ollama', ['serve'], {
-        detached: true,
+        detached: !isWindows(),
         stdio: 'ignore',
         windowsHide: true
       })
