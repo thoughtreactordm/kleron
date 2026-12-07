@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQW77FEVGWQ9KY4997EA2Q
 title: 'Agent tools over the project model: kleron_model_*'
-status: backlog
+status: done
 priority: high
 labels:
   - p2
@@ -9,9 +9,11 @@ workstream: WS3
 workstreamId: WS3-17
 dependsOn:
   - 01M7WQVV5YCVPM43HJ8V7QBNW3
-order: 37
+branch: vivi/ws3-17-agent-tools-over-the-project-model
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/18'
+order: 26
 created: '2026-11-20T15:05:54.157Z'
-updated: '2026-11-27T16:56:21.054Z'
+updated: '2026-12-06T23:23:27.254Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.3, W3).
 

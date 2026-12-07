@@ -1,7 +1,7 @@
 ---
 taskId: 01M8N20EKMTYZNDH8TV3Y40KDM
 title: 'macOS in CI: signing, notarization and mac release artifacts'
-status: blocked
+status: todo
 priority: high
 labels:
   - release
@@ -12,9 +12,10 @@ workstreamId: WS16-31
 dependsOn:
   - 01KYTG0BGRZRHE95D6HFBJ4CZY
 effort: medium
+blocked: true
 order: 0
 created: '2026-11-30T01:44:44.914Z'
-updated: '2026-11-30T02:04:04.317Z'
+updated: '2026-12-06T18:32:41.752Z'
 ---
 **Spec:** [[spec-release-tracks]] (R16, §3.5). **Blocked on:** an Apple Developer Program membership (Michael, personal device and Apple ID, not the work laptop).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQW1YR30HY8MMEM5PWHXFV
 title: 'Inspector panel: table and form views, entity context cards'
-status: backlog
+status: done
 priority: high
 labels:
   - p2
@@ -9,9 +9,10 @@ workstream: WS3
 workstreamId: WS3-16
 dependsOn:
   - 01M7WQVV5YCVPM43HJ8V7QBNW3
-order: 36
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/17'
+order: 25
 created: '2026-11-20T15:05:48.758Z'
-updated: '2026-11-27T16:56:21.011Z'
+updated: '2026-12-06T23:07:27.259Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.2, W1, W6, W7, W11).
 

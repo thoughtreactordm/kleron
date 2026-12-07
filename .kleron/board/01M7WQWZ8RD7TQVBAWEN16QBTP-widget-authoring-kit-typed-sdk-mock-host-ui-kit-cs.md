@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWZ8RD7TQVBAWEN16QBTP
 title: 'Widget authoring kit: typed SDK, mock host, UI kit CSS, dev-loop tools'
-status: backlog
+status: done
 priority: medium
 labels:
   - p4
@@ -9,9 +9,11 @@ workstream: WS3
 workstreamId: WS3-21
 dependsOn:
   - 01M7WQWEER918JKY6JGAC1D4M0
-order: 41
+branch: vivi/ws3-21-widget-authoring-kit-typed-sdk-mock-host
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/23'
+order: 30
 created: '2026-11-20T15:06:18.773Z'
-updated: '2026-11-27T16:56:21.288Z'
+updated: '2026-12-07T00:45:57.793Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.6 items 3–5).
 

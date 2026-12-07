@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQVV5YCVPM43HJ8V7QBNW3
 title: 'ProjectModelService: model.json, source adapters and change events'
-status: backlog
+status: done
 priority: high
 labels:
   - p2
@@ -9,9 +9,9 @@ workstream: WS3
 workstreamId: WS3-15
 dependsOn:
   - 01M7WQV9MMBN5S5TZW5F5YT9YJ
-order: 35
+order: 4
 created: '2026-11-20T15:05:41.819Z'
-updated: '2026-11-27T16:56:20.972Z'
+updated: '2026-12-06T23:11:23.449Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.1, W2, W9). Use the format locked by the P0 spike.
 

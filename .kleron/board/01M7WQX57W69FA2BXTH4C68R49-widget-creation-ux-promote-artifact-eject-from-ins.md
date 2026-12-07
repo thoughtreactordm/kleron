@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQX57W69FA2BXTH4C68R49
 title: 'Widget creation UX: promote artifact, eject from inspector, templates'
-status: backlog
+status: done
 priority: medium
 labels:
   - p4
@@ -10,9 +10,11 @@ workstreamId: WS3-22
 dependsOn:
   - 01M7WQWSSQ0QP3SGNPWXSJ6APH
   - 01M7WQWZ8RD7TQVBAWEN16QBTP
-order: 42
+branch: vivi/ws3-22-widget-creation-ux-promote-artifact
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/27'
+order: 34
 created: '2026-11-20T15:06:24.890Z'
-updated: '2026-11-27T16:56:21.352Z'
+updated: '2026-12-07T01:24:27.928Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (§4.6 items 1, 2, 6). Related: [[spec-artifacts]].
 
