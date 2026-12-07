@@ -343,7 +343,11 @@ export const modelWrite = defineTool({
     create: z
       .boolean()
       .optional()
-      .describe('Create a new record with this id. Without it, the record must exist.')
+      .describe(
+        'Create a new record with this id. Without it, the record must exist. For a type ' +
+          'stored one file per record, the id is the file name ("The Silver Gate"), and a ' +
+          'folder prefix ("north/harbor") places it in a subfolder.'
+      )
   },
   hubScope: 'write',
   gate: gateModel,
@@ -398,7 +402,8 @@ export const modelWrite = defineTool({
       const newRef = formatRef(result.record.ref)
       if (!result.written)
         return textResult(`${newRef} already holds these values; nothing written.`)
-      const renamed = newRef !== ref ? ` (renamed from ${ref})` : ''
+      // A create's folder (`place/north/harbor`) only places the file; its id is the name.
+      const renamed = newRef === ref ? '' : create ? ` (filed as ${ref})` : ` (renamed from ${ref})`
       return textResult(
         `${create ? 'Created' : 'Wrote'} ${newRef} · ${result.record.title}${renamed}` +
           (changes.length > 0 ? `: ${changes.map((c) => c.field).join(', ')}` : '')
