@@ -20,7 +20,6 @@
 import {
   WIDGET_API_VERSIONS,
   WIDGET_ID_PATTERN,
-  WIDGET_MODEL_TYPE_PATTERN,
   WIDGET_PERMISSION_KEYS,
   WIDGET_V2_PERMISSION_KEYS,
   BUILTIN_WIDGET_IDS,
@@ -32,6 +31,7 @@ import {
   type WidgetPermissions
 } from './widgets'
 import { normalizeAllowlist } from './hostAllowlist'
+import { BUILTIN_MODEL_TYPE, BUILTIN_MODEL_TYPE_IDS, isBuiltinModelType } from './projectModel'
 
 const PERMISSION_KEYS = new Set<string>(WIDGET_PERMISSION_KEYS)
 const V2_PERMISSION_KEYS = new Set<string>(WIDGET_V2_PERMISSION_KEYS)
@@ -97,11 +97,8 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     if (unknown.length > 0) return fail(`unknown permission key(s): ${unknown.join(', ')}`)
     for (const key of v2Only) {
       const ids = perms[key]
-      if (
-        !Array.isArray(ids) ||
-        ids.some((t) => typeof t !== 'string' || !WIDGET_MODEL_TYPE_PATTERN.test(t))
-      ) {
-        return fail(`permissions["${key}"] must be an array of model type ids`)
+      if (!Array.isArray(ids) || !ids.every(isBuiltinModelType)) {
+        return fail(`permissions["${key}"] must list ${BUILTIN_MODEL_TYPE_IDS.join(' and/or ')}`)
       }
     }
     if (
@@ -294,47 +291,28 @@ export function deriveWidgetGrants(
   if (perms['settings.read']) granted.add('settings.get')
   if (perms['shell.openExternal']) granted.add('shell.openExternal')
   if (!v2) return granted
-  const model = deriveModelGrants(perms, apiVersion)
-  if (model.read.size > 0 || model.write.size > 0) granted.add('model.types')
-  if (model.read.size > 0) {
-    for (const c of ['model.query', 'model.get', 'model.subscribe', 'model.unsubscribe'] as const) {
+  if (deriveModelGrants(perms, apiVersion).size > 0) {
+    for (const c of [
+      'model.types',
+      'model.query',
+      'model.get',
+      'model.subscribe',
+      'model.unsubscribe'
+    ] as const) {
       granted.add(c)
     }
     if (perms.contextCards !== false) granted.add('select')
   }
-  if (model.write.size > 0) granted.add('model.write')
   return granted
 }
 
-/** The model type ids a manifest may read and write (W2). Empty below apiVersion 2. */
+/** The built-in model types a manifest may read (W2). Empty below apiVersion 2. */
 export function deriveModelGrants(
   perms: WidgetPermissions | undefined,
   apiVersion: number = 1
-): { read: Set<string>; write: Set<string> } {
-  const ids = (list: unknown): Set<string> =>
-    new Set(
-      apiVersion === 2 && Array.isArray(list)
-        ? list.filter((t): t is string => typeof t === 'string')
-        : []
-    )
-  return { read: ids(perms?.['model.read']), write: ids(perms?.['model.write']) }
-}
-
-/**
- * The `model.read`/`model.write` type ids a model doesn't declare: a load
- * warning each, not a failure, since the type may be added later.
- */
-export function unknownModelTypeWarnings(
-  perms: WidgetPermissions | undefined,
-  apiVersion: number | undefined,
-  declared: readonly string[]
-): string[] {
-  const { read, write } = deriveModelGrants(perms, apiVersion)
-  const known = new Set(declared)
-  const missing = [...new Set([...read, ...write])].filter((t) => !known.has(t)).sort()
-  return missing.map(
-    (t) => `This project's model has no "${t}" type yet, so the widget can't see its records.`
-  )
+): Set<string> {
+  const list = perms?.['model.read']
+  return new Set(apiVersion === 2 && Array.isArray(list) ? list.filter(isBuiltinModelType) : [])
 }
 
 // =============================================================================
@@ -348,11 +326,10 @@ export function unknownModelTypeWarnings(
 const FLAG_GRANTS = ['fs.widget', 'settings.read', 'shell.openExternal', 'contextCards'] as const
 const NETWORK_PREFIX = 'network:'
 const MODEL_READ_PREFIX = 'model.read:'
-const MODEL_WRITE_PREFIX = 'model.write:'
 
 /**
  * The atomic grants a manifest asks for, in display order: hosts first, then
- * model types read and written (`model.read:<typeId>`), then flags.
+ * model types read (`model.read:<typeId>`), then flags.
  * `contextCards` is granted unless the manifest sets it to false. A widget
  * that adds a type asks again, like one that adds a host.
  */
@@ -370,7 +347,6 @@ export function widgetPermissionList(
   return [
     ...hosts.map((h) => `${NETWORK_PREFIX}${h}`),
     ...types(perms?.['model.read']).map((t) => `${MODEL_READ_PREFIX}${t}`),
-    ...types(perms?.['model.write']).map((t) => `${MODEL_WRITE_PREFIX}${t}`),
     ...flags
   ]
 }
@@ -384,16 +360,10 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
     return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
   }
   if (grant.startsWith(MODEL_READ_PREFIX)) {
-    return {
-      label: `Can read "${grant.slice(MODEL_READ_PREFIX.length)}" records in your project`,
-      icon: 'i-lucide-database'
-    }
-  }
-  if (grant.startsWith(MODEL_WRITE_PREFIX)) {
-    return {
-      label: `Can change "${grant.slice(MODEL_WRITE_PREFIX.length)}" records in your project`,
-      icon: 'i-lucide-pencil'
-    }
+    const typeId = grant.slice(MODEL_READ_PREFIX.length)
+    return typeId === BUILTIN_MODEL_TYPE.doc
+      ? { label: 'Can read your wiki docs', icon: 'i-lucide-book-open' }
+      : { label: 'Can read your kanban cards', icon: 'i-lucide-square-kanban' }
   }
   switch (grant) {
     case 'fs.widget':

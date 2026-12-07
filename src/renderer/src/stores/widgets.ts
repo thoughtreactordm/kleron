@@ -44,8 +44,6 @@ export interface WidgetInstance {
    * (`expanded`). Main has not registered it, so it never starts.
    */
   approval?: Exclude<WidgetApprovalStatus, { state: 'approved' }>
-  /** Non-fatal discovery problems (v2 model types the open project lacks). */
-  warnings?: string[]
   /**
    * A project-local widget (W4): from a live space's `.kleron/widgets/`. It
    * runs only while that space is live, scoped to it, and is frozen while
@@ -226,9 +224,7 @@ function setFrozen(frame: Frame, frozen: boolean): void {
   frame.missedChange = false
 }
 
-// Forward a `model:changed` push to the frames subscribed to its types. A
-// types change (model.json, a schema) reaches every subscribed type as an
-// empty upsert, meaning "re-read" (as ModelChange documents).
+// Forward a `model:changed` push to the frames subscribed to its types.
 function forwardModelChange(event: ModelChangedEvent): void {
   for (const frame of _frames.values()) {
     if (frame.subscriptions.size === 0 || !isForSpace(event, frame.space)) continue
@@ -236,13 +232,7 @@ function forwardModelChange(event: ModelChangedEvent): void {
       frame.missedChange = true
       continue
     }
-    const changes = event.typesChanged
-      ? [...frame.subscriptions].map((typeId) => ({
-          typeId,
-          recordIds: [] as string[],
-          kind: 'upsert' as const
-        }))
-      : event.changes.filter((c) => frame.subscriptions.has(c.typeId))
+    const changes = event.changes.filter((c) => frame.subscriptions.has(c.typeId))
     if (changes.length > 0) postToFrame(frame, { type: 'host:model-change', changes })
   }
 }
@@ -502,7 +492,6 @@ export const useWidgetStore = defineStore('widgets', () => {
   function registerExternal(
     manifest: WidgetManifest,
     approval?: WidgetApprovalStatus,
-    warnings?: string[],
     project?: WidgetProjectInfo
   ): void {
     widgets.value[manifest.id] = {
@@ -511,7 +500,6 @@ export const useWidgetStore = defineStore('widgets', () => {
       status: 'suspended',
       source: 'external',
       approval: approval && approval.state !== 'approved' ? approval : undefined,
-      warnings,
       project
     }
     if (approval?.state === 'expanded') {
@@ -803,7 +791,7 @@ export const useWidgetStore = defineStore('widgets', () => {
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest, result.approval, result.warnings, result.project)
+      registerExternal(result.manifest, result.approval, result.project)
     }
     promptTrust(results)
   }
@@ -846,8 +834,6 @@ export const useWidgetStore = defineStore('widgets', () => {
           discoveryKey(w.manifest, w.approval, w.project)
       ) {
         unregister(w.manifest.id)
-      } else {
-        w.warnings = result.warnings
       }
     }
     applyDiscovery(results)
@@ -952,7 +938,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     const result = results.find((r) => r.id === widgetId)
     unregister(widgetId)
     if (result?.ok && result.manifest) {
-      registerExternal(result.manifest, result.approval, result.warnings, result.project)
+      registerExternal(result.manifest, result.approval, result.project)
     }
     toggleWidget(widgetId, true)
     return true

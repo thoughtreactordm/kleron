@@ -1,0 +1,17 @@
+{
+  "apiVersion": 2,
+  "id": "card-status",
+  "name": "Card Status",
+  "author": "Kleron",
+  "type": "thin",
+  "icon": "i-lucide-square-kanban",
+  "surfaces": ["panel"],
+  "panel": {
+    "title": "Card Status",
+    "defaultSlot": "right",
+    "minWidth": 260
+  },
+  "permissions": {
+    "model.read": ["kleron.card"]
+  }
+}

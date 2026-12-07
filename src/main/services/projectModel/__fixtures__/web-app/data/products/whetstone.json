@@ -1,8 +1,0 @@
-{
-  "name": "Whetstone 1000/6000",
-  "price": { "amount": 3500, "currency": "USD" },
-  "status": "active",
-  "categoryId": "kitchen",
-  "shipping": { "kind": "physical", "weightGrams": 600 },
-  "related": ["chef-knife"]
-}

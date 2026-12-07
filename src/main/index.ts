@@ -36,6 +36,7 @@ import {
   registerWidgetProtocolHandler
 } from './services/widgets/widgetProtocol'
 import { registerWidgetCapabilityHandlers } from './services/widgets/widgetCapabilities'
+import { installProjectModelTap } from './services/projectModel/registry'
 import { installWidgetDevLog } from './services/widgets/widgetDevLog'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
@@ -51,7 +52,6 @@ import { registerReviewCheckoutRelease } from './services/KanbanService'
 import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
-import { registerModelHandlers } from './ipc/modelHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
@@ -289,7 +289,7 @@ app.whenReady().then(() => {
   registerKanbanHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
-  registerModelHandlers()
+  installProjectModelTap()
   registerProseHandlers()
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()

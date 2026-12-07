@@ -88,7 +88,6 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - window: `window:created`, `window:navigation`, `window:did-finish-load`, `window:did-fail-load`, `window:render-process-gone`, `window:unresponsive`, `window:responsive`, `window:preload-error`
 - process: `main:stall`, `process:uncaughtException`, `process:unhandledRejection`, `startup`, `console`
 - spaces: `space:open`, `space:show`, `space:hide`, `space:suspend`, `space:close`, `space:restore`
-- project model: `model:invalid` (`.kleron/model.json` has problems, warn, logged when they appear or change), `model:recovered` (it loads cleanly again, info)
 - git and permissions: `git:repo-unreadable`, `git:repo-recovered`, `git:checkout-confirm`, `permission:denied`
 - ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
 - renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`

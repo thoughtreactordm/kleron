@@ -7,7 +7,7 @@ updated: '2026-12-06T00:00:00.000Z'
 
 Everything an agent needs to build a working Kleron widget: the files, the manifest, the `kleron` API, the UI kit, the dev loop and the mock host for tests. Read this before writing widget code, and use only the members listed here: there is no other API.
 
-Related: [[spec-widget-sdk-inspectors]] (the design), `docs/widgets/README.md` (the long guide), `packages/widget-testing/kleron-widget.d.ts` (the types, the source of truth).
+Related: [[spec-widget-sdk-inspectors]] (the design, cut back on 2026-12-06 to read-only cards and docs), `docs/widgets/README.md` (the long guide), `packages/widget-testing/kleron-widget.d.ts` (the types, the source of truth).
 
 ## 1. What a widget is
 
@@ -49,14 +49,14 @@ The CSP allows scripts, styles, fonts and images from the widget's own origin on
 ```json
 {
   "apiVersion": 2,
-  "id": "product-board",
-  "name": "Product Board",
+  "id": "card-status",
+  "name": "Card Status",
   "author": "you",
   "type": "rich",
-  "icon": "i-lucide-package",
+  "icon": "i-lucide-kanban",
   "surfaces": ["panel"],
-  "panel": { "title": "Products", "defaultSlot": "right", "singleton": true },
-  "permissions": { "model.read": ["product"], "model.write": ["product"] }
+  "panel": { "title": "Cards", "defaultSlot": "right", "singleton": true },
+  "permissions": { "model.read": ["kleron.card"] }
 }
 ```
 
@@ -97,14 +97,13 @@ Every `on*` returns a function that removes the listener. Promises reject with a
 | `kleron.log(...args)` | Writes to the widget's dev log (section 7). A no-op outside dev mode. |
 | `kleron.space` / `onSpace(cb)` | `{ id, name }` of the project shown, or `null`. Never a path. `onSpace` replays. |
 | `kleron.panel.id` / `panel.params` / `panel.onParams(cb)` | The panel showing this frame and its params. `onParams` replays. |
-| `kleron.model.types()` | `{ declared, types }`: only the types the widget may read or write, each with its JSON Schema, `titleField`, `relations` and `writable`. |
-| `kleron.model.query({ typeId, filter?, search?, sort?, limit?, cursor? })` | `{ records, nextCursor, total? }`. `limit` defaults to 50, max 200. `filter`: field → value (array fields match an item; an array value matches any of its items). |
+| `kleron.model.types()` | `{ types }`: only the types the widget may read, each with its `label`, JSON Schema, `titleField` and `relations`. |
+| `kleron.model.query({ typeId, filter?, search?, sort?, limit?, cursor? })` | `{ records, nextCursor, total }`. `limit` defaults to 50, max 200. `filter`: field → value (array fields match an item; an array value matches any of its items). |
 | `kleron.model.get({ typeId, recordId })` | The record, or `null`. |
-| `kleron.model.write(ref, patch, { unset?, create? })` | Resolves `{ ok: true, written, record }` or `{ ok: false, error, issues? }`: check `ok`, it doesn't reject on a schema failure. Kleron validates against the type's schema before writing. |
-| `kleron.model.subscribe(typeId, cb)` | `cb(changes)` on every change to the type, from the widget, the inspector, an agent or a file edit. `changes[i].recordIds` empty means re-read everything. |
+| `kleron.model.subscribe(typeId, cb)` | `cb(changes)` on every change to the type, from the board, the wiki, an agent or a file edit. `changes[i].recordIds` empty means re-read everything. |
 | `kleron.select(ref)` | Show the record in Kleron's selection and chat context. Resolves `{ record, type }`. |
 
-A record is `{ ref: { typeId, recordId, spaceId }, title, data, issues? }`. Pass `record.ref` straight back to `get`, `write` and `select`.
+The model is read-only and has two types: `kleron.card` (the board's cards; record id = task id, `WS1-3`) and `kleron.doc` (the wiki's docs; record id = vault-relative name, `notes/setup`). A record is `{ ref: { typeId, recordId, spaceId }, title, data }`, and `data.$body` holds the markdown body. Pass `record.ref` straight back to `get` and `select`.
 
 ## 5. Permissions
 
@@ -115,10 +114,9 @@ A record is `{ ref: { typeId, recordId, spaceId }, title, data, issues? }`. Pass
 | `settings.read: true` | `kleron.settings.get`. |
 | `shell.openExternal: true` | `kleron.openExternal`, `action.type: "shell-open"`. |
 | `contextCards: false` | Opts out of `createContextCard` and `select` (granted by default). |
-| `model.read: ["typeId"]` | `model.types/query/get/subscribe` and `select` on those types. |
-| `model.write: ["typeId"]` | `model.write` on those types. Reading is a separate grant: list the type in both. |
+| `model.read: ["kleron.card", "kleron.doc"]` | `model.types/query/get/subscribe` and `select` on those types. No other ids are valid. |
 
-Type ids come from the project's `.kleron/model.json`. List them with `kleron_model_types`, and look at records with `kleron_model_query`. Ask for the least you need: every key shows on the user's consent screen.
+There is no write permission: a `model.write` key fails validation. Ask for the least you need: every key shows on the user's consent screen.
 
 ## 6. UI kit (`/__kleron.css`)
 
@@ -160,27 +158,31 @@ The loop: edit → `kleron_widget_reload` → read the errors → fix → reload
 
 ```ts
 import { createMockHost } from '@kleron/widget-testing'
-import { restock } from '../src/products'
+import { countByStatus } from '../src/cards'
 
-it('restocks a product', async () => {
+it('counts cards per status', async () => {
   const host = createMockHost({
-    permissions: { 'model.read': ['product'], 'model.write': ['product'] },
+    permissions: { 'model.read': ['kleron.card'] },
     model: {
-      types: [{ id: 'product', titleField: 'name' }],
-      records: { product: [{ id: 'board', name: 'Board', stock: 0 }] }
+      types: [{ id: 'kleron.card', idField: 'taskId' }],
+      records: {
+        'kleron.card': [
+          { taskId: 'WS1-1', title: 'Checkout', status: 'Todo' },
+          { taskId: 'WS1-2', title: 'Cart', status: 'Done' }
+        ]
+      }
     }
   })
   host.install() // sets globalThis.kleron
-  await restock({ typeId: 'product', recordId: 'board' })
-  expect(host.records('product')[0].stock).toBe(1)
+  expect(await countByStatus()).toEqual({ Todo: 1, Done: 1 })
 })
 ```
 
-Options: `apiVersion`, `permissions`, `model: { types, records }` (a type takes `idField`, `titleField`, `writable`, `schema`, `validate(record) → issues`), `files`, `settings`, `space`, `panel`, `theme`, `devMode`. The host records what the widget did (`data`, `contextCards`, `selections`, `openedUrls`, `calls`, `logs`, `files`, `subscriptions`) and drives the host side (`refresh()`, `command(name)`, `setTheme`, `setSpace`, `setParams`, `putRecord`, `deleteRecord`, `emitModelChange`). `await host.flush()` waits for pending calls.
+Options: `apiVersion`, `permissions`, `model: { types, records }` (a type takes `label`, `idField`, `titleField`, `schema`, `relations`), `files`, `settings`, `space`, `panel`, `theme`, `devMode`. The host records what the widget did (`data`, `contextCards`, `selections`, `openedUrls`, `calls`, `logs`, `files`, `subscriptions`) and drives the host side (`refresh()`, `command(name)`, `setTheme`, `setSpace`, `setParams`, `putRecord`, `deleteRecord`, `emitModelChange`). `await host.flush()` waits for pending calls.
 
 ## 9. A worked example
 
-`docs/widgets/examples/product-records/` is an apiVersion 2 panel that lists, restocks and pins `product` records with the UI kit. To try it: copy it to `~/.kleron/widgets/product-records/`, open a project whose `.kleron/model.json` declares `product` (the fixture `src/main/services/projectModel/__fixtures__/web-app/` does), approve it in Settings → Widgets, and open *Open Products Widget* from the palette.
+`docs/widgets/examples/card-status/` is an apiVersion 2 panel that counts the board's cards per status with the UI kit, lists one status's cards, pins a card to chat on click and redraws when the board changes. To try it: copy it to a project's `.kleron/widgets/card-status/` (`npm run test-project` seeds it into `~/kleron-test-project`), trust it in Settings → Widgets, and open it from the palette.
 
 ## 10. Checklist
 
@@ -188,5 +190,5 @@ Options: `apiVersion`, `permissions`, `model: { types, records }` (a type takes 
 - `index.html` loads `/__kleron.js` then `/__kleron.css` in `<head>`; code is in its own file.
 - Only members from section 4; each privileged call has its permission.
 - Controls use the kit classes; other CSS uses theme variables, no hex colours.
-- `model.write` results are checked for `ok`; listeners are removed when no longer needed.
+- Listeners are removed when no longer needed.
 - `kleron_widget_reload` reports no errors, and `kleron_widget_logs({ id, level: "error" })` is empty.

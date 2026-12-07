@@ -7,5 +7,3 @@ tsconfig.json
 # Captured CLI/API output: tests read these byte-for-byte.
 **/__tests__/fixtures/
 
-# Project-model fixtures: YAML/JSON styles (flow lists, quoted dates) are what the tests probe.
-src/main/services/projectModel/__fixtures__/

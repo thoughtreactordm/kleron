@@ -194,15 +194,16 @@ Options:
 → The widget handles both with `kleron.onRefresh`. Do not add a second timer for the same schedule.
 
 **Q14a — Project records** (multiple choice)
-Ask: "Does the widget read the project's records (for example tasks or characters defined in `.kleron/model.json`)?"
+Ask: "Does the widget read the project's kanban cards or wiki docs?"
 Options:
 - No
-- Yes — read only
-- Yes — read and write
+- Kanban cards
+- Wiki docs
+- Both
 
-→ If yes, explain: "This needs `"apiVersion": 2` and a `model.read` permission listing the type ids. Type ids come from the project's `.kleron/model.json`. An agent can list them with the `kleron_model_types` tool." Ask for the type ids, one per line.
-→ Store `permissions["model.read"] = ["<typeId>", …]`. For read and write, also store `permissions["model.write"] = ["<typeId>", …]`.
-→ Scaffold with `kleron.model.query({ typeId, limit })` to list records, `kleron.model.subscribe(typeId, cb)` to re-read on changes (it returns an unsubscribe function), and `kleron.select(ref)` to show a record in Kleron's selection. For writes, use `kleron.model.write(ref, patch)` and check `ok` on the result.
+→ If yes, explain: "This needs `"apiVersion": 2` and a `model.read` permission. Widgets can read the board's cards (`kleron.card`) and the wiki's docs (`kleron.doc`), never write them."
+→ Store `permissions["model.read"]` as `["kleron.card"]`, `["kleron.doc"]` or both.
+→ Scaffold with `kleron.model.query({ typeId, limit })` to list records, `kleron.model.subscribe(typeId, cb)` to re-read on changes (it returns an unsubscribe function), and `kleron.select(ref)` to pin a record to chat. A card's record id is its task id and a doc's is its vault name; `record.data` holds the fields plus the markdown body as `$body`. `docs/widgets/examples/card-status/` is a worked example.
 
 ## Phase 6 — Context menu
 
@@ -231,7 +232,7 @@ Checklist:
 - Badge colors are only the seven names above; `when` is `<dataKey> <op> <number>`
 - `refresh.interval`, when set, is a number of milliseconds ≥ 1000
 - `permissions.network`, when set, is an array of hostnames
-- `permissions["model.read"]` and `permissions["model.write"]`, when set, are arrays of type ids, and `apiVersion` is 2
+- `permissions["model.read"]`, when set, lists only `kleron.card` and/or `kleron.doc`, and `apiVersion` is 2
 - `panel.defaultSlot`, when set, is `left`, `right`, or `bottom`
 - Framework generate: `"entry": "dist/index.js"`. Native and vanilla: omit `entry` (the host loads `index.js`)
 

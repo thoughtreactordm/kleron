@@ -12,7 +12,6 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
-import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
@@ -29,8 +28,6 @@ import { useSpacesStrip } from './useSpacesStrip'
 import { openFindInFiles, revealActiveInExplorer, runExplorerCommand } from './useExplorerState'
 import { addFolderToWorkspace } from './commands/useWorkspaceCommands'
 import { EDITOR_NAV_COMMANDS } from './commands/useEditorCommands'
-import { openInspector } from './useInspectorPanel'
-import { useWidgetCreation } from './useWidgetCreation'
 
 /**
  * A capture-phase binding. `run` returning `false` declines the key: it isn't
@@ -106,7 +103,6 @@ export function useAppShortcuts(): AppShortcuts {
   }
 
   // WS3-22: "New widget…" and "Customize view" open a modal, so set up here.
-  const widgetCreation = useWidgetCreation()
 
   function toggleSetting(
     key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
@@ -357,22 +353,6 @@ export function useAppShortcuts(): AppShortcuts {
     ['preview.zoomOut', () => zoomPreview('out')],
     ['preview.zoomReset', () => zoomPreview('reset')],
 
-    // Inspector (WS3-16), hidden with its panel like the palette commands.
-    [
-      'inspector.open',
-      ifOffered('inspector:open', () => {
-        openInspector({ view: 'table' })
-      })
-    ],
-    [
-      'inspector.inspectType',
-      ifOffered('inspector:inspect-type', () => useCommandPaletteStore().open('inspector'))
-    ],
-    [
-      'inspector.customizeView',
-      ifOffered('inspector:customize-view', () => widgetCreation.customizeInspectorView())
-    ],
-
     // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs.
     ['panel.nextTab', inDock(() => layoutStore.cycleTab(1))],
     ['panel.previousTab', inDock(() => layoutStore.cycleTab(-1))],
@@ -476,7 +456,6 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     ['widgets.reload', () => void useWidgetStore().reloadExternalWidgets()],
     ['widgets.openFolder', () => void useWidgetStore().openWidgetsFolder()],
-    ['widgets.newWidget', () => widgetCreation.newWidget()],
     [
       'appearance.noctaliaSettings',
       () => openSettingsAt({ section: 'appearance', query: 'color source' }),

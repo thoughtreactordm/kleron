@@ -69,12 +69,9 @@ export const WIDGET_PERMISSION_KEYS = [
   'settings.read'
 ] as const
 
-// Keys only an `apiVersion: 2` manifest may declare (W2): project-model type ids.
-export const WIDGET_V2_PERMISSION_KEYS = ['model.read', 'model.write'] as const
-
-// A type id in `model.read` / `model.write`: a `model.json` id, or a dotted
-// built-in one (`kleron.workstream`, spec §7.6).
-export const WIDGET_MODEL_TYPE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/
+// Keys only an `apiVersion: 2` manifest may declare (W2): the built-in model
+// types a widget reads (`kleron.card`, `kleron.doc`).
+export const WIDGET_V2_PERMISSION_KEYS = ['model.read'] as const
 
 /** The origin an external widget's iframe reports (`kleron-widget://<id>`). */
 export function widgetOrigin(id: string): string {
@@ -123,10 +120,8 @@ export interface WidgetPermissions {
   'fs.widget'?: boolean
   // read-only access to an allowlisted subset of non-sensitive settings.
   'settings.read'?: boolean
-  // apiVersion 2: project-model type ids the widget may query, get and watch.
+  // apiVersion 2: built-in model types the widget may query, get and watch.
   'model.read'?: string[]
-  // apiVersion 2: type ids the widget may write, schema-validated in main.
-  'model.write'?: string[]
 }
 
 // Privileged capabilities routed to the main dispatcher (widgets:call). setData
@@ -141,7 +136,6 @@ export const WIDGET_CAPABILITIES = [
   'model.types',
   'model.query',
   'model.get',
-  'model.write',
   'model.subscribe',
   'model.unsubscribe',
   'select',
@@ -195,11 +189,6 @@ export interface WidgetDiscoveryResult {
    * it nothing until the user approves its permissions.
    */
   approval?: WidgetApprovalStatus
-  /**
-   * Non-fatal problems, shown in Settings → Widgets: `model.read`/`model.write`
-   * type ids the open space's model doesn't declare (the type may be added later).
-   */
-  warnings?: string[]
   /** Set for a project-local widget (W4): a live space's `.kleron/widgets/<folder>/`. */
   project?: WidgetProjectInfo
 }

@@ -168,7 +168,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'panels.enabled.media': true,
   'panels.enabled.wellbeing': true,
   'panels.enabled.widget': true,
-  'panels.enabled.inspector': true,
 
   // Workspaces
   'workspaces.enabled': true,

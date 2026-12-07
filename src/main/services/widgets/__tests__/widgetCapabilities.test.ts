@@ -18,10 +18,7 @@ const m = vi.hoisted(() => ({
   service: {
     state: vi.fn(),
     query: vi.fn(),
-    get: vi.fn(),
-    write: vi.fn(),
-    subscribe: vi.fn(async () => undefined),
-    unsubscribe: vi.fn()
+    get: vi.fn()
   },
   spaces: [] as (string | undefined)[]
 }))
@@ -118,23 +115,18 @@ describe('fs.list', () => {
 
 // ── apiVersion 2: model access (W2) ──────────────────────────────────────────
 
-const type = (id: string): { id: string; label: string } => ({
-  id,
-  label: id[0].toUpperCase() + id.slice(1)
-})
+const CARD = 'kleron.card'
+const DOC = 'kleron.doc'
 
 function v2(id: string, permissions: Record<string, unknown>): WidgetManifest {
   return { ...manifest(id), apiVersion: 2, permissions } as WidgetManifest
 }
 
 describe('v2 model calls', () => {
-  // A sender stand-in: subscriptions are tied to it and released on 'destroyed'.
-  const sender = { id: 7, once: vi.fn() } as unknown as Electron.WebContents
-
   beforeAll(() => {
     widgetRegistry.setManifests([
-      v2('shop', { 'model.read': ['product', 'category'], 'model.write': ['product'] }),
-      v2('viewer', { 'model.read': ['product'], contextCards: false }),
+      v2('board', { 'model.read': [CARD] }),
+      v2('viewer', { 'model.read': [CARD, DOC], contextCards: false }),
       v2('plain', {}),
       manifest('legacy')
     ])
@@ -145,17 +137,17 @@ describe('v2 model calls', () => {
     vi.clearAllMocks()
     m.spaces.length = 0
     m.service.state.mockResolvedValue({
-      declared: true,
-      types: [type('product'), type('category'), type('order')],
-      diagnostics: []
+      types: [
+        { id: CARD, label: 'Kanban cards' },
+        { id: DOC, label: 'Wiki docs' }
+      ]
     })
-    m.service.query.mockResolvedValue({ records: [], nextCursor: null })
+    m.service.query.mockResolvedValue({ records: [], nextCursor: null, total: 0 })
     m.service.get.mockImplementation(async (ref: { typeId: string; recordId: string }) => ({
       ref,
-      title: 'Lamp',
-      data: { name: 'Lamp' }
+      title: 'Ship it',
+      data: { title: 'Ship it' }
     }))
-    m.service.write.mockResolvedValue({ ok: true, written: true, record: {} })
   })
 
   const call = (
@@ -163,117 +155,65 @@ describe('v2 model calls', () => {
     name: string,
     args?: Record<string, unknown>,
     spaceId?: string
-  ): Promise<WidgetCallResult> => handleWidgetCall({ widgetId, name, args, spaceId }, sender)
+  ): Promise<WidgetCallResult> => handleWidgetCall({ widgetId, name, args, spaceId })
 
   it('lists only the granted types', async () => {
-    const r = await call('shop', 'model.types')
-    expect(r.ok && (r.data as { types: { id: string }[] }).types.map((t) => t.id)).toEqual([
-      'product',
-      'category'
-    ])
+    const r = await call('board', 'model.types')
+    expect(r.ok && (r.data as { types: { id: string }[] }).types.map((t) => t.id)).toEqual([CARD])
   })
 
   it('queries a granted type, scoped to the space the renderer named', async () => {
-    const r = await call('shop', 'model.query', { query: { typeId: 'product', limit: 5 } }, 's2')
+    const r = await call('board', 'model.query', { query: { typeId: CARD, limit: 5 } }, 's2')
     expect(r.ok).toBe(true)
-    expect(m.service.query).toHaveBeenCalledWith({ typeId: 'product', limit: 5 }, 's2')
+    expect(m.service.query).toHaveBeenCalledWith({ typeId: CARD, limit: 5 }, 's2')
   })
 
   it('denies a query, get or subscribe on a type the manifest does not list', async () => {
-    expect(await call('shop', 'model.query', { query: { typeId: 'order' } })).toEqual({
-      ok: false,
-      error: 'denied'
-    })
-    expect(await call('shop', 'model.get', { ref: { typeId: 'order', recordId: '1' } })).toEqual({
-      ok: false,
-      error: 'denied'
-    })
-    expect(await call('shop', 'model.subscribe', { typeId: 'order' })).toEqual({
-      ok: false,
-      error: 'denied'
-    })
+    const denied = { ok: false, error: 'denied' }
+    expect(await call('board', 'model.query', { query: { typeId: DOC } })).toEqual(denied)
+    expect(await call('board', 'model.get', { ref: { typeId: DOC, recordId: 'a' } })).toEqual(
+      denied
+    )
+    expect(await call('board', 'model.subscribe', { typeId: DOC })).toEqual(denied)
     expect(m.service.query).not.toHaveBeenCalled()
     expect(m.service.get).not.toHaveBeenCalled()
-    expect(m.service.subscribe).not.toHaveBeenCalled()
   })
 
   it('gets a record with the space stamped by main, not the widget', async () => {
-    await call('shop', 'model.get', { ref: { typeId: 'product', recordId: 'lamp', spaceId: 'x' } })
-    expect(m.service.get).toHaveBeenCalledWith({
-      typeId: 'product',
-      recordId: 'lamp',
-      spaceId: 's1'
-    })
+    await call('board', 'model.get', { ref: { typeId: CARD, recordId: 'c1', spaceId: 'x' } })
+    expect(m.service.get).toHaveBeenCalledWith({ typeId: CARD, recordId: 'c1', spaceId: 's1' })
   })
 
-  it('writes only a type listed in model.write', async () => {
-    const ok = await call('shop', 'model.write', {
-      ref: { typeId: 'product', recordId: 'lamp' },
-      patch: { price: 3 },
-      unset: ['note', 4],
-      create: true
-    })
-    expect(ok).toEqual({ ok: true, data: { ok: true, written: true, record: {} } })
-    expect(m.service.write).toHaveBeenCalledWith({
-      ref: { typeId: 'product', recordId: 'lamp', spaceId: 's1' },
-      patch: { price: 3 },
-      unset: ['note'],
-      create: true
-    })
-    // Readable is not writable.
+  it('has no write call', async () => {
     expect(
-      await call('shop', 'model.write', { ref: { typeId: 'category', recordId: 'a' }, patch: {} })
+      await call('board', 'model.write', { ref: { typeId: CARD, recordId: 'c1' }, patch: {} })
     ).toEqual({ ok: false, error: 'denied' })
-    expect(
-      await call('viewer', 'model.write', { ref: { typeId: 'product', recordId: 'a' }, patch: {} })
-    ).toEqual({ ok: false, error: 'denied' })
-    expect(m.service.write).toHaveBeenCalledTimes(1)
   })
 
-  it('passes a rejected write back with its schema issues', async () => {
-    const rejected = { ok: false, error: 'invalid', issues: [{ path: 'price', message: 'bad' }] }
-    m.service.write.mockResolvedValue(rejected)
-    const r = await call('shop', 'model.write', {
-      ref: { typeId: 'product', recordId: 'lamp' },
-      patch: { price: -1 }
-    })
-    expect(r).toEqual({ ok: true, data: rejected })
-  })
-
-  it('subscribes and unsubscribes a granted type on behalf of the window', async () => {
-    expect(await call('shop', 'model.subscribe', { typeId: 'product' })).toEqual({ ok: true })
-    expect(m.service.subscribe).toHaveBeenCalledWith('product')
-    expect(await call('shop', 'model.unsubscribe', { typeId: 'product' })).toEqual({ ok: true })
-    expect(m.service.unsubscribe).toHaveBeenCalledWith('product')
-    // A second unsubscribe has nothing left to release.
-    await call('shop', 'model.unsubscribe', { typeId: 'product' })
-    expect(m.service.unsubscribe).toHaveBeenCalledTimes(1)
+  it('accepts a subscribe or unsubscribe on a granted type', async () => {
+    expect(await call('board', 'model.subscribe', { typeId: CARD })).toEqual({ ok: true })
+    expect(await call('board', 'model.unsubscribe', { typeId: CARD })).toEqual({ ok: true })
   })
 
   it('selects a granted record and returns it with its type label', async () => {
-    const r = await call('shop', 'select', { ref: { typeId: 'product', recordId: 'lamp' } })
+    const r = await call('board', 'select', { ref: { typeId: CARD, recordId: 'c1' } })
     expect(r).toEqual({
       ok: true,
       data: {
         record: {
-          ref: { typeId: 'product', recordId: 'lamp', spaceId: 's1' },
-          title: 'Lamp',
-          data: { name: 'Lamp' }
+          ref: { typeId: CARD, recordId: 'c1', spaceId: 's1' },
+          title: 'Ship it',
+          data: { title: 'Ship it' }
         },
-        type: { id: 'product', label: 'Product' }
+        type: { id: CARD, label: 'Kanban cards' }
       }
     })
   })
 
   it('denies select without contextCards or without read on the type', async () => {
-    expect(await call('viewer', 'select', { ref: { typeId: 'product', recordId: 'a' } })).toEqual({
-      ok: false,
-      error: 'denied'
-    })
-    expect(await call('shop', 'select', { ref: { typeId: 'order', recordId: 'a' } })).toEqual({
-      ok: false,
-      error: 'denied'
-    })
+    const denied = { ok: false, error: 'denied' }
+    expect(await call('viewer', 'select', { ref: { typeId: CARD, recordId: 'a' } })).toEqual(denied)
+    expect(await call('board', 'select', { ref: { typeId: DOC, recordId: 'a' } })).toEqual(denied)
   })
 
   it('gives a v2 widget its space as { id, name } and nothing more', async () => {
@@ -291,7 +231,7 @@ describe('v2 model calls', () => {
 
   it('grants a v1 widget none of the v2 calls', async () => {
     for (const name of ['model.types', 'model.query', 'model.get', 'select', 'space']) {
-      expect(await call('legacy', name, { query: { typeId: 'product' } })).toEqual({
+      expect(await call('legacy', name, { query: { typeId: CARD } })).toEqual({
         ok: false,
         error: 'denied'
       })

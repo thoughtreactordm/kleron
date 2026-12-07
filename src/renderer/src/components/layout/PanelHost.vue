@@ -46,7 +46,6 @@ const SettingsPanel = defineAsyncComponent(() => import('../panels/SettingsPanel
 const DynamicTimerPanel = defineAsyncComponent(() => import('../panels/DynamicTimerPanel.vue'))
 const KanbanPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanPanel.vue'))
 const WidgetPanel = defineAsyncComponent(() => import('../panels/WidgetPanel.vue'))
-const InspectorPanel = defineAsyncComponent(() => import('../panels/inspector/InspectorPanel.vue'))
 
 export default {
   components: {
@@ -68,7 +67,6 @@ export default {
     dynamicTimerPanel: DynamicTimerPanel,
     kanbanPanel: KanbanPanel,
     widgetPanel: WidgetPanel,
-    inspectorPanel: InspectorPanel,
     panelTab: PanelTab,
     panelActions: PanelActions,
     panelTabAdd: PanelTabAdd

@@ -87,11 +87,9 @@ Discovery runs at startup, from **Settings → Widgets → Reload**, and from th
 
 You rarely need to start from an empty folder. Kleron can write the folder for you, show what the widget may do, and turn it on in one step:
 
-- **Make this a widget…** in an HTML artifact's **More actions** menu. Inline scripts move into files and CDN scripts and stylesheets are copied into `vendor/`, because a widget may only run its own files. Hosts the page still reaches (`fetch`, images) become its `network` permission, never more than the artifact itself could reach. The consent step lists anything that won't carry over, such as inline `onclick=` handlers.
-- **Customize view** (the puzzle button on an inspector, or **Inspector: Customize View…** in the palette) writes a project widget that reads the same model type and opens it next to the inspector.
-- **Widgets: New Widget…** in the palette starts from a shipped template: table with detail, timeline, graph or media grid. Each reads the records of one model type with `kleron.model.query`, adds one to chat with `kleron.select`, and uses the UI kit.
+- **Make this a widget…** in an HTML artifact's **More actions** menu. Inline scripts move into files and CDN scripts and stylesheets are copied into `vendor/`, because a widget may only run its own files. Hosts the page still reaches (`fetch`, images) become its `network` permission, never more than the artifact itself could reach. The consent step lists anything that won't carry over, such as inline `onclick=` handlers. The widget goes in the project (`.kleron/widgets/`, shared through the repo) or in `~/.kleron/widgets/`. Creating it counts as trusting it. Edit a project widget's files and Kleron asks you to trust it again before the change runs.
 
-Each one goes either in the project (`.kleron/widgets/`, shared through the repo) or in `~/.kleron/widgets/`. Creating it counts as trusting it. Edit a project widget's files and Kleron asks you to trust it again before the change runs.
+The **build-kleron-thin-widget** and **build-kleron-rich-widget** agent skills (in `docs/widgets/skills/`) scaffold a widget from a few questions.
 
 ---
 
@@ -99,7 +97,7 @@ Each one goes either in the project (`.kleron/widgets/`, shared through the repo
 
 An external widget's `manifest.json` must match this shape. Built-in widgets are not installed from this file and do not declare `apiVersion`.
 
-`apiVersion` is `1` or `2`. Version 2 adds to version 1 and changes nothing in it: a `1` widget keeps working as it is. The `model.read`/`model.write` permissions, `panel.singleton: false` and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2`.
+`apiVersion` is `1` or `2`. Version 2 adds to version 1 and changes nothing in it: a `1` widget keeps working as it is. The `model.read` permission, `panel.singleton: false` and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2`.
 
 ```ts
 interface WidgetManifest {
@@ -159,8 +157,7 @@ interface WidgetPermissions {
   'settings.read'?: boolean
   'shell.openExternal'?: boolean
   contextCards?: boolean
-  'model.read'?: string[]  // apiVersion 2: project model type ids
-  'model.write'?: string[] // apiVersion 2
+  'model.read'?: ('kleron.card' | 'kleron.doc')[] // apiVersion 2
 }
 
 interface WidgetRefreshConfig {
@@ -571,29 +568,28 @@ kleron.onRefresh(load)
 
 A manifest with `"apiVersion": 2` gets these members as well. A version 1 widget doesn't have them.
 
+The project model is Kleron's own data, read-only: the board's cards as `kleron.card` and the wiki's docs as `kleron.doc`. A card's record id is its task id (`WS1-3`) and a doc's is its vault-relative name (`notes/setup`). Each record's `data` holds the card's or doc's fields plus its markdown body as `$body`. Cards and docs change through the board, the wiki and their agent tools, never through a widget.
+
 ```js
-// Project model types the widget may use: { declared, types: ModelType[] }
+// The types the widget may read: { types: [{ id, label, titleField, schema, relations }] }
 const { types } = await kleron.model.types()
 
-// One page of records: { records: [{ ref, title, data, issues? }], nextCursor, total? }
-const page = await kleron.model.query({ typeId: 'product', search: 'knife', limit: 50 })
-const record = await kleron.model.get({ typeId: 'product', recordId: 'chef-knife' })
+// One page of records: { records: [{ ref, title, data }], nextCursor, total }
+const page = await kleron.model.query({
+  typeId: 'kleron.card',
+  filter: { status: 'In Progress' },
+  sort: [{ field: 'order', dir: 'asc' }],
+  limit: 50
+})
+const card = await kleron.model.get({ typeId: 'kleron.card', recordId: 'WS1-3' })
 
-// Checked against the type's schema in Kleron. Resolves with
-// { ok: true, written, record } or { ok: false, error, issues? }.
-const result = await kleron.model.write(
-  { typeId: 'product', recordId: 'chef-knife' },
-  { stock: 41 },
-  { unset: ['note'], create: false }
-)
-
-// Changes made anywhere (the inspector, an agent, a file edit).
+// Changes made anywhere (the board, the wiki, an agent, a file edit).
 // Each call gets that type's changes: [{ typeId, recordIds, kind, renames? }].
 // An empty recordIds means "re-read the type".
-const off = kleron.model.subscribe('product', (changes) => refresh())
+const off = kleron.model.subscribe('kleron.card', (changes) => refresh())
 
-// Pin a record to chat as an entity card, the same card the inspector makes.
-await kleron.select({ typeId: 'product', recordId: 'chef-knife' })
+// Pin a record to chat as an entity card.
+await kleron.select({ typeId: 'kleron.card', recordId: 'WS1-3' })
 
 // This panel's id and params, and their changes (replays the current ones).
 kleron.panel.onParams((params) => render(params))
@@ -602,11 +598,10 @@ kleron.panel.onParams((params) => render(params))
 kleron.onSpace((space) => (title.textContent = space?.name ?? ''))
 ```
 
-- `model.types`, `query`, `get` and `subscribe` need the type id in `permissions["model.read"]`. `model.types` lists only the types the widget may read or write.
-- `model.write` needs the type id in `permissions["model.write"]`. Reading the type is a separate grant.
+- `model.types`, `query`, `get` and `subscribe` need the type id in `permissions["model.read"]`. `model.types` lists only the types the widget may read.
+- `query` takes `filter` (field → value; an array value matches any of its items, and an array field matches if it contains the value), `search` (case-insensitive, over string fields), `sort`, `limit` (default 50, at most 200) and the previous page's `nextCursor`.
 - `select` needs `model.read` on the type, and `contextCards` not set to `false`.
 - Calls go to the project that is open. A record's `ref.spaceId` is filled in by Kleron, and a `spaceId` the widget passes is ignored.
-- A type id that the open project's model doesn't declare isn't an error. Settings → Widgets shows a warning for it, and calls on it fail until the project declares the type.
 
 ### Typed SDK
 
@@ -614,7 +609,7 @@ kleron.onSpace((space) => (title.textContent = space?.name ?? ''))
 
 ```ts
 /// <reference path="./kleron-widget.d.ts" />
-const page = await kleron.model.query<{ name: string; stock: number }>({ typeId: 'product' })
+const page = await kleron.model.query<{ title: string; status: string }>({ typeId: 'kleron.card' })
 ```
 
 It is a global script, so `kleron` and `window.kleron` are typed everywhere it is included. Types live in the `KleronWidget` namespace (`KleronWidget.ModelRecord`, `KleronWidget.Theme`, ...).
@@ -633,18 +628,20 @@ An agent's loop is: edit the files, `kleron_widget_reload`, read the errors, fix
 
 ### Testing with the mock host
 
-[`@kleron/widget-testing`](../../packages/widget-testing/) is a mock host for unit tests outside Kleron. `createMockHost(options)` returns a `kleron` object with the SDK's members, the dispatcher's permission checks and error messages, and the model's paging and write results, backed by in-memory records, files and settings:
+[`@kleron/widget-testing`](../../packages/widget-testing/) is a mock host for unit tests outside Kleron. `createMockHost(options)` returns a `kleron` object with the SDK's members, the dispatcher's permission checks and error messages, and the model's paging, backed by in-memory records, files and settings:
 
 ```ts
 import { createMockHost } from '@kleron/widget-testing'
 
 const host = createMockHost({
-  permissions: { 'model.read': ['product'], 'model.write': ['product'] },
-  model: { types: [{ id: 'product', titleField: 'name' }], records: { product: [{ id: 'board', name: 'Board', stock: 0 }] } }
+  permissions: { 'model.read': ['kleron.card'] },
+  model: {
+    types: [{ id: 'kleron.card', idField: 'taskId' }],
+    records: { 'kleron.card': [{ taskId: 'WS1-1', title: 'Checkout', status: 'Todo' }] }
+  }
 })
 host.install() // globalThis.kleron = host.kleron
 await myWidgetLogic()
-expect(host.records('product')[0].stock).toBe(1)
 expect(host.calls.filter((c) => !c.ok)).toEqual([])
 ```
 
@@ -684,13 +681,13 @@ Bundle every dependency into the folder. `permissions.network` does not allow a 
 - **[Vue 3](./guides/vue.md)**: Vite, IIFE bundle
 - **[React](./guides/react.md)**: Vite, IIFE bundle
 - **[Svelte](./guides/svelte.md)**: Vite, IIFE bundle
-- **[Product Records](./examples/product-records/)**: an `apiVersion: 2` panel that lists, restocks and pins project model records. Copy the folder to `~/.kleron/widgets/product-records/` and open a project whose `.kleron/model.json` declares a `product` type (the fixture in `src/main/services/projectModel/__fixtures__/web-app/` does).
+- **[Card Status](./examples/card-status/)**: an `apiVersion: 2` panel that counts the board's cards per status, lists one status's cards, pins a card to chat on click and redraws when the board changes. Copy the folder to a project's `.kleron/widgets/card-status/` (`npm run test-project` does this for `~/kleron-test-project`).
 
 ---
 
 ## Permissions
 
-Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. `model.read` and `model.write` must be arrays of type ids. Every other key must be a boolean.
+Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. `model.read` must be an array of built-in type ids. Every other key must be a boolean.
 
 A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, a new model type, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
 
@@ -718,15 +715,15 @@ Host names the widget may reach. It may `fetch` and load images over `https://`,
 
 Granted by default. Set `false` to opt out of `kleron.createContextCard` and `kleron.select`.
 
-### `model.read` and `model.write`
+### `model.read`
 
-Version 2 only. Each is a list of project model type ids from the project's `.kleron/model.json`, such as `"product"`. `model.read` grants `kleron.model.types`, `query`, `get`, `subscribe` and `select` on those types. `model.write` grants `kleron.model.write` on its types. Every write is checked against the type's schema, as the inspector's writes are.
+Version 2 only. A list of the built-in types the widget reads: `"kleron.card"` (the board's cards), `"kleron.doc"` (the wiki's docs), or both. It grants `kleron.model.types`, `query`, `get`, `subscribe` and `select` on those types. Any other id fails validation, and a `model.write` key is rejected as unknown.
 
 ```json
-{ "model.read": ["product", "category"], "model.write": ["product"] }
+{ "model.read": ["kleron.card"] }
 ```
 
-The consent screen lists each type on its own line: "Can read "product" records in your project". Adding a type to either list asks for approval again.
+The consent screen lists each type on its own line ("Can read your kanban cards", "Can read your wiki docs"). Adding a type asks for approval again.
 
 ### Content Security Policy
 

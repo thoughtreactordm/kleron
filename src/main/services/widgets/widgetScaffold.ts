@@ -1,5 +1,5 @@
 // =============================================================================
-// widgetScaffold — write a new widget from an artifact or a template (WS3-22).
+// widgetScaffold — write a new widget from an HTML artifact (WS3-22).
 // =============================================================================
 // spec-widget-sdk-inspectors §4.6 items 1, 2 and 6. `planWidget` works out the
 // manifest and files (pure but for reading the artifact); `writeWidgetFolder`
@@ -15,30 +15,11 @@ import { decideRequest } from '../artifacts/artifactNetworkPolicy'
 import { settingsService } from '../SettingsService'
 import {
   convertArtifactPage,
-  fillWidgetTemplate,
   scaffoldManifest,
-  WIDGET_TEMPLATES,
   type VendorFile,
-  type WidgetScaffoldSource,
-  type WidgetTemplateId
+  type WidgetScaffoldSource
 } from '../../../shared/widgetScaffold'
-import { WIDGET_MODEL_TYPE_PATTERN, type WidgetManifest } from '../../../shared/widgets'
-import tableHtml from './templates/table/index.html?raw'
-import tableJs from './templates/table/app.js?raw'
-import timelineHtml from './templates/timeline/index.html?raw'
-import timelineJs from './templates/timeline/app.js?raw'
-import graphHtml from './templates/graph/index.html?raw'
-import graphJs from './templates/graph/app.js?raw'
-import mediaHtml from './templates/media/index.html?raw'
-import mediaJs from './templates/media/app.js?raw'
-
-const TEMPLATE_FILES: Record<WidgetTemplateId, { html: string; js: string }> = {
-  table: { html: tableHtml, js: tableJs },
-  timeline: { html: timelineHtml, js: timelineJs },
-  graph: { html: graphHtml, js: graphJs },
-  media: { html: mediaHtml, js: mediaJs }
-}
-
+import type { WidgetManifest } from '../../../shared/widgets'
 /** What a new widget is made of, before anything is written. */
 export interface WidgetPlan {
   manifest: WidgetManifest
@@ -62,32 +43,6 @@ export function planWidget(
   name: string,
   pmRoot: string | null
 ): WidgetPlan {
-  if (source.kind === 'template') {
-    const template = WIDGET_TEMPLATES.find((t) => t.id === source.template)
-    if (!template) throw new Error(`There is no "${String(source.template)}" template.`)
-    if (typeof source.typeId !== 'string' || !WIDGET_MODEL_TYPE_PATTERN.test(source.typeId)) {
-      throw new Error('Pick a model type for the template to read.')
-    }
-    const manifest = scaffoldManifest({
-      folder,
-      name,
-      icon: template.icon,
-      permissions: { 'model.read': [source.typeId] }
-    })
-    const files = TEMPLATE_FILES[template.id]
-    return {
-      manifest,
-      files: {
-        'manifest.json': manifestJson(manifest),
-        'index.html': files.html,
-        'app.js': fillWidgetTemplate(files.js, source.typeId)
-      },
-      vendor: [],
-      warnings: [],
-      editFile: 'app.js'
-    }
-  }
-
   if (!pmRoot) throw new Error('Open the project the artifact belongs to first.')
   const store = new ArtifactStoreService(() => pmRoot)
   const meta = store.get(source.artifactId)

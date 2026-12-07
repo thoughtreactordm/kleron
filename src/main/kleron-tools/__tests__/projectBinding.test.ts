@@ -306,8 +306,7 @@ describe('tool exposure', () => {
     previewEnabled: true,
     previewControlEnabled: true,
     previewAllowEvaluate: true,
-    previewAllowInput: true,
-    inspectorEnabled: true
+    previewAllowInput: true
   }
   const exposed = (g: KleronToolGateInput): Set<string> =>
     new Set(KLERON_TOOLS.filter((t) => exposesKleronTool(t, g)).map((t) => t.name))

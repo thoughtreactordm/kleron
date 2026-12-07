@@ -1,6 +1,6 @@
 /**
- * Query helpers shared by the adapters: the in-memory filter, sort and paging
- * the file sources use, the cursor codec, and the title rule (§7.1).
+ * Query helpers for the model service: the in-memory filter, sort and paging,
+ * the cursor codec, and the title rule.
  */
 import {
   MODEL_PAGE_DEFAULT,
@@ -15,7 +15,6 @@ export interface SourceRecord {
   data: Record<string, unknown>
   /** Stable serialization of `data`: equal signatures mean equal content. */
   signature: string
-  issues?: { path: string; message: string }[]
 }
 
 export function pageSize(limit: number | undefined): number {
@@ -23,25 +22,15 @@ export function pageSize(limit: number | undefined): number {
   return Math.max(1, Math.min(MODEL_PAGE_MAX, Math.floor(limit)))
 }
 
-/** Cursors: `o:<offset>` for offset paging, `k:<json>` for a SQLite keyset (§7.4). */
-export type Cursor = { kind: 'offset'; offset: number } | { kind: 'key'; key: unknown }
-
-export function encodeCursor(cursor: Cursor): string {
-  return cursor.kind === 'offset' ? `o:${cursor.offset}` : `k:${JSON.stringify(cursor.key)}`
+/** Cursors are `o:<offset>`: the next page starts at that match. */
+export function encodeCursor(offset: number): string {
+  return `o:${offset}`
 }
 
-export function decodeCursor(raw: string | undefined): Cursor {
-  if (!raw) return { kind: 'offset', offset: 0 }
-  if (raw.startsWith('o:')) {
-    const offset = Number(raw.slice(2))
-    if (Number.isInteger(offset) && offset >= 0) return { kind: 'offset', offset }
-  } else if (raw.startsWith('k:')) {
-    try {
-      return { kind: 'key', key: JSON.parse(raw.slice(2)) }
-    } catch {
-      // falls through to the error below: a mangled cursor is the caller's bug
-    }
-  }
+export function decodeCursor(raw: string | undefined): number {
+  if (!raw) return 0
+  const offset = raw.startsWith('o:') ? Number(raw.slice(2)) : NaN
+  if (Number.isInteger(offset) && offset >= 0) return offset
   throw new Error(`Invalid model cursor "${raw}". Start again without a cursor.`)
 }
 
@@ -59,7 +48,7 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-/** A record's title: the declared field, else `title`, then `name`, then the id (§7.1). */
+/** A record's title: the type's title field, else `title`, then `name`, then the id. */
 export function recordTitle(
   data: Record<string, unknown>,
   id: string,
@@ -117,7 +106,7 @@ function sortRecords(records: SourceRecord[], sort: ModelSort[]): SourceRecord[]
   })
 }
 
-/** Filter, sort and page a source's records in memory. `$id` sorts and filters by record id. */
+/** Filter, sort and page a type's records in memory. `$id` sorts and filters by record id. */
 export function queryInMemory(
   records: SourceRecord[],
   query: ModelQuery
@@ -132,14 +121,13 @@ export function queryInMemory(
       (!needle || matchesSearch(r.data, r.id, needle))
   )
   const sorted = sortRecords(matched, query.sort ?? [])
-  const cursor = decodeCursor(query.cursor)
-  if (cursor.kind !== 'offset') throw new Error('This source pages by offset; drop the cursor.')
+  const offset = decodeCursor(query.cursor)
   const size = pageSize(query.limit)
-  const page = sorted.slice(cursor.offset, cursor.offset + size)
-  const next = cursor.offset + size
+  const page = sorted.slice(offset, offset + size)
+  const next = offset + size
   return {
     records: page,
-    nextCursor: next < sorted.length ? encodeCursor({ kind: 'offset', offset: next }) : null,
+    nextCursor: next < sorted.length ? encodeCursor(next) : null,
     total: sorted.length
   }
 }

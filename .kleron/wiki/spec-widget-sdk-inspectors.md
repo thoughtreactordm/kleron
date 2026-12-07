@@ -1,11 +1,13 @@
 ---
 title: 'Spec: Widget and panel SDK — hardening and inspector foundations'
 created: '2026-11-17T17:32:57.050Z'
-updated: '2026-12-06T00:00:00.000Z'
+updated: '2026-12-06T12:00:00.000Z'
 ---
 # Spec: Widget and panel SDK — hardening and inspector foundations
 
 Workstream: **WS3 Panel Widgets API** (continuation). Status: draft 2026-11-17, cards cut 2026-11-20 (WS3-12..22, §5). Current state checked against `0-28-0/integration` at `9536d7f0`.
+
+> **Cut back 2026-12-06.** The declared project model didn't fit Kleron, so most of this spec was removed after it shipped. What remains: the widget platform (project-local widgets, trust and consent, the panel surface with multi-instance params, `space`, the authoring kit, Make this a widget from an artifact) and a read-only `kleron.model.types/query/get/subscribe` plus `select` over the built-in `kleron.card` and `kleron.doc` types. Removed: the Inspector panel; `.kleron/model.json` and its json-file, json-dir, frontmatter and SQLite sources; schema validation and `model.write`; the `kleron_model_*` agent tools; the four widget templates and the Customize view / New Widget paths. Sections below describe the original design. [[widget-sdk-reference]] is the as-built reference.
 
 Related:
 - [[direction-positioning-and-design]] §4 — the design direction this implements

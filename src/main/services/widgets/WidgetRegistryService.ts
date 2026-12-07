@@ -191,8 +191,8 @@ class WidgetRegistryService {
     return deriveWidgetGrants(manifest?.permissions, manifest?.apiVersion)
   }
 
-  /** The model type ids `id` may read and write; empty for an unknown or v1 widget. */
-  modelGrantsFor(id: string): { read: Set<string>; write: Set<string> } {
+  /** The built-in model types `id` may read; empty for an unknown or v1 widget. */
+  modelGrantsFor(id: string): Set<string> {
     const manifest = this.manifests.get(id)
     return deriveModelGrants(manifest?.permissions, manifest?.apiVersion)
   }

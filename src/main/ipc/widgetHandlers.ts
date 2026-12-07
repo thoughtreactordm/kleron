@@ -13,14 +13,11 @@ import type { LiveSpace } from '../../shared/spaces'
 import {
   checkWidgetApproval,
   checkWidgetTrust,
-  deriveModelGrants,
   isAllowedExternalUrl,
-  unknownModelTypeWarnings,
   validateWidgetManifest,
   widgetPermissionList
 } from '../../shared/widgetPolicy'
 import {
-  isWidgetTemplateId,
   widgetFolderName,
   type WidgetScaffoldDraft,
   type WidgetScaffoldRequest,
@@ -34,7 +31,6 @@ import {
   writeWidgetFolder,
   type WidgetPlan
 } from '../services/widgets/widgetScaffold'
-import { projectModelFor } from '../services/projectModel/registry'
 import { getSpaceWorkspace, getVisibleSpaceId, listLiveSpaces } from '../services/projectState'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { listSpaceEntries } from '../kleron-tools/spaces'
@@ -393,47 +389,6 @@ function trustProjectWidget(id: string, shown: string[], hash: unknown): void {
 }
 
 /**
- * Warn about `model.read`/`model.write` type ids the visible space's model
- * doesn't declare (v2). A warning, not a failure: the type may be added later,
- * and a global widget may be meant for another project. Nothing to compare
- * against when no space with a model is open.
- */
-async function withModelWarnings(
-  results: WidgetDiscoveryResult[]
-): Promise<WidgetDiscoveryResult[]> {
-  const asking = results.filter((r) => {
-    if (!r.ok || !r.manifest) return false
-    const { read, write } = deriveModelGrants(r.manifest.permissions, r.manifest.apiVersion)
-    return read.size + write.size > 0
-  })
-  if (asking.length === 0) return results
-  let declared: string[]
-  try {
-    const state = await projectModelFor().service.state()
-    if (!state.declared) return results
-    declared = state.types.map((t) => t.id)
-  } catch {
-    // no open space has a model: there is nothing to warn against yet
-    return results
-  }
-  for (const r of asking) {
-    const warnings = unknownModelTypeWarnings(
-      r.manifest!.permissions,
-      r.manifest!.apiVersion,
-      declared
-    )
-    if (warnings.length > 0) {
-      r.warnings = warnings
-      console.warn('[widgets] manifest names model types the project lacks', {
-        widgetId: r.id,
-        warnings
-      })
-    }
-  }
-  return results
-}
-
-/**
  * Tell windows to re-run discovery when a live space's `.kleron/widgets/`
  * changes on disk (FileWatcherService's `fs:changed`) or a project widget is
  * revoked for changing. Installed once.
@@ -462,16 +417,12 @@ function installWidgetChangeTap(): void {
 export function registerWidgetHandlers(): void {
   installWidgetChangeTap()
 
-  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> =>
-    withModelWarnings(scanWidgets())
-  )
+  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // Re-scan without an app restart. Identical to discover (discovery is a fresh
   // filesystem read each call); a distinct channel keeps the renderer's reload
   // action explicit. No chokidar in v1.
-  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> =>
-    withModelWarnings(scanWidgets())
-  )
+  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
   // The Settings "Source" link. `url` comes from a third-party manifest, so it
   // gets the same http(s)-only rule as the widget capability.
@@ -485,7 +436,7 @@ export function registerWidgetHandlers(): void {
   handleIpc(
     'widgets:approve',
     async (_e, id: unknown, shown: unknown, hash?: unknown): Promise<WidgetDiscoveryResult[]> =>
-      withModelWarnings(approveWidget(id, shown, hash))
+      approveWidget(id, shown, hash)
   )
 
   handleIpc('widgets:draft', async (_e, req: unknown) => draftWidget(req).draft)
@@ -495,9 +446,8 @@ export function registerWidgetHandlers(): void {
 // =============================================================================
 // Creating a widget (WS3-22)
 // =============================================================================
-// "Make this a widget" on an artifact, "Customize view" on an inspector and
-// "New widget…" all draft here first (the consent step shows the draft's
-// grants), then create. Creating is the user's consent: a project widget is
+// "Make this a widget" on an artifact drafts here first (the consent step
+// shows the draft's grants), then creates. Creating is the user's consent: a project widget is
 // trusted at the hash just written and a global one approved, so it loads
 // without a second prompt.
 
@@ -544,10 +494,9 @@ function readScaffoldRequest(raw: unknown): WidgetScaffoldRequest {
     throw new Error('Pick where the widget goes')
   if (typeof req.name !== 'string' || !req.name.trim()) throw new Error('Name the widget')
   const source = req.source
-  const ok =
-    (source?.kind === 'artifact' && typeof source.artifactId === 'string') ||
-    (source?.kind === 'template' && isWidgetTemplateId(source.template))
-  if (!ok) throw new Error('Not a widget source')
+  if (source?.kind !== 'artifact' || typeof source.artifactId !== 'string') {
+    throw new Error('Not a widget source')
+  }
   return req as WidgetScaffoldRequest
 }
 

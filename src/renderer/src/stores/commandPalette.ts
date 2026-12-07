@@ -10,7 +10,7 @@ import type { KanbanCard } from '@shared/kanban'
 // ---------------------------------------------------------------------------
 
 export type CommandPaletteMode =
-  'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact' | 'inspector'
+  'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact'
 
 /** A "pick a card…" command: kanban mode hands the chosen card here instead of opening it. */
 export interface CardPick {

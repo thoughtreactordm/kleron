@@ -48,7 +48,6 @@ import {
 } from './kanban'
 import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from './wiki'
 import { createArtifact, screenshotArtifact } from './artifacts'
-import { modelTypes, modelQuery, modelGet, modelWrite } from './model'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
@@ -125,11 +124,6 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiCreate,
   wikiUpdate,
   openDoc,
-  // Project model (spec-widget-sdk-inspectors §4.3).
-  modelTypes,
-  modelQuery,
-  modelGet,
-  modelWrite,
   // Widget dev loop (spec-widget-sdk-inspectors §4.6), gated by widgets.devMode.
   widgetReload,
   widgetLogs,

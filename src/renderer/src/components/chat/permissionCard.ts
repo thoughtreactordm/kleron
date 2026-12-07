@@ -33,35 +33,3 @@ export function permissionCardActions(req: PermissionRequest): PermissionCardAct
   const options = req.options.filter((o) => o.kind === 'allow_once' || o.kind === 'reject_once')
   return { kind: 'options', options, cancel: !options.some((o) => o.kind === 'reject_once') }
 }
-
-/** A `kleron_model_write` approval, as its card shows it (WS3-17). */
-export interface ModelWritePreview {
-  /** `<type>/<id>`. */
-  ref: string
-  title: string
-  typeLabel: string
-  create: boolean
-  changes: { field: string; before?: unknown; after?: unknown }[]
-}
-
-/**
- * The record and field changes of a `kleron_model_write` approval, or null for
- * any other tool or an input that isn't shaped like one (the card then falls
- * back to the raw input).
- */
-export function modelWritePreview(req: PermissionRequest): ModelWritePreview | null {
-  if (req.toolName !== 'kleron_model_write') return null
-  const { ref, title, typeLabel, create, changes } = req.toolInput
-  if (typeof ref !== 'string' || !Array.isArray(changes)) return null
-  const rows = changes.filter(
-    (c): c is ModelWritePreview['changes'][number] =>
-      !!c && typeof c === 'object' && typeof (c as { field?: unknown }).field === 'string'
-  )
-  return {
-    ref,
-    title: typeof title === 'string' && title ? title : ref,
-    typeLabel: typeof typeLabel === 'string' ? typeLabel : ref.split('/')[0],
-    create: create === true,
-    changes: rows
-  }
-}

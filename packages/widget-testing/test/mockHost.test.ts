@@ -1,30 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createMockHost, type MockHost } from '../src/index'
 
-const PRODUCTS = [
-  { id: 'chef-knife', name: 'Chef knife', stock: 4, tags: ['steel'] },
-  { id: 'board', name: 'Cutting board', stock: 0, tags: ['wood'] },
-  { id: 'whetstone', name: 'Whetstone', stock: 12, tags: ['stone', 'steel'] }
+const CARD = 'kleron.card'
+const CARDS = [
+  { taskId: 'c1', title: 'Fix the parser', status: 'todo', labels: ['bug'] },
+  { taskId: 'c2', title: 'Ship the board', status: 'done', labels: ['ui'] },
+  { taskId: 'c3', title: 'Write the docs', status: 'in-progress', labels: ['docs', 'bug'] }
 ]
 
-function productHost(
-  permissions = { 'model.read': ['product'], 'model.write': ['product'] }
-): MockHost {
+function cardHost(permissions = { 'model.read': [CARD] }): MockHost {
   return createMockHost({
     permissions,
     model: {
-      types: [
-        {
-          id: 'product',
-          label: 'Product',
-          titleField: 'name',
-          validate: (r) =>
-            typeof r.stock === 'number' && r.stock < 0
-              ? [{ path: '/stock', message: 'must be >= 0' }]
-              : []
-        }
-      ],
-      records: { product: PRODUCTS }
+      types: [{ id: CARD, label: 'Kanban cards', idField: 'taskId' }],
+      records: { [CARD]: CARDS }
     }
   })
 }
@@ -108,71 +97,32 @@ describe('createMockHost', () => {
   })
 
   it('queries the model with filter, search, sort and paging', async () => {
-    const host = productHost()
-    const steel = await host.kleron.model.query({ typeId: 'product', filter: { tags: 'steel' } })
-    expect(steel.records.map((r) => r.ref.recordId)).toEqual(['chef-knife', 'whetstone'])
+    const host = cardHost()
+    const bugs = await host.kleron.model.query({ typeId: CARD, filter: { labels: 'bug' } })
+    expect(bugs.records.map((r) => r.ref.recordId)).toEqual(['c1', 'c3'])
     const sorted = await host.kleron.model.query({
-      typeId: 'product',
-      sort: [{ field: 'stock', dir: 'desc' }],
+      typeId: CARD,
+      sort: [{ field: 'title', dir: 'desc' }],
       limit: 2
     })
-    expect(sorted.records.map((r) => r.title)).toEqual(['Whetstone', 'Chef knife'])
+    expect(sorted.records.map((r) => r.title)).toEqual(['Write the docs', 'Ship the board'])
     expect(sorted.nextCursor).toBe('2')
-    const rest = await host.kleron.model.query({ typeId: 'product', cursor: '2' })
+    const rest = await host.kleron.model.query({ typeId: CARD, cursor: '2' })
     expect(rest.records).toHaveLength(1)
-    const search = await host.kleron.model.query({ typeId: 'product', search: 'BOARD' })
-    expect(search.records[0].ref).toEqual({
-      typeId: 'product',
-      recordId: 'board',
-      spaceId: 'space-1'
-    })
-    expect(await host.kleron.model.get({ typeId: 'product', recordId: 'nope' })).toBeNull()
+    const search = await host.kleron.model.query({ typeId: CARD, search: 'PARSER' })
+    expect(search.records[0].ref).toEqual({ typeId: CARD, recordId: 'c1', spaceId: 'space-1' })
+    expect(await host.kleron.model.get({ typeId: CARD, recordId: 'nope' })).toBeNull()
   })
 
-  it('writes like the host: merge, unset, create, schema issues, change events', async () => {
-    const host = productHost()
-    const changes = vi.fn()
-    host.kleron.model.subscribe('product', changes)
-    const ok = await host.kleron.model.write({ typeId: 'product', recordId: 'board' }, { stock: 3 })
-    expect(ok).toMatchObject({ ok: true, written: true, record: { data: { stock: 3 } } })
-    const same = await host.kleron.model.write(
-      { typeId: 'product', recordId: 'board' },
-      { stock: 3 }
-    )
-    expect(same).toMatchObject({ ok: true, written: false })
-    const bad = await host.kleron.model.write(
-      { typeId: 'product', recordId: 'board' },
-      { stock: -1 }
-    )
-    expect(bad).toMatchObject({ ok: false, issues: [{ path: '/stock' }] })
-    const missing = await host.kleron.model.write(
-      { typeId: 'product', recordId: 'pan' },
-      { stock: 1 }
-    )
-    expect(missing.ok).toBe(false)
-    const created = await host.kleron.model.write(
-      { typeId: 'product', recordId: 'pan' },
-      { name: 'Pan', stock: 1 },
-      { create: true }
-    )
-    expect(created.ok).toBe(true)
-    await host.flush()
-    expect(changes).toHaveBeenCalledTimes(2)
-    expect(host.records('product')).toHaveLength(4)
-    expect(host.subscriptions.has('product')).toBe(true)
-  })
-
-  it('refuses writes without model.write', async () => {
-    const host = productHost({ 'model.read': ['product'], 'model.write': [] })
-    await expect(
-      host.kleron.model.write({ typeId: 'product', recordId: 'board' }, { stock: 1 })
-    ).rejects.toThrow('denied')
+  it('has no write call', () => {
+    const host = cardHost()
+    expect('write' in host.kleron.model).toBe(false)
   })
 
   it('keeps one host subscription per type and drops it with the last callback', async () => {
-    const host = productHost()
-    const offA = host.kleron.model.subscribe('product', () => {})
-    const offB = host.kleron.model.subscribe('product', () => {})
+    const host = cardHost()
+    const offA = host.kleron.model.subscribe(CARD, () => {})
+    const offB = host.kleron.model.subscribe(CARD, () => {})
     await host.flush()
     expect(host.calls.filter((c) => c.name === 'model.subscribe')).toHaveLength(1)
     offA()
@@ -182,22 +132,20 @@ describe('createMockHost', () => {
   })
 
   it('tells subscribers about outside changes', () => {
-    const host = productHost()
+    const host = cardHost()
     const changes = vi.fn()
-    host.kleron.model.subscribe('product', changes)
-    host.putRecord('product', { id: 'board', name: 'Board', stock: 9 })
-    host.deleteRecord('product', 'whetstone')
+    host.kleron.model.subscribe(CARD, changes)
+    host.putRecord(CARD, { taskId: 'c2', title: 'Ship it', status: 'done', labels: [] })
+    host.deleteRecord(CARD, 'c3')
     expect(changes.mock.calls.map(([c]) => c[0].kind)).toEqual(['upsert', 'delete'])
   })
 
   it('selects records and records the selection', async () => {
-    const host = productHost()
-    const sel = await host.kleron.select({ typeId: 'product', recordId: 'board' })
-    expect(sel.type).toEqual({ id: 'product', label: 'Product' })
-    expect(host.selections).toEqual([{ typeId: 'product', recordId: 'board' }])
-    await expect(host.kleron.select({ typeId: 'product', recordId: 'x' })).rejects.toThrow(
-      'not found'
-    )
+    const host = cardHost()
+    const sel = await host.kleron.select({ typeId: CARD, recordId: 'c2' })
+    expect(sel.type).toEqual({ id: CARD, label: 'Kanban cards' })
+    expect(host.selections).toEqual([{ typeId: CARD, recordId: 'c2' }])
+    await expect(host.kleron.select({ typeId: CARD, recordId: 'x' })).rejects.toThrow('not found')
   })
 
   it('installs onto globalThis and undoes it', () => {

@@ -38,11 +38,6 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_wiki_search',
   'kleron_wiki_create',
   'kleron_wiki_update',
-  // Project model (WS3-17): compact text rows, and the write is approval-gated.
-  'kleron_model_types',
-  'kleron_model_query',
-  'kleron_model_get',
-  'kleron_model_write',
   // Widget dev loop (WS3-21): short text results, and only while widget dev mode is on.
   'kleron_widget_reload',
   'kleron_widget_logs',

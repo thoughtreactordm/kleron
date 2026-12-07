@@ -1982,9 +1982,8 @@ export const useLayoutStore = defineStore('layout', () => {
    * `widget:<id>:<n>` when `newInstance` is set and its first panel is already
    * docked; `params` ride in the panel's Dockview params, so the layout
    * snapshot keeps them. No-op for a widget that isn't registered or doesn't
-   * offer a panel surface. `beside` names a panel to open next to (WS3-22's
-   * "Customize view" opens the widget beside its inspector) when that panel
-   * sits in the main grid; otherwise the usual ladder places it. Returns the
+   * offer a panel surface. `beside` names a panel to open next to when that
+   * panel sits in the main grid; otherwise the usual ladder places it. Returns the
    * panel id, or ''.
    */
   function openWidgetPanel(

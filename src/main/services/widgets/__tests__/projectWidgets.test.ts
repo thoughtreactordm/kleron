@@ -192,7 +192,7 @@ describe('project-local widgets', () => {
   })
 
   it("scopes a trusted widget's calls to its own space", async () => {
-    writeWidget(widget, 'board', { 'model.read': ['task'] })
+    writeWidget(widget, 'board', { 'model.read': ['kleron.card'] })
     const fresh = find(scanWidgets(), ID)
     trust(fresh)
     await handleWidgetCall({ widgetId: ID, name: 'model.types', spaceId: 'other' })

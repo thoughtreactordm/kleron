@@ -42,7 +42,6 @@ function gateInput(overrides: Partial<KleronToolGateInput> = {}): KleronToolGate
     previewControlEnabled: true,
     previewAllowEvaluate: true,
     previewAllowInput: true,
-    inspectorEnabled: true,
     ...overrides
   }
 }

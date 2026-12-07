@@ -61,35 +61,27 @@ declare namespace KleronWidget {
     | 'model.types'
     | 'model.query'
     | 'model.get'
-    | 'model.write'
     | 'model.subscribe'
     | 'model.unsubscribe'
     | 'select'
     | 'space'
 
-  // ── Project model (apiVersion 2) ──────────────────────────────────────────
+  // ── Kleron data (apiVersion 2): read-only cards and docs ──────────────────
 
   type JSONSchema = Record<string, unknown>
 
-  type ModelSource =
-    | { kind: 'json-file'; path: string; pointer?: string }
-    | { kind: 'json-dir'; path: string; glob?: string }
-    | { kind: 'frontmatter'; glob: string }
-    | { kind: 'sqlite'; path: string; table: string }
+  /** The types a widget can read: the board's cards and the wiki's docs. */
+  type ModelTypeId = 'kleron.card' | 'kleron.doc'
 
   interface ModelType {
     id: string
     label: string
-    titleField?: string
+    /** The field that titles a record. */
+    titleField: string
+    /** The record's fields, as JSON Schema. */
     schema: JSONSchema
-    source: ModelSource
-    writable: boolean
-    readOnlyReason?: string
-    idField?: string
-    idStable: boolean
     /** Field name → the type id it points at. */
     relations: Record<string, string>
-    diagnostics: string[]
   }
 
   /** Name a record by type and id. Kleron fills in the space itself. */
@@ -103,18 +95,11 @@ declare namespace KleronWidget {
     spaceId: string
   }
 
-  interface ModelIssue {
-    /** A JSON pointer into the record, or '' for the record as a whole. */
-    path: string
-    message: string
-  }
-
   interface ModelRecord<T = Record<string, unknown>> {
     ref: RecordRef
     title: string
+    /** The card's or doc's fields, plus its markdown body as `$body`. */
     data: T
-    /** Schema problems Kleron found reading the record. Absent when valid. */
-    issues?: ModelIssue[]
   }
 
   interface ModelQuery {
@@ -133,27 +118,13 @@ declare namespace KleronWidget {
   interface ModelPage<T = Record<string, unknown>> {
     records: ModelRecord<T>[]
     nextCursor: string | null
-    total?: number
+    total: number
   }
 
   interface ModelTypes {
-    /** False when the project has no `.kleron/model.json`. */
-    declared: boolean
-    /** Only the types this widget may read or write. */
+    /** Only the types this widget may read. */
     types: ModelType[]
   }
-
-  interface ModelWriteOptions {
-    /** Fields to remove. */
-    unset?: string[]
-    /** Create the record. Without it, the record must exist. */
-    create?: boolean
-  }
-
-  /** `model.write` resolves either way; check `ok`. A schema failure lists its issues. */
-  type ModelWriteResult<T = Record<string, unknown>> =
-    | { ok: true; written: boolean; record: ModelRecord<T> }
-    | { ok: false; error: string; issues?: ModelIssue[] }
 
   interface ModelChange {
     typeId: string
@@ -179,11 +150,6 @@ declare namespace KleronWidget {
     query<T = Record<string, unknown>>(query: ModelQuery): Promise<ModelPage<T>>
     /** Resolves `null` when there is no such record. */
     get<T = Record<string, unknown>>(ref: Ref): Promise<ModelRecord<T> | null>
-    write<T = Record<string, unknown>>(
-      ref: Ref,
-      patch: Record<string, unknown>,
-      opts?: ModelWriteOptions
-    ): Promise<ModelWriteResult<T>>
     /** Called with each batch of changes to `typeId`. Returns an unsubscribe function. */
     subscribe(typeId: string, cb: (changes: ModelChange[]) => void): () => void
   }

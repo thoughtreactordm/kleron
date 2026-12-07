@@ -1,13 +1,12 @@
 /**
- * Built-in model types (WS3-25, spec-widget-sdk-inspectors §7.6 Q4): the
- * kanban board's cards as `kleron.card` and the wiki's docs as `kleron.doc`.
- * They sit on the same table, selection and `entity` card path as declared
- * types, but are read-only: writes stay with the kanban and wiki services and
- * their tools, which carry lifecycle rules a generic model write must not skip.
+ * The built-in model types (WS3-25): the kanban board's cards as `kleron.card`
+ * and the wiki's docs as `kleron.doc`, the only types widgets read. Read-only:
+ * writes stay with the kanban and wiki services and their tools, which carry
+ * lifecycle rules a generic write must not skip.
  *
  * Electron-free: the registry passes the readers, bound to the PM root.
  */
-import { KANBAN_CARDS_DIR, KLERON_DIR, type KanbanCard } from '../../../shared/kanban'
+import type { KanbanCard } from '../../../shared/kanban'
 import {
   BODY_FIELD,
   BUILTIN_MODEL_TYPE,
@@ -15,8 +14,13 @@ import {
   type JSONSchema,
   type ModelType
 } from '../../../shared/projectModel'
-import { WIKI_DIR, type WikiDoc } from '../../../shared/wiki'
-import type { RawRecord } from './fileSources'
+import type { WikiDoc } from '../../../shared/wiki'
+
+/** A record as a built-in reads it, before it is stamped with a space. */
+export interface RawRecord {
+  id: string
+  data: Record<string, unknown>
+}
 
 /** Reads the PM root's cards and docs, through their own services. */
 export interface BuiltinReaders {
@@ -26,6 +30,7 @@ export interface BuiltinReaders {
 
 export interface BuiltinType {
   type: ModelType
+  of: BuiltinModelSource
   read(readers: BuiltinReaders): Promise<RawRecord[]>
 }
 
@@ -63,23 +68,10 @@ const DOC_SCHEMA: JSONSchema = {
 function builtinType(
   id: string,
   label: string,
-  of: BuiltinModelSource,
   schema: JSONSchema,
-  readOnlyReason: string,
   relations: Record<string, string> = {}
 ): ModelType {
-  return {
-    id,
-    label,
-    titleField: 'title',
-    schema,
-    source: { kind: 'builtin', of },
-    writable: false,
-    readOnlyReason,
-    idStable: true,
-    relations,
-    diagnostics: []
-  }
+  return { id, label, titleField: 'title', schema, relations }
 }
 
 /** The card as a record: its front matter, foreign keys first so Kleron's win, then `$body`. */
@@ -88,41 +80,28 @@ export function cardRecord(card: KanbanCard): RawRecord {
   const data: Record<string, unknown> = { ...extra }
   for (const [key, value] of Object.entries(fields)) if (value !== undefined) data[key] = value
   data[BODY_FIELD] = body
-  return { id: taskId, data, file: `${KLERON_DIR}/${KANBAN_CARDS_DIR}/${taskId}.md` }
+  return { id: taskId, data }
 }
 
 /** The doc as a record, id = its vault-relative name (`notes/setup`). */
 export function docRecord(doc: WikiDoc): RawRecord {
   const { name, body, extra, title, created, updated } = doc
-  return {
-    id: name,
-    data: { ...extra, title, created, updated, [BODY_FIELD]: body },
-    file: `${WIKI_DIR}/${name}.md`
-  }
+  return { id: name, data: { ...extra, title, created, updated, [BODY_FIELD]: body } }
 }
 
-/** Every built-in type, in the order the model lists them (after the declared ones). */
+/** Every built-in type, in the order the model lists them. */
 export function builtinTypes(): BuiltinType[] {
   return [
     {
-      type: builtinType(
-        BUILTIN_MODEL_TYPE.card,
-        'Kanban cards',
-        'kanban',
-        CARD_SCHEMA,
-        'Cards change through the board and the kleron_kanban_* tools, which keep their moves, worktree binding and approvals',
-        { dependsOn: BUILTIN_MODEL_TYPE.card }
-      ),
+      type: builtinType(BUILTIN_MODEL_TYPE.card, 'Kanban cards', CARD_SCHEMA, {
+        dependsOn: BUILTIN_MODEL_TYPE.card
+      }),
+      of: 'kanban',
       read: async (readers) => (await readers.cards()).map(cardRecord)
     },
     {
-      type: builtinType(
-        BUILTIN_MODEL_TYPE.doc,
-        'Wiki docs',
-        'wiki',
-        DOC_SCHEMA,
-        'Docs change through the wiki and the kleron_wiki_* tools'
-      ),
+      type: builtinType(BUILTIN_MODEL_TYPE.doc, 'Wiki docs', DOC_SCHEMA),
+      of: 'wiki',
       read: async (readers) => (await readers.docs()).map(docRecord)
     }
   ]

@@ -5,8 +5,8 @@
 // @kleron/widget-testing — a mock Kleron host for unit-testing widget logic.
 // =============================================================================
 // `createMockHost()` builds a `kleron` object with the SDK's members and the
-// host's rules (permission checks, error messages, the model's paging and write
-// results), backed by in-memory files, settings and model records. Tests drive
+// host's rules (permission checks, error messages, the model's paging),
+// backed by in-memory files, settings and model records. Tests drive
 // the host side (refresh, commands, theme, space, params, model changes) and
 // inspect what the widget did (setData, context cards, selections, calls, logs).
 //
@@ -18,7 +18,6 @@ type Theme = KleronWidget.Theme
 type Space = KleronWidget.Space
 type Ref = KleronWidget.Ref
 type ModelChange = KleronWidget.ModelChange
-type ModelIssue = KleronWidget.ModelIssue
 type ModelRecord = KleronWidget.ModelRecord
 
 /** The manifest's `permissions` block, as Kleron reads it. */
@@ -29,23 +28,21 @@ export interface MockPermissions {
   'fs.widget'?: boolean
   'settings.read'?: boolean
   'model.read'?: string[]
-  'model.write'?: string[]
 }
 
-/** A model type for the mock. Only `id` is required. */
+/**
+ * A model type for the mock, usually `kleron.card` or `kleron.doc` (the types
+ * Kleron serves). Only `id` is required.
+ */
 export interface MockModelType {
   id: string
   label?: string
-  /** The field holding each record's id. Default `id`. */
+  /** The field holding each fixture record's id. Default `id`. */
   idField?: string
-  /** The field shown as each record's title. Default: the id. */
+  /** The field shown as each record's title. Default `title`. */
   titleField?: string
-  /** Default true. A read-only type refuses writes, as a sqlite source does. */
-  writable?: boolean
   schema?: Record<string, unknown>
   relations?: Record<string, string>
-  /** Schema check for writes: return issues to refuse one. */
-  validate?(record: Record<string, unknown>): ModelIssue[]
 }
 
 export interface MockHostOptions {
@@ -180,7 +177,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
   const perms = options.permissions ?? {}
   const devMode = options.devMode ?? true
   const readTypes = new Set(v2 ? (perms['model.read'] ?? []) : [])
-  const writeTypes = new Set(v2 ? (perms['model.write'] ?? []) : [])
   const contextCardsOn = perms.contextCards !== false
 
   const types = new Map<string, MockModelType>()
@@ -212,13 +208,11 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
 
   function toRecord(type: MockModelType, data: Record<string, unknown>): ModelRecord {
     const recordId = recordIdOf(type, data)
-    const title = type.titleField ? data[type.titleField] : undefined
-    const issues = type.validate?.(data) ?? []
+    const title = data[type.titleField ?? 'title']
     return {
       ref: { typeId: type.id, recordId, spaceId: host.kleron.space?.id ?? 'space-1' },
       title: typeof title === 'string' && title ? title : recordId,
-      data: clone(data),
-      ...(issues.length > 0 ? { issues } : {})
+      data: clone(data)
     }
   }
 
@@ -226,15 +220,9 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     return {
       id: type.id,
       label: type.label ?? type.id,
-      ...(type.titleField ? { titleField: type.titleField } : {}),
+      titleField: type.titleField ?? 'title',
       schema: type.schema ?? { type: 'object' },
-      source: { kind: 'json-dir', path: `data/${type.id}` },
-      writable: type.writable !== false,
-      ...(type.writable === false ? { readOnlyReason: 'read-only source' } : {}),
-      idField: type.idField ?? 'id',
-      idStable: true,
-      relations: type.relations ?? {},
-      diagnostics: []
+      relations: type.relations ?? {}
     }
   }
 
@@ -309,47 +297,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     return { records: page.map((r) => toRecord(type, r)), nextCursor: next, total: rows.length }
   }
 
-  function write(args: Record<string, unknown>): KleronWidget.ModelWriteResult {
-    const ref = readRef(args.ref)
-    if (!writeTypes.has(ref.typeId) || !isRecord(args.patch)) fail('denied')
-    const type = types.get(ref.typeId)
-    if (!type) fail(`No model type "${ref.typeId}"`)
-    if (type.writable === false) return { ok: false, error: `${type.id} is read-only` }
-    const byId = store.get(type.id)!
-    const current = byId.get(ref.recordId)
-    const create = args.create === true
-    if (create && current)
-      return { ok: false, error: `${ref.typeId}/${ref.recordId} already exists` }
-    if (!create && !current) return { ok: false, error: `No record ${ref.typeId}/${ref.recordId}` }
-    const next: Record<string, unknown> = {
-      ...(current ?? { [type.idField ?? 'id']: ref.recordId }),
-      ...clone(args.patch)
-    }
-    for (const field of Array.isArray(args.unset) ? args.unset : []) {
-      if (typeof field === 'string') delete next[field]
-    }
-    const issues = type.validate?.(next) ?? []
-    if (issues.length > 0)
-      return { ok: false, error: 'The record does not match its schema', issues }
-    const written = JSON.stringify(current) !== JSON.stringify(next)
-    const newId = recordIdOf(type, next)
-    if (written) {
-      if (newId !== ref.recordId) byId.delete(ref.recordId)
-      byId.set(newId, next)
-      queueMicrotask(() =>
-        host.emitModelChange([
-          {
-            typeId: type.id,
-            recordIds: [newId],
-            kind: 'upsert',
-            ...(newId !== ref.recordId ? { renames: [{ from: ref.recordId, to: newId }] } : {})
-          }
-        ])
-      )
-    }
-    return { ok: true, written, record: toRecord(type, next) }
-  }
-
   function listFiles(raw: unknown): KleronWidget.FsList {
     const dir = dataPath(raw === undefined || raw === '' ? '.' : raw)
     if (dir === null) fail('denied')
@@ -411,13 +358,8 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       case 'space':
         return host.kleron.space
       case 'model.types':
-        if (readTypes.size + writeTypes.size === 0) fail('denied')
-        return {
-          declared: types.size > 0,
-          types: [...types.values()]
-            .filter((t) => readTypes.has(t.id) || writeTypes.has(t.id))
-            .map(typeInfo)
-        }
+        if (readTypes.size === 0) fail('denied')
+        return { types: [...types.values()].filter((t) => readTypes.has(t.id)).map(typeInfo) }
       case 'model.query':
         return query(args.query)
       case 'model.get': {
@@ -426,8 +368,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         const data = store.get(type.id)?.get(ref.recordId)
         return data ? toRecord(type, data) : null
       }
-      case 'model.write':
-        return write(args)
       case 'model.subscribe':
         readable(args.typeId)
         host.subscriptions.add(args.typeId as string)
@@ -530,13 +470,6 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         types: () => request('model.types', {}),
         query: (q: KleronWidget.ModelQuery) => request('model.query', { query: q }),
         get: (ref: Ref) => request('model.get', { ref: plainRef(ref) }),
-        write: (ref: Ref, patch: Record<string, unknown>, opts?: KleronWidget.ModelWriteOptions) =>
-          request('model.write', {
-            ref: plainRef(ref),
-            patch: patch ?? {},
-            ...(opts?.unset ? { unset: opts.unset } : {}),
-            ...(opts?.create ? { create: true } : {})
-          }),
         subscribe(typeId: string, cb: (changes: ModelChange[]) => void) {
           let list = listeners.model.get(typeId)
           if (!list) {

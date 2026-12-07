@@ -11,7 +11,7 @@ export type ContextCardType =
   | 'widget-output'
   | 'image'
   | 'pasted-text'
-  /** A project-model record (`RecordRef` in `source.metadata.ref`), from an inspector or widget (W6). */
+  /** A kanban card or wiki doc a widget picked (`RecordRef` in `source.metadata.ref`, W6). */
   | 'entity'
 
 /**

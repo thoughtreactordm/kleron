@@ -46,15 +46,7 @@ export interface PanelCatalogEntry {
  * 1–6 never drift when metadata is edited. Multi-instance kinds missing here
  * are appended after these.
  */
-export const EDITOR_ORDER = [
-  'chat',
-  'terminal',
-  'editor',
-  'wiki',
-  'artifact',
-  'media',
-  'inspector'
-] as const
+export const EDITOR_ORDER = ['chat', 'terminal', 'editor', 'wiki', 'artifact', 'media'] as const
 
 /**
  * Existing bindings surfaced in the trailing slot. Only actions that do what

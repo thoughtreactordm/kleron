@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  convertArtifactPage,
-  fillWidgetTemplate,
-  scaffoldManifest,
-  TEMPLATE_TYPE_PLACEHOLDER,
-  widgetFolderName
-} from '../widgetScaffold'
+import { convertArtifactPage, scaffoldManifest, widgetFolderName } from '../widgetScaffold'
 import { validateWidgetManifest, widgetPermissionList } from '../widgetPolicy'
 import { buildWidgetCsp } from '../widgetPolicy'
 
@@ -45,21 +39,14 @@ describe('scaffoldManifest', () => {
       folder: 'notes-view',
       name: 'Notes view',
       icon: 'i-lucide-table-2',
-      permissions: { 'model.read': ['note'] }
+      permissions: { 'model.read': ['kleron.doc'] }
     })
     const result = validateWidgetManifest(JSON.parse(JSON.stringify(manifest)), 'notes-view')
     expect(result.ok).toBe(true)
-    expect(widgetPermissionList(manifest.permissions)).toEqual(['model.read:note', 'contextCards'])
-  })
-})
-
-describe('fillWidgetTemplate', () => {
-  it('replaces the quoted placeholder with the quoted type id', () => {
-    const out = fillWidgetTemplate(
-      `const TYPE = ${TEMPLATE_TYPE_PLACEHOLDER}\nx(${TEMPLATE_TYPE_PLACEHOLDER})`,
-      'kleron.card'
-    )
-    expect(out).toBe('const TYPE = "kleron.card"\nx("kleron.card")')
+    expect(widgetPermissionList(manifest.permissions)).toEqual([
+      'model.read:kleron.doc',
+      'contextCards'
+    ])
   })
 })
 

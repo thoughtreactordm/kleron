@@ -1,54 +1,33 @@
 import WidgetCreateModal from '@renderer/components/widgets/WidgetCreateModal.vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
-import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
-import { panelKind } from '@shared/panelId'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { isProjectWidgetId } from '@shared/widgets'
-import type {
-  WidgetScaffoldResult,
-  WidgetScaffoldScope,
-  WidgetTemplateId
-} from '@shared/widgetScaffold'
-import { readInspectorParams, type InspectorView } from './useInspectorPanel'
+import type { WidgetScaffoldResult, WidgetScaffoldScope } from '@shared/widgetScaffold'
 
 export interface WidgetCreationOptions {
-  /** Make this HTML artifact a widget (§4.6 item 1). */
-  artifact?: { id: string; title: string; version?: number }
-  template?: WidgetTemplateId
-  typeId?: string
-  /** "Customize view": ejecting an inspector's view. */
-  customize?: boolean
+  /** The HTML artifact to make a widget (§4.6 item 1). */
+  artifact: { id: string; title: string; version?: number }
   name?: string
   scope?: WidgetScaffoldScope
   /** Defaults to the space on screen. */
   spaceId?: string
-  /** Open the new widget's panel next to this one (an inspector it was ejected from). */
+  /** Open the new widget's panel next to this one. */
   beside?: string
 }
 
-/** The template that best matches an inspector view, for "Customize view". */
-export function templateForView(view: InspectorView | undefined): WidgetTemplateId {
-  if (view === 'timeline') return 'timeline'
-  if (view === 'tree') return 'graph'
-  return 'table'
-}
-
 /**
- * The "New widget" flow (WS3-22): the modal drafts and creates the widget,
+ * "Make this a widget" (WS3-22): the modal drafts and creates the widget,
  * then this turns it on, opens its panel and offers its source for editing.
- * Shared by the artifact panel's "Make this a widget", the inspector's
- * "Customize view" and the `widgets:new` / `inspector:customize-view` commands.
  */
 export function useWidgetCreation(): {
-  startWidgetCreation: (options?: WidgetCreationOptions) => Promise<void>
-  customizeInspectorView: () => void
-  newWidget: () => void
+  startWidgetCreation: (options: WidgetCreationOptions) => Promise<void>
 } {
   const overlay = useOverlay()
   const toast = useToast()
 
-  async function startWidgetCreation(options: WidgetCreationOptions = {}): Promise<void> {
+  async function startWidgetCreation(options: WidgetCreationOptions): Promise<void> {
     const { beside, ...props } = options
     const result = (await overlay
       .create(WidgetCreateModal, {
@@ -84,33 +63,5 @@ export function useWidgetCreation(): {
     })
   }
 
-  /**
-   * "Customize view" from the palette or a shortcut: eject the focused
-   * inspector, else the first one open on a type. With none, it's "New widget…".
-   */
-  function customizeInspectorView(): void {
-    if (!useLayoutStore().guardPanel('widget')) return
-    const api = dockviewApi.value
-    const inspectors = (api?.panels ?? []).filter((p) => panelKind(p.id) === 'inspector')
-    const active = api?.activePanel
-    const panel =
-      (active && panelKind(active.id) === 'inspector' ? active : undefined) ??
-      inspectors.find((p) => readInspectorParams(p.params).typeId)
-    const params = panel ? readInspectorParams(panel.params) : undefined
-    void startWidgetCreation({
-      template: templateForView(params?.view === 'form' ? 'table' : params?.view),
-      typeId: params?.typeId,
-      customize: true,
-      scope: 'project',
-      beside: panel?.id
-    })
-  }
-
-  /** "New widget…": start from a template. */
-  function newWidget(): void {
-    if (!useLayoutStore().guardPanel('widget')) return
-    void startWidgetCreation()
-  }
-
-  return { startWidgetCreation, customizeInspectorView, newWidget }
+  return { startWidgetCreation }
 }

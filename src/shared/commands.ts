@@ -201,17 +201,13 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
 /** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
 export const WIDGET_PANEL_COMMAND_PREFIX = 'panel:open-widget-'
 
-/** Id prefix of the inspector commands; `commandPanelId` maps them to the `inspector` panel. */
-export const INSPECTOR_COMMAND_PREFIX = 'inspector:'
-
 /**
  * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`,
- * `panel:open-widget-<id>` → `widget`, `inspector:*` → `inspector`), or null for any other command. Lets the palette and menus hide commands for
+ * `panel:open-widget-<id>` → `widget`), or null for any other command. Lets the palette and menus hide commands for
  * panels that are turned off (WS24-2).
  */
 export function commandPanelId(commandId: string): string | null {
   if (commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX)) return 'widget'
-  if (commandId.startsWith(INSPECTOR_COMMAND_PREFIX)) return 'inspector'
   const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
   return match && PANEL_METADATA[match[1]] ? match[1] : null
 }
@@ -1028,32 +1024,6 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Inspector command seeds — palette-only (WS3-16)
-// ---------------------------------------------------------------------------
-
-const INSPECTOR_SEEDS: CommandSeed[] = [
-  {
-    id: 'inspector:open',
-    label: 'Open Inspector…',
-    category: 'Panels',
-    icon: 'i-lucide-table-properties'
-  },
-  {
-    id: 'inspector:inspect-type',
-    label: 'Inspect Type…',
-    category: 'Panels',
-    icon: 'i-lucide-table-properties'
-  },
-  {
-    // WS3-22: eject the focused inspector's view into a project widget.
-    id: 'inspector:customize-view',
-    label: 'Inspector: Customize View…',
-    category: 'Panels',
-    icon: 'i-lucide-puzzle'
-  }
-]
-
-// ---------------------------------------------------------------------------
 // Settings command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -1180,13 +1150,6 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Open Widgets Folder',
     category: 'General',
     icon: 'i-lucide-folder-open'
-  },
-  {
-    // WS3-22: start a widget from a shipped template.
-    id: 'widgets:new',
-    label: 'Widgets: New Widget…',
-    category: 'General',
-    icon: 'i-lucide-puzzle'
   },
   {
     id: 'widgets:toggle-dev-mode',
@@ -1328,7 +1291,6 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...WIKI_SEEDS,
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
-  ...INSPECTOR_SEEDS,
   ...SETTINGS_SEEDS,
   ...WIDGET_SEEDS,
   ...APPEARANCE_SEEDS,
@@ -1376,7 +1338,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
-  'widgets:new': 'widgets.newWidget',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
@@ -1397,10 +1358,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
-  // Inspector
-  'inspector:open': 'inspector.open',
-  'inspector:inspect-type': 'inspector.inspectType',
-  'inspector:customize-view': 'inspector.customizeView',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

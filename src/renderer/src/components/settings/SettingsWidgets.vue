@@ -122,14 +122,6 @@
               }
             ]"
           />
-          <UAlert
-            v-for="warning in item.warnings ?? []"
-            :key="warning"
-            color="neutral"
-            variant="subtle"
-            icon="i-lucide-database"
-            :description="warning"
-          />
           <WidgetPermissionList
             :grants="item.grants ?? []"
             :added="
@@ -229,8 +221,6 @@ interface WidgetRow {
   grants?: string[]
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
-  /** Non-fatal manifest problems, such as model types the project lacks. */
-  warnings?: string[]
   /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
   project?: WidgetProjectInfo
 }
@@ -254,7 +244,6 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     url: m.url,
     grants: custom ? widgetPermissionList(m.permissions) : undefined,
     approval: w.approval,
-    warnings: w.warnings,
     project: w.project
   }
 }

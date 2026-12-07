@@ -292,15 +292,10 @@ describe('widgetSdkSource v2 members (WS3-18)', () => {
     expect(k.apiVersion).toBe(2)
     void k.model!.query({ typeId: 'product', limit: 3 })
     void k.model!.get({ typeId: 'product', recordId: 'lamp', spaceId: 'ignored' })
-    void k.model!.write({ typeId: 'product', recordId: 'lamp' }, { price: 3 }, { create: true })
     void k.select!({ typeId: 'product', recordId: 'lamp' })
     expect(calls(posted).map((c) => [c.name, c.args])).toEqual([
       ['model.query', { query: { typeId: 'product', limit: 3 } }],
       ['model.get', { ref: { typeId: 'product', recordId: 'lamp' } }],
-      [
-        'model.write',
-        { ref: { typeId: 'product', recordId: 'lamp' }, patch: { price: 3 }, create: true }
-      ],
       ['select', { ref: { typeId: 'product', recordId: 'lamp' } }]
     ])
   })

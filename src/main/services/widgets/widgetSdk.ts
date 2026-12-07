@@ -200,13 +200,6 @@ const V2_MEMBERS = `
     types: function(){ return kleron.request('model.types', {}); },
     query: function(q){ return kleron.request('model.query', { query: q }); },
     get: function(ref){ return kleron.request('model.get', { ref: plainRef(ref) }); },
-    // Resolves with { ok, written, record } or { ok: false, error, issues }.
-    write: function(ref, patch, opts){
-      var args = { ref: plainRef(ref), patch: patch || {} };
-      if (opts && opts.unset) args.unset = opts.unset;
-      if (opts && opts.create) args.create = true;
-      return kleron.request('model.write', args);
-    },
     subscribe: function(typeId, cb){
       var list = modelListeners[typeId];
       if (!list){

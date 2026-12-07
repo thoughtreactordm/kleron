@@ -76,7 +76,7 @@
 
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
-import { computed, defineAsyncComponent, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind } from '@shared/panelId'
 import type { Component } from 'vue'
@@ -107,7 +107,6 @@ import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
 // Lazy like in PanelHost: it brings zod and CodeMirror with it.
-const InspectorPanel = defineAsyncComponent(() => import('../panels/inspector/InspectorPanel.vue'))
 import { adoptVisibleSpace, isShown } from '@renderer/composables/spaceScope'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
@@ -124,8 +123,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   insights: InsightsPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
-  kanban: KanbanPanel,
-  inspector: InspectorPanel
+  kanban: KanbanPanel
 }
 
 const props = defineProps<{ panelId: string }>()

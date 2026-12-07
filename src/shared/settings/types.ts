@@ -362,7 +362,6 @@ export interface SettingsSchema {
   'panels.enabled.media': boolean
   'panels.enabled.wellbeing': boolean
   'panels.enabled.widget': boolean
-  'panels.enabled.inspector': boolean
 
   // Workspaces
   /** Allow multi-folder workspaces (add/remove folders, switch active repo, workspace files) (WS24-10) */

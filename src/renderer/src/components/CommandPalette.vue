@@ -21,8 +21,7 @@
             isGitMode ||
             isWikiMode ||
             isKanbanMode ||
-            isArtifactMode ||
-            isInspectorMode
+            isArtifactMode
           "
           ref="badgeContainer"
           class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
@@ -135,20 +134,6 @@
             </template>
             Artifacts
           </UBadge>
-          <UBadge
-            v-if="isInspectorMode"
-            color="info"
-            variant="subtle"
-            size="md"
-          >
-            <template #leading>
-              <UIcon
-                name="i-lucide-table-properties"
-                class="size-3"
-              />
-            </template>
-            Inspect
-          </UBadge>
         </div>
         <UCommandPalette
           v-model:search-term="searchTerm"
@@ -170,13 +155,11 @@
                         ? 'i-lucide-square-kanban'
                         : isArtifactMode
                           ? 'i-lucide-shapes'
-                          : isInspectorMode
-                            ? 'i-lucide-table-properties'
-                            : isChatMode
-                              ? 'i-lucide-message-square'
-                              : isTerminalMode
-                                ? 'i-lucide-terminal'
-                                : 'i-lucide-search'
+                          : isChatMode
+                            ? 'i-lucide-message-square'
+                            : isTerminalMode
+                              ? 'i-lucide-terminal'
+                              : 'i-lucide-search'
                 "
                 class="size-6"
               />
@@ -271,7 +254,6 @@ import { BRAND_BADGE_COLORS, useChatMode } from './commandPalette/chatMode'
 import { useWikiMode } from './commandPalette/wikiMode'
 import { useKanbanMode } from './commandPalette/kanbanMode'
 import { useArtifactMode } from './commandPalette/artifactMode'
-import { useInspectorMode } from './commandPalette/inspectorMode'
 
 // The palette shell: mode state, prefixes, keyboard and focus handoff. What each
 // scope lists and does on select lives in its provider in ./commandPalette/.
@@ -402,19 +384,16 @@ const isChatMode = ref(false)
 const isWikiMode = ref(false)
 const isKanbanMode = ref(false)
 const isArtifactMode = ref(false)
-// "Inspect Type…" (WS3-16): opened by its command only, so it has no prefix.
-const isInspectorMode = ref(false)
 
 const files = useFileMode(ctx)
 const git = useGitMode(ctx)
 const commandMode = useCommandMode(ctx, git)
 const terminal = useTerminalMode(ctx)
 const chat = useChatMode(ctx, isChatMode)
-const asyncModes: Record<'wiki' | 'kanban' | 'artifact' | 'inspector', AsyncPaletteMode> = {
+const asyncModes: Record<'wiki' | 'kanban' | 'artifact', AsyncPaletteMode> = {
   wiki: useWikiMode(ctx),
   kanban: useKanbanMode(ctx),
-  artifact: useArtifactMode(ctx),
-  inspector: useInspectorMode(ctx)
+  artifact: useArtifactMode(ctx)
 }
 
 // Template-facing aliases.
@@ -443,7 +422,6 @@ function clearAllModes(): void {
   isWikiMode.value = false
   isKanbanMode.value = false
   isArtifactMode.value = false
-  isInspectorMode.value = false
 }
 
 /** Start fresh in `mode`: on open, and when the requested mode changes. */
@@ -455,7 +433,6 @@ function resetTo(mode: PaletteMode): void {
   isWikiMode.value = mode === 'wiki'
   isKanbanMode.value = mode === 'kanban'
   isArtifactMode.value = mode === 'artifact'
-  isInspectorMode.value = mode === 'inspector'
   if (mode === 'chat') chat.reset()
   git.clear()
   searchTerm.value = ''
@@ -470,7 +447,6 @@ const currentMode = computed<PaletteMode | 'git'>(() => {
   if (isWikiMode.value) return 'wiki'
   if (isKanbanMode.value) return 'kanban'
   if (isArtifactMode.value) return 'artifact'
-  if (isInspectorMode.value) return 'inspector'
   if (isChatMode.value) return 'chat'
   if (isTerminalMode.value) return 'terminal'
   return isCommandMode.value ? 'command' : 'file'
@@ -486,7 +462,6 @@ const placeholder = computed(() => {
     return paletteStore.cardPick?.placeholder ?? 'Search kanban cards…'
   }
   if (currentMode.value === 'artifact') return 'Search artifacts…'
-  if (currentMode.value === 'inspector') return 'Inspect a type…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
 })
@@ -499,7 +474,6 @@ const emptyLabel = computed(() => {
   if (currentMode.value === 'wiki') return 'No wiki docs found'
   if (currentMode.value === 'kanban') return 'No kanban cards found'
   if (currentMode.value === 'artifact') return 'No artifacts found'
-  if (currentMode.value === 'inspector') return 'No types — declare them in .kleron/model.json'
   if (currentMode.value === 'terminal') return 'Type a command to run'
   return currentMode.value === 'command' ? 'No commands match' : 'No files found'
 })
@@ -512,7 +486,6 @@ const groups = computed((): PaletteGroup[] => {
     case 'wiki':
     case 'kanban':
     case 'artifact':
-    case 'inspector':
       return asyncGroups.value
     case 'git':
       return git.groups(query)
@@ -574,8 +547,7 @@ watch(searchTerm, (val) => {
   if (isGitMode.value) return
   // Already in a PM mode — its query may legitimately contain any prefix char,
   // so don't re-interpret it. Backspace on an empty box exits the mode instead.
-  if (isWikiMode.value || isKanbanMode.value || isArtifactMode.value || isInspectorMode.value)
-    return
+  if (isWikiMode.value || isKanbanMode.value || isArtifactMode.value) return
   if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
@@ -627,9 +599,6 @@ function onKeydown(e: KeyboardEvent): void {
       asyncGroups.value = []
     } else if (isArtifactMode.value) {
       isArtifactMode.value = false
-      asyncGroups.value = []
-    } else if (isInspectorMode.value) {
-      isInspectorMode.value = false
       asyncGroups.value = []
     } else if (isTerminalMode.value) {
       isTerminalMode.value = false
@@ -689,7 +658,7 @@ watch(
   [searchTerm, currentMode, () => props.modelValue],
   ([query, mode, open]) => {
     if (!open) return
-    if (mode !== 'wiki' && mode !== 'kanban' && mode !== 'artifact' && mode !== 'inspector') {
+    if (mode !== 'wiki' && mode !== 'kanban' && mode !== 'artifact') {
       asyncGroups.value = []
       asyncLoading.value = false
       if (asyncDebounceTimer) {

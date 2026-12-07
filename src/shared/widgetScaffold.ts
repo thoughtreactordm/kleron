@@ -1,5 +1,5 @@
 // =============================================================================
-// widgetScaffold — creating a widget from an artifact or a template (WS3-22).
+// widgetScaffold — creating a widget from an HTML artifact (WS3-22).
 // =============================================================================
 // spec-widget-sdk-inspectors §4.6 items 1, 2 and 6. The shapes the renderer's
 // "New widget" flow and main's writer share, plus the pure steps: the folder
@@ -15,44 +15,8 @@ import {
 } from './widgets'
 import { normalizeAllowlist } from './hostAllowlist'
 
-/** The templates that ship in the app. Each reads the records of one model type. */
-export const WIDGET_TEMPLATES = [
-  {
-    id: 'table',
-    label: 'Table with detail',
-    description: 'A searchable list of records, with every field of the one you pick.',
-    icon: 'i-lucide-table-2'
-  },
-  {
-    id: 'timeline',
-    label: 'Timeline',
-    description: 'Records in order of a date field, grouped by year.',
-    icon: 'i-lucide-calendar-range'
-  },
-  {
-    id: 'graph',
-    label: 'Graph',
-    description: 'Records as nodes, joined by the fields that point at each other.',
-    icon: 'i-lucide-waypoints'
-  },
-  {
-    id: 'media',
-    label: 'Media grid',
-    description: 'Records as cards, with the image a field links to.',
-    icon: 'i-lucide-layout-grid'
-  }
-] as const
-
-export type WidgetTemplateId = (typeof WIDGET_TEMPLATES)[number]['id']
-
-export function isWidgetTemplateId(value: unknown): value is WidgetTemplateId {
-  return WIDGET_TEMPLATES.some((t) => t.id === value)
-}
-
 /** Where a new widget comes from. */
-export type WidgetScaffoldSource =
-  | { kind: 'artifact'; artifactId: string; version?: number }
-  | { kind: 'template'; template: WidgetTemplateId; typeId: string }
+export type WidgetScaffoldSource = { kind: 'artifact'; artifactId: string; version?: number }
 
 /** Project widgets live in a space's `.kleron/widgets/`; global ones in `~/.kleron/widgets/`. */
 export type WidgetScaffoldScope = 'project' | 'global'
@@ -88,7 +52,7 @@ export interface WidgetScaffoldDraft {
 
 export interface WidgetScaffoldResult {
   widgetId: string
-  /** Absolute path of the file to edit first (the template's `app.js`, the artifact's page). */
+  /** Absolute path of the file to edit first: the artifact's page. */
   editPath: string
   /** Problems found while writing, such as a CDN file that couldn't be fetched. */
   warnings: string[]
@@ -136,14 +100,6 @@ export function scaffoldManifest(input: {
     trigger: {},
     permissions: input.permissions
   }
-}
-
-/** The quoted type id a template's `app.js` names, replaced when it is written. */
-export const TEMPLATE_TYPE_PLACEHOLDER = "'__KLERON_TYPE_ID__'"
-
-/** Fill a template file in for `typeId`. Type ids are `[a-z0-9.-]`, so JSON quoting is enough. */
-export function fillWidgetTemplate(source: string, typeId: string): string {
-  return source.split(TEMPLATE_TYPE_PLACEHOLDER).join(JSON.stringify(typeId))
 }
 
 // =============================================================================

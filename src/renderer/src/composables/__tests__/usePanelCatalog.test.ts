@@ -53,8 +53,7 @@ describe('buildPanelCatalog', () => {
       'New Editor',
       'New Wiki',
       'New Artifact',
-      'New Media',
-      'New Inspector'
+      'New Media'
     ])
 
     const kinds = catalog.map((e) => e.kind)

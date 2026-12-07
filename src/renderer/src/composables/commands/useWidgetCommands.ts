@@ -5,7 +5,6 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { WIDGET_PANEL_COMMAND_PREFIX } from '@shared/commands'
 import { widgetHasPanelSurface } from '@shared/widgets'
-import { useWidgetCreation } from '../useWidgetCreation'
 
 /**
  * Command-palette entries for widgets.
@@ -17,8 +16,8 @@ import { useWidgetCreation } from '../useWidgetCreation'
  * reloaded away loses its entry. `commandPanelId` maps these ids to the
  * `widget` panel kind, so they hide while widget panels are turned off.
  *
- * Also wires the static `widgets:reload`, `widgets:open-folder`, `widgets:new`
- * and `widgets:toggle-dev-mode` commands.
+ * Also wires the static `widgets:reload`, `widgets:open-folder` and
+ * `widgets:toggle-dev-mode` commands.
  */
 export function useWidgetCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
@@ -27,7 +26,6 @@ export function useWidgetCommands(): void {
 
   registerAction('widgets:reload', () => void widgetStore.reloadExternalWidgets())
   registerAction('widgets:open-folder', () => void widgetStore.openWidgetsFolder())
-  registerAction('widgets:new', useWidgetCreation().newWidget)
   registerAction('widgets:toggle-dev-mode', () => {
     const settings = useSettingsStore()
     settings.set('widgets.devMode', !settings.get('widgets.devMode'))

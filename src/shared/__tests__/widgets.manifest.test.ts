@@ -288,34 +288,29 @@ describe('validateWidgetManifest v2 (WS3-18)', () => {
     return r.ok ? '' : r.error
   }
 
-  it('accepts model.read and model.write type id lists', () => {
+  it('accepts model.read of the built-in types', () => {
     const r = validateWidgetManifest(
-      v2({
-        permissions: {
-          'model.read': ['product', 'kleron.workstream'],
-          'model.write': ['product'],
-          contextCards: true
-        }
-      }),
+      v2({ permissions: { 'model.read': ['kleron.card', 'kleron.doc'], contextCards: true } }),
       'demo'
     )
     expect(r.ok).toBe(true)
   })
 
-  it('accepts type ids the project may not declare yet (a load warning, not a failure)', () => {
-    expect(
-      validateWidgetManifest(v2({ permissions: { 'model.read': ['later'] } }), 'demo').ok
-    ).toBe(true)
-  })
-
   it('rejects model permissions on a v1 manifest', () => {
-    expect(error(demo({ permissions: { 'model.read': ['product'] } }))).toMatch(/apiVersion": 2/)
+    expect(error(demo({ permissions: { 'model.read': ['kleron.card'] } }))).toMatch(
+      /apiVersion": 2/
+    )
   })
 
-  it('rejects a model permission that is not a list of type ids', () => {
-    expect(error(v2({ permissions: { 'model.read': 'product' } }))).toMatch(/model type ids/)
-    expect(error(v2({ permissions: { 'model.write': [3] } }))).toMatch(/model type ids/)
-    expect(error(v2({ permissions: { 'model.read': ['Bad Id'] } }))).toMatch(/model type ids/)
+  it('rejects anything but a list of the built-in types', () => {
+    expect(error(v2({ permissions: { 'model.read': 'kleron.card' } }))).toMatch(/kleron\.card/)
+    expect(error(v2({ permissions: { 'model.read': ['product'] } }))).toMatch(/kleron\.card/)
+  })
+
+  it('treats model.write as an unknown key: widgets only read', () => {
+    expect(error(v2({ permissions: { 'model.write': ['kleron.card'] } }))).toMatch(
+      /unknown permission/
+    )
   })
 
   it('still fails closed on an unknown permission key in v2', () => {

@@ -170,7 +170,6 @@ import type {
   HubJobDispatchRequest,
   LiveSpace,
   SpaceEntry,
-  SpaceId,
   SpaceLifecycleResult,
   SpaceOpenInput,
   SpaceOpenResult,
@@ -197,16 +196,7 @@ import type {
   WidgetScaffoldRequest,
   WidgetScaffoldResult
 } from '../widgetScaffold'
-import type {
-  ModelChangedEvent,
-  ModelPage,
-  ModelQuery,
-  ModelRecord,
-  ModelState,
-  ModelWriteRequest,
-  ModelWriteResult,
-  RecordRef
-} from '../projectModel'
+import type { ModelChangedEvent } from '../projectModel'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -837,13 +827,6 @@ export interface IpcInvokeMap {
 
   'preview-config:setConfigs': (configs: PreviewBuildConfig[], projectPath?: string) => void
   'preview-config:setActive': (id: string, projectPath?: string) => void
-  // project model (WS3-15); a missing space id means the visible space
-  'model:state': (spaceId?: SpaceId) => ModelState
-  'model:query': (query: ModelQuery, spaceId?: SpaceId) => ModelPage
-  'model:get': (ref: RecordRef) => ModelRecord | null
-  'model:write': (req: ModelWriteRequest) => ModelWriteResult
-  'model:subscribe': (typeId: string, spaceId?: SpaceId) => void
-  'model:unsubscribe': (typeId: string, spaceId?: SpaceId) => void
   // widgets
   'widgets:discover': () => WidgetDiscoveryResult[]
   'widgets:reload': () => WidgetDiscoveryResult[]
