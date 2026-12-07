@@ -7,10 +7,13 @@
 import path from 'path'
 import { MODEL_TYPE_ID_PATTERN, type ModelSource } from '../../../shared/projectModel'
 
+/** The sources `model.json` can declare: built-in types are never declared. */
+export type DeclaredSource = Exclude<ModelSource, { kind: 'builtin' }>
+
 export interface TypeDecl {
   id: string
   label: string
-  source: ModelSource
+  source: DeclaredSource
   /** Project-root-relative; unset only for `sqlite`. */
   schemaPath?: string
   idField?: string
@@ -49,7 +52,7 @@ function relPath(value: unknown, field: string): string {
   return norm === '.' ? '' : norm
 }
 
-function parseSource(raw: unknown): ModelSource {
+function parseSource(raw: unknown): DeclaredSource {
   if (!isObj(raw)) throw new DeclError('"source" must be an object')
   switch (raw.kind) {
     case 'json-file': {

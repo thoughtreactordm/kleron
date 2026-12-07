@@ -24,8 +24,27 @@ export type ModelSource =
   | { kind: 'frontmatter'; glob: string }
   /** A SQLite table, read-only in v1 (§6 Q3). */
   | { kind: 'sqlite'; path: string; table: string }
+  /**
+   * A Kleron built-in type (§7.6 Q4): the kanban board's cards or the wiki's
+   * docs. Never declared in `model.json`, always read-only.
+   */
+  | { kind: 'builtin'; of: BuiltinModelSource }
 
 export type ModelSourceKind = ModelSource['kind']
+
+/** What a built-in type reads: the board's cards or the wiki vault's docs. */
+export type BuiltinModelSource = 'kanban' | 'wiki'
+
+/** The reserved built-in type ids. Dotted, so they can't collide with `model.json` ids. */
+export const BUILTIN_MODEL_TYPE = {
+  card: 'kleron.card',
+  doc: 'kleron.doc'
+} as const
+
+/** Whether a type's records carry a markdown body as {@link BODY_FIELD}. */
+export function hasMarkdownBody(source: ModelSource): boolean {
+  return source.kind === 'frontmatter' || source.kind === 'builtin'
+}
 
 /** A JSON Schema object, with any external `$ref`s bundled into `$defs` (§7.3). */
 export type JSONSchema = Record<string, unknown>
@@ -45,7 +64,7 @@ export interface ModelType {
   /** The bundled JSON Schema (derived from the table for `sqlite`). */
   schema: JSONSchema
   source: ModelSource
-  /** False for `sqlite`, and for a schema zod can't validate (§7.3). */
+  /** False for `sqlite`, built-in types, and a schema zod can't validate (§7.3). */
   writable: boolean
   /** Why the type is read-only, when it is. */
   readOnlyReason?: string
@@ -63,6 +82,7 @@ export interface ModelType {
 export interface ModelState {
   /** False when the project has no `.kleron/model.json`. */
   declared: boolean
+  /** The declared types, then the built-in ones, which every project has. */
   types: ModelType[]
   /** Problems with `model.json` itself. A type's own problems sit on the type. */
   diagnostics: string[]

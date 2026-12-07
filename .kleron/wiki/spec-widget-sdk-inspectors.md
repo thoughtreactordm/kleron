@@ -386,8 +386,15 @@ Don't use file events:
 **Q1: `model.json`, not schemas discovered next to the data.** Every strain the probe found needs a place to live that a sibling `*.schema.json` doesn't have: the id rule (`id` for `json-file`), the title field, relations between types, the source kind and glob, and SQLite tables that have no schema file at all. Putting them in the schema means non-standard keywords in the project's own files (ajv strict mode rejects them). Convention-based discovery can still come later as a "Suggest model" action that drafts `model.json`.
 
 **Q4: yes for reading, as built-in types; never for writing.** Kanban cards, wiki docs and workstreams appear as reserved, read-only types (`kleron.card`, `kleron.doc`, `kleron.workstream`; dotted ids can't collide with `model.json` ids, which disallow dots). That puts them on one table, selection and `entity` context-card path. Writes stay with their own services and tools (`kleron_kanban_*`, `kleron_wiki_*`), which carry lifecycle rules (moves, worktree binding, approvals) the generic `kleron_model_write` must not bypass.
-- `kleron.workstream` is the §4.2 dogfood type and lands in P2 (WS3-16).
-- Cards and docs were planned for P5 (WS3-19) but are not in that card's scope; they need their own card.
+- `kleron.workstream` is the §4.2 dogfood type. It was planned for P2 (WS3-16) and is still not built.
+- **As built (WS3-25):** `kleron.card` ("Kanban cards") and `kleron.doc` ("Wiki docs") are defined in `services/projectModel/builtins.ts`, with source `{ kind: 'builtin', of: 'kanban' | 'wiki' }`. `model.json` can't declare that kind.
+  - **Where they show:** every space's `ModelState` lists them after the declared types, even with no `model.json`. `declared` stays `false` there, and the inspector's type picker adds a line saying how to declare your own types.
+  - **Read-only:** they're `writable: false`. The `readOnlyReason` names `kleron_kanban_*` or `kleron_wiki_*`. `ProjectModelService.write` refuses them, and so does `kleron_model_write`, before it asks for approval.
+  - **Records:** a card's id is its `taskId`. Its data is its front matter: unset fields are left out, foreign keys are kept but never override Kleron's, and the body is `$body`. `dependsOn` is a relation to `kleron.card`. A doc's id is its vault-relative name (`notes/setup`, so the ref is `kleron.doc/notes/setup`). Its data is `title`, `created`, `updated`, its foreign front-matter keys and `$body`. Both use `title` as the title field. Their schemas are written in the code and never used to validate.
+  - **Reads:** records come through `KanbanService.listCards` and `WikiService.list`, bound to the PM root. The registry passes these in as `ProjectModelDeps.builtins`, so the service stays Electron-free.
+  - **Change events:** the registry's broadcast tap sends each root's `kanban:changed` / `wiki:changed` to `handleBuiltinChanged`. Like a file source, a type is re-read and diffed only once something has read it.
+  - **Inspector views:** the table, form (read-only, `$body` in the markdown field) and timeline work as for any type. Cards get a timeline from `created`/`updated` and the `order` integer, and docs from `created`/`updated`. Neither type has a single-string self-relation, so neither gets a tree tab (§4.2). The palette's "Inspect Type…" labels them `built-in · read-only`.
+  - **Widgets:** a widget can read them through `model.read:kleron.card` / `model.read:kleron.doc`, which `WIDGET_MODEL_TYPE_PATTERN` already accepts.
 
 ## 8. Second domain findings (WS3-19, 2026-12-06)
 

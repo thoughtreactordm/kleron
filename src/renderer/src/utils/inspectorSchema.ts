@@ -7,7 +7,7 @@
  * becomes a `json` field (a CodeMirror JSON editor for that property only).
  * Kept free of Vue so it unit-tests in node.
  */
-import { BODY_FIELD, type JSONSchema, type ModelType } from '@shared/projectModel'
+import { BODY_FIELD, hasMarkdownBody, type JSONSchema, type ModelType } from '@shared/projectModel'
 
 /** Deepest nesting the form renders natively; anything below is a JSON field (§7.3). */
 export const MAX_FORM_DEPTH = 2
@@ -250,7 +250,7 @@ function objectFields(
     .map(([key, sub]) => field(ctx, key, `${prefix}${key}`, sub, required.has(key), depth, seen))
 }
 
-/** The form's fields for a type, in schema order, plus `$body` for front matter. */
+/** The form's fields for a type, in schema order, plus `$body` for front matter and built-ins. */
 export function formFields(type: ModelType): FieldSpec[] {
   const root = type.schema as Schema
   const ctx: WalkContext = { root, relations: type.relations }
@@ -258,7 +258,7 @@ export function formFields(type: ModelType): FieldSpec[] {
   const withId = fields.map((f) =>
     type.idField && f.key === type.idField ? { ...f, kind: 'id' as const } : f
   )
-  if (type.source.kind === 'frontmatter') {
+  if (hasMarkdownBody(type.source)) {
     withId.push({
       key: BODY_FIELD,
       name: BODY_FIELD,

@@ -181,6 +181,15 @@ describe('formFields', () => {
       })
     )
     expect(notes.at(-1)).toMatchObject({ key: '$body', kind: 'markdown' })
+
+    const cards = formFields(
+      modelType({
+        schema: { type: 'object', properties: { title: { type: 'string' } } },
+        source: { kind: 'builtin', of: 'kanban' },
+        relations: {}
+      })
+    )
+    expect(cards.at(-1)).toMatchObject({ key: '$body', kind: 'markdown' })
   })
 })
 

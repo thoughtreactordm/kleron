@@ -16,10 +16,11 @@ export function useInspectorMode(ctx: PaletteContext): AsyncPaletteMode {
   }
 
   function item(type: ModelType): PaletteItem {
+    const kind = type.source.kind === 'builtin' ? 'built-in' : type.source.kind
     return {
       id: `inspect-${type.id}`,
       label: type.label,
-      suffix: type.writable ? type.source.kind : `${type.source.kind} · read-only`,
+      suffix: type.writable ? kind : `${kind} · read-only`,
       icon: type.writable ? 'i-lucide-table' : 'i-lucide-lock',
       onSelect: () => open(type)
     }

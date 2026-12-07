@@ -394,7 +394,7 @@ class FrontmatterSource implements FileSource {
 
 export function createFileSource(
   root: string,
-  source: Exclude<ModelSource, { kind: 'sqlite' }>,
+  source: Exclude<ModelSource, { kind: 'sqlite' | 'builtin' }>,
   idField: string | undefined
 ): FileSource {
   switch (source.kind) {
