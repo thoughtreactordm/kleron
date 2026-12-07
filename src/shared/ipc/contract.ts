@@ -193,6 +193,11 @@ import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
 import type { WidgetCallRequest, WidgetCallResult, WidgetDiscoveryResult } from '../widgets'
 import type {
+  WidgetScaffoldDraft,
+  WidgetScaffoldRequest,
+  WidgetScaffoldResult
+} from '../widgetScaffold'
+import type {
   ModelChangedEvent,
   ModelPage,
   ModelQuery,
@@ -847,6 +852,10 @@ export interface IpcInvokeMap {
   // `hash`: a project widget's (W4) folder hash the trust prompt showed.
   'widgets:approve': (id: string, permissions: string[], hash?: string) => WidgetDiscoveryResult[]
   'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
+  // WS3-22: what a new widget would write and ask for, then write it.
+  'widgets:draft': (req: WidgetScaffoldRequest) => WidgetScaffoldDraft
+  // `permissions`: the grants the consent step showed.
+  'widgets:create': (req: WidgetScaffoldRequest, permissions: string[]) => WidgetScaffoldResult
 
   // wiki
   'wiki:list': () => WikiDoc[]

@@ -45,6 +45,7 @@ export type ShortcutAction =
   | 'appearance.noctaliaSettings'
   | 'widgets.reload'
   | 'widgets.openFolder'
+  | 'widgets.newWidget'
   | 'widgets.toggleDevMode'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
@@ -105,6 +106,7 @@ export type ShortcutAction =
   | 'artifacts.refine'
   | 'inspector.open'
   | 'inspector.inspectType'
+  | 'inspector.customizeView'
   | 'spaces.goToHub'
   | 'spaces.backToLast'
   | 'spaces.toggleStrip'
@@ -171,6 +173,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Unbound by default; rebindable in Settings → Shortcuts.
   'widgets.reload': '',
   'widgets.openFolder': '',
+  'widgets.newWidget': '',
   'widgets.toggleDevMode': '',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
@@ -247,6 +250,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Inspector (WS3-16). I for inspect; unbound by Electron, CodeMirror and TipTap.
   'inspector.open': '',
   'inspector.inspectType': 'ctrl_alt_i',
+  'inspector.customizeView': '',
   // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
   // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
   // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform

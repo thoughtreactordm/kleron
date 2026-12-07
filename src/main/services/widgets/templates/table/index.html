@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The SDK must load before any widget code. -->
+    <script src="/__kleron.js"></script>
+    <!-- The UI kit: k- classes styled like Kleron's own controls, in its theme. -->
+    <link
+      rel="stylesheet"
+      href="/__kleron.css"
+    />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+      header {
+        justify-content: space-between;
+        gap: 8px;
+      }
+      main {
+        display: flex;
+        gap: 8px;
+        flex: 1;
+        min-height: 0;
+      }
+      .list {
+        flex: 3;
+        overflow: auto;
+      }
+      #detail {
+        flex: 2;
+        overflow: auto;
+        min-width: 160px;
+      }
+      @media (max-width: 560px) {
+        main {
+          flex-direction: column;
+        }
+        .list,
+        #detail {
+          flex: 1 1 0;
+          min-height: 0;
+        }
+      }
+      #rows tr {
+        cursor: pointer;
+      }
+      dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 4px 12px;
+      }
+      dt {
+        color: var(--ui-text-muted);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      header input,
+      header select {
+        flex: 1;
+        min-width: 0;
+      }
+      #status {
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="k-row">
+      <input
+        id="search"
+        class="k-input k-xs"
+        type="search"
+        placeholder="Search…"
+      />
+      <span
+        id="status"
+        class="k-muted"
+      ></span>
+    </header>
+    <main>
+      <div class="k-table-wrap list">
+        <table class="k-table k-compact k-table-hover">
+          <thead>
+            <tr id="head"></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <aside
+        id="detail"
+        class="k-card"
+      ></aside>
+    </main>
+    <!-- Inline scripts are blocked by the widget CSP: code lives in its own file. -->
+    <script src="app.js"></script>
+  </body>
+</html>

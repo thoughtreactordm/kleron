@@ -1,5 +1,6 @@
 import { useCommandRegistry } from '../useCommandRegistry'
 import { openInspector } from '../useInspectorPanel'
+import { useWidgetCreation } from '../useWidgetCreation'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useLayoutStore } from '@renderer/stores/layout'
 
@@ -23,4 +24,8 @@ export function useInspectorCommands(): void {
     if (!layout.guardPanel('inspector')) return
     palette.open('inspector')
   })
+
+  // WS3-22: make a widget of the focused inspector's view.
+  const { customizeInspectorView } = useWidgetCreation()
+  registerAction('inspector:customize-view', customizeInspectorView)
 }

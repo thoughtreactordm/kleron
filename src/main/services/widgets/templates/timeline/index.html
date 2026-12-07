@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The SDK must load before any widget code. -->
+    <script src="/__kleron.js"></script>
+    <!-- The UI kit: k- classes styled like Kleron's own controls, in its theme. -->
+    <link
+      rel="stylesheet"
+      href="/__kleron.css"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 8px 12px;
+      }
+      header {
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      h3 {
+        margin: 12px 0 4px;
+        font-size: inherit;
+        color: var(--ui-text-muted);
+      }
+      ol {
+        list-style: none;
+        margin: 0;
+        padding: 0 0 0 12px;
+        border-left: 1px solid var(--ui-border);
+      }
+      li {
+        position: relative;
+        padding: 4px 0 4px 8px;
+        cursor: pointer;
+      }
+      li::before {
+        content: '';
+        position: absolute;
+        left: -16px;
+        top: 9px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ui-primary);
+      }
+      li:hover .title {
+        color: var(--ui-primary);
+      }
+      .when {
+        color: var(--ui-text-muted);
+        margin-right: 6px;
+      }
+      header input,
+      header select {
+        flex: 1;
+        min-width: 0;
+      }
+      #status {
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="k-row">
+      <select
+        id="field"
+        class="k-select k-xs"
+      ></select>
+      <span
+        id="status"
+        class="k-muted"
+      ></span>
+    </header>
+    <div id="timeline"></div>
+    <!-- Inline scripts are blocked by the widget CSP: code lives in its own file. -->
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1982,11 +1982,14 @@ export const useLayoutStore = defineStore('layout', () => {
    * `widget:<id>:<n>` when `newInstance` is set and its first panel is already
    * docked; `params` ride in the panel's Dockview params, so the layout
    * snapshot keeps them. No-op for a widget that isn't registered or doesn't
-   * offer a panel surface. Returns the panel id, or ''.
+   * offer a panel surface. `beside` names a panel to open next to (WS3-22's
+   * "Customize view" opens the widget beside its inspector) when that panel
+   * sits in the main grid; otherwise the usual ladder places it. Returns the
+   * panel id, or ''.
    */
   function openWidgetPanel(
     widgetId: string,
-    opts?: { newInstance?: boolean; params?: WidgetPanelParams }
+    opts?: { newInstance?: boolean; params?: WidgetPanelParams; beside?: string }
   ): string {
     const api = dockviewApi.value
     if (!api) return ''
@@ -2007,6 +2010,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     if (!instance || !widgetHasPanelSurface(instance.manifest)) return ''
     const cfg = instance.manifest.panel
+    const beside = opts?.beside ? api.getPanel(opts.beside)?.group : undefined
     api.addPanel({
       id,
       component: 'widgetPanel',
@@ -2016,7 +2020,10 @@ export const useLayoutStore = defineStore('layout', () => {
       // Keep the content in the document while another tab is showing: the
       // default renderer detaches it, which unloads the widget's iframe.
       renderer: 'always',
-      position: resolvePosition(api, cfg?.defaultSlot ?? 'right')
+      position:
+        beside && isMainGridGroup(beside)
+          ? { referenceGroup: beside, direction: 'right' }
+          : resolvePosition(api, cfg?.defaultSlot ?? 'right')
     })
     // Generic `widget` metadata carries a baseline minWidth; a manifest may
     // tighten it per widget.

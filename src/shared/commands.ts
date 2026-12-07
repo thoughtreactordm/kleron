@@ -1043,6 +1043,13 @@ const INSPECTOR_SEEDS: CommandSeed[] = [
     label: 'Inspect Type…',
     category: 'Panels',
     icon: 'i-lucide-table-properties'
+  },
+  {
+    // WS3-22: eject the focused inspector's view into a project widget.
+    id: 'inspector:customize-view',
+    label: 'Inspector: Customize View…',
+    category: 'Panels',
+    icon: 'i-lucide-puzzle'
   }
 ]
 
@@ -1173,6 +1180,13 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Open Widgets Folder',
     category: 'General',
     icon: 'i-lucide-folder-open'
+  },
+  {
+    // WS3-22: start a widget from a shipped template.
+    id: 'widgets:new',
+    label: 'Widgets: New Widget…',
+    category: 'General',
+    icon: 'i-lucide-puzzle'
   },
   {
     id: 'widgets:toggle-dev-mode',
@@ -1362,6 +1376,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
+  'widgets:new': 'widgets.newWidget',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
@@ -1385,6 +1400,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Inspector
   'inspector:open': 'inspector.open',
   'inspector:inspect-type': 'inspector.inspectType',
+  'inspector:customize-view': 'inspector.customizeView',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',
