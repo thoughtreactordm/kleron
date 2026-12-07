@@ -320,6 +320,93 @@ describe('kleron_model_write', () => {
   })
 })
 
+describe('built-in types (WS3-25)', () => {
+  const builtins = {
+    cards: () => [
+      {
+        taskId: '01CARD',
+        title: 'Fix the parser',
+        status: 'todo',
+        priority: 'high' as const,
+        labels: ['bug'],
+        created: '2026-12-01T10:00:00.000Z',
+        updated: '2026-12-01T10:00:00.000Z',
+        order: 1,
+        body: 'The parser drops tabs.',
+        extra: {}
+      }
+    ],
+    docs: () => [
+      {
+        name: 'notes/setup',
+        title: 'Setup',
+        body: '# Setup',
+        created: '2026-11-01T10:00:00.000Z',
+        updated: '2026-11-01T10:00:00.000Z',
+        extra: {}
+      }
+    ]
+  }
+
+  it('lists, queries and gets cards and docs, and refuses to write them', async () => {
+    const vault = openFixture('web-app', { builtins })
+    served.set(vault.root, vault.service)
+    try {
+      const ctx = context(vault.root)
+      const types = await call('kleron_model_types', {}, ctx)
+      expect(types.content).toMatch(/^5 types/)
+      expect(types.content).toContain(
+        'kleron.card "Kanban cards" · built-in, the kanban board · read-only (Cards change through the board and the kleron_kanban_* tools'
+      )
+      expect(types.content).toContain('dependsOn: string[] → kleron.card')
+      expect(types.content).toContain('$body: string (markdown body)')
+
+      const cards = await call('kleron_model_query', { type: 'kleron.card' }, ctx)
+      expect(cards.content.split('\n')[1]).toMatch(/^kleron\.card\/01CARD · Fix the parser · /)
+      const docRef = 'kleron.doc/notes/setup'
+      const doc = await call('kleron_model_get', { ref: docRef }, ctx)
+      expect(doc.content.split('\n')[0]).toBe(`${docRef} · Setup`)
+
+      const write = await call(
+        'kleron_model_write',
+        { ref: 'kleron.card/01CARD', set: { status: 'done' } },
+        ctx
+      )
+      expect(write).toMatchObject({ isError: true })
+      expect(write.content).toMatch(/^kleron\.card is read-only: .*kleron_kanban_\*/)
+      expect(ctx.requests).toHaveLength(0)
+    } finally {
+      vault.cleanup()
+    }
+  })
+
+  it('serves the built-in types without a model.json, and still says how to add one', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'kleron-builtins-only-'))
+    const service = new Service(empty, {
+      openSqlite: () => ({}) as never,
+      emit: () => {},
+      builtins
+    })
+    served.set(empty, service)
+    try {
+      const ctx = context(empty)
+      const types = await call('kleron_model_types', {}, ctx)
+      expect(types.isError).toBe(false)
+      expect(types.content).toMatch(/^2 types/)
+      expect(types.content).toContain(NO_MODEL)
+      const cards = await call('kleron_model_query', { type: 'kleron.card' }, ctx)
+      expect(cards.isError).toBe(false)
+      expect(await call('kleron_model_query', { type: 'product' }, ctx)).toEqual({
+        content: NO_MODEL,
+        isError: true
+      })
+    } finally {
+      service.dispose()
+      rmSync(empty, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('helpers', () => {
   it('parseRef splits at the first slash', () => {
     expect(parseRef('product/a/b')).toEqual({ typeId: 'product', recordId: 'a/b' })

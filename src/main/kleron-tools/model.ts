@@ -6,11 +6,16 @@
 // Results are compact text. Every record is named by its ref, `<type>/<id>`
 // (type ids can't hold a slash, so the first one splits it), which agents pass
 // back unchanged to kleron_model_get and kleron_model_write.
+//
+// Every space also has the read-only built-in types `kleron.card` and
+// `kleron.doc` (§7.6 Q4), with or without a model.json; kleron_model_write
+// refuses them and points at the kanban and wiki tools.
 
 import { z } from 'zod'
 import {
   BODY_FIELD,
   MODEL_PAGE_MAX,
+  hasMarkdownBody,
   type JSONSchema,
   type ModelIssue,
   type ModelRecord,
@@ -88,13 +93,15 @@ async function openModel(ctx: KleronToolContext): Promise<OpenModel> {
     )
   }
   const state = await served.service.state()
-  if (!state.declared) throw new Error(NO_MODEL)
+  // The built-in types load without a model.json; with neither, there's nothing to read.
+  if (!state.declared && state.types.length === 0) throw new Error(NO_MODEL)
   return { ...served, state }
 }
 
 function typeOf(model: OpenModel, typeId: string): ModelType {
   const type = model.state.types.find((t) => t.id === typeId)
   if (type) return type
+  if (!model.state.declared) throw new Error(NO_MODEL)
   const known = model.state.types.map((t) => t.id).join(', ') || 'none load'
   throw new Error(`No model type "${typeId}". Declared types: ${known}.`)
 }
@@ -122,6 +129,8 @@ function sourceLine(type: ModelType): string {
       return `frontmatter ${s.glob}`
     case 'sqlite':
       return `sqlite ${s.path} table ${s.table}`
+    case 'builtin':
+      return s.of === 'kanban' ? 'built-in, the kanban board' : 'built-in, the wiki'
   }
 }
 
@@ -154,7 +163,7 @@ export function schemaSummary(type: ModelType): string {
     const relation = type.relations[name] ? ` → ${type.relations[name]}` : ''
     return `${name}${required.has(name) ? '*' : ''}: ${fieldKind(schema)}${relation}`
   })
-  if (type.source.kind === 'frontmatter') fields.push(`${BODY_FIELD}: string (markdown body)`)
+  if (hasMarkdownBody(type.source)) fields.push(`${BODY_FIELD}: string (markdown body)`)
   return fields.length > 0 ? fields.join(', ') : '(no declared fields)'
 }
 
@@ -203,7 +212,8 @@ function recordRow(record: ModelRecord): string {
 export const modelTypes = defineTool({
   name: 'kleron_model_types',
   description:
-    "List the project model's record types from .kleron/model.json: each type's source, whether " +
+    "List the project model's record types from .kleron/model.json, plus the read-only built-in " +
+    "types kleron.card (kanban cards) and kleron.doc (wiki docs): each type's source, whether " +
     'it is writable, and a one-line field summary (* = required, → = relation to another type). ' +
     'Start here before kleron_model_query.',
   inputSchema: {},
@@ -218,6 +228,7 @@ export const modelTypes = defineTool({
         ...types.map(typeBlock),
         ...diagnostics.map((d) => `! model.json: ${d}`)
       ]
+      if (!model.state.declared) lines.push(`Only the built-in types load. ${NO_MODEL}`)
       return textResult(lines.join('\n'))
     })
 })

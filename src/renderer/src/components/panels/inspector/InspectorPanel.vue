@@ -82,7 +82,7 @@
           />
         </div>
         <UEmpty
-          v-else-if="!model.state.value.declared"
+          v-else-if="!types.length"
           icon="i-lucide-table-properties"
           title="No project model"
           description="Declare your data types in .kleron/model.json to browse and edit them here."
@@ -121,6 +121,12 @@
             class="justify-start"
             @click="pickType(t.id)"
           />
+          <p
+            v-if="!model.state.value.declared"
+            class="type-supporting mt-2 text-muted"
+          >
+            Declare your own types in .kleron/model.json to inspect them here too.
+          </p>
         </div>
         <InspectorForm
           v-else-if="shownView === 'form' && current.recordId"

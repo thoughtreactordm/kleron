@@ -4,16 +4,22 @@
 // pmWatchers.ts starts and stops a root's model alongside its kanban and wiki
 // watchers, so a hidden space keeps its model live (spec-hub H2). This module
 // wires each service to the app: better-sqlite3 for SQLite sources, the
-// fs:changed broadcast tap for file changes, the project's gitignore, and the
-// `model:changed` broadcast tagged with the spaces whose PM root it is.
+// fs:changed broadcast tap for file changes, the project's gitignore, the
+// board and wiki behind the built-in types (with their kanban:changed and
+// wiki:changed broadcasts), and the `model:changed` broadcast tagged with the
+// spaces whose PM root it is.
 // A service does no I/O until its first request.
 // =============================================================================
 
 import fs from 'fs'
 import Database from 'better-sqlite3'
-import type { ModelChangedEvent } from '../../../shared/projectModel'
-import type { SpaceId } from '../../../shared/spaces'
+import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
+import type { BuiltinModelSource, ModelChangedEvent } from '../../../shared/projectModel'
+import type { SpaceId, SpaceTag } from '../../../shared/spaces'
+import { WIKI_CHANGED_CHANNEL } from '../../../shared/wiki'
 import { createProjectIgnore } from '../../util/projectIgnore'
+import { kanbanServiceFor } from '../KanbanService'
+import { WikiService } from '../WikiService'
 import {
   getPmRoot,
   getSpacePmRoot,
@@ -55,10 +61,13 @@ function watchDir(absDir: string, recursive: boolean, onChange: () => void): () 
 
 function createService(root: string): ProjectModelService {
   const ignore = createProjectIgnore(root)
+  const kanban = kanbanServiceFor(root)
+  const wiki = new WikiService(() => root)
   return new ProjectModelService(root, {
     openSqlite,
     isIgnored: (abs) => ignore.ignores(abs),
     watchDir,
+    builtins: { cards: () => kanban.listCards(), docs: () => wiki.list() },
     emit: (event) => {
       const payload: ModelChangedEvent = { ...event, ...spacesWithPmRoot(root) }
       broadcast('model:changed', payload)
@@ -111,12 +120,34 @@ export function projectModelForRoot(
 
 let stopTap: (() => void) | null = null
 
+const BUILTIN_CHANNELS: Record<string, BuiltinModelSource> = {
+  [KANBAN_CHANGED_CHANNEL]: 'kanban',
+  [WIKI_CHANGED_CHANNEL]: 'wiki'
+}
+
+/** A board or wiki change, tagged with its root's spaces, to that root's built-in types. */
+function feedBuiltinChange(of: BuiltinModelSource, tag: SpaceTag | undefined): void {
+  const roots = new Set((tag?.spaceIds ?? []).map(getSpacePmRoot))
+  for (const root of roots) {
+    const service = root ? services.get(root) : undefined
+    service?.handleBuiltinChanged(of).catch((err) => {
+      console.warn('[projectModel] built-in type refresh failed', { root, of, err })
+    })
+  }
+}
+
 /**
  * Feed FileWatcherService's `fs:changed` batches to the model of the root
- * they came from (§7.5). Installed once at startup.
+ * they came from (§7.5), and the board and wiki watchers' changes to the
+ * built-in types. Installed once at startup.
  */
 export function installProjectModelFsTap(): void {
   stopTap ??= onBroadcast((channel, args) => {
+    const builtin = BUILTIN_CHANNELS[channel]
+    if (builtin) {
+      feedBuiltinChange(builtin, args[0] as SpaceTag | undefined)
+      return
+    }
     if (channel !== 'fs:changed') return
     const payload = args[0] as { dirs?: string[]; root?: string } | undefined
     const service = payload?.root ? services.get(payload.root) : undefined

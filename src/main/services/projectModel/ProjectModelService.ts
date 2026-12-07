@@ -16,6 +16,7 @@ import { KLERON_DIR } from '../../../shared/kanban'
 import {
   BODY_FIELD,
   MODEL_FILE,
+  type BuiltinModelSource,
   type ModelChange,
   type ModelPage,
   type ModelQuery,
@@ -27,6 +28,7 @@ import {
   type RecordRef
 } from '../../../shared/projectModel'
 import type { SpaceId } from '../../../shared/spaces'
+import { builtinTypes, type BuiltinReaders, type BuiltinType } from './builtins'
 import { createFileSource, type FileSource, type RawRecord } from './fileSources'
 import { parseModelFile, type TypeDecl } from './modelFile'
 import { queryInMemory, recordTitle, stableStringify, type SourceRecord } from './query'
@@ -49,6 +51,8 @@ export interface ProjectModelDeps {
   watchDir?(absDir: string, recursive: boolean, onChange: () => void): () => void
   /** Logs a problem the user can't act on from here (a failing poll). */
   warn?(msg: string, data?: Record<string, unknown>): void
+  /** Reads the root's cards and docs for the built-in types (§7.6 Q4). Without it, none load. */
+  builtins?: BuiltinReaders
 }
 
 interface CachedRecord extends SourceRecord {
@@ -56,13 +60,15 @@ interface CachedRecord extends SourceRecord {
 }
 
 interface TypeEntry {
-  decl: TypeDecl
+  /** The `model.json` declaration; unset for a built-in type. */
+  decl?: TypeDecl
   type: ModelType
   /** The declaration's and the load's diagnostics; a scan adds its own on top. */
   baseDiagnostics: string[]
   validator: Validator | null
   file?: FileSource
   sqlite?: SqliteSource
+  builtin?: BuiltinType
   /** File sources only: gitignored, so fs:changed never covers it. */
   gitignored: boolean
   /** The last scan, kept while fs events can keep it fresh. */
@@ -167,7 +173,26 @@ export class ProjectModelService {
     return this.loading
   }
 
+  /** The declared types, then the built-in ones every project has. */
   private async build(): Promise<Loaded> {
+    const loaded = await this.buildDeclared()
+    const readers = this.deps.builtins
+    if (readers) {
+      for (const builtin of builtinTypes()) {
+        loaded.types.set(builtin.type.id, {
+          type: builtin.type,
+          baseDiagnostics: [],
+          validator: null,
+          builtin,
+          gitignored: false,
+          cache: null
+        })
+      }
+    }
+    return loaded
+  }
+
+  private async buildDeclared(): Promise<Loaded> {
     const empty = (modelText: string | null, diagnostics: string[]): Loaded => ({
       declared: modelText !== null,
       modelText,
@@ -301,9 +326,11 @@ export class ProjectModelService {
     return { declared: loaded.declared, types, diagnostics: loaded.diagnostics }
   }
 
-  /** Scan a file source into records with signatures and schema issues. */
+  /** Scan a file source or built-in into records with signatures and schema issues. */
   private async scan(entry: TypeEntry): Promise<Map<string, CachedRecord>> {
-    const { records, diagnostics } = await entry.file!.read()
+    const { records, diagnostics } = entry.builtin
+      ? { records: await entry.builtin.read(this.deps.builtins!), diagnostics: [] }
+      : await entry.file!.read()
     entry.type.diagnostics = [...entry.baseDiagnostics, ...diagnostics]
     const map = new Map<string, CachedRecord>()
     for (const raw of records) map.set(raw.id, this.toCached(entry, raw))
@@ -375,7 +402,7 @@ export class ProjectModelService {
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
-    if (!entry.file || !entry.type.writable) {
+    if (!entry.file || !entry.decl || !entry.type.writable) {
       return {
         ok: false,
         error: `"${entry.type.label}" is read-only: ${entry.type.readOnlyReason ?? 'no writable source'}`
@@ -475,6 +502,25 @@ export class ProjectModelService {
     if (changes.length > 0) this.deps.emit({ changes, typesChanged: false })
   }
 
+  /**
+   * The root's board or wiki changed (its `kanban:changed` / `wiki:changed`).
+   * Like a file source, a built-in type is re-read only once something read it.
+   */
+  handleBuiltinChanged(of: BuiltinModelSource): Promise<void> {
+    return this.serial(async () => {
+      if (this.disposed || !this.loaded) return
+      const changes: ModelChange[] = []
+      for (const entry of this.loaded.types.values()) {
+        const source = entry.type.source
+        if (!entry.builtin || !entry.cache || source.kind !== 'builtin' || source.of !== of) {
+          continue
+        }
+        changes.push(...(await this.rescan(entry)))
+      }
+      if (changes.length > 0) this.deps.emit({ changes, typesChanged: false })
+    })
+  }
+
   private async rescan(entry: TypeEntry): Promise<ModelChange[]> {
     const prev = entry.cache ?? new Map()
     const next = await this.scan(entry)
@@ -502,7 +548,7 @@ export class ProjectModelService {
     const changes: ModelChange[] = []
     for (const [id, entry] of next.types) {
       const prev = old.types.get(id)
-      if (!entry.file || !prev?.cache || !this.cacheable(entry)) continue
+      if (!(entry.file || entry.builtin) || !prev?.cache || !this.cacheable(entry)) continue
       entry.cache = prev.cache
       changes.push(...(await this.rescan(entry)))
     }
