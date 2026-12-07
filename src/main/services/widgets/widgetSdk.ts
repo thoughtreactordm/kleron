@@ -20,6 +20,13 @@
 // apiVersion 2 (W8) adds members a v1 widget never sees: `model.*`, `select`,
 // `panel.params`/`panel.onParams` and `space`. The host pushes `host:space`,
 // `host:params` and `host:model-change`; the v1 SDK has no handler for them.
+//
+// Dev mode (`widgets.devMode`, WS3-21): main reads every widget frame's console
+// (widgetDevLog.ts), uncaught errors and unhandled rejections included, for
+// `kleron_widget_logs`. Chromium prints objects as `[object Object]`, so in dev
+// mode the SDK formats console arguments as JSON first, and `kleron.log` writes
+// to the console. Outside dev mode `kleron.log` is a no-op and the console is
+// left alone.
 // =============================================================================
 
 /** Generate the SDK JS for a given widget id and the renderer's origin. */
@@ -27,12 +34,14 @@ export function widgetSdkSource(
   id: string,
   parentOrigin: string,
   colorMode: 'light' | 'dark' = 'dark',
-  apiVersion: number = 1
+  apiVersion: number = 1,
+  devMode: boolean = false
 ): string {
   const ID = JSON.stringify(id)
   const PARENT = JSON.stringify(parentOrigin)
   const MODE = JSON.stringify(colorMode)
   const v2 = apiVersion === 2 ? V2_MEMBERS : ''
+  const dev = devMode ? DEV_MEMBERS : ''
   return `(function(){
   var ID = ${ID};
   var PARENT = ${PARENT};
@@ -112,9 +121,10 @@ export function widgetSdkSource(
     settings: {
       get: function(key){ return kleron.request('settings.get', { key: key }); }
     },
-    openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); }
+    openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); },
+    log: function(){}
   };
-${v2}
+${v2}${dev}
 
   window.addEventListener('message', function(e){
     if (e.origin !== PARENT) return;
@@ -214,4 +224,28 @@ const V2_MEMBERS = `
       for (var t in byType) emit(modelListeners[t] || [], byType[t]);
     }
   };
+`
+
+/**
+ * Dev mode only: format console arguments so main's console capture reads
+ * them, and make `kleron.log` write to the console.
+ */
+const DEV_MEMBERS = `
+  function fmt(v){
+    if (typeof v === 'string') return v;
+    if (v instanceof Error) return v.stack || String(v);
+    try { var json = JSON.stringify(v); return json === undefined ? String(v) : json; }
+    catch (err) { return String(v); }
+  }
+  ['log', 'info', 'warn', 'error', 'debug'].forEach(function(level){
+    var original = console[level];
+    if (typeof original !== 'function') return;
+    console[level] = function(){
+      var args = [];
+      for (var i = 0; i < arguments.length; i++) args.push(fmt(arguments[i]));
+      return original.apply(console, args);
+    };
+  });
+  kleron.log = function(){ console.log.apply(console, arguments); };
+  kleron.devMode = true;
 `

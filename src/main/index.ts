@@ -36,6 +36,7 @@ import {
   registerWidgetProtocolHandler
 } from './services/widgets/widgetProtocol'
 import { registerWidgetCapabilityHandlers } from './services/widgets/widgetCapabilities'
+import { installWidgetDevLog } from './services/widgets/widgetDevLog'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
@@ -200,6 +201,8 @@ app.whenReady().then(() => {
   // Default popup policy for every webContents and permission grants scoped to
   // Kleron's own windows (WS33-8). Before any window or view is created.
   installWebContentsPolicy()
+  // Widget dev mode's console capture (WS3-21): it hooks each webContents as it is created.
+  installWidgetDevLog()
 
   // Clean up screenshot temp files from previous sessions
   const screenshotDir = path.join(os.tmpdir(), 'kleron-screenshots')

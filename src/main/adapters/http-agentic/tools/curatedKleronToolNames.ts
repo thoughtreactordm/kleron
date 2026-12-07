@@ -43,6 +43,9 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_model_query',
   'kleron_model_get',
   'kleron_model_write',
+  // Widget dev loop (WS3-21): short text results, and only while widget dev mode is on.
+  'kleron_widget_reload',
+  'kleron_widget_logs',
   // Chat history FTS. Text-only and cheap — it returns snippets, not whole
   // messages, unless the caller opts in.
   'kleron_chat_search',

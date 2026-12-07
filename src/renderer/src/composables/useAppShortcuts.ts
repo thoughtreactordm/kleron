@@ -104,7 +104,9 @@ export function useAppShortcuts(): AppShortcuts {
     }
   }
 
-  function toggleSetting(key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles'): void {
+  function toggleSetting(
+    key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
+  ): void {
     settingsStore.set(key, !(settingsStore.get(key) as boolean))
   }
 
@@ -124,6 +126,7 @@ export function useAppShortcuts(): AppShortcuts {
     'preview.toggleCapture': () => toggleSetting('preview.captureScreenshots'),
     'settings.openMcp': () => settingsNavigation.open('bridge'),
     'explorer.toggleIgnoredFiles': () => toggleSetting('explorer.hideIgnoredFiles'),
+    'widgets.toggleDevMode': () => toggleSetting('widgets.devMode'),
     'explorer.newFile': () => runExplorerCommand('new-file'),
     'explorer.newFolder': () => runExplorerCommand('new-folder'),
     'explorer.collapseAll': () => runExplorerCommand('collapse-all'),
