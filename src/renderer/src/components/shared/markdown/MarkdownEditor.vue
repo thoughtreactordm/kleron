@@ -9,7 +9,8 @@
 import { Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { createEditor, wikiCompletion, type EditorHandle } from '@renderer/codemirror'
+import { createEditor, type EditorHandle } from '@renderer/codemirror/createEditor'
+import { wikiCompletion } from '@renderer/codemirror/wikiCompletion'
 
 const props = withDefaults(
   defineProps<{

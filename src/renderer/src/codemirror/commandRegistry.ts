@@ -44,7 +44,6 @@ import {
   selectNextOccurrence,
   selectSelectionMatches
 } from '@codemirror/search'
-import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge'
 import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -487,7 +486,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Diff',
     keybinding: 'F7',
     icon: 'i-lucide-chevron-down',
-    run: (view) => goToNextChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+    run: runDiffAction('goToNext')
   },
   {
     id: 'editor.previousChange',
@@ -495,7 +494,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Diff',
     keybinding: 'Shift-F7',
     icon: 'i-lucide-chevron-up',
-    run: (view) => goToPreviousChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+    run: runDiffAction('goToPrev')
   },
   {
     id: 'editor.acceptChange',

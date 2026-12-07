@@ -18,12 +18,14 @@
         <p class="text-sm text-muted">No project open</p>
       </div>
 
-      <!-- Loading -->
+      <!-- Loading (or initial frame before first load settles): hold off showing
+           the spinner for 150ms so fast local board reads never flash. -->
       <div
-        v-else-if="loading"
+        v-else-if="(loading || !hasLoaded) && !snapshot"
         class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
+          v-if="showLoadingSpinner"
           name="i-lucide-loader-circle"
           class="size-8 text-muted animate-spin motion-reduce:animate-none"
         />
@@ -228,12 +230,14 @@
       <KanbanCardActionDialogs :actions="cardMenu" />
 
       <KanbanImportTicketModal
+        v-if="kanban.importTicketModalOpen"
         :open="kanban.importTicketModalOpen"
         :target-workstream-tag="kanban.importTicketTargetTag"
         @close="kanban.closeImportTicketModal()"
       />
 
       <KanbanTicketDriftModal
+        v-if="kanban.driftModalTag !== null"
         :open="kanban.driftModalTag !== null"
         :workstream-tag="kanban.driftModalTag"
         @close="kanban.closeDriftModal()"
@@ -316,7 +320,15 @@
 
 <script setup lang="ts">
 import { notifyError } from '@renderer/utils/notifyError'
-import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
+import {
+  ref,
+  computed,
+  defineAsyncComponent,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+  provide
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import { createReusableTemplate } from '@vueuse/core'
 import type {
@@ -350,12 +362,15 @@ import KanbanChecksBanner from './KanbanChecksBanner.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanListView from './KanbanListView.vue'
 import KanbanCardInspector from './KanbanCardInspector.vue'
-import KanbanImportTicketModal from './KanbanImportTicketModal.vue'
-import KanbanTicketDriftModal from './KanbanTicketDriftModal.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+
+// Rare external-tracker modals: lazy-loaded on open so their forms/USelect
+// dependencies stay out of the KanbanPanel initial chunk.
+const KanbanImportTicketModal = defineAsyncComponent(() => import('./KanbanImportTicketModal.vue'))
+const KanbanTicketDriftModal = defineAsyncComponent(() => import('./KanbanTicketDriftModal.vue'))
 
 const MIN_BOTTOM_SIZE = 20
 const MAX_BOTTOM_SIZE = 75
@@ -551,7 +566,35 @@ const toast = useToast()
 // (C3) — the single source of truth shared with the card popovers and worktree
 // badges. The panel keeps only view-local state: search, density, hidden
 // columns, and the edit/delete modals.
-const { snapshot, loading, refreshing, error, triageCards } = storeToRefs(kanban)
+const { snapshot, loading, hasLoaded, refreshing, error, triageCards } = storeToRefs(kanban)
+
+// Delay the loading spinner so fast local disk reads (~5-15ms) never flash.
+const SPINNER_DELAY_MS = 150
+const showLoadingSpinner = ref(false)
+let spinnerTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSpinnerTimer(): void {
+  if (spinnerTimer) {
+    clearTimeout(spinnerTimer)
+    spinnerTimer = null
+  }
+}
+
+watch(
+  () => (loading.value || !hasLoaded.value) && !snapshot.value,
+  (waiting) => {
+    clearSpinnerTimer()
+    if (!waiting) {
+      showLoadingSpinner.value = false
+      return
+    }
+    spinnerTimer = setTimeout(() => {
+      spinnerTimer = null
+      showLoadingSpinner.value = true
+    }, SPINNER_DELAY_MS)
+  },
+  { immediate: true }
+)
 const initializing = ref(false)
 const selectedInitStorage = ref<KanbanBoardStorage>(
   settingsStore.get('kanban.defaultBoardStorage') as KanbanBoardStorage
@@ -895,6 +938,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearSpinnerTimer()
   if (bottomSplitTimer) clearTimeout(bottomSplitTimer)
   window.removeEventListener('focus', onWindowFocus)
   kanban.teardown()

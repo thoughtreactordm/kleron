@@ -52,7 +52,7 @@ import {
   type LanguageId
 } from './languages'
 import { lspExtensions } from './lsp/client'
-import { settingsJsonExtensions } from './settingsJson'
+import { getSettingsFilePath } from '@renderer/stores/settings'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
 import {
   behaviorExtensions,
@@ -345,6 +345,13 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   // `Text` and `string` both report length in characters.
   const clamp = (offset: number): number => Math.min(Math.max(offset, 0), initialDoc.length)
 
+  // settings.json gets its own JSON5 schema service — loaded lazily into a
+  // compartment so yaml/json-schema-library/codemirror-json-schema (~550 KB)
+  // never rides along on every other editor surface.
+  const settingsPath = getSettingsFilePath()
+  const isSettings = !!path && !!settingsPath && path === settingsPath
+  const settingsJsonCompartment = new Compartment()
+
   const foundation = editorFoundation({
     languageId,
     readOnly: options.readOnly,
@@ -367,8 +374,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
             languageId: lspLanguageIdFromPath(entry?.path ?? path)
           })
         : [],
-      // settings.json gets its own schema service — no language server covers it.
-      settingsJsonExtensions(path ?? undefined),
+      settingsJsonCompartment.of([]),
       options.extensions ?? []
     ]
   })
@@ -385,6 +391,19 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   foundation.attach(view, options.parent)
 
   let destroyed = false
+
+  if (isSettings && path) {
+    void import('./settingsJson')
+      .then(({ settingsJsonExtensions }) => {
+        if (destroyed) return
+        view.dispatch({
+          effects: settingsJsonCompartment.reconfigure(settingsJsonExtensions(path))
+        })
+      })
+      .catch((err) => {
+        console.warn('[codemirror] failed to load settings.json schema extensions:', err)
+      })
+  }
 
   return {
     view,

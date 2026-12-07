@@ -29,8 +29,10 @@ import { Image } from '@tiptap/extension-image'
 import { Mention } from '@tiptap/extension-mention'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import type { FidelityReport } from '@renderer/types'
-import { splitFrontmatter } from './frontmatter'
+import { normalizeMarkdown, splitFrontmatter } from './frontmatter'
 import { PROSE_RICH_BLOCKS, mathSources } from './proseRichBlocks'
+
+export { normalizeMarkdown }
 
 /** TipTap `Markdown` options for Prose. `UEditor` and the guard both use them. */
 export const PROSE_MARKDOWN_OPTIONS = {
@@ -63,15 +65,6 @@ function getManager(): MarkdownManager {
 
 // linkify: GFM viewers autolink bare URLs, and TipTap writes them as explicit links.
 const md = new MarkdownIt({ html: true, linkify: true })
-
-/** Whitespace-insensitive form used to tell `identical` from `style`. */
-export function normalizeMarkdown(text: string): string {
-  return text
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+$/gm, '')
-    .trim()
-}
 
 /** TipTap serialization of a markdown body (no frontmatter). */
 export function serializeProseBody(body: string): string {

@@ -418,6 +418,8 @@ function mountMergeEditor(): void {
     readOnly: props.tab.readOnly,
     mergeControl: renderMergeControl,
     extensions: diffActions.of({
+      goToNext: () => handle.value?.goToNext() ?? false,
+      goToPrev: () => handle.value?.goToPrev() ?? false,
       accept,
       revert,
       acceptAll,

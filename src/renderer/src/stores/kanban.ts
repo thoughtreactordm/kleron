@@ -133,6 +133,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   // ── state ──────────────────────────────────────────────────────────────────
   const snapshot = ref<KanbanBoardSnapshot | null>(null)
   const loading = ref(false)
+  /** True once at least one `load()` attempt has settled for the current space. */
+  const hasLoaded = ref(false)
   const refreshing = ref(false)
   const error = ref<string | null>(null)
 
@@ -192,6 +194,7 @@ export const useKanbanStore = defineStore('kanban', () => {
    */
   let retained = false
   let ensuring: Promise<void> | null = null
+  let initInFlight: Promise<void> | null = null
 
   // ── workstreams (W4) ────────────────────────────────────────────────────────
   /** The effective workstream registry snapshot (registry + resolved config). */
@@ -427,7 +430,7 @@ export const useKanbanStore = defineStore('kanban', () => {
   // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
-    loading.value = true
+    if (!snapshot.value) loading.value = true
     error.value = null
     try {
       snapshot.value = await window.api.kanbanGetBoard()
@@ -436,6 +439,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       loading.value = false
+      hasLoaded.value = true
       pruneExitIntents()
     }
   }
@@ -1212,24 +1216,37 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Load the board + workstreams and subscribe to both watchers (idempotent). */
   async function init(): Promise<void> {
-    await Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
-    if (!unsubscribe) {
-      // A hidden space's board changes are dropped: showing it reloads.
-      unsubscribe = window.api.onKanbanChanged((tag) => {
-        if (!isShown(tag)) return
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null
-          void refresh()
-        }, REFRESH_DEBOUNCE_MS)
-      })
-    }
-    // The registry is small and changes rarely; refetch wholesale on each event.
-    if (!wsUnsubscribe) {
-      wsUnsubscribe = window.api.onWorkstreamsChanged((tag) => {
-        if (isShown(tag)) void loadWorkstreams()
-      })
-    }
+    if (initInFlight) return initInFlight
+    // Already hydrated and watched for the shown space (e.g. boot pre-warmed).
+    if (hasLoaded.value && !error.value && unsubscribe && wsUnsubscribe) return
+
+    initInFlight = (async () => {
+      await Promise.all([
+        snapshot.value ? refresh() : load(),
+        loadWorkstreams(),
+        loadTicketSnapshots()
+      ])
+      if (!unsubscribe) {
+        // A hidden space's board changes are dropped: showing it reloads.
+        unsubscribe = window.api.onKanbanChanged((tag) => {
+          if (!isShown(tag)) return
+          if (debounceTimer) clearTimeout(debounceTimer)
+          debounceTimer = setTimeout(() => {
+            debounceTimer = null
+            void refresh()
+          }, REFRESH_DEBOUNCE_MS)
+        })
+      }
+      // The registry is small and changes rarely; refetch wholesale on each event.
+      if (!wsUnsubscribe) {
+        wsUnsubscribe = window.api.onWorkstreamsChanged((tag) => {
+          if (isShown(tag)) void loadWorkstreams()
+        })
+      }
+    })().finally(() => {
+      initInFlight = null
+    })
+    return initInFlight
   }
 
   /**
@@ -1257,6 +1274,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Reset all board + view state to the cold-start baseline. */
   function resetForProjectSwitch(): void {
     snapshot.value = null
+    hasLoaded.value = false
+    initInFlight = null
     error.value = null
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
@@ -1308,6 +1327,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     // state
     snapshot,
     loading,
+    hasLoaded,
     refreshing,
     error,
     // selection state

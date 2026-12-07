@@ -21,32 +21,33 @@
 // api.addPanel({ component: '…' }) at runtime, so the linter can't see
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
-import { defineAsyncComponent } from 'vue'
 import PanelTab from './PanelTab.vue'
 import PanelActions from './PanelActions.vue'
 import PanelTabAdd from './PanelTabAdd.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
+import { cachedAsyncPanel } from './panelLoaders'
 
 // Chat and Explorer are the boot surfaces and stay eager. Every other panel
-// loads its chunk the first time Dockview mounts it, which keeps the editor
-// (@codemirror/*), terminal (@xterm/*) and katex out of the boot chunk
-// (spec-codebase-hardening D6). Agents and Git are lazy inside `panelBody`.
-const TerminalPanel = defineAsyncComponent(() => import('../panels/TerminalPanel.vue'))
-const HistoryPanel = defineAsyncComponent(() => import('../panels/HistoryPanel.vue'))
-const EditorPanel = defineAsyncComponent(() => import('../panels/EditorPanel.vue'))
-const ProsePanel = defineAsyncComponent(() => import('../panels/ProsePanel.vue'))
-const WikiPanel = defineAsyncComponent(() => import('../panels/wiki/WikiPanel.vue'))
-const PreviewPanel = defineAsyncComponent(() => import('../panels/PreviewPanel.vue'))
-const MediaPanel = defineAsyncComponent(() => import('../panels/MediaPanel.vue'))
-const ArtifactPanel = defineAsyncComponent(() => import('../panels/ArtifactPanel.vue'))
-const InsightsPanel = defineAsyncComponent(() => import('../panels/InsightsPanel.vue'))
-const WellbeingPanel = defineAsyncComponent(() => import('../panels/WellbeingPanel.vue'))
-const SettingsPanel = defineAsyncComponent(() => import('../panels/SettingsPanel.vue'))
-const DynamicTimerPanel = defineAsyncComponent(() => import('../panels/DynamicTimerPanel.vue'))
-const KanbanPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanPanel.vue'))
-const KanbanCardPanel = defineAsyncComponent(() => import('../panels/kanban/KanbanCardPanel.vue'))
-const WidgetPanel = defineAsyncComponent(() => import('../panels/WidgetPanel.vue'))
+// loads its chunk on first mount — or pre-warms during app boot when visibly
+// active in the restored layout (see `panelLoaders.ts`), so restored panels
+// paint synchronously without a blank frame while keeping unused heavy modules
+// out of the boot chunk (spec-codebase-hardening D6).
+const TerminalPanel = cachedAsyncPanel('terminalPanel')
+const HistoryPanel = cachedAsyncPanel('historyPanel')
+const EditorPanel = cachedAsyncPanel('editorPanel')
+const ProsePanel = cachedAsyncPanel('prosePanel')
+const WikiPanel = cachedAsyncPanel('wikiPanel')
+const PreviewPanel = cachedAsyncPanel('previewPanel')
+const MediaPanel = cachedAsyncPanel('mediaPanel')
+const ArtifactPanel = cachedAsyncPanel('artifactPanel')
+const InsightsPanel = cachedAsyncPanel('insightsPanel')
+const WellbeingPanel = cachedAsyncPanel('wellbeingPanel')
+const SettingsPanel = cachedAsyncPanel('settingsPanel')
+const DynamicTimerPanel = cachedAsyncPanel('dynamicTimerPanel')
+const KanbanPanel = cachedAsyncPanel('kanbanPanel')
+const KanbanCardPanel = cachedAsyncPanel('kanbanCardPanel')
+const WidgetPanel = cachedAsyncPanel('widgetPanel')
 
 export default {
   components: {

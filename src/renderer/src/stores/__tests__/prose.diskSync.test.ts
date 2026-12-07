@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setupHarness } from './_harness'
-import { useProseStore } from '../prose'
+import { registerProseFidelityChecker, useProseStore } from '../prose'
+import { checkFidelity } from '../../utils/proseFidelity'
 
 // Live reload and conflicts (WS27-11): what an outside write does to an open tab.
 
@@ -20,6 +21,7 @@ function open(content: string): ReturnType<typeof useProseStore> {
 describe('prose store — disk sync', () => {
   beforeEach(() => {
     setupHarness()
+    registerProseFidelityChecker(checkFidelity)
   })
 
   it('treats our own last write as an echo', () => {

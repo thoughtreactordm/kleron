@@ -19,6 +19,11 @@ import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import {
+  extractVisiblePanelComponents,
+  preloadPanelComponents
+} from '@renderer/components/layout/panelLoaders'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
@@ -310,6 +315,24 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     initStdoutParser()
     await wellbeingStore.hydrate()
     await layoutStore.hydrate()
+
+    // Pre-warm chunks (and Kanban board data when Kanban is visible) for panels
+    // that will mount immediately in the restored space so they render on the
+    // first frame after splash dismissal instead of flashing blank → spinner.
+    // Bounded so a slow/broken chunk never holds the splash screen up.
+    if (store.currentProject) {
+      const visibleComponents = extractVisiblePanelComponents(layoutStore.savedState)
+      if (visibleComponents.size > 0) {
+        const tasks: Promise<unknown>[] = [preloadPanelComponents(visibleComponents)]
+        if (visibleComponents.has('kanbanPanel') || visibleComponents.has('kanbanCardPanel')) {
+          tasks.push(useKanbanStore().init())
+        }
+        await Promise.race([
+          Promise.all(tasks),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2500))
+        ])
+      }
+    }
     // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
     // Consumers read availability reactively and settle once the map resolves.
     useCapabilitiesStore().hydrate()

@@ -287,14 +287,18 @@ import ProseBlockHandle from './prose/ProseBlockHandle.vue'
 import ProseAiMenu from './prose/ProseAiMenu.vue'
 import ProseAiSuggestion from './prose/ProseAiSuggestion.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
-import { useProseStore } from '@renderer/stores/prose'
+import { registerProseFidelityChecker, useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useProseSync } from '@renderer/composables/useProseSync'
 import { useProseImages } from '@renderer/composables/useProseImages'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
-import { PROSE_EXTENSIONS, PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
+import {
+  checkFidelity,
+  PROSE_EXTENSIONS,
+  PROSE_MARKDOWN_OPTIONS
+} from '@renderer/utils/proseFidelity'
 import { moveBlock } from '@renderer/utils/proseBlocks'
 import { markdownHeadings } from '@renderer/utils/markdownHeadings'
 import { findDocMatch } from '@renderer/utils/proseMatch'
@@ -321,6 +325,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { ContextMenuItem, EditorCustomHandlers } from '@nuxt/ui'
 import type { MarkdownDoc } from '@renderer/types'
 
+registerProseFidelityChecker(checkFidelity)
 const proseStore = useProseStore()
 const contextCardsStore = useContextCardsStore()
 const settingsStore = useSettingsStore()

@@ -306,3 +306,12 @@ export function newFrontmatterEntry(
           : ''
   return kind === 'list' ? { key, value: '', kind, items: [] } : { key, value, kind }
 }
+
+/** Whitespace-insensitive markdown form used by the Prose fidelity guard and echo filter. */
+export function normalizeMarkdown(text: string): string {
+  return text
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+$/gm, '')
+    .trim()
+}

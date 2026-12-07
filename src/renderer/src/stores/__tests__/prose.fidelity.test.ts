@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setupHarness } from './_harness'
-import { useProseStore } from '../prose'
+import { registerProseFidelityChecker, useProseStore } from '../prose'
+import { checkFidelity } from '../../utils/proseFidelity'
 
 // The fidelity guard as the store applies it (WS27-4): opening never dirties a
 // tab, and anything WYSIWYG emits that still serializes to the loaded body maps
@@ -15,6 +16,7 @@ function open(content: string, filepath = '/p/doc.md'): ReturnType<typeof usePro
 describe('prose store — fidelity guard', () => {
   beforeEach(() => {
     setupHarness()
+    registerProseFidelityChecker(checkFidelity)
   })
 
   it('opens a style-only file in WYSIWYG, clean, with its exact text', () => {

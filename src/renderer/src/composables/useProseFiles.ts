@@ -1,5 +1,5 @@
 import { PROSE_MARKDOWN_RE, slugifyProseTitle, type ProseRef } from '@shared/prose'
-import { useProseStore } from '../stores/prose'
+import { ensureProseFidelityLoaded, useProseStore } from '../stores/prose'
 import { useSettingsStore } from '../stores/settings'
 import { notifyError } from '../utils/notifyError'
 import { useProsePins } from './useProsePins'
@@ -170,7 +170,10 @@ export function useProseFiles(): {
       return
     }
 
-    const content = await window.api.fsReadFile(filepath)
+    const [content] = await Promise.all([
+      window.api.fsReadFile(filepath),
+      ensureProseFidelityLoaded()
+    ])
     const parts = filepath.replace(/\\/g, '/').split('/')
     const filename = parts[parts.length - 1]
     const title = extractTitle(content) ?? filename.replace(/\.md$/, '')
