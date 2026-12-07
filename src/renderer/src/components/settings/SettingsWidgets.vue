@@ -235,7 +235,7 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     detail: [
       `by ${m.author}`,
       m.type === 'thin' ? 'Status' : 'Interactive',
-      ...(w.project ? [`${w.project.spaceName} · .kleron/widgets/${w.project.folder}`] : [])
+      ...(w.project ? [`from ${w.project.spaceName}`] : [])
     ].join(' · '),
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
