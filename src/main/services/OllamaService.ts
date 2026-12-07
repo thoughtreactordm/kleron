@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import { settingsService } from './SettingsService'
 import { isWindows } from '@shared/platform'
+import { resolveLoginShellPATH } from '../platform'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
 import { throttleProgress } from '../util/throttleProgress'
@@ -421,11 +422,15 @@ export class OllamaService {
     // server launches (its GPU probes, its model runners) opens a console window of its own.
     // Attached with `windowsHide`, the server owns one hidden console and they inherit it.
     // The cost: Windows then stops a server Kleron started when Kleron quits.
+    const loginPath = resolveLoginShellPATH()
     await new Promise<void>((resolve, reject) => {
       const child = spawn('ollama', ['serve'], {
         detached: !isWindows(),
         stdio: 'ignore',
-        windowsHide: true
+        windowsHide: true,
+        // As the install check does: launched from the Dock or a desktop entry, the app's own
+        // PATH lacks Homebrew and /usr/local/bin, where `ollama` usually lives.
+        env: { ...process.env, ...(loginPath && { PATH: loginPath }) }
       })
       child.once('error', (e: NodeJS.ErrnoException) =>
         reject(e.code === 'ENOENT' ? new OllamaNotInstalledError() : e)
