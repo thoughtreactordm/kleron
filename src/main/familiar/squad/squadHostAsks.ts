@@ -250,7 +250,7 @@ export class SquadAskFlow {
     }
   }
 
-  /** How "Filed by Vivi · from …" names a job: its card's workstream id, else its title. */
+  /** How "Filed by Pip · from …" names a job: its card's workstream id, else its title. */
   private async fromLabel(job: Job): Promise<string> {
     const ref = job.cardId ? (await this.deps.card(job.spaceId, job.cardId))?.ref : undefined
     return ref ?? `"${job.title}"`

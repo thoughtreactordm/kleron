@@ -1,7 +1,7 @@
 // familiar/squad/squadPings.ts — the squad's off-desk pings (spec-familiar-squad
 // §8, R20, U32), through WS34's notification layer. One event set drives them
 // and the chat app: needs you, brief, done and stuck. Each new ask pings once,
-// and a job that finishes pings as done, or as brief for Cid's morning pass.
+// and a job that finishes pings as done, or as brief for Orin's morning pass.
 // Nothing pings while a Kleron window has focus: the Hub already shows it.
 // Electron-free: `notify` and the focus test come in.
 
@@ -18,7 +18,8 @@ import {
 import type { NotifyRequest } from '../../../shared/notifications'
 import type { SquadStore } from './SquadStore'
 import { askLabel } from './squadStatus'
-import { CID_BRIEF_SECTION } from './builtIns'
+import { ORIN_BRIEF_SECTION } from './builtIns'
+import { BRIEF_FAMILIAR } from './crossSpaceBrief'
 
 export interface SquadPingsDeps {
   store: Pick<SquadStore, 'listAsks' | 'getJob'>
@@ -42,7 +43,7 @@ export interface SquadPingsDeps {
 export function jobEvent(job: Job, from: JobState): Extract<SquadEvent, 'done' | 'brief'> | null {
   if (from !== 'running' || (job.state !== 'done' && job.state !== 'in-review')) return null
   const section = typeof job.trigger === 'object' ? job.trigger.section : undefined
-  return job.familiar === 'cid' && section === CID_BRIEF_SECTION ? 'brief' : 'done'
+  return job.familiar === BRIEF_FAMILIAR && section === ORIN_BRIEF_SECTION ? 'brief' : 'done'
 }
 
 export class SquadPings {

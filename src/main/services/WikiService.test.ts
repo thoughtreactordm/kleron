@@ -131,10 +131,10 @@ describe('WikiService', () => {
     const ignoreFile = (): string => path.join(vaultDir(), 'personal', '.gitignore')
 
     it('ignores itself in git on the first doc written there', async () => {
-      await svc.create({ title: 'Quiz log', name: 'personal/rydia-quiz-log' })
+      await svc.create({ title: 'Quiz log', name: 'personal/sage-quiz-log' })
       expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*\n')
-      expect((await svc.read('personal/rydia-quiz-log'))?.title).toBe('Quiz log')
-      expect((await svc.list()).map((d) => d.name)).toEqual(['personal/rydia-quiz-log'])
+      expect((await svc.read('personal/sage-quiz-log'))?.title).toBe('Quiz log')
+      expect((await svc.list()).map((d) => d.name)).toEqual(['personal/sage-quiz-log'])
     })
 
     it('puts the ignore file back on an update and keeps an edited one', async () => {

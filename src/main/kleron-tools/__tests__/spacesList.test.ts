@@ -154,7 +154,7 @@ beforeEach(() => {
           kind: 'approval',
           label: 'Push ws35/x',
           createdAt: now - 2 * 3600_000,
-          context: 'Vivi'
+          context: 'Pip'
         }
       ],
       agents: [],
@@ -216,7 +216,7 @@ describe('kleron_spaces_list (WS35-23)', () => {
         chatId: 'conv-a1',
         age: '4m'
       },
-      { kind: 'approval', what: 'Push ws35/x', from: 'Vivi', age: '2h' }
+      { kind: 'approval', what: 'Push ws35/x', from: 'Pip', age: '2h' }
     ])
   })
 

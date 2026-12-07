@@ -6,7 +6,7 @@ import type { AgentBrand } from '../adapters/types'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
 
-/** A Familiar's id: its file stem, e.g. `vivi`. */
+/** A Familiar's id: its file stem, e.g. `pip`. */
 export type FamiliarId = string
 
 /** Lowercase letters, digits and dashes, starting with a letter or digit. */
@@ -257,7 +257,7 @@ export function squadSlug(text: string, max = 40): string {
 
 /**
  * A job's branch: `<familiar>/<ws>-<n>-<slug>` for a card with a workstream id
- * (`vivi/ws9-4-dock-tabs`), else `<familiar>/<slug>`.
+ * (`pip/ws9-4-dock-tabs`), else `<familiar>/<slug>`.
  */
 export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: string): string {
   const ref = workstreamId ? squadSlug(workstreamId, 20) : ''
@@ -475,7 +475,7 @@ export interface CardHandoff {
   fromJobId: string
   /** The card that job worked, if any. */
   fromCardId?: string
-  /** What it came from, as "Filed by Vivi · from WS9-4" shows it: the card's id or title, or the job's. */
+  /** What it came from, as "Filed by Pip · from WS9-4" shows it: the card's id or title, or the job's. */
   from: string
   /** The filing job's chat, which the line links to. */
   chatId?: string
@@ -502,7 +502,7 @@ export interface SquadCardView {
   /** The two a route ask offers. */
   options?: [SquadFamiliarRef, SquadFamiliarRef]
   job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt' | 'branch'>
-  /** A hand-off's provenance (R32): "Filed by Vivi · from WS9-4", linking the job chat. */
+  /** A hand-off's provenance (R32): "Filed by Pip · from WS9-4", linking the job chat. */
   filedBy?: { familiar: SquadFamiliarRef; from: string; chatId?: string }
 }
 

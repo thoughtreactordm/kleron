@@ -278,7 +278,7 @@ describe('two live spaces side by side', () => {
     const squadAsk = (id: string, spaceId: string | null): SquadAskView => ({
       id,
       ask: { kind: 'stuck', jobId: `job-${id}`, note: 'tests fail' },
-      familiar: { id: 'vivi', name: 'Vivi', avatar: { species: 'cat', color: 'violet' } },
+      familiar: { id: 'pip', name: 'Pip', avatar: { species: 'cat', color: 'violet' } },
       spaceId,
       label: 'Stuck: tests fail',
       job: null,

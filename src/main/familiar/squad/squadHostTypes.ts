@@ -92,6 +92,8 @@ export interface SquadHostDeps {
    */
   familiarsSkip?(spaceId: string): Promise<FamiliarsSkip | null>
   card(spaceId: string, cardId: string): Promise<SquadCard | null>
+  /** Whether the space has `.kleron/checks.json` verify checks (SH2). */
+  verifies?(spaceId: string): boolean
   /** Create a card in the space's Agent To Do. Without it, a job can't file hand-offs. */
   fileCard?(spaceId: string, input: HandoffInput): Promise<SquadCard>
   /** Best-effort capture of a job's branch or PR URL back onto its bound Kanban card (V10). */

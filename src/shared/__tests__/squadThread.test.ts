@@ -13,8 +13,8 @@ import {
 } from '../familiar/squadThread'
 
 const SQUAD = [
-  { id: 'vivi', name: 'Vivi' },
-  { id: 'cid', name: 'Cid' }
+  { id: 'pip', name: 'Pip' },
+  { id: 'orin', name: 'Orin' }
 ]
 
 describe('jobLineEvent', () => {
@@ -38,21 +38,21 @@ describe('jobLine', () => {
   it('keeps the links a line needs and drops empty ones', () => {
     const job = {
       id: 'j1',
-      familiar: 'vivi',
+      familiar: 'pip',
       title: 'Dock tabs',
       spaceId: 's1',
       chatId: 'c1',
-      branch: 'vivi/ws9-4-dock-tabs',
+      branch: 'pip/ws9-4-dock-tabs',
       prUrl: undefined
     } as unknown as Job
     expect(jobLine(job, 'started', { at: 5 })).toEqual({
       jobId: 'j1',
-      familiar: 'vivi',
+      familiar: 'pip',
       event: 'started',
       title: 'Dock tabs',
       spaceId: 's1',
       chatId: 'c1',
-      branch: 'vivi/ws9-4-dock-tabs',
+      branch: 'pip/ws9-4-dock-tabs',
       at: 5
     })
   })
@@ -60,32 +60,32 @@ describe('jobLine', () => {
 
 describe('parseAddress', () => {
   it('finds the Familiar by id or name, any case, and strips the address', () => {
-    expect(parseAddress('!cid what is next?', SQUAD)).toEqual({
-      familiar: 'cid',
+    expect(parseAddress('!orin what is next?', SQUAD)).toEqual({
+      familiar: 'orin',
       text: 'what is next?'
     })
-    expect(parseAddress('  !Vivi, fix the lint ', SQUAD)).toEqual({
-      familiar: 'vivi',
+    expect(parseAddress('  !Pip, fix the lint ', SQUAD)).toEqual({
+      familiar: 'pip',
       text: 'fix the lint'
     })
   })
 
   it('leaves alone an unknown name, a bare address, ! mid-text, and @ (files)', () => {
     expect(parseAddress('!bob hi', SQUAD)).toBeNull()
-    expect(parseAddress('!cid', SQUAD)).toBeNull()
-    expect(parseAddress('ask !cid about it', SQUAD)).toBeNull()
-    expect(parseAddress('@cid what is next?', SQUAD)).toBeNull()
+    expect(parseAddress('!orin', SQUAD)).toBeNull()
+    expect(parseAddress('ask !orin about it', SQUAD)).toBeNull()
+    expect(parseAddress('@orin what is next?', SQUAD)).toBeNull()
   })
 
   it("takes @ too where it's asked for (the chat app), and reads a name it doesn't know", () => {
-    expect(parseAddress('@cid what is next?', SQUAD, '@!')).toEqual({
-      familiar: 'cid',
+    expect(parseAddress('@orin what is next?', SQUAD, '@!')).toEqual({
+      familiar: 'orin',
       text: 'what is next?'
     })
     expect(addressOf('@Bob hi there', '@!')).toEqual({ name: 'bob', text: 'hi there' })
-    expect(addressOf('@cid', '@!')).toEqual({ name: 'cid', text: '' })
-    expect(addressOf("@cid's thing", '@!')).toBeNull()
-    expect(addressOf('#cid hi', '@!')).toBeNull()
+    expect(addressOf('@orin', '@!')).toEqual({ name: 'orin', text: '' })
+    expect(addressOf("@orin's thing", '@!')).toBeNull()
+    expect(addressOf('#orin hi', '@!')).toBeNull()
   })
 })
 
@@ -132,9 +132,9 @@ describe('compactionTranscript', () => {
         { id: 'u', role: 'user', content: 'hi' },
         { id: 'a', role: 'agent', content: 'y'.repeat(2500) }
       ],
-      'Vivi'
+      'Pip'
     )
-    expect(out.startsWith('Owner: hi\n\nVivi: ')).toBe(true)
+    expect(out.startsWith('Owner: hi\n\nPip: ')).toBe(true)
     expect(out.endsWith('…')).toBe(true)
   })
 

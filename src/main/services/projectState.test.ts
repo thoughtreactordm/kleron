@@ -105,12 +105,12 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
     const dir = path.resolve('/home/u/.kleron/familiars')
     allowAppRoot(dir)
     showOnlyFolder(null)
-    expect(assertWithinWorkspace(path.join(dir, 'vivi.md'))).toBe(path.join(dir, 'vivi.md'))
+    expect(assertWithinWorkspace(path.join(dir, 'pip.md'))).toBe(path.join(dir, 'pip.md'))
     expect(() => assertWithinWorkspace(path.join(dir, '..', 'secrets.json'))).toThrow()
     expect(() => assertWithinWorkspace(`${dir}-evil/x.md`)).toThrow()
     expect(() => assertWithinWorkspace(dir)).toThrow()
     // Relative paths still resolve against a space, never an app root.
-    expect(() => assertWithinWorkspace('vivi.md')).toThrow(/No workspace is open/)
+    expect(() => assertWithinWorkspace('pip.md')).toThrow(/No workspace is open/)
   })
 
   it('accepts a path under any root once a second folder is added', () => {
@@ -145,9 +145,9 @@ describe('checkWithinWorkspace — the non-throwing boundary check (WS26-4)', ()
     const dir = path.resolve('/home/u/.kleron/familiars')
     allowAppRoot(dir)
     showOnlyFolder(null)
-    expect(checkWithinWorkspace(path.join(dir, 'vivi.md'))).toEqual({
+    expect(checkWithinWorkspace(path.join(dir, 'pip.md'))).toEqual({
       ok: true,
-      resolved: path.join(dir, 'vivi.md')
+      resolved: path.join(dir, 'pip.md')
     })
   })
 })

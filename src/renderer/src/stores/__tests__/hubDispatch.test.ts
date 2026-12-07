@@ -100,14 +100,14 @@ describe('Hub dispatch in the window', () => {
 
   it("runs a squad job in main's prepared worktree, unattended, without changing the default mode", async () => {
     const wt = {
-      id: 'vivi-fix-the-flaky-test',
-      branch: 'vivi/fix-the-flaky-test',
-      path: '/projects/b/.claude/worktrees/vivi-fix-the-flaky-test'
+      id: 'pip-fix-the-flaky-test',
+      branch: 'pip/fix-the-flaky-test',
+      path: '/projects/b/.claude/worktrees/pip-fix-the-flaky-test'
     }
     dispatch(
       request({
-        origin: { kind: 'squad-job', familiar: 'vivi', jobId: 'job-1' },
-        title: 'Vivi: Fix the flaky test',
+        origin: { kind: 'squad-job', familiar: 'pip', jobId: 'job-1' },
+        title: 'Pip: Fix the flaky test',
         permissionMode: 'auto',
         worktree: wt
       })
@@ -119,9 +119,9 @@ describe('Hub dispatch in the window', () => {
 
     expect(h.api.chatCreateConversation).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Vivi: Fix the flaky test',
+        title: 'Pip: Fix the flaky test',
         titleManuallySet: true,
-        origin: { kind: 'squad-job', familiar: 'vivi', jobId: 'job-1' }
+        origin: { kind: 'squad-job', familiar: 'pip', jobId: 'job-1' }
       }),
       { spaceId: ID_B }
     )

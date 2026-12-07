@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeSquadTrigger, parseSquadSchedule } from '../../../../shared/familiar/squad'
-import { BUILT_IN_FAMILIARS, builtInFile, CID_BRIEF_SECTION } from '../builtIns'
+import { BUILT_IN_FAMILIARS, builtInFile, ORIN_BRIEF_SECTION } from '../builtIns'
 import {
   parseFamiliarFile,
   withAvatar,
@@ -86,8 +86,8 @@ describe('parseFamiliarFile', () => {
     }
   })
 
-  it('parses every built-in, Vivi and Cid on and the rest off, with P1 triggers only', () => {
-    const on = ['vivi', 'cid']
+  it('parses every built-in, Pip and Orin on and the rest off, with P1 triggers only', () => {
+    const on = ['pip', 'orin']
     for (const builtIn of BUILT_IN_FAMILIARS) {
       const result = parseFamiliarFile(builtIn.id, builtIn.file)
       if (!result.ok) throw new Error(`${builtIn.id}: ${result.error}`)
@@ -192,21 +192,21 @@ describe('describeSquadTrigger', () => {
 })
 
 describe('withSectionSchedule', () => {
-  const cid = builtInFile('cid')!
+  const orin = builtInFile('orin')!
 
   it('moves the trigger that works the section, and nothing else', () => {
-    const next = withSectionSchedule(cid, CID_BRIEF_SECTION, 'mon,wed 07:30')
-    const parsed = parseFamiliarFile('cid', next)
+    const next = withSectionSchedule(orin, ORIN_BRIEF_SECTION, 'mon,wed 07:30')
+    const parsed = parseFamiliarFile('orin', next)
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.familiar.triggers).toEqual([
       'agent-todo',
-      { schedule: 'mon,wed 07:30', section: CID_BRIEF_SECTION }
+      { schedule: 'mon,wed 07:30', section: ORIN_BRIEF_SECTION }
     ])
-    expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(cid)
+    expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(orin)
   })
 
   it('leaves a file with no such trigger as it was', () => {
-    expect(withSectionSchedule(cid, 'Monday hygiene', 'daily 06:00')).toBe(cid)
+    expect(withSectionSchedule(orin, 'Monday hygiene', 'daily 06:00')).toBe(orin)
   })
 })
 
@@ -271,9 +271,9 @@ describe('withEventTrigger', () => {
     expect(triggersOf(withEventTrigger(none, 'ci-failed', true))).toEqual(['ci-failed'])
   })
 
-  it('gives Cid agent-todo back after you take it away', () => {
-    const cid = builtInFile('cid')!
-    const off = withEventTrigger(cid, 'agent-todo', false)
+  it('gives Orin agent-todo back after you take it away', () => {
+    const orin = builtInFile('orin')!
+    const off = withEventTrigger(orin, 'agent-todo', false)
     expect(off).not.toContain('agent-todo\n')
     expect(withEventTrigger(off, 'agent-todo', true)).not.toBe(off)
   })

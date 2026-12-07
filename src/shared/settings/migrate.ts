@@ -183,7 +183,7 @@ const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
  * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
  * chat app's Answer Asks into the squad's keys, in place. Only where the
  * squad's key is unset, so a value picked since is kept. The brief's schedule
- * moves into Cid's file instead, from main (`legacyBriefSchedule`).
+ * moves into Orin's file instead, from main (`legacyBriefSchedule`).
  *
  * The old event switches (`familiar.connector.approval/brief/finished/parked`,
  * and WS37-15's `familiar.connector.events`) aren't carried: WS37-25's
@@ -213,7 +213,7 @@ const BRIEF_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 /**
  * The old brief's schedule as a squad schedule trigger (`weekdays 08:00`,
  * `mon,wed 07:30`), when settings.json holds one that isn't the old default.
- * The default is what Cid's morning pass ships with, so it needs no rewrite.
+ * The default is what Orin's morning pass ships with, so it needs no rewrite.
  * Read before `migrateStoredSettings`, which drops the brief's keys.
  */
 export function legacyBriefSchedule(raw: Record<string, unknown>): string | null {

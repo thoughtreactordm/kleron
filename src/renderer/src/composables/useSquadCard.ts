@@ -1,6 +1,6 @@
 // composables/useSquadCard.ts — a board card's squad chip (spec-familiar-squad
-// U4): "Vivi · next up" with the routing reason as its tooltip, "Routing…",
-// or "Asked you: Cid or Vivi". It reuses KanbanCard's Familiar assignee chip.
+// U4): "Pip · next up" with the routing reason as its tooltip, "Routing…",
+// or "Asked you: Orin or Pip". It reuses KanbanCard's Familiar assignee chip.
 
 import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import type { FamiliarLook } from '@renderer/components/panels/familiar/avatar/expression'

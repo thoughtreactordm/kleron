@@ -78,7 +78,7 @@ export function useHubDispatch(): void {
       ...(picked.agent ? { agentId: picked.agent.id } : {}),
       spaceId,
       origin: request.origin,
-      // A title the dispatcher chose (a squad job's `Vivi: …`) isn't auto-renamed.
+      // A title the dispatcher chose (a squad job's `Pip: …`) isn't auto-renamed.
       ...(request.title ? { fixedTitle: true } : {})
     })
     // A mode that forces isolation runs it in a worktree whatever was asked.

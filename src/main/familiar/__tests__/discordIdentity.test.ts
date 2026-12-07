@@ -15,7 +15,7 @@ const BINDING: ConnectorBinding = {
   pairedAt: 1
 }
 
-const VIVI: ConnectorSpeaker = { id: 'vivi', name: 'Vivi', avatar: { key: 'k1', png: 'UE5H' } }
+const PIP: ConnectorSpeaker = { id: 'pip', name: 'Pip', avatar: { key: 'k1', png: 'UE5H' } }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the fakes' own types
 function setup(over: { refuse?: boolean; cantKeep?: boolean } = {}) {
@@ -77,11 +77,11 @@ afterEach(() => {
 describe('DiscordConnector: Familiar identity', () => {
   it("posts through the Familiar's webhook, made once with its avatar and reused", async () => {
     const { connector, rest, hooks } = setup()
-    await connector.send({ title: '', lines: ['hello'], speaker: VIVI })
-    await connector.send({ title: '', lines: ['again'], speaker: VIVI })
+    await connector.send({ title: '', lines: ['hello'], speaker: PIP })
+    await connector.send({ title: '', lines: ['again'], speaker: PIP })
     expect(rest.createWebhook).toHaveBeenCalledTimes(1)
     expect(rest.createWebhook).toHaveBeenCalledWith(CHANNEL, {
-      name: 'Vivi',
+      name: 'Pip',
       avatar: 'data:image/png;base64,UE5H'
     })
     expect(rest.executeWebhook).toHaveBeenCalledTimes(2)
@@ -91,38 +91,38 @@ describe('DiscordConnector: Familiar identity', () => {
       Record<string, unknown>
     ]
     expect(token).toBe('tok1')
-    expect(payload).toMatchObject({ content: 'hello', username: 'Vivi' })
+    expect(payload).toMatchObject({ content: 'hello', username: 'Pip' })
     expect(payload.allowed_mentions).toEqual({ parse: [] })
     expect(rest.createMessage).not.toHaveBeenCalled()
-    expect(hooks.get(`${CHANNEL}:vivi`)?.avatarUrl).toBe(
+    expect(hooks.get(`${CHANNEL}:pip`)?.avatarUrl).toBe(
       'https://cdn.discordapp.com/avatars/700000000000000001/abc.png'
     )
   })
 
   it('uploads a changed avatar to the same webhook instead of making another', async () => {
     const { connector, rest } = setup()
-    await connector.prepareSpeakers([VIVI])
-    await connector.prepareSpeakers([{ ...VIVI, avatar: { key: 'k2', png: 'TkVX' } }])
+    await connector.prepareSpeakers([PIP])
+    await connector.prepareSpeakers([{ ...PIP, avatar: { key: 'k2', png: 'TkVX' } }])
     expect(rest.createWebhook).toHaveBeenCalledTimes(1)
     expect(rest.modifyWebhook).toHaveBeenCalledWith('700000000000000001', {
-      name: 'Vivi',
+      name: 'Pip',
       avatar: 'data:image/png;base64,TkVX'
     })
   })
 
   it('makes a new webhook when the old one was deleted in Discord', async () => {
     const { connector, rest } = setup()
-    await connector.prepareSpeakers([VIVI])
+    await connector.prepareSpeakers([PIP])
     rest.executeWebhook.mockRejectedValueOnce(new DiscordHttpError(404, 10015, 'Unknown Webhook'))
-    await connector.send({ title: '', lines: ['hi'], speaker: VIVI })
+    await connector.send({ title: '', lines: ['hi'], speaker: PIP })
     expect(rest.createWebhook).toHaveBeenCalledTimes(2)
     expect(rest.executeWebhook).toHaveBeenCalledTimes(2)
   })
 
   it('falls back to the bot with an embed author, and says why once, without Manage Webhooks', async () => {
     const { connector, rest } = setup({ refuse: true })
-    await connector.send({ title: '', lines: ['one'], speaker: VIVI })
-    await connector.send({ title: '', lines: ['two'], speaker: VIVI })
+    await connector.send({ title: '', lines: ['one'], speaker: PIP })
+    await connector.send({ title: '', lines: ['two'], speaker: PIP })
     const posts = rest.createMessage.mock.calls.map((c) => (c as unknown[])[1]) as Record<
       string,
       unknown
@@ -130,7 +130,7 @@ describe('DiscordConnector: Familiar identity', () => {
     // The notice, then both messages from the bot.
     expect(posts).toHaveLength(3)
     expect(String(posts[0].content)).toContain('Manage Webhooks')
-    expect(posts[1].embeds).toEqual([{ author: { name: 'Vivi' }, description: 'one' }])
+    expect(posts[1].embeds).toEqual([{ author: { name: 'Pip' }, description: 'one' }])
     // Refused once: not asked again until WEBHOOK_RETRY_MS has passed.
     expect(rest.createWebhook).toHaveBeenCalledTimes(1)
     expect(rest.executeWebhook).not.toHaveBeenCalled()
@@ -138,7 +138,7 @@ describe('DiscordConnector: Familiar identity', () => {
 
   it("makes no webhook, and the bot posts, when its token can't be kept (WS38-1)", async () => {
     const { connector, rest, hooks } = setup({ cantKeep: true })
-    await connector.send({ title: '', lines: ['hi'], speaker: VIVI })
+    await connector.send({ title: '', lines: ['hi'], speaker: PIP })
     expect(rest.createWebhook).not.toHaveBeenCalled()
     expect(rest.executeWebhook).not.toHaveBeenCalled()
     expect(hooks.size).toBe(0)
@@ -147,16 +147,16 @@ describe('DiscordConnector: Familiar identity', () => {
       unknown
     >[]
     expect(posts).toHaveLength(1)
-    expect(posts[0].embeds).toEqual([{ author: { name: 'Vivi' }, description: 'hi' }])
+    expect(posts[0].embeds).toEqual([{ author: { name: 'Pip' }, description: 'hi' }])
   })
 
   it('posts a message with buttons from the bot, with the webhook avatar as the author icon', async () => {
     const { connector, rest } = setup()
-    await connector.prepareSpeakers([VIVI])
+    await connector.prepareSpeakers([PIP])
     await connector.send({
       title: 'Wants to post',
       lines: ['Job: x'],
-      speaker: VIVI,
+      speaker: PIP,
       mentionOwner: true,
       actions: [{ id: 'ask:1:do', label: 'Send', style: 'primary' }]
     })
@@ -166,7 +166,7 @@ describe('DiscordConnector: Familiar identity', () => {
     expect(payload.embeds).toEqual([
       {
         author: {
-          name: 'Vivi',
+          name: 'Pip',
           icon_url: 'https://cdn.discordapp.com/avatars/700000000000000001/abc.png'
         },
         description: '**Wants to post**\nJob: x'

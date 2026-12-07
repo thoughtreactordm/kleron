@@ -19,11 +19,11 @@ let canSpend: boolean
 beforeAll(() => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'squad-backs-')))
   const home = path.join(tmp, 'home')
-  wt = path.join(tmp, 'repo', '.claude', 'worktrees', 'vivi-fix')
+  wt = path.join(tmp, 'repo', '.claude', 'worktrees', 'pip-fix')
   scratch = path.join(tmp, 'scratch')
   for (const dir of [home, wt, scratch]) fs.mkdirSync(dir, { recursive: true })
   lines = {
-    familiar: 'vivi',
+    familiar: 'pip',
     worktree: wt,
     home,
     tmpDir: scratch,
@@ -38,7 +38,7 @@ afterAll(() => {
 })
 
 const verdict = (call: Partial<ToolGateCall> & { tool: string }): ToolGateVerdict => {
-  branch = branch ?? 'vivi/fix'
+  branch = branch ?? 'pip/fix'
   return hardLineVerdict({ input: {}, cwd: wt, ...call }, lines)
 }
 
@@ -61,22 +61,22 @@ describe('merge (R27: no ask, the PR is in In Review)', () => {
   })
 
   it('hands back a git merge into a branch outside the prefix', () => {
-    branch = 'vivi/fix'
+    branch = 'pip/fix'
     expect(shell('git merge origin/main')).toBeNull()
-    expect(shell('git checkout main && git merge vivi/fix')).toBe('merge')
-    expect(shell('git switch -c release && git merge vivi/fix')).toBe('merge')
-    expect(shell('git checkout vivi/other && git merge vivi/fix')).toBeNull()
+    expect(shell('git checkout main && git merge pip/fix')).toBe('merge')
+    expect(shell('git switch -c release && git merge pip/fix')).toBe('merge')
+    expect(shell('git checkout pip/other && git merge pip/fix')).toBeNull()
     branch = 'main'
-    expect(shell('git merge vivi/fix')).toBe('merge')
+    expect(shell('git merge pip/fix')).toBe('merge')
     // Ending a merge isn't one.
     expect(shell('git merge --abort')).toBeNull()
-    branch = 'vivi/fix'
+    branch = 'pip/fix'
   })
 
   it('hands back a merge in a checkout outside the worktree', () => {
     const main = path.join(tmp, 'repo')
-    expect(shell(`git -C ${main} merge vivi/fix`)).toBe('merge')
-    expect(shell(`cd ${main} && git merge vivi/fix`)).toBe('merge')
+    expect(shell(`git -C ${main} merge pip/fix`)).toBe('merge')
+    expect(shell(`cd ${main} && git merge pip/fix`)).toBe('merge')
   })
 
   it('leaves a file checkout alone', () => {
@@ -137,15 +137,15 @@ describe('post as you', () => {
 
 describe('delete', () => {
   it('hands back git push --delete and an empty-source refspec, with the branch', () => {
-    const v = bash('git push origin --delete vivi/old')
+    const v = bash('git push origin --delete pip/old')
     expect(handedBack(v)).toBe('delete')
-    expect(v.reason).toMatch(/target "branch vivi\/old"/)
-    expect(shell('git push origin :vivi/old')).toBe('delete')
-    expect(shell('git push -d origin vivi/old')).toBe('delete')
+    expect(v.reason).toMatch(/target "branch pip\/old"/)
+    expect(shell('git push origin :pip/old')).toBe('delete')
+    expect(shell('git push -d origin pip/old')).toBe('delete')
   })
 
   it('still refuses a force push outright', () => {
-    expect(shell('git push --force origin vivi/fix')).toMatch(/^refused: .*hard line/)
+    expect(shell('git push --force origin pip/fix')).toMatch(/^refused: .*hard line/)
   })
 
   it('hands back a card delete through the Kleron tool', () => {
@@ -179,7 +179,7 @@ describe('delete', () => {
 
   it('keeps the hard line ahead of the hand-back', () => {
     // A delete in the familiars folder is never handed back to be done for it.
-    expect(shell('rm ~/.kleron/familiars/vivi.md')).toMatch(/^refused: .*modifies itself/)
+    expect(shell('rm ~/.kleron/familiars/pip.md')).toMatch(/^refused: .*modifies itself/)
   })
 })
 
@@ -218,9 +218,9 @@ describe('ask targets', () => {
   })
 
   it('reads delete targets, and says what it takes when it cannot', () => {
-    expect(parseDeleteTarget('branch origin/vivi/old')).toEqual({
+    expect(parseDeleteTarget('branch origin/pip/old')).toEqual({
       kind: 'branch',
-      name: 'vivi/old'
+      name: 'pip/old'
     })
     expect(parseDeleteTarget('card 01M808')).toEqual({ kind: 'card', id: '01M808' })
     expect(parseDeleteTarget('doc spec-old.md')).toEqual({ kind: 'doc', name: 'spec-old' })

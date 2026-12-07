@@ -191,7 +191,7 @@ function shellVerdict(
       }
     }
     // Any other program that names a protected path may write it (`node -e …`,
-    // `python script.py ~/.kleron/familiars/vivi.md`), and so might any program
+    // `python script.py ~/.kleron/familiars/pip.md`), and so might any program
     // started inside one.
     const inside = protectedHit('.', dir, lines)
     if (inside) return selfWrite(dir, inside)

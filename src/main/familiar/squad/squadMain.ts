@@ -285,6 +285,7 @@ function startSquad(): Running {
     space: getSpaceEntry,
     familiarsSkip,
     card: readCard,
+    verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     updateCard: updateBoardCard,
     memory: squadMemory(),
     fileCard: async (spaceId, input) => {

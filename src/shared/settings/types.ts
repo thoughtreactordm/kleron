@@ -838,7 +838,7 @@ export interface SettingsSchema {
   // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
   /** A Familiar asks you something */
   'familiar.notify.needsYou': boolean
-  /** Cid's morning pass is ready */
+  /** Orin's morning pass is ready */
   'familiar.notify.brief': boolean
   /** A job finished */
   'familiar.notify.done': boolean

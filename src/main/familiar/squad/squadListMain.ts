@@ -23,7 +23,7 @@ import { settingsService } from '../../services/SettingsService'
 import { hostCompletion } from '../../services/delegate'
 import { broadcast } from '../../services/windowBroadcast'
 import { handleIpc } from '../../ipc/typedIpc'
-import { BUILT_IN_FAMILIARS, CID_BRIEF_SECTION } from './builtIns'
+import { BUILT_IN_FAMILIARS, ORIN_BRIEF_SECTION } from './builtIns'
 import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
 import { withOn } from './familiarFile'
 import type { SquadHost } from './SquadHost'
@@ -193,8 +193,8 @@ export function installListIpc(current: () => ListedSquad | null): void {
 }
 
 /**
- * The old Familiar's brief schedule becomes Cid's morning pass (spec-familiar-squad
- * §10.1). Runs once, on the launch that migrated settings.json; a Cid file you've
+ * The old Familiar's brief schedule becomes Orin's morning pass (spec-familiar-squad
+ * §10.1). Runs once, on the launch that migrated settings.json; an Orin file you've
  * already reworded keeps its own schedule. Called once the roster has loaded:
  * the running one's first load, or the cold one while the squad is off.
  */
@@ -203,9 +203,9 @@ export async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster
   if (!schedule) return
   try {
     const roster = await from
-    if (!roster.squad.familiars.some((f) => f.id === 'cid')) return
-    await roster.setSectionSchedule('cid', CID_BRIEF_SECTION, schedule)
+    if (!roster.squad.familiars.some((f) => f.id === 'orin')) return
+    await roster.setSectionSchedule('orin', ORIN_BRIEF_SECTION, schedule)
   } catch (err) {
-    console.warn("[squad] couldn't move the brief's schedule into cid.md:", err)
+    console.warn("[squad] couldn't move the brief's schedule into orin.md:", err)
   }
 }

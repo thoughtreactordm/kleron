@@ -137,7 +137,7 @@ function harness(db = openDb()): Harness {
     db,
     store: new SquadStore(db as unknown as FamiliarDb),
     host: null as unknown as SquadHost,
-    squad: { familiars: [familiar('vivi'), familiar('cid')], broken: [], removedBuiltIns: [] },
+    squad: { familiars: [familiar('pip'), familiar('orin')], broken: [], removedBuiltIns: [] },
     caps: {
       maxDomains: 10,
       maxConcurrent: 2,
@@ -255,7 +255,7 @@ const running = (over: Partial<JobChatState> = {}): JobChatState => ({
 const job = (id: string): Job => h.store.getJob(id)!
 
 /** Queue a message job and let the pump settle. */
-async function queue(familiarId = 'vivi', message = 'Fix the flaky test'): Promise<Job> {
+async function queue(familiarId = 'pip', message = 'Fix the flaky test'): Promise<Job> {
   const j = await h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
   await h.host.pump()
   return job(j.id)
@@ -275,28 +275,28 @@ describe('starting a job', () => {
     const j = await queue()
     expect(j.state).toBe('running')
     expect(j.chatId).toBe('chat-1')
-    expect(j.branch).toBe('vivi/fix-the-flaky-test')
-    expect(j.worktree).toBe('/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test')
+    expect(j.branch).toBe('pip/fix-the-flaky-test')
+    expect(j.worktree).toBe('/projects/kleron/.claude/worktrees/pip-fix-the-flaky-test')
     expect(j.brand).toBe('claude')
     expect(j.paid).toBe(false)
     expect(h.dispatched[0]).toMatchObject({
-      origin: { kind: 'squad-job', familiar: 'vivi', jobId: j.id },
+      origin: { kind: 'squad-job', familiar: 'pip', jobId: j.id },
       entry: SPACE,
-      title: 'Vivi: Fix the flaky test',
+      title: 'Pip: Fix the flaky test',
       permissionMode: 'auto',
-      worktree: { branch: 'vivi/fix-the-flaky-test' }
+      worktree: { branch: 'pip/fix-the-flaky-test' }
     })
   })
 
   it('puts the playbook, then the card, in the job brief', async () => {
-    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
-    expect(j.branch).toBe('vivi/ws9-4-dock-tabs')
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
+    expect(j.branch).toBe('pip/ws9-4-dock-tabs')
     expect(j.trigger).toBe('agent-todo')
     await h.host.pump()
     const prompt = h.dispatched[0].prompt
-    expect(prompt.indexOf('vivi works carefully')).toBeLessThan(prompt.indexOf('WS9-4: Dock tabs'))
+    expect(prompt.indexOf('pip works carefully')).toBeLessThan(prompt.indexOf('WS9-4: Dock tabs'))
     expect(prompt).toContain('Make the tabs dock.')
-    expect(prompt).toContain('Push only your own `vivi/*` branches')
+    expect(prompt).toContain('Push only your own `pip/*` branches')
   })
 
   it("takes the branch dispatch actually cut (a collision's -2)", async () => {
@@ -307,11 +307,11 @@ describe('starting a job', () => {
         ? { ...out, prepared: { ...out.prepared, branch: `${out.prepared.branch}-2` } }
         : out
     }
-    expect((await queue()).branch).toBe('vivi/fix-the-flaky-test-2')
+    expect((await queue()).branch).toBe('pip/fix-the-flaky-test-2')
   })
 
   it("passes the Familiar's own agent as brand and model", async () => {
-    h.squad.familiars[0] = familiar('vivi', { agent: 'openai:gpt-5.3-codex' })
+    h.squad.familiars[0] = familiar('pip', { agent: 'openai:gpt-5.3-codex' })
     await queue()
     expect(h.dispatched[0]).toMatchObject({ agent: 'openai', model: 'gpt-5.3-codex' })
   })
@@ -321,13 +321,13 @@ describe('starting a job', () => {
       h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })
     ).rejects.toThrow(/No Familiar/)
     await expect(
-      h.host.startJob({ familiar: 'vivi', spaceId: 'gone', message: 'x' })
+      h.host.startJob({ familiar: 'pip', spaceId: 'gone', message: 'x' })
     ).rejects.toThrow(/No space/)
     await expect(
-      h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'x' })
+      h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'x' })
     ).rejects.toThrow(/No card/)
     await expect(
-      h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: ' ' })
+      h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: ' ' })
     ).rejects.toThrow(/card or a message/)
   })
 
@@ -359,35 +359,35 @@ describe('starting a job', () => {
 
 describe('caps (§5): each one holds the job with a reason', () => {
   it('a Familiar switched off', async () => {
-    h.squad.familiars[0] = familiar('vivi', { on: false })
+    h.squad.familiars[0] = familiar('pip', { on: false })
     const j = await queue()
-    expect(j).toMatchObject({ state: 'queued', waitReason: 'Vivi is switched off' })
+    expect(j).toMatchObject({ state: 'queued', waitReason: 'Pip is switched off' })
     expect(h.dispatched).toHaveLength(0)
   })
 
   it('domains switched on', async () => {
     h.caps.maxDomains = 1
-    const j = await queue('cid')
+    const j = await queue('orin')
     expect(j.waitReason).toBe('Over the 1-domain cap: switch a Familiar off first')
   })
 
   it('one job per Familiar', async () => {
     h.chats.set('chat-1', running())
     await queue()
-    const second = await queue('vivi', 'Another thing')
-    expect(second).toMatchObject({ state: 'queued', waitReason: 'Vivi is already working a job' })
+    const second = await queue('pip', 'Another thing')
+    expect(second).toMatchObject({ state: 'queued', waitReason: 'Pip is already working a job' })
   })
 
   it('jobs running at once', async () => {
     h.caps.maxConcurrent = 1
     h.chats.set('chat-1', running())
-    await queue('vivi')
-    const second = await queue('cid')
+    await queue('pip')
+    const second = await queue('orin')
     expect(second.waitReason).toBe('1 jobs are already running (the cap)')
   })
 
   it('the quota reserve on the agent’s subscription window', async () => {
-    h.squad.familiars[0] = familiar('vivi', { agent: 'claude' })
+    h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
     h.usage.set('claude', {
       windows: [
         {
@@ -414,28 +414,28 @@ describe('caps (§5): each one holds the job with a reason', () => {
   })
 
   it('the shared weekly allowance, for API-billed brands', async () => {
-    h.squad.familiars[1] = familiar('cid', { agent: 'openrouter:some-model' })
+    h.squad.familiars[1] = familiar('orin', { agent: 'openrouter:some-model' })
     h.dispatchResult = (input) =>
       ({
         ...(harness().dispatchResult(input) as object),
         brand: 'openrouter'
       }) as HubDispatchOutcome
     h.chats.set('chat-1', running({ costUsd: 6 }))
-    const first = await queue('cid')
+    const first = await queue('orin')
     expect(first.paid).toBe(true)
     await h.host.pump()
     expect(job(first.id).costUsd).toBe(6)
 
-    h.squad.familiars[0] = familiar('vivi', { agent: 'openrouter:some-model' })
-    const second = await queue('vivi')
+    h.squad.familiars[0] = familiar('pip', { agent: 'openrouter:some-model' })
+    const second = await queue('pip')
     expect(second.waitReason).toBe("This week's $5 allowance is spent ($6.00)")
   })
 
   it('a pause parks the job instead of queueing it', async () => {
-    h.host.pause('vivi')
+    h.host.pause('pip')
     const j = await queue()
-    expect(j).toMatchObject({ state: 'parked', parkedBy: 'pause', waitReason: 'Vivi is paused' })
-    const other = await queue('cid')
+    expect(j).toMatchObject({ state: 'parked', parkedBy: 'pause', waitReason: 'Pip is paused' })
+    const other = await queue('orin')
     expect(other.state).toBe('running')
   })
 })
@@ -583,11 +583,11 @@ describe('park and resume', () => {
   })
 
   it('a Familiar pause leaves the others running', async () => {
-    const v = await queue('vivi')
-    const c = await queue('cid')
+    const v = await queue('pip')
+    const c = await queue('orin')
     h.chats.set('chat-1', running())
     h.chats.set('chat-2', running())
-    h.host.pause('vivi')
+    h.host.pause('pip')
     expect(job(v.id).state).toBe('parked')
     expect(job(c.id).state).toBe('running')
   })
@@ -596,8 +596,8 @@ describe('park and resume', () => {
 /** Both Familiars on an API-billed brand. */
 function paidSquad(): void {
   h.squad.familiars = [
-    familiar('vivi', { agent: 'openrouter:some-model' }),
-    familiar('cid', { agent: 'openrouter:some-model' })
+    familiar('pip', { agent: 'openrouter:some-model' }),
+    familiar('orin', { agent: 'openrouter:some-model' })
   ]
   const base = h.dispatchResult
   h.dispatchResult = (input) => ({ ...base(input), brand: 'openrouter' }) as HubDispatchOutcome
@@ -609,7 +609,7 @@ describe('asks (WS37-4)', () => {
     h.chats.set('chat-1', running())
     const ask = h.host.fileAsk(j.id, { kind: 'post', target: 'pr 42', draft: 'Looks good' })
     expect(ask).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       raisedBy: 'job',
       state: 'open',
       ask: { kind: 'post', jobId: j.id, target: 'pr 42', draft: 'Looks good' }
@@ -655,11 +655,11 @@ describe('asks (WS37-4)', () => {
     const del = h.host.fileAsk(j.id, {
       kind: 'delete',
       what: 'My merged branch',
-      target: 'branch vivi/old'
+      target: 'branch pip/old'
     })
     await h.host.actOnAsk(del.id, 'do')
     expect(h.acted).toEqual([
-      { kind: 'remove', jobId: j.id, target: { kind: 'branch', name: 'vivi/old' } }
+      { kind: 'remove', jobId: j.id, target: { kind: 'branch', name: 'pip/old' } }
     ])
 
     const mail = h.host.fileAsk(j.id, { kind: 'post', target: 'me@example.com', draft: 'Hi' })
@@ -698,10 +698,10 @@ describe('asks (WS37-4)', () => {
 
   it('each job the allowance holds raises its own spend ask (U18)', async () => {
     paidSquad()
-    const first = await queue('vivi')
+    const first = await queue('pip')
     h.chats.set('chat-1', running({ costUsd: 6 }))
     await h.host.pump()
-    const second = await queue('cid')
+    const second = await queue('orin')
     expect(job(second.id)).toMatchObject({
       state: 'queued',
       waitReason: "This week's $5 allowance is spent ($6.00)"
@@ -756,7 +756,7 @@ describe('card lifecycle (WS37-6)', () => {
     const asks = h.host.asks()
     expect(asks).toHaveLength(1)
     expect(asks[0]).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       raisedBy: 'host',
       ask: { kind: 'stuck', jobId: j.id }
     })
@@ -882,13 +882,13 @@ describe('schedule slots (WS37-18)', () => {
   const SLOT = Date.parse('2026-11-23T09:00:00')
 
   const slot = async (trigger: { schedule: string; section?: string } = MONDAY): Promise<Job> =>
-    h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
+    h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
 
   it('works the named playbook section in the space, on a dated branch', async () => {
     const j = await slot()
     expect(j.trigger).toEqual(MONDAY)
     expect(j.title).toBe('Monday hygiene')
-    expect(j.branch).toBe('vivi/monday-hygiene-2026-11-23')
+    expect(j.branch).toBe('pip/monday-hygiene-2026-11-23')
     await h.host.pump()
     const prompt = h.dispatched[0].prompt
     expect(prompt).toContain('## Scheduled: Monday hygiene (mon 09:00)')
@@ -1006,7 +1006,7 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
     expect(h.transitions.at(-1)).toBe('stuck>taken-over')
 
     h.caps.maxConcurrent = 0
-    const waiting = await queue('cid')
+    const waiting = await queue('orin')
     expect(waiting.state).toBe('queued')
     await expect(h.host.takeOver(waiting.id)).rejects.toThrow(/hasn't started/)
   })
@@ -1014,7 +1014,7 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
 
 describe('landing on the workstream integration branch', () => {
   async function finishCardJob(): Promise<Job> {
-    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
     h.chats.set('chat-1', {
       report: { status: 'done', reply: 'Docked the tabs.' },
@@ -1029,7 +1029,7 @@ describe('landing on the workstream integration branch', () => {
 
   it('cuts the worktree from the base and tells the job not to open a PR', async () => {
     h.cardBase = 'ws9/integration'
-    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBe('ws9/integration')
     expect(j.brief).toMatch(/cut from `ws9\/integration`/)
     expect(j.brief).toMatch(/don't open a pull request/)
@@ -1039,7 +1039,7 @@ describe('landing on the workstream integration branch', () => {
   })
 
   it('without a base, a card job keeps the PR flow', async () => {
-    const j = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBeUndefined()
     expect(j.brief).toMatch(/open a pull request and put its link/)
     await h.host.pump()
@@ -1122,7 +1122,7 @@ describe('memory (WS37-19)', () => {
     })
     if (!('asked' in out)) throw new Error('expected an ask')
     expect(out.asked).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       state: 'open',
       ask: { kind: 'memory', op: 'add', entry: { scope: { kind: 'you' } } }
     })
@@ -1140,7 +1140,7 @@ describe('memory (WS37-19)', () => {
 
   it('a Hub job names the space its space note is about, as a thread does (U34)', async () => {
     const j = await h.host.startJob({
-      familiar: 'cid',
+      familiar: 'orin',
       spaceId: HUB_JOB_SPACE,
       schedule: {
         trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' },
@@ -1166,7 +1166,7 @@ describe('memory (WS37-19)', () => {
   })
 
   it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
-    const out = await h.host.threadRemember('vivi', SPACE.id, {
+    const out = await h.host.threadRemember('pip', SPACE.id, {
       op: 'add',
       scope: 'space',
       type: 'preference',
@@ -1174,7 +1174,7 @@ describe('memory (WS37-19)', () => {
     })
     if (!('landed' in out)) throw new Error('expected the note to land')
     expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
-    expect(h.host.threadMemory('vivi').map((e) => e.id)).toEqual([out.landed.id])
+    expect(h.host.threadMemory('pip').map((e) => e.id)).toEqual([out.landed.id])
 
     const j = await queue()
     const prompt = h.dispatched[0].prompt
@@ -1189,13 +1189,13 @@ describe('memory (WS37-19)', () => {
   })
 
   it('the nudge lists its own notes unused for 20 of its jobs, counted by jobs (U26)', async () => {
-    const stale = await h.host.threadRemember('vivi', null, {
+    const stale = await h.host.threadRemember('pip', null, {
       op: 'add',
       scope: 'familiar',
       type: 'fact',
       summary: 'The old CI runner'
     })
-    const fresh = await h.host.threadRemember('vivi', null, {
+    const fresh = await h.host.threadRemember('pip', null, {
       op: 'add',
       scope: 'familiar',
       type: 'fact',
@@ -1203,16 +1203,16 @@ describe('memory (WS37-19)', () => {
     })
     if (!('landed' in stale) || !('landed' in fresh)) throw new Error('expected notes')
     clock += 1_000
-    // 20 of Vivi's jobs ran since; the fresh one was recalled after the first of them.
+    // 20 of Pip's jobs ran since; the fresh one was recalled after the first of them.
     for (let i = 0; i < 20; i++) {
       h.store.insertJob({
         id: `past-${i}`,
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: SPACE.id,
         trigger: 'message',
         title: `Past job ${i}`,
         brief: '# Job brief',
-        branch: `vivi/past-${i}`,
+        branch: `pip/past-${i}`,
         worktree: null,
         chatId: null,
         state: 'done',
@@ -1225,7 +1225,7 @@ describe('memory (WS37-19)', () => {
       })
       if (i === 0) {
         clock += 10
-        await h.host.threadRecall('vivi', [fresh.landed.id])
+        await h.host.threadRecall('pip', [fresh.landed.id])
       }
     }
     clock += 1_000
@@ -1239,7 +1239,7 @@ describe('memory (WS37-19)', () => {
 
   it('cuts the Memory section at about 1.5k tokens, and counts the rest', async () => {
     for (let i = 0; i < 40; i++) {
-      await h.host.threadRemember('vivi', null, {
+      await h.host.threadRemember('pip', null, {
         op: 'add',
         scope: 'familiar',
         type: 'lesson',
@@ -1268,12 +1268,12 @@ describe('memory (WS37-19)', () => {
   })
 })
 
-describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
+describe("Orin's cross-space brief: one Hub job (WS37-26)", () => {
   const BRIEF = { schedule: 'weekdays 08:00', section: 'Morning pass' }
   const SLOT = Date.parse('2026-11-23T08:00:00Z')
   const brief = async (): Promise<Job> =>
     h.host.startJob({
-      familiar: 'cid',
+      familiar: 'orin',
       spaceId: HUB_JOB_SPACE,
       schedule: { trigger: BRIEF, slot: SLOT }
     })
@@ -1289,8 +1289,8 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     await h.host.pump()
     expect(h.dispatched).toHaveLength(0)
     expect(h.hubDispatched[0]).toMatchObject({
-      origin: { kind: 'squad-job', familiar: 'cid', jobId: j.id },
-      title: 'Cid: Morning pass',
+      origin: { kind: 'squad-job', familiar: 'orin', jobId: j.id },
+      title: 'Orin: Morning pass',
       permissionMode: 'auto'
     })
     expect(h.hubDispatched[0]).not.toHaveProperty('worktree')
@@ -1299,7 +1299,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
 
   it("briefs it with every space's asks, waiting chats and overnight results", async () => {
     // Overnight: one PR opened, one stuck, both in the space.
-    const pr = await queue('vivi', 'Fix the flaky test')
+    const pr = await queue('pip', 'Fix the flaky test')
     h.chats.set(
       pr.chatId!,
       running({
@@ -1336,7 +1336,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     await h.host.pump()
     expect(job(j.id)).toMatchObject({ state: 'done' })
     expect(job(j.id).prUrl).toBeUndefined()
-    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'cid' })
+    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'orin' })
     const summary = await h.host.summary(h.squad.familiars)
     expect(summary.brief?.body).toBe(body)
     // Tomorrow, it is no longer today's brief.
@@ -1347,7 +1347,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
   it("folds a slot into the brief job that hasn't ended", async () => {
     h.squad = {
       ...h.squad,
-      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'cid' }))
+      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'orin' }))
     }
     const first = await brief()
     expect((await brief()).id).toBe(first.id)
@@ -1355,11 +1355,11 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
 
   it('runs only the brief in the Hub', async () => {
     await expect(
-      h.host.startJob({ familiar: 'vivi', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
+      h.host.startJob({ familiar: 'pip', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
     ).rejects.toThrow(/Only the morning brief runs in the Hub/)
     await expect(
       h.host.startJob({
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: HUB_JOB_SPACE,
         schedule: { trigger: BRIEF, slot: SLOT }
       })
@@ -1370,7 +1370,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
 describe('card git auto-capture (WS50-4)', () => {
   it('writes branch on worktree creation and prUrl on PR detection back onto the bound card', async () => {
     const j = await h.host.startJob({
-      familiar: 'vivi',
+      familiar: 'pip',
       spaceId: SPACE.id,
       cardId: 'card-1'
     })
@@ -1402,7 +1402,7 @@ describe('card git auto-capture (WS50-4)', () => {
     try {
       h.cardUpdateError = new Error('disk full')
       const j = await h.host.startJob({
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: SPACE.id,
         cardId: 'card-1'
       })

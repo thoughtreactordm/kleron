@@ -477,7 +477,7 @@ export const squadMessage = defineTool({
     familiar: z
       .string()
       .optional()
-      .describe('The Familiar\'s id, only when the owner named one (e.g. "vivi")')
+      .describe('The Familiar\'s id, only when the owner named one (e.g. "pip")')
   },
   gate: gateSquadMessage,
   async handler(args) {

@@ -19,7 +19,7 @@ function entry(id: string, over: Partial<SquadMemoryEntry> = {}): SquadMemoryEnt
   return {
     id,
     type: 'lesson',
-    scope: { kind: 'familiar', familiar: 'vivi' },
+    scope: { kind: 'familiar', familiar: 'pip' },
     summary: `note ${id}`,
     createdAt: T0,
     ...over
@@ -30,7 +30,7 @@ describe('memory scopes', () => {
   it('maps scopes to folders and back', () => {
     for (const scope of [
       { kind: 'you' as const },
-      { kind: 'familiar' as const, familiar: 'vivi' },
+      { kind: 'familiar' as const, familiar: 'pip' },
       { kind: 'space' as const, spaceId: '01JSPACE' }
     ]) {
       expect(memoryScopeOf(memoryScopeDir(scope))).toEqual(scope)
@@ -45,7 +45,7 @@ describe('matchMemory', () => {
     entry('own-old', { usedAt: T0 + 1 }),
     entry('own-new', { usedAt: T0 + 5 }),
     entry('own-never'),
-    entry('cid', { scope: { kind: 'familiar', familiar: 'cid' } }),
+    entry('orin', { scope: { kind: 'familiar', familiar: 'orin' } }),
     entry('you', { scope: { kind: 'you' } }),
     entry('here', { scope: { kind: 'space', spaceId: 's1' } }),
     entry('elsewhere', { scope: { kind: 'space', spaceId: 's2' } }),
@@ -57,7 +57,7 @@ describe('matchMemory', () => {
 
   it('keeps entries in scope whose keys overlap the card, "about you" first, then by usedAt', () => {
     const ids = matchMemory(entries, {
-      familiar: 'vivi',
+      familiar: 'pip',
       spaceId: 's1',
       card: {
         workstream: 'ws37',
@@ -73,13 +73,13 @@ describe('matchMemory', () => {
   })
 
   it('matches keyless entries without a card, and no space entries without a space', () => {
-    const ids = matchMemory(entries, { familiar: 'vivi' }).map((e) => e.id)
+    const ids = matchMemory(entries, { familiar: 'pip' }).map((e) => e.id)
     expect(ids).toEqual(['you', 'own-new', 'own-old', 'own-never'])
   })
 
   it("doesn't take a path key's prefix for a match on a sibling", () => {
     const ids = matchMemory([entry('p', { keys: ['src/main'] })], {
-      familiar: 'vivi',
+      familiar: 'pip',
       card: { paths: ['src/mainly.ts'] }
     })
     expect(ids).toEqual([])
@@ -94,9 +94,9 @@ describe('memory files', () => {
       usedAt: T0 + 60_000
     })
     const raw = serializeMemoryEntry(e)
-    expect(raw).toContain('scope: vivi')
+    expect(raw).toContain('scope: pip')
     expect(raw).toContain('createdAt: 2026-11-20T10:00:00.000Z')
-    expect(parseMemoryFile('vivi', '01ABC', raw, 0)).toEqual({ ok: true, entry: e })
+    expect(parseMemoryFile('pip', '01ABC', raw, 0)).toEqual({ ok: true, entry: e })
   })
 
   it('reads a hand-written file: a string key, a plain date, no createdAt', () => {
@@ -119,7 +119,7 @@ describe('memory files', () => {
   })
 
   it('rejects bad frontmatter with why', () => {
-    const bad = (raw: string, dir = 'vivi', id = 'x'): string => {
+    const bad = (raw: string, dir = 'pip', id = 'x'): string => {
       const out = parseMemoryFile(dir, id, raw, 0)
       return out.ok ? 'ok' : out.error
     }
@@ -154,7 +154,7 @@ describe('SquadMemory', () => {
     memory.apply(
       await memory.plan({
         op: 'add',
-        familiar: 'vivi',
+        familiar: 'pip',
         scope: 'familiar',
         type: 'fact',
         summary,
@@ -164,8 +164,8 @@ describe('SquadMemory', () => {
 
   it('writes one file per entry under its scope', async () => {
     const e = await add('Main is green on Mondays', { keys: ['ws37'], body: 'Check CI.' })
-    const raw = await fs.readFile(path.join(dir, 'vivi', `${e.id}.md`), 'utf8')
-    expect(raw).toMatch(/^---\ntype: fact\nscope: vivi\nkeys:\n {2}- ws37\nsummary: Main is green/)
+    const raw = await fs.readFile(path.join(dir, 'pip', `${e.id}.md`), 'utf8')
+    expect(raw).toMatch(/^---\ntype: fact\nscope: pip\nkeys:\n {2}- ws37\nsummary: Main is green/)
     expect(raw.trimEnd().endsWith('Check CI.')).toBe(true)
     expect(await memory.list()).toEqual([e])
   })
@@ -173,12 +173,12 @@ describe('SquadMemory', () => {
   it('skips a broken hand-edited file with a warning, keeping the rest', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const good = await add('Good note')
-    await fs.writeFile(path.join(dir, 'vivi', 'broken.md'), '---\ntype: [oops\n---\n')
+    await fs.writeFile(path.join(dir, 'pip', 'broken.md'), '---\ntype: [oops\n---\n')
     await fs.mkdir(path.join(dir, 'Not A Scope'))
     await fs.writeFile(path.join(dir, 'Not A Scope', 'x.md'), '---\ntype: fact\nsummary: s\n---\n')
     expect(await memory.list()).toEqual([good])
     expect(warn).toHaveBeenCalledTimes(2)
-    expect(await memory.match({ familiar: 'vivi' })).toEqual([good])
+    expect(await memory.match({ familiar: 'pip' })).toEqual([good])
   })
 
   it('lists nothing before the folder exists', async () => {
@@ -189,15 +189,15 @@ describe('SquadMemory', () => {
     for (let i = 0; i < SQUAD_MEMORY_CAP; i++) await add(`note ${i}`)
     await expect(add('one too many')).rejects.toThrow(/merge or retire one first/)
     // Another Familiar's cap and "about you" are their own.
-    await expect(add('cid note', { familiar: 'cid' })).resolves.toBeTruthy()
+    await expect(add('orin note', { familiar: 'orin' })).resolves.toBeTruthy()
     await expect(add('about you', { scope: 'you' })).resolves.toBeTruthy()
 
-    const first = (await memory.match({ familiar: 'vivi' })).find(
+    const first = (await memory.match({ familiar: 'pip' })).find(
       (e) => e.scope.kind === 'familiar'
     )!
-    const retire = await memory.plan({ op: 'retire', familiar: 'vivi', id: first.id })
+    const retire = await memory.plan({ op: 'retire', familiar: 'pip', id: first.id })
     await memory.apply(retire)
-    expect(await memory.countOf('vivi')).toBe(SQUAD_MEMORY_CAP - 1)
+    expect(await memory.countOf('pip')).toBe(SQUAD_MEMORY_CAP - 1)
     await expect(add('fits now')).resolves.toBeTruthy()
   })
 
@@ -205,14 +205,14 @@ describe('SquadMemory', () => {
     for (let i = 0; i < SQUAD_MEMORY_CAP - 1; i++) await add(`note ${i}`)
     const a = await memory.plan({
       op: 'add',
-      familiar: 'vivi',
+      familiar: 'pip',
       scope: 'familiar',
       type: 'fact',
       summary: 'a'
     })
     const b = await memory.plan({
       op: 'add',
-      familiar: 'vivi',
+      familiar: 'pip',
       scope: 'familiar',
       type: 'fact',
       summary: 'b'
@@ -225,19 +225,19 @@ describe('SquadMemory', () => {
   it('updates the fields given and keeps the rest; retiring removes the file', async () => {
     const e = await add('Old summary', { keys: ['ws37'], body: 'Body' })
     const updated = await memory.apply(
-      await memory.plan({ op: 'update', familiar: 'vivi', id: e.id, summary: 'New summary' })
+      await memory.plan({ op: 'update', familiar: 'pip', id: e.id, summary: 'New summary' })
     )
     expect(updated).toEqual({ ...e, summary: 'New summary' })
     expect(await memory.list()).toEqual([updated])
 
-    await memory.apply(await memory.plan({ op: 'retire', familiar: 'vivi', id: e.id }))
+    await memory.apply(await memory.plan({ op: 'retire', familiar: 'pip', id: e.id }))
     expect(await memory.list()).toEqual([])
-    await expect(fs.stat(path.join(dir, 'vivi', `${e.id}.md`))).rejects.toThrow()
+    await expect(fs.stat(path.join(dir, 'pip', `${e.id}.md`))).rejects.toThrow()
   })
 
   it("refuses writes to entries the job can't see", async () => {
-    const theirs = await add('Cid only', { familiar: 'cid' })
-    await expect(memory.plan({ op: 'retire', familiar: 'vivi', id: theirs.id })).rejects.toThrow(
+    const theirs = await add('Orin only', { familiar: 'orin' })
+    await expect(memory.plan({ op: 'retire', familiar: 'pip', id: theirs.id })).rejects.toThrow(
       /No entry/
     )
     await fs.mkdir(path.join(dir, 'space.s1'))
@@ -246,7 +246,7 @@ describe('SquadMemory', () => {
       '---\ntype: fact\nsummary: s\n---\n'
     )
     await expect(
-      memory.plan({ op: 'update', familiar: 'vivi', spaceId: 's2', id: 'shared', summary: 'x' })
+      memory.plan({ op: 'update', familiar: 'pip', spaceId: 's2', id: 'shared', summary: 'x' })
     ).rejects.toThrow(/No entry/)
   })
 
@@ -259,12 +259,12 @@ describe('SquadMemory', () => {
     })
     expect(e.scope).toEqual({ kind: 'space', spaceId: 's1' })
     await expect(fs.stat(path.join(dir, 'space.s1', `${e.id}.md`))).resolves.toBeTruthy()
-    // Cid's next job in that space sees it; one elsewhere doesn't.
-    expect((await memory.match({ familiar: 'cid', spaceId: 's1' })).map((m) => m.id)).toEqual([
+    // Orin's next job in that space sees it; one elsewhere doesn't.
+    expect((await memory.match({ familiar: 'orin', spaceId: 's1' })).map((m) => m.id)).toEqual([
       e.id
     ])
-    expect(await memory.match({ familiar: 'cid', spaceId: 's2' })).toEqual([])
-    expect(await memory.match({ familiar: 'cid', spaceId: ANY_SPACE })).toHaveLength(1)
+    expect(await memory.match({ familiar: 'orin', spaceId: 's2' })).toEqual([])
+    expect(await memory.match({ familiar: 'orin', spaceId: ANY_SPACE })).toHaveLength(1)
     // A space add needs a space: a thread that named none has only ANY_SPACE.
     await expect(add('nowhere', { scope: 'space', spaceId: ANY_SPACE })).rejects.toThrow(
       /needs its space/
@@ -272,7 +272,7 @@ describe('SquadMemory', () => {
     const updated = await memory.apply(
       await memory.plan({
         op: 'update',
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: ANY_SPACE,
         id: e.id,
         summary: 'Always use pnpm in this repo'
@@ -288,18 +288,18 @@ describe('SquadMemory', () => {
   it('recall returns bodies by id and moves usedAt', async () => {
     const e = await add('Recall me', { body: 'The body.' })
     clock = T0 + 3_600_000
-    const out = await memory.recall('vivi', null, [e.id, 'nope'])
+    const out = await memory.recall('pip', null, [e.id, 'nope'])
     expect(out.missing).toEqual(['nope'])
     expect(out.entries).toEqual([{ ...e, usedAt: clock }])
     expect((await memory.list())[0].usedAt).toBe(clock)
     // Another Familiar's job can't read it.
-    expect((await memory.recall('cid', null, [e.id])).missing).toEqual([e.id])
+    expect((await memory.recall('orin', null, [e.id])).missing).toEqual([e.id])
   })
 
   it('forget deletes the file you name, and only paths inside its folder (U27)', async () => {
     const e = await add('Forget me')
     const keep = await add('Keep me')
-    expect(memory.fileFor(e)).toBe(path.join(dir, 'vivi', `${e.id}.md`))
+    expect(memory.fileFor(e)).toBe(path.join(dir, 'pip', `${e.id}.md`))
     await memory.forget({ id: e.id, scope: e.scope })
     expect(await memory.list()).toEqual([keep])
     // Already gone is fine.
@@ -316,9 +316,9 @@ describe('SquadMemory', () => {
     memory = new SquadMemory(dir, () => clock, onWrite)
     const e = await add('Watched')
     expect(onWrite).toHaveBeenCalledTimes(1)
-    await memory.recall('vivi', null, [e.id])
+    await memory.recall('pip', null, [e.id])
     expect(onWrite).toHaveBeenCalledTimes(2)
-    await memory.recall('vivi', null, ['nope'])
+    await memory.recall('pip', null, ['nope'])
     expect(onWrite).toHaveBeenCalledTimes(2)
     await memory.forget(e)
     expect(onWrite).toHaveBeenCalledTimes(3)

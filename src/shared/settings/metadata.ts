@@ -2889,7 +2889,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "When Cid's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
+      "When Orin's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },

@@ -688,7 +688,7 @@ describe('legacyBriefSchedule', () => {
 
   it("is null when there's nothing to move", () => {
     expect(legacyBriefSchedule({})).toBeNull()
-    // The old default is what Cid ships with.
+    // The old default is what Orin ships with.
     expect(legacyBriefSchedule({ 'familiar.brief.time': '08:00' })).toBeNull()
     expect(legacyBriefSchedule({ 'familiar.brief.weekdays': [] })).toBeNull()
   })

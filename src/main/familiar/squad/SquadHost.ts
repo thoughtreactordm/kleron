@@ -335,13 +335,15 @@ export class SquadHost {
       if (!card) throw new Error(`No card "${input.cardId}" in that space.`)
       const origin = this.askFlow.originOf(input.spaceId, input.cardId)
       const column = input.column ?? AGENT_TODO_STATUS
+      const hasChecks = this.deps.verifies?.(input.spaceId) ?? false
       subject = {
         kind: 'card',
         ref: card.ref,
         title: card.title,
         body: card.body,
         ...(origin ? { origin } : {}),
-        ...(card.integrationBranch ? { base: card.integrationBranch } : {})
+        ...(card.integrationBranch ? { base: card.integrationBranch } : {}),
+        ...(hasChecks ? { hasChecks: true } : {})
       }
       title = card.title
       ref = card.ref

@@ -55,11 +55,11 @@ function openStore(): SquadStore {
   return new SquadStore(db as unknown as FamiliarDb)
 }
 
-const VIVI: Familiar = {
-  id: 'vivi',
-  name: 'Vivi',
+const PIP: Familiar = {
+  id: 'pip',
+  name: 'Pip',
   avatar: { species: 'frog', color: 'orange' },
-  outcome: 'Vivi keeps the build green.',
+  outcome: 'Pip keeps the build green.',
   on: true,
   triggers: ['agent-todo'],
   agent: null,
@@ -71,7 +71,7 @@ const SPACE = {
   kind: 'project',
   location: { type: 'local', path: '/projects/kleron' }
 } as SpaceEntry
-const WORKTREE = '/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test'
+const WORKTREE = '/projects/kleron/.claude/worktrees/pip-fix-the-flaky-test'
 
 let host: SquadHost
 let posted: { target: PostTarget; draft: string }[]
@@ -82,7 +82,7 @@ beforeEach(() => {
   filedCards = []
   host = new SquadHost({
     store: openStore(),
-    squad: () => ({ familiars: [VIVI], broken: [], removedBuiltIns: [] }),
+    squad: () => ({ familiars: [PIP], broken: [], removedBuiltIns: [] }),
     caps: () => ({
       maxDomains: 10,
       maxConcurrent: 2,
@@ -102,7 +102,7 @@ beforeEach(() => {
       agent: 'Claude',
       brand: 'claude',
       worktree: true,
-      prepared: { id: 'vivi-fix', branch: 'vivi/fix-the-flaky-test', path: WORKTREE },
+      prepared: { id: 'pip-fix', branch: 'pip/fix-the-flaky-test', path: WORKTREE },
       woke: false
     }),
     readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
@@ -144,7 +144,7 @@ describe('kleron_squad_ask', () => {
 
   it('hands back gh pr comment, files the draft, keeps the job running, and Send posts it', async () => {
     const queued = await host.startJob({
-      familiar: 'vivi',
+      familiar: 'pip',
       spaceId: SPACE.id,
       message: 'Fix the flaky test'
     })
@@ -158,7 +158,7 @@ describe('kleron_squad_ask', () => {
         input: { command: 'gh pr comment 42 --body "The flake was a race in the fixture."' },
         cwd: WORKTREE
       },
-      { familiar: 'vivi', worktree: WORKTREE, protectedPaths: [] }
+      { familiar: 'pip', worktree: WORKTREE, protectedPaths: [] }
     )
     expect(refused.allow).toBe(false)
     expect(refused.reason).toMatch(/kleron_squad_ask with kind "post" and target "pr 42"/)
@@ -173,7 +173,7 @@ describe('kleron_squad_ask', () => {
 
     const [ask] = host.asks()
     expect(ask).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       ask: { kind: 'post', jobId: queued.id, target: 'pr 42', draft }
     })
 
@@ -194,7 +194,7 @@ describe('kleron_squad_ask', () => {
       content: expect.stringMatching(/not a squad job/)
     })
 
-    await host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Tidy' })
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Tidy' })
     await host.pump()
     const bad = await squadAsk.handler(
       { kind: 'delete', what: 'Old files', target: 'build' },
@@ -217,7 +217,7 @@ describe('kleron_squad_file_card', () => {
   })
 
   it("redirects a plain card write into Agent To Do, then files it with the job's provenance", async () => {
-    const lines = { familiar: 'vivi', worktree: WORKTREE, protectedPaths: [] }
+    const lines = { familiar: 'pip', worktree: WORKTREE, protectedPaths: [] }
     for (const [tool, input] of [
       ['kleron_kanban_create_card', { title: 'Criteria', status: 'agent-todo' }],
       ['kleron_kanban_move_card', { taskId: 'x', status: 'agent-todo' }]
@@ -238,7 +238,7 @@ describe('kleron_squad_file_card', () => {
       ).allow
     ).toBe(true)
 
-    await host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: 'Fix the flaky test' })
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Fix the flaky test' })
     await host.pump()
     const res = await squadFileCard.handler(
       { title: 'Criteria for the flake', body: 'What counts as fixed.' },

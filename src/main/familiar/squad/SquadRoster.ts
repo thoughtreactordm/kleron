@@ -21,6 +21,7 @@ import type {
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
+import { migrateBuiltInFamiliars } from './migrateBuiltIns'
 import {
   parseFamiliarFile,
   withAvatar,
@@ -88,6 +89,7 @@ export class SquadRoster {
   async prepare(): Promise<SquadSnapshot> {
     try {
       await fs.mkdir(this.dir, { recursive: true })
+      await migrateBuiltInFamiliars(this.dir)
       await this.seed()
     } catch (err) {
       console.warn(`[squad] couldn't set up ${this.dir}:`, err)
@@ -262,7 +264,10 @@ export class SquadRoster {
     }
     const target = path.join(this.dir, SEEDED_FILE)
     const tmp = `${target}.tmp`
-    await fs.writeFile(tmp, `${JSON.stringify({ seeded: [...seeded] }, null, 2)}\n`)
+    await fs.writeFile(
+      tmp,
+      `${JSON.stringify({ seeded: [...seeded], builtInsRenamed: true }, null, 2)}\n`
+    )
     await fs.rename(tmp, target)
   }
 

@@ -10,7 +10,7 @@ import type {
 } from '../../../../shared/familiar/squad'
 import type { NotifyRequest } from '../../../../shared/notifications'
 import { SETTINGS_DEFAULTS } from '../../../../shared/settings/defaults'
-import { CID_BRIEF_SECTION } from '../builtIns'
+import { ORIN_BRIEF_SECTION } from '../builtIns'
 import { SquadPings, jobEvent } from '../squadPings'
 
 const DEFAULTS: SquadEventSwitches = {
@@ -22,7 +22,7 @@ const DEFAULTS: SquadEventSwitches = {
 
 const JOB = {
   id: 'j1',
-  familiar: 'vivi',
+  familiar: 'pip',
   spaceId: 's1',
   trigger: 'agent-todo',
   title: 'Fix the secret thing',
@@ -32,7 +32,7 @@ const JOB = {
 const POST: SquadAskRecord = {
   id: 'ask-post',
   ask: { kind: 'post', jobId: 'j1', target: 'pr 12', draft: 'Looks good' },
-  familiar: 'vivi',
+  familiar: 'pip',
   raisedBy: 'job',
   state: 'open',
   createdAt: 2_000
@@ -63,7 +63,7 @@ function setup(
       listAsks: () => asks.filter((a) => a.state === 'open'),
       getJob: (id: string) => (id === JOB.id ? JOB : null)
     } as never,
-    squad: () => ({ familiars: [{ id: 'vivi', name: 'Vivi' }] }) as unknown as SquadSnapshot,
+    squad: () => ({ familiars: [{ id: 'pip', name: 'Pip' }] }) as unknown as SquadSnapshot,
     events: () => state.events,
     focused: () => state.focused,
     spaceName: (id) => (id === 's1' ? 'kleron' : undefined),
@@ -86,8 +86,8 @@ describe('SquadPings', () => {
     pings.sweep()
     expect(sent).toHaveLength(1)
     expect(sent[0].type).toBe('familiar')
-    expect(sent[0].push?.title).toBe('Vivi in kleron')
-    expect(sent[0].target).toEqual({ kind: 'familiar', familiar: 'vivi', open: 'needs-you' })
+    expect(sent[0].push?.title).toBe('Pip in kleron')
+    expect(sent[0].target).toEqual({ kind: 'familiar', familiar: 'pip', open: 'needs-you' })
   })
 
   it("doesn't ping a finished job with the defaults", () => {
@@ -102,7 +102,7 @@ describe('SquadPings', () => {
     pings.jobChanged({ ...JOB, state: 'in-review' }, 'running')
     expect(sent).toHaveLength(1)
     expect(JSON.stringify(sent[0].push)).not.toContain('secret')
-    expect(sent[0].target).toEqual({ kind: 'familiar', familiar: 'vivi', open: 'thread' })
+    expect(sent[0].target).toEqual({ kind: 'familiar', familiar: 'pip', open: 'thread' })
     expect(said).toEqual(['Done: Fix the secret thing'])
   })
 
@@ -112,11 +112,11 @@ describe('SquadPings', () => {
     expect(sent).toHaveLength(0)
   })
 
-  it("tells Cid's morning pass apart as the brief", () => {
+  it("tells Orin's morning pass apart as the brief", () => {
     const brief = {
       ...JOB,
-      familiar: 'cid',
-      trigger: { schedule: 'weekdays 08:00', section: CID_BRIEF_SECTION },
+      familiar: 'orin',
+      trigger: { schedule: 'weekdays 08:00', section: ORIN_BRIEF_SECTION },
       state: 'done'
     } as Job
     expect(jobEvent(brief, 'running')).toBe('brief')
@@ -128,8 +128,8 @@ describe('SquadPings', () => {
   it('pings the brief when its switch is on, and leaves the chat app line to the brief itself', () => {
     const brief = {
       ...JOB,
-      familiar: 'cid',
-      trigger: { schedule: 'weekdays 08:00', section: CID_BRIEF_SECTION },
+      familiar: 'orin',
+      trigger: { schedule: 'weekdays 08:00', section: ORIN_BRIEF_SECTION },
       state: 'done'
     } as Job
     const { pings, sent, said } = setup({ ...DEFAULTS, brief: true })

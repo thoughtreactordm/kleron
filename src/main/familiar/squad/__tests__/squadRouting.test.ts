@@ -107,8 +107,8 @@ beforeEach(() => {
     store: new SquadStore(db as unknown as FamiliarDb),
     squad: {
       familiars: [
-        familiar('vivi', 'Keeps main green and your open PRs moving.'),
-        familiar('cid', 'Keeps the board honest.')
+        familiar('pip', 'Keeps main green and your open PRs moving.'),
+        familiar('orin', 'Keeps the board honest.')
       ],
       broken: [],
       removedBuiltIns: []
@@ -126,7 +126,7 @@ beforeEach(() => {
     moves: [] as { cardId: string; status: string }[],
     claims: [] as { cardId: string; chatId: string }[],
     asked: [] as DecisionRequest[],
-    jev: async () => jevSays({ Vivi: 0.9, Cid: 0.1 }),
+    jev: async () => jevSays({ Pip: 0.9, Orin: 0.1 }),
     dispatchOk: false,
     takesCards: true,
     verifies: false,
@@ -182,7 +182,7 @@ beforeEach(() => {
             agent: 'Claude Sonnet',
             brand: 'claude',
             worktree: true,
-            prepared: { id: 'vivi-x', branch: 'vivi/x', path: '/wt/vivi-x' },
+            prepared: { id: 'pip-x', branch: 'pip/x', path: '/wt/pip-x' },
             woke: false
           }
         : { ok: false, error: 'not in tests' },
@@ -229,47 +229,47 @@ describe('Jev question', () => {
     const q = questions.familiar
     expect(q.type).toBe('choice')
     expect(q.type === 'choice' && q.criteria).toEqual({
-      Vivi: 'Keeps main green and your open PRs moving.',
-      Cid: 'Keeps the board honest.'
+      Pip: 'Keeps main green and your open PRs moving.',
+      Orin: 'Keeps the board honest.'
     })
-    const ranked = rankFromAnswers(jevSays({ Cid: 0.6, Vivi: 0.4 }).answers, keys)
-    expect(ranked).toEqual({ ranked: ['cid', 'vivi'], confidence: 0.6 })
+    const ranked = rankFromAnswers(jevSays({ Orin: 0.6, Pip: 0.4 }).answers, keys)
+    expect(ranked).toEqual({ ranked: ['orin', 'pip'], confidence: 0.6 })
   })
 })
 
 describe('routing memory (U29)', () => {
   it('puts your past answers in the prompt as examples, mapped to the option you picked', async () => {
     const state = routeState(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }), [
-      { title: 'Bump electron', workstream: 'WS9', labels: ['deps', 'build'], pick: 'Vivi' },
-      { title: 'Tidy the board', pick: 'Cid' }
+      { title: 'Bump electron', workstream: 'WS9', labels: ['deps', 'build'], pick: 'Pip' },
+      { title: 'Tidy the board', pick: 'Orin' }
     ])
     expect(state).toContain(
-      '- Title: Bump electron | Workstream: WS9 | Labels: deps, build -> Vivi\n- Title: Tidy the board -> Cid'
+      '- Title: Bump electron | Workstream: WS9 | Labels: deps, build -> Pip\n- Title: Tidy the board -> Orin'
     )
     // The card follows its examples.
-    expect(state.indexOf('-> Cid')).toBeLessThan(state.indexOf('Title: Bump vite'))
+    expect(state.indexOf('-> Orin')).toBeLessThan(state.indexOf('Title: Bump vite'))
     expect(routeState(card('c3'))).not.toContain('routed themselves')
   })
 
   it('routes a card like one you answered for without asking again', async () => {
     // Unsure on its own; sure once it has seen your answer for a similar card.
     h.jev = async (req) =>
-      /Labels: deps -> Vivi/.test(String(req.state))
-        ? jevSays({ Vivi: 0.9, Cid: 0.1 })
-        : jevSays({ Cid: 0.55, Vivi: 0.45 })
+      /Labels: deps -> Pip/.test(String(req.state))
+        ? jevSays({ Pip: 0.9, Orin: 0.1 })
+        : jevSays({ Orin: 0.55, Pip: 0.45 })
     h.cards.push(card('c1', 'agent-todo', { title: 'Bump electron', labels: ['deps'] }))
     await h.routing.sweep([SPACE])
     await settle()
     const ask = h.store.listAsks(['open'])[0]
     expect(String(h.asked[0].state)).not.toContain('routed themselves')
-    await h.routing.answer(ask.id, 'vivi')
-    expect(routeOf('c1')).toMatchObject({ labels: ['deps'], by: 'you', familiar: 'vivi' })
+    await h.routing.answer(ask.id, 'pip')
+    expect(routeOf('c1')).toMatchObject({ labels: ['deps'], by: 'you', familiar: 'pip' })
 
     h.cards.push(card('c2', 'agent-todo', { title: 'Bump vite', labels: ['deps'] }))
     await h.routing.sweep([SPACE])
     await settle()
-    expect(String(h.asked[1].state)).toContain('- Title: Bump electron | Labels: deps -> Vivi')
-    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'jev' })
+    expect(String(h.asked[1].state)).toContain('- Title: Bump electron | Labels: deps -> Pip')
+    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'pip', by: 'jev' })
     expect(h.store.listAsks(['open'])).toHaveLength(0)
   })
 
@@ -281,7 +281,7 @@ describe('routing memory (U29)', () => {
         cardId: `old-${i}`,
         title: `Old ${i}`,
         state: 'picked',
-        familiar: i === 12 ? 'gone' : 'vivi',
+        familiar: i === 12 ? 'gone' : 'pip',
         by: i % 5 === 0 ? 'jev' : 'you',
         createdAt: i,
         updatedAt: i
@@ -297,7 +297,7 @@ describe('routing memory (U29)', () => {
     await settle()
     const state = String(h.asked[0].state)
     expect(state).not.toContain('Old 12')
-    expect(state).toContain('- Title: Old 11 -> Vivi')
+    expect(state).toContain('- Title: Old 11 -> Pip')
   })
 })
 
@@ -310,16 +310,16 @@ describe('routing a card into Agent To Do', () => {
     await settle()
 
     const route = routeOf('c1')!
-    expect(route).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'jev', confidence: 0.9 })
-    expect(route.reason).toContain('Routed to Vivi (90% sure)')
+    expect(route).toMatchObject({ state: 'claimed', familiar: 'pip', by: 'jev', confidence: 0.9 })
+    expect(route.reason).toContain('Routed to Pip (90% sure)')
     // The card's labels and workstream reach Jev.
     expect(String(h.asked[0].state)).toContain('Labels: ui')
     expect(String(h.asked[0].state)).toContain('Workstream: WS9-4')
 
     const job = h.store.getJob(route.jobId!)!
-    expect(job).toMatchObject({ familiar: 'vivi', cardId: 'c1', state: 'queued' })
+    expect(job).toMatchObject({ familiar: 'pip', cardId: 'c1', state: 'queued' })
     expect(viewOf('c1')).toMatchObject({
-      familiar: { id: 'vivi', name: 'Vivi' },
+      familiar: { id: 'pip', name: 'Pip' },
       job: { state: 'queued' }
     })
   })
@@ -345,7 +345,7 @@ describe('routing a card into Agent To Do', () => {
     h.takesCards = true
     await h.routing.sweep([SPACE])
     await settle()
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip' })
   })
 
   it('leaves cards in other columns alone', async () => {
@@ -361,7 +361,7 @@ describe('routing a card into Agent To Do', () => {
     await h.routing.sweep([SPACE])
     await settle()
     expect(h.asked).toHaveLength(0)
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi', by: 'sole' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip', by: 'sole' })
   })
 
   it('waits unrouted while nobody takes cards, then routes when a Familiar switches on', async () => {
@@ -374,13 +374,13 @@ describe('routing a card into Agent To Do', () => {
     h.squad.familiars = h.squad.familiars.map((f) => ({ ...f, on: true }))
     await h.routing.sweep([SPACE])
     await settle()
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip' })
   })
 })
 
 describe('the ask-once fallback (R10)', () => {
   it('raises one route ask with the top two when Jev is unsure, and waits', async () => {
-    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.jev = async () => jevSays({ Orin: 0.55, Pip: 0.45 })
     h.cards.push(card('c1'))
     await h.routing.sweep([SPACE])
     await settle()
@@ -397,32 +397,32 @@ describe('the ask-once fallback (R10)', () => {
         spaceId: SPACE,
         cardId: 'c1',
         title: 'Card c1',
-        options: ['cid', 'vivi']
+        options: ['orin', 'pip']
       }
     })
     expect(routeOf('c1')).toMatchObject({ state: 'asked', askId: asks[0].id })
     expect(h.store.listJobs()).toEqual([])
-    expect(viewOf('c1')?.options?.map((o) => o.name)).toEqual(['Cid', 'Vivi'])
+    expect(viewOf('c1')?.options?.map((o) => o.name)).toEqual(['Orin', 'Pip'])
   })
 
   it('claims with your answer and keeps it for routing memory', async () => {
-    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.jev = async () => jevSays({ Orin: 0.55, Pip: 0.45 })
     h.cards.push(card('c1'))
     await h.routing.sweep([SPACE])
     await settle()
     const ask = h.store.listAsks(['open'])[0]
 
-    await h.routing.answer(ask.id, 'vivi')
+    await h.routing.answer(ask.id, 'pip')
 
     expect(h.store.getAsk(ask.id)?.state).toBe('done')
     expect(routeOf('c1')).toMatchObject({
       state: 'claimed',
-      familiar: 'vivi',
+      familiar: 'pip',
       by: 'you',
-      options: ['cid', 'vivi']
+      options: ['orin', 'pip']
     })
-    expect(h.store.listJobs()[0]).toMatchObject({ familiar: 'vivi', cardId: 'c1' })
-    await expect(h.routing.answer(ask.id, 'cid')).rejects.toThrow(/already done/)
+    expect(h.store.listJobs()[0]).toMatchObject({ familiar: 'pip', cardId: 'c1' })
+    await expect(h.routing.answer(ask.id, 'orin')).rejects.toThrow(/already done/)
   })
 
   it('asks when Jev is unavailable', async () => {
@@ -437,7 +437,7 @@ describe('the ask-once fallback (R10)', () => {
   })
 
   it('leaves a card you dismissed the ask for unrouted, without asking again', async () => {
-    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.jev = async () => jevSays({ Orin: 0.55, Pip: 0.45 })
     h.cards.push(card('c1'))
     await h.routing.sweep([SPACE])
     await settle()
@@ -471,15 +471,15 @@ describe('pickup and leaving the column', () => {
     await settle()
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
     expect(h.store.listAsks()).toEqual([])
-    expect(viewOf('c1')).toMatchObject({ familiar: { id: 'vivi' }, job: { state: 'running' } })
+    expect(viewOf('c1')).toMatchObject({ familiar: { id: 'pip' }, job: { state: 'running' } })
   })
 
   it('withdraws the queued job and the open ask when the card is dragged out', async () => {
     h.cards.push(card('c1'), card('c2'))
     h.jev = async (req) =>
       String(req.state).includes('Card c2')
-        ? jevSays({ Cid: 0.5, Vivi: 0.5 })
-        : jevSays({ Vivi: 0.9, Cid: 0.1 })
+        ? jevSays({ Orin: 0.5, Pip: 0.5 })
+        : jevSays({ Pip: 0.9, Orin: 0.1 })
     await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listJobs()).toHaveLength(1)
@@ -502,7 +502,7 @@ describe('pickup and leaving the column', () => {
     await h.routing.sweep([SPACE])
     h.cards[0].status = 'todo'
     await h.routing.sweep([SPACE])
-    answer(jevSays({ Vivi: 0.9, Cid: 0.1 }))
+    answer(jevSays({ Pip: 0.9, Orin: 0.1 }))
     await settle()
     expect(routeOf('c1')?.state).toBe('cancelled')
     expect(h.store.listJobs()).toEqual([])
@@ -512,13 +512,13 @@ describe('pickup and leaving the column', () => {
 describe('handing a card over by drag (R9)', () => {
   it('moves a card into Agent To Do and claims it for the Familiar you dropped it on', async () => {
     h.cards.push(card('c1', 'todo'))
-    await h.routing.assign(SPACE, ['c1'], 'cid')
+    await h.routing.assign(SPACE, ['c1'], 'orin')
     await h.routing.sweep([SPACE])
     await settle()
 
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
     expect(h.asked).toEqual([])
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'orin', by: 'you' })
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
   })
 
@@ -528,11 +528,11 @@ describe('handing a card over by drag (R9)', () => {
     await settle()
     const first = routeOf('c1')!
 
-    await h.routing.assign(SPACE, ['c1'], 'cid')
+    await h.routing.assign(SPACE, ['c1'], 'orin')
 
     expect(h.store.getRoute(first.id)?.state).toBe('cancelled')
     expect(h.store.getJob(first.jobId!)).toBeNull()
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'orin' })
     expect(h.store.listJobs()).toHaveLength(1)
   })
 
@@ -541,15 +541,15 @@ describe('handing a card over by drag (R9)', () => {
     await h.routing.sweep([SPACE])
     await settle()
     h.store.updateJob(routeOf('c1')!.jobId!, { state: 'running', startedAt: Date.now() })
-    await expect(h.routing.assign(SPACE, ['c1'], 'cid')).rejects.toThrow(/Vivi is already working/)
+    await expect(h.routing.assign(SPACE, ['c1'], 'orin')).rejects.toThrow(/Pip is already working/)
 
     h.squad.familiars[1] = { ...h.squad.familiars[1], on: false }
-    await expect(h.routing.assign(SPACE, ['c1'], 'cid')).rejects.toThrow(/switched off/)
+    await expect(h.routing.assign(SPACE, ['c1'], 'orin')).rejects.toThrow(/switched off/)
   })
 })
 
 describe('the card follows its job (R27, U17)', () => {
-  /** Route c1 to Vivi, then start its job by hand. */
+  /** Route c1 to Pip, then start its job by hand. */
   async function pickedUp(): Promise<Job> {
     h.cards.push(card('c1'))
     await h.routing.sweep([SPACE])
@@ -577,7 +577,7 @@ describe('the card follows its job (R27, U17)', () => {
     })
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
     expect(viewOf('c1')).toMatchObject({
-      familiar: { id: 'vivi' },
+      familiar: { id: 'pip' },
       job: { state: 'in-review', prUrl: 'https://github.com/acme/app/pull/12' }
     })
   })
@@ -644,14 +644,14 @@ describe('the card follows its job (R27, U17)', () => {
     become(job, { state: 'stuck', waitReason: 'Lint failed', tries: 3 })
 
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
-    expect(routeOf('c1')).toMatchObject({ state: 'stuck', askId: ask.id, familiar: 'vivi' })
+    expect(routeOf('c1')).toMatchObject({ state: 'stuck', askId: ask.id, familiar: 'pip' })
     // Held: not routed again.
     await h.routing.sweep([SPACE])
     await settle()
     expect(h.store.listRoutes(undefined, SPACE)).toHaveLength(1)
     expect(h.asked).toHaveLength(1)
     const view = viewOf('c1')!
-    expect(view).toMatchObject({ familiar: { id: 'vivi' }, job: { state: 'stuck' } })
+    expect(view).toMatchObject({ familiar: { id: 'pip' }, job: { state: 'stuck' } })
     expect(view.route?.reason).toMatch(/hint and retry, take over, or move the card to To Do/)
   })
 
@@ -709,7 +709,7 @@ describe('the card follows its job (R27, U17)', () => {
   })
 
   it('jobs without a card never touch the board (R30)', async () => {
-    const job = await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Fix CI' })
+    const job = await h.host.startJob({ familiar: 'pip', spaceId: SPACE, message: 'Fix CI' })
     h.store.updateJob(job.id, { state: 'running', startedAt: Date.now() })
     become({ ...job, state: 'running' }, { state: 'in-review', prUrl: 'https://x/pull/2' })
     become({ ...job, state: 'running' }, { state: 'stuck' })
@@ -785,18 +785,18 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     return h.store.getJob(jobId)!
   }
 
-  it('a Vivi job files a card that routes to Cid, with provenance and the origin summary', async () => {
+  it('a Pip job files a card that routes to Orin, with provenance and the origin summary', async () => {
     h.cards.push(
       card('c1', 'agent-todo', { title: 'Dock tab overflow', ref: 'WS9-4', workstream: 'WS9' })
     )
-    const vivi = await working('c1', { Vivi: 0.9, Cid: 0.1 }, 'chat-1')
+    const pip = await working('c1', { Pip: 0.9, Orin: 0.1 }, 'chat-1')
     h.chats.set('chat-1', {
       report: { status: 'running' },
       costUsd: 0,
       lastReply: 'Overflow scrolls now. The acceptance criteria never said what wraps.'
     })
 
-    const out = await h.host.fileHandoff(vivi.id, {
+    const out = await h.host.fileHandoff(pip.id, {
       title: 'Acceptance criteria for dock tab overflow',
       body: 'Say what wraps and what scrolls.'
     })
@@ -806,35 +806,35 @@ describe('hand-offs between Familiars (R32–R34)', () => {
       status: 'agent-todo',
       workstream: 'WS9'
     })
-    expect(h.store.getJob(vivi.id)?.checkpoint?.summary).toMatch(/never said what wraps/)
+    expect(h.store.getJob(pip.id)?.checkpoint?.summary).toMatch(/never said what wraps/)
 
-    // Routed like any card: Jev, not Vivi, picks Cid.
-    const cid = await working('filed-1', { Cid: 0.9, Vivi: 0.1 }, 'chat-2')
-    expect(routeOf('filed-1')).toMatchObject({ familiar: 'cid', by: 'jev' })
+    // Routed like any card: Jev, not Pip, picks Orin.
+    const orin = await working('filed-1', { Orin: 0.9, Pip: 0.1 }, 'chat-2')
+    expect(routeOf('filed-1')).toMatchObject({ familiar: 'orin', by: 'jev' })
     expect(viewOf('filed-1')?.filedBy).toEqual({
-      familiar: { id: 'vivi', name: 'Vivi', avatar: { species: 'frog', color: 'orange' } },
+      familiar: { id: 'pip', name: 'Pip', avatar: { species: 'frog', color: 'orange' } },
       from: 'WS9-4',
       chatId: 'chat-1'
     })
-    expect(cid.brief).toContain('## Where this card came from')
-    expect(cid.brief).toContain('Vivi filed it while working WS9-4. Where that job had got to:')
-    expect(cid.brief).toContain('The acceptance criteria never said what wraps.')
-    expect(cid.brief).toContain('hand-offs go one deep')
+    expect(orin.brief).toContain('## Where this card came from')
+    expect(orin.brief).toContain('Pip filed it while working WS9-4. Where that job had got to:')
+    expect(orin.brief).toContain('The acceptance criteria never said what wraps.')
+    expect(orin.brief).toContain('hand-offs go one deep')
   })
 
   it('a second-level hand-off becomes an ask, and files on your OK', async () => {
     h.cards.push(card('c1', 'agent-todo', { ref: 'WS9-4', workstream: 'WS9' }))
-    const vivi = await working('c1', { Vivi: 0.9, Cid: 0.1 }, 'chat-1')
-    await h.host.fileHandoff(vivi.id, { title: 'Criteria', body: 'Write them.' })
-    const cid = await working('filed-1', { Cid: 0.9, Vivi: 0.1 }, 'chat-2')
+    const pip = await working('c1', { Pip: 0.9, Orin: 0.1 }, 'chat-1')
+    await h.host.fileHandoff(pip.id, { title: 'Criteria', body: 'Write them.' })
+    const orin = await working('filed-1', { Orin: 0.9, Pip: 0.1 }, 'chat-2')
 
-    const out = await h.host.fileHandoff(cid.id, { title: 'Back to code', body: 'One more fix.' })
+    const out = await h.host.fileHandoff(orin.id, { title: 'Back to code', body: 'One more fix.' })
     expect('asked' in out && out.asked).toMatchObject({
-      familiar: 'cid',
+      familiar: 'orin',
       state: 'open',
       ask: {
         kind: 'handoff',
-        jobId: cid.id,
+        jobId: orin.id,
         title: 'Back to code',
         from: 'WS9-8',
         workstream: 'WS9'
@@ -847,7 +847,7 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     await h.host.actOnAsk(ask!.id, 'do')
     expect(h.store.getAsk(ask!.id)?.state).toBe('done')
     expect(h.store.handoffForCard(SPACE, 'filed-2')).toMatchObject({
-      familiar: 'cid',
+      familiar: 'orin',
       from: 'WS9-8',
       depth: 2
     })
@@ -861,7 +861,7 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     expect(viewOf('c1')?.filedBy).toBeUndefined()
 
     const job = await h.host.startJob({
-      familiar: 'vivi',
+      familiar: 'pip',
       spaceId: SPACE,
       message: 'Look at the flaky test'
     })
@@ -879,20 +879,20 @@ describe('hand-offs between Familiars (R32–R34)', () => {
 describe('routing a message from the Hub chat (R12)', () => {
   it('sends it to Jev as a message, and takes a sure pick', async () => {
     const route = await h.routing.routeMessage('Why is main red?')
-    expect(route).toEqual({ familiar: 'vivi', by: 'jev', confidence: 0.9 })
+    expect(route).toEqual({ familiar: 'pip', by: 'jev', confidence: 0.9 })
     const q = h.asked[0].questions.familiar
     expect(q.type === 'choice' && q.instructions).toContain('sent the message below')
     expect(h.asked[0].state).toBe('Why is main red?')
   })
 
   it('offers the two best when Jev is unsure', async () => {
-    h.jev = async () => jevSays({ Vivi: 0.4, Cid: 0.6 })
-    expect(await h.routing.routeMessage('Tidy up?')).toEqual({ options: ['cid', 'vivi'] })
+    h.jev = async () => jevSays({ Pip: 0.4, Orin: 0.6 })
+    expect(await h.routing.routeMessage('Tidy up?')).toEqual({ options: ['orin', 'pip'] })
   })
 
   it('needs no Jev for a lone Familiar, whatever its triggers', async () => {
-    h.squad.familiars = [familiar('cid', 'Keeps the board honest.', { triggers: [] })]
-    expect(await h.routing.routeMessage('Plan my day')).toEqual({ familiar: 'cid', by: 'sole' })
+    h.squad.familiars = [familiar('orin', 'Keeps the board honest.', { triggers: [] })]
+    expect(await h.routing.routeMessage('Plan my day')).toEqual({ familiar: 'orin', by: 'sole' })
     expect(h.asked).toHaveLength(0)
   })
 
@@ -907,12 +907,12 @@ describe('routing a message from the Hub chat (R12)', () => {
 describe("a Familiar's jobs and asks, for its thread (R23, R25)", () => {
   it('lists a Familiar’s jobs newest first', async () => {
     h.clock += 1
-    await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'First' })
+    await h.host.startJob({ familiar: 'pip', spaceId: SPACE, message: 'First' })
     h.clock += 1
-    await h.host.startJob({ familiar: 'cid', spaceId: SPACE, message: 'Other' })
+    await h.host.startJob({ familiar: 'orin', spaceId: SPACE, message: 'Other' })
     h.clock += 1
-    await h.host.startJob({ familiar: 'vivi', spaceId: SPACE, message: 'Second' })
-    expect(h.host.jobsOf('vivi').map((j) => j.title)).toEqual(['Second', 'First'])
+    await h.host.startJob({ familiar: 'pip', spaceId: SPACE, message: 'Second' })
+    expect(h.host.jobsOf('pip').map((j) => j.title)).toEqual(['Second', 'First'])
   })
 })
 
@@ -935,7 +935,7 @@ describe('dependency order (WS37-28)', () => {
     chain()
     await h.routing.sweep([SPACE])
     await settle()
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'vivi' })
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'pip' })
     expect(routeOf('c2')).toMatchObject({ state: 'waiting' })
     expect(routeOf('c2')!.reason).toBe('Waiting on WS9-1: it routes once that card is Done.')
     expect(routeOf('c3')!.reason).toContain('Waiting on WS9-2')
@@ -969,7 +969,7 @@ describe('dependency order (WS37-28)', () => {
     const delay: Record<string, number> = { 'Card r1': 15, 'Card r2': 5, 'Card r3': 0 }
     h.jev = (req) => {
       const title = /Title: (.*)/.exec(String(req.state))![1]
-      return new Promise((r) => setTimeout(() => r(jevSays({ Vivi: 0.9, Cid: 0.1 })), delay[title]))
+      return new Promise((r) => setTimeout(() => r(jevSays({ Pip: 0.9, Orin: 0.1 })), delay[title]))
     }
     h.cards.push(card('r1'), card('r2'), card('r3'))
     await h.routing.sweep([SPACE])
@@ -1013,7 +1013,7 @@ describe('dependency order (WS37-28)', () => {
   })
 
   it('closes the route ask when a dependency is added while it waits on you', async () => {
-    h.jev = async () => jevSays({ Cid: 0.55, Vivi: 0.45 })
+    h.jev = async () => jevSays({ Orin: 0.55, Pip: 0.45 })
     h.cards.push(card('c1', 'todo'), card('c2'))
     await h.routing.sweep([SPACE])
     await settle()
@@ -1028,11 +1028,11 @@ describe('dependency order (WS37-28)', () => {
 
   it('a dropped card waits on its dependencies, then goes to the Familiar you dropped it on', async () => {
     h.cards.push(card('c1', 'todo', { ref: 'WS9-1' }), card('c2', 'todo', { dependsOn: ['c1'] }))
-    await h.routing.assign(SPACE, ['c1', 'c2'], 'cid')
-    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'cid' })
-    expect(routeOf('c2')).toMatchObject({ state: 'waiting', familiar: 'cid', by: 'you' })
+    await h.routing.assign(SPACE, ['c1', 'c2'], 'orin')
+    expect(routeOf('c1')).toMatchObject({ state: 'claimed', familiar: 'orin' })
+    expect(routeOf('c2')).toMatchObject({ state: 'waiting', familiar: 'orin', by: 'you' })
     expect(routeOf('c2')!.reason).toBe(
-      'Waiting on WS9-1: it routes once that card is Done. Then it goes to Cid, as you asked.'
+      'Waiting on WS9-1: it routes once that card is Done. Then it goes to Orin, as you asked.'
     )
     expect(h.cards.map((c) => c.status)).toEqual(['agent-todo', 'agent-todo'])
 
@@ -1040,7 +1040,7 @@ describe('dependency order (WS37-28)', () => {
     done('c1')
     await h.routing.sweep([SPACE])
     await settle()
-    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'cid', by: 'you' })
+    expect(routeOf('c2')).toMatchObject({ state: 'claimed', familiar: 'orin', by: 'you' })
     expect(h.asked).toHaveLength(0)
   })
 })

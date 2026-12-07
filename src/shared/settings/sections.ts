@@ -158,7 +158,7 @@ export const SETTINGS_SECTIONS = [
     description:
       'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, set the caps it works within, and keep it running from the tray.',
     keywords:
-      'familiar familiars squad autonomous background agent domain domains vivi cid cap caps allowance quota jobs built in tray login'
+      'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in tray login'
   },
 
   // ── Models & Providers ───────────────────────────────────────────────────

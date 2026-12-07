@@ -4,7 +4,7 @@
 // slot once, across restarts and sleep. A slot queues one job per live space
 // that takes them (not one switched off, nor a plain folder with no git repo)
 // through `SquadHost.startJob`, which then goes through the usual caps, pause,
-// quota and allowance. Cid's morning pass is the exception (WS37-26, U34): it
+// quota and allowance. Orin's morning pass is the exception (WS37-26, U34): it
 // queues one Hub job, the cross-space brief. Electron-free: the OS wake events
 // come in from squadMain.
 

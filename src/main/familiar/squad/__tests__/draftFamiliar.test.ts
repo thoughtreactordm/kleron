@@ -6,8 +6,8 @@ import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from '../dr
 // ---------------------------------------------------------------------------
 
 const ctx: DraftContext = {
-  familiars: [{ id: 'vivi', name: 'Vivi', outcome: 'Keeps main green.' }],
-  reserved: ['vivi', 'cid', 'eiko', 'cecil', 'rydia']
+  familiars: [{ id: 'pip', name: 'Pip', outcome: 'Keeps main green.' }],
+  reserved: ['pip', 'orin', 'nora', 'maren', 'sage']
 }
 
 const DRAFT = [
@@ -35,8 +35,8 @@ describe('draftPrompt', () => {
   it('carries the sentence, the squad to stay clear of, and the ids it may not take', () => {
     const prompt = draftPrompt('Keeps our deps current.\nAnd safe.', ctx)
     expect(prompt).toContain('> Keeps our deps current. And safe.')
-    expect(prompt).toContain('- Vivi (vivi): Keeps main green.')
-    expect(prompt).toContain('id must not be any of: vivi, cid, eiko, cecil, rydia.')
+    expect(prompt).toContain('- Pip (pip): Keeps main green.')
+    expect(prompt).toContain('id must not be any of: pip, orin, nora, maren, sage.')
   })
 })
 
@@ -68,7 +68,7 @@ describe('checkDraft', () => {
 
   it("refuses a built-in's id, and one already in the squad", () => {
     const as = (id: string): string => DRAFT.replace('id: sentry', `id: ${id}`)
-    expect(checkDraft(as('rydia'), ctx)).toMatchObject({ ok: false, error: /built-in/ })
+    expect(checkDraft(as('sage'), ctx)).toMatchObject({ ok: false, error: /built-in/ })
     expect(
       checkDraft(as('pip'), { ...ctx, familiars: [{ id: 'pip', name: 'Pip', outcome: 'x' }] })
     ).toMatchObject({ ok: false, error: /already in the squad/ })

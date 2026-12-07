@@ -98,6 +98,20 @@ describe('assembleCardPayload', () => {
     expect(payload).toContain('Suggested PR title: `PROJ-123: Add pagination`')
     expect(payload).toContain('Suggested PR footer: `Refs: PROJ-123`')
   })
+
+  it('adds the Checks-first rule when hasChecks is true and omits it when absent (SH2)', async () => {
+    const card = makeCard({ taskId: 'TASK-52', title: 'Harden squad' })
+
+    const withChecks = await assembleCardPayload(card, undefined, { hasChecks: true })
+    expect(withChecks).toContain('`.kleron/checks.json`')
+    expect(withChecks).toContain('Do not run project-wide lint, typecheck, or test suites')
+
+    const withoutChecks = await assembleCardPayload(card, undefined, { hasChecks: false })
+    expect(withoutChecks).not.toContain('`.kleron/checks.json`')
+
+    const defaultPayload = await assembleCardPayload(card)
+    expect(defaultPayload).not.toContain('`.kleron/checks.json`')
+  })
 })
 
 describe('useKickoff.kickoffCard — orphan guard (D3)', () => {

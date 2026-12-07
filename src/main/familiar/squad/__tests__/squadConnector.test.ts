@@ -69,7 +69,7 @@ const ROUTE: SquadAskRecord = {
     spaceId: 's1',
     cardId: 'c1',
     title: 'Fix the build',
-    options: ['vivi', 'cid']
+    options: ['pip', 'orin']
   },
   familiar: null,
   raisedBy: 'host',
@@ -80,7 +80,7 @@ const ROUTE: SquadAskRecord = {
 const POST: SquadAskRecord = {
   id: 'ask-post',
   ask: { kind: 'post', jobId: 'j1', target: 'pr 12', draft: 'Looks good @everyone' },
-  familiar: 'vivi',
+  familiar: 'pip',
   raisedBy: 'job',
   state: 'open',
   createdAt: 2_000
@@ -137,11 +137,11 @@ function setup(): Setup {
       }
     },
     store,
-    squad: () => ({ familiars: [familiar('vivi'), familiar('cid')] }) as never,
+    squad: () => ({ familiars: [familiar('pip'), familiar('orin')] }) as never,
     avatar: () => undefined,
     settings: () => settings,
     answer,
-    routedTo: () => 'cid',
+    routedTo: () => 'orin',
     deliver,
     now: () => 9_000
   })
@@ -179,10 +179,10 @@ describe('SquadConnector: posting asks', () => {
     const post = posts.find((p) => p.actions?.[0]?.id.startsWith('ask:ask-post'))!
     expect(route.speaker).toBeUndefined()
     expect(route.actions?.map((a) => [a.id, a.label])).toEqual([
-      ['ask:ask-route:pick:vivi', 'Vivi'],
-      ['ask:ask-route:pick:cid', 'Cid']
+      ['ask:ask-route:pick:pip', 'Pip'],
+      ['ask:ask-route:pick:orin', 'Orin']
     ])
-    expect(post.speaker).toMatchObject({ id: 'vivi', name: 'Vivi' })
+    expect(post.speaker).toMatchObject({ id: 'pip', name: 'Pip' })
     expect(post.actions?.map((a) => a.label)).toEqual(['Send', 'Dismiss'])
     expect(post.mentionOwner).toBe(true)
     // The draft is the Familiar's words: kept as markdown, but it can't ping.
@@ -243,9 +243,9 @@ describe('SquadConnector: answering', () => {
     store.insertAsk(ROUTE)
     await chat.sync()
     const acks: OutboundMessage[] = []
-    await chat.inbound(click('ask:ask-route:pick:cid', acks), BINDING)
-    expect(answer.route).toHaveBeenCalledWith('ask-route', 'cid')
-    expect(acks[0].lines.at(-1)).toMatch(/^\*\*Given to Cid\*\* by <@/)
+    await chat.inbound(click('ask:ask-route:pick:orin', acks), BINDING)
+    expect(answer.route).toHaveBeenCalledWith('ask-route', 'orin')
+    expect(acks[0].lines.at(-1)).toMatch(/^\*\*Given to Orin\*\* by <@/)
   })
 
   it('edits the message to say an answer came from the Hub', async () => {
@@ -291,11 +291,11 @@ function said(text: string): InboundEvent {
 describe('SquadConnector: messages to a Familiar (U33)', () => {
   it("delivers @name and !name to that Familiar's thread, and posts nothing yet", async () => {
     const { chat, deliver, posts } = setup()
-    await chat.inbound(said("@cid what's stuck?"), BINDING)
-    await chat.inbound(said('!Vivi: is main green?'), BINDING)
+    await chat.inbound(said("@orin what's stuck?"), BINDING)
+    await chat.inbound(said('!Pip: is main green?'), BINDING)
     expect(deliver.mock.calls).toEqual([
-      ["what's stuck?", 'cid'],
-      ['is main green?', 'vivi']
+      ["what's stuck?", 'orin'],
+      ['is main green?', 'pip']
     ])
     // The reply comes back through mirror, once the thread's turn ends.
     expect(posts).toHaveLength(0)
@@ -307,7 +307,7 @@ describe('SquadConnector: messages to a Familiar (U33)', () => {
     expect(deliver).not.toHaveBeenCalled()
     expect(posts).toHaveLength(1)
     expect(posts[0].title).toContain('bob')
-    expect(posts[0].lines[0]).toContain('Vivi, Cid')
+    expect(posts[0].lines[0]).toContain('Pip, Orin')
   })
 
   it("leaves unaddressed chatter and Discord's own mentions alone", async () => {
@@ -321,26 +321,26 @@ describe('SquadConnector: messages to a Familiar (U33)', () => {
   it('says where a message went when it steered a running job, and why one failed', async () => {
     const { chat, deliver, posts } = setup()
     deliver.mockResolvedValueOnce({
-      familiar: 'vivi',
+      familiar: 'pip',
       by: 'name',
       threadId: 't',
       messageId: 'm',
       steered: { jobId: 'j1', spaceId: 's1', chatId: 'c1', title: 'Fix the build' }
     })
-    await chat.inbound(said('@vivi use the other test'), BINDING)
-    expect(posts[0].speaker).toMatchObject({ id: 'vivi' })
+    await chat.inbound(said('@pip use the other test'), BINDING)
+    expect(posts[0].speaker).toMatchObject({ id: 'pip' })
     expect(posts[0].prose?.[0]).toContain('Fix the build')
     deliver.mockResolvedValueOnce({ error: 'The Kleron window is closed.' })
-    await chat.inbound(said('@vivi hi'), BINDING)
+    await chat.inbound(said('@pip hi'), BINDING)
     expect(posts[1].lines).toEqual(['The Kleron window is closed.'])
   })
 
   it('mirrors a reply as the Familiar, split on paragraphs past the limit', async () => {
     const { chat, posts } = setup()
     const para = 'x'.repeat(3_000)
-    await chat.mirror('cid', `${para}\n\n${para}\n\nShort end.`)
+    await chat.mirror('orin', `${para}\n\n${para}\n\nShort end.`)
     expect(posts).toHaveLength(2)
-    expect(posts.every((p) => p.speaker?.id === 'cid' && !p.actions)).toBe(true)
+    expect(posts.every((p) => p.speaker?.id === 'orin' && !p.actions)).toBe(true)
     expect(posts[0].prose).toEqual([para])
     expect(posts[1].prose).toEqual([`${para}\n\nShort end.`])
     expect(posts.every((p) => p.prose![0].length <= PROSE_LIMIT)).toBe(true)

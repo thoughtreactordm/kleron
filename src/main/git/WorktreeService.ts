@@ -227,8 +227,8 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
 
     // branchRef is like "refs/heads/wt/1711234567890-a1b2c3"
     const branchName = branchRef.replace(/^refs\/heads\//, '')
-    // A squad job's worktree is named for its branch: `vivi/ws9-4-x` in
-    // `.claude/worktrees/vivi-ws9-4-x` (spec-familiar-squad R17).
+    // A squad job's worktree is named for its branch: `pip/ws9-4-x` in
+    // `.claude/worktrees/pip-ws9-4-x` (spec-familiar-squad R17).
     const named =
       !!branchName &&
       path.basename(path.dirname(wtPath)) === 'worktrees' &&

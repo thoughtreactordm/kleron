@@ -29,10 +29,12 @@ export type JobSubject =
       origin?: JobOrigin
       /** The workstream's integration branch: the job is cut from it and lands on it. */
       base?: string
+      /** Whether the space has `.kleron/checks.json` verify checks (SH2). */
+      hasChecks?: boolean
     }
   | { kind: 'message'; text: string }
   | { kind: 'schedule'; schedule: string; section?: string; space: string }
-  /** Cid's morning pass as the cross-space brief (U34): one Hub job for every space. */
+  /** Orin's morning pass as the cross-space brief (U34): one Hub job for every space. */
   | { kind: 'brief'; schedule: string; section: string }
 
 /** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
@@ -147,20 +149,26 @@ function originSection(origin: JobOrigin): string[] {
   ]
 }
 
-function codeRules(familiar: Familiar, base?: string): string[] {
+const CHECKS_FIRST_RULE =
+  '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs .kleron/checks.json automatically when your card enters In Review and will return any failures to you to fix.'
+
+function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): string[] {
   const unattended =
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.'
+  const checks = hasChecks ? [CHECKS_FIRST_RULE] : []
   if (base) {
     return [
       unattended,
       `- Your branch was cut from \`${base}\`, this workstream's integration branch, and your work lands there. Commit it on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron fast-forwards \`${base}\` to your branch.`,
-      '- Leave nothing uncommitted: work left out of a commit is left behind.'
+      '- Leave nothing uncommitted: work left out of a commit is left behind.',
+      ...checks
     ]
   }
   return [
     unattended,
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
-    '- When the work changes code, open a pull request and put its link in your last message.'
+    '- When the work changes code, open a pull request and put its link in your last message.',
+    ...checks
   ]
 }
 
@@ -181,6 +189,7 @@ const HUB_JOB_RULES = [
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const base = subject.kind === 'card' ? subject.base : undefined
+  const hasChecks = subject.kind === 'card' ? subject.hasChecks : undefined
   const merging = base
     ? `Merging anywhere but \`${base}\` is theirs too.`
     : 'Merging is theirs too, and your pull request already asks for it.'
@@ -202,7 +211,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     ? HUB_JOB_RULES
     : familiar.code === false
       ? READ_ONLY_RULES
-      : codeRules(familiar, base)
+      : codeRules(familiar, base, hasChecks)
   return [
     `# Job brief`,
     '',

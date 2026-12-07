@@ -72,7 +72,7 @@ async function secrets(
 const HOOK: ConnectorWebhook = {
   provider: 'discord',
   channelId: '100000000000000001',
-  familiar: 'vivi',
+  familiar: 'pip',
   webhookId: '700000000000000001',
   token: 'webhook-secret-token',
   avatarKey: 'k1',

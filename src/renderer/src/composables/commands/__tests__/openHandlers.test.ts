@@ -36,8 +36,8 @@ describe('kleron:open-doc', () => {
   })
 
   it('drops a trailing .md from a vault-relative name', () => {
-    emitOpenDoc({ path: 'personal/rydia-quiz-log.md' })
-    expect(openDoc).toHaveBeenCalledWith('personal/rydia-quiz-log')
+    emitOpenDoc({ path: 'personal/sage-quiz-log.md' })
+    expect(openDoc).toHaveBeenCalledWith('personal/sage-quiz-log')
   })
 
   it('opens an absolute POSIX path directly', () => {

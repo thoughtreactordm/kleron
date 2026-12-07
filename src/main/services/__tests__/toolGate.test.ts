@@ -185,7 +185,7 @@ describe('tool hook codecs', () => {
   )
 
   it("holds the squad's hard lines on agy's write and shell calls", () => {
-    const lines = { familiar: 'vivi', worktree: '/wt', protectedPaths: ['/wt/.kleron'] }
+    const lines = { familiar: 'pip', worktree: '/wt', protectedPaths: ['/wt/.kleron'] }
     const gate = createToolGate((call) => hardLineVerdict(call, lines), ledgerFor('antigravity'))
     const write = answerToolHook(
       'agy-pretooluse-hook',

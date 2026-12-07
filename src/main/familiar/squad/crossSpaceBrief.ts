@@ -1,5 +1,5 @@
-// familiar/squad/crossSpaceBrief.ts — Cid's cross-space morning brief
-// (spec-familiar-squad R22, U34–U36, WS37-26). Cid's morning `schedule:` slot
+// familiar/squad/crossSpaceBrief.ts — Orin's cross-space morning brief
+// (spec-familiar-squad R22, U34–U36, WS37-26). Orin's morning `schedule:` slot
 // queues one Hub job, tied to no space, instead of a job per live space. At
 // launch the host adds what the squad itself saw across every space (its open
 // asks, the chats waiting on you, and its jobs' overnight results), so the brief
@@ -7,17 +7,17 @@
 
 import type { FamiliarId, Job, SquadScheduleTrigger } from '../../../shared/familiar/squad'
 import type { SquadAskView } from '../../../shared/familiar/squadThread'
-import { CID_BRIEF_SECTION } from './builtIns'
+import { ORIN_BRIEF_SECTION } from './builtIns'
 
 /** The Familiar whose morning pass is the brief (R22). */
-export const BRIEF_FAMILIAR: FamiliarId = 'cid'
+export const BRIEF_FAMILIAR: FamiliarId = 'orin'
 
 /** How far back "overnight" reaches when there is no earlier brief. */
 export const BRIEF_LOOKBACK_MS = 24 * 60 * 60_000
 
-/** Whether a slot is the brief's: Cid's morning pass, which runs once in the Hub (U34). */
+/** Whether a slot is the brief's: Orin's morning pass, which runs once in the Hub (U34). */
 export function isBriefSlot(familiar: FamiliarId, trigger: SquadScheduleTrigger): boolean {
-  return familiar === BRIEF_FAMILIAR && trigger.section === CID_BRIEF_SECTION
+  return familiar === BRIEF_FAMILIAR && trigger.section === ORIN_BRIEF_SECTION
 }
 
 /** A chat in a live space waiting on you (a permission or a question), from its status report. */
