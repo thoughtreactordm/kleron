@@ -142,11 +142,19 @@ export default defineConfig(
     rules: { 'prettier/prettier': 'error' }
   },
   {
-    // Sample external widgets: plain browser JS run in a widget iframe, where
-    // the injected SDK provides the `kleron` global. No types to annotate.
-    files: ['docs/widgets/examples/**/*.js'],
+    // Sample external widgets and the shipped templates (WS3-22): plain browser
+    // JS run in a widget iframe, where the injected SDK provides the `kleron`
+    // global. No types to annotate.
+    files: ['docs/widgets/examples/**/*.js', 'src/main/services/widgets/templates/**/*.js'],
     languageOptions: {
-      globals: { kleron: 'readonly', document: 'readonly', console: 'readonly' }
+      globals: {
+        kleron: 'readonly',
+        document: 'readonly',
+        console: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        ResizeObserver: 'readonly'
+      }
     },
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   }

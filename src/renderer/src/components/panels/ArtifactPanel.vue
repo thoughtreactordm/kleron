@@ -314,6 +314,9 @@ import {
 import { useArtifactVersionActions } from '@renderer/composables/useArtifactVersionActions'
 import { useArtifactView } from '@renderer/composables/useArtifactView'
 import { unsupportedArtifactTypeMessage, type ArtifactRefineTarget } from '@shared/artifacts'
+import { useWidgetCreation } from '@renderer/composables/useWidgetCreation'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
+import { useLayoutStore } from '@renderer/stores/layout'
 
 const props = defineProps<{
   params: {
@@ -323,6 +326,9 @@ const props = defineProps<{
 }>()
 
 const toast = useToast()
+const layout = useLayoutStore()
+const grid = useSpaceGrid()
+const { startWidgetCreation } = useWidgetCreation()
 
 const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getArtifactEntry(instanceId.value))
@@ -448,6 +454,25 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
       }
     ]
   ]
+
+  // §4.6 item 1: the artifact is the authoring loop; a widget keeps the result.
+  if (current.meta?.type === 'html' && layout.isPanelAvailable('widget')) {
+    groups.push([
+      {
+        label: 'Make this a widget…',
+        icon: 'i-lucide-puzzle',
+        onSelect: () =>
+          void startWidgetCreation({
+            artifact: {
+              id: current.artifactId,
+              title: current.meta?.title ?? 'Artifact',
+              version: current.version
+            },
+            spaceId: grid?.spaceId
+          })
+      }
+    ])
+  }
 
   const others = versions.value.filter((v) => v.version !== current.version)
   if (others.length > 0) {

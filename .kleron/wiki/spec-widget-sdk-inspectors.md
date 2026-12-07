@@ -213,6 +213,12 @@ New members, all requiring `apiVersion: 2`:
 5. **A widget UI kit.** Serve `kleron-widget://<id>/__kleron.css`: theme tokens (already pushed as variables) plus base classes for buttons, inputs, tables, badges and empty states, styled to match Nuxt UI. This keeps agent-built widgets consistent with the app (golden rule 2), since iframes can't use Nuxt UI directly.
 6. **Local templates, no marketplace.** Templates ship in the app: table with detail, timeline, graph, media grid. Sharing happens by repo (project-local widgets) or a folder export with its hash.
 
+**As built (WS3-22, items 1, 2 and 6):**
+- **One flow.** "Make this a widget…" (artifact **More actions**, HTML only), "Customize view" (inspector toolbar and `inspector:customize-view`) and "New widget…" (`widgets:new`) all open one modal. `widgets:draft` returns the manifest, grants, file list and warnings for the consent step. `widgets:create` re-drafts, refuses grants the user wasn't shown and an existing folder, writes the folder with one rename, and then trusts it (project, at the hash just written) or approves it (global) in the same tick. That way the file watcher never sees an untrusted widget, and no trust prompt follows.
+- **Artifact rewrite.** The widget CSP is `script-src 'self'`, so the page is rewritten by `convertArtifactPage` (shared, pure). Inline scripts become `script-N.js`. CDN scripts and stylesheets that the artifact's own policy allows are fetched into `vendor/` at create time, and a redirect must stay on the same host. The SDK is loaded first. `network` holds the `meta.network` hosts plus any allowed hosts the page still names. Everything that can't carry over is a consent-step warning: inline handlers, `javascript:` links, URL module imports, `eval`, and web fonts. Context cards aren't requested.
+- **Templates** live in `src/main/services/widgets/templates/<id>/` (`index.html` + `app.js`, bundled `?raw`). Each reads one type and finds its fields from `kleron.model.types()` at run time, so the only per-widget value is the type id put into `app.js`. Eject maps the inspector view: table and form become table, timeline stays timeline, and tree becomes graph.
+- **Folder export with hash** was not built. Sharing is by repo for now.
+
 ## 5. Phases
 
 | Phase | Scope | Cards |

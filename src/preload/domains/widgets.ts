@@ -1,4 +1,5 @@
 import type { WidgetCallRequest } from '../../shared/widgets'
+import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
 import { invokeIpc, onIpc } from '../ipc'
 
 export const widgetsApi = {
@@ -17,5 +18,11 @@ export const widgetsApi = {
   // calls here; main authorizes (deny-by-default) and executes.
   widgetsCall: (req: WidgetCallRequest) => invokeIpc('widgets:call', req),
   // WS3-21: kleron_widget_reload re-read a changed manifest; re-register custom widgets.
-  onWidgetsRediscover: (callback: () => void): (() => void) => onIpc('widgets:rediscover', callback)
+  onWidgetsRediscover: (callback: () => void): (() => void) =>
+    onIpc('widgets:rediscover', callback),
+  // WS3-22: draft a new widget (from an artifact or a template), then create it
+  // with the grants its consent step showed.
+  widgetsDraft: (req: WidgetScaffoldRequest) => invokeIpc('widgets:draft', req),
+  widgetsCreate: (req: WidgetScaffoldRequest, permissions: string[]) =>
+    invokeIpc('widgets:create', req, permissions)
 }

@@ -19,10 +19,23 @@ import {
   validateWidgetManifest,
   widgetPermissionList
 } from '../../shared/widgetPolicy'
+import {
+  isWidgetTemplateId,
+  widgetFolderName,
+  type WidgetScaffoldDraft,
+  type WidgetScaffoldRequest,
+  type WidgetScaffoldResult
+} from '../../shared/widgetScaffold'
 import { widgetRegistry, type ProjectWidgetEntry } from '../services/widgets/WidgetRegistryService'
 import { hashWidgetFolder } from '../services/widgets/widgetHash'
+import {
+  fetchVendorFiles,
+  planWidget,
+  writeWidgetFolder,
+  type WidgetPlan
+} from '../services/widgets/widgetScaffold'
 import { projectModelFor } from '../services/projectModel/registry'
-import { getSpaceWorkspace, listLiveSpaces } from '../services/projectState'
+import { getSpaceWorkspace, getVisibleSpaceId, listLiveSpaces } from '../services/projectState'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { listSpaceEntries } from '../kleron-tools/spaces'
 import { handleIpc } from './typedIpc'
@@ -474,4 +487,119 @@ export function registerWidgetHandlers(): void {
     async (_e, id: unknown, shown: unknown, hash?: unknown): Promise<WidgetDiscoveryResult[]> =>
       withModelWarnings(approveWidget(id, shown, hash))
   )
+
+  handleIpc('widgets:draft', async (_e, req: unknown) => draftWidget(req).draft)
+  handleIpc('widgets:create', (_e, req: unknown, shown: unknown) => createWidget(req, shown))
+}
+
+// =============================================================================
+// Creating a widget (WS3-22)
+// =============================================================================
+// "Make this a widget" on an artifact, "Customize view" on an inspector and
+// "New widget…" all draft here first (the consent step shows the draft's
+// grants), then create. Creating is the user's consent: a project widget is
+// trusted at the hash just written and a global one approved, so it loads
+// without a second prompt.
+
+interface ResolvedDraft {
+  draft: WidgetScaffoldDraft
+  plan: WidgetPlan
+  root: string
+  space: ProjectSpace | null
+}
+
+function draftWidget(raw: unknown): ResolvedDraft {
+  const req = readScaffoldRequest(raw)
+  const spaceId = req.spaceId || getVisibleSpaceId()
+  const space = liveProjectSpaces().find((s) => s.id === spaceId) ?? null
+  if (req.scope === 'project' && !space) {
+    throw new Error('Open a project to add a widget to it.')
+  }
+  const folder = widgetFolderName(req.name)
+  const plan = planWidget(req.source, folder, req.name.trim(), space?.pmRoot ?? null)
+  const root = space && req.scope === 'project' ? projectWidgetsRoot(space.pmRoot) : widgetsRoot()
+  const project = req.scope === 'project' && space
+  return {
+    plan,
+    root,
+    space,
+    draft: {
+      folder,
+      widgetId: project ? `${folder}--${spaceWidgetKey(space.id)}` : folder,
+      location: project ? `.kleron/widgets/${folder}` : `~/.kleron/widgets/${folder}`,
+      spaceName: project ? space.name : undefined,
+      manifest: plan.manifest,
+      grants: widgetPermissionList(plan.manifest.permissions),
+      files: [...Object.keys(plan.files), ...plan.vendor.map((v) => v.file)].sort(),
+      warnings: plan.warnings,
+      exists: fs.existsSync(path.join(root, folder))
+    }
+  }
+}
+
+function readScaffoldRequest(raw: unknown): WidgetScaffoldRequest {
+  const req = raw as Partial<WidgetScaffoldRequest> | null
+  if (!req || typeof req !== 'object') throw new Error('Not a widget request')
+  if (req.scope !== 'project' && req.scope !== 'global')
+    throw new Error('Pick where the widget goes')
+  if (typeof req.name !== 'string' || !req.name.trim()) throw new Error('Name the widget')
+  const source = req.source
+  const ok =
+    (source?.kind === 'artifact' && typeof source.artifactId === 'string') ||
+    (source?.kind === 'template' && isWidgetTemplateId(source.template))
+  if (!ok) throw new Error('Not a widget source')
+  return req as WidgetScaffoldRequest
+}
+
+async function createWidget(raw: unknown, shown: unknown): Promise<WidgetScaffoldResult> {
+  if (!Array.isArray(shown) || shown.some((g) => typeof g !== 'string')) {
+    throw new Error('Approved permissions must be a list of strings')
+  }
+  const { draft, plan, root, space } = draftWidget(raw)
+  // The consent step showed a draft; if the source now asks for more, stop.
+  const seen = new Set<string>(shown as string[])
+  if (draft.grants.some((g) => !seen.has(g))) {
+    throw new Error('What the widget asks for changed while you were reviewing it. Try again.')
+  }
+  if (draft.exists) {
+    throw new Error(`A widget folder named "${draft.folder}" already exists. Pick another name.`)
+  }
+
+  const allowed = vendorPolicy(plan)
+  const vendored = await fetchVendorFiles(plan.vendor, allowed)
+  const dir = writeWidgetFolder(root, draft.folder, { ...plan.files, ...vendored.files })
+
+  // Same tick as the rename: trust lands before the watcher's change is handled.
+  if (draft.spaceName && space) {
+    const hashed = hashWidgetFolder(dir)
+    if (!hashed.ok) throw new Error(`The new widget can't load: ${hashed.error}`)
+    widgetRegistry.trustProject(draft.widgetId, hashed.hash, draft.grants)
+  } else {
+    widgetRegistry.approve(draft.folder, draft.grants)
+  }
+  scanWidgets()
+  console.info('[widgets] created a widget', {
+    widgetId: draft.widgetId,
+    source: (raw as WidgetScaffoldRequest).source.kind,
+    files: draft.files.length
+  })
+  return {
+    widgetId: draft.widgetId,
+    editPath: path.join(dir, plan.editFile),
+    warnings: [...plan.warnings, ...vendored.warnings]
+  }
+}
+
+/** Vendored files come from hosts the artifact itself could reach. */
+function vendorPolicy(plan: WidgetPlan): (url: string) => boolean {
+  const hosts = new Set(plan.vendor.map((v) => new URL(v.url).hostname))
+  return (url) => {
+    try {
+      const host = new URL(url).hostname
+      return [...hosts].some((h) => host === h || host.endsWith(`.${h}`))
+    } catch {
+      // an unparsable redirect target is refused
+      return false
+    }
+  }
 }

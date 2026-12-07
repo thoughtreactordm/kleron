@@ -83,6 +83,16 @@ Discovery runs at startup, from **Settings → Widgets → Reload**, and from th
 
 > External code runs in a sandboxed iframe (`allow-scripts` and `allow-same-origin`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
 
+#### Starting from something that works
+
+You rarely need to start from an empty folder. Kleron can write the folder for you, show what the widget may do, and turn it on in one step:
+
+- **Make this a widget…** in an HTML artifact's **More actions** menu. Inline scripts move into files and CDN scripts and stylesheets are copied into `vendor/`, because a widget may only run its own files. Hosts the page still reaches (`fetch`, images) become its `network` permission, never more than the artifact itself could reach. The consent step lists anything that won't carry over, such as inline `onclick=` handlers.
+- **Customize view** (the puzzle button on an inspector, or **Inspector: Customize View…** in the palette) writes a project widget that reads the same model type and opens it next to the inspector.
+- **Widgets: New Widget…** in the palette starts from a shipped template: table with detail, timeline, graph or media grid. Each reads the records of one model type with `kleron.model.query`, adds one to chat with `kleron.select`, and uses the UI kit.
+
+Each one goes either in the project (`.kleron/widgets/`, shared through the repo) or in `~/.kleron/widgets/`. Creating it counts as trusting it. Edit a project widget's files and Kleron asks you to trust it again before the change runs.
+
 ---
 
 ## Manifest Reference

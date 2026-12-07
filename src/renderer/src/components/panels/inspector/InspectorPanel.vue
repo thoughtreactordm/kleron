@@ -35,8 +35,22 @@
           />
         </UTooltip>
         <UTooltip
-          text="Re-read the model"
+          v-if="type && canCustomize"
+          text="Customize view: make a widget of this view to change"
           class="ml-auto"
+        >
+          <UButton
+            icon="i-lucide-puzzle"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Customize view"
+            @click="customize"
+          />
+        </UTooltip>
+        <UTooltip
+          text="Re-read the model"
+          :class="type && canCustomize ? undefined : 'ml-auto'"
         >
           <UButton
             icon="i-lucide-refresh-cw"
@@ -182,6 +196,8 @@ import {
 } from '@renderer/composables/useInspectorPanel'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { templateForView, useWidgetCreation } from '@renderer/composables/useWidgetCreation'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { buildEntityCard } from '@renderer/utils/entityContextCard'
 import { timelineFields, treeParentField } from '@renderer/utils/inspectorSchema'
@@ -314,6 +330,25 @@ function select(record: ModelRecord): void {
 function openRecord(record: ModelRecord): void {
   selected.value = record
   setParams({ recordId: record.ref.recordId, view: 'form' })
+}
+
+// §4.6 item 2: eject this view into a project widget wired to the type.
+const layout = useLayoutStore()
+const canCustomize = computed(() => layout.isPanelAvailable('widget'))
+const { startWidgetCreation } = useWidgetCreation()
+
+function customize(): void {
+  const shown = type.value
+  if (!shown) return
+  void startWidgetCreation({
+    template: templateForView(shownView.value === 'form' ? lastListView.value : shownView.value),
+    typeId: shown.id,
+    customize: true,
+    name: `${shown.label} view`,
+    scope: 'project',
+    spaceId: spaceId.value ?? undefined,
+    beside: panelId.value
+  })
 }
 
 function refresh(): void {

@@ -34,6 +34,7 @@ vi.mock('../../projectModel/registry', () => ({
 }))
 vi.mock('../../projectState', () => ({
   listLiveSpaces: () => h.spaces,
+  getPmRoot: () => null,
   getVisibleSpaceId: () => 'visible',
   getSpaceWorkspace: () => ({ name: 'Untitled Workspace', folders: [] })
 }))

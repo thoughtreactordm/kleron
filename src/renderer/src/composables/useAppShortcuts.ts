@@ -30,6 +30,7 @@ import { openFindInFiles, revealActiveInExplorer, runExplorerCommand } from './u
 import { addFolderToWorkspace } from './commands/useWorkspaceCommands'
 import { EDITOR_NAV_COMMANDS } from './commands/useEditorCommands'
 import { openInspector } from './useInspectorPanel'
+import { useWidgetCreation } from './useWidgetCreation'
 
 /**
  * A capture-phase binding. `run` returning `false` declines the key: it isn't
@@ -103,6 +104,9 @@ export function useAppShortcuts(): AppShortcuts {
       notifyError({ title: `Couldn't open ${project.name}`, error })
     }
   }
+
+  // WS3-22: "New widget…" and "Customize view" open a modal, so set up here.
+  const widgetCreation = useWidgetCreation()
 
   function toggleSetting(
     key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
@@ -364,6 +368,10 @@ export function useAppShortcuts(): AppShortcuts {
       'inspector.inspectType',
       ifOffered('inspector:inspect-type', () => useCommandPaletteStore().open('inspector'))
     ],
+    [
+      'inspector.customizeView',
+      ifOffered('inspector:customize-view', () => widgetCreation.customizeInspectorView())
+    ],
 
     // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs.
     ['panel.nextTab', inDock(() => layoutStore.cycleTab(1))],
@@ -468,6 +476,7 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     ['widgets.reload', () => void useWidgetStore().reloadExternalWidgets()],
     ['widgets.openFolder', () => void useWidgetStore().openWidgetsFolder()],
+    ['widgets.newWidget', () => widgetCreation.newWidget()],
     [
       'appearance.noctaliaSettings',
       () => openSettingsAt({ section: 'appearance', query: 'color source' }),
