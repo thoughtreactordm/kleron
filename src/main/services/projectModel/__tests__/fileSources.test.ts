@@ -342,9 +342,14 @@ describe('frontmatter (story-vault)', () => {
   it('uses basenames as ids under ** and keeps unquoted dates as strings', async () => {
     fx = openFixture('story-vault')
     const places = await fx.service.query({ typeId: 'place' }, 's1')
+    // A natural file name is its id; the two `harbor.md` files clash, so each
+    // is served by its folder (§7.2, WS3-24).
     expect(places.records.map((r) => r.ref.recordId)).toEqual([
+      'The Silver Gate',
       'harrowgate',
+      'north/harbor',
       'saltmarsh',
+      'south/harbor',
       'the-reach'
     ])
 
@@ -431,14 +436,118 @@ describe('frontmatter (story-vault)', () => {
     )
   })
 
-  it('names both files when two records share a basename', async () => {
+  it('creates a record under a natural file name', async () => {
     fx = openFixture('story-vault')
-    fx.write('story/places/north/harrowgate.md', '---\ntitle: Other\nkind: city\n---\n')
-    const page = await fx.service.query({ typeId: 'place' }, 's1')
-    expect(page.records.map((r) => r.ref.recordId)).toEqual(['saltmarsh', 'the-reach'])
+    const res = await fx.service.write({
+      ref: ref('character', 'Éowyn'),
+      patch: { name: 'Éowyn', role: 'supporting' },
+      create: true
+    })
+    expect(res).toMatchObject({ ok: true, record: { ref: { recordId: 'Éowyn' } } })
+    expect(fx.read('story/characters/Éowyn.md')).toBe('---\nname: Éowyn\nrole: supporting\n---\n')
+    expect((await fx.service.get(ref('place', 'The Silver Gate')))?.title).toBe('The Silver Gate')
+  })
+
+  it.each(['', ' gate', 'gate.', '.hidden', 'a/../b', 'a:b', 'what?', 'CON', 'x'.repeat(201)])(
+    'refuses %j as a created file name',
+    async (id) => {
+      fx = openFixture('story-vault')
+      const res = await fx.service.write({
+        ref: ref('place', id),
+        patch: { title: 'X', kind: 'city' },
+        create: true
+      })
+      expect(res).toMatchObject({ ok: false })
+    }
+  )
+
+  it('creates into a subfolder, and its id is the file name', async () => {
+    fx = openFixture('story-vault')
+    const res = await fx.service.write({
+      ref: ref('place', 'coast/greymouth'),
+      patch: { title: 'Greymouth', kind: 'city' },
+      create: true
+    })
+    expect(res).toMatchObject({ ok: true, record: { ref: { recordId: 'greymouth' } } })
+    expect(fx.read('story/places/coast/greymouth.md')).toBe(
+      '---\ntitle: Greymouth\nkind: city\n---\n'
+    )
+    // A folder outside a non-recursive glob is refused.
+    expect(
+      await fx.service.write({
+        ref: ref('character', 'minor/pell'),
+        patch: { name: 'Pell', role: 'supporting' },
+        create: true
+      })
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/would fall outside/) })
+  })
+
+  it('refuses a create whose name another file in the type already has', async () => {
+    fx = openFixture('story-vault')
+    const patch = { title: 'X', kind: 'city' }
+    // `saltmarsh` is a record id; `harbor` names two files but is no id.
+    for (const id of ['north/saltmarsh', 'harbor', 'east/harbor']) {
+      const res = await fx.service.write({ ref: ref('place', id), patch, create: true })
+      expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/already the name of/) })
+    }
+    expect(fs.existsSync(fx.dir('story/places/north/saltmarsh.md'))).toBe(false)
+    expect(fs.existsSync(fx.dir('story/places/east/harbor.md'))).toBe(false)
+    for (const id of ['saltmarsh', 'coast/saltmarsh']) {
+      expect(await fx.service.write({ ref: ref('place', id), patch, create: true })).toMatchObject({
+        ok: false
+      })
+    }
+  })
+
+  it('serves files that share a basename by their folder, with a diagnostic', async () => {
+    fx = openFixture('story-vault')
+    expect((await fx.service.get(ref('place', 'north/harbor')))?.title).toBe('North Harbor')
+    expect((await fx.service.get(ref('place', 'south/harbor')))?.title).toBe('South Harbor')
+    expect(await fx.service.get(ref('place', 'harbor'))).toBeNull()
     const place = (await fx.service.state()).types.find((t) => t.id === 'place')!
     expect(place.diagnostics).toEqual([
-      'id "harrowgate" is used by story/places/harrowgate.md and story/places/north/harrowgate.md'
+      '"harbor" names 2 files, so each is served by its folder: "north/harbor", "south/harbor". ' +
+        'A reference to "harbor" resolves only once the names differ.'
+    ])
+
+    // A file at the glob's base keeps its plain id next to a clashing subfolder file.
+    fx.write('story/places/coast/harrowgate.md', '---\ntitle: Coast gate\nkind: city\n---\n')
+    await fx.service.handleFsChanged([fx.dir('story/places/coast')])
+    const ids = (await fx.service.query({ typeId: 'place' }, 's1')).records.map(
+      (r) => r.ref.recordId
+    )
+    expect(ids).toEqual(expect.arrayContaining(['harrowgate', 'coast/harrowgate']))
+
+    // A write to a folder-qualified record stays on its file.
+    expect(
+      await fx.service.write({ ref: ref('place', 'south/harbor'), patch: { population: 40 } })
+    ).toMatchObject({ ok: true, written: true })
+    expect(fx.read('story/places/south/harbor.md')).toMatch(/population: 40/)
+  })
+
+  it('gives a clashing record its plain id back once the other is renamed', async () => {
+    fx = openFixture('story-vault')
+    await fx.service.subscribe('place')
+    fs.renameSync(
+      fx.dir('story/places/south/harbor.md'),
+      fx.dir('story/places/south/south-harbor.md')
+    )
+    await fx.service.handleFsChanged([fx.dir('story/places/south')])
+    expect(fx.emitted).toEqual([
+      {
+        changes: [
+          {
+            typeId: 'place',
+            recordIds: [],
+            kind: 'upsert',
+            renames: [
+              { from: 'north/harbor', to: 'harbor' },
+              { from: 'south/harbor', to: 'south-harbor' }
+            ]
+          }
+        ],
+        typesChanged: false
+      }
     ])
   })
 

@@ -396,4 +396,21 @@ describe('the story vault', () => {
     expect(text).toContain('title: The Warden is unmasked')
     expect(text.trim().endsWith('Mira finds the true map.')).toBe(true)
   })
+
+  it('creates a place in a subfolder under its natural name, and reports its id', async () => {
+    const res = await call(
+      'kleron_model_write',
+      {
+        ref: 'place/coast/Gull Rock',
+        create: true,
+        set: { title: 'Gull Rock', kind: 'wilderness' }
+      },
+      context(vault.root)
+    )
+    expect(res.isError).toBe(false)
+    expect(res.content).toBe(
+      'Created place/Gull Rock · Gull Rock (filed as place/coast/Gull Rock): title, kind'
+    )
+    expect(vault.read('story/places/coast/Gull Rock.md')).toContain('title: Gull Rock')
+  })
 })

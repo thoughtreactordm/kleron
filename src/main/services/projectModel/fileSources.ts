@@ -39,13 +39,28 @@ export interface FileSource {
   write(id: string, next: Record<string, unknown>, current: RawRecord | null): Promise<string>
 }
 
-/** A record id that is safe as a file name. */
-const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/
+// A file-per-record id is a file name, so natural names (`The Silver Gate`,
+// `Éowyn`) are fine. What's refused breaks a file name on some OS, hides the
+// file or leaves the folder. `/` separates folders under the glob's base (§7.2).
+// eslint-disable-next-line no-control-regex -- control characters are what it refuses
+const BAD_NAME_CHARS = /[\\:*?"<>|\u0000-\u001f\u007f]/
+const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+const MAX_NAME_LENGTH = 200
+
+const badSegment = (seg: string): boolean =>
+  seg === '' ||
+  seg !== seg.trim() ||
+  seg.startsWith('.') ||
+  seg.endsWith('.') ||
+  seg.length > MAX_NAME_LENGTH ||
+  BAD_NAME_CHARS.test(seg) ||
+  RESERVED_NAME.test(seg.split('.')[0])
 
 export function assertFileId(id: string): void {
-  if (!SAFE_ID.test(id) || id.includes('..')) {
+  if (id.split('/').some(badSegment)) {
     throw new Error(
-      `"${id}" can't be a record id here: use letters, digits, ".", "_" and "-" (it becomes a file name)`
+      `"${id}" can't be a record id here: it becomes a file name, so it can't be empty, ` +
+        `start or end with "." or a space, be a device name like CON, or use \\ : * ? " < > |`
     )
   }
 }
@@ -75,10 +90,74 @@ function toJson(value: unknown, like: string | null): string {
 const truncatedNote = (glob: string): string =>
   `"${glob}" matches more than ${MAX_SOURCE_FILES} files; only the first ${MAX_SOURCE_FILES} are read`
 
+/** `file` under `base`, without its extension: a folder-qualified id. */
+function qualifiedId(base: string, file: string, stem: string): string {
+  const rel = base ? file.slice(base.length + 1) : file
+  const dir = path.posix.dirname(rel)
+  return dir === '.' ? stem : `${dir}/${stem}`
+}
+
 /**
- * Keep one record per id. Two files with the same basename are a type error
- * naming both; neither is served, since Kleron won't guess which is meant (§7.2).
+ * A file-per-record id is the file's stem (§7.2). Files that share a stem are
+ * each served under their path below the glob's base instead (`north/harbor`,
+ * `south/harbor`), with a diagnostic, since a bare `harbor` reference can't say
+ * which is meant. Rename one and the other gets its plain id back.
  */
+function assignFileIds(
+  files: { file: string; data: Obj }[],
+  base: string,
+  stemOf: (file: string) => string,
+  diagnostics: string[]
+): RawRecord[] {
+  const byStem = new Map<string, number>()
+  for (const { file } of files) byStem.set(stemOf(file), (byStem.get(stemOf(file)) ?? 0) + 1)
+  const records = files.map(({ file, data }) => {
+    const stem = stemOf(file)
+    return { id: byStem.get(stem)! > 1 ? qualifiedId(base, file, stem) : stem, data, file }
+  })
+  for (const [stem, n] of byStem) {
+    if (n < 2) continue
+    const ids = records.filter((r) => stemOf(r.file) === stem).map((r) => `"${r.id}"`)
+    diagnostics.push(
+      `"${stem}" names ${n} files, so each is served by its folder: ${ids.join(', ')}. ` +
+        `A reference to "${stem}" resolves only once the names differ.`
+    )
+  }
+  return dropDuplicateIds(records, diagnostics)
+}
+
+/**
+ * The file a create writes for `id` (`name` or `folder/name` under the glob's
+ * base). It refuses a name another file in the type already has: a duplicate
+ * would turn that record's plain id into a folder-qualified one under its
+ * references (§7.2).
+ */
+async function createTarget(
+  root: string,
+  glob: CompiledGlob,
+  pattern: string,
+  id: string,
+  ext: string,
+  stemOf: (file: string) => string
+): Promise<string> {
+  assertFileId(id)
+  const file = path.posix.join(glob.base, `${id}${ext}`)
+  if (!glob.matches(file)) throw new Error(`${file} would fall outside "${pattern}"`)
+  const name = path.posix.basename(id)
+  const { files } = await listGlob(root, glob)
+  const clash = files.find((f) => stemOf(f) === name)
+  if (clash === file || (await readText(root, file)) !== null) {
+    throw new Error(`${file} already exists`)
+  }
+  if (clash) {
+    throw new Error(
+      `"${name}" is already the name of ${clash}. Records are referred to by file name, so pick another name.`
+    )
+  }
+  return file
+}
+
+/** Safety net: keep one record per id, naming the files of any id still shared. */
 function dropDuplicateIds(records: RawRecord[], diagnostics: string[]): RawRecord[] {
   const byId = new Map<string, RawRecord[]>()
   for (const r of records) byId.set(r.id, [...(byId.get(r.id) ?? []), r])
@@ -204,6 +283,8 @@ class JsonFileSource implements FileSource {
 
 // ── json-dir ────────────────────────────────────────────────────────────────
 
+const jsonStem = (file: string): string => path.posix.basename(file).replace(/\.json$/i, '')
+
 class JsonDirSource implements FileSource {
   readonly watch: { dir: string; recursive: boolean }
   private readonly glob: CompiledGlob
@@ -222,7 +303,7 @@ class JsonDirSource implements FileSource {
     const diagnostics: string[] = []
     const { files, truncated } = await listGlob(this.root, this.glob)
     if (truncated) diagnostics.push(truncatedNote(this.pattern))
-    const records: RawRecord[] = []
+    const loaded: { file: string; data: Obj }[] = []
     for (const file of files) {
       const text = await readText(this.root, file)
       if (text === null) continue // deleted between the listing and the read
@@ -237,24 +318,19 @@ class JsonDirSource implements FileSource {
         diagnostics.push(`${file} must hold one JSON object`)
         continue
       }
-      records.push({ id: path.posix.basename(file).replace(/\.json$/i, ''), data, file })
+      loaded.push({ file, data })
     }
-    return { records: dropDuplicateIds(records, diagnostics), diagnostics }
+    return { records: assignFileIds(loaded, this.glob.base, jsonStem, diagnostics), diagnostics }
   }
 
   async write(id: string, next: Obj, current: RawRecord | null): Promise<string> {
-    let file = current?.file
-    if (!file) {
-      assertFileId(id)
-      file = path.posix.join(this.glob.base, `${id}.json`)
-      if (!this.glob.matches(file)) {
-        throw new Error(`${file} would fall outside "${this.pattern}"`)
-      }
-    }
-    const before = await readText(this.root, file)
-    if (!current && before !== null) throw new Error(`${file} already exists`)
+    const file =
+      current?.file ??
+      (await createTarget(this.root, this.glob, this.pattern, id, '.json', jsonStem))
+    const before = current ? await readText(this.root, file) : null
     await atomicWriteFile(path.join(this.root, file), toJson(next, before))
-    return id
+    // A create's id is its file name; any folder in `id` only placed the file.
+    return current ? id : path.posix.basename(id)
   }
 }
 
@@ -266,6 +342,8 @@ class JsonDirSource implements FileSource {
  * lists on first edit; that churn is accepted in v1.
  */
 const FM_OPTS = { schema: yaml.CORE_SCHEMA }
+
+const mdStem = (file: string): string => path.posix.basename(file, path.posix.extname(file))
 
 class FrontmatterSource implements FileSource {
   readonly watch: { dir: string; recursive: boolean }
@@ -283,7 +361,7 @@ class FrontmatterSource implements FileSource {
     const diagnostics: string[] = []
     const { files, truncated } = await listGlob(this.root, this.glob)
     if (truncated) diagnostics.push(truncatedNote(this.source.glob))
-    const records: RawRecord[] = []
+    const loaded: { file: string; data: Obj }[] = []
     for (const file of files) {
       const text = await readText(this.root, file)
       if (text === null) continue // deleted between the listing and the read
@@ -294,30 +372,23 @@ class FrontmatterSource implements FileSource {
         diagnostics.push(`${file} has invalid front matter: ${(err as Error).message}`)
         continue
       }
-      // Ids are basenames even under `**`, so `home: saltmarsh` resolves (§7.2).
-      const id = path.posix.basename(file, path.posix.extname(file))
-      records.push({ id, data: { ...parsed.data, [BODY_FIELD]: parsed.content }, file })
+      loaded.push({ file, data: { ...parsed.data, [BODY_FIELD]: parsed.content } })
     }
-    return { records: dropDuplicateIds(records, diagnostics), diagnostics }
+    // Ids are basenames even under `**`, so `home: saltmarsh` resolves (§7.2).
+    return { records: assignFileIds(loaded, this.glob.base, mdStem, diagnostics), diagnostics }
   }
 
   async write(id: string, next: Obj, current: RawRecord | null): Promise<string> {
-    let file = current?.file
-    if (!file) {
-      assertFileId(id)
-      file = path.posix.join(this.glob.base, `${id}.md`)
-      if (!this.glob.matches(file)) {
-        throw new Error(`${file} would fall outside "${this.source.glob}"`)
-      }
-      if ((await readText(this.root, file)) !== null) throw new Error(`${file} already exists`)
-    }
+    const file =
+      current?.file ??
+      (await createTarget(this.root, this.glob, this.source.glob, id, '.md', mdStem))
     const { [BODY_FIELD]: rawBody, ...data } = next
     const body = typeof rawBody === 'string' ? rawBody : ''
     let text = stringifyFrontmatter(body, data, FM_OPTS)
     // stringify ends an empty body with a blank line; a body-less file has none.
     if (body === '') text = text.replace(/\n\n$/, '\n')
     await atomicWriteFile(path.join(this.root, file), text)
-    return id
+    return current ? id : path.posix.basename(id)
   }
 }
 
