@@ -309,6 +309,104 @@ export function titleKey(type: ModelType): string | undefined {
   return undefined
 }
 
+/**
+ * The tree view's parent field: the first top-level single-value field whose
+ * relation points back at the type itself (`place.region → place`). Undefined
+ * when the type has none, so it gets no tree view (§4.2).
+ */
+export function treeParentField(type: ModelType): string | undefined {
+  const root = type.schema as Schema
+  const props = isObject(root.properties) ? root.properties : {}
+  return Object.entries(type.relations).find(([key, target]) => {
+    if (target !== type.id || !isObject(props[key])) return false
+    const sub = resolve(root, props[key] as Schema, new Set()) ?? {}
+    return typeOf(sub)?.type === 'string'
+  })?.[0]
+}
+
+/** Integer fields whose name says they order records (`chapter`, `order`). */
+const ORDER_FIELD =
+  /^(order|position|sequence|seq|index|rank|step|chapter|episode|scene|part|act)$/i
+
+export interface TimelineField {
+  key: string
+  label: string
+  kind: 'date' | 'order'
+}
+
+/**
+ * The fields a timeline can run on: top-level `date` / `date-time` strings,
+ * then integers named for an order. A plain integer (`population`) doesn't
+ * count. Empty means the type gets no timeline view.
+ */
+export function timelineFields(type: ModelType): TimelineField[] {
+  const root = type.schema as Schema
+  const props = isObject(root.properties) ? root.properties : {}
+  const dates: TimelineField[] = []
+  const orders: TimelineField[] = []
+  for (const [key, raw] of Object.entries(props)) {
+    if (!isObject(raw)) continue
+    const sub = resolve(root, raw, new Set()) ?? {}
+    const typed = typeOf(sub)
+    const label = typeof sub.title === 'string' ? sub.title : humanize(key)
+    if (typed?.type === 'string' && (sub.format === 'date' || sub.format === 'date-time')) {
+      dates.push({ key, label, kind: 'date' })
+    } else if ((typed?.type === 'integer' || typed?.type === 'number') && ORDER_FIELD.test(key)) {
+      orders.push({ key, label, kind: 'order' })
+    }
+  }
+  return [...dates, ...orders]
+}
+
+/** A tree node over model records. */
+export interface RecordTreeNode<R> {
+  record: R
+  children: RecordTreeNode<R>[]
+}
+
+/**
+ * Nest records under their parent. A parent id that doesn't resolve, or that
+ * would close a cycle, leaves the record at the root, so nothing disappears.
+ * Siblings keep the order they came in.
+ */
+export function buildRecordTree<
+  R extends { ref: { recordId: string }; data: Record<string, unknown> }
+>(records: R[], parentField: string): RecordTreeNode<R>[] {
+  const byId = new Map(records.map((r) => [r.ref.recordId, r]))
+  const parentOf = (r: R): string | undefined => {
+    const p = r.data[parentField]
+    return typeof p === 'string' && p !== r.ref.recordId && byId.has(p) ? p : undefined
+  }
+  // Drop a parent link whose chain leads back to the record itself. A record
+  // that only hangs off someone else's cycle keeps its parent.
+  const resolvedParent = new Map<string, string | undefined>()
+  for (const r of records) {
+    const seen = new Set<string>()
+    let p = parentOf(r)
+    let cyclic = false
+    while (p && !seen.has(p)) {
+      if (p === r.ref.recordId) {
+        cyclic = true
+        break
+      }
+      seen.add(p)
+      p = parentOf(byId.get(p) as R)
+    }
+    resolvedParent.set(r.ref.recordId, cyclic ? undefined : parentOf(r))
+  }
+  const nodes = new Map(
+    records.map((r) => [r.ref.recordId, { record: r, children: [] } as RecordTreeNode<R>])
+  )
+  const roots: RecordTreeNode<R>[] = []
+  for (const r of records) {
+    const node = nodes.get(r.ref.recordId) as RecordTreeNode<R>
+    const parent = resolvedParent.get(r.ref.recordId)
+    if (parent) nodes.get(parent)?.children.push(node)
+    else roots.push(node)
+  }
+  return roots
+}
+
 const CELL_MAX = 80
 
 /** A cell's text: scalars as is, string arrays joined, anything else summarized. */

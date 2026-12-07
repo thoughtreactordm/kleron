@@ -40,9 +40,11 @@ export const NO_MODEL =
   'This space has no project model: there is no .kleron/model.json, and Kleron never guesses at types. ' +
   "To add one, create .kleron/model.json declaring each type's source and JSON Schema, e.g. " +
   '{"version":1,"types":{"product":{"source":{"kind":"json-dir","path":"data/products"},' +
-  '"schema":"schemas/product.schema.json","title":"name"}}}. ' +
+  '"schema":"schemas/product.schema.json","title":"name"}}}, or for markdown notes ' +
+  '{"version":1,"types":{"character":{"source":{"kind":"frontmatter","glob":"story/characters/*.md"},' +
+  '"schema":"schemas/character.schema.json","relations":{"home":"place"}}}}. ' +
   'Sources: json-file (one array; set "id" to the id field), json-dir (one .json per record), ' +
-  'frontmatter ("glob" of markdown files) and sqlite ("path" and "table", read-only). ' +
+  'frontmatter ("glob" of markdown files; the schema covers the YAML fields, the body is "$body") and sqlite ("path" and "table", read-only). ' +
   'Kleron picks the file up as soon as it is saved.'
 
 /** A string value longer than this is cut in query rows; kleron_model_get shows it whole. */

@@ -273,16 +273,16 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
-  // A generic table/form view over one project-model type (WS3-16,
-  // spec-widget-sdk-inspectors §4.2). Each instance carries its own
+  // A generic table/form/tree/timeline view over one project-model type
+  // (WS3-16, WS3-19, spec-widget-sdk-inspectors §4.2). Each instance carries its own
   // `{ typeId, recordId?, view }` params, persisted in the Dockview snapshot.
   inspector: {
     id: 'inspector',
     featureKey: 'panels.enabled.inspector',
-    minTier: 'advanced',
+    minTier: 'nimble',
     title: 'Inspector',
     icon: 'i-lucide-table-properties',
-    keywords: ['model', 'records', 'data', 'table', 'form', 'schema'],
+    keywords: ['model', 'records', 'data', 'table', 'form', 'schema', 'tree', 'timeline'],
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 320

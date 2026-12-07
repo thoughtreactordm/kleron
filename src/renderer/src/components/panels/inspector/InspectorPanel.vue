@@ -15,7 +15,7 @@
         />
         <UTabs
           v-if="type"
-          :model-value="current.view"
+          :model-value="shownView"
           :items="viewItems"
           :content="false"
           size="xs"
@@ -123,13 +123,36 @@
           />
         </div>
         <InspectorForm
-          v-else-if="current.view === 'form' && current.recordId"
+          v-else-if="shownView === 'form' && current.recordId"
           :type="type"
           :record-id="current.recordId"
           :space-id="spaceId"
           :panel-id="panelId"
           :changes="changes"
-          @back="setView('table')"
+          :back-label="viewItems.find((v) => v.value === lastListView)?.label ?? 'Table'"
+          @back="setView(lastListView)"
+        />
+        <InspectorTree
+          v-else-if="shownView === 'tree' && parentField"
+          :type="type"
+          :parent-field="parentField"
+          :space-id="spaceId"
+          :panel-id="panelId"
+          :selected-id="current.recordId"
+          :changes="changes"
+          @select="select"
+          @open="openRecord"
+        />
+        <InspectorTimeline
+          v-else-if="shownView === 'timeline' && timeline.length"
+          :type="type"
+          :fields="timeline"
+          :space-id="spaceId"
+          :panel-id="panelId"
+          :selected-id="current.recordId"
+          :changes="changes"
+          @select="select"
+          @open="openRecord"
         />
         <InspectorTable
           v-else
@@ -161,9 +184,12 @@ import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { buildEntityCard } from '@renderer/utils/entityContextCard'
+import { timelineFields, treeParentField } from '@renderer/utils/inspectorSchema'
 import DockviewProviders from '../DockviewProviders.vue'
 import InspectorTable from './InspectorTable.vue'
 import InspectorForm from './InspectorForm.vue'
+import InspectorTree from './InspectorTree.vue'
+import InspectorTimeline from './InspectorTimeline.vue'
 
 const props = defineProps<{
   params: {
@@ -227,8 +253,34 @@ const typeItems = computed(() =>
   }))
 )
 
+// Tree needs a parent field, timeline a date or order field (§4.2).
+const parentField = computed(() => (type.value ? treeParentField(type.value) : undefined))
+const timeline = computed(() => (type.value ? timelineFields(type.value) : []))
+
+/** The view on screen: a saved view the type no longer supports shows the table. */
+const shownView = computed<InspectorView>(() => {
+  const view = current.value.view
+  if (view === 'tree' && !parentField.value) return 'table'
+  if (view === 'timeline' && !timeline.value.length) return 'table'
+  return view
+})
+
+/** Where the form's Back goes: the list view it was opened from. */
+const lastListView = ref<InspectorView>('table')
+watch(
+  shownView,
+  (view) => {
+    if (view !== 'form') lastListView.value = view
+  },
+  { immediate: true }
+)
+
 const viewItems = computed(() => [
   { label: 'Table', value: 'table', icon: 'i-lucide-table' },
+  ...(parentField.value ? [{ label: 'Tree', value: 'tree', icon: 'i-lucide-list-tree' }] : []),
+  ...(timeline.value.length
+    ? [{ label: 'Timeline', value: 'timeline', icon: 'i-lucide-calendar-range' }]
+    : []),
   {
     label: 'Form',
     value: 'form',

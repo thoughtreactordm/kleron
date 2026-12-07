@@ -145,6 +145,7 @@ import { cellText, tableColumns } from '@renderer/utils/inspectorSchema'
 import { buildEntityCard, setEntityDragData } from '@renderer/utils/entityContextCard'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { notifyError } from '@renderer/utils/notifyError'
+import { selectOrOpen } from './useInspectorRecords'
 
 const props = defineProps<{
   type: ModelType
@@ -366,19 +367,14 @@ const tableMeta = computed(() => ({
   }
 }))
 
-let lastClick: { id: string; at: number } | null = null
+const onRecordClick = selectOrOpen(
+  (record) => emit('select', record),
+  (record) => emit('open', record)
+)
 
 /** Click selects; a second click on the same row within 400 ms opens it. */
 function onSelect(_event: Event, row: { original: ModelRecord }): void {
-  const id = row.original.ref.recordId
-  const now = Date.now()
-  if (lastClick && lastClick.id === id && now - lastClick.at < 400) {
-    lastClick = null
-    emit('open', row.original)
-    return
-  }
-  lastClick = { id, at: now }
-  emit('select', row.original)
+  onRecordClick(row.original)
 }
 
 function addToChat(): void {

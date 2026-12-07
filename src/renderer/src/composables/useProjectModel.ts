@@ -9,10 +9,41 @@
 // =============================================================================
 
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
-import type { ModelChange, ModelState, ModelType } from '@shared/projectModel'
+import {
+  MODEL_PAGE_MAX,
+  type ModelChange,
+  type ModelQuery,
+  type ModelRecord,
+  type ModelState,
+  type ModelType
+} from '@shared/projectModel'
 import { isForSpace, type SpaceId } from '@shared/spaces'
 import { useIpcListener } from './useIpcListener'
 import { notifyError } from '@renderer/utils/notifyError'
+
+/** Most records the tree and timeline views read; past it they say so. */
+export const MODEL_VIEW_CAP = 2000
+
+/**
+ * Every record of a query, page by page, up to {@link MODEL_VIEW_CAP}. For the
+ * views that need the whole set at once (tree, timeline), not the table.
+ */
+export async function queryAllRecords(
+  query: Omit<ModelQuery, 'limit' | 'cursor'>,
+  spaceId: SpaceId | null
+): Promise<{ records: ModelRecord[]; truncated: boolean }> {
+  const records: ModelRecord[] = []
+  let cursor: string | undefined
+  do {
+    const page = await window.api.modelQuery(
+      { ...query, limit: MODEL_PAGE_MAX, cursor },
+      spaceId ?? undefined
+    )
+    records.push(...page.records)
+    cursor = page.nextCursor ?? undefined
+  } while (cursor && records.length < MODEL_VIEW_CAP)
+  return { records: records.slice(0, MODEL_VIEW_CAP), truncated: !!cursor }
+}
 
 export interface ProjectModelView {
   state: Ref<ModelState | null>
