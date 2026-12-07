@@ -158,6 +158,23 @@ export function runDockRebuild<T>(fn: () => T): T {
   }
 }
 
+/**
+ * Put back each group's visible panel that `api.fromJSON` left off the page.
+ * Dockview 6 renders an inactive `renderer: 'always'` panel (a widget tab)
+ * through `renderPanel(…, { asActive: false })`, which detaches whatever the
+ * group was showing. A widget tab restored behind the active tab therefore
+ * leaves the group blank until its tab is clicked again. Re-opening the panel
+ * through the group re-attaches it; its tab already exists, so order holds.
+ */
+function reattachActivePanels(api: DockviewApi): void {
+  for (const group of api.groups) {
+    const panel = group.activePanel
+    if (!panel || panel.api.renderer !== 'onlyWhenVisible') continue
+    if (panel.view.content.element.parentElement) continue
+    group.model.openPanel(panel, { skipSetGroupActive: true })
+  }
+}
+
 // The runtime id of the Chat Mode chat panel. Canonical conversation panels
 // are `chat:<conversationId>` (WS17-3). `CHAT_PANEL_ID` remains only as the
 // legacy/compat fallback `resolveSeed` emits when no conversation exists yet
@@ -1282,6 +1299,7 @@ export const useLayoutStore = defineStore('layout', () => {
         try {
           const snapshot = savedState.value
           runDockRebuild(() => api.fromJSON(snapshot))
+          reattachActivePanels(api)
           if (workspaceMode.value === 'chat') {
             pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
           }
@@ -1432,6 +1450,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     rememberActivePreset(name)
     runDockRebuild(() => api.fromJSON(layout))
+    reattachActivePanels(api)
     if (workspaceMode.value === 'chat') {
       pinChatZone(api, (layout as LayoutSnapshot).chatZoneGroupId)
     }
