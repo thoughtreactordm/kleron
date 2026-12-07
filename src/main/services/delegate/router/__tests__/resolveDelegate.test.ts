@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TierLadder } from '../../../../../shared/delegate/route'
-import { DelegateIdError } from '../../delegateId'
+import { ANTIGRAVITY_DELEGATE_NOTE, DelegateIdError } from '../../delegateId'
 import { DecisionUnavailableError } from '../../../decision/types'
 import { previewRoute, resolveDelegate, type ResolveDelegateEnv } from '../resolveDelegate'
 import type { RouteDeps, RouterConfig } from '../types'
@@ -69,7 +69,7 @@ describe('resolveDelegate', () => {
       ).rejects.toMatchObject({
         name: 'DelegateIdError',
         kind: 'excluded',
-        message: expect.stringMatching(/Gemini API key or Vertex/)
+        message: expect.stringMatching(/Google account, Gemini API key, or Vertex/)
       })
       expect(available).not.toHaveBeenCalled()
       expect(prepare).not.toHaveBeenCalled()
@@ -95,7 +95,7 @@ describe('resolveDelegate', () => {
       )
       expect(got).toMatchObject({ id: 'claude:haiku', source: 'router' })
       expect(got?.route?.reasons.join('\n')).toContain(
-        'antigravity:gemini-4-argon-medium (delegates need Antigravity on and a Gemini API key or Vertex)'
+        `antigravity:gemini-4-argon-medium (${ANTIGRAVITY_DELEGATE_NOTE})`
       )
     })
   })
