@@ -1,5 +1,7 @@
 import { spawn } from 'child_process'
 import { settingsService } from './SettingsService'
+import { isWindows } from '@shared/platform'
+import { resolveLoginShellPATH } from '../platform'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
 import { throttleProgress } from '../util/throttleProgress'
@@ -395,15 +397,17 @@ export class OllamaService {
 
   /** The auto-start in flight, shared by every call that hits a refused connection. */
   private autoStart: Promise<void> | null = null
-  /** When the last auto-start failed; calls inside the cooldown fail at once. */
-  private autoStartFailedAt = 0
+  /** The last failed auto-start; calls inside the cooldown fail at once with the same error. */
+  private autoStartFailure: { at: number; error: unknown } | null = null
 
   private async tryAutoStart(): Promise<void> {
-    if (Date.now() - this.autoStartFailedAt < 60_000) throw new OllamaNotReadyError()
+    const failure = this.autoStartFailure
+    // The same error, so "not installed" stays "not installed" for the whole cooldown.
+    if (failure && Date.now() - failure.at < 60_000) throw failure.error
     this.autoStart ??= this.startOllama()
-      .catch((err) => {
-        this.autoStartFailedAt = Date.now()
-        throw err
+      .catch((error) => {
+        this.autoStartFailure = { at: Date.now(), error }
+        throw error
       })
       .finally(() => {
         this.autoStart = null
@@ -415,11 +419,20 @@ export class OllamaService {
     // No shell: through `cmd` the server opens a visible terminal window that `windowsHide`
     // does not hide, and a missing binary only shows up after the poll times out. Without
     // it, a missing `ollama` is an ENOENT `error` event straight away.
+    //
+    // Not detached on Windows: a detached child has no console, so each helper process the
+    // server launches (its GPU probes, its model runners) opens a console window of its own.
+    // Attached with `windowsHide`, the server owns one hidden console and they inherit it.
+    // The cost: Windows then stops a server Kleron started when Kleron quits.
+    const loginPath = resolveLoginShellPATH()
     await new Promise<void>((resolve, reject) => {
       const child = spawn('ollama', ['serve'], {
-        detached: true,
+        detached: !isWindows(),
         stdio: 'ignore',
-        windowsHide: true
+        windowsHide: true,
+        // As the install check does: launched from the Dock or a desktop entry, the app's own
+        // PATH lacks Homebrew and /usr/local/bin, where `ollama` usually lives.
+        env: { ...process.env, ...(loginPath && { PATH: loginPath }) }
       })
       child.once('error', (e: NodeJS.ErrnoException) =>
         reject(e.code === 'ENOENT' ? new OllamaNotInstalledError() : e)
