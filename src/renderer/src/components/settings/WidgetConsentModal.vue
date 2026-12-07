@@ -1,19 +1,15 @@
 <template>
   <UModal
     :open="open"
-    :title="expanded ? `Re-approve “${name}”?` : `Turn on “${name}”?`"
-    :description="
-      expanded
-        ? `${name} by ${author} now asks for more than you approved.`
-        : `${name} by ${author} runs sandboxed. Turning it on allows it to:`
-    "
+    :title="title"
+    :description="description"
     @update:open="$emit('update:open', $event)"
   >
     <template #body>
       <WidgetPermissionList
         :grants="grants"
-        :added="expanded ? added : undefined"
-        :removed="expanded ? removed : undefined"
+        :added="expanded || changed ? added : undefined"
+        :removed="expanded || changed ? removed : undefined"
       />
     </template>
     <template #footer>
@@ -25,7 +21,7 @@
           @click="$emit('update:open', false)"
         />
         <UButton
-          :label="expanded ? 'Approve and turn on' : 'Turn on'"
+          :label="trustFrom ? 'Trust and turn on' : expanded ? 'Approve and turn on' : 'Turn on'"
           :loading="busy"
           @click="$emit('approve')"
         />
@@ -37,10 +33,13 @@
 <script setup lang="ts">
 // The consent step for a custom widget (W5): shows what it may do in plain
 // language before it runs. For a widget whose manifest grew, the new grants
-// are flagged and the dropped ones listed.
+// are flagged and the dropped ones listed. A project-local widget (W4) is
+// trusted rather than approved: trust pins its files, so a changed one asks
+// again with the diff against what was trusted.
+import { computed } from 'vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   name: string
   author: string
@@ -48,6 +47,10 @@ defineProps<{
   grants: readonly string[]
   /** Re-approval: the manifest asks for more than was approved. */
   expanded?: boolean
+  /** A project widget whose files changed since it was trusted. */
+  changed?: boolean
+  /** A project widget: the name of the space that ships it. */
+  trustFrom?: string
   added?: readonly string[]
   removed?: readonly string[]
   busy?: boolean
@@ -57,4 +60,23 @@ defineEmits<{
   approve: []
   'update:open': [value: boolean]
 }>()
+
+const title = computed(() => {
+  if (props.trustFrom) {
+    return props.changed ? `Trust “${props.name}” again?` : `Trust “${props.name}”?`
+  }
+  return props.expanded ? `Re-approve “${props.name}”?` : `Turn on “${props.name}”?`
+})
+
+const description = computed(() => {
+  const who = `${props.name} by ${props.author}`
+  if (props.trustFrom) {
+    return props.changed
+      ? `${who}, from ${props.trustFrom}, changed since you trusted it. It runs sandboxed. Trusting it allows it to:`
+      : `${props.trustFrom} ships ${who}. It runs sandboxed. Trusting it allows it to:`
+  }
+  return props.expanded
+    ? `${who} now asks for more than you approved.`
+    : `${who} runs sandboxed. Turning it on allows it to:`
+})
 </script>

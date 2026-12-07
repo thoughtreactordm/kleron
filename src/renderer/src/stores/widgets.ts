@@ -8,6 +8,7 @@ import {
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetPanelParams,
+  type WidgetProjectInfo,
   type WidgetTheme
 } from '@shared/widgets'
 import type { ContextCard } from '@shared/contextCards'
@@ -45,6 +46,12 @@ export interface WidgetInstance {
   approval?: Exclude<WidgetApprovalStatus, { state: 'approved' }>
   /** Non-fatal discovery problems (v2 model types the open project lacks). */
   warnings?: string[]
+  /**
+   * A project-local widget (W4): from a live space's `.kleron/widgets/`. It
+   * runs only while that space is live, scoped to it, and is frozen while
+   * another space shows.
+   */
+  project?: WidgetProjectInfo
 }
 
 export interface WidgetApi {
@@ -57,6 +64,8 @@ export interface SkippedWidget {
   id: string
   name: string
   reason: string
+  /** Set when the folder is a project widget's (W4). */
+  project?: WidgetProjectInfo
 }
 
 export interface BuiltinWidgetOptions {
@@ -99,6 +108,15 @@ interface Frame {
   subscriptions: Set<string>
   /** The space the frame's model calls and subscriptions are scoped to. */
   space: SpaceId | null
+  /** A project widget's frame stays in its own space instead of following the shown one. */
+  pinned: boolean
+  /**
+   * A pinned frame whose space is hidden (WS35-12 warm-grid rules): no
+   * refresh ticks and no model pushes until its space shows again.
+   */
+  frozen: boolean
+  /** A model change arrived while frozen: re-read on thaw. */
+  missedChange: boolean
   ready: boolean
 }
 
@@ -164,6 +182,10 @@ function releaseSubscriptions(frame: Frame): void {
 // model, then tell the widget where it is. Once per app, from the store.
 function followSpace(next: SpaceId | null): void {
   for (const frame of _frames.values()) {
+    if (frame.pinned) {
+      setFrozen(frame, frame.space !== next)
+      continue
+    }
     if (!isV2(frame.manifest) || frame.space === next) continue
     const types = [...frame.subscriptions]
     releaseSubscriptions(frame)
@@ -188,12 +210,32 @@ function followSpace(next: SpaceId | null): void {
   }
 }
 
+// Freeze or thaw a project widget's frame as its space hides or shows. On thaw
+// it gets a refresh, and a re-read of its subscribed types if it missed a change.
+function setFrozen(frame: Frame, frozen: boolean): void {
+  if (frame.frozen === frozen) return
+  frame.frozen = frozen
+  if (frozen || !frame.ready) return
+  postToFrame(frame, { type: 'host:refresh' })
+  if (frame.missedChange && frame.subscriptions.size > 0) {
+    postToFrame(frame, {
+      type: 'host:model-change',
+      changes: [...frame.subscriptions].map((typeId) => ({ typeId, recordIds: [], kind: 'upsert' }))
+    })
+  }
+  frame.missedChange = false
+}
+
 // Forward a `model:changed` push to the frames subscribed to its types. A
 // types change (model.json, a schema) reaches every subscribed type as an
 // empty upsert, meaning "re-read" (as ModelChange documents).
 function forwardModelChange(event: ModelChangedEvent): void {
   for (const frame of _frames.values()) {
     if (frame.subscriptions.size === 0 || !isForSpace(event, frame.space)) continue
+    if (frame.frozen) {
+      frame.missedChange = true
+      continue
+    }
     const changes = event.typesChanged
       ? [...frame.subscriptions].map((typeId) => ({
           typeId,
@@ -429,9 +471,14 @@ export const useWidgetStore = defineStore('widgets', () => {
     { deep: true }
   )
 
+  // A project widget shows only while its space does.
   const activeWidgets = computed<WidgetInstance[]>(() =>
     Object.values(widgets.value).filter(
-      (w) => isWidgetEnabled(w.manifest.id) && w.status !== 'error' && w.status !== 'suspended'
+      (w) =>
+        isWidgetEnabled(w.manifest.id) &&
+        w.status !== 'error' &&
+        w.status !== 'suspended' &&
+        (!w.project || w.project.spaceId === shownSpaceId.value)
     )
   )
 
@@ -453,7 +500,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   function registerExternal(
     manifest: WidgetManifest,
     approval?: WidgetApprovalStatus,
-    warnings?: string[]
+    warnings?: string[],
+    project?: WidgetProjectInfo
   ): void {
     widgets.value[manifest.id] = {
       manifest,
@@ -461,7 +509,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       status: 'suspended',
       source: 'external',
       approval: approval && approval.state !== 'approved' ? approval : undefined,
-      warnings
+      warnings,
+      project
     }
     if (approval?.state === 'expanded') {
       console.warn(
@@ -520,6 +569,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       shared: boolean
       panelId: string | null
       params: WidgetPanelParams
+      /** A project widget's space (W4): the frame stays scoped to it. */
+      spaceId?: SpaceId
       onReady?: () => void
     }
   ): () => void {
@@ -543,7 +594,10 @@ export const useWidgetStore = defineStore('widgets', () => {
       panelId: opts.panelId,
       params: opts.params,
       subscriptions: new Set(),
-      space: shownSpaceId.value,
+      space: opts.spaceId ?? shownSpaceId.value,
+      pinned: !!opts.spaceId,
+      frozen: !!opts.spaceId && opts.spaceId !== shownSpaceId.value,
+      missedChange: false,
       ready: false
     }
 
@@ -579,6 +633,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     window.addEventListener('message', messageHandler)
 
     const refresh = (): void => {
+      if (frame.frozen) return
       iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
     }
     const refreshTimer = manifest.refresh?.interval
@@ -633,6 +688,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       shared: true,
       panelId: _sharedPanel.get(id)?.panelId ?? null,
       params: _sharedPanel.get(id)?.params ?? {},
+      spaceId: w.project?.spaceId,
       onReady: () => {
         window.clearTimeout(readyTimer)
         const current = widgets.value[id]
@@ -657,7 +713,15 @@ export const useWidgetStore = defineStore('widgets', () => {
   function startInstance(panelId: string, widgetId: string, params: WidgetPanelParams): void {
     const w = widgets.value[widgetId]
     if (!w || w.source !== 'external' || !_runtimes.has(widgetId) || _runtimes.has(panelId)) return
-    _runtimes.set(panelId, createFrame(w.manifest, panelId, { shared: false, panelId, params }))
+    _runtimes.set(
+      panelId,
+      createFrame(w.manifest, panelId, {
+        shared: false,
+        panelId,
+        params,
+        spaceId: w.project?.spaceId
+      })
+    )
   }
 
   function stopInstance(panelId: string): void {
@@ -727,12 +791,100 @@ export const useWidgetStore = defineStore('widgets', () => {
     for (const result of results) {
       if (!result.ok || !result.manifest) {
         const reason = result.error ?? 'Skipped'
-        console.warn(`[widgets] Skipped "${result.id}": ${reason}`)
-        skipped.value.push({ id: result.id, name: result.name ?? result.id, reason })
+        console.warn('[widgets] skipped a widget folder', { widgetId: result.id, reason })
+        skipped.value.push({
+          id: result.id,
+          name: result.name ?? result.id,
+          reason,
+          project: result.project
+        })
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest, result.approval, result.warnings)
+      registerExternal(result.manifest, result.approval, result.warnings, result.project)
+    }
+    promptTrust(results)
+  }
+
+  // What a discovery result registers, to tell whether a running widget changed.
+  function discoveryKey(
+    manifest: WidgetManifest,
+    approval: WidgetApprovalStatus | undefined,
+    project: WidgetProjectInfo | undefined
+  ): string {
+    const pending = approval && approval.state !== 'approved' ? approval : undefined
+    return JSON.stringify([manifest, pending ?? null, project?.hash ?? null])
+  }
+
+  /**
+   * Re-run discovery and reconcile: a widget that's gone (its space closed)
+   * stops and its iframe goes, a changed one restarts, the rest keep running.
+   * Runs when the live spaces change and when main reports a project widget
+   * folder changed or was revoked (W4).
+   */
+  async function syncExternalWidgets(): Promise<void> {
+    let results: WidgetDiscoveryResult[]
+    try {
+      results = await window.api.widgetsDiscover()
+    } catch (error) {
+      notifyError({
+        title: 'Could not refresh custom widgets',
+        error,
+        actions: [{ label: 'Retry', onClick: () => void syncExternalWidgets() }]
+      })
+      return
+    }
+    const next = new Map(results.filter((r) => r.ok && r.manifest).map((r) => [r.manifest!.id, r]))
+    for (const w of Object.values(widgets.value)) {
+      if (w.source !== 'external') continue
+      const result = next.get(w.manifest.id)
+      if (
+        !result ||
+        discoveryKey(result.manifest!, result.approval, result.project) !==
+          discoveryKey(w.manifest, w.approval, w.project)
+      ) {
+        unregister(w.manifest.id)
+      } else {
+        w.warnings = result.warnings
+      }
+    }
+    applyDiscovery(results)
+  }
+
+  // Project widgets already prompted for, by `<id>:<hash>`: one prompt per content.
+  const _prompted = new Set<string>()
+
+  /**
+   * First sight of an untrusted or changed project widget (W4): say so, with
+   * a way to its trust prompt in Settings → Widgets. Never runs it.
+   */
+  function promptTrust(results: WidgetDiscoveryResult[]): void {
+    for (const r of results) {
+      const approval = r.approval
+      if (!r.ok || !r.manifest || !r.project?.hash || !approval || approval.state === 'approved') {
+        continue
+      }
+      const key = `${r.id}:${r.project.hash}`
+      if (_prompted.has(key)) continue
+      _prompted.add(key)
+      const changed = approval.state !== 'new'
+      useToast().add({
+        title: changed
+          ? `"${r.manifest.name}" changed since you trusted it`
+          : `${r.project.spaceName} ships a widget, "${r.manifest.name}"`,
+        description: changed
+          ? 'It stays off until you review it again.'
+          : "It won't run until you review what it can do and trust it.",
+        icon: 'i-lucide-shield-alert',
+        color: changed ? 'warning' : 'neutral',
+        actions: [
+          {
+            label: 'Review',
+            icon: 'i-lucide-shield-check',
+            onClick: () => openSettingsAt({ section: 'widgets', item: r.id })
+          }
+        ]
+      })
     }
   }
 
@@ -768,6 +920,10 @@ export const useWidgetStore = defineStore('widgets', () => {
     applyDiscovery(results)
   }
 
+  // Project widgets come and go with their spaces, and with their folders.
+  window.api.onSpaceLiveChanged?.(() => void syncExternalWidgets())
+  window.api.onWidgetsChanged?.(() => void syncExternalWidgets())
+
   /**
    * The consent step (W5): record the user's approval of `permissions` (the
    * grants the consent screen showed) in main, then reload and turn on just this
@@ -777,7 +933,12 @@ export const useWidgetStore = defineStore('widgets', () => {
     let results: WidgetDiscoveryResult[]
     try {
       // Copy: a reactive array can't cross IPC (structured clone refuses proxies).
-      results = await window.api.widgetsApprove(widgetId, [...permissions])
+      // A project widget's trust pins the folder hash its prompt showed (W4).
+      results = await window.api.widgetsApprove(
+        widgetId,
+        [...permissions],
+        widgets.value[widgetId]?.project?.hash
+      )
     } catch (error) {
       notifyError({
         title: 'Could not turn on the widget',
@@ -789,7 +950,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     const result = results.find((r) => r.id === widgetId)
     unregister(widgetId)
     if (result?.ok && result.manifest) {
-      registerExternal(result.manifest, result.approval, result.warnings)
+      registerExternal(result.manifest, result.approval, result.warnings, result.project)
     }
     toggleWidget(widgetId, true)
     return true
@@ -850,6 +1011,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     releaseIframe,
     loadExternalWidgets,
     reloadExternalWidgets,
+    syncExternalWidgets,
     approveWidget,
     unregister,
     setData,

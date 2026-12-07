@@ -6,12 +6,18 @@
 // are therefore untrusted: they are validated against WIDGET_ID_PATTERN and
 // every resolved path is re-checked to sit inside the intended root, mirroring
 // ArtifactStoreService's confinement (`path.resolve` + prefix check).
+//
+// A project-local widget (W4) is served from its repo folder, which the
+// registry holds, and its `fs.widget` jail lives in `<userData>/widget-data/`:
+// a widget never writes into the repo, and nothing outside the hashed folder
+// is ever served.
 // =============================================================================
 
 import { app } from 'electron'
 import * as path from 'path'
 import { WIDGET_ID_PATTERN } from '../../../shared/widgets'
 import { confineRealPath } from './pathConfine'
+import { widgetRegistry } from './WidgetRegistryService'
 
 /** `~/.kleron/widgets` — the single v1 discovery root (user home only). */
 export function widgetsRoot(): string {
@@ -44,6 +50,8 @@ export function widgetDir(id: string): string {
  * reading arbitrary files.
  */
 export function resolveWidgetAsset(id: string, rel: string): string | null {
+  const project = widgetRegistry.projectOf(id)
+  if (project) return confineRealPath(project.dir, '', rel)
   let dir: string
   try {
     dir = widgetDir(id)
@@ -54,23 +62,33 @@ export function resolveWidgetAsset(id: string, rel: string): string | null {
   return confineRealPath(dir, '', rel)
 }
 
+/** Where `id`'s `fs.widget` jail sits: `root/sub`. */
+function dataJail(id: string): { root: string; sub: string } {
+  if (widgetRegistry.projectOf(id)) {
+    if (!isValidWidgetId(id)) throw new Error(`Invalid widget id: ${JSON.stringify(id)}`)
+    return { root: path.join(app.getPath('userData'), 'widget-data', id), sub: '' }
+  }
+  return { root: widgetDir(id), sub: 'data' }
+}
+
 /**
  * Resolve a path inside the widget's own `data/` jail for `fs.widget`. Nested
  * paths allowed; anything escaping `<dir>/data/` returns null, including via a
  * symlink (a `data` link, or a link inside it).
  */
 export function resolveWidgetDataPath(id: string, rel: string): string | null {
-  let dir: string
+  let jail: { root: string; sub: string }
   try {
-    dir = widgetDir(id)
+    jail = dataJail(id)
   } catch {
-    // widgetDir throws on an invalid widget id: no data path to resolve
+    // dataJail throws on an invalid widget id: no data path to resolve
     return null
   }
-  return confineRealPath(dir, 'data', rel)
+  return confineRealPath(jail.root, jail.sub, rel)
 }
 
 /** The widget's data jail root (created on demand by writers). */
 export function widgetDataDir(id: string): string {
-  return path.join(widgetDir(id), 'data')
+  const jail = dataJail(id)
+  return path.join(jail.root, jail.sub)
 }

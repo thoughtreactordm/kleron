@@ -40,6 +40,20 @@ export const WIDGET_SCHEME = 'kleron-widget'
 // its folder name. Chromium lowercases hosts for standard schemes anyway.
 export const WIDGET_ID_PATTERN = /^[a-z][a-z0-9-]*$/
 
+// A project-local widget (W4) runs as `<folder>--<space key>`: 8 hex digits
+// derived from its space's id. So it gets one origin (and iframe, and storage)
+// per space, and never shadows a global widget with the same folder name. A
+// global widget can't take an id of this shape.
+export const PROJECT_WIDGET_ID_PATTERN = /^[a-z][a-z0-9-]*--[0-9a-f]{8}$/
+
+/** Whether `id` names a project-local widget (W4). */
+export function isProjectWidgetId(id: string): boolean {
+  return PROJECT_WIDGET_ID_PATTERN.test(id)
+}
+
+// A URL host label holds at most 63 characters, and the id is the host.
+export const MAX_WIDGET_ID_LENGTH = 63
+
 // Ids of the trusted, in-process Vue builtins. External widgets that collide
 // with one of these are skipped at discovery (builtins win — see Q7). Kept in
 // sync with widgets/builtins.ts (main can't import that renderer module).
@@ -186,6 +200,22 @@ export interface WidgetDiscoveryResult {
    * type ids the open space's model doesn't declare (the type may be added later).
    */
   warnings?: string[]
+  /** Set for a project-local widget (W4): a live space's `.kleron/widgets/<folder>/`. */
+  project?: WidgetProjectInfo
+}
+
+/** Where a project-local widget comes from, and the content its trust prompt shows. */
+export interface WidgetProjectInfo {
+  spaceId: string
+  spaceName: string
+  /** The folder name under `.kleron/widgets/`, its manifest id. */
+  folder: string
+  /**
+   * The folder's content hash now. The trust prompt sends it back, so trust
+   * pins the content the user reviewed, not whatever is there when they click.
+   * Absent when the folder couldn't be hashed (the result is then not `ok`).
+   */
+  hash?: string
 }
 
 /**
@@ -204,10 +234,11 @@ export interface WidgetPermissionDiff {
 /**
  * A discovered widget against its recorded approval: `new` was never
  * approved, `expanded` asks for more than was approved. Narrowed permissions
- * stay `approved`.
+ * stay `approved`. A project widget (W4) is `changed` when its folder no
+ * longer hashes to what the user trusted; its diff is against the trusted grants.
  */
 export type WidgetApprovalStatus =
-  { state: 'approved' } | { state: 'new' | 'expanded'; diff: WidgetPermissionDiff }
+  { state: 'approved' } | { state: 'new' | 'expanded' | 'changed'; diff: WidgetPermissionDiff }
 
 export interface WidgetManifest {
   // Required on external widgets (one of WIDGET_API_VERSIONS). Builtins omit it.

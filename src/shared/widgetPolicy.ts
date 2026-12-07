@@ -438,6 +438,28 @@ export function checkWidgetApproval(
   return diff.added.length > 0 ? { state: 'expanded', diff } : { state: 'approved' }
 }
 
+/** What the user trusted a project-local widget with (W4): its folder hash and grants. */
+export interface WidgetTrustRecord {
+  hash: string
+  grants: WidgetPermissionGrant[]
+}
+
+/**
+ * A project-local widget against its trust record (W4). Trust pins the whole
+ * folder, not just the permissions: any change to its content asks again,
+ * showing the permission diff against what was trusted.
+ */
+export function checkWidgetTrust(
+  perms: WidgetPermissions | undefined,
+  hash: string,
+  trusted: WidgetTrustRecord | undefined
+): WidgetApprovalStatus {
+  const current = widgetPermissionList(perms)
+  if (!trusted) return { state: 'new', diff: diffWidgetPermissions([], current) }
+  if (trusted.hash === hash) return { state: 'approved' }
+  return { state: 'changed', diff: diffWidgetPermissions(trusted.grants, current) }
+}
+
 /**
  * Content-Security-Policy for a widget's served responses. `hosts` are already
  * normalized bare hosts (e.g. `unpkg.com`). Deny-by-default: own origin only,

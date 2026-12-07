@@ -108,16 +108,19 @@ const unavailable = computed<Unavailable | null>(() => {
     onClick: () => openSettingsAt({ section: 'widgets', item: widgetId.value })
   }
   if (w.approval) {
+    const state = w.approval.state
     return {
       icon: 'i-lucide-shield-alert',
       title:
-        w.approval.state === 'expanded'
-          ? `${w.manifest.name} needs re-approval`
-          : `${w.manifest.name} needs your approval`,
+        state === 'new'
+          ? `${w.manifest.name} needs your approval`
+          : `${w.manifest.name} needs re-approval`,
       description:
-        w.approval.state === 'expanded'
+        state === 'expanded'
           ? 'It now asks for more permissions than you approved.'
-          : 'Review what it can do before it runs.',
+          : state === 'changed'
+            ? 'Its files changed since you trusted it.'
+            : 'Review what it can do before it runs.',
       actions: [review]
     }
   }

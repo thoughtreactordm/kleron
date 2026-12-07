@@ -844,7 +844,8 @@ export interface IpcInvokeMap {
   'widgets:reload': () => WidgetDiscoveryResult[]
   'widgets:openExternal': (url: string) => void
   'widgets:openFolder': (id?: string) => void
-  'widgets:approve': (id: string, permissions: string[]) => WidgetDiscoveryResult[]
+  // `hash`: a project widget's (W4) folder hash the trust prompt showed.
+  'widgets:approve': (id: string, permissions: string[], hash?: string) => WidgetDiscoveryResult[]
   'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
 
   // wiki
@@ -1044,6 +1045,8 @@ export interface IpcEventMap {
   // kanban
   'kanban:changed': (tag?: SpaceTag) => void
   'workstreams:changed': (tag?: SpaceTag) => void
+  // widgets: a live space's `.kleron/widgets/` changed, or a project widget was revoked
+  'widgets:changed': () => void
   // project model
   'model:changed': (event: ModelChangedEvent) => void
   // wiki

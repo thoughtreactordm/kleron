@@ -1,17 +1,30 @@
 import { app, shell } from 'electron'
+import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
-import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
+import {
+  isProjectWidgetId,
+  MAX_WIDGET_ID_LENGTH,
+  type WidgetDiscoveryResult,
+  type WidgetManifest,
+  type WidgetProjectInfo
+} from '../../shared/widgets'
+import type { LiveSpace } from '../../shared/spaces'
 import {
   checkWidgetApproval,
+  checkWidgetTrust,
   deriveModelGrants,
   isAllowedExternalUrl,
   unknownModelTypeWarnings,
   validateWidgetManifest,
   widgetPermissionList
 } from '../../shared/widgetPolicy'
-import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
+import { widgetRegistry, type ProjectWidgetEntry } from '../services/widgets/WidgetRegistryService'
+import { hashWidgetFolder } from '../services/widgets/widgetHash'
 import { projectModelFor } from '../services/projectModel/registry'
+import { getSpaceWorkspace, listLiveSpaces } from '../services/projectState'
+import { broadcast, onBroadcast } from '../services/windowBroadcast'
+import { listSpaceEntries } from '../kleron-tools/spaces'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -76,6 +89,16 @@ function widgetsRoot(): string {
  * `id` is a folder name inside the root, never a path.
  */
 async function openWidgetsFolder(id: unknown): Promise<void> {
+  if (typeof id === 'string' && isProjectWidgetId(id)) {
+    const located = locateProjectWidget(id)
+    if (!located) throw new Error("That project widget's space is no longer open.")
+    const dir = path.join(projectWidgetsRoot(located.space.pmRoot), located.folder)
+    if (!fs.existsSync(dir)) {
+      throw new Error(`.kleron/widgets/${located.folder} no longer exists. Reload custom widgets.`)
+    }
+    shell.showItemInFolder(dir)
+    return
+  }
   const root = widgetsRoot()
   if (id === undefined || id === null) {
     await fs.promises.mkdir(root, { recursive: true })
@@ -100,15 +123,48 @@ async function openWidgetsFolder(id: unknown): Promise<void> {
  * with its `approval` diff and stays unregistered, so it can't load.
  */
 export function scanWidgets(): WidgetDiscoveryResult[] {
-  const root = widgetsRoot()
-  if (!fs.existsSync(root)) {
-    widgetRegistry.setManifests([])
-    return []
+  const results = scanGlobalWidgets()
+  const projects: ProjectWidgetEntry[] = []
+  for (const space of liveProjectSpaces()) {
+    for (const { result, dir } of scanProjectWidgets(space)) {
+      results.push(result)
+      if (result.ok && result.manifest && result.approval?.state === 'approved' && dir) {
+        projects.push({
+          manifest: result.manifest,
+          spaceId: space.id,
+          dir,
+          trustedHash: result.project?.hash ?? ''
+        })
+      }
+    }
   }
+
+  // Only valid, approved widgets reach the protocol (CSP) and dispatcher (grants).
+  widgetRegistry.setManifests(
+    results
+      .filter((r) => !r.project && r.ok && r.manifest && r.approval?.state === 'approved')
+      .map((r) => r.manifest as WidgetManifest),
+    projects
+  )
+  return results
+}
+
+function scanGlobalWidgets(): WidgetDiscoveryResult[] {
+  const root = widgetsRoot()
+  if (!fs.existsSync(root)) return []
 
   const results: WidgetDiscoveryResult[] = []
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
+    if (isProjectWidgetId(entry.name)) {
+      results.push({
+        ok: false,
+        id: entry.name,
+        manifest: null,
+        error: 'ids ending in "--" and 8 hex digits are reserved for project widgets'
+      })
+      continue
+    }
     const result = validateWidgetFolder(root, entry.name)
     if (!result) continue
     if (result.ok && result.manifest) {
@@ -119,14 +175,149 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
     }
     results.push(result)
   }
-
-  // Only valid, approved widgets reach the protocol (CSP) and dispatcher (grants).
-  widgetRegistry.setManifests(
-    results
-      .filter((r) => r.ok && r.manifest && r.approval?.state === 'approved')
-      .map((r) => r.manifest as WidgetManifest)
-  )
   return results
+}
+
+// =============================================================================
+// Project-local widgets (W4, WS3-20)
+// =============================================================================
+// A live space's PM root may ship widgets in `.kleron/widgets/<folder>/`. Each
+// runs as `<folder>--<space key>`, so a project widget never shadows a global
+// one and gets its own origin per space. It loads only once the user trusts
+// its folder's content hash; trust lives in userData, never in the repo.
+
+interface ProjectSpace {
+  id: string
+  name: string
+  pmRoot: string
+}
+
+function liveProjectSpaces(): ProjectSpace[] {
+  const entries = listSpaceEntries()
+  return listLiveSpaces()
+    .filter((s): s is LiveSpace & { pmRoot: string } => !!s.pmRoot)
+    .map((s) => ({
+      id: s.id,
+      pmRoot: s.pmRoot,
+      name:
+        entries.find((e) => e.id === s.id)?.name ??
+        getSpaceWorkspace(s.id)?.name ??
+        path.basename(s.pmRoot)
+    }))
+}
+
+function projectWidgetsRoot(pmRoot: string): string {
+  return path.join(pmRoot, '.kleron', 'widgets')
+}
+
+/** The 8 hex digits a space's project widget ids end in. */
+export function spaceWidgetKey(spaceId: string): string {
+  return createHash('sha256').update(spaceId).digest('hex').slice(0, 8)
+}
+
+function locateProjectWidget(id: string): { space: ProjectSpace; folder: string } | null {
+  for (const space of liveProjectSpaces()) {
+    const suffix = `--${spaceWidgetKey(space.id)}`
+    if (id.endsWith(suffix)) return { space, folder: id.slice(0, -suffix.length) }
+  }
+  return null
+}
+
+function isWithin(dir: string, abs: string): boolean {
+  return abs === dir || abs.startsWith(dir + path.sep)
+}
+
+function realpathOrNull(p: string): string | null {
+  try {
+    return fs.realpathSync(p)
+  } catch {
+    // missing or a dangling link: the caller treats it as absent
+    return null
+  }
+}
+
+type ProjectScan = { result: WidgetDiscoveryResult; dir?: string }
+
+/**
+ * Validate and hash every widget folder in `space`'s `.kleron/widgets/`.
+ * `dir` is a folder's real path, set when it was hashed.
+ */
+export function scanProjectWidgets(space: ProjectSpace): ProjectScan[] {
+  const root = projectWidgetsRoot(space.pmRoot)
+  if (!fs.existsSync(root)) return []
+
+  // `.kleron/widgets` itself must stay inside the project.
+  const realPm = realpathOrNull(space.pmRoot)
+  const realRoot = realpathOrNull(root)
+  if (!realPm || !realRoot || !isWithin(realPm, realRoot)) {
+    return [
+      {
+        result: {
+          ok: false,
+          id: `widgets--${spaceWidgetKey(space.id)}`,
+          name: '.kleron/widgets',
+          manifest: null,
+          error: '.kleron/widgets is a symlink that leads out of the project',
+          project: { spaceId: space.id, spaceName: space.name, folder: '' }
+        }
+      }
+    ]
+  }
+
+  const out: ProjectScan[] = []
+  for (const entry of fs.readdirSync(realRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+    const scanned = scanProjectFolder(space, realRoot, entry.name)
+    if (scanned) out.push(scanned)
+  }
+  return out
+}
+
+/** One `.kleron/widgets/<folder>/`; null when it isn't a widget folder at all. */
+function scanProjectFolder(
+  space: ProjectSpace,
+  realRoot: string,
+  folder: string
+): ProjectScan | null {
+  const id = `${folder}--${spaceWidgetKey(space.id)}`
+  const project = (hash?: string): WidgetProjectInfo => ({
+    spaceId: space.id,
+    spaceName: space.name,
+    folder,
+    hash
+  })
+  const fail = (error: string, name = folder): ProjectScan => ({
+    result: { ok: false, id, name, manifest: null, error, project: project() }
+  })
+
+  // A folder (or a link to one) must stay inside `.kleron/widgets`.
+  const real = realpathOrNull(path.join(realRoot, folder))
+  if (!real || real === realRoot || !isWithin(realRoot, real)) {
+    return fail('symlink leads out of .kleron/widgets')
+  }
+  if (!fs.statSync(real).isDirectory()) return null
+  const result = validateWidgetFolder(realRoot, folder)
+  if (!result) return null
+  if (!result.ok || !result.manifest) return fail(result.error ?? 'Skipped', result.name)
+  if (id.length > MAX_WIDGET_ID_LENGTH) {
+    return fail(
+      `the folder name is too long for a project widget (at most ${MAX_WIDGET_ID_LENGTH - 10} characters)`,
+      result.name
+    )
+  }
+  const hashed = hashWidgetFolder(real)
+  if (!hashed.ok) return fail(hashed.error, result.name)
+  const manifest: WidgetManifest = { ...result.manifest, id }
+  return {
+    result: {
+      ...result,
+      id,
+      manifest,
+      approval: checkWidgetTrust(manifest.permissions, hashed.hash, widgetRegistry.trustRecord(id)),
+      project: project(hashed.hash)
+    },
+    dir: real
+  }
 }
 
 /**
@@ -134,12 +325,20 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
  * list the consent screen displayed: the manifest is re-read from disk, and if
  * it now asks for anything the user wasn't shown, the approval is refused.
  */
-export function approveWidget(id: unknown, shown: unknown): WidgetDiscoveryResult[] {
+export function approveWidget(
+  id: unknown,
+  shown: unknown,
+  hash?: unknown
+): WidgetDiscoveryResult[] {
   if (typeof id !== 'string' || !id || id !== path.basename(id) || id === '..') {
     throw new Error('Not a widget folder name')
   }
   if (!Array.isArray(shown) || shown.some((g) => typeof g !== 'string')) {
     throw new Error('Approved permissions must be a list of strings')
+  }
+  if (isProjectWidgetId(id)) {
+    trustProjectWidget(id, shown as string[], hash)
+    return scanWidgets()
   }
   const result = validateWidgetFolder(widgetsRoot(), id)
   if (!result) throw new Error(`~/.kleron/widgets/${id} no longer has a manifest.json.`)
@@ -155,6 +354,29 @@ export function approveWidget(id: unknown, shown: unknown): WidgetDiscoveryResul
   }
   widgetRegistry.approve(id, current)
   return scanWidgets()
+}
+
+/**
+ * Trust project widget `id` (W4). The folder is re-scanned: trust is refused
+ * when its content no longer hashes to `hash`, the content the prompt showed,
+ * or it asks for a permission the user wasn't shown.
+ */
+function trustProjectWidget(id: string, shown: string[], hash: unknown): void {
+  const located = locateProjectWidget(id)
+  if (!located) throw new Error("That project widget's space is no longer open.")
+  const scanned = scanProjectWidgets(located.space).find((s) => s.result.id === id)
+  const result = scanned?.result
+  if (!result) throw new Error(`.kleron/widgets/${located.folder} no longer has a manifest.json.`)
+  if (!result.ok || !result.manifest || !result.project?.hash) {
+    throw new Error(result.error ?? `.kleron/widgets/${located.folder} failed validation.`)
+  }
+  const changed = (): Error =>
+    new Error('The widget changed while you were reviewing it. Reload widgets and review it again.')
+  if (typeof hash !== 'string' || hash !== result.project.hash) throw changed()
+  const current = widgetPermissionList(result.manifest.permissions)
+  const seen = new Set<string>(shown)
+  if (current.some((g) => !seen.has(g))) throw changed()
+  widgetRegistry.trustProject(id, result.project.hash, current)
 }
 
 /**
@@ -198,7 +420,35 @@ async function withModelWarnings(
   return results
 }
 
+/**
+ * Tell windows to re-run discovery when a live space's `.kleron/widgets/`
+ * changes on disk (FileWatcherService's `fs:changed`) or a project widget is
+ * revoked for changing. Installed once.
+ */
+let changeTapInstalled = false
+function installWidgetChangeTap(): void {
+  if (changeTapInstalled) return
+  changeTapInstalled = true
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const notify = (): void => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      broadcast('widgets:changed')
+    }, 250)
+  }
+  const marker = `${path.sep}.kleron${path.sep}widgets`
+  onBroadcast((channel, args) => {
+    if (channel !== 'fs:changed') return
+    const dirs = (args[0] as { dirs?: string[] } | undefined)?.dirs ?? []
+    if (dirs.some((d) => d.endsWith(marker) || d.includes(marker + path.sep))) notify()
+  })
+  widgetRegistry.onRevoked(notify)
+}
+
 export function registerWidgetHandlers(): void {
+  installWidgetChangeTap()
+
   handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> =>
     withModelWarnings(scanWidgets())
   )
@@ -221,7 +471,7 @@ export function registerWidgetHandlers(): void {
 
   handleIpc(
     'widgets:approve',
-    async (_e, id: unknown, shown: unknown): Promise<WidgetDiscoveryResult[]> =>
-      withModelWarnings(approveWidget(id, shown))
+    async (_e, id: unknown, shown: unknown, hash?: unknown): Promise<WidgetDiscoveryResult[]> =>
+      withModelWarnings(approveWidget(id, shown, hash))
   )
 }

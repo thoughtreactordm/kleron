@@ -60,10 +60,16 @@ export async function handleWidgetCall(
 ): Promise<WidgetCallResult> {
   const { widgetId, name } = req
   const args = req.args ?? {}
-  if (!isValidWidgetId(widgetId) || !widgetRegistry.has(widgetId)) return deny
+  // verify: a project widget whose folder changed since it was trusted is
+  // revoked here and granted nothing (W4).
+  if (!isValidWidgetId(widgetId) || !widgetRegistry.verify(widgetId)) return deny
 
   const grants = widgetRegistry.grantsFor(widgetId)
   if (!grants.has(name as WidgetCapability)) return deny
+
+  // A project widget belongs to its own space: its calls are scoped there,
+  // whichever space the renderer shows.
+  const spaceId = widgetRegistry.projectOf(widgetId)?.spaceId ?? req.spaceId
 
   switch (name as WidgetCapability) {
     case 'model.types':
@@ -73,9 +79,9 @@ export async function handleWidgetCall(
     case 'model.subscribe':
     case 'model.unsubscribe':
     case 'select':
-      return modelCall(widgetId, name as WidgetCapability, args, req.spaceId, sender)
+      return modelCall(widgetId, name as WidgetCapability, args, spaceId, sender)
     case 'space':
-      return spaceInfo(req.spaceId)
+      return spaceInfo(spaceId)
     case 'fs.read':
       return fsRead(widgetId, args.path)
     case 'fs.write':
