@@ -103,7 +103,7 @@ Every `on*` returns a function that removes the listener. Promises reject with a
 | `kleron.model.subscribe(typeId, cb)` | `cb(changes)` on every change to the type, from the board, the wiki, an agent or a file edit. `changes[i].recordIds` empty means re-read everything. |
 | `kleron.select(ref)` | Show the record in Kleron's selection and chat context. Resolves `{ record, type }`. |
 
-The model is read-only and has two types: `kleron.card` (the board's cards; record id = task id, `WS1-3`) and `kleron.doc` (the wiki's docs; record id = vault-relative name, `notes/setup`). A record is `{ ref: { typeId, recordId, spaceId }, title, data }`, and `data.$body` holds the markdown body. Pass `record.ref` straight back to `get` and `select`.
+The model is read-only and has two types: `kleron.card` (the board's cards; record id = `taskId`, a ULID; the `WS1-3` style id is `data.workstreamId`) and `kleron.doc` (the wiki's docs; record id = vault-relative name, `notes/setup`). A record is `{ ref: { typeId, recordId, spaceId }, title, data }`, and `data.$body` holds the markdown body. Pass `record.ref` straight back to `get` and `select`.
 
 ## 5. Permissions
 
@@ -167,8 +167,8 @@ it('counts cards per status', async () => {
       types: [{ id: 'kleron.card', idField: 'taskId' }],
       records: {
         'kleron.card': [
-          { taskId: 'WS1-1', title: 'Checkout', status: 'Todo' },
-          { taskId: 'WS1-2', title: 'Cart', status: 'Done' }
+          { taskId: 'card-1', title: 'Checkout', status: 'Todo' },
+          { taskId: 'card-2', title: 'Cart', status: 'Done' }
         ]
       }
     }

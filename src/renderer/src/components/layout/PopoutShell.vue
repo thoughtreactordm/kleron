@@ -106,7 +106,6 @@ import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
-// Lazy like in PanelHost: it brings zod and CodeMirror with it.
 import { adoptVisibleSpace, isShown } from '@renderer/composables/spaceScope'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
