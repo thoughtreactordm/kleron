@@ -9,6 +9,8 @@ import { useChatRoutingStore } from './chat/routing'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { kanbanCardPromptText } from '../utils/kanbanContextCard'
+import { notifyError } from '../utils/notifyError'
+import { isPopoutWindow, popoutHostPanelId } from '../utils/popout'
 
 export type SelectionProvider = () => ContextCard | null
 
@@ -144,7 +146,27 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return pinnedCardsFor(tray).length
   }
 
+  /**
+   * Non-chat pop-out windows have no chat composer of their own; pins added
+   * there must cross IPC to the main window's active chat composer instead of
+   * mutating the pop-out's isolated store. A popped-out Chat panel still owns
+   * its own composer and mutates locally.
+   */
+  function shouldForwardToMain(): boolean {
+    return isPopoutWindow() && popoutHostPanelId() !== 'chat'
+  }
+
   function add(card: ContextCard, tray?: TrayKey): void {
+    if (shouldForwardToMain()) {
+      // Strip Vue reactive proxies (e.g. kanban card.labels) before structured-clone IPC.
+      const plainCard = JSON.parse(JSON.stringify(card)) as ContextCard
+      window.api
+        .popoutDispatch({ kind: 'pin-context-card', card: plainCard })
+        .catch((error: unknown) => {
+          notifyError({ title: "Couldn't pin to chat", error })
+        })
+      return
+    }
     const bucket = list(tray)
     if (bucket.some((c) => c.id === card.id)) return
     // Stay within Settings → Chat → Max Pinned Context Cards: the oldest pinned
@@ -186,6 +208,15 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   function patchMetadata(id: string, metadata: Record<string, unknown>, tray?: TrayKey): void {
+    if (shouldForwardToMain()) {
+      const plainMetadata = JSON.parse(JSON.stringify(metadata)) as Record<string, unknown>
+      window.api
+        .popoutDispatch({ kind: 'patch-context-card-metadata', id, metadata: plainMetadata })
+        .catch((err: unknown) => {
+          console.warn('[contextCards] popout metadata patch failed', err)
+        })
+      return
+    }
     const card = list(tray).find((c) => c.id === id)
     if (!card) return
     card.source = {

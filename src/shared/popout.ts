@@ -1,3 +1,5 @@
+import type { ContextCard } from './contextCards'
+
 export interface PopoutBounds {
   x: number
   y: number
@@ -14,15 +16,14 @@ export interface PopoutWindowInfo {
 }
 
 /**
- * A command-palette action forwarded from a pop-out window to the main window.
+ * An action forwarded from a pop-out window to the main window over
+ * `popout:dispatch`.
  *
- * A pop-out hosts a single panel with no dock, and its command registry is
- * unwired (the `use*Commands` composables only run in the main window). So a
- * palette action whose target isn't the pop-out's own hosted panel is sent to
- * the main window over `popout:dispatch`, which runs it in its fully-wired
- * context and focuses itself. Actions that DO target the hosted panel (opening a
- * file into a popped-out editor, running a command in a popped-out terminal) run
- * locally against the pop-out's own per-window stores and never reach here.
+ * A pop-out hosts a single panel with no dock, no chat composer (unless it IS
+ * the chat panel), and an unwired command registry (`use*Commands` only run in
+ * the main window). Command-palette actions targeting another panel and
+ * pin-to-chat context cards from non-chat pop-outs are sent here so the main
+ * window can execute them in its fully-wired context.
  */
 export type PopoutDispatch =
   | { kind: 'command'; commandId: string }
@@ -32,3 +33,5 @@ export type PopoutDispatch =
   | { kind: 'wiki'; path: string }
   | { kind: 'kanban'; taskId: string }
   | { kind: 'artifact'; id: string; title?: string }
+  | { kind: 'pin-context-card'; card: ContextCard }
+  | { kind: 'patch-context-card-metadata'; id: string; metadata: Record<string, unknown> }

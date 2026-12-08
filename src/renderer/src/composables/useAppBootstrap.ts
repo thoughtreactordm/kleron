@@ -12,6 +12,7 @@ import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -85,6 +86,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
 
   const store = useAppStore()
   const chatStore = useChatStore()
+  const contextCardsStore = useContextCardsStore()
   const gitStore = useGitStore()
   const workspaceStore = useWorkspaceStore()
   const terminalStore = useTerminalStore()
@@ -202,6 +204,20 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     }
     if (payload.kind === 'artifact') {
       void openArtifact({ id: payload.id, title: payload.title })
+      return
+    }
+    if (payload.kind === 'pin-context-card') {
+      contextCardsStore.add(payload.card)
+      toast.add({
+        title: 'Pinned to chat',
+        description: payload.card.title,
+        icon: 'i-lucide-pin',
+        color: 'success'
+      })
+      return
+    }
+    if (payload.kind === 'patch-context-card-metadata') {
+      contextCardsStore.patchMetadata(payload.id, payload.metadata)
     }
   }
 

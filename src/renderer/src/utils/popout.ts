@@ -9,9 +9,13 @@
 
 import { panelKind } from '@shared/panelId'
 
+function locationSearch(): string {
+  return typeof window !== 'undefined' && window.location ? window.location.search : ''
+}
+
 /** True when this renderer is a popped-out single-panel window. */
 export function isPopoutWindow(): boolean {
-  return new URLSearchParams(window.location.search).has('popout')
+  return new URLSearchParams(locationSearch()).has('popout')
 }
 
 /**
@@ -20,7 +24,7 @@ export function isPopoutWindow(): boolean {
  * Mirrors `PopoutShell`'s `metaId` derivation.
  */
 export function popoutHostPanelId(): string | null {
-  const raw = new URLSearchParams(window.location.search).get('popout')
+  const raw = new URLSearchParams(locationSearch()).get('popout')
   if (!raw) return null
   return panelKind(raw)
 }

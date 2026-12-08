@@ -221,7 +221,11 @@ export function registerPopoutHandlers(): void {
     const main = getMainWindow()
     if (!main || main.isDestroyed()) return
     main.webContents.send('popout:dispatch', payload)
-    if (main.isMinimized()) main.restore()
-    main.focus()
+    // Pinning context from a pop-out shouldn't yank focus away from the window
+    // the user is picking items in (e.g. pinning several cards or files).
+    if (payload.kind !== 'pin-context-card' && payload.kind !== 'patch-context-card-metadata') {
+      if (main.isMinimized()) main.restore()
+      main.focus()
+    }
   })
 }
