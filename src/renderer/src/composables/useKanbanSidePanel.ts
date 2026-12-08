@@ -1,6 +1,8 @@
 import { computed, ref, type Ref, type ComputedRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { spaceSlots } from './spaceScope'
+import { useProjectLifecycle } from './useProjectLifecycle'
 
 export type SidePanelKind = 'card' | null
 
@@ -19,11 +21,26 @@ export interface UseKanbanSidePanelResult {
   registerDirty: (isDirty: Ref<boolean>) => void
 }
 
-const activePanel = ref<SidePanelKind>(null)
-const cardId = ref<string | null>(null)
+const slots = spaceSlots(() => ({
+  activePanel: null as SidePanelKind,
+  cardId: null as string | null
+}))
+
+const activePanel = slots.field('activePanel')
+const cardId = slots.field('cardId')
 const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
 let _pendingAction: (() => void) | null = null
+
+const lifecycle = useProjectLifecycle()
+lifecycle.onSpaceLeave(() => {
+  confirmDiscardOpen.value = false
+  _pendingAction = null
+  _dirtyRef = null
+})
+lifecycle.onSpaceClose((spaceId) => {
+  slots.drop(spaceId)
+})
 
 // Runs `action` immediately when the open panel has no unsaved changes;
 // otherwise stashes it and opens the discard-confirm modal, replaying it only

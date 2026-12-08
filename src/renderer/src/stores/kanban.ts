@@ -15,7 +15,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useAppStore } from './app'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { isShown } from '../composables/spaceScope'
+import { isShown, spaceSlots } from '../composables/spaceScope'
 import { fuzzyScoreLoose } from '../utils/fuzzyScore'
 import type {
   KanbanBoardSnapshot,
@@ -148,15 +148,45 @@ export const useKanbanStore = defineStore('kanban', () => {
   const refreshing = ref(false)
   const error = ref<string | null>(null)
 
+  // ── per-space view state ────────────────────────────────────────────────────
+  // Kept warm per live space across switches; dropped only when a space closes.
+  const viewSlots = spaceSlots(() => ({
+    /** taskIds of currently-selected cards. */
+    selectedCardIds: new Set<string>(),
+    /** The column with an active selection — drives the column highlight + Enter-to-add. */
+    selectedColumnId: null as string | null,
+    /** Anchor card for shift-range selection. */
+    selectionAnchor: null as string | null,
+    /** Mode of the most recent `selectCard` gesture (used to live-sync Bottom Split on plain single-click). */
+    lastSelectionMode: null as 'replace' | 'toggle' | 'range' | null,
+    /**
+     * Active Scope Deck selection: `'all'`, `'live'`, `'triage'`, `'workstreams'`,
+     * or a specific workstream tag (e.g. `'WS51'`). View-only state.
+     */
+    activeScope: 'all' as KanbanScope,
+    /**
+     * Board-wide filter shared by the board and list views. View-only state —
+     * never written back to a card, and not persisted across sessions.
+     */
+    boardFilter: { ...EMPTY_KANBAN_BOARD_FILTER } as KanbanBoardFilter,
+    /**
+     * Per-column display sorts, keyed by column id. A column absent from the map
+     * (or set back to manual `order`) sorts by drag order. View-only state — never
+     * written back to a card, and not persisted across sessions.
+     */
+    columnSort: {} as Record<string, KanbanColumnSort>,
+    /**
+     * Tag last assigned via create/edit, used to default the inline quick-add when
+     * `forceAssignment` is on. Resets to null when that stream is deleted.
+     */
+    lastUsedWorkstream: null as string | null
+  }))
+
   // ── selection (board-wide view state) ───────────────────────────────────────
-  /** taskIds of currently-selected cards. */
-  const selectedCardIds = ref<Set<string>>(new Set())
-  /** The column with an active selection — drives the column highlight + Enter-to-add. */
-  const selectedColumnId = ref<string | null>(null)
-  /** Anchor card for shift-range selection. */
-  const selectionAnchor = ref<string | null>(null)
-  /** Mode of the most recent `selectCard` gesture (used to live-sync Bottom Split on plain single-click). */
-  const lastSelectionMode = ref<'replace' | 'toggle' | 'range' | null>(null)
+  const selectedCardIds = viewSlots.field('selectedCardIds')
+  const selectedColumnId = viewSlots.field('selectedColumnId')
+  const selectionAnchor = viewSlots.field('selectionAnchor')
+  const lastSelectionMode = viewSlots.field('lastSelectionMode')
   /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
   const addingInColumnId = ref<string | null>(null)
   /** Card whose title is being edited inline (F2 or the context menu's Rename). */
@@ -164,24 +194,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Text for the board's polite live region: the last keyboard move (see `announce`). */
   const announcement = ref('')
 
-  /**
-   * Active Scope Deck selection: `'all'`, `'live'`, `'triage'`, `'workstreams'`,
-   * or a specific workstream tag (e.g. `'WS51'`). View-only state.
-   */
-  const activeScope = ref<KanbanScope>('all')
-
-  /**
-   * Board-wide filter shared by the board and list views. View-only state —
-   * never written back to a card, and not persisted across sessions.
-   */
-  const boardFilter = ref<KanbanBoardFilter>({ ...EMPTY_KANBAN_BOARD_FILTER })
-
-  /**
-   * Per-column display sorts, keyed by column id. A column absent from the map
-   * (or set back to manual `order`) sorts by drag order. View-only state — never
-   * written back to a card, and not persisted across sessions.
-   */
-  const columnSort = ref<Record<string, KanbanColumnSort>>({})
+  const activeScope = viewSlots.field('activeScope')
+  const boardFilter = viewSlots.field('boardFilter')
+  const columnSort = viewSlots.field('columnSort')
 
   /**
    * Removal intent per taskId, set before the card drops out of a column.
@@ -205,15 +220,13 @@ export const useKanbanStore = defineStore('kanban', () => {
   let retained = false
   let ensuring: Promise<void> | null = null
   let initInFlight: Promise<void> | null = null
+  /** Incremented on space leave so in-flight IPC responses from the previous space are discarded. */
+  let spaceEpoch = 0
 
   // ── workstreams (W4) ────────────────────────────────────────────────────────
   /** The effective workstream registry snapshot (registry + resolved config). */
   const workstreamSnapshot = ref<WorkstreamSnapshot | null>(null)
-  /**
-   * Tag last assigned via create/edit, used to default the inline quick-add when
-   * `forceAssignment` is on. Resets to null when that stream is deleted.
-   */
-  const lastUsedWorkstream = ref<string | null>(null)
+  const lastUsedWorkstream = viewSlots.field('lastUsedWorkstream')
   /** Stream the List view should scroll to once; it clears this when done. */
   const focusedStream = ref<string | null>(null)
   /** Recently opened workstream tags (newest first), persisted per project in localStorage. */
@@ -505,31 +518,42 @@ export const useKanbanStore = defineStore('kanban', () => {
   // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
+    const epoch = spaceEpoch
     if (!snapshot.value) loading.value = true
     error.value = null
     try {
-      snapshot.value = await window.api.kanbanGetBoard()
+      const next = await window.api.kanbanGetBoard()
+      if (epoch !== spaceEpoch) return
+      snapshot.value = next
       reportChecksState()
     } catch (e) {
+      if (epoch !== spaceEpoch) return
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
-      loading.value = false
-      hasLoaded.value = true
-      pruneExitIntents()
+      if (epoch === spaceEpoch) {
+        loading.value = false
+        hasLoaded.value = true
+        pruneExitIntents()
+      }
     }
   }
 
   /** Watcher-triggered refetch — reconciles rather than replacing, stays silent. */
   async function refresh(): Promise<void> {
+    const epoch = spaceEpoch
     refreshing.value = true
     try {
-      reconcile(await window.api.kanbanGetBoard())
+      const next = await window.api.kanbanGetBoard()
+      if (epoch !== spaceEpoch) return
+      reconcile(next)
       reportChecksState()
     } catch {
       // Silent — keep the current snapshot; the next watcher event will retry.
     } finally {
-      refreshing.value = false
-      pruneExitIntents()
+      if (epoch === spaceEpoch) {
+        refreshing.value = false
+        pruneExitIntents()
+      }
     }
   }
 
@@ -564,8 +588,10 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Fetch the workstream registry snapshot (silent — workstreams are optional). */
   async function loadWorkstreams(): Promise<void> {
+    const epoch = spaceEpoch
     try {
       const snap = await window.api.workstreamGetSnapshot()
+      if (epoch !== spaceEpoch) return
       workstreamSnapshot.value = snap
       // Drop a stale last-used pointer if its stream no longer exists.
       if (
@@ -645,6 +671,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   // ── selection actions ─────────────────────────────────────────────────────
   /** Drop any selected card IDs or anchor no longer visible under the active scope/filter. */
   function pruneHiddenSelection(): void {
+    // Don't wipe a space's saved selection while the board snapshot is unloaded
+    // (e.g. during a space switch before the incoming space's board has loaded).
+    if (!snapshot.value) return
     const visible = visibleCardIds.value
     if (selectedCardIds.value.size > 0) {
       let pruned = false
@@ -1106,9 +1135,11 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Load all cached SQLite ticket snapshots for the current project (quiet on transient error). */
   async function loadTicketSnapshots(): Promise<void> {
     if (typeof window.api.trackerListSnapshots !== 'function') return
+    const epoch = spaceEpoch
     const list = await window.api
       .trackerListSnapshots()
       .catch(swallowTransient<TicketSnapshotView[]>([], 'tracker list snapshots'))
+    if (epoch !== spaceEpoch) return
     const next: Record<string, TicketSnapshotView> = {}
     for (const item of list) next[item.workstreamTag] = item
     ticketSnapshots.value = next
@@ -1351,36 +1382,34 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── space lifecycle ───────────────────────────────────────────────────────
-  // SHOWN-SPACE CACHE: the board `snapshot`, workstream registry, selection,
-  // per-column view state and exit intents are all fetched for (or scoped to)
-  // the shown space over IPC, and the board lives on disk, so a hidden space
-  // keeps none of it (WS35-11). Nothing here re-fetches on its own when the
-  // shown space changes — the `kanban:changed` watcher only fires on on-disk
-  // edits, not on a switch — so reset everything on leave and re-fetch on show
-  // when the store is live.
-  /** Reset all board + view state to the cold-start baseline. */
+  // SHOWN-SPACE CACHE + PER-SPACE VIEW STATE: the board `snapshot`, workstream
+  // registry, ticket snapshots and exit intents are fetched for the shown space
+  // over IPC and re-fetched on show, so a hidden space drops its IPC cache on
+  // leave. View state (`activeScope`, `boardFilter`, `columnSort`, selection,
+  // `lastUsedWorkstream`) lives in `viewSlots` so switching spaces and coming
+  // back restores the exact view; only closing a space drops its slot.
+  /** Reset the shown-space IPC cache and transient UI triggers on leave. */
   function resetForProjectSwitch(): void {
+    spaceEpoch += 1
     snapshot.value = null
     hasLoaded.value = false
+    loading.value = false
+    refreshing.value = false
     initInFlight = null
     error.value = null
-    selectedCardIds.value = new Set()
-    selectionAnchor.value = null
-    lastSelectionMode.value = null
-    selectedColumnId.value = null
     addingInColumnId.value = null
-    activeScope.value = 'all'
+    renamingCardId.value = null
+    focusedStream.value = null
     scopeDeckOpenRequested.value = false
     workstreamCreateRequested.value = false
     workstreamEditRequestedTag.value = null
-    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
-    columnSort.value = {}
     exitIntent.value = {}
     pendingMoves.clear()
     workstreamSnapshot.value = null
-    lastUsedWorkstream.value = null
     recentWorkstreams.value = []
     localBoardModalPending.value = false
+    importTicketModalOpen.value = false
+    importTicketTargetTag.value = null
     ticketSnapshots.value = {}
     refreshingTicketTags.value = {}
     inFlightTicketRefreshes.clear()
@@ -1399,6 +1428,9 @@ export const useKanbanStore = defineStore('kanban', () => {
       loadRecentWorkstreams()
       void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
     }
+  })
+  lifecycle.onSpaceClose((spaceId) => {
+    viewSlots.drop(spaceId)
   })
 
   /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */
