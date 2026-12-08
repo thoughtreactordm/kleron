@@ -3,6 +3,7 @@ import { EXECUTOR_IDS } from '../../../shared/executors'
 import type { ExecutionRequest } from '../../../shared/executors'
 import {
   CodexCloudExecutor,
+  defaultResolveEnvId,
   isCodexQuotaExhaustion,
   mapCodexCloudStatus,
   parseCodexCloudTaskId,
@@ -322,5 +323,14 @@ describe('CodexCloudExecutor', () => {
     const status = await executor.poll(handle)
     expect(status.status).toBe('done')
     expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('reads artifacts.codexCloudEnvId (not stale ouro.codexCloudEnvId) in defaultResolveEnvId', () => {
+    const getSetting = vi.fn((key: string) =>
+      key === 'artifacts.codexCloudEnvId' ? 'env_from_settings' : ''
+    )
+    expect(defaultResolveEnvId(getSetting)).toBe('env_from_settings')
+    expect(getSetting).toHaveBeenCalledWith('artifacts.codexCloudEnvId')
+    expect(getSetting).not.toHaveBeenCalledWith('ouro.codexCloudEnvId')
   })
 })

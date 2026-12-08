@@ -125,6 +125,21 @@ describe('resolveLocalAgent', () => {
       model: 'composer-2.5',
       label: 'cursor-composer-2.5'
     })
+    expect(resolveLocalAgent('cursor-opus-5.5')).toEqual({
+      brand: 'cursor',
+      model: 'claude-opus-5-5',
+      label: 'cursor-opus-5.5'
+    })
+    expect(resolveLocalAgent('cursor-sonnet')).toEqual({
+      brand: 'cursor',
+      model: 'claude-sonnet-4-6',
+      label: 'cursor-sonnet'
+    })
+    expect(resolveLocalAgent('cursor-fable-5.2')).toEqual({
+      brand: 'cursor',
+      model: 'claude-fable-5-2',
+      label: 'cursor-fable-5.2'
+    })
     expect(resolveLocalAgent(undefined, { brand: 'ollama', model: 'qwen3:8b' })).toEqual({
       brand: 'ollama',
       model: 'qwen3:8b',
@@ -358,7 +373,7 @@ describe('LocalAgentExecutor', () => {
     const done = executor.dispatch({
       runId: 'run-c',
       prompt: 'p',
-      agentId: 'openai:gpt-5.4',
+      agentId: 'kimi:kimi-k2',
       signal: controller.signal
     })
     await vi.waitFor(() => expect(session.starts).toHaveLength(1))

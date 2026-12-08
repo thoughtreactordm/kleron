@@ -215,13 +215,18 @@ function parseStatusCommand(stdout: string, remoteId: string): CloudTaskRow | nu
   return null
 }
 
-function defaultResolveEnvId(): string | null {
+export function defaultResolveEnvId(getSetting?: (key: string) => unknown): string | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { settingsService } = require('../SettingsService') as {
-      settingsService: { get: (key: string) => unknown }
+    let v: unknown
+    if (getSetting) {
+      v = getSetting('artifacts.codexCloudEnvId')
+    } else {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { settingsService } = require('../SettingsService') as {
+        settingsService: { get: (key: string) => unknown }
+      }
+      v = settingsService.get('artifacts.codexCloudEnvId')
     }
-    const v = settingsService.get('ouro.codexCloudEnvId')
     return typeof v === 'string' && v.trim() ? v.trim() : null
   } catch {
     // settings service unavailable (e.g. in tests): no env id configured

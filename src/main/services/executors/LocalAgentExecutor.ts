@@ -166,9 +166,18 @@ function matchAgent(raw: string, ctxModel: string, ctxLabel: string): ResolvedAg
     return { brand: 'openai', model, label: ctxLabel || raw }
   }
   if (raw.startsWith('cursor-')) {
+    const stripped = raw.slice('cursor-'.length)
+    // Cursor's Claude catalog IDs drop the `claude-` prefix and use dots (`cursor-opus-5.5`
+    // → `claude-opus-5-5`, `cursor-sonnet` → `claude-sonnet-4-6`).
+    const inferred =
+      stripped === 'sonnet'
+        ? 'claude-sonnet-4-6'
+        : /^(?:opus|sonnet|haiku|fable)(?:-|$)/.test(stripped)
+          ? `claude-${stripped.replace(/\./g, '-')}`
+          : stripped
     return {
       brand: 'cursor',
-      model: ctxModel || raw.slice('cursor-'.length),
+      model: ctxModel || inferred,
       label: ctxLabel || raw
     }
   }

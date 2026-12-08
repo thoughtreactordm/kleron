@@ -23,7 +23,10 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'resume-exec',
     permissionModes: ['auto', 'plan'],
     taskSource: 'todo-list',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
+    sessionResume: true,
+    liveSteer: true
   },
   mcpInjection: {
     kind: 'codex-config-overrides',

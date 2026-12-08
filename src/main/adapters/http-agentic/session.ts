@@ -27,6 +27,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
+import type { AgentImageBlock } from '../../../shared/agentImages'
 import { FAMILIAR_MIN_CONTEXT_TOKENS } from '../../../shared/familiar/helpers'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
@@ -476,7 +477,7 @@ export class HttpAgenticSession {
   }
 
   /** Append the user message to history and run one turn. */
-  sendUser(conversationId: string, text: string): boolean {
+  sendUser(conversationId: string, text: string, imageBlocks?: AgentImageBlock[]): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
@@ -497,7 +498,10 @@ export class HttpAgenticSession {
     // reached go ahead of this message.
     closeOpenToolCalls(entry.history)
     const content = [...entry.steers.splice(0), text].join('\n\n')
-    entry.history.push({ role: 'user', content })
+    const images = imageBlocks
+      ?.filter((b) => b.type === 'image' && b.source?.type === 'base64' && Boolean(b.source.data))
+      .map((b) => ({ mimeType: b.source.media_type, base64: b.source.data }))
+    entry.history.push({ role: 'user', content, ...(images?.length ? { images } : {}) })
     entry.turnTotals = { inputTokens: 0, outputTokens: 0 }
 
     const controller = new AbortController()

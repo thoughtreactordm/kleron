@@ -252,3 +252,24 @@ describe('CodexParser — completeStaleTurn safety net', () => {
     expect(events.length).toBe(before)
   })
 })
+
+describe('CodexParser — error event message extraction', () => {
+  it('prefers event.error.message, falls back to top-level event.message, then Unknown error', () => {
+    const nested = run('stream-session', [
+      { type: 'error', error: { message: 'nested failure' }, message: 'top failure' }
+    ])
+    expect(nested.events).toEqual([
+      expect.objectContaining({ type: 'agent:error', message: 'nested failure' })
+    ])
+
+    const topLevel = run('stream-session', [{ type: 'error', message: 'rate limit hit' }])
+    expect(topLevel.events).toEqual([
+      expect.objectContaining({ type: 'agent:error', message: 'rate limit hit' })
+    ])
+
+    const empty = run('stream-session', [{ type: 'error' }])
+    expect(empty.events).toEqual([
+      expect.objectContaining({ type: 'agent:error', message: 'Unknown error' })
+    ])
+  })
+})

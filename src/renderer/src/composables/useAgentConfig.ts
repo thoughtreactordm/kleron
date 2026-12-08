@@ -140,6 +140,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     [
       { id: 'codex-gpt-6-astra', label: 'GPT 6 Astra', model: 'gpt-6-astra' },
       { id: 'codex-gpt-6-astra-pro', label: 'GPT 6 Astra Pro', model: 'gpt-6-astra-pro' },
+      { id: 'codex-gpt-6.1-sol', label: 'GPT 6.1 Sol', model: 'gpt-6.1-sol' },
+      { id: 'codex-gpt-6-sol', label: 'GPT 6 Sol', model: 'gpt-6-sol' },
       { id: 'codex-gpt-5.6-sol', label: 'GPT 5.6 Sol', model: 'gpt-5.6-sol' },
       { id: 'codex-gpt-5.6-terra', label: 'GPT 5.6 Terra', model: 'gpt-5.6-terra' },
       { id: 'codex-gpt-5.6-luna', label: 'GPT 5.6 Luna', model: 'gpt-5.6-luna' },

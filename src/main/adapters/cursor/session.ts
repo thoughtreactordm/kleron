@@ -112,7 +112,9 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   protected readonly defaultLabel = 'Cursor'
   // Windows installs `agent.cmd`, which resolveSpawnTarget handles.
   protected readonly command = 'agent'
-  protected readonly promptViaStdin = false
+  // Deliver the prompt on stdin (matching cursorDelegateArgs) to avoid OS argv
+  // length limits on large prompts/pins.
+  protected readonly promptViaStdin = true
   protected readonly resumeIdProbe = '"session_id"'
 
   override async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
@@ -127,19 +129,23 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   }
 
   /**
-   * Plan mode is native in the agent CLI (`--plan`), but there's no live
-   * control channel to switch modes mid-session; the renderer holds the mode.
+   * Plan mode is native in the agent CLI (`--plan`, read-only without `--force`).
+   * Mode changes apply on the next turn's spawn via `PerTurnCliSession.setPermissionMode`.
    */
-  protected buildTurnArgs(entry: CursorSessionEntry, prompt: string): string[] {
+  protected buildTurnArgs(entry: CursorSessionEntry): string[] {
     const args: string[] = []
     if (entry.resumeId) args.push('--resume', entry.resumeId)
-    // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
-    // silently, and without `--force` print mode rejects every MCP tool call,
-    // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
-    args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
+    if (entry.permissionMode === 'plan') {
+      // Native Plan mode: read-only planning — never pass `--force`.
+      args.push('-p', '--plan', '--trust', '--output-format', 'stream-json')
+    } else {
+      // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
+      // silently, and without `--force` print mode rejects every MCP tool call,
+      // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
+      args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
+    }
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
-    args.push(prompt)
     return args
   }
 

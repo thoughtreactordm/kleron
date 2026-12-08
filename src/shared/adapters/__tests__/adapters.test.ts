@@ -49,6 +49,18 @@ describe('adapter registry', () => {
       expect(!!adapter.markerGrammar).toBe(adapter.capabilities.usesMarkerFallback)
     }
   })
+
+  it('declares sessionResume and liveSteer parity for Codex and Vercel AI Gateway', () => {
+    expect(ADAPTERS.openai.capabilities).toMatchObject({
+      sessionResume: true,
+      liveSteer: true
+    })
+    expect(ADAPTERS['vercel-gateway'].capabilities).toMatchObject({
+      sessionResume: true,
+      liveSteer: true,
+      steerBetweenTools: true
+    })
+  })
 })
 
 describe('claude injection recipe', () => {
