@@ -142,7 +142,7 @@ export function useProviderAccounts(): {
     }
     const terminalStore = useTerminalStore()
     const tabId = terminalStore.openTab({ cwd: terminalStore.resolveNewTerminalCwd(), command })
-    useLayoutStore().ensurePanel('terminal')
+    useLayoutStore().ensurePanel(terminalStore.activeGroupId ?? 'terminal')
     const stop = watch(
       () => terminalStore.allTabs.find((t) => t.id === tabId)?.status ?? 'exited',
       async (status) => {

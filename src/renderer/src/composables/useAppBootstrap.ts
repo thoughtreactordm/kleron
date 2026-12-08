@@ -171,7 +171,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
         cwd: workspaceStore.activeRepoPath ?? projectPath ?? '',
         command: payload.command
       })
-      layoutStore.ensurePanel('terminal')
+      layoutStore.ensurePanel(terminalStore.activeGroupId ?? 'terminal')
       return
     }
     if (payload.kind === 'chat') {

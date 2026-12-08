@@ -1,6 +1,6 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
-import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { notifyError } from '@renderer/utils/notifyError'
 import { revealFileAction } from '@renderer/utils/revealInFileManager'
@@ -72,20 +72,7 @@ export function useEditorPanel(): {
   const layout = useLayoutStore()
 
   function ensureVisible(): void {
-    const api = dockviewApi.value
-    if (!api) return
-    const targetId = codeStore.activeInstanceId
-    const panel = api.getPanel(targetId)
-    if (panel) {
-      panel.api.setActive()
-    } else {
-      const primary = api.getPanel('editor')
-      if (primary) {
-        primary.api.setActive()
-      } else {
-        layout.ensurePanel('editor')
-      }
-    }
+    layout.ensurePanel(codeStore.activeInstanceId)
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {

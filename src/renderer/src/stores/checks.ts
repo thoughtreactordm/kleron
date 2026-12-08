@@ -131,13 +131,14 @@ export const useChecksStore = defineStore('checks', () => {
 
   /** Open a run's log in a read-only Terminal tab (K27). */
   function openLog(run: CheckRunSummary): void {
-    useTerminalStore().openLogTab({
+    const terminalStore = useTerminalStore()
+    terminalStore.openLogTab({
       title: `Checks · ${folderName(run.dir)}`,
       cwd: run.dir,
       pmRoot: run.pmRoot,
       runId: run.id
     })
-    useLayoutStore().ensurePanel('terminal')
+    useLayoutStore().ensurePanel(terminalStore.activeGroupId ?? 'terminal')
   }
 
   /**

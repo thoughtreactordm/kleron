@@ -339,7 +339,7 @@ async function installOllama(): Promise<void> {
     const cmd = await ollama.installCommand()
     if (cmd.opensTerminal && cmd.command) {
       terminalStore.openTab({ cwd: appStore.currentProject?.path ?? '', command: cmd.command })
-      layoutStore.ensurePanel('terminal')
+      layoutStore.ensurePanel(terminalStore.activeGroupId ?? 'terminal')
     } else {
       ollama.openExternal(DOWNLOAD_URL)
     }

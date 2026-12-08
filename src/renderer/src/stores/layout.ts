@@ -791,8 +791,8 @@ function expandRailOf(
   api: DockviewApi,
   panel: NonNullable<ReturnType<DockviewApi['getPanel']>>
 ): void {
-  const location = panel.group.api.location
-  if (location.type !== 'edge') return
+  const location = panel.group?.api?.location
+  if (location?.type !== 'edge') return
   const edgeApi = api.getEdgeGroup((location as { position: EdgeGroupPosition }).position)
   if (edgeApi?.isCollapsed()) edgeApi.expand()
 }
@@ -1511,7 +1511,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = api.getPanel(panelId)
+    const existing = findMountedPanel(api, panelId)
     if (existing) {
       // Closing the last panel in a rail must drop the rail at once, as
       // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
@@ -1519,8 +1519,11 @@ export const useLayoutStore = defineStore('layout', () => {
       const wasInRail = existing.group.api.location.type === 'edge'
       api.removePanel(existing)
       if (wasInRail) cleanupEmptyEdgeGroups(api)
-    } else if (guardPanel(panelId)) {
-      mountCatalogPanel(api, panelId, false)
+    } else {
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (guardPanel(baseId)) {
+        mountCatalogPanel(api, baseId, false)
+      }
     }
   }
 
@@ -1892,11 +1895,40 @@ export const useLayoutStore = defineStore('layout', () => {
     return id
   }
 
+  /**
+   * Find an already-mounted panel matching `panelId`: exact id first, then —
+   * for non-entity ids (base kinds like `'wiki'` / `'terminal'` or stale
+   * numbered ids like `'wiki-2'`) — any mounted panel of the same kind,
+   * preferring the active panel, then most-recently-used (`panelMru`), then
+   * the first mounted instance. Entity ids (`chat:<conv>`, `widget:<id>`,
+   * `kanbanCard:<task>`) never cross-match another entity.
+   */
+  function findMountedPanel(
+    api: DockviewApi,
+    panelId: string
+  ): ReturnType<DockviewApi['getPanel']> {
+    const exact = api.getPanel(panelId)
+    if (exact) return exact
+    if (panelId.includes(':')) return undefined
+    const kind = panelKind(panelId)
+    const candidates = api.panels.filter((p) => panelKind(p.id) === kind)
+    if (candidates.length === 0) return undefined
+    if (candidates.length === 1) return candidates[0]
+    const active = candidates.find((p) => p.id === activePanelId.value || p.api?.isActive)
+    if (active) return active
+    for (const mruId of panelMru.value) {
+      const match = candidates.find((p) => p.id === mruId)
+      if (match) return match
+    }
+    return candidates[0]
+  }
+
   function focusPanel(panelId: string): void {
     const api = dockviewApi.value
     if (!api) return
-    const panel = api.getPanel(panelId)
+    const panel = findMountedPanel(api, panelId)
     if (panel) {
+      expandRailOf(api, panel)
       panel.api.setActive()
     }
   }
@@ -1910,12 +1942,50 @@ export const useLayoutStore = defineStore('layout', () => {
     group.panels[(idx + step + count) % count].api.setActive()
   }
 
-  /** Move to the next (1) or previous (-1) group. */
+  /**
+   * Groups eligible for keyboard group cycling: non-empty and visible in this
+   * window (skipping popouts and collapsed/missing edge rails).
+   */
+  function cyclableGroups(api: DockviewApi): DockviewGroupPanel[] {
+    return api.groups.filter((group) => {
+      if (group.panels.length === 0) return false
+      const loc = group.api.location
+      if (loc.type === 'popout') return false
+      if (loc.type === 'edge') {
+        const edgeApi = api.getEdgeGroup((loc as { position: EdgeGroupPosition }).position)
+        if (!edgeApi || edgeApi.isCollapsed()) return false
+      }
+      return true
+    })
+  }
+
+  /**
+   * Move to the next (1) or previous (-1) visible group, wrapping around.
+   * Avoids Dockview's `moveToNext`/`moveToPrevious`, whose `getGridLocation`
+   * walks DOM ancestors looking for `.dv-grid-view` and throws a `parentElement`
+   * TypeError whenever the active group is an edge rail, floating, or detached.
+   */
   function cycleGroup(step: 1 | -1): void {
     const api = dockviewApi.value
     if (!api) return
-    if (step > 0) api.moveToNext()
-    else api.moveToPrevious()
+    const groups = cyclableGroups(api)
+    if (groups.length === 0) return
+
+    const active = api.activeGroup
+    const currentIdx = active ? groups.indexOf(active) : -1
+
+    let target: DockviewGroupPanel
+    if (currentIdx === -1) {
+      target = step > 0 ? groups[0] : groups[groups.length - 1]
+    } else if (groups.length === 1) {
+      return
+    } else {
+      target = groups[(currentIdx + step + groups.length) % groups.length]
+    }
+
+    const panel = target.activePanel ?? target.panels[0]
+    if (panel) panel.api.setActive()
+    else target.api.setActive()
   }
 
   /**
@@ -1953,12 +2023,15 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = api.getPanel(panelId)
+    const existing = findMountedPanel(api, panelId)
     if (existing) {
       expandRailOf(api, existing)
       existing.api.setActive()
-    } else if (guardPanel(panelId)) {
-      mountCatalogPanel(api, panelId, false)
+    } else {
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (guardPanel(baseId)) {
+        mountCatalogPanel(api, baseId, false)
+      }
     }
   }
 
@@ -1972,10 +2045,11 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api || poppedOutPanels.value.has(panelId)) return
     const focused = document.activeElement as HTMLElement | null
-    let panel = api.getPanel(panelId)
+    let panel = findMountedPanel(api, panelId)
     if (!panel) {
-      if (!guardPanel(panelId)) return
-      panel = mountCatalogPanel(api, panelId, true)
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (!guardPanel(baseId)) return
+      panel = mountCatalogPanel(api, baseId, true)
       if (!panel) return
     }
     panel.group.model.openPanel(panel, { skipSetGroupActive: true })
@@ -1991,8 +2065,7 @@ export const useLayoutStore = defineStore('layout', () => {
   function isPanelOpen(panelId: string): boolean {
     const api = dockviewApi.value
     if (!api) return false
-    if (panelId === 'chat') return api.panels.some((p) => panelKind(p.id) === 'chat')
-    return !!api.getPanel(panelId)
+    return !!findMountedPanel(api, panelId)
   }
 
   /**
