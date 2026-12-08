@@ -140,6 +140,66 @@ describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', 
     expect(wrapper.find('[data-kanban-scope-deck-trigger]').text()).toContain('WS1 · Auth Overhaul')
   })
 
+  it('KanbanScopeDeck surfaces Recent and Being worked sections above the full list and supports fuzzy search (w52 / w5/2)', async () => {
+    const streams: Workstream[] = [
+      ...WORKSTREAMS,
+      { tag: 'WS52', name: 'Kanban Polish', color: 'violet', order: 2, cardCounter: 2 }
+    ]
+    const mounted = mountInApp(KanbanScopeDeck, {
+      props: { workstreamsEnabled: true }
+    })
+    wrapper = mounted.wrapper
+    const { kanban } = seedStore([
+      makeCard('c1', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' }),
+      makeCard('c2', 'in-progress', 0, { workstream: 'WS52', workstreamId: 'WS52-1' })
+    ])
+    kanban.workstreamSnapshot = {
+      version: 1,
+      workstreams: streams,
+      config: { ...DEFAULT_WORKSTREAM_CONFIG },
+      projectOverrideActive: false
+    }
+    // Visit WS2 so it shows up in Recent, then return to All Work
+    kanban.setActiveScope('WS2')
+    kanban.setActiveScope('all')
+    await settle()
+
+    kanban.requestScopeDeckOpen()
+    await settle()
+
+    const headings = [...document.body.querySelectorAll<HTMLElement>('[role="group"]')].map(
+      (g) => g.textContent ?? ''
+    )
+    const fullText = headings.join('\n')
+    expect(fullText).toContain('Recent')
+    expect(fullText).toContain('Being worked')
+    expect(fullText).toContain('All workstreams')
+    expect(fullText.indexOf('Recent')).toBeLessThan(fullText.indexOf('Being worked'))
+    expect(fullText.indexOf('Being worked')).toBeLessThan(fullText.indexOf('All workstreams'))
+
+    // Fuzzy search: w52 and w5/2 both find WS52 (deduplicated to a single result)
+    const input = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder*="Switch view"]'
+    )!
+    input.value = 'w52'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+
+    const matchesW52 = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].filter(
+      (el) => el.textContent?.includes('WS52 · Kanban Polish')
+    )
+    expect(matchesW52).toHaveLength(1)
+
+    input.value = 'w5/2'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+
+    const matchesSlash = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].filter(
+      (el) => el.textContent?.includes('WS52 · Kanban Polish')
+    )
+    expect(matchesSlash).toHaveLength(1)
+  })
+
   it('KanbanActiveFilterStrip shows removable chips and clears individual or all filters', async () => {
     const mounted = mountInApp(KanbanActiveFilterStrip, {
       props: { shown: 1, total: 3 }

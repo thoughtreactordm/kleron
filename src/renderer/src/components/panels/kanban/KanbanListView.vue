@@ -57,6 +57,7 @@
         @pointerenter="actions.preloadAgents()"
         @contextmenu.capture="onContextCapture"
         @click.self="kanban.clearSelection()"
+        @dragleave="onListDragLeave"
         @keydown="onKeydown"
       >
         <!-- Empty states -->
@@ -108,9 +109,15 @@
             <!-- Group header -->
             <div
               v-if="item.kind === 'header'"
-              class="flex items-center gap-2 border-b border-default/60 px-2 pb-1.5"
-              :class="item.groupIndex > 0 ? 'pt-4' : 'pt-1'"
+              class="flex items-center gap-2 border-b border-default/60 px-2 pb-1.5 rounded-md transition-colors"
+              :class="[
+                item.groupIndex > 0 ? 'pt-4' : 'pt-1',
+                isGroupDropHighlight(item.group.key) && 'bg-primary/10 ring-1 ring-primary/40'
+              ]"
               :data-list-group-header="item.group.key"
+              :data-drop-over="isGroupDropHighlight(item.group.key) ? 'true' : 'false'"
+              @dragover="onHeaderDragOver($event, item.group)"
+              @drop="onHeaderDrop($event, item.group)"
             >
               <button
                 type="button"
@@ -247,7 +254,13 @@
             <div
               v-else-if="item.kind === 'card'"
               class="py-0.5"
+              @dragover="onRowDragOver($event, item.groupKey, item.cardIndex)"
+              @drop="onRowDrop($event, item.groupKey, item.cardIndex)"
             >
+              <div
+                v-if="isLineDropAt(item.groupKey, item.cardIndex)"
+                class="h-0.5 -my-0.5 rounded-full bg-secondary"
+              />
               <KanbanListRow
                 :card="item.card"
                 :group-by="effectiveGroupBy"
@@ -259,12 +272,25 @@
                 @select="onRowSelect"
                 @open="emit('edit', $event)"
               />
+              <div
+                v-if="
+                  item.cardIndex === item.groupSize - 1 &&
+                  isLineDropAt(item.groupKey, item.groupSize)
+                "
+                class="h-0.5 -my-0.5 rounded-full bg-secondary"
+              />
             </div>
 
             <!-- Empty expanded group placeholder -->
             <p
               v-else
-              class="type-micro px-8 py-2 text-dimmed"
+              class="type-micro px-8 py-2 text-dimmed rounded-md transition-colors"
+              :class="
+                isGroupDropHighlight(item.group.key) && 'bg-primary/10 ring-1 ring-primary/40'
+              "
+              :data-list-group-empty="item.group.key"
+              @dragover="onEmptyDragOver($event, item.group)"
+              @drop="onEmptyDrop($event, item.group)"
             >
               No cards in this {{ effectiveGroupBy === 'workstream' ? 'stream' : 'column' }}
             </p>
@@ -300,6 +326,7 @@ import {
 import type { ContextMenuItem } from '@nuxt/ui'
 import {
   DONE_STATUS,
+  KANBAN_CARD_MIME,
   type KanbanCard,
   type KanbanColumn,
   type KanbanListGroupBy,
@@ -312,6 +339,7 @@ import {
   preventContextMenuFocusRestore
 } from '@renderer/composables/useKanbanCardMenu'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
+import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
@@ -354,6 +382,8 @@ const emit = defineEmits<{
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const { copyWorkstreamStatusSummary } = useKanbanCardActions()
+const { activeDrag, readDragPayload, hasUnassignedCardsInDrag, onDropToWorkstream, onDrop } =
+  useKanbanDnd()
 const { resolve: resolveShortcut } = useShortcuts()
 const actions = inject(KANBAN_CARD_MENU)!
 
@@ -527,7 +557,14 @@ function toggleAll(): void {
 // ── Flat virtualized stream ──────────────────────────────────────────────────
 type FlatListItem =
   | { kind: 'header'; key: string; group: ListGroup; groupIndex: number }
-  | { kind: 'card'; key: string; card: KanbanCard; groupKey: string }
+  | {
+      kind: 'card'
+      key: string
+      card: KanbanCard
+      groupKey: string
+      cardIndex: number
+      groupSize: number
+    }
   | { kind: 'empty'; key: string; group: ListGroup }
 
 const flatItems = computed<FlatListItem[]>(() => {
@@ -539,12 +576,177 @@ const flatItems = computed<FlatListItem[]>(() => {
       out.push({ kind: 'empty', key: `empty:${group.key}`, group })
       return
     }
-    for (const card of group.cards) {
-      out.push({ kind: 'card', key: `card:${card.taskId}`, card, groupKey: group.key })
-    }
+    const groupSize = group.cards.length
+    group.cards.forEach((card, cardIndex) => {
+      out.push({
+        kind: 'card',
+        key: `card:${card.taskId}`,
+        card,
+        groupKey: group.key,
+        cardIndex,
+        groupSize
+      })
+    })
   })
   return out
 })
+
+// ── Drag-and-drop (status moves/reorders + unassigned → workstream) ─────────
+interface ListDropTarget {
+  groupKey: string
+  index: number
+  mode: 'group' | 'line'
+}
+const listDropTarget = ref<ListDropTarget | null>(null)
+
+watch(activeDrag, (drag) => {
+  if (!drag) listDropTarget.value = null
+})
+
+function isGroupDropHighlight(groupKey: string): boolean {
+  return listDropTarget.value?.mode === 'group' && listDropTarget.value.groupKey === groupKey
+}
+
+function isLineDropAt(groupKey: string, index: number): boolean {
+  return (
+    listDropTarget.value?.mode === 'line' &&
+    listDropTarget.value.groupKey === groupKey &&
+    listDropTarget.value.index === index
+  )
+}
+
+function canDropOnWorkstream(groupKey: string): boolean {
+  return (
+    effectiveGroupBy.value === 'workstream' &&
+    groupKey !== UNASSIGNED_WORKSTREAM &&
+    hasUnassignedCardsInDrag()
+  )
+}
+
+function onListDragLeave(e: DragEvent): void {
+  const related = e.relatedTarget as Node | null
+  if (!related || !(e.currentTarget as HTMLElement).contains(related)) {
+    listDropTarget.value = null
+  }
+}
+
+function onHeaderDragOver(e: DragEvent, group: ListGroup): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    listDropTarget.value = {
+      groupKey: group.key,
+      index: isOpen(group.key) ? 0 : group.cards.length,
+      mode: 'group'
+    }
+    return
+  }
+  if (canDropOnWorkstream(group.key)) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    listDropTarget.value = { groupKey: group.key, index: 0, mode: 'group' }
+  }
+}
+
+function onHeaderDrop(e: DragEvent, group: ListGroup): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  const payload = readDragPayload(e)
+  if (!payload) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    const targetIndex = isOpen(group.key) ? 0 : group.cards.length
+    listDropTarget.value = null
+    activeDrag.value = payload
+    void onDrop(group.key, targetIndex)
+    return
+  }
+  if (group.workstream && hasUnassignedCardsInDrag(payload)) {
+    e.preventDefault()
+    listDropTarget.value = null
+    void onDropToWorkstream(group.workstream.tag, { payload })
+  }
+}
+
+function onRowDragOver(e: DragEvent, groupKey: string, cardIndex: number): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const after = rect.height > 0 && e.clientY >= rect.top + rect.height / 2
+    listDropTarget.value = {
+      groupKey,
+      index: after ? cardIndex + 1 : cardIndex,
+      mode: 'line'
+    }
+    return
+  }
+  if (canDropOnWorkstream(groupKey)) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    listDropTarget.value = { groupKey, index: 0, mode: 'group' }
+  }
+}
+
+function onRowDrop(e: DragEvent, groupKey: string, cardIndex: number): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  const payload = readDragPayload(e)
+  if (!payload) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const after = rect.height > 0 && e.clientY >= rect.top + rect.height / 2
+    const targetIndex =
+      listDropTarget.value?.mode === 'line' && listDropTarget.value.groupKey === groupKey
+        ? listDropTarget.value.index
+        : after
+          ? cardIndex + 1
+          : cardIndex
+    listDropTarget.value = null
+    activeDrag.value = payload
+    void onDrop(groupKey, targetIndex)
+    return
+  }
+  if (groupKey !== UNASSIGNED_WORKSTREAM && hasUnassignedCardsInDrag(payload)) {
+    e.preventDefault()
+    listDropTarget.value = null
+    void onDropToWorkstream(groupKey, { payload })
+  }
+}
+
+function onEmptyDragOver(e: DragEvent, group: ListGroup): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    listDropTarget.value = { groupKey: group.key, index: 0, mode: 'group' }
+    return
+  }
+  if (canDropOnWorkstream(group.key)) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    listDropTarget.value = { groupKey: group.key, index: 0, mode: 'group' }
+  }
+}
+
+function onEmptyDrop(e: DragEvent, group: ListGroup): void {
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  const payload = readDragPayload(e)
+  if (!payload) return
+  if (effectiveGroupBy.value === 'status') {
+    e.preventDefault()
+    listDropTarget.value = null
+    activeDrag.value = payload
+    void onDrop(group.key, 0)
+    return
+  }
+  if (group.workstream && hasUnassignedCardsInDrag(payload)) {
+    e.preventDefault()
+    listDropTarget.value = null
+    void onDropToWorkstream(group.workstream.tag, { payload })
+  }
+}
 
 /** Flat ordered card IDs for Shift+Click range selection and arrow navigation. */
 const orderedCardIds = computed<string[]>(() =>

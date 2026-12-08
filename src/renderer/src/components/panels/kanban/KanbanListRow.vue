@@ -4,17 +4,21 @@
     role="group"
     aria-roledescription="card"
     tabindex="0"
+    :draggable="!renaming"
     :aria-label="isSelected ? `${card.title}, selected` : card.title"
     :data-kanban-card="card.taskId"
     :data-kanban-list-row="card.taskId"
     :data-selected="isSelected ? 'true' : 'false'"
     class="group flex h-9.5 items-center gap-2.5 rounded-md px-3 cursor-pointer select-none transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
     :class="[
+      (dragging || inGroupDrag) && 'opacity-40',
       isSelected ? 'ring-2 ring-inset ring-primary bg-elevated' : isActive ? 'bg-elevated/80' : ''
     ]"
     @pointerenter="onPointerEnter"
     @focusin="onFocusIn"
     @pointerdown.capture="onPointerDown"
+    @dragstart="onDragStart"
+    @dragend="onDragEnd"
     @click.stop="onRowClick"
     @dblclick.stop="emit('open', card)"
     @keydown="onRowKeydown"
@@ -253,6 +257,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useChecksStore } from '@renderer/stores/checks'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
+import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 import {
@@ -287,10 +292,13 @@ const emit = defineEmits<{
 const kanban = useKanbanStore()
 const checks = useChecksStore()
 const squadBoard = useSquadBoardStore()
+const { onCardDragStart, onCardDragEnd, activeDrag } = useKanbanDnd()
 
 const rowEl = ref<HTMLElement | null>(null)
 const armed = ref(false)
 const menuOpen = ref(false)
+const dragging = ref(false)
+const pointerButton = ref(0)
 let pointerPressed = false
 function arm(): void {
   if (armed.value) return
@@ -303,11 +311,30 @@ function clearPointerPressed(): void {
   window.removeEventListener('pointercancel', clearPointerPressed)
 }
 onBeforeUnmount(clearPointerPressed)
-function onPointerDown(): void {
+function onPointerDown(event: PointerEvent): void {
+  pointerButton.value = event.button
   pointerPressed = true
   window.addEventListener('pointerup', clearPointerPressed, { once: true })
   window.addEventListener('pointercancel', clearPointerPressed, { once: true })
 }
+function onDragStart(event: DragEvent): void {
+  if (pointerButton.value !== 0) {
+    event.preventDefault()
+    return
+  }
+  onCardDragStart(event, props.card)
+  dragging.value = true
+}
+function onDragEnd(): void {
+  clearPointerPressed()
+  pointerButton.value = 0
+  onCardDragEnd()
+  dragging.value = false
+}
+const inGroupDrag = computed(() => {
+  const ids = activeDrag.value?.taskIds
+  return !!ids && ids.includes(props.card.taskId)
+})
 function onPointerEnter(event: PointerEvent): void {
   if (event.buttons !== 0 || pointerPressed) return
   arm()

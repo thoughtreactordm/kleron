@@ -48,15 +48,6 @@
           :groups="groups"
           placeholder="Switch view, workstream, spec, ticket…"
           preserve-group-order
-          :fuse="{
-            fuseOptions: {
-              ignoreLocation: true,
-              threshold: 0.25,
-              keys: ['label', 'suffix', 'keywords']
-            },
-            resultLimit: 50,
-            matchAllWhenSearchEmpty: true
-          }"
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
@@ -92,6 +83,12 @@
           <template #item-trailing="{ item: raw }">
             <span class="flex items-center gap-1.5 shrink-0">
               <template v-if="deckItem(raw).kind === 'workstream'">
+                <UIcon
+                  v-if="deckItem(raw).inWork"
+                  name="i-lucide-activity"
+                  class="size-3.5 text-primary shrink-0"
+                  aria-label="Being worked"
+                />
                 <UIcon
                   v-if="deckItem(raw).hasDrift"
                   name="i-lucide-git-compare-arrows"
@@ -165,12 +162,13 @@
 <script setup lang="ts">
 import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
-import { DONE_STATUS, TRIAGE_STATUS, type KanbanScope } from '@shared/kanban'
+import { DONE_STATUS, TRIAGE_STATUS, type KanbanScope, type Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { pluralizeTypeName } from '@renderer/utils/workstreamLabel'
+import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
 
 interface ScopeDeckItem extends CommandPaletteItem {
@@ -185,7 +183,9 @@ interface ScopeDeckItem extends CommandPaletteItem {
   done?: number
   total?: number
   hasDrift?: boolean
-  keywords: string
+  inWork?: boolean
+  fuzzyFields: string[]
+  substringFields?: string[]
   action: () => void
 }
 
@@ -295,7 +295,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       active: kanban.activeScope === 'all',
       badge: String(boardCardCount.value),
       badgeColor: 'neutral',
-      keywords: 'all work board overview everything',
+      fuzzyFields: ['All Work', 'all', 'work', 'board', 'overview', 'everything'],
       action: () => selectScope('all'),
       onSelect: () => selectScope('all')
     },
@@ -308,7 +308,15 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       active: kanban.activeScope === 'live',
       badge: String(kanban.liveCards.length),
       badgeColor: kanban.liveCards.length > 0 ? 'primary' : 'neutral',
-      keywords: 'live blocked active running worktree attention',
+      fuzzyFields: [
+        'Live & Blocked',
+        'live',
+        'blocked',
+        'active',
+        'running',
+        'worktree',
+        'attention'
+      ],
       action: () => selectScope('live'),
       onSelect: () => selectScope('live')
     }
@@ -324,7 +332,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       active: kanban.activeScope === 'triage',
       badge: String(kanban.triageCards.length),
       badgeColor: kanban.triageCards.length > 0 ? 'warning' : 'neutral',
-      keywords: 'triage queue inbox bugs suggestions verify',
+      fuzzyFields: ['Triage Queue', 'triage', 'queue', 'inbox', 'bugs', 'suggestions', 'verify'],
       action: () => selectScope('triage'),
       onSelect: () => selectScope('triage')
     })
@@ -340,7 +348,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       active: kanban.activeScope === 'workstreams',
       badge: String(kanban.workstreams.length),
       badgeColor: 'neutral',
-      keywords: `workstreams streams manager overview ${pluralName.value.toLowerCase()}`,
+      fuzzyFields: [pluralName.value, 'workstreams', 'streams', 'manager', 'overview'],
       action: () => selectScope('workstreams'),
       onSelect: () => selectScope('workstreams')
     })
@@ -349,38 +357,79 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
   return items
 })
 
-const workstreamItems = computed<ScopeDeckItem[]>(() => {
-  if (!props.workstreamsEnabled) return []
-  return kanban.workstreams.map((ws, idx) => {
-    const progress = workstreamProgress(ws.tag)
-    const num = idx < 5 ? 5 + idx : undefined
-    const run = (): void => selectScope(ws.tag)
+const activeWorkstreamSet = computed(() => new Set(kanban.activeWorkstreamTags))
+
+function buildWorkstreamItem(ws: Workstream, idPrefix: string, number?: number): ScopeDeckItem {
+  const progress = workstreamProgress(ws.tag)
+  const run = (): void => selectScope(ws.tag)
+  return {
+    id: `${idPrefix}:${ws.tag}`,
+    kind: 'workstream',
+    label: `${ws.tag} · ${ws.name}`,
+    suffix: ws.ticketKey || ws.spec || undefined,
+    wsColor: ws.color ?? '',
+    number,
+    active: kanban.activeScope === ws.tag,
+    done: progress.done,
+    total: progress.total,
+    hasDrift: Boolean(ws.ticket?.hasDrift),
+    inWork: activeWorkstreamSet.value.has(ws.tag),
+    fuzzyFields: [
+      ws.tag,
+      ws.name,
+      ws.spec,
+      ws.ticketKey,
+      ws.ticket?.key,
+      ws.integrationBranch
+    ].filter((v): v is string => Boolean(v)),
+    substringFields: ws.description ? [ws.description] : undefined,
+    action: run,
+    onSelect: run
+  }
+}
+
+/**
+ * Assign quick-pick numbers 5–9 to the first 5 distinct workstreams in visual
+ * top-to-bottom order (Recent → Being worked → full list) so each digit picks
+ * a distinct stream.
+ */
+const workstreamSections = computed(() => {
+  if (!props.workstreamsEnabled) {
     return {
-      id: `ws:${ws.tag}`,
-      kind: 'workstream',
-      label: `${ws.tag} · ${ws.name}`,
-      suffix: ws.ticketKey || ws.spec || undefined,
-      wsColor: ws.color ?? '',
-      number: num,
-      active: kanban.activeScope === ws.tag,
-      done: progress.done,
-      total: progress.total,
-      hasDrift: Boolean(ws.ticket?.hasDrift),
-      keywords: [
-        ws.tag,
-        ws.name,
-        ws.description,
-        ws.spec,
-        ws.ticketKey,
-        ws.ticket?.key,
-        ws.integrationBranch
-      ]
-        .filter(Boolean)
-        .join(' '),
-      action: run,
-      onSelect: run
+      recent: [] as ScopeDeckItem[],
+      working: [] as ScopeDeckItem[],
+      all: [] as ScopeDeckItem[]
     }
-  })
+  }
+
+  const numberedTags = new Map<string, number>()
+  let nextNum = 5
+  const claimNumber = (tag: string): number | undefined => {
+    if (numberedTags.has(tag) || nextNum > 9) return undefined
+    const assigned = nextNum++
+    numberedTags.set(tag, assigned)
+    return assigned
+  }
+
+  const recent: ScopeDeckItem[] = []
+  for (const tag of kanban.recentWorkstreamTags) {
+    const ws = kanban.workstreamByTag(tag)
+    if (!ws) continue
+    recent.push(buildWorkstreamItem(ws, 'recent', claimNumber(ws.tag)))
+  }
+
+  const working: ScopeDeckItem[] = []
+  for (const tag of kanban.activeWorkstreamTags) {
+    const ws = kanban.workstreamByTag(tag)
+    if (!ws) continue
+    working.push(buildWorkstreamItem(ws, 'working', claimNumber(ws.tag)))
+  }
+
+  const all: ScopeDeckItem[] = kanban.workstreams.map((ws) =>
+    buildWorkstreamItem(ws, 'ws', claimNumber(ws.tag))
+  )
+
+  return { recent, working, all }
 })
 
 const actionItems = computed<ScopeDeckItem[]>(() => {
@@ -395,7 +444,14 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
       kind: 'action',
       label: `New ${singularLower.value}…`,
       icon: 'i-lucide-plus',
-      keywords: `new create add workstream ${singularLower.value}`,
+      fuzzyFields: [
+        `New ${singularLower.value}`,
+        'new',
+        'create',
+        'add',
+        'workstream',
+        singularLower.value
+      ],
       action: createWs,
       onSelect: createWs
     })
@@ -409,7 +465,16 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
         kind: 'action',
         label: 'Import external ticket…',
         icon: 'i-lucide-download',
-        keywords: 'import bind external ticket jira github linear',
+        fuzzyFields: [
+          'Import external ticket',
+          'import',
+          'bind',
+          'external',
+          'ticket',
+          'jira',
+          'github',
+          'linear'
+        ],
         action: importTicket,
         onSelect: importTicket
       })
@@ -418,20 +483,82 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
   return items
 })
 
+function filterDeckItems(items: ScopeDeckItem[], query: string): ScopeDeckItem[] {
+  return items
+    .map((item, idx) => ({
+      item,
+      idx,
+      score: fuzzyMatchTerms(query, item.fuzzyFields, item.substringFields)
+    }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((entry) => entry.item)
+}
+
 const groups = computed<CommandPaletteGroup[]>(() => {
-  const result: CommandPaletteGroup[] = [{ id: 'views', label: 'Views', items: viewItems.value }]
-  if (workstreamItems.value.length > 0) {
-    result.push({ id: 'workstreams', label: pluralName.value, items: workstreamItems.value })
+  const query = searchTerm.value.trim()
+  if (query) {
+    const result: CommandPaletteGroup[] = []
+    const views = filterDeckItems(viewItems.value, query)
+    if (views.length > 0) {
+      result.push({ id: 'views', label: 'Views', ignoreFilter: true, items: views })
+    }
+    const streams = filterDeckItems(workstreamSections.value.all, query)
+    if (streams.length > 0) {
+      result.push({
+        id: 'workstreams',
+        label: pluralName.value,
+        ignoreFilter: true,
+        items: streams
+      })
+    }
+    const actions = filterDeckItems(actionItems.value, query)
+    if (actions.length > 0) {
+      result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actions })
+    }
+    return result
+  }
+
+  const result: CommandPaletteGroup[] = [
+    { id: 'views', label: 'Views', ignoreFilter: true, items: viewItems.value }
+  ]
+  if (workstreamSections.value.recent.length > 0) {
+    result.push({
+      id: 'recent-workstreams',
+      label: 'Recent',
+      ignoreFilter: true,
+      items: workstreamSections.value.recent
+    })
+  }
+  if (workstreamSections.value.working.length > 0) {
+    result.push({
+      id: 'working-workstreams',
+      label: 'Being worked',
+      ignoreFilter: true,
+      items: workstreamSections.value.working
+    })
+  }
+  if (workstreamSections.value.all.length > 0) {
+    const hasPinned =
+      workstreamSections.value.recent.length > 0 || workstreamSections.value.working.length > 0
+    result.push({
+      id: 'workstreams',
+      label: hasPinned ? `All ${pluralName.value.toLowerCase()}` : pluralName.value,
+      ignoreFilter: true,
+      items: workstreamSections.value.all
+    })
   }
   if (actionItems.value.length > 0) {
-    result.push({ id: 'actions', label: 'Actions', items: actionItems.value })
+    result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actionItems.value })
   }
   return result
 })
 
 const numberedItems = computed<ScopeDeckItem[]>(() => [
   ...viewItems.value,
-  ...workstreamItems.value
+  ...workstreamSections.value.recent,
+  ...workstreamSections.value.working,
+  ...workstreamSections.value.all
 ])
 
 /** Bare 1–9 on an empty query picks that entry; the digit never reaches the input. */

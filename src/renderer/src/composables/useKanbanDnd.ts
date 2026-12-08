@@ -15,7 +15,7 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref } from 'vue'
 import { KANBAN_CARD_MIME } from '@shared/kanban'
-import type { KanbanCard, KanbanCardDragPayload } from '@shared/kanban'
+import type { KanbanCard, KanbanCardDragPayload, KanbanCardUpdate } from '@shared/kanban'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import type { ContextCard } from '@shared/contextCards'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
@@ -105,6 +105,73 @@ export function useKanbanDnd() {
     activeDrag.value = null
   }
 
+  /** Extract a drag payload from `dataTransfer`, falling back to `activeDrag`. */
+  function readDragPayload(e: DragEvent): KanbanCardDragPayload | null {
+    const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
+    if (raw) {
+      try {
+        return JSON.parse(raw) as KanbanCardDragPayload
+      } catch {
+        // Fall back to the module-level payload set on dragstart.
+      }
+    }
+    return activeDrag.value
+  }
+
+  /** True when the drag payload includes at least one card with no workstream assigned. */
+  function hasUnassignedCardsInDrag(
+    payload: KanbanCardDragPayload | null = activeDrag.value
+  ): boolean {
+    if (!payload) return false
+    const ids = payload.taskIds && payload.taskIds.length > 0 ? payload.taskIds : [payload.taskId]
+    return ids.some((id) => {
+      const card = kanban.cardByTaskId(id)
+      return Boolean(card && !card.workstream)
+    })
+  }
+
+  /**
+   * Drop dragged card(s) onto a workstream group: any unassigned card in the
+   * drag is assigned to `targetWorkstream` (and moved if `targetStatus` is set);
+   * already-assigned cards keep their workstream and only move if `targetStatus` is set.
+   */
+  async function onDropToWorkstream(
+    targetWorkstream: string,
+    opts?: { targetStatus?: string; index?: number; payload?: KanbanCardDragPayload | null }
+  ): Promise<void> {
+    const payload = opts?.payload ?? activeDrag.value
+    activeDrag.value = null
+    if (!payload) return
+    const rawIds =
+      payload.taskIds && payload.taskIds.length > 0 ? payload.taskIds : [payload.taskId]
+    const ordered = [...rawIds].sort((a, b) => {
+      const ca = kanban.cardByTaskId(a)
+      const cb = kanban.cardByTaskId(b)
+      return (ca?.order ?? 0) - (cb?.order ?? 0)
+    })
+    let nextIndex = opts?.index
+    let assignedAny = false
+    try {
+      for (const id of ordered) {
+        const card = kanban.cardByTaskId(id)
+        if (!card) continue
+        if (!card.workstream) {
+          const patch: KanbanCardUpdate = { workstream: targetWorkstream }
+          if (opts?.targetStatus !== undefined) patch.status = opts.targetStatus
+          if (nextIndex !== undefined) patch.order = nextIndex++
+          await kanban.updateCard(id, patch)
+          assignedAny = true
+        } else if (opts?.targetStatus !== undefined) {
+          await kanban.moveCard(id, opts.targetStatus, nextIndex)
+          if (nextIndex !== undefined) nextIndex++
+        }
+      }
+      if (assignedAny) kanban.setLastUsedWorkstream(targetWorkstream)
+    } catch (err) {
+      notifyError({ title: 'Could not move card', error: err })
+    }
+  }
+
   // ── drop target (column) ─────────────────────────────────────────────────────
   function onColumnDragOver(e: DragEvent): void {
     if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
@@ -183,6 +250,9 @@ export function useKanbanDnd() {
     onCardDragStart,
     onGroupDragStart,
     onCardDragEnd,
+    readDragPayload,
+    hasUnassignedCardsInDrag,
+    onDropToWorkstream,
     onColumnDragOver,
     onRailDragOver,
     onColumnDragLeave,

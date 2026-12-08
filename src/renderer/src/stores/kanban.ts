@@ -13,8 +13,10 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
+import { useAppStore } from './app'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { isShown } from '../composables/spaceScope'
+import { fuzzyScoreLoose } from '../utils/fuzzyScore'
 import type {
   KanbanBoardSnapshot,
   KanbanCard,
@@ -59,6 +61,12 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
+
+/** Built-in Scope Deck keys that are not workstream tags. */
+const BUILT_IN_SCOPE_KEYS = new Set<string>(['all', 'live', 'triage', 'workstreams'])
+
+/** Max recently opened workstreams remembered per project for the Scope Deck. */
+const MAX_RECENT_WORKSTREAMS = 5
 
 /** Visible cards inside a single board column clustered under one workstream. */
 export interface KanbanWorkstreamGroup {
@@ -130,6 +138,8 @@ const EXIT_INTENT_TTL_MS = 2000
 const EXIT_INTENT_REFRESH_GRACE_MS = 1500
 
 export const useKanbanStore = defineStore('kanban', () => {
+  const appStore = useAppStore()
+
   // ── state ──────────────────────────────────────────────────────────────────
   const snapshot = ref<KanbanBoardSnapshot | null>(null)
   const loading = ref(false)
@@ -206,6 +216,48 @@ export const useKanbanStore = defineStore('kanban', () => {
   const lastUsedWorkstream = ref<string | null>(null)
   /** Stream the List view should scroll to once; it clears this when done. */
   const focusedStream = ref<string | null>(null)
+  /** Recently opened workstream tags (newest first), persisted per project in localStorage. */
+  const recentWorkstreams = ref<string[]>([])
+
+  function recentWorkstreamsKey(): string | null {
+    const path = appStore.currentProject?.path
+    return path ? `kleron-kanban-recent-workstreams:${path}` : null
+  }
+
+  function loadRecentWorkstreams(): void {
+    const key = recentWorkstreamsKey()
+    if (!key || typeof localStorage === 'undefined') {
+      recentWorkstreams.value = []
+      return
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      const parsed = raw ? JSON.parse(raw) : []
+      recentWorkstreams.value = Array.isArray(parsed)
+        ? parsed.filter((t): t is string => typeof t === 'string').slice(0, MAX_RECENT_WORKSTREAMS)
+        : []
+    } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
+      recentWorkstreams.value = []
+    }
+  }
+
+  function persistRecentWorkstreams(): void {
+    const key = recentWorkstreamsKey()
+    if (key && typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, JSON.stringify(recentWorkstreams.value))
+    }
+  }
+
+  function recordWorkstreamVisit(tag: string): void {
+    const clean = tag.trim()
+    if (!clean || BUILT_IN_SCOPE_KEYS.has(clean)) return
+    recentWorkstreams.value = [clean, ...recentWorkstreams.value.filter((t) => t !== clean)].slice(
+      0,
+      MAX_RECENT_WORKSTREAMS
+    )
+    persistRecentWorkstreams()
+  }
 
   let wsUnsubscribe: (() => void) | null = null
 
@@ -311,6 +363,29 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
     for (const id of Object.keys(map)) map[id].sort(compareCards)
     return map
+  })
+
+  /**
+   * Recently opened workstream tags that still exist in the registry, newest first.
+   */
+  const recentWorkstreamTags = computed<string[]>(() => {
+    const valid = new Set(workstreams.value.map((w) => w.tag))
+    return recentWorkstreams.value.filter((tag) => valid.has(tag))
+  })
+
+  /**
+   * Workstream tags currently being worked: at least one non-triage card in
+   * `in-progress` or with an active worktree/chat binding. Ordered by registry order.
+   */
+  const activeWorkstreamTags = computed<string[]>(() => {
+    const active = new Set<string>()
+    for (const card of allCards.value) {
+      if (card.status === TRIAGE_STATUS || !card.workstream) continue
+      if (card.status === 'in-progress' || cardWorktreeSnapshot(card.taskId).state !== 'unbound') {
+        active.add(card.workstream)
+      }
+    }
+    return workstreams.value.filter((w) => active.has(w.tag)).map((w) => w.tag)
   })
 
   /** Predicate getter: is this card selected? */
@@ -719,31 +794,30 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   // ── board filter ─────────────────────────────────────────────────────────────
   /**
-   * Lowercased search text per card, built once per snapshot so a keystroke
-   * scans prepared strings instead of lowercasing every body again.
+   * Prepared per-card search fields, built once per snapshot so each keystroke
+   * scans structured fields with fuzzy matching and keeps long bodies/ULIDs
+   * substring-only (avoiding noisy subsequence false positives).
    */
   const searchIndex = computed(() => {
-    const index = new Map<string, string>()
+    const index = new Map<string, { fuzzyFields: string[]; substringFields: string[] }>()
     for (const c of allCards.value) {
-      index.set(
-        c.taskId,
-        [
-          c.taskId,
-          c.workstreamId,
-          c.workstream,
-          c.title,
-          c.agent,
-          c.wave,
-          c.repo,
-          c.branch,
-          c.ticketKey,
-          ...c.labels,
-          c.body
-        ]
-          .filter(Boolean)
-          .join('\n')
-          .toLowerCase()
-      )
+      const fuzzyFields = [
+        c.workstreamId,
+        c.workstream,
+        c.title,
+        c.agent,
+        c.wave,
+        c.repo,
+        c.branch,
+        c.ticketKey,
+        ...c.labels
+      ]
+        .filter((v): v is string => Boolean(v))
+        .map((v) => v.toLowerCase())
+      const substringFields = [c.taskId, c.body]
+        .filter((v): v is string => Boolean(v))
+        .map((v) => v.toLowerCase())
+      index.set(c.taskId, { fuzzyFields, substringFields })
     }
     return index
   })
@@ -787,6 +861,16 @@ export const useKanbanStore = defineStore('kanban', () => {
     // An empty facet passes everything; an unset field matches the "none" choice.
     const facet = (set: Set<string>, value: string | undefined): boolean =>
       !set.size || set.has(value || KANBAN_FILTER_UNSET)
+    const matchesTerms = (taskId: string): boolean => {
+      if (!terms.length) return true
+      const entry = index.get(taskId)
+      if (!entry) return false
+      return terms.every(
+        (t) =>
+          entry.fuzzyFields.some((field) => fuzzyScoreLoose(t, field) > 0) ||
+          entry.substringFields.some((field) => field.includes(t))
+      )
+    }
     return (c) =>
       facet(priorities, c.priority) &&
       facet(agents, c.agent) &&
@@ -796,7 +880,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       (!workStates.size || workStates.has(cardWorktreeSnapshot(c.taskId).state)) &&
       (!statusById || readinessMatches(readiness, readinessOf(c, statusById))) &&
       (!recency || recency(c.updated)) &&
-      (!terms.length || terms.every((t) => index.get(c.taskId)?.includes(t)))
+      matchesTerms(c.taskId)
   })
 
   /** Narrow a card list by the board filter; the input itself when nothing filters. */
@@ -907,6 +991,7 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   function setActiveScope(scope: KanbanScope): void {
     activeScope.value = scope
+    recordWorkstreamVisit(scope)
     pruneHiddenSelection()
   }
 
@@ -1196,6 +1281,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     const card = await window.api.kanbanUpdateCard(taskId, patch)
     // Status edits leave the old column on refresh, not via an optimistic write.
     if (leavesColumn) setExitIntent(taskId, 'move')
+    replaceCard(taskId, card)
     await refresh()
     return card
   }
@@ -1221,6 +1307,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     if (hasLoaded.value && !error.value && unsubscribe && wsUnsubscribe) return
 
     initInFlight = (async () => {
+      loadRecentWorkstreams()
       await Promise.all([
         snapshot.value ? refresh() : load(),
         loadWorkstreams(),
@@ -1292,6 +1379,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     pendingMoves.clear()
     workstreamSnapshot.value = null
     lastUsedWorkstream.value = null
+    recentWorkstreams.value = []
     localBoardModalPending.value = false
     ticketSnapshots.value = {}
     refreshingTicketTags.value = {}
@@ -1307,7 +1395,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     // Only re-fetch when the panel is actively subscribed (init() ran). An
     // un-instantiated board stays cold until something opens it, then loads B —
     // matching cold-start laziness.
-    if (next && unsubscribe) void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
+    if (next && unsubscribe) {
+      loadRecentWorkstreams()
+      void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
+    }
   })
 
   /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */
@@ -1370,6 +1461,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     workstreamConfig,
     workstreamByTag,
     cardsByWorkstream,
+    recentWorkstreamTags,
+    activeWorkstreamTags,
     // actions
     load,
     refresh,

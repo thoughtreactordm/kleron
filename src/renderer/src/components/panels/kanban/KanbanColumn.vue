@@ -221,6 +221,22 @@
           label="Cancel"
           @mousedown.prevent="cancelAdd"
         />
+        <UTooltip
+          v-if="quickAddWorkstreamMeta"
+          :text="quickAddWorkstreamMeta.tooltip"
+        >
+          <span
+            class="ml-auto inline-flex min-w-0 items-center gap-1 type-micro text-muted"
+            data-column-quick-add-workstream
+          >
+            <span
+              class="size-1.5 shrink-0 rounded-full"
+              :style="workstreamDotStyle(quickAddWorkstreamMeta.color)"
+              aria-hidden="true"
+            />
+            <span class="truncate font-mono">{{ quickAddWorkstreamMeta.tag }}</span>
+          </span>
+        </UTooltip>
       </div>
     </div>
 
@@ -260,6 +276,7 @@
           :drop-index="dropIndex"
           :start-index="entry.startIndex"
           @toggle-collapse="toggleGroupCollapse(entry.group.key)"
+          @assign-over="onGroupAssignOver"
           @edit="emit('edit', $event)"
           @pin-to-chat="emit('pin-to-chat', $event)"
           @delete="emit('delete', $event)"
@@ -335,6 +352,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
 import { useCardExitTransition } from '@renderer/composables/useCardExitTransition'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
+import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import KanbanCard from './KanbanCard.vue'
 import KanbanColumnWorkstreamGroup from './KanbanColumnWorkstreamGroup.vue'
 
@@ -398,6 +416,10 @@ function toggleGroupCollapse(key: string): void {
   if (next.has(key)) next.delete(key)
   else next.add(key)
   collapsedGroups.value = next
+}
+
+function onGroupAssignOver(active: boolean): void {
+  if (active) dropIndex.value = null
 }
 
 /** Cluster `columnCards` by workstream in registry order (unassigned last), with global start indices. */
@@ -545,15 +567,42 @@ function startAdd(): void {
   kanban.setAddingColumn(props.column.id)
 }
 
-function quickAddWorkstream(): string | undefined {
-  const cfg = kanban.workstreamConfig
-  if (!settingsStore.get('workstreams.enabled') || !cfg.forceAssignment) return undefined
-  return kanban.lastUsedWorkstream ?? kanban.workstreams[0]?.tag
-}
+const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
+
+/**
+ * Workstream tag assigned by quick-add:
+ * - When the Scope Deck is narrowed to a workstream, always assign to that stream.
+ * - Otherwise, only auto-assign when `forceAssignment` is enabled (last-used, else first).
+ */
+const quickAddTargetWorkstream = computed<{ tag: string; reason: 'scope' | 'forced' } | null>(
+  () => {
+    if (!workstreamsEnabled.value) return null
+    const scope = kanban.activeScope
+    if (!BUILT_IN_SCOPES.has(scope) && kanban.workstreamByTag(scope)) {
+      return { tag: scope, reason: 'scope' }
+    }
+    if (!kanban.workstreamConfig.forceAssignment) return null
+    const tag = kanban.lastUsedWorkstream ?? kanban.workstreams[0]?.tag
+    return tag ? { tag, reason: 'forced' } : null
+  }
+)
+
+const quickAddWorkstreamMeta = computed(() => {
+  const target = quickAddTargetWorkstream.value
+  if (!target) return null
+  const ws = kanban.workstreamByTag(target.tag)
+  const label = ws?.name ? `${target.tag} · ${ws.name}` : target.tag
+  const reason = target.reason === 'scope' ? 'active scope' : 'required by workstream settings'
+  return {
+    tag: target.tag,
+    color: ws?.color,
+    tooltip: `Will assign to ${label} (${reason})`
+  }
+})
 
 function confirmAdd(): void {
   const title = newCardTitle.value.trim()
-  if (title) emit('create', props.column.id, title, quickAddWorkstream())
+  if (title) emit('create', props.column.id, title, quickAddTargetWorkstream.value?.tag)
   cancelAdd()
 }
 

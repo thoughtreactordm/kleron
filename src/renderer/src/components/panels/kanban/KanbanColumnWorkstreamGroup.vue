@@ -2,18 +2,24 @@
   <div
     class="rounded-lg border p-1.5 -mx-1.5 transition-colors"
     :class="
-      headerHovered || groupDragging
-        ? 'border-default/60 bg-elevated/35'
-        : 'border-transparent bg-transparent'
+      assignDropOver
+        ? 'border-primary/60 bg-primary/10 ring-1 ring-primary/40'
+        : headerHovered || groupDragging
+          ? 'border-default/60 bg-elevated/35'
+          : 'border-transparent bg-transparent'
     "
     :data-workstream-group="group.key"
     :data-group-revealed="headerHovered || groupDragging ? 'true' : 'false'"
+    :data-assign-drop-over="assignDropOver ? 'true' : 'false'"
+    @dragover="onGroupDragOver"
+    @dragleave="onGroupDragLeave"
+    @drop="onGroupDrop"
   >
     <UCollapsible :open="!collapsed">
       <!-- Draggable workstream sub-header: hovering softly reveals the container
            around this group's cards with zero layout shift. -->
       <div
-        class="group/ws relative flex items-center gap-1.5 px-1 py-1 rounded-md select-none cursor-grab active:cursor-grabbing"
+        class="group/ws flex items-center gap-1.5 px-1 py-1 rounded-md select-none cursor-grab active:cursor-grabbing"
         draggable="true"
         :data-workstream-group-header="group.key"
         @pointerenter="headerHovered = true"
@@ -49,44 +55,46 @@
           {{ groupLabel }}
         </span>
 
-        <!-- Count sits flush-right at rest; cross-fades out when hover/focus/drag/selection
-             reveals the overlaid action cluster in the same right-edge slot. -->
-        <span
-          class="type-micro text-dimmed tabular-nums shrink-0 pr-1 transition-opacity"
-          :class="
-            actionsVisible
-              ? 'opacity-0 pointer-events-none'
-              : 'opacity-100 group-focus-within/ws:opacity-0'
-          "
-          data-workstream-group-count
-        >
-          {{ group.cards.length }}
-        </span>
+        <div class="flex items-center gap-0.5 shrink-0">
+          <span
+            class="type-micro text-dimmed tabular-nums pr-0.5"
+            data-workstream-group-count
+          >
+            {{ group.cards.length }}
+          </span>
 
-        <div
-          class="absolute right-1 inset-y-0 flex items-center gap-0.5 pl-2 rounded-r-md transition-opacity"
-          :class="
-            actionsVisible
-              ? 'opacity-100 bg-elevated/90'
-              : 'opacity-0 pointer-events-none group-focus-within/ws:opacity-100 group-focus-within/ws:pointer-events-auto group-focus-within/ws:bg-elevated/90'
-          "
-        >
-          <UIcon
-            name="i-lucide-grip-vertical"
-            class="size-3.5 text-dimmed shrink-0"
-            aria-hidden="true"
-          />
-          <IconButton
-            :label="
-              allGroupSelected ? `Clear ${groupLabel} selection` : `Select ${groupLabel} group`
-            "
-            icon="i-lucide-check-check"
-            size="xs"
-            variant="ghost"
-            :color="allGroupSelected ? 'primary' : 'neutral'"
-            :data-select-group="group.key"
-            @click.stop="kanban.selectGroupInColumn(columnId, group.key)"
-          />
+          <UTooltip
+            v-if="allGroupSelected"
+            text="Clear selection"
+          >
+            <UButton
+              icon="i-lucide-check-check"
+              size="xs"
+              variant="ghost"
+              color="primary"
+              :aria-label="`Clear ${groupLabel} selection`"
+              :data-select-group="group.key"
+              @click.stop="kanban.selectGroupInColumn(columnId, group.key)"
+            />
+          </UTooltip>
+
+          <UDropdownMenu
+            :items="groupMenuItems"
+            :content="{ align: 'end' }"
+          >
+            <UTooltip text="Group actions">
+              <UButton
+                icon="i-lucide-ellipsis"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :aria-label="`${groupLabel} group actions`"
+                class="opacity-70 transition group-hover/ws:opacity-100 focus-visible:opacity-100"
+                :data-group-menu-btn="group.key"
+                @click.stop
+              />
+            </UTooltip>
+          </UDropdownMenu>
         </div>
       </div>
 
@@ -99,7 +107,7 @@
             class="shrink-0"
           >
             <div
-              v-if="dropIndex === startIndex + idx"
+              v-if="dropIndex === startIndex + idx && !assignDropOver"
               class="h-0.5 -my-0.5 rounded-full bg-secondary"
             />
             <KanbanCard
@@ -119,8 +127,12 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { KanbanCard as KanbanCardType, KanbanCardProperties } from '@shared/kanban'
-import IconButton from '@renderer/components/shared/IconButton.vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import {
+  KANBAN_CARD_MIME,
+  type KanbanCard as KanbanCardType,
+  type KanbanCardProperties
+} from '@shared/kanban'
 import { useKanbanStore, type KanbanWorkstreamGroup } from '@renderer/stores/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
@@ -137,16 +149,24 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'toggle-collapse': []
+  'assign-over': [active: boolean]
   edit: [card: KanbanCardType]
   'pin-to-chat': [card: KanbanCardType]
   delete: [card: KanbanCardType]
 }>()
 
 const kanban = useKanbanStore()
-const { onGroupDragStart, onCardDragEnd } = useKanbanDnd()
+const {
+  onGroupDragStart,
+  onCardDragEnd,
+  readDragPayload,
+  hasUnassignedCardsInDrag,
+  onDropToWorkstream
+} = useKanbanDnd()
 
 const headerHovered = ref(false)
 const groupDragging = ref(false)
+const assignDropOver = ref(false)
 
 const groupLabel = computed(() => {
   const ws = props.group.workstream
@@ -160,17 +180,87 @@ const allGroupSelected = computed(
     props.group.cards.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
 
-const actionsVisible = computed(
-  () => headerHovered.value || groupDragging.value || allGroupSelected.value
-)
+const groupMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const primary: DropdownMenuItem[] = [
+    {
+      label: allGroupSelected.value ? 'Clear selection' : 'Select all',
+      icon: 'i-lucide-check-check',
+      onSelect: () => kanban.selectGroupInColumn(props.columnId, props.group.key)
+    },
+    {
+      label: props.collapsed ? 'Expand group' : 'Collapse group',
+      icon: props.collapsed ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right',
+      onSelect: () => emit('toggle-collapse')
+    }
+  ]
+  if (props.group.workstream) {
+    const tag = props.group.workstream.tag
+    return [
+      primary,
+      [
+        {
+          label: `Scope to ${tag}`,
+          icon: 'i-lucide-arrow-up-right',
+          onSelect: () => kanban.setActiveScope(tag)
+        }
+      ]
+    ]
+  }
+  return [primary]
+})
+
+function setAssignDropOver(active: boolean): void {
+  if (assignDropOver.value === active) return
+  assignDropOver.value = active
+  emit('assign-over', active)
+}
+
+function onGroupDragOver(e: DragEvent): void {
+  if (!props.group.workstream) return
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  if (!hasUnassignedCardsInDrag()) return
+  e.preventDefault()
+  e.stopPropagation()
+  e.dataTransfer.dropEffect = 'move'
+  setAssignDropOver(true)
+}
+
+function onGroupDragLeave(e: DragEvent): void {
+  if (!assignDropOver.value) return
+  const related = e.relatedTarget as Node | null
+  if (!related || !(e.currentTarget as HTMLElement).contains(related)) {
+    setAssignDropOver(false)
+  }
+}
+
+function onGroupDrop(e: DragEvent): void {
+  const ws = props.group.workstream
+  if (!ws) return
+  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
+  const payload = readDragPayload(e)
+  if (!hasUnassignedCardsInDrag(payload)) return
+  e.preventDefault()
+  e.stopPropagation()
+  setAssignDropOver(false)
+  void onDropToWorkstream(ws.tag, {
+    targetStatus: props.columnId,
+    index: props.startIndex + props.group.cards.length,
+    payload
+  })
+}
 
 function onDragStart(e: DragEvent): void {
+  if (e.target instanceof Element && e.target.closest('button')) {
+    e.preventDefault()
+    return
+  }
   groupDragging.value = true
   onGroupDragStart(e, props.group.cards, groupLabel.value)
 }
 
 function onDragEnd(): void {
   groupDragging.value = false
+  setAssignDropOver(false)
   onCardDragEnd()
 }
 </script>

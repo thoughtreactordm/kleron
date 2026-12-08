@@ -121,6 +121,32 @@ describe('kanban board filter', () => {
     expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual([])
   })
 
+  it('fuzzy-matches shorthand and separator-variant queries like w52 and w5/2 without matching unrelated ULIDs', async () => {
+    const kanban = await loaded()
+    const fuzzyCards = [
+      card('01ZZZZZZZZZZZZZZZZZZZZZZZZ', {
+        title: 'Polish scope deck',
+        workstream: 'WS52',
+        workstreamId: 'WS52-3'
+      }),
+      card('01WAAA5AAA2AAAAAAAAAAAAAAA', {
+        title: 'Unrelated billing card',
+        workstream: 'WS10',
+        workstreamId: 'WS10-1'
+      })
+    ]
+    kanban.snapshot = { ...snapshot, cards: fuzzyCards }
+
+    kanban.setBoardFilter({ text: 'w52' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+
+    kanban.setBoardFilter({ text: 'w5/2' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+
+    kanban.setBoardFilter({ text: 'ws52' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+  })
+
   it('ORs values within a facet and ANDs facets together', async () => {
     const kanban = await loaded()
     kanban.setBoardFilter({ priorities: ['high', 'urgent'] })

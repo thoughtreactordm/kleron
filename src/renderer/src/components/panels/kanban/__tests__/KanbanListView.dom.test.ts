@@ -126,10 +126,17 @@ function makeFakeCardMenu(): KanbanCardMenu {
 describe('WS51-5 Fluid Grouped List View', () => {
   let wrapper: VueWrapper
   let cardMenu: KanbanCardMenu
+  let api: Record<string, unknown>
 
   beforeEach(() => {
     cardMenu = makeFakeCardMenu()
-    stubWindowApi({
+    api = stubWindowApi({
+      kanbanMoveCard: vi.fn(async (taskId: string, status: string, order?: number) =>
+        makeCard(taskId, status, order ?? 0)
+      ),
+      kanbanUpdateCard: vi.fn(async (taskId: string, patch: Partial<KanbanCard>) =>
+        makeCard(taskId, patch.status ?? 'todo', patch.order ?? 0, patch)
+      ),
       kanbanGetBoard: vi.fn(async () => ({
         board: { version: 1, columns: COLUMNS },
         cards: [
@@ -383,5 +390,64 @@ describe('WS51-5 Fluid Grouped List View', () => {
     expect(document.querySelector('[data-kanban-vertical-splitter]')).not.toBeNull()
     expect(document.querySelector('[data-kanban-card-inspector]')).not.toBeNull()
     expect(useKanbanSidePanel().editingCard.value?.taskId).toBe('c1')
+  })
+
+  it('drags list items between status groups in By Status view and assigns unassigned cards in By Workstream view', async () => {
+    const makeDataTransfer = (): DataTransfer => {
+      const store = new Map<string, string>()
+      return {
+        dropEffect: 'move',
+        effectAllowed: 'copyMove',
+        get types() {
+          return [...store.keys()]
+        },
+        setData(type: string, data: string) {
+          store.set(type, data)
+        },
+        getData(type: string) {
+          return store.get(type) ?? ''
+        },
+        setDragImage: vi.fn()
+      } as unknown as DataTransfer
+    }
+
+    // 1. By Status: drag c1 (todo) onto the "in-progress" group header
+    await mountList({ listGroupBy: 'status' })
+    const dt1 = makeDataTransfer()
+    const dragStart1 = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart1, 'dataTransfer', { value: dt1 })
+    rowEl('c1').dispatchEvent(dragStart1)
+
+    const inProgressHeader = document.querySelector<HTMLElement>(
+      '[data-list-group-header="in-progress"]'
+    )!
+    const drop1 = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop1, 'dataTransfer', { value: dt1 })
+    inProgressHeader.dispatchEvent(drop1)
+    await settle()
+
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('c1', 'in-progress', 0)
+
+    // 2. By Workstream: drag an unassigned card onto WS2 header
+    wrapper.unmount()
+    await mountList({
+      listGroupBy: 'workstream',
+      cards: [
+        makeCard('c1', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' }),
+        makeCard('u1', 'todo', 1)
+      ]
+    })
+    const dt2 = makeDataTransfer()
+    const dragStart2 = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart2, 'dataTransfer', { value: dt2 })
+    rowEl('u1').dispatchEvent(dragStart2)
+
+    const ws2Header = document.querySelector<HTMLElement>('[data-list-group-header="WS2"]')!
+    const drop2 = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop2, 'dataTransfer', { value: dt2 })
+    ws2Header.dispatchEvent(drop2)
+    await settle()
+
+    expect(api.kanbanUpdateCard).toHaveBeenCalledWith('u1', { workstream: 'WS2' })
   })
 })

@@ -386,6 +386,7 @@ import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { pluralizeTypeName, reportWorkstreamError } from '@renderer/utils/workstreamLabel'
+import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { notifyError } from '@renderer/utils/notifyError'
 import KanbanWorkstreamForm from './KanbanWorkstreamForm.vue'
 import KanbanWorkstreamDeleteModal from './KanbanWorkstreamDeleteModal.vue'
@@ -516,19 +517,20 @@ const rows = computed(() => {
     })
     .filter((row) => {
       if (!q) return true
-      const hay = [
-        row.ws.tag,
-        row.ws.name,
-        row.ws.description,
-        row.ws.spec,
-        row.ws.ticketKey,
-        row.ws.ticket?.key,
-        row.ws.integrationBranch
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return hay.includes(q)
+      return (
+        fuzzyMatchTerms(
+          q,
+          [
+            row.ws.tag,
+            row.ws.name,
+            row.ws.spec,
+            row.ws.ticketKey,
+            row.ws.ticket?.key,
+            row.ws.integrationBranch
+          ],
+          [row.ws.description]
+        ) > 0
+      )
     })
 })
 

@@ -78,6 +78,9 @@ describe('KanbanBoard', () => {
     api = stubWindowApi({
       kanbanMoveCard: vi.fn(async (taskId: string, status: string, order?: number) => ({
         ...card(taskId, status, order ?? 0)
+      })),
+      kanbanUpdateCard: vi.fn(async (taskId: string, patch: Partial<KanbanCard>) => ({
+        ...card(taskId, patch.status ?? 'todo', patch.order ?? 0, patch)
       }))
     })
   })
@@ -247,6 +250,45 @@ describe('KanbanBoard', () => {
     expect(inner.emitted('create')?.[0]).toEqual(['todo', 'Draft card title', undefined])
   })
 
+  it('quick-add assigns the active scoped workstream and shows the target workstream indicator', async () => {
+    const { kanban } = await mountBoard({ workstreamsEnabled: true })
+    const todoCol = document.querySelector<HTMLElement>('[data-column-id="todo"]')!
+
+    // 1. All Work with forceAssignment off -> Unassigned, no target indicator
+    todoCol.querySelector<HTMLButtonElement>('[data-column-add-btn]')!.click()
+    await settle()
+    expect(todoCol.querySelector('[data-column-quick-add-workstream]')).toBeNull()
+
+    // 2. Scoped to WS2 -> shows WS2 indicator and assigns WS2 even with forceAssignment off
+    kanban.setActiveScope('WS2')
+    await settle()
+    expect(todoCol.querySelector('[data-column-quick-add-workstream]')?.textContent).toContain(
+      'WS2'
+    )
+    const input = todoCol.querySelector<HTMLInputElement>('[data-column-quick-add] input')!
+    input.value = 'Scoped task'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+
+    const inner = wrapper.findComponent(KanbanBoard)
+    expect(inner.emitted('create')?.[0]).toEqual(['todo', 'Scoped task', 'WS2'])
+
+    // 3. Back in All Work with forceAssignment on -> shows lastUsedWorkstream (else first)
+    kanban.setActiveScope('all')
+    kanban.workstreamSnapshot = {
+      ...kanban.workstreamSnapshot!,
+      config: { ...DEFAULT_WORKSTREAM_CONFIG, forceAssignment: true }
+    }
+    kanban.setLastUsedWorkstream('WS1')
+    todoCol.querySelector<HTMLButtonElement>('[data-column-add-btn]')!.click()
+    await settle()
+    expect(todoCol.querySelector('[data-column-quick-add-workstream]')?.textContent).toContain(
+      'WS1'
+    )
+  })
+
   it('renders priority independently on unlabeled cards and responds to cardProperties', async () => {
     const cardProps = reactive<KanbanCardProperties>({
       ...DEFAULT_KANBAN_CARD_PROPERTIES,
@@ -290,10 +332,21 @@ describe('KanbanBoard', () => {
     await settle()
     expect(ws1Group.dataset.groupRevealed).toBe('false')
 
-    // Select group selects all visible cards in that workstream within the column
-    todoCol.querySelector<HTMLButtonElement>('[data-select-group="WS1"]')!.click()
+    // Group ⋯ menu selects all visible cards in that workstream within the column
+    const groupMenuBtn = todoCol.querySelector<HTMLButtonElement>('[data-group-menu-btn="WS1"]')!
+    expect(groupMenuBtn).not.toBeNull()
+    groupMenuBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    groupMenuBtn.click()
+    await settle()
+    const selectAllItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (el) => el.textContent?.includes('Select all')
+    )
+    expect(selectAllItem).toBeDefined()
+    selectAllItem!.click()
     await settle()
     expect([...kanban.selectedCardIds].sort()).toEqual(['a', 'b'])
+    // Active selection surfaces the quick Clear selection button on the header
+    expect(todoCol.querySelector('[data-select-group="WS1"]')).not.toBeNull()
 
     // Dragging group header onto doing moves every visible card in the group together
     const dt = makeDataTransfer()
@@ -311,6 +364,68 @@ describe('KanbanBoard', () => {
 
     expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', expect.any(Number))
     expect(api.kanbanMoveCard).toHaveBeenCalledWith('b', 'doing', expect.any(Number))
+  })
+
+  it('assigns an unassigned card when dropped onto a workstream group, without stealing assigned cards', async () => {
+    const cards = [
+      card('a', 'todo', 0, { workstream: 'WS1', workstreamId: 'WS1-1' }),
+      card('u', 'todo', 1),
+      card('b', 'doing', 0, { workstream: 'WS2', workstreamId: 'WS2-1' })
+    ]
+    const { kanban } = await mountBoard({
+      cards,
+      boardGroupBy: 'workstream',
+      workstreamsEnabled: true
+    })
+    // Keep snapshot intact when updateCard triggers a background refresh()
+    api.kanbanGetBoard = vi.fn(async () => kanban.snapshot)
+    ;(window.api as unknown as Record<string, unknown>).kanbanGetBoard = api.kanbanGetBoard
+
+    // 1. Drag unassigned card 'u' onto WS1 group in the same column
+    const dt1 = makeDataTransfer()
+    const start1 = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start1, 'dataTransfer', { value: dt1 })
+    cardEl('u').dispatchEvent(start1)
+
+    const ws1Group = document.querySelector<HTMLElement>(
+      '[data-column-id="todo"] [data-workstream-group="WS1"]'
+    )!
+    const over1 = new Event('dragover', { bubbles: true, cancelable: true })
+    Object.defineProperty(over1, 'dataTransfer', { value: dt1 })
+    ws1Group.dispatchEvent(over1)
+    await settle()
+    expect(ws1Group.dataset.assignDropOver).toBe('true')
+
+    const drop1 = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop1, 'dataTransfer', { value: dt1 })
+    ws1Group.dispatchEvent(drop1)
+    await settle()
+
+    expect(api.kanbanUpdateCard).toHaveBeenCalledWith('u', {
+      workstream: 'WS1',
+      status: 'todo',
+      order: expect.any(Number)
+    })
+
+    // 2. Drag already-assigned card 'a' (WS1) onto WS2 group in 'doing' -> moves status only
+    const dt2 = makeDataTransfer()
+    const start2 = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start2, 'dataTransfer', { value: dt2 })
+    cardEl('a').dispatchEvent(start2)
+
+    const ws2Group = document.querySelector<HTMLElement>(
+      '[data-column-id="doing"] [data-workstream-group="WS2"]'
+    )!
+    const drop2 = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop2, 'dataTransfer', { value: dt2 })
+    ws2Group.dispatchEvent(drop2)
+    await settle()
+
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', expect.any(Number))
+    expect(api.kanbanUpdateCard).not.toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ workstream: 'WS2' })
+    )
   })
 
   it('auto-hides workstream groups when scoped to a single workstream', async () => {
