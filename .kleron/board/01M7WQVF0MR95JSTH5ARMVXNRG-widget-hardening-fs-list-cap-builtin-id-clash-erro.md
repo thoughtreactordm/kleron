@@ -1,16 +1,18 @@
 ---
 taskId: 01M7WQVF0MR95JSTH5ARMVXNRG
 title: 'Widget hardening: fs.list cap, builtin id clash error, poppable panel widgets'
-status: backlog
+status: done
 priority: medium
 labels:
   - p1
   - hardening
 workstream: WS3
 workstreamId: WS3-13
-order: 33
+branch: vivi/ws3-13-widget-hardening-fs-list-cap-builtin-id-3
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/14'
+order: 24
 created: '2026-11-20T15:05:29.362Z'
-updated: '2026-11-27T16:56:20.887Z'
+updated: '2026-12-06T22:07:57.141Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (P1, §4.5). Overlaps [[spec-security-hardening]] SEC-9.
 

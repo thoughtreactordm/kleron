@@ -11,6 +11,7 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
+import type { OllamaModelProfiles } from '../ollamaRuntime'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -373,6 +374,7 @@ export interface SettingsSchema {
   'chat.defaultCwd': WorkingDirScope
   /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
+  'chat.autoTitleRemote': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
@@ -645,6 +647,8 @@ export interface SettingsSchema {
   'ollama.numCtx': number
   /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
   'ollama.keepAlive': string
+  /** Per-model runtime profiles (context, GPU layers, reasoning, sampling), keyed by model name */
+  'ollama.modelProfiles': OllamaModelProfiles
 
   // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
   // via SecretsService — the renderer only ever sees a redacted empty string.
@@ -771,6 +775,12 @@ export interface SettingsSchema {
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
+  /**
+   * Widget dev mode (WS3-21): record each custom widget's console, errors and
+   * unhandled rejections, turn on `kleron.log`, and give agents the
+   * `kleron_widget_reload` and `kleron_widget_logs` tools.
+   */
+  'widgets.devMode': boolean
 
   // Familiar (WS37) — the squad: each Familiar owns a domain
   /** Run the Familiar squad (WS37): its roster, jobs and schedules */

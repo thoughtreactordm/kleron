@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.28.4",
+  "version": "0.28.5",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -35,6 +35,7 @@
     "fetch:whisper": "node scripts/fetch-whisper.cjs",
     "smoke:lsp": "node scripts/smoke-language-servers.cjs",
     "seed:jumbo": "node scripts/seed-jumbo-chat.mjs",
+    "test-project": "vite-node --config vitest.config.ts scripts/test-project.mjs --",
     "build:unpack": "npm run build && npm run fetch:piper && npm run fetch:whisper && node scripts/stage-native-prebuilds.cjs && electron-builder --dir && npm run smoke:lsp",
     "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && node scripts/fetch-whisper.cjs --platform win32 --arch x64 && node scripts/stage-native-prebuilds.cjs --platform win32 --arch x64 && electron-builder --win && npm run smoke:lsp",
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && node scripts/stage-native-prebuilds.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
@@ -131,7 +132,7 @@
     "@xterm/xterm": "^5.5.0",
     "axe-core": "^4.14.1",
     "electron": "45.4.1",
-    "electron-builder": "^26.18.0",
+    "electron-builder": "^26.18.1",
     "electron-vite": "^6.0.0",
     "eslint": "^9.39.1",
     "eslint-plugin-vue": "^10.12.1",

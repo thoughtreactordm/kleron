@@ -10,22 +10,32 @@
 //   - deriveWidgetGrants      — permissions → dispatcher capabilities (Q5)
 //   - buildWidgetCsp          — manifest network allowlist → CSP (Q5)
 //   - isSafeWidgetSetting / isAllowedExternalUrl — dispatcher allowlists
+//   - widgetPermissionList / describeWidgetPermission / checkWidgetApproval —
+//     the consent screen and re-approval when permissions grow (W5)
 //
 // File existence, path confinement, and the actual privileged execution stay in
 // the electron modules (they need `fs`/`app`/`shell`).
 // =============================================================================
 
 import {
-  WIDGET_API_VERSION,
+  WIDGET_API_VERSIONS,
   WIDGET_ID_PATTERN,
   WIDGET_PERMISSION_KEYS,
+  WIDGET_V2_PERMISSION_KEYS,
   BUILTIN_WIDGET_IDS,
+  type WidgetApprovalStatus,
   type WidgetCapability,
   type WidgetManifest,
+  type WidgetPermissionDiff,
+  type WidgetPermissionGrant,
   type WidgetPermissions
 } from './widgets'
+import { normalizeAllowlist } from './hostAllowlist'
+import { BUILTIN_MODEL_TYPE, BUILTIN_MODEL_TYPE_IDS, isBuiltinModelType } from './projectModel'
 
 const PERMISSION_KEYS = new Set<string>(WIDGET_PERMISSION_KEYS)
+const V2_PERMISSION_KEYS = new Set<string>(WIDGET_V2_PERMISSION_KEYS)
+const API_VERSIONS = new Set<unknown>(WIDGET_API_VERSIONS)
 const BUILTIN_IDS = new Set<string>(BUILTIN_WIDGET_IDS)
 const SURFACES = new Set(['gadget', 'panel'])
 const SLOTS = new Set(['left', 'right', 'bottom'])
@@ -46,16 +56,21 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   const name = typeof m.name === 'string' ? (m.name as string) : undefined
   const fail = (error: string): ManifestValidation => ({ ok: false, error, name })
 
-  if (m.apiVersion !== WIDGET_API_VERSION) {
-    return fail(`Missing or unsupported apiVersion (requires ${WIDGET_API_VERSION})`)
+  if (!API_VERSIONS.has(m.apiVersion)) {
+    return fail(`Missing or unsupported apiVersion (requires ${WIDGET_API_VERSIONS.join(' or ')})`)
   }
+  const v2 = m.apiVersion === 2
   if (typeof m.id !== 'string' || !WIDGET_ID_PATTERN.test(m.id)) {
     return fail('id must be lowercase, start with a letter, and contain only a-z 0-9 -')
   }
   if (m.id !== folder) {
     return fail(`id "${String(m.id)}" must equal the folder name "${folder}"`)
   }
-  if (BUILTIN_IDS.has(m.id)) return fail('id collides with a built-in widget')
+  if (BUILTIN_IDS.has(m.id)) {
+    return fail(
+      `id "${m.id}" is reserved by a built-in widget. Rename the folder and its manifest id`
+    )
+  }
   if (typeof m.name !== 'string' || m.name.length === 0) return fail('name is required')
   if (typeof m.author !== 'string' || m.author.length === 0) return fail('author is required')
   if (m.type !== 'thin' && m.type !== 'rich') return fail('type must be "thin" or "rich"')
@@ -72,15 +87,29 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (m.permissions !== undefined) {
     if (!isObject(m.permissions)) return fail('permissions must be an object')
     const perms = m.permissions
-    const unknown = Object.keys(perms).filter((k) => !PERMISSION_KEYS.has(k))
+    const v2Only = Object.keys(perms).filter((k) => V2_PERMISSION_KEYS.has(k))
+    if (v2Only.length > 0 && !v2) {
+      return fail(`permission key(s) ${v2Only.join(', ')} need "apiVersion": 2`)
+    }
+    const unknown = Object.keys(perms).filter(
+      (k) => !PERMISSION_KEYS.has(k) && !V2_PERMISSION_KEYS.has(k)
+    )
     if (unknown.length > 0) return fail(`unknown permission key(s): ${unknown.join(', ')}`)
+    for (const key of v2Only) {
+      const ids = perms[key]
+      if (!Array.isArray(ids) || !ids.every(isBuiltinModelType)) {
+        return fail(`permissions["${key}"] must list ${BUILTIN_MODEL_TYPE_IDS.join(' and/or ')}`)
+      }
+    }
     if (
       perms.network !== undefined &&
       (!Array.isArray(perms.network) || perms.network.some((h) => typeof h !== 'string'))
     ) {
       return fail('permissions.network must be an array of host names')
     }
-    const flag = Object.keys(perms).find((k) => k !== 'network' && typeof perms[k] !== 'boolean')
+    const flag = Object.keys(perms).find(
+      (k) => k !== 'network' && !V2_PERMISSION_KEYS.has(k) && typeof perms[k] !== 'boolean'
+    )
     if (flag) return fail(`permissions["${flag}"] must be true or false`)
   }
 
@@ -95,6 +124,11 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     if (slot !== undefined && !SLOTS.has(slot as string)) {
       return fail('panel.defaultSlot must be "left" | "right" | "bottom"')
     }
+    const singleton = m.panel.singleton
+    if (singleton !== undefined && typeof singleton !== 'boolean') {
+      return fail('panel.singleton must be true or false')
+    }
+    if (singleton === false && !v2) return fail('panel.singleton: false needs "apiVersion": 2')
   }
 
   // The bottom-bar slot renders straight from `trigger`, so a gadget must have
@@ -237,10 +271,17 @@ export function isSafeRelativePath(rel: string): boolean {
 
 /**
  * The capabilities a manifest's permissions grant to the dispatcher. Deny by
- * default — an absent permission grants nothing.
+ * default — an absent permission grants nothing. The v2 members need
+ * `apiVersion: 2`; the model calls are checked again per type id
+ * ({@link deriveModelGrants}).
  */
-export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<WidgetCapability> {
+export function deriveWidgetGrants(
+  perms: WidgetPermissions | undefined,
+  apiVersion: number = 1
+): Set<WidgetCapability> {
   const granted = new Set<WidgetCapability>()
+  const v2 = apiVersion === 2
+  if (v2) granted.add('space')
   if (!perms) return granted
   if (perms['fs.widget']) {
     granted.add('fs.read')
@@ -249,7 +290,144 @@ export function deriveWidgetGrants(perms: WidgetPermissions | undefined): Set<Wi
   }
   if (perms['settings.read']) granted.add('settings.get')
   if (perms['shell.openExternal']) granted.add('shell.openExternal')
+  if (!v2) return granted
+  if (deriveModelGrants(perms, apiVersion).size > 0) {
+    for (const c of [
+      'model.types',
+      'model.query',
+      'model.get',
+      'model.subscribe',
+      'model.unsubscribe'
+    ] as const) {
+      granted.add(c)
+    }
+    if (perms.contextCards !== false) granted.add('select')
+  }
   return granted
+}
+
+/** The built-in model types a manifest may read (W2). Empty below apiVersion 2. */
+export function deriveModelGrants(
+  perms: WidgetPermissions | undefined,
+  apiVersion: number = 1
+): Set<string> {
+  const list = perms?.['model.read']
+  return new Set(apiVersion === 2 && Array.isArray(list) ? list.filter(isBuiltinModelType) : [])
+}
+
+// =============================================================================
+// Consent (W5)
+// =============================================================================
+// A manifest's permissions flatten to atomic grants so an approval can be
+// stored as a list and diffed against the next discovery. Settings → Widgets,
+// the consent modal and the project-widget trust prompt (P3) all describe the
+// grants through `describeWidgetPermission`.
+
+const FLAG_GRANTS = ['fs.widget', 'settings.read', 'shell.openExternal', 'contextCards'] as const
+const NETWORK_PREFIX = 'network:'
+const MODEL_READ_PREFIX = 'model.read:'
+
+/**
+ * The atomic grants a manifest asks for, in display order: hosts first, then
+ * model types read (`model.read:<typeId>`), then flags.
+ * `contextCards` is granted unless the manifest sets it to false. A widget
+ * that adds a type asks again, like one that adds a host.
+ */
+export function widgetPermissionList(
+  perms: WidgetPermissions | undefined
+): WidgetPermissionGrant[] {
+  const hosts = normalizeAllowlist(perms?.network ?? []).sort()
+  const types = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((t): t is string => typeof t === 'string'))].sort()
+      : []
+  const flags = FLAG_GRANTS.filter((key) =>
+    key === 'contextCards' ? perms?.contextCards !== false : perms?.[key] === true
+  )
+  return [
+    ...hosts.map((h) => `${NETWORK_PREFIX}${h}`),
+    ...types(perms?.['model.read']).map((t) => `${MODEL_READ_PREFIX}${t}`),
+    ...flags
+  ]
+}
+
+/** One grant in plain language, with an icon for lists. */
+export function describeWidgetPermission(grant: WidgetPermissionGrant): {
+  label: string
+  icon: string
+} {
+  if (grant.startsWith(NETWORK_PREFIX)) {
+    return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
+  }
+  if (grant.startsWith(MODEL_READ_PREFIX)) {
+    const typeId = grant.slice(MODEL_READ_PREFIX.length)
+    return typeId === BUILTIN_MODEL_TYPE.doc
+      ? { label: 'Can read your wiki docs', icon: 'i-lucide-book-open' }
+      : { label: 'Can read your kanban cards', icon: 'i-lucide-square-kanban' }
+  }
+  switch (grant) {
+    case 'fs.widget':
+      return { label: 'Can save files in its own folder', icon: 'i-lucide-folder' }
+    case 'settings.read':
+      return { label: 'Can read your theme and editor settings', icon: 'i-lucide-palette' }
+    case 'shell.openExternal':
+      return { label: 'Can open links in your browser', icon: 'i-lucide-external-link' }
+    case 'contextCards':
+      return { label: 'Can add context cards to chat', icon: 'i-lucide-message-square-plus' }
+    default:
+      return { label: grant, icon: 'i-lucide-key-round' }
+  }
+}
+
+/** Compare an approved grant list with the manifest's current one. */
+export function diffWidgetPermissions(
+  approved: readonly WidgetPermissionGrant[],
+  current: readonly WidgetPermissionGrant[]
+): WidgetPermissionDiff {
+  const before = new Set(approved)
+  const after = new Set(current)
+  return {
+    added: current.filter((g) => !before.has(g)),
+    removed: approved.filter((g) => !after.has(g)),
+    unchanged: current.filter((g) => before.has(g))
+  }
+}
+
+/**
+ * Whether a widget may load. `approved` is the recorded grant list, undefined
+ * when the user never approved this widget. Fewer permissions than approved
+ * load silently; any added one disables the widget until re-approved.
+ */
+export function checkWidgetApproval(
+  perms: WidgetPermissions | undefined,
+  approved: readonly WidgetPermissionGrant[] | undefined
+): WidgetApprovalStatus {
+  const current = widgetPermissionList(perms)
+  if (approved === undefined) return { state: 'new', diff: diffWidgetPermissions([], current) }
+  const diff = diffWidgetPermissions(approved, current)
+  return diff.added.length > 0 ? { state: 'expanded', diff } : { state: 'approved' }
+}
+
+/** What the user trusted a project-local widget with (W4): its folder hash and grants. */
+export interface WidgetTrustRecord {
+  hash: string
+  grants: WidgetPermissionGrant[]
+}
+
+/**
+ * A project-local widget against its trust record (W4). Trust pins the whole
+ * folder, not just the permissions: any change to its content asks again,
+ * showing the permission diff against what was trusted.
+ */
+export function checkWidgetTrust(
+  perms: WidgetPermissions | undefined,
+  hash: string,
+  trusted: WidgetTrustRecord | undefined
+): WidgetApprovalStatus {
+  const current = widgetPermissionList(perms)
+  if (!trusted) return { state: 'new', diff: diffWidgetPermissions([], current) }
+  if (trusted.hash === hash) return { state: 'approved' }
+  return { state: 'changed', diff: diffWidgetPermissions(trusted.grants, current) }
 }
 
 /**

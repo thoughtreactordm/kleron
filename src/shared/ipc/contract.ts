@@ -190,7 +190,13 @@ import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } f
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
-import type { WidgetDiscoveryResult } from '../widgets'
+import type { WidgetCallRequest, WidgetCallResult, WidgetDiscoveryResult } from '../widgets'
+import type {
+  WidgetScaffoldDraft,
+  WidgetScaffoldRequest,
+  WidgetScaffoldResult
+} from '../widgetScaffold'
+import type { ModelChangedEvent } from '../projectModel'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -529,12 +535,14 @@ export interface IpcInvokeMap {
   'delegator:suggestLadder': () => TierLadder
 
   'delegator:geminiModels': () => Array<{ id: string; label?: string }>
+  'chat:titleFromModel': (input: { brand: string; text: string }) => string | null
   'mcpLibrary:list': () => McpLibraryResult
 
   'ollama:generate': (payload: {
     prompt: string
     model: string
     format: 'json' | undefined
+    images?: string[]
   }) =>
     | { ok: true; result: string }
     | { ok: false; error: { type: string; message: string; model?: string } }
@@ -560,7 +568,12 @@ export interface IpcInvokeMap {
     | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
     | { ok: false; error: { type: string; message: string } }
 
-  'ollama:modelCapabilities': (payload: { model: string }) => { tools: boolean }
+  'ollama:modelCapabilities': (payload: { model: string }) => {
+    tools: boolean
+    thinking?: boolean
+    contextLength?: number
+    layerCount?: number
+  }
   'ollama:pull': (payload: { model: string }) => OllamaPullResult
 
   'ollama:delete': (payload: { model: string }) => OllamaDeleteResult
@@ -819,11 +832,13 @@ export interface IpcInvokeMap {
   'widgets:reload': () => WidgetDiscoveryResult[]
   'widgets:openExternal': (url: string) => void
   'widgets:openFolder': (id?: string) => void
-  'widgets:call': (req: {
-    widgetId: string
-    name: string
-    args?: Record<string, unknown>
-  }) => { ok: true; data?: unknown } | { ok: false; error: string }
+  // `hash`: a project widget's (W4) folder hash the trust prompt showed.
+  'widgets:approve': (id: string, permissions: string[], hash?: string) => WidgetDiscoveryResult[]
+  'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
+  // WS3-22: what a new widget would write and ask for, then write it.
+  'widgets:draft': (req: WidgetScaffoldRequest) => WidgetScaffoldDraft
+  // `permissions`: the grants the consent step showed.
+  'widgets:create': (req: WidgetScaffoldRequest, permissions: string[]) => WidgetScaffoldResult
 
   // wiki
   'wiki:list': () => WikiDoc[]
@@ -1022,6 +1037,12 @@ export interface IpcEventMap {
   // kanban
   'kanban:changed': (tag?: SpaceTag) => void
   'workstreams:changed': (tag?: SpaceTag) => void
+  // widgets: a live space's `.kleron/widgets/` changed, or a project widget was revoked
+  'widgets:changed': () => void
+  // project model
+  'model:changed': (event: ModelChangedEvent) => void
+  // widgets: kleron_widget_reload saw a changed manifest, so re-register custom widgets
+  'widgets:rediscover': () => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void

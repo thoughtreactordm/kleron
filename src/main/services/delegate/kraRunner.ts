@@ -20,10 +20,12 @@ import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
+import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 import {
   CANCELLED,
   capToolInput,
   DELEGATE_DEFAULTS,
+  type DelegatePerf,
   type DelegateRunResult,
   failedResult,
   MAX_STEP_RESULT_CHARS,
@@ -96,6 +98,8 @@ export interface KraDelegateParams {
   numCtx?: number
   think?: boolean | 'low' | 'medium' | 'high'
   keepAlive?: string | number
+  /** Resolved per-model Ollama runtime; replaces the four loose knobs above on Ollama. */
+  ollamaRuntime?: ResolvedOllamaRuntime
   timeoutMs?: number
   /** No-activity budget (`resolveIdleTimeoutMs`); 0 turns it off. */
   idleTimeoutMs?: number
@@ -150,8 +154,10 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     idleTimeoutMs,
     maxIterations,
     numCtx: params.numCtx,
-    think: params.think,
-    keepAlive: params.keepAlive,
+    think: params.ollamaRuntime?.think ?? params.think,
+    keepAlive: params.ollamaRuntime?.keepAlive ?? params.keepAlive,
+    numGpu: params.ollamaRuntime?.numGpu,
+    numPredict: params.ollamaRuntime?.numPredict,
     toolless,
     useMarkers,
     allowBash,
@@ -171,6 +177,15 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   let costUsd: number | undefined
   let toolCalls = 0
   let toolErrors = 0
+
+  // Ollama timing, summed over the calls that reported it (see `perf`).
+  let calls = 0
+  let evalMs = 0
+  let promptEvalMs = 0
+  let loadMs = 0
+  let timedOutputTokens = 0
+  let timedInputTokens = 0
+  let doneReason: string | undefined
 
   // `TurnEmitter.text` fires per streamed token, but the established rail is one
   // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
@@ -209,8 +224,32 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       outputTokens += u.outputTokens ?? 0
       cachedInputTokens += u.cachedInputTokens ?? 0
       if (u.costUsd !== undefined) costUsd = (costUsd ?? 0) + u.costUsd
+      calls++
+      doneReason = u.doneReason
+      if (u.timing?.evalMs) {
+        evalMs += u.timing.evalMs
+        timedOutputTokens += u.outputTokens ?? 0
+      }
+      if (u.timing?.promptEvalMs) {
+        promptEvalMs += u.timing.promptEvalMs
+        timedInputTokens += u.inputTokens ?? 0
+      }
+      loadMs += u.timing?.loadMs ?? 0
     },
     activity: deadline.touch
+  }
+
+  /** Throughput so far, or undefined for a provider that reports neither timing nor a stop reason. */
+  const perf = (): DelegatePerf | undefined => {
+    if (evalMs <= 0 && doneReason === undefined) return undefined
+    const round = (n: number): number => Math.round(n * 10) / 10
+    return {
+      ...(evalMs > 0 && { genTps: round(timedOutputTokens / (evalMs / 1000)) }),
+      ...(promptEvalMs > 0 && { promptTps: round(timedInputTokens / (promptEvalMs / 1000)) }),
+      loadMs: Math.round(loadMs),
+      calls,
+      ...(doneReason !== undefined && { doneReason })
+    }
   }
 
   // Wraps the caller's dispatcher: the idle timer pauses while the tool runs,
@@ -292,6 +331,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     numCtx: params.numCtx,
     think: params.think,
     keepAlive: params.keepAlive,
+    ollamaRuntime: params.ollamaRuntime,
     signal: deadline.signal,
     emit,
     runTool,
@@ -312,7 +352,8 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       inputTokens,
       outputTokens,
       cachedInputTokens,
-      writtenFiles
+      writtenFiles,
+      ...(result.perf && { perf: result.perf })
     })
     return result
   }
@@ -351,15 +392,22 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       outcome.stop === 'iteration-limit'
         ? ` [Stopped at the ${outcome.maxIterations}-round tool limit: this answer is a wrap-up of the work done up to then.]`
         : ''
-    const unanswered = unansweredReason(outcome, text)
+    const unanswered = unansweredReason(outcome, text, doneReason)
     // A write job may rightly find nothing to change, so it is not failed (a
     // failure would only escalate the same no-op). The caller is told instead.
     const noWriteNote =
       writable && !ranCommand && writtenFiles.length === 0 ? ' [No files were changed.]' : ''
+
+    // A reply that ran into the cap still counts, but the caller is told it may be incomplete.
+    const capNote =
+      unanswered === undefined && doneReason === 'length'
+        ? ' [Stopped at the output cap or context limit: this answer may be cut short.]'
+        : ''
+    const runPerf = perf()
     return finish(
       {
         success: unanswered === undefined,
-        text: unanswered === undefined ? text + limitNote + noWriteNote : '',
+        text: unanswered === undefined ? text + limitNote + capNote + noWriteNote : '',
         model: params.model,
         inputTokens,
         outputTokens,
@@ -368,6 +416,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
         durationMs: Date.now() - startedAt,
         ...(writtenFiles.length > 0 && { writtenFiles }),
         ...(preload && { preload }),
+        ...(runPerf && { perf: runPerf }),
         ...(unanswered !== undefined && { error: unanswered + writtenFilesNote(writtenFiles) })
       },
       {
@@ -383,6 +432,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       : params.signal?.aborted
         ? CANCELLED
         : providerErrorPayload(params.provider.id, err).message
+    const runPerf = perf()
     return finish(
       failedResult(params.model, startedAt, error + writtenFilesNote(writtenFiles), {
         inputTokens,
@@ -390,7 +440,8 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
         ...(cachedInputTokens > 0 && { cachedInputTokens }),
         ...(costUsd !== undefined && { costUsd }),
         ...(writtenFiles.length > 0 && { writtenFiles }),
-        ...(preload && { preload })
+        ...(preload && { preload }),
+        ...(runPerf && { perf: runPerf })
       }),
       { stop: deadline.timedOut() ? 'timeout' : params.signal?.aborted ? 'cancelled' : 'error' }
     )
@@ -412,12 +463,27 @@ function lastAssistantText(messages: ChatMessage[]): string {
  * thinking case is the common local-model one: Ollama thinking models stream
  * their reasoning into a separate field and can end the turn with no reply.
  */
-function unansweredReason(outcome: LoopOutcome, text: string): string | undefined {
+function unansweredReason(
+  outcome: LoopOutcome,
+  text: string,
+  doneReason: string | undefined
+): string | undefined {
   if (outcome.stop === 'iteration-limit' && !outcome.wrappedUp) {
     return `Delegate hit the ${outcome.maxIterations}-iteration tool limit without a final answer.`
   }
   // A wrap-up is asked to say what it could not finish, so its wording is not judged.
   if (text.length > 0) return outcome.stop === 'answered' ? nonAnswerReason(text) : undefined
+  if (doneReason === 'length') {
+    const reasoning =
+      outcome.stop === 'answered' && outcome.finalThinkingChars > 0
+        ? ` while still reasoning (${outcome.finalThinkingChars} chars of thinking)`
+        : ''
+    return (
+      `Delegate returned no answer: the model reached its output cap or context limit${reasoning}. ` +
+      `Lower its reasoning setting or raise its output cap in the model's runtime profile ` +
+      `(ollama.modelProfiles).`
+    )
+  }
   if (outcome.stop === 'answered' && outcome.finalThinkingChars > 0) {
     return `Delegate returned no answer: the model spent its output on reasoning (${outcome.finalThinkingChars} chars of thinking, empty reply).`
   }

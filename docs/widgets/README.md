@@ -2,6 +2,13 @@
 
 Kleron widgets are small UI units. Each one is a bottom-bar gadget, a Dockview panel, or both. A `manifest.json` declares the widget, and its code runs in a sandboxed iframe.
 
+Building one, or asking an agent to? The short version is the wiki doc **`widget-sdk-reference`** (agents read it with `kleron_wiki_read`). The authoring kit is:
+
+- **Typed SDK**: `kleron-widget://<id>/__kleron.d.ts`, kept in the repo at [`packages/widget-testing/kleron-widget.d.ts`](../../packages/widget-testing/kleron-widget.d.ts). See [Typed SDK](#typed-sdk).
+- **UI kit**: `kleron-widget://<id>/__kleron.css`, controls styled like Kleron's own. See [UI kit](#ui-kit).
+- **Dev loop**: widget dev mode and the `kleron_widget_reload` / `kleron_widget_logs` agent tools. See [Dev mode and the dev loop](#dev-mode-and-the-dev-loop).
+- **Mock host**: [`@kleron/widget-testing`](../../packages/widget-testing/) for unit tests. See [Testing with the mock host](#testing-with-the-mock-host).
+
 ---
 
 ## Table of Contents
@@ -13,6 +20,11 @@ Kleron widgets are small UI units. Each one is a bottom-bar gadget, a Dockview p
 5. [The Bridge API (External Widgets)](#the-bridge-api-external-widgets)
    - [Entry document](#entry-document)
    - [Theming](#theming)
+   - [UI kit](#ui-kit)
+   - [API version 2: project model, selection, panels, space](#api-version-2-project-model-selection-panels-space)
+   - [Typed SDK](#typed-sdk)
+   - [Dev mode and the dev loop](#dev-mode-and-the-dev-loop)
+   - [Testing with the mock host](#testing-with-the-mock-host)
 6. [Installing a Widget](#installing-a-widget)
 7. [Examples: Framework-Specific Guides](#examples-framework-specific-guides)
    - [Vanilla JS](./guides/vanilla.md)
@@ -71,15 +83,25 @@ Discovery runs at startup, from **Settings → Widgets → Reload**, and from th
 
 > External code runs in a sandboxed iframe (`allow-scripts` and `allow-same-origin`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
 
+#### Starting from something that works
+
+You rarely need to start from an empty folder. Kleron can write the folder for you, show what the widget may do, and turn it on in one step:
+
+- **Make this a widget…** in an HTML artifact's **More actions** menu. Inline scripts move into files and CDN scripts and stylesheets are copied into `vendor/`, because a widget may only run its own files. Hosts the page still reaches (`fetch`, images) become its `network` permission, never more than the artifact itself could reach. The consent step lists anything that won't carry over, such as inline `onclick=` handlers. The widget goes in the project (`.kleron/widgets/`, shared through the repo) or in `~/.kleron/widgets/`. Creating it counts as trusting it. Edit a project widget's files and Kleron asks you to trust it again before the change runs.
+
+The **build-kleron-thin-widget** and **build-kleron-rich-widget** agent skills (in `docs/widgets/skills/`) scaffold a widget from a few questions.
+
 ---
 
 ## Manifest Reference
 
 An external widget's `manifest.json` must match this shape. Built-in widgets are not installed from this file and do not declare `apiVersion`.
 
+`apiVersion` is `1` or `2`. Version 2 adds to version 1 and changes nothing in it: a `1` widget keeps working as it is. The `model.read` permission, `panel.singleton: false` and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2`.
+
 ```ts
 interface WidgetManifest {
-  apiVersion: 1
+  apiVersion: 1 | 2
   id: string
   name: string
   author: string
@@ -126,6 +148,7 @@ interface WidgetPanelConfig {
   defaultSlot?: 'left' | 'right' | 'bottom'
   minWidth?: number
   minHeight?: number
+  singleton?: boolean // default true; false needs apiVersion 2
 }
 
 interface WidgetPermissions {
@@ -134,6 +157,7 @@ interface WidgetPermissions {
   'settings.read'?: boolean
   'shell.openExternal'?: boolean
   contextCards?: boolean
+  'model.read'?: ('kleron.card' | 'kleron.doc')[] // apiVersion 2
 }
 
 interface WidgetRefreshConfig {
@@ -151,7 +175,7 @@ interface WidgetFlyoutConfig {
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `apiVersion` | `1` | Yes | The number `1`. A missing or other value is rejected. |
+| `apiVersion` | `1 \| 2` | Yes | `2` for new widgets; `1` still loads. A missing or other value is rejected. |
 | `id` | `string` | Yes | `^[a-z][a-z0-9-]*$`: a lowercase letter, then lowercase letters, digits, and hyphens. No dots. Must equal the folder name. `clock`, `todo`, and `pokemon` are reserved. |
 | `name` | `string` | Yes | Non-empty display name. |
 | `author` | `string` | Yes | Non-empty. |
@@ -164,7 +188,7 @@ interface WidgetFlyoutConfig {
 | `trigger` | `object` | Unless panel-only | Required for a gadget. A panel-only widget (`"surfaces": ["panel"]`) may omit it. |
 | `action` | `object` | No | Thin widgets only. Rejected when `type` is `"rich"`. |
 | `menu` | `array` | No | Right-click menu on the trigger. |
-| `permissions` | `object` | No | Granted when the widget is enabled. See [Permissions](#permissions). |
+| `permissions` | `object` | No | Granted once the user approves them. See [Permissions](#permissions). |
 | `refresh` | `object` | No | `interval` is milliseconds, at least `1000`. `onFocus` refreshes when the Kleron window regains focus. |
 | `flyout` | `object` | No | Rich widgets. Width defaults to 280. With no `height`, the flyout sizes to its content, up to 400px. |
 
@@ -223,7 +247,9 @@ Shown on right-click of the trigger. Each item has a `label` and a `command`. Se
 
 A `panel` block opts the widget into a Dockview panel. Omit `surfaces` and the widget is both a gadget and a panel. Set `"surfaces": ["panel"]` for a panel with no bottom-bar trigger.
 
-`title` is the tab title (the palette command is `Open <title> Widget`). Without it, the tab and the command use `name`. `defaultSlot` is `"left"`, `"right"`, or `"bottom"`. `minWidth` and `minHeight` are pixels. There is one panel per widget, and it cannot be popped out.
+`title` is the tab title (the palette command is `Open <title> Widget`). Without it, the tab and the command use `name`. `defaultSlot` is `"left"`, `"right"`, or `"bottom"`. `minWidth` and `minHeight` are pixels. A widget panel cannot be popped out.
+
+There is one panel per widget unless an `apiVersion: 2` manifest sets `"singleton": false`. Then the panel picker's `+` opens another panel once the first is docked. Each further panel is `widget:<id>:<n>` and runs its own copy of the widget, with its own `kleron.panel.params`. The first panel, the flyout and the bottom-bar badge share one copy.
 
 This folder is `~/.kleron/widgets/notes/`. `panel` is set and `surfaces` is omitted, so the widget is a gadget and a panel:
 
@@ -339,6 +365,9 @@ The SDK is `window.kleron`, injected as `/__kleron.js`. These are its members:
 | `kleron.settings.get(key)` | Read an allowlisted setting. |
 | `kleron.openExternal(url)` | Open an `http:` or `https:` URL. |
 | `kleron.request(name, args)` | The generic form of the calls above. |
+| `kleron.log(...args)` | Write to the widget's dev log, which `kleron_widget_logs` reads. A no-op unless [dev mode](#dev-mode-and-the-dev-loop) is on. |
+
+Version 2 adds `kleron.model`, `kleron.select`, `kleron.panel` and `kleron.space` ([below](#api-version-2-project-model-selection-panels-space)). [`__kleron.d.ts`](#typed-sdk) types every member.
 
 Each `on*` registration returns a function that removes that listener. You can register any number of listeners for an event. A listener that throws does not stop the others.
 
@@ -352,9 +381,10 @@ If the folder contains `index.html`, that file is the document and is served as-
 
 ```html
 <script src="/__kleron.js"></script>
+<link rel="stylesheet" href="/__kleron.css">
 ```
 
-Otherwise Kleron wraps `entry` (default `index.js`) in a small HTML page. That page loads `/__kleron.js` first, then the entry as a classic `<script>`. Ship one self-contained IIFE bundle, with no `import`. The wrapper's `<body>` already uses Kleron's font, text size, and text color. In your own `index.html`, set those from the CSS variables below.
+Otherwise Kleron wraps `entry` (default `index.js`) in a small HTML page. That page loads `/__kleron.js` and the [UI kit](#ui-kit) first, then the entry as a classic `<script>`. Ship one self-contained IIFE bundle, with no `import`. The kit gives the wrapper's `<body>` Kleron's font, text size, and text color; your own `index.html` gets them by linking `/__kleron.css`.
 
 Any file in the folder is served from the widget origin: `/assets/app.js`, `/style.css`, images, fonts, `.wasm`. An `index.html` can use `<script type="module" src="/app.js">` and import other files in the same folder.
 
@@ -489,6 +519,31 @@ Leave the page background unset. The iframe is transparent, so the panel or flyo
 
 For canvas or charts, read `kleron.theme.vars['--ui-primary']` or use `kleron.onTheme`. The iframe is cross-origin, so `window.parent.document` and `getComputedStyle` on the parent throw. Read colors from `kleron.theme` or from the variables on your own document.
 
+### UI kit
+
+An iframe can't use Nuxt UI, so Kleron serves `/__kleron.css` on every widget origin: base styles plus `k-` classes that copy Nuxt UI's buttons, fields, tables, badges, cards and empty states at the density Kleron's panels use. They read the theme variables above, so they follow the theme and light/dark mode with no code. Link it after the SDK:
+
+```html
+<link rel="stylesheet" href="/__kleron.css">
+```
+
+| Component | Classes |
+|---|---|
+| Button | `k-btn` + variant `k-outline`, `k-soft`, `k-subtle`, `k-ghost`, `k-link` (solid by default) + colour `k-secondary`, `k-success`, `k-info`, `k-warning`, `k-error`, `k-neutral` (primary by default) + size `k-xs`, `k-lg`, `k-square` (icon only). `disabled` dims it. |
+| Badge | `k-badge` + the same variants and colours; sizes `k-sm`, `k-lg`. |
+| Fields | `k-input`, `k-select`, `k-textarea` (+ `k-xs`), `k-checkbox`; `k-field` around a `k-label`, the control and a `k-field-help` or `k-field-error` line; `aria-invalid="true"` for the error ring. |
+| Table | `k-table` inside a scrolling `k-table-wrap`; `k-compact`, `k-table-hover`, `tr[aria-selected="true"]`, `td.k-table-empty`. |
+| Empty state | `k-empty` (+ `k-outline`) holding `k-empty-icon`, `k-empty-title`, `k-empty-description`, `k-empty-actions`. |
+| Layout | `k-card` (`k-card-header`, `k-card-body`, `k-card-footer`), `k-stack`, `k-row`, `k-separator`, `k-muted`, `k-dimmed`, `k-highlighted`. |
+
+```html
+<button class="k-btn">Save</button>
+<button class="k-btn k-neutral k-outline">Cancel</button>
+<span class="k-badge k-success k-subtle">In stock</span>
+```
+
+Everything is in `@layer kleron`, so any CSS the widget writes wins without a specificity fight.
+
 ### Initialization Pattern
 
 The entry runs once when the iframe starts. Set placeholder data, then register listeners. The host in a `fetch` URL has to be listed in `permissions.network`.
@@ -508,6 +563,89 @@ kleron.onRefresh(load)
 ```
 
 ---
+
+### API version 2: project model, selection, panels, space
+
+A manifest with `"apiVersion": 2` gets these members as well. A version 1 widget doesn't have them.
+
+The project model is Kleron's own data, read-only: the board's cards as `kleron.card` and the wiki's docs as `kleron.doc`. A card's record id is its `taskId`, a ULID such as `01M97AW8S6SWP4P9GB6WRMFR6Z` (its `WS1-3` style id is `data.workstreamId`), and a doc's is its vault-relative name (`notes/setup`). Each record's `data` holds the card's or doc's fields plus its markdown body as `$body`. Cards and docs change through the board, the wiki and their agent tools, never through a widget.
+
+```js
+// The types the widget may read: { types: [{ id, label, titleField, schema, relations }] }
+const { types } = await kleron.model.types()
+
+// One page of records: { records: [{ ref, title, data }], nextCursor, total }
+const page = await kleron.model.query({
+  typeId: 'kleron.card',
+  filter: { status: 'In Progress' },
+  sort: [{ field: 'order', dir: 'asc' }],
+  limit: 50
+})
+const card = await kleron.model.get({ typeId: 'kleron.card', recordId: '01M97AW8S6SWP4P9GB6WRMFR6Z' })
+
+// Changes made anywhere (the board, the wiki, an agent, a file edit).
+// Each call gets that type's changes: [{ typeId, recordIds, kind, renames? }].
+// An empty recordIds means "re-read the type".
+const off = kleron.model.subscribe('kleron.card', (changes) => refresh())
+
+// Pin a record to chat as an entity card.
+await kleron.select({ typeId: 'kleron.card', recordId: '01M97AW8S6SWP4P9GB6WRMFR6Z' })
+
+// This panel's id and params, and their changes (replays the current ones).
+kleron.panel.onParams((params) => render(params))
+
+// The open project: { id, name } only, never a path. null with no project open.
+kleron.onSpace((space) => (title.textContent = space?.name ?? ''))
+```
+
+- `model.types`, `query`, `get` and `subscribe` need the type id in `permissions["model.read"]`. `model.types` lists only the types the widget may read.
+- `query` takes `filter` (field → value; an array value matches any of its items, and an array field matches if it contains the value), `search` (case-insensitive, over string fields), `sort`, `limit` (default 50, at most 200) and the previous page's `nextCursor`.
+- `select` needs `model.read` on the type, and `contextCards` not set to `false`.
+- Calls go to the project that is open. A record's `ref.spaceId` is filled in by Kleron, and a `spaceId` the widget passes is ignored.
+
+### Typed SDK
+
+`kleron-widget://<id>/__kleron.d.ts` holds the SDK's TypeScript types. The repo copy, [`packages/widget-testing/kleron-widget.d.ts`](../../packages/widget-testing/kleron-widget.d.ts), is the source of truth: Kleron's tests fail when the SDK and the types disagree. Save it next to your sources and reference it:
+
+```ts
+/// <reference path="./kleron-widget.d.ts" />
+const page = await kleron.model.query<{ title: string; status: string }>({ typeId: 'kleron.card' })
+```
+
+It is a global script, so `kleron` and `window.kleron` are typed everywhere it is included. Types live in the `KleronWidget` namespace (`KleronWidget.ModelRecord`, `KleronWidget.Theme`, ...).
+
+### Dev mode and the dev loop
+
+**Settings → Widgets → Widget dev mode** (or **Widgets: Toggle Widget Dev Mode** in the palette) is off by default. While it is on:
+
+- Kleron records each custom widget's console output, uncaught errors and unhandled rejections, including a syntax error that stops the bundle loading. Objects passed to `console.*` print as JSON.
+- `kleron.log(...)` writes to the same log.
+- Agents get two tools:
+  - `kleron_widget_reload({ id })` reloads the widget (re-reading a changed manifest first) and reports what it logged while starting. It says when the manifest fails validation or the user has to approve new permissions.
+  - `kleron_widget_logs({ id, level?, limit?, clear? })` returns the log, oldest first. `level` is `"error"` or `"warning"`.
+
+An agent's loop is: edit the files, `kleron_widget_reload`, read the errors, fix, reload. The log keeps the newest 300 entries per widget, for this run of Kleron.
+
+### Testing with the mock host
+
+[`@kleron/widget-testing`](../../packages/widget-testing/) is a mock host for unit tests outside Kleron. `createMockHost(options)` returns a `kleron` object with the SDK's members, the dispatcher's permission checks and error messages, and the model's paging, backed by in-memory records, files and settings:
+
+```ts
+import { createMockHost } from '@kleron/widget-testing'
+
+const host = createMockHost({
+  permissions: { 'model.read': ['kleron.card'] },
+  model: {
+    types: [{ id: 'kleron.card', idField: 'taskId' }],
+    records: { 'kleron.card': [{ taskId: 'card-1', title: 'Checkout', status: 'Todo' }] }
+  }
+})
+host.install() // globalThis.kleron = host.kleron
+await myWidgetLogic()
+expect(host.calls.filter((c) => !c.ok)).toEqual([])
+```
+
+The host records what the widget did (`data`, `contextCards`, `selections`, `openedUrls`, `calls`, `logs`, `files`, `subscriptions`) and drives the host side (`refresh()`, `command()`, `setTheme()`, `setSpace()`, `setParams()`, `putRecord()`, `deleteRecord()`, `emitModelChange()`). `await host.flush()` settles pending calls. Kleron's own tests check that its members match the real SDK's.
 
 ## Installing a Widget
 
@@ -543,12 +681,15 @@ Bundle every dependency into the folder. `permissions.network` does not allow a 
 - **[Vue 3](./guides/vue.md)**: Vite, IIFE bundle
 - **[React](./guides/react.md)**: Vite, IIFE bundle
 - **[Svelte](./guides/svelte.md)**: Vite, IIFE bundle
+- **[Card Status](./examples/card-status/)**: an `apiVersion: 2` panel that counts the board's cards per status, lists one status's cards, pins a card to chat on click and redraws when the board changes. Copy the folder to a project's `.kleron/widgets/card-status/` (`npm run test-project` does this for `~/kleron-test-project`).
 
 ---
 
 ## Permissions
 
-Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. Every other key must be a boolean.
+Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. `model.read` must be an array of built-in type ids. Every other key must be a boolean.
+
+A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, a new model type, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
 
 ### `network`
 
@@ -572,7 +713,17 @@ Host names the widget may reach. It may `fetch` and load images over `https://`,
 
 ### `contextCards`
 
-Granted by default. Set `false` to opt out of `kleron.createContextCard`.
+Granted by default. Set `false` to opt out of `kleron.createContextCard` and `kleron.select`.
+
+### `model.read`
+
+Version 2 only. A list of the built-in types the widget reads: `"kleron.card"` (the board's cards), `"kleron.doc"` (the wiki's docs), or both. It grants `kleron.model.types`, `query`, `get`, `subscribe` and `select` on those types. Any other id fails validation, and a `model.write` key is rejected as unknown.
+
+```json
+{ "model.read": ["kleron.card"] }
+```
+
+The consent screen lists each type on its own line ("Can read your kanban cards", "Can read your wiki docs"). Adding a type asks for approval again.
 
 ### Content Security Policy
 
@@ -682,7 +833,7 @@ TURNED ON
 ### Widget doesn't appear after install
 
 - The folder name must equal `id`, and `id` must match `^[a-z][a-z0-9-]*$` (no dots). `clock`, `todo`, and `pokemon` are reserved.
-- `apiVersion` must be the number `1`. `name`, `author`, `type`, and `icon` are required. A gadget needs a `trigger` object.
+- `apiVersion` must be the number `1` or `2`. `name`, `author`, `type`, and `icon` are required. A gadget needs a `trigger` object.
 - Open **Settings → Widgets → Skipped**. The row is the validation error. The same text is logged in the DevTools console with a `[widgets]` prefix.
 - Run **Reload** or **Widgets: Reload Custom Widgets**. Discovery also runs at the next launch.
 
@@ -690,7 +841,7 @@ TURNED ON
 
 If the SDK does not connect within 15 seconds, the widget is marked failed. Settings → Widgets, the widget's panel, and a toast explain why. The usual message is that `index.html` never loaded `<script src="/__kleron.js"></script>` in `<head>`.
 
-Open DevTools and pick the `kleron-widget://<id>` frame in the console's context menu to see the widget's own errors.
+Turn on [widget dev mode](#dev-mode-and-the-dev-loop) and read the widget's log with `kleron_widget_logs`, or open DevTools and pick the `kleron-widget://<id>` frame in the console's context menu to see the widget's own errors.
 
 ### Badge or label not updating
 
@@ -715,7 +866,7 @@ Open DevTools and pick the `kleron-widget://<id>` frame in the console's context
 - The wrapped entry (`index.js` or `entry`) is a classic script: one IIFE file, no `import` and no `require`.
 - An `index.html` may use `<script type="module" src="/app.js">` and import other files in the folder. Load `/__kleron.js` before that module.
 - A symlink inside the folder that points outside it is refused. Symlink the widget folder itself if the files live elsewhere.
-- Check the `kleron-widget://<id>` frame in DevTools for the syntax or runtime error.
+- Check the `kleron-widget://<id>` frame in DevTools, or `kleron_widget_logs` in dev mode, for the syntax or runtime error.
 
 ### Widget shows but data never loads
 

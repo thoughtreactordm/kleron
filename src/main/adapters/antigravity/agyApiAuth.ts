@@ -69,7 +69,7 @@ export function agyChatSignIn(): AgySignIn {
   const api = agyApiSignIn()
   if (!api) {
     throw new AgySignInMissingError(
-      'Antigravity is set to sign in with a Gemini API key, but no key is saved. Add one in Settings → Agent runtimes → Antigravity, or switch the sign-in to Google.'
+      'Antigravity is set to sign in with a Gemini API key, but no key is saved. Add one in Settings → Providers → Antigravity, or switch the sign-in to Google.'
     )
   }
   return api

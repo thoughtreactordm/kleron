@@ -1,7 +1,7 @@
 ---
 taskId: 01M7WQWJR5HFMTYG30WZ6Z7H38
 title: 'Second-domain validation: worldbuilding vault, tree and timeline views'
-status: backlog
+status: done
 priority: low
 labels:
   - p5
@@ -9,9 +9,11 @@ workstream: WS3
 workstreamId: WS3-19
 dependsOn:
   - 01M7WQW1YR30HY8MMEM5PWHXFV
-order: 39
+branch: vivi/ws3-19-second-domain-validation-worldbuilding-2
+prUrl: 'https://github.com/thoughtreactordm/kleron/pull/20'
+order: 28
 created: '2026-11-20T15:06:05.955Z'
-updated: '2026-11-27T16:56:21.148Z'
+updated: '2026-12-07T00:03:57.246Z'
 ---
 Spec: [[spec-widget-sdk-inspectors]] (P5, W11). Direction: [[direction-positioning-and-design]] §4.3.
 

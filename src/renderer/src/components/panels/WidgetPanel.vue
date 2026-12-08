@@ -22,10 +22,14 @@
       </div>
     </DockviewProviders>
 
-    <!-- External: borrow the widget's running iframe while mounted. -->
+    <!-- External: borrow the widget's running iframe while mounted, or run
+         this panel's own frame for a further instance (W7). -->
     <WidgetIframeHost
       v-else
       :widget-id="widgetId"
+      :instance-id="instanceId"
+      :panel-id="props.params?.api?.id"
+      :params="widgetParams"
     />
   </div>
 </template>
@@ -35,8 +39,9 @@ import { computed } from 'vue'
 import type { ButtonProps } from '@nuxt/ui'
 import type { DockviewPanelRenderer } from 'dockview-core'
 import { useWidgetStore } from '@renderer/stores/widgets'
-import { widgetHasPanelSurface } from '@shared/widgets'
-import { parsePanelId } from '@shared/panelId'
+import { widgetHasPanelSurface, type WidgetPanelParams } from '@shared/widgets'
+import { isWidgetInstancePanelId, parsePanelId } from '@shared/panelId'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import DockviewProviders from './DockviewProviders.vue'
 import WidgetIframeHost from '../layout/WidgetIframeHost.vue'
 
@@ -48,7 +53,7 @@ const props = defineProps<{
       renderer?: DockviewPanelRenderer
       setRenderer?: (renderer: DockviewPanelRenderer) => void
     }
-    params?: { widgetId?: string }
+    params?: { widgetId?: string; widgetParams?: WidgetPanelParams }
     containerApi?: unknown
   }
 }>()
@@ -72,6 +77,17 @@ const widgetId = computed(
 )
 const widget = computed(() => (widgetId.value ? store.widgets[widgetId.value] : undefined))
 
+// `widget:<id>:<n>` runs its own frame; `widget:<id>` shows the shared one.
+const instanceId = computed(() => {
+  const id = props.params?.api?.id
+  return id && isWidgetInstancePanelId(id) ? id : undefined
+})
+// The instance's params (W7), persisted with the panel in the Dockview snapshot.
+const widgetParams = computed<WidgetPanelParams>(() => {
+  const raw = props.params?.params?.widgetParams
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+})
+
 interface Unavailable {
   icon: string
   title: string
@@ -84,16 +100,42 @@ const unavailable = computed<Unavailable | null>(() => {
   if (!w || !widgetHasPanelSurface(w.manifest)) {
     return { icon: 'i-lucide-blocks', title: 'Widget not available' }
   }
+  // A custom widget turns on through the consent step in Settings → Widgets
+  // (W5), which shows its permissions first.
+  const review: ButtonProps = {
+    label: 'Review permissions',
+    icon: 'i-lucide-shield-check',
+    onClick: () => openSettingsAt({ section: 'widgets', item: widgetId.value })
+  }
+  if (w.approval) {
+    const state = w.approval.state
+    return {
+      icon: 'i-lucide-shield-alert',
+      title:
+        state === 'new'
+          ? `${w.manifest.name} needs your approval`
+          : `${w.manifest.name} needs re-approval`,
+      description:
+        state === 'expanded'
+          ? 'It now asks for more permissions than you approved.'
+          : state === 'changed'
+            ? 'Its files changed since you trusted it.'
+            : 'Review what it can do before it runs.',
+      actions: [review]
+    }
+  }
   if (!store.isWidgetEnabled(widgetId.value)) {
     return {
       icon: w.manifest.icon,
       title: `${w.manifest.name} is turned off`,
       actions: [
-        {
-          label: 'Turn on',
-          icon: 'i-lucide-power',
-          onClick: () => store.toggleWidget(widgetId.value, true)
-        }
+        w.source === 'external'
+          ? review
+          : {
+              label: 'Turn on',
+              icon: 'i-lucide-power',
+              onClick: () => store.toggleWidget(widgetId.value, true)
+            }
       ]
     }
   }

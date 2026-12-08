@@ -75,7 +75,7 @@ import {
 export const AGY_FAMILIAR_SUBSCRIPTION_REFUSAL =
   "Antigravity is signed in with your Google subscription, and a Familiar can't run on it: " +
   "the subscription's terms don't allow unattended work. Choose a Gemini API key or Vertex in " +
-  'Settings → Agent runtimes → Antigravity, or give this Familiar another agent.'
+  'Settings → Providers → Antigravity, or give this Familiar another agent.'
 
 /**
  * An `agy acp` child, with the sign-in it was spawned for and, when its chat
@@ -265,7 +265,7 @@ export function createAgyChatProfile(
   return {
     dialect: AGY_DIALECT,
     logTag: '[AgyAcpChat]',
-    turnTimeoutSetting: 'Settings → Agent runtimes → Antigravity → Turn Timeout',
+    turnTimeoutSetting: 'Settings → Providers → Antigravity → Turn Timeout',
     // agy reads, edits and runs commands itself; it never called fs/* in the probe.
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     async afterInitialize(ctx, init) {
@@ -303,7 +303,7 @@ export function createAgyChatProfile(
         message:
           `agy started this chat on your Google subscription${plan}, not the ` +
           `${signIn.kind === 'api-key' ? 'Gemini API key' : 'Vertex sign-in'} you chose. ` +
-          'Check the sign-in in Settings → Agent runtimes → Antigravity.'
+          'Check the sign-in in Settings → Providers → Antigravity.'
       })
     },
     configFor: agyConfigFor,

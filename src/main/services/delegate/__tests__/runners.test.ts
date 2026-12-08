@@ -976,3 +976,80 @@ describe('runKraDelegate — OpenRouter / Vercel AI Gateway', () => {
     expect(result.error).toBe('OpenRouter API key was rejected')
   })
 })
+
+describe('runKraDelegate: Ollama runtime and throughput', () => {
+  const run = (
+    extra: Partial<Parameters<typeof runKraDelegate>[0]> = {}
+  ): ReturnType<typeof runKraDelegate> =>
+    runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'qwen3.8:27b',
+      prompt: 'go',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false }),
+      ...extra
+    })
+
+  it('reports tokens per second, load time and the stop reason', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"ok"},"done":true,"done_reason":"stop","prompt_eval_count":100,' +
+        '"eval_count":50,"eval_duration":1000000000,"prompt_eval_duration":500000000,' +
+        '"load_duration":2000000}\n'
+    ])
+    const result = await run()
+    expect(result.success).toBe(true)
+    expect(result.perf).toEqual({
+      genTps: 50,
+      promptTps: 200,
+      loadMs: 2,
+      calls: 1,
+      doneReason: 'stop'
+    })
+  })
+
+  it('names an output-cap hit that left no answer', async () => {
+    stubFetchSequence([
+      '{"message":{"thinking":"still working it out"}}\n' +
+        '{"message":{"content":""},"done":true,"done_reason":"length","eval_count":6000,' +
+        '"eval_duration":60000000000}\n'
+    ])
+    const result = await run()
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(
+      /output cap or context limit while still reasoning \(20 chars of thinking\)/
+    )
+    expect(result.perf?.doneReason).toBe('length')
+    expect(result.perf?.genTps).toBe(100)
+  })
+
+  it('flags an answer the output cap cut short', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"partial answer"},"done":true,"done_reason":"length",' +
+        '"eval_count":10,"eval_duration":1000000000}\n'
+    ])
+    const result = await run()
+    expect(result.success).toBe(true)
+    expect(result.text).toContain('this answer may be cut short')
+  })
+
+  it('sends the resolved runtime instead of the loose knobs', async () => {
+    stubFetchSequence(['{"message":{"content":"ok"},"done":true}\n'])
+    await run({
+      numCtx: 16384,
+      think: true,
+      ollamaRuntime: { numCtx: 16384, numGpu: 64, numPredict: 2048, think: false }
+    })
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)) as {
+      think?: unknown
+      options: Record<string, number>
+    }
+    expect(body.think).toBe(false)
+    expect(body.options).toEqual({ num_ctx: 16384, num_gpu: 64, num_predict: 2048 })
+  })
+
+  it('reports no perf for a provider without timing', async () => {
+    stubFetchSequence(['data: {"choices":[{"delta":{"content":"hi"}}]}\ndata: [DONE]\n'])
+    const result = await run({ provider })
+    expect(result.perf).toBeUndefined()
+  })
+})

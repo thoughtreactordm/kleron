@@ -1,3 +1,5 @@
+import type { ModelChange } from './projectModel'
+
 // Gadget chrome (unchanged): `thin` = bottom-bar trigger only, `rich` = flyout.
 // This is NOT "is a panel" — panel docking is expressed by `surfaces`/`panel`.
 export type WidgetType = 'thin' | 'rich'
@@ -13,14 +15,20 @@ export interface WidgetPanelConfig {
   defaultSlot?: 'left' | 'right' | 'bottom'
   minWidth?: number
   minHeight?: number
-  // Default true; v1 ignores `false` (one panel per widget id — see Q8).
+  // Default true: one panel per widget. `false` (apiVersion 2) lets the user
+  // open more panels, `widget:<id>:<n>`, each with its own iframe and params (W7).
   singleton?: boolean
 }
 
-// Widget API contract version. External widgets must declare `apiVersion: 1`
-// in their manifest or they are skipped at discovery. Builtins are in-process
+// Widget API contract versions. External widgets must declare one of these as
+// `apiVersion` or they are skipped at discovery. Builtins are in-process
 // trusted Vue and omit it (see stores/widgets.ts loadExternalWidgets).
-export const WIDGET_API_VERSION = 1 as const
+// Version 2 is additive (W8): model access, selection, panel params and
+// `kleron.space`. A v1 widget keeps working unchanged and gets none of them.
+export const WIDGET_API_VERSIONS = [1, 2] as const
+export type WidgetApiVersion = (typeof WIDGET_API_VERSIONS)[number]
+/** The newest version, the one new widgets should declare. */
+export const WIDGET_API_VERSION = 2 as const
 
 // Privileged origin that serves external widget bytes. Cloned from the
 // `kleron-artifact://` pattern: each widget id is its own security origin, the
@@ -31,6 +39,20 @@ export const WIDGET_SCHEME = 'kleron-widget'
 // A widget id is the URL host, so it must be lowercase, colon-free, and equal to
 // its folder name. Chromium lowercases hosts for standard schemes anyway.
 export const WIDGET_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+
+// A project-local widget (W4) runs as `<folder>--<space key>`: 8 hex digits
+// derived from its space's id. So it gets one origin (and iframe, and storage)
+// per space, and never shadows a global widget with the same folder name. A
+// global widget can't take an id of this shape.
+export const PROJECT_WIDGET_ID_PATTERN = /^[a-z][a-z0-9-]*--[0-9a-f]{8}$/
+
+/** Whether `id` names a project-local widget (W4). */
+export function isProjectWidgetId(id: string): boolean {
+  return PROJECT_WIDGET_ID_PATTERN.test(id)
+}
+
+// A URL host label holds at most 63 characters, and the id is the host.
+export const MAX_WIDGET_ID_LENGTH = 63
 
 // Ids of the trusted, in-process Vue builtins. External widgets that collide
 // with one of these are skipped at discovery (builtins win — see Q7). Kept in
@@ -46,6 +68,10 @@ export const WIDGET_PERMISSION_KEYS = [
   'fs.widget',
   'settings.read'
 ] as const
+
+// Keys only an `apiVersion: 2` manifest may declare (W2): the built-in model
+// types a widget reads (`kleron.card`, `kleron.doc`).
+export const WIDGET_V2_PERMISSION_KEYS = ['model.read'] as const
 
 /** The origin an external widget's iframe reports (`kleron-widget://<id>`). */
 export function widgetOrigin(id: string): string {
@@ -94,6 +120,8 @@ export interface WidgetPermissions {
   'fs.widget'?: boolean
   // read-only access to an allowlisted subset of non-sensitive settings.
   'settings.read'?: boolean
+  // apiVersion 2: built-in model types the widget may query, get and watch.
+  'model.read'?: string[]
 }
 
 // Privileged capabilities routed to the main dispatcher (widgets:call). setData
@@ -103,7 +131,15 @@ export const WIDGET_CAPABILITIES = [
   'fs.write',
   'fs.list',
   'settings.get',
-  'shell.openExternal'
+  'shell.openExternal',
+  // apiVersion 2. The model calls are also checked per type id in main.
+  'model.types',
+  'model.query',
+  'model.get',
+  'model.subscribe',
+  'model.unsubscribe',
+  'select',
+  'space'
 ] as const
 export type WidgetCapability = (typeof WIDGET_CAPABILITIES)[number]
 
@@ -112,10 +148,25 @@ export interface WidgetCallRequest {
   widgetId: string
   name: string
   args?: Record<string, unknown>
+  /**
+   * The space the widget is showing, set by the renderer (never by the widget),
+   * which scopes model calls. Unset: the visible space.
+   */
+  spaceId?: string
 }
 
-/** Result of a dispatched capability call. */
-export type WidgetCallResult = { ok: true; data?: unknown } | { ok: false; error: string }
+/** What `kleron.space` holds: never a path. */
+export interface WidgetSpaceInfo {
+  id: string
+  name: string
+}
+
+/**
+ * Result of a dispatched capability call. `truncated` marks a capped result
+ * (fs.list); the SDK copies it onto the resolved value as `.truncated`.
+ */
+export type WidgetCallResult =
+  { ok: true; data?: unknown; truncated?: boolean } | { ok: false; error: string }
 
 /**
  * One external widget folder's fate after fail-closed discovery (WS3-6). Main
@@ -132,11 +183,55 @@ export interface WidgetDiscoveryResult {
   name?: string
   manifest: WidgetManifest | null
   error?: string
+  /**
+   * Set on `ok` results (W5). Anything but `approved` means main did not
+   * register the widget: the protocol won't serve it and the dispatcher grants
+   * it nothing until the user approves its permissions.
+   */
+  approval?: WidgetApprovalStatus
+  /** Set for a project-local widget (W4): a live space's `.kleron/widgets/<folder>/`. */
+  project?: WidgetProjectInfo
 }
 
+/** Where a project-local widget comes from, and the content its trust prompt shows. */
+export interface WidgetProjectInfo {
+  spaceId: string
+  spaceName: string
+  /** The folder name under `.kleron/widgets/`, its manifest id. */
+  folder: string
+  /**
+   * The folder's content hash now. The trust prompt sends it back, so trust
+   * pins the content the user reviewed, not whatever is there when they click.
+   * Absent when the folder couldn't be hashed (the result is then not `ok`).
+   */
+  hash?: string
+}
+
+/**
+ * One atomic permission a manifest asks for, as recorded on approval:
+ * `network:<host>` per normalized host, or a flag key (`fs.widget`, ...).
+ */
+export type WidgetPermissionGrant = string
+
+/** What changed between the approved permission set and the manifest's. */
+export interface WidgetPermissionDiff {
+  added: WidgetPermissionGrant[]
+  removed: WidgetPermissionGrant[]
+  unchanged: WidgetPermissionGrant[]
+}
+
+/**
+ * A discovered widget against its recorded approval: `new` was never
+ * approved, `expanded` asks for more than was approved. Narrowed permissions
+ * stay `approved`. A project widget (W4) is `changed` when its folder no
+ * longer hashes to what the user trusted; its diff is against the trusted grants.
+ */
+export type WidgetApprovalStatus =
+  { state: 'approved' } | { state: 'new' | 'expanded' | 'changed'; diff: WidgetPermissionDiff }
+
 export interface WidgetManifest {
-  // Required on external widgets (must equal WIDGET_API_VERSION). Builtins omit it.
-  apiVersion?: typeof WIDGET_API_VERSION
+  // Required on external widgets (one of WIDGET_API_VERSIONS). Builtins omit it.
+  apiVersion?: WidgetApiVersion
   id: string
   name: string
   author: string
@@ -183,6 +278,11 @@ export function widgetHasPanelSurface(manifest: WidgetManifest): boolean {
   return widgetSurfaces(manifest).includes('panel')
 }
 
+/** True when the user may open more than one panel of the widget (`singleton: false`, v2). */
+export function widgetIsMultiInstance(manifest: WidgetManifest): boolean {
+  return manifest.apiVersion === 2 && manifest.panel?.singleton === false
+}
+
 /** True when the widget should appear as a bottom-bar gadget. */
 export function widgetHasGadgetSurface(manifest: WidgetManifest): boolean {
   return widgetSurfaces(manifest).includes('gadget')
@@ -213,6 +313,12 @@ export type WidgetBridgeMessage =
     }
 
 /**
+ * A panel instance's params (W7): `{}` for the gadget and a singleton panel,
+ * persisted in the Dockview snapshot for `widget:<id>:<n>` instances.
+ */
+export type WidgetPanelParams = Record<string, unknown>
+
+/**
  * The host's painted theme, pushed to a widget as `host:theme` when it loads and
  * on every theme change. The SDK writes `vars` onto the widget's `<html>`, so a
  * widget styles with the app's own vocabulary (`var(--ui-bg)`) without ever
@@ -234,6 +340,14 @@ export type WidgetHostMessage =
   | { type: 'host:refresh'; widgetId: string }
   | { type: 'host:command'; widgetId: string; command: string }
   | { type: 'host:theme'; widgetId: string; theme: WidgetTheme }
+  // apiVersion 2 only.
+  | { type: 'host:space'; widgetId: string; space: WidgetSpaceInfo | null }
+  | {
+      type: 'host:params'
+      widgetId: string
+      panel: { id: string | null; params: WidgetPanelParams }
+    }
+  | { type: 'host:model-change'; widgetId: string; changes: ModelChange[] }
   | ({ type: 'widget:response'; requestId: string } & WidgetCallResult)
 
 // Expression evaluator for manifest rules (no eval). Two-character operators

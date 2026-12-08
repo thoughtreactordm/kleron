@@ -689,3 +689,33 @@ describe('DelegateJobService — onFinished', () => {
     warn.mockRestore()
   })
 })
+
+describe('DelegateJobService per-job runtime', () => {
+  const runtime = { think: 'off' as const, numPredict: 2048 }
+
+  it('hands the override to the runner and echoes it on the result', async () => {
+    const seen: unknown[] = []
+    const svc = new DelegateJobService(async (o) => {
+      seen.push(o.runtime)
+      return ok('x')
+    })
+    const jobId = svc.start({ ...params('c1', 'p'), runtime })
+    const result = await svc.await('c1', jobId)
+    expect(seen).toEqual([runtime])
+    expect(result?.runtime).toEqual(runtime)
+  })
+
+  it('does not echo it for a model that is not Ollama', async () => {
+    const svc = new DelegateJobService(async () => ok('x'))
+    const jobId = svc.start({ ...params('c1', 'p'), model: 'claude:haiku', runtime })
+    const result = await svc.await('c1', jobId)
+    expect(result?.runtime).toBeUndefined()
+  })
+
+  it('leaves the result alone when no override was passed', async () => {
+    const svc = new DelegateJobService(async () => ok('x'))
+    const jobId = svc.start(params('c1', 'p'))
+    const result = await svc.await('c1', jobId)
+    expect(result).not.toHaveProperty('runtime')
+  })
+})

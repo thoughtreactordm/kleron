@@ -5,7 +5,7 @@
       description="Custom widgets load from ~/.kleron/widgets/."
       :groups="groups"
       :columns="columns"
-      :expandable="(r) => !!r.problem"
+      :expandable="(r) => !!r.problem || r.kind === 'custom'"
       :search-text="(r) => `${r.name} ${r.author}`"
       refresh-label="Reload custom widgets"
       :refreshing="reloading"
@@ -42,6 +42,27 @@
               size="sm"
             />
             <UBadge
+              v-else-if="row.original.approval?.state === 'expanded'"
+              label="Needs re-approval"
+              color="warning"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
+              v-else-if="row.original.approval?.state === 'changed'"
+              label="Changed since trusted"
+              color="warning"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
+              v-else-if="row.original.approval"
+              :label="row.original.project ? 'Not trusted' : 'Needs approval'"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
               v-else-if="row.original.problem"
               label="Failed to load"
               color="error"
@@ -57,11 +78,11 @@
         <div class="flex items-center justify-end gap-1">
           <USwitch
             v-if="row.original.kind !== 'skipped'"
-            :model-value="widgetStore.isWidgetEnabled(row.original.id)"
+            :model-value="widgetStore.isWidgetEnabled(row.original.id) && !row.original.approval"
             size="sm"
             :aria-label="`${row.original.name} on`"
             @click.stop
-            @update:model-value="widgetStore.toggleWidget(row.original.id, $event)"
+            @update:model-value="setEnabled(row.original, $event)"
           />
           <UDropdownMenu
             v-if="row.original.kind === 'custom'"
@@ -80,7 +101,42 @@
       </template>
 
       <template #panel="{ item }">
+        <div
+          v-if="item.kind === 'custom'"
+          class="space-y-3"
+        >
+          <UAlert
+            v-if="reviewAlert(item)"
+            :color="item.approval?.state === 'new' ? 'neutral' : 'warning'"
+            variant="subtle"
+            icon="i-lucide-shield-alert"
+            :title="reviewAlert(item)?.title"
+            :description="reviewAlert(item)?.description"
+            :actions="[
+              {
+                label: 'Review',
+                icon: 'i-lucide-shield-check',
+                color: 'warning',
+                variant: 'outline',
+                onClick: () => askConsent(item)
+              }
+            ]"
+          />
+          <WidgetPermissionList
+            :grants="item.grants ?? []"
+            :added="
+              item.approval && item.approval.state !== 'new' ? item.approval.diff.added : undefined
+            "
+            :removed="
+              item.approval && item.approval.state !== 'new'
+                ? item.approval.diff.removed
+                : undefined
+            "
+          />
+        </div>
         <UAlert
+          v-if="item.problem"
+          :class="item.kind === 'custom' && 'mt-3'"
           :color="item.kind === 'skipped' ? 'warning' : 'error'"
           variant="subtle"
           :icon="item.kind === 'skipped' ? 'i-lucide-folder-x' : 'i-lucide-circle-alert'"
@@ -98,6 +154,30 @@
         />
       </template>
     </InventoryList>
+
+    <UFormField
+      v-show="vis('widgets.devMode')"
+      :label="label('widgets.devMode')"
+      :description="desc('widgets.devMode')"
+      class="mt-6"
+    >
+      <USwitch v-model="devMode" />
+    </UFormField>
+
+    <WidgetConsentModal
+      v-if="consent"
+      v-model:open="consentOpen"
+      :name="consent.name"
+      :author="consent.author"
+      :grants="consent.grants ?? []"
+      :expanded="consent.approval?.state === 'expanded'"
+      :changed="consent.approval?.state === 'changed'"
+      :trust-from="consent.project?.spaceName"
+      :added="consent.approval?.diff.added"
+      :removed="consent.approval?.diff.removed"
+      :busy="approving"
+      @approve="approveConsent"
+    />
   </SettingsSection>
 </template>
 
@@ -107,16 +187,22 @@ import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
+import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
-import { isAllowedExternalUrl } from '@shared/widgetPolicy'
+import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
+import type { WidgetProjectInfo } from '@shared/widgets'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
+import WidgetConsentModal from './WidgetConsentModal.vue'
+import WidgetPermissionList from './WidgetPermissionList.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
 const widgetStore = useWidgetStore()
+const { vis, label, desc } = useSettingsFields(props)
+const devMode = settingModel('widgets.devMode')
 
 interface WidgetRow {
   /** The widget id, or `skipped:<folder>` (a skipped folder can share a builtin's id). */
@@ -131,6 +217,12 @@ interface WidgetRow {
   /** Folder name under ~/.kleron/widgets/ (custom and skipped). */
   folder?: string
   url?: string
+  /** Custom widgets: the permission grants its manifest asks for (W5). */
+  grants?: string[]
+  /** Custom widgets awaiting approval or re-approval. */
+  approval?: WidgetInstance['approval']
+  /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
+  project?: WidgetProjectInfo
 }
 
 function widgetRow(w: WidgetInstance): WidgetRow {
@@ -142,10 +234,43 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     name: m.name,
     author: m.author,
     icon: m.icon,
-    detail: `by ${m.author} · ${m.type === 'thin' ? 'Status' : 'Interactive'}`,
+    detail: [
+      `by ${m.author}`,
+      m.type === 'thin' ? 'Status' : 'Interactive',
+      ...(w.project ? [`from ${w.project.spaceName}`] : [])
+    ].join(' · '),
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
-    url: m.url
+    url: m.url,
+    grants: custom ? widgetPermissionList(m.permissions) : undefined,
+    approval: w.approval,
+    project: w.project
+  }
+}
+
+/** The alert over a custom widget's permissions that leads to its consent step. */
+function reviewAlert(row: WidgetRow): { title: string; description: string } | null {
+  switch (row.approval?.state) {
+    case 'expanded':
+      return {
+        title: 'Needs re-approval',
+        description:
+          'It now asks for more than you approved, so it stays off until you review the change.'
+      }
+    case 'changed':
+      return {
+        title: 'Changed since you trusted it',
+        description: 'Its files changed, so it stays off until you review it again.'
+      }
+    case 'new':
+      return row.project
+        ? {
+            title: 'Not trusted',
+            description: `${row.project.spaceName} ships this widget. It won't run until you trust it.`
+          }
+        : null
+    default:
+      return null
   }
 }
 
@@ -165,17 +290,23 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       name: s.name,
       author: '',
       icon: 'i-lucide-puzzle',
-      detail: `~/.kleron/widgets/${s.id}`,
+      detail: s.project
+        ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
+        : `~/.kleron/widgets/${s.id}`,
       problem: s.reason,
       folder: s.id
     }))
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
     { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },
+    // Project-local widgets (W4): only while a live space ships some.
+    ...(rows.some((r) => r.project)
+      ? [{ id: 'project', label: 'From projects', items: rows.filter((r) => r.project) }]
+      : []),
     {
       id: 'custom',
       label: 'Custom',
-      items: rows.filter((r) => r.kind === 'custom'),
+      items: rows.filter((r) => r.kind === 'custom' && !r.project),
       empty: {
         icon: 'i-lucide-puzzle',
         title: 'No custom widgets',
@@ -222,6 +353,33 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
     }
   ]
+}
+
+// Turning a custom widget on is a consent step (W5): its permissions show in a
+// modal first. Builtins are trusted in-process code and toggle directly.
+const consent = ref<WidgetRow | null>(null)
+const consentOpen = ref(false)
+const approving = ref(false)
+
+function setEnabled(row: WidgetRow, enabled: boolean): void {
+  if (enabled && row.kind === 'custom') askConsent(row)
+  else widgetStore.toggleWidget(row.id, enabled)
+}
+
+function askConsent(row: WidgetRow): void {
+  consent.value = row
+  consentOpen.value = true
+}
+
+async function approveConsent(): Promise<void> {
+  const row = consent.value
+  if (!row) return
+  approving.value = true
+  try {
+    if (await widgetStore.approveWidget(row.id, row.grants ?? [])) consentOpen.value = false
+  } finally {
+    approving.value = false
+  }
 }
 
 const reloading = ref(false)

@@ -27,8 +27,19 @@ const V3_QUOTED = new yaml.Type('tag:kleron/v3-quoted', {
 })
 const DUMP_SCHEMA = yaml.DEFAULT_SCHEMA.extend({ implicit: [V3_QUOTED] })
 
+/**
+ * The YAML schema to load and dump with. Kanban, wiki and prose use the
+ * default ({@link yaml.DEFAULT_SCHEMA}, v3-compatible quoting on dump). The
+ * project model passes `yaml.CORE_SCHEMA`, so an unquoted `1203-11-02` stays a
+ * string instead of loading as a `Date`, and dumps back unquoted
+ * (spec-widget-sdk-inspectors §7.1).
+ */
+export interface FrontmatterOptions {
+  schema?: yaml.Schema
+}
+
 /** Split `raw` into parsed frontmatter and the body below the closing `---`. */
-export function parse(raw: string): Frontmatter {
+export function parse(raw: string, opts: FrontmatterOptions = {}): Frontmatter {
   const str = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
   // `----` is a rule, not an opener.
   if (!str.startsWith(OPEN) || str[OPEN.length] === '-') return { data: {}, content: str }
@@ -39,7 +50,7 @@ export function parse(raw: string): Frontmatter {
 
   let data: Record<string, unknown> = {}
   if (block.replace(/^\s*#[^\n]+/gm, '').trim() !== '') {
-    const loaded = yaml.load(block)
+    const loaded = yaml.load(block, opts.schema ? { schema: opts.schema } : undefined)
     if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) {
       data = loaded as Record<string, unknown>
     }
@@ -53,8 +64,12 @@ export function parse(raw: string): Frontmatter {
 }
 
 /** Render `data` as a frontmatter block above `content`; the output always ends in a newline. */
-export function stringify(content: string, data: Record<string, unknown>): string {
-  const block = yaml.dump(data, { schema: DUMP_SCHEMA }).trim()
+export function stringify(
+  content: string,
+  data: Record<string, unknown>,
+  opts: FrontmatterOptions = {}
+): string {
+  const block = yaml.dump(data, { schema: opts.schema ?? DUMP_SCHEMA }).trim()
   const head = block === '{}' ? '' : `${OPEN}\n${block}\n${OPEN}\n`
   return head + (content.endsWith('\n') ? content : `${content}\n`)
 }

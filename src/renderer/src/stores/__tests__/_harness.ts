@@ -159,6 +159,7 @@ export function createApiMock(): ApiMock {
 
     // ── ollama ──
     ollamaListModels: vi.fn(async () => ({ ok: true, result: [] as unknown[] })),
+    chatTitleFromModel: vi.fn(async () => null as string | null),
     ollamaChatStream: vi.fn(async () => ({ ok: true })),
     ollamaChatAbort: vi.fn(),
     ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
