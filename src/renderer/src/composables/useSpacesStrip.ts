@@ -234,6 +234,8 @@ export const SWITCH_MS = 380
 export const spaceVeiled = computed(() => atHub.value || switching.value || veilUp.value)
 
 let switchTimer: number | undefined
+/** Monotonic sequence for `enterSpace` / `goHub` so a newer navigation cancels older in-flight ones. */
+let enterSpaceSeq = 0
 function beginSwitch(): void {
   switching.value = true
   window.clearTimeout(switchTimer)
@@ -460,7 +462,9 @@ export function useSpaceRegistry(): SpaceRegistryApi {
     remove: (id) => change("Couldn't remove the space", () => window.api.spacesRemove(id)),
     reveal: (id) => change("Couldn't reveal the space's folder", () => window.api.spacesReveal(id)),
     open: async (entry) => {
-      if (entry.id === liveId.value) return true
+      const isCurrent = (): boolean =>
+        shownSpaceId.value !== null ? shownSpaceId.value === entry.id : liveId.value === entry.id
+      if (isCurrent() && !appStore.isSwitchingSpace) return true
       const path = localPath(entry)
       if (!path) return false
       try {
@@ -478,8 +482,8 @@ export function useSpaceRegistry(): SpaceRegistryApi {
         notifyError({ title: `Couldn't open ${entry.name}`, error: err })
         return false
       }
-      // Still not live: onboarding stopped the open to ask for a mode first.
-      return liveId.value === entry.id
+      // Still not live: onboarding stopped the open, or a newer switch superseded it.
+      return isCurrent()
     }
   }
 }
@@ -648,6 +652,7 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   function goHub(): void {
+    enterSpaceSeq += 1
     setAtHub(true)
   }
 
@@ -673,7 +678,9 @@ export function useSpacesStrip(): SpacesStripApi {
 
   /** Make `id` the live space, opening it when needed. Failures are reported. */
   async function showLive(id: string): Promise<boolean> {
-    if (id === registry.liveId.value) return true
+    const alreadyShown =
+      shownSpaceId.value !== null ? id === shownSpaceId.value : id === registry.liveId.value
+    if (alreadyShown && !appStore.isSwitchingSpace) return true
     const entry = registry.entries.value.find((e) => e.id === id)
     if (!entry) {
       notifyError({
@@ -692,20 +699,42 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   async function enterSpace(id: string): Promise<boolean> {
+    const seq = ++enterSpaceSeq
+    const current = (): boolean => seq === enterSpaceSeq
     // H22: a space whose grid isn't mounted is rebuilt under the veil, and
     // the camera moves only once the grid has settled. Warm ones just show.
     const layout = useLayoutStore()
     if (id === shownSpaceId.value || layout.hasGrid(id)) {
       if (!(await showLive(id))) return false
+      if (!current() || shownSpaceId.value !== id) return false
+      // A warm grid left mid-restore re-restores asynchronously on activateGrid;
+      // wait for it to finish before callers mount panels into it.
+      if (layout.hasGrid(id) && !layout.isGridActive(id)) {
+        await layout.whenGridRestored(id)
+      }
+      if (!current() || shownSpaceId.value !== id) return false
+      if (layout.hasGrid(id) && !layout.isGridActive(id)) return false
       arrive()
       return true
     }
-    return runVeiledSwitch({
+    const ok = await runVeiledSwitch({
       from: atHub.value ? null : shownSpaceId.value,
       enter: () => showLive(id),
       restored: () => layout.whenGridRestored(id),
-      reveal: arrive
+      reveal: () => {
+        if (current() && shownSpaceId.value === id) arrive()
+      },
+      cancelled: () => !current()
     })
+    if (!ok || !current() || shownSpaceId.value !== id) return false
+    // If the veil's settle cap elapsed before a slow cold grid finished
+    // restoring, wait for the grid to settle before handing control to callers
+    // like `openJobChat` that immediately add panels.
+    if (layout.hasGrid(id) && !layout.isGridActive(id)) {
+      await layout.whenGridRestored(id)
+    }
+    if (!current() || shownSpaceId.value !== id) return false
+    return !layout.hasGrid(id) || layout.isGridActive(id)
   }
 
   function syncToProject(hasProject: boolean): void {

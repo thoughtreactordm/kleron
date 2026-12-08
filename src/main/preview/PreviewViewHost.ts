@@ -63,22 +63,31 @@ function isAbortedLoad(err: unknown): boolean {
 /**
  * After an aborted first load, wait for the navigation that replaced it.
  * Resolves when it finishes, or after `timeoutMs` (a slow page is still a
- * page). Rejects, in `loadURL`'s wording, if it fails on the main frame.
+ * page). Rejects, in `loadURL`'s wording, if it fails on the main frame or if
+ * the webContents is destroyed mid-load.
  */
 function waitForReplacementLoad(
   wc: WebContentsView['webContents'],
   timeoutMs: number
 ): Promise<void> {
+  if (wc.isDestroyed()) return Promise.reject(new Error('webContents destroyed during load'))
   if (!wc.isLoading()) return Promise.resolve()
   return new Promise((resolve, reject) => {
+    let settled = false
     const done = (err?: Error): void => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
-      wc.off('did-finish-load', onFinish)
-      wc.off('did-fail-load', onFail)
+      if (!wc.isDestroyed()) {
+        wc.off('did-finish-load', onFinish)
+        wc.off('did-fail-load', onFail)
+        wc.off('destroyed', onDestroyed)
+      }
       if (err) reject(err)
       else resolve()
     }
     const onFinish = (): void => done()
+    const onDestroyed = (): void => done(new Error('webContents destroyed during load'))
     const onFail = (
       _event: unknown,
       errorCode: number,
@@ -95,6 +104,7 @@ function waitForReplacementLoad(
     const timer = setTimeout(() => done(), timeoutMs)
     wc.on('did-finish-load', onFinish)
     wc.on('did-fail-load', onFail)
+    wc.once('destroyed', onDestroyed)
   })
 }
 
@@ -125,8 +135,14 @@ export class PreviewViewHost {
    * preview into the void.
    */
   private parentWindow: BrowserWindow | null = null
+  /** Views currently running `armDebugger`, to prevent concurrent attach races. */
+  private readonly armingViews = new WeakSet<WebContentsView>()
 
   constructor(private readonly events: PreviewSessionEvents) {}
+
+  private isViewLive(record: InternalPreviewSessionRecord, view: WebContentsView): boolean {
+    return record.view === view && !view.webContents.isDestroyed()
+  }
 
   attachWindow(window: BrowserWindow): void {
     this.parentWindow = window
@@ -296,6 +312,9 @@ export class PreviewViewHost {
     this.trackZoomAndNavigation(record, view)
     this.fanOutCdp(record, view)
     await this.firstLoad(record, view, url)
+    if (!this.isViewLive(record, view)) {
+      throw new Error('webContents was disposed during mount')
+    }
     this.watchPageHealth(record, view, url)
   }
 
@@ -323,6 +342,7 @@ export class PreviewViewHost {
     // re-inject the keystroke via `sendInputEvent` so it arrives as a real
     // KeyboardEvent that the renderer can match.
     view.webContents.on('before-input-event', (event, input) => {
+      if (!this.isViewLive(record, view)) return
       if (input.type !== 'keyDown') return
       const pw = this.parentWindow
       if (!pw || pw.isDestroyed()) return
@@ -382,15 +402,19 @@ export class PreviewViewHost {
     // zooming. Step our ladder and apply on the next tick so the result lands
     // after anything Chromium might do with the same wheel event.
     view.webContents.on('zoom-changed', (_event, direction) => {
+      if (!this.isViewLive(record, view)) return
       const next = stepPreviewZoom(record.session.zoomFactor, direction)
-      setImmediate(() => this.setZoom(record, next))
+      setImmediate(() => {
+        if (!this.isViewLive(record, view)) return
+        this.setZoom(record, next)
+      })
     })
     // Every committed navigation (HMR full reload, in-app links, agent
     // navigate) restores Chromium's per-origin zoom — re-assert ours. It also
     // replaces the document, so node-scoped state (the picker) must reset.
     view.webContents.on('did-navigate', (_event, navigatedUrl) => {
+      if (!this.isViewLive(record, view)) return
       this.applyZoom(record)
-      if (record.view !== view) return
       this.events.emit('session:navigated', { sessionId: record.session.id, url: navigatedUrl })
     })
   }
@@ -400,6 +424,7 @@ export class PreviewViewHost {
     // One fan-out per view into the session's listener set, so subscriptions
     // outlive this view and any re-attach (see onCdpEvent).
     view.webContents.debugger.on('message', (_event, method: string, params: unknown) => {
+      if (!this.isViewLive(record, view)) return
       for (const listener of record.cdpListeners) {
         try {
           listener(method, params)
@@ -439,20 +464,32 @@ export class PreviewViewHost {
     // about:blank gives them a target; enabled domains carry over to the
     // real navigation below.
     await view.webContents.loadURL('about:blank').catch(() => undefined) // blank load only gives CDP a target; a failure surfaces on the real load
+    if (!this.isViewLive(record, view)) {
+      throw new Error('webContents was destroyed before debugger.attach')
+    }
     try {
       await this.armDebugger(record, view, true)
     } catch (err) {
       throw new Error(`debugger.attach failed: ${(err as Error).message}`)
     }
+    if (!this.isViewLive(record, view)) {
+      throw new Error('webContents was destroyed before loadURL')
+    }
 
     try {
       await view.webContents.loadURL(url)
     } catch (err) {
+      if (!this.isViewLive(record, view)) {
+        throw new Error('webContents was destroyed during loadURL')
+      }
       if (!isAbortedLoad(err)) throw new Error(`loadURL failed: ${(err as Error).message}`)
       // The page replaced its own first load: Vite's dependency optimizer
       // reloads a cold page, and a client-side redirect does the same. That
       // navigation is still under way, so wait for it rather than fail.
       await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS)
+    }
+    if (!this.isViewLive(record, view)) {
+      throw new Error('webContents was destroyed during loadURL')
     }
     this.applyZoom(record)
   }
@@ -468,7 +505,7 @@ export class PreviewViewHost {
     // GPU fault, etc.), the view goes blank while the session stays `ready`.
     // Reload the page to recover, up to the crash-loop cap.
     view.webContents.on('render-process-gone', (_event, details) => {
-      if (view.webContents.isDestroyed()) return
+      if (!this.isViewLive(record, view)) return
       if (record.session.status !== 'ready') return
 
       console.warn(
@@ -515,16 +552,19 @@ export class PreviewViewHost {
     // can't hot-swap a module. Re-attach the CDP debugger if navigation
     // detaches it, and take a fresh retention screenshot on completion.
     view.webContents.on('did-finish-load', () => {
-      if (view.webContents.isDestroyed()) return
+      if (!this.isViewLive(record, view)) return
       this.applyZoom(record)
       if (record.session.status !== 'ready') return
 
       // Re-attach the CDP debugger if it was dropped during navigation; the
       // arm re-enables every claimed domain so consumers keep receiving.
-      if (!view.webContents.debugger.isAttached()) {
+      if (!view.webContents.debugger.isAttached() && !this.armingViews.has(view)) {
         this.armDebugger(record, view, false).then(
-          () => this.events.emitChanged(record.session),
+          () => {
+            if (this.isViewLive(record, view)) this.events.emitChanged(record.session)
+          },
           (err) => {
+            if (!this.isViewLive(record, view)) return
             console.warn(`[PreviewSession ${record.session.id}] debugger re-attach failed:`, err)
             record.session.debuggerAttached = false
             this.events.emitChanged(record.session)
@@ -540,7 +580,7 @@ export class PreviewViewHost {
     view.webContents.on(
       'did-fail-load',
       (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-        if (view.webContents.isDestroyed()) return
+        if (!this.isViewLive(record, view)) return
         if (record.session.status !== 'ready') return
         if (errorCode !== ERR_ABORTED) {
           console.warn(
@@ -583,54 +623,80 @@ export class PreviewViewHost {
     view: WebContentsView,
     freshView: boolean
   ): Promise<void> {
-    if (!view.webContents.debugger.isAttached()) {
-      view.webContents.debugger.attach('1.3')
+    if (!this.isViewLive(record, view)) {
+      if (freshView) throw new Error('webContents was destroyed before debugger.attach')
+      return
     }
-    record.session.debuggerAttached = true
-    record.debuggerEpoch += 1
-    // Sequential, in claim order: CSS.enable needs DOM enabled first. Each
-    // wait is bounded so one wedged enable can't strand the mount.
-    for (const domain of record.domainRefs.domains()) {
-      try {
-        await boundedWait(
-          view.webContents.debugger.sendCommand(`${domain}.enable`),
-          ARM_ENABLE_TIMEOUT_MS,
-          `${domain}.enable`
-        )
-      } catch (err) {
-        console.warn(`[PreviewSession ${record.session.id}] re-enable ${domain} failed:`, err)
-      }
-    }
-    // A fresh view (start, restart, wake) is a new page: drop an agent's
-    // emulation rather than surprise the user with a phone-sized page later.
-    if (freshView) record.viewportOverride = null
-    if (record.viewportOverride) {
-      try {
-        await view.webContents.debugger.sendCommand(
-          'Emulation.setDeviceMetricsOverride',
-          record.viewportOverride
-        )
-      } catch (err) {
-        console.warn(`[PreviewSession ${record.session.id}] re-apply viewport failed:`, err)
-      }
-    }
-    const event: DebuggerAttachedEvent = {
-      sessionId: record.session.id,
-      epoch: record.debuggerEpoch,
-      freshView
-    }
-    // Listeners claim domains synchronously; collect those enables and wait.
-    record.pendingEnables = []
+    if (this.armingViews.has(view)) return
+    this.armingViews.add(view)
     try {
-      this.events.emit('session:debugger-attached', event)
+      if (!view.webContents.debugger.isAttached()) {
+        view.webContents.debugger.attach('1.3')
+      }
+      if (!this.isViewLive(record, view)) {
+        if (freshView) throw new Error('webContents was destroyed during debugger.attach')
+        return
+      }
+      record.session.debuggerAttached = true
+      record.debuggerEpoch += 1
+      // Sequential, in claim order: CSS.enable needs DOM enabled first. Each
+      // wait is bounded so one wedged enable can't strand the mount.
+      for (const domain of record.domainRefs.domains()) {
+        if (!this.isViewLive(record, view) || !view.webContents.debugger.isAttached()) {
+          if (freshView) throw new Error('webContents was destroyed while enabling CDP domains')
+          return
+        }
+        try {
+          await boundedWait(
+            view.webContents.debugger.sendCommand(`${domain}.enable`),
+            ARM_ENABLE_TIMEOUT_MS,
+            `${domain}.enable`
+          )
+        } catch (err) {
+          console.warn(`[PreviewSession ${record.session.id}] re-enable ${domain} failed:`, err)
+        }
+      }
+      if (!this.isViewLive(record, view) || !view.webContents.debugger.isAttached()) {
+        if (freshView) throw new Error('webContents was destroyed during debugger arm')
+        return
+      }
+      // A fresh view (start, restart, wake) is a new page: drop an agent's
+      // emulation rather than surprise the user with a phone-sized page later.
+      if (freshView) record.viewportOverride = null
+      if (record.viewportOverride) {
+        try {
+          await view.webContents.debugger.sendCommand(
+            'Emulation.setDeviceMetricsOverride',
+            record.viewportOverride
+          )
+        } catch (err) {
+          console.warn(`[PreviewSession ${record.session.id}] re-apply viewport failed:`, err)
+        }
+      }
+      if (!this.isViewLive(record, view)) {
+        if (freshView) throw new Error('webContents was destroyed before debugger-attached emit')
+        return
+      }
+      const event: DebuggerAttachedEvent = {
+        sessionId: record.session.id,
+        epoch: record.debuggerEpoch,
+        freshView
+      }
+      // Listeners claim domains synchronously; collect those enables and wait.
+      record.pendingEnables = []
+      try {
+        this.events.emit('session:debugger-attached', event)
+      } finally {
+        const pending = record.pendingEnables
+        record.pendingEnables = null
+        // Each entry already swallows its own rejection; a timeout is logged
+        // and the mount goes on to load the page.
+        await boundedWait(Promise.all(pending), ARM_ENABLE_TIMEOUT_MS, 'domain enables').catch(
+          (err) => console.warn(`[PreviewSession ${record.session.id}] ${(err as Error).message}`)
+        )
+      }
     } finally {
-      const pending = record.pendingEnables
-      record.pendingEnables = null
-      // Each entry already swallows its own rejection; a timeout is logged
-      // and the mount goes on to load the page.
-      await boundedWait(Promise.all(pending), ARM_ENABLE_TIMEOUT_MS, 'domain enables').catch(
-        (err) => console.warn(`[PreviewSession ${record.session.id}] ${(err as Error).message}`)
-      )
+      this.armingViews.delete(view)
     }
   }
 

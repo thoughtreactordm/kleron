@@ -76,6 +76,21 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
+   * Serializes space transitions so rapid switches (warm ↔ warm or warm ↔ cold)
+   * never interleave `emitLeave` / `emitShow` / `freezeGrid` / `activateGrid`,
+   * and a newer switch cancels any queued older one before it runs IPC.
+   */
+  let presentSeq = 0
+  let presentInFlight = 0
+  let presentChain: Promise<unknown> = Promise.resolve()
+  const isSwitchingSpace = ref(false)
+
+  type PresentResult =
+    | { status: 'shown'; prev: SpaceId | null; project: Project | null }
+    | { status: 'superseded' }
+    | { status: 'unknown' }
+
+  /**
    * Make `id` the shown space: show it in main, leave the one shown, re-sync
    * `id`'s workspace mirror (main's `workspace:get` answers for the visible
    * space), then flip the stores and tell them. `project` resolves once the
@@ -83,22 +98,46 @@ export const useAppStore = defineStore('app', () => {
    * first job is swapping the grid, so the outgoing grid never renders the
    * incoming space's state.
    */
-  async function present(
-    id: SpaceId,
-    project: () => Project | null
-  ): Promise<{ prev: SpaceId | null; project: Project | null } | null> {
-    const prev = shownSpaceId.value
-    const lifecycle = useProjectLifecycle()
-    if (!(await window.api.spaceShow(id)).ok) return null
-    if (prev) await lifecycle.emitLeave(prev)
-    await useWorkspaceStore().refresh(id)
-    const shown = project()
-    slots.for(id).project = shown
-    shownSpaceId.value = id
-    isFileExplorerOpen.value = true
-    await lifecycle.emitShow(id, prev)
-    await window.api.storeSet('activeProject', shown?.path ?? null)
-    return { prev, project: shown }
+  function present(id: SpaceId, project: () => Project | null): Promise<PresentResult> {
+    const seq = ++presentSeq
+    presentInFlight += 1
+    isSwitchingSpace.value = true
+    const run = presentChain.then(async (): Promise<PresentResult> => {
+      try {
+        if (seq !== presentSeq) return { status: 'superseded' }
+        const prev = shownSpaceId.value
+        const lifecycle = useProjectLifecycle()
+        if (!(await window.api.spaceShow(id)).ok) return { status: 'unknown' }
+        if (seq !== presentSeq) return { status: 'superseded' }
+        if (prev === id) {
+          // Already shown (an earlier in-flight switch away was superseded);
+          // main is re-synced above and no leave/show transition is needed.
+          return { status: 'shown', prev, project: project() }
+        }
+        if (prev) await lifecycle.emitLeave(prev)
+        if (seq !== presentSeq) return { status: 'superseded' }
+        await useWorkspaceStore().refresh(id)
+        if (seq !== presentSeq) return { status: 'superseded' }
+        const shown = project()
+        slots.for(id).project = shown
+        shownSpaceId.value = id
+        isFileExplorerOpen.value = true
+        await lifecycle.emitShow(id, prev)
+        if (seq === presentSeq) {
+          await window.api.storeSet('activeProject', shown?.path ?? null)
+        }
+        return seq === presentSeq
+          ? { status: 'shown', prev, project: shown }
+          : { status: 'superseded' }
+      } finally {
+        presentInFlight -= 1
+        if (presentInFlight === 0) isSwitchingSpace.value = false
+      }
+    })
+    presentChain = run.catch(() => {
+      // errors surface to the caller of `present`; keep the serialization queue alive
+    })
+    return run
   }
 
   /** Record the shown space in the registry, which orders the Hub's lists. */
@@ -116,17 +155,22 @@ export const useAppStore = defineStore('app', () => {
   /**
    * Show a space this window already has open. The space left keeps running
    * (H2): its terminals, chats and editor tabs are there when it comes back.
+   * Resolves true only when `id` actually became (or already was) the shown space.
    */
-  async function showSpace(id: SpaceId): Promise<void> {
+  async function showSpace(id: SpaceId): Promise<boolean> {
     const open = openSpaces.get(id)
-    if (!open || id === shownSpaceId.value) return
-    const shown = await present(id, () => projectFor(id))
-    if (shown) {
-      await recordShown(open, shown.project)
-      if (unopened.delete(id) && shown.project) {
-        await useProjectLifecycle().emitOpen(shown.project, id)
+    if (!open) return false
+    // Only short-circuit when idle; if a switch away from `id` is in flight,
+    // queue through `present` so `id` supersedes it cleanly.
+    if (id === shownSpaceId.value && presentInFlight === 0) return true
+    const result = await present(id, () => projectFor(id))
+    if (result.status === 'superseded') return false
+    if (result.status === 'shown') {
+      await recordShown(open, result.project)
+      if (unopened.delete(id) && result.project) {
+        await useProjectLifecycle().emitOpen(result.project, id)
       }
-      return
+      return shownSpaceId.value === id
     }
     // Main no longer has it live: forget it here too.
     unopened.delete(id)
@@ -137,19 +181,21 @@ export const useAppStore = defineStore('app', () => {
       title: "Couldn't switch to the space",
       description: 'It is no longer open. Open it again from the Hub.'
     })
+    return false
   }
 
   /** Open a space main hasn't given this window yet, and show it. */
   async function adopt(id: SpaceId, open: OpenSpace, project: () => Project | null): Promise<void> {
     openSpaces.set(id, open)
-    const shown = await present(id, project)
+    const result = await present(id, project)
+    if (result.status === 'superseded') return
     // Only a space closed in main between its open and its show lands here.
-    if (!shown) {
+    if (result.status === 'unknown') {
       openSpaces.delete(id)
       throw new Error('The space closed while it was opening.')
     }
-    await recordShown(open, shown.project)
-    if (shown.project) await useProjectLifecycle().emitOpen(shown.project, id)
+    await recordShown(open, result.project)
+    if (result.project) await useProjectLifecycle().emitOpen(result.project, id)
   }
 
   /**
@@ -273,6 +319,10 @@ export const useAppStore = defineStore('app', () => {
       return
     }
     if (!(await confirmEndSpace(id, how))) return
+    // Supersede any queued switch and wait for an active transition to finish
+    // before tearing down lifecycle state.
+    presentSeq += 1
+    await presentChain
     const lifecycle = useProjectLifecycle()
     const wasShown = id === shownSpaceId.value
     if (wasShown) await lifecycle.emitLeave(id)
@@ -362,6 +412,7 @@ export const useAppStore = defineStore('app', () => {
     currentProject,
     liveSpaceIds,
     restoredSpaceIds,
+    isSwitchingSpace,
     projectFor,
     showSpace,
     restoreLiveSpaces,

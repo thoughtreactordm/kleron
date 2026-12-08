@@ -43,6 +43,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { atHub } from './hubState'
+import { shownSpaceId } from './spaceScope'
 import { useAgentConfig } from './useAgentConfig'
 import { useChatSend } from './useChatSend'
 import { useCommandRegistry } from './useCommandRegistry'
@@ -408,9 +409,11 @@ export function useSquadThreads(): SquadThreadsApi {
         await chat.switchConversation(chatId)
         return
       }
-      // enterSpace reports its own failures.
+      // enterSpace reports its own failures and guarantees the target space's
+      // layout grid is active and restored before resolving true.
       if (!(await strip.enterSpace(spaceId))) return
-      await layout.openConversationPanel(chatId)
+      if (shownSpaceId.value !== spaceId) return
+      await layout.openConversationPanel(chatId, { spaceId })
     } catch (err) {
       notifyError({ title: "Couldn't open the job chat", error: err })
     }

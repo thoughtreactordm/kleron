@@ -534,6 +534,8 @@ interface ConversationPanelOptions {
   referenceGroup?: DockviewGroupPanel
   direction?: Direction
   title?: string
+  /** Optional target space guard: refuse to open into a different space's grid. */
+  spaceId?: SpaceId
 }
 
 /** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
@@ -1640,11 +1642,57 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Guard against cross-space chat bleed: refuse to mount a Hub chat or a
+   * conversation belonging to another space inside the currently active space's
+   * Dockview grid.
+   */
+  function isConversationAllowedInActiveSpace(
+    conversationId: string,
+    expectedSpaceId?: SpaceId
+  ): boolean {
+    const activeSpace = activeGridSpaceId()
+    if (expectedSpaceId !== undefined) {
+      if (
+        shownSpaceId.value !== expectedSpaceId ||
+        (activeSpace !== null && activeSpace !== expectedSpaceId)
+      ) {
+        console.warn('[layout] refusing to open conversation in wrong space', {
+          conversationId,
+          expectedSpaceId,
+          shownSpaceId: shownSpaceId.value,
+          activeGridSpaceId: activeSpace
+        })
+        return false
+      }
+    }
+    const chat = useChatStore()
+    const inShownSpaceList = chat.conversations.some((c) => c.id === conversationId)
+    if (chat.inHub(conversationId) && !inShownSpaceList) {
+      console.warn('[layout] refusing to open hub conversation in space grid', {
+        conversationId,
+        activeGridSpaceId: activeSpace
+      })
+      return false
+    }
+    const ownerSpace = chat.spaceOfConversation(conversationId)
+    if (ownerSpace && activeSpace && ownerSpace !== activeSpace) {
+      console.warn('[layout] refusing to open conversation owned by another space', {
+        conversationId,
+        ownerSpace,
+        activeGridSpaceId: activeSpace
+      })
+      return false
+    }
+    return true
+  }
+
   async function mountConversationPanel(
     conversationId: string,
     opts?: ConversationPanelOptions,
     singleChat = false
   ): Promise<string> {
+    if (!isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)) return ''
     const api = dockviewApi.value
     const id = chatPanelId(conversationId)
     useChatStore().ensureConvState(conversationId)
@@ -1657,6 +1705,12 @@ export const useLayoutStore = defineStore('layout', () => {
 
     if (poppedOutPanels.value.has(id)) {
       const listed = await window.api.popoutList().catch(() => [] as string[])
+      if (
+        dockviewApi.value !== api ||
+        !isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)
+      ) {
+        return ''
+      }
       if (listed.includes(id)) {
         await window.api.popoutCreate(id)
         return id
@@ -1671,6 +1725,12 @@ export const useLayoutStore = defineStore('layout', () => {
       // Replacing the only chat leaves it: unapplied worktree changes get a
       // prompt first (WS24-13). Staying keeps the current chat in place.
       if (!(await confirmLeaveChat(docked))) return chatPanelId(docked)
+      if (
+        dockviewApi.value !== api ||
+        !isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)
+      ) {
+        return ''
+      }
       await swapConversationPanel(docked, conversationId)
       return id
     }
@@ -1741,6 +1801,7 @@ export const useLayoutStore = defineStore('layout', () => {
    * (docked or popped out), focus/raise it instead of duplicating.
    */
   async function replaceChatZoneConversation(conversationId: string): Promise<void> {
+    if (!isConversationAllowedInActiveSpace(conversationId)) return
     const api = dockviewApi.value
     if (!api) return
     const id = chatPanelId(conversationId)
@@ -2575,6 +2636,22 @@ export const useLayoutStore = defineStore('layout', () => {
     return gridSlots.has(spaceId)
   }
 
+  /** The space that owns the currently active `dockviewApi`, if known. */
+  function activeGridSpaceId(): SpaceId | null {
+    const api = dockviewApi.value
+    if (!api) return null
+    for (const [spaceId, slot] of gridSlots) {
+      if (slot.api === api) return spaceId
+    }
+    return layoutSpaceId ?? shownSpaceId.value
+  }
+
+  /** True when `spaceId`'s grid is attached, active, and finished restoring. */
+  function isGridActive(spaceId: SpaceId): boolean {
+    const slot = gridSlots.get(spaceId)
+    return !!slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api
+  }
+
   /**
    * Resolves once `spaceId`'s grid is the shown one and its layout is restored.
    * A cold return mounts the grid first, so this waits for it to attach too.
@@ -2631,7 +2708,10 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /** PanelHost is unmounting: its space was evicted from the warm set, or closed. */
   function detachGrid(spaceId: SpaceId, api: DockviewApi): void {
-    if (gridSlots.get(spaceId)?.api === api) gridSlots.delete(spaceId)
+    if (gridSlots.get(spaceId)?.api === api) {
+      gridSlots.delete(spaceId)
+      settleRestored(spaceId)
+    }
     if (dockviewApi.value === api) dockviewApi.value = null
   }
 
@@ -2645,8 +2725,9 @@ export const useLayoutStore = defineStore('layout', () => {
     const slot = gridSlots.get(spaceId)
     if (slot) freezeGrid(slot)
   })
-  lifecycle.onSpaceShow(async (next) => {
+  lifecycle.onSpaceShow(async (next, prev) => {
     if (!hydrated) return
+    if (prev && prev !== next) settleRestored(prev)
     dockviewApi.value = null
     layoutSpaceId = next
     if (!next) return
@@ -2738,6 +2819,8 @@ export const useLayoutStore = defineStore('layout', () => {
     attachGrid,
     detachGrid,
     hasGrid,
+    activeGridSpaceId,
+    isGridActive,
     whenGridRestored,
     restoreLiveLayout,
     buildDefaultLayout,

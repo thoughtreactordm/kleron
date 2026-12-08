@@ -325,6 +325,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -816,8 +817,17 @@ watch(
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-// Classify the folder (web / native / none) for the empty state.
-watch(projectRoot, (root) => void previewSessionsStore.detectSupport(root), { immediate: true })
+// Classify the folder (web / native / none) for the empty state — only while
+// this panel's space is the shown one so a warm background space never
+// overwrites the shown space's detection result, and returning refreshes it.
+const spaceGrid = useSpaceGrid()
+watch(
+  [projectRoot, () => spaceGrid?.shown.value ?? true],
+  ([root, shown]) => {
+    if (shown) void previewSessionsStore.detectSupport(root)
+  },
+  { immediate: true }
+)
 
 // A session showing up (or the folder changing) supersedes a failed start.
 watch(

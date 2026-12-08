@@ -278,7 +278,7 @@ async function openItem(item: NeedsYouItem): Promise<void> {
   // enterSpace reports its own failures.
   if (!(await strip.enterSpace(item.spaceId))) return
   try {
-    await layoutStore.openConversationPanel(target.conversationId)
+    await layoutStore.openConversationPanel(target.conversationId, { spaceId: item.spaceId })
   } catch (err) {
     notifyError({ title: "Couldn't open the conversation", error: err })
   }

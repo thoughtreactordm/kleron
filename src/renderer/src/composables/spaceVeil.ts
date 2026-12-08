@@ -83,6 +83,8 @@ export interface VeiledSwitch {
   restored: () => Promise<void>
   /** Starts the camera transition, if any; called as the veil starts to lift. */
   reveal: () => void
+  /** Optional superseding check: when true, abort cleanly without revealing. */
+  cancelled?: () => boolean
 }
 
 /**
@@ -92,15 +94,20 @@ export interface VeiledSwitch {
  */
 export function runVeiledSwitch(step: VeiledSwitch): Promise<boolean> {
   const run = inFlight.then(async () => {
+    if (step.cancelled?.()) return false
     heldSpaceId.value = step.from
     veilUp.value = true
     try {
       // The veil must be on screen before the rebuild blocks the main thread:
       // a CSS transition only runs on the compositor once it has started.
       await new Promise((resolve) => window.setTimeout(resolve, VEIL_IN_MS))
+      if (step.cancelled?.()) return false
       if (!(await step.enter())) return false
+      if (step.cancelled?.()) return false
       await within(step.restored(), SETTLE_CAP_MS)
+      if (step.cancelled?.()) return false
       await calmFrames()
+      if (step.cancelled?.()) return false
       step.reveal()
       return true
     } finally {

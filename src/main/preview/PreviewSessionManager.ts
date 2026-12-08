@@ -87,6 +87,8 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
+  /** In-flight `capturePage` promises per session, to prevent stacked CDP captures. */
+  private readonly pendingCaptures = new Map<string, Promise<string | null>>()
   private readonly view = new PreviewViewHost({
     emit: (event, payload) => this.emit(event, payload),
     emitChanged: (session) => this.emitChanged(session),
@@ -331,10 +333,13 @@ export class PreviewSessionManager extends EventEmitter {
   /** Adapt a view's WebContents events and debugger to the electron-free settle. */
   private settleSource(wc: WebContentsView['webContents'], busy?: () => boolean): SettleSource {
     const listen = (event: SettleEvent, listener: () => void): (() => void) => {
+      if (wc.isDestroyed()) return () => {}
       switch (event) {
         case 'load': {
           wc.on('did-finish-load', listener)
-          return () => wc.off('did-finish-load', listener)
+          return () => {
+            if (!wc.isDestroyed()) wc.off('did-finish-load', listener)
+          }
         }
         case 'fail': {
           // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page
@@ -349,14 +354,18 @@ export class PreviewSessionManager extends EventEmitter {
             if (isMainFrame) listener()
           }
           wc.on('did-fail-load', onFail)
-          return () => wc.off('did-fail-load', onFail)
+          return () => {
+            if (!wc.isDestroyed()) wc.off('did-fail-load', onFail)
+          }
         }
         case 'navStart': {
           const onStart = (details: { isMainFrame: boolean; isSameDocument: boolean }): void => {
             if (details.isMainFrame && !details.isSameDocument) listener()
           }
           wc.on('did-start-navigation', onStart)
-          return () => wc.off('did-start-navigation', onStart)
+          return () => {
+            if (!wc.isDestroyed()) wc.off('did-start-navigation', onStart)
+          }
         }
         case 'commit': {
           const onInPage = (_event: unknown, _url: string, isMainFrame: boolean): void => {
@@ -365,8 +374,10 @@ export class PreviewSessionManager extends EventEmitter {
           wc.on('dom-ready', listener)
           wc.on('did-navigate-in-page', onInPage)
           return () => {
-            wc.off('dom-ready', listener)
-            wc.off('did-navigate-in-page', onInPage)
+            if (!wc.isDestroyed()) {
+              wc.off('dom-ready', listener)
+              wc.off('did-navigate-in-page', onInPage)
+            }
           }
         }
       }
@@ -444,8 +455,9 @@ export class PreviewSessionManager extends EventEmitter {
     outcome: SettleOutcome,
     fallbackUrl: string
   ): PreviewLoadResult {
-    const wc = record.view!.webContents
-    record.session.url = wc.getURL() || record.session.url || fallbackUrl
+    const wc = record.view?.webContents
+    const live = !!wc && !wc.isDestroyed()
+    record.session.url = (live ? wc.getURL() : null) || record.session.url || fallbackUrl
     record.session.lastActiveAt = Date.now()
     this.emitChanged(record.session)
     return {
@@ -453,7 +465,7 @@ export class PreviewSessionManager extends EventEmitter {
       ready: outcome.ready,
       errored: outcome.errored,
       settledBy: outcome.settledBy,
-      title: wc.getTitle()
+      title: live ? wc.getTitle() : ''
     }
   }
 
@@ -522,16 +534,44 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record?.view || record.view.webContents.isDestroyed()) return null
     if (!record.view.webContents.debugger.isAttached()) return null
     if (record.session.status !== 'ready') return null
-    try {
-      const result = (await record.view.webContents.debugger.sendCommand('Page.captureScreenshot', {
-        format: 'png'
-      })) as { data: string }
-      if (!result?.data) return null
-      return `data:image/png;base64,${result.data}`
-    } catch {
-      // debugger detached or page gone mid-capture; the thumbnail is optional
-      return null
+    // A hidden or zero-sized view has no live compositor surface: sending
+    // `Page.captureScreenshot` to it can stall Chromium's compositor on rapid
+    // warm-space toggles. Return the last visible retention frame instead.
+    if (!record.lastVisible || !record.lastBounds?.width || !record.lastBounds.height) {
+      return record.retainedScreenshotDataUri
     }
+    const existing = this.pendingCaptures.get(sessionId)
+    if (existing) return existing
+
+    const view = record.view
+    const capture: Promise<string | null> = (async (): Promise<string | null> => {
+      let timer: NodeJS.Timeout | null = null
+      try {
+        const timeout = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), 1500)
+        })
+        const shot = view.webContents.debugger
+          .sendCommand('Page.captureScreenshot', { format: 'png' })
+          .then((res) => {
+            const data = (res as { data?: string } | null)?.data
+            return data ? `data:image/png;base64,${data}` : null
+          })
+          .catch(() => {
+            // debugger detached or page gone mid-capture; the thumbnail is optional
+            return null
+          })
+        return await Promise.race([shot, timeout])
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    })().finally(() => {
+      if (this.pendingCaptures.get(sessionId) === capture) {
+        this.pendingCaptures.delete(sessionId)
+      }
+    })
+
+    this.pendingCaptures.set(sessionId, capture)
+    return capture
   }
 
   // ---------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 import { ref, computed, watch, onBeforeUnmount, type Ref, type ComputedRef } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useNativeViewOverlay } from './useNativeViewOverlay'
+import { useSpaceGrid } from './spaceGrids'
+import { spaceVeiled } from './useSpacesStrip'
 import type { ArtifactBlockedRequest, ArtifactVersionRef } from '@shared/artifacts'
 import type { PreviewSession } from '@shared/preview/preview'
 import { errorMessage } from '@shared/errorStrategy'
@@ -60,6 +62,7 @@ export function useArtifactView(options: {
   const lastBlocked = ref<ArtifactBlockedRequest | null>(null)
 
   const ready = computed(() => session.value?.status === 'ready')
+  const veiled = useSpaceGrid()?.veiled ?? spaceVeiled
 
   // Bounds, visibility, the overlay screen swap, the heartbeat and the pop-out
   // guard are shared with PreviewPanel (WS18-9). The heartbeat also drives
@@ -73,31 +76,43 @@ export function useArtifactView(options: {
 
   // ── Mount lifecycle ───────────────────────────────────────────────────────
 
+  let mountGen = 0
+  let unmounted = false
+
   /**
    * Mount, or re-point, the view. Main reuses the live session when the target
    * version is unchanged, so re-running this on a version switch is cheap.
+   * Superseded or post-unmount replies are discarded cleanly.
    */
   async function mount(id: string, versionRef: ArtifactVersionRef): Promise<void> {
+    const gen = ++mountGen
     mounting.value = true
     error.value = null
     try {
-      session.value = await window.api.artifactsOpenView(id, versionRef)
+      const opened = await window.api.artifactsOpenView(id, versionRef)
+      if (unmounted) {
+        closeView(id)
+        return
+      }
+      if (gen !== mountGen || artifactId.value !== id) return
+      session.value = opened
       // The incoming session is a different view (or the same one remounted
       // from scratch); main knows nothing of what we last pushed. Bounds must
       // land before the first paint or the view flashes at 0,0.
       forceSync()
     } catch (e) {
+      if (unmounted || gen !== mountGen) return
       session.value = null
       error.value = unwrapIpcError(e)
     } finally {
-      mounting.value = false
+      if (gen === mountGen) mounting.value = false
     }
   }
 
   /** Re-run `mount` against whatever the panel is currently bound to. */
   async function remount(): Promise<void> {
     const id = artifactId.value
-    if (!id || inPopout || mounting.value) return
+    if (!id || inPopout || mounting.value || unmounted) return
     lastRecoveryAt = Date.now()
     await mount(id, version.value ?? 'latest')
   }
@@ -114,12 +129,16 @@ export function useArtifactView(options: {
   let lastRecoveryAt = 0
 
   function recoverIfDead(): void {
-    if (mounting.value) return
+    if (mounting.value || unmounted || veiled.value) return
     const status = session.value?.status
     if (!status || !(DEAD_STATUSES as readonly string[]).includes(status)) return
     if (Date.now() - lastRecoveryAt < RECOVERY_COOLDOWN_MS) return
     void remount()
   }
+
+  watch(veiled, (v) => {
+    if (!v) recoverIfDead()
+  })
 
   watch(
     [artifactId, version],
@@ -179,6 +198,8 @@ export function useArtifactView(options: {
   })
 
   onBeforeUnmount(() => {
+    unmounted = true
+    mountGen++
     // Closing the panel tears the view down — unlike PreviewPanel there is no
     // dev server to keep warm, and a stranded overlay would paint over whatever
     // takes the panel's place.

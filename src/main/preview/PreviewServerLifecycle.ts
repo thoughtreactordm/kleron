@@ -28,6 +28,9 @@ const URL_DETECTION_TIMEOUT_MS = 30_000
 type LifecycleEvents = Omit<PreviewSessionEvents, 'failSession'>
 
 export class PreviewServerLifecycle {
+  /** In-flight wake promises per session, so concurrent wake calls coalesce cleanly. */
+  private readonly pendingWakes = new Map<string, Promise<PreviewSession>>()
+
   constructor(
     private readonly records: Map<string, InternalPreviewSessionRecord>,
     private readonly view: PreviewViewHost,
@@ -465,7 +468,7 @@ export class PreviewServerLifecycle {
       throw new Error(`[PreviewSessionManager.sleep] no session with id="${sessionId}"`)
     }
     const { session } = record
-    if (session.status === 'sleeping') return
+    if (session.status === 'sleeping' || session.status === 'stopped') return
 
     if (session.status !== 'ready') {
       throw new Error(
@@ -490,11 +493,16 @@ export class PreviewServerLifecycle {
    * the least-recently-active ready session is slept first.
    */
   async wake(sessionId: string): Promise<PreviewSession> {
+    const inFlight = this.pendingWakes.get(sessionId)
+    if (inFlight) return inFlight
+
     const record = this.records.get(sessionId)
     if (!record) {
       throw new Error(`[PreviewSessionManager.wake] no session with id="${sessionId}"`)
     }
     const { session } = record
+
+    if (session.status === 'ready') return session
 
     if (session.status !== 'sleeping') {
       throw new Error(
@@ -508,21 +516,31 @@ export class PreviewServerLifecycle {
       )
     }
 
-    // Enforce the cap before waking so we never exceed it (see enforceSessionCap).
-    await this.enforceSessionCap(sessionId)
+    const work = (async (): Promise<PreviewSession> => {
+      // Enforce the cap before waking so we never exceed it (see enforceSessionCap).
+      await this.enforceSessionCap(sessionId)
 
-    const runId = record.runId
-    await this.view.mount(record, session.url)
+      // Re-check status after cap enforcement in case stop/crash landed meanwhile.
+      if (session.status !== 'sleeping' || !session.url) return session
 
-    // A stop, restart or crash may have landed during the mount (C4). Each of
-    // those disposes the view itself; just never overwrite it with `ready`.
-    if (session.status !== 'sleeping' || record.runId !== runId) return session
-    session.status = 'ready'
-    session.lastActiveAt = Date.now()
-    this.events.emitChanged(session)
-    startScreenshotCapture(record)
+      const runId = record.runId
+      await this.view.mount(record, session.url)
 
-    return session
+      // A stop, restart or crash may have landed during the mount (C4). Each of
+      // those disposes the view itself; just never overwrite it with `ready`.
+      if (session.status !== 'sleeping' || record.runId !== runId) return session
+      session.status = 'ready'
+      session.lastActiveAt = Date.now()
+      this.events.emitChanged(session)
+      startScreenshotCapture(record)
+
+      return session
+    })().finally(() => {
+      if (this.pendingWakes.get(sessionId) === work) this.pendingWakes.delete(sessionId)
+    })
+
+    this.pendingWakes.set(sessionId, work)
+    return work
   }
 
   /**

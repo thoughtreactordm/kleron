@@ -131,7 +131,9 @@ export function useNativeViewOverlay(options: {
 
   // The grid's own veil (spec-hub H21): a warm grid that isn't the shown
   // space's keeps its views alive but hidden. Outside a grid, the Hub's.
-  const veiled = useSpaceGrid()?.veiled ?? spaceVeiled
+  const grid = useSpaceGrid()
+  const veiled = grid?.veiled ?? spaceVeiled
+  const gridHidden = computed(() => (grid ? !grid.shown.value : false))
 
   /**
    * An open toast intersects this view's area. Only this view freezes: the
@@ -143,7 +145,8 @@ export function useNativeViewOverlay(options: {
   const { isSwapped, wantsSwap, screenshotUri } = useWebviewScreenSwap(sessionId, {
     manageVisibility: false,
     extraSwap: toastOverlap,
-    veiled
+    veiled,
+    gridHidden
   })
 
   /**
@@ -152,8 +155,17 @@ export function useNativeViewOverlay(options: {
    * session changes: main caches bounds per session record, so a fresh view
    * starts out knowing nothing.
    */
+  let pushedSessionId: string | null = null
   let pushedBounds: Rect | null = null
   let pushedVisible: boolean | null = null
+
+  function resetPushedFor(id: string): void {
+    if (pushedSessionId !== id) {
+      pushedSessionId = id
+      pushedBounds = null
+      pushedVisible = null
+    }
+  }
 
   /**
    * Push the area's rectangle to main.
@@ -164,6 +176,7 @@ export function useNativeViewOverlay(options: {
    * "preview off-screen on macOS" bug).
    */
   function reportBounds(id: string, next: Rect): void {
+    resetPushedFor(id)
     if (
       pushedBounds &&
       pushedBounds.x === next.x &&
@@ -178,6 +191,7 @@ export function useNativeViewOverlay(options: {
   }
 
   function pushVisible(id: string, next: boolean): void {
+    resetPushedFor(id)
     if (next === pushedVisible) return
     pushedVisible = next
     window.api.previewSetVisible(id, next)
@@ -206,6 +220,15 @@ export function useNativeViewOverlay(options: {
     const id = sessionId.value
     const el = areaRef.value
     if (!id || inPopout) return
+    // Veiled (hidden warm space, Hub overlay, or cold veil): take the native
+    // view down immediately without measuring a content-visibility:hidden DOM
+    // box, which can report 0×0 or stale bounds.
+    if (veiled.value) {
+      nativeViewRects.delete(id)
+      toastOverlap.value = false
+      pushVisible(id, false)
+      return
+    }
     if (!el) {
       nativeViewRects.delete(id)
       toastOverlap.value = false
@@ -220,9 +243,6 @@ export function useNativeViewOverlay(options: {
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
-    // Veiled, the view hides even without a still frame: the swap's
-    // frame-first rule would otherwise leave it painting over the Hub, or
-    // over another space's grid.
     const wanted = laidOut && !isSwapped.value && !veiled.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
@@ -233,8 +253,20 @@ export function useNativeViewOverlay(options: {
   let settleFrames = 0
   let rafId: number | null = null
 
+  function stopSettle(): void {
+    settleFrames = 0
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
+  }
+
   function pump(): void {
     rafId = null
+    if (veiled.value) {
+      settleFrames = 0
+      return
+    }
     sync()
     if (--settleFrames > 0) rafId = requestAnimationFrame(pump)
   }
@@ -246,6 +278,10 @@ export function useNativeViewOverlay(options: {
    */
   function scheduleSync(): void {
     sync()
+    if (veiled.value) {
+      stopSettle()
+      return
+    }
     settleFrames = SETTLE_FRAMES
     if (rafId === null) rafId = requestAnimationFrame(pump)
   }
@@ -302,8 +338,21 @@ export function useNativeViewOverlay(options: {
     () => scheduleSync()
   )
   // A grid going hidden is frozen right after its veil rises, which would
-  // hold the watcher above: take the view down now.
-  watch(veiled, (v) => v && sync(), { flush: 'sync' })
+  // hold the watcher above: stop any settle rAF loop and take the view down now.
+  // When unveiling, force a fresh push so rapid switches never leave the view
+  // blank due to stale renderer-side dedupe state.
+  watch(
+    veiled,
+    (v) => {
+      if (v) {
+        stopSettle()
+        sync()
+      } else {
+        forceSync()
+      }
+    },
+    { flush: 'sync' }
+  )
 
   // A session change (removal, repo switch, config switch) must take the old
   // view down: nothing else will, and it would keep painting over the panel.
@@ -317,8 +366,7 @@ export function useNativeViewOverlay(options: {
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', scheduleSync)
-    if (rafId !== null) cancelAnimationFrame(rafId)
-    rafId = null
+    stopSettle()
     resizeObserver?.disconnect()
     resizeObserver = null
     // A stranded overlay would paint over whatever takes the panel's place.
