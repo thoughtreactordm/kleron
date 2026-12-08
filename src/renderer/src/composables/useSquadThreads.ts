@@ -110,11 +110,15 @@ export function jobLineText(line: SquadJobLine, name: string): string {
     case 'started':
       return `${name} started: ${line.title}`
     case 'in-review':
-      return `${name} opened a PR: ${line.title}`
+      return line.prUrl
+        ? `${name} opened a PR: ${line.title}`
+        : `${name} moved to review: ${line.title}`
     case 'done':
       return `${name} finished: ${line.title}${line.note ? `\n\n${line.note}` : ''}`
     case 'stuck':
       return `${name} is stuck: ${line.title}${line.note ? ` (${line.note})` : ''}`
+    case 'checks-failed':
+      return `${name}: ${line.note ?? 'Checks failed'} — ${line.title}`
     case 'asked':
       return `${name} needs you: ${line.note ?? line.title}`
     case 'steered':

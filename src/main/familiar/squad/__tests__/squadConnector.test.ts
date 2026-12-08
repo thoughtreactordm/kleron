@@ -368,6 +368,7 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
       costBaseUsd: 0,
       paid: false,
       tries: 0,
+      verifyTries: 0,
       createdAt: 1_500
     })
     const recs: SquadAskRecord[] = []

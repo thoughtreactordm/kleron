@@ -26,15 +26,24 @@ import {
   LOST_AFTER_MS,
   PR_POLL_MS,
   SquadHost,
+  VERIFY_DIGEST_MAX,
   findPrUrl,
   resolveJobModel,
   weekStart,
   type JobChatState,
+  type PrFailedCheck,
+  type PrStateInfo,
   type SquadCaps,
   type SquadHostDeps
 } from '../SquadHost'
+import {
+  CI_LOG_TAIL_MAX,
+  extractFailedRunIds,
+  formatCiDigest,
+  parsePrViewOutput
+} from '../squadReviews'
 import { SquadMemory } from '../SquadMemory'
-import { MEMORY_BRIEF_CHARS } from '../jobBrief'
+import { MEMORY_BRIEF_CHARS, jobPrompt } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -109,8 +118,10 @@ interface Harness {
   /** What Send and Delete ran. */
   acted: { kind: 'post' | 'remove'; jobId: string; target: unknown; draft?: string }[]
   /** Each job's PR on GitHub, as the poll reads it. */
-  prs: Map<string, JobPrState>
+  prs: Map<string, JobPrState | PrStateInfo>
   prReads: number
+  /** Optional custom CI failure digest fetcher for `SquadReviews` tests (SH11). */
+  prCiDigest?: (job: Job, failedChecks: readonly PrFailedCheck[]) => Promise<string>
   /** Every state change, as `from>to`. */
   transitions: string[]
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
@@ -235,6 +246,7 @@ function harness(db = openDb()): Harness {
           self.prReads++
           return self.prs.get(j.id) ?? null
         },
+        ...(self.prCiDigest ? { prCiDigest: self.prCiDigest } : {}),
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
         ...(self.memory ? { memory: self.memory } : {}),
         now: () => clock
@@ -1013,18 +1025,16 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
   })
 })
 
-describe('landing on the workstream integration branch', () => {
-  async function finishCardJob(): Promise<Job> {
+describe('workstream integration branch & In Review entry (SH9)', () => {
+  async function finishCardJob(reply = 'Docked the tabs.'): Promise<Job> {
     const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
     h.chats.set('chat-1', {
-      report: { status: 'done', reply: 'Docked the tabs.' },
+      report: { status: 'done', reply },
       costUsd: 0.1,
-      lastReply: 'Docked the tabs.'
+      lastReply: reply
     })
     await h.host.pump()
-    // The landing runs off the pump: let it settle.
-    await vi.waitFor(() => expect(['running']).not.toContain(job(j.id).state))
     return job(j.id)
   }
 
@@ -1047,38 +1057,349 @@ describe('landing on the workstream integration branch', () => {
     expect(h.dispatched[0].worktree).not.toHaveProperty('base')
   })
 
-  it('a landed job is done, landed on its base', async () => {
+  it('finished card job with integrationBranch enters in-review without auto-landing to done (SH9)', async () => {
     h.cardBase = 'ws9/integration'
     h.landResult = { ok: true, moved: true }
-    const done = await finishCardJob()
-    expect(h.landed).toEqual([
-      { branch: done.branch, base: 'ws9/integration', worktree: done.worktree }
-    ])
-    expect(done).toMatchObject({ state: 'done', landedOn: 'ws9/integration', costUsd: 0.1 })
-    expect(done.prUrl).toBeUndefined()
+    const finished = await finishCardJob()
+    expect(h.landed).toEqual([])
+    expect(finished).toMatchObject({ state: 'in-review', base: 'ws9/integration', costUsd: 0.1 })
+    expect(finished.landedOn).toBeUndefined()
+    expect(finished.prUrl).toBeUndefined()
+    expect(h.transitions).toEqual(['queued>running', 'running>in-review'])
   })
 
-  it('a job with nothing to land is done without landing', async () => {
-    h.cardBase = 'ws9/integration'
-    h.landResult = { ok: true, moved: false }
-    const done = await finishCardJob()
-    expect(done.state).toBe('done')
-    expect(done.landedOn).toBeUndefined()
+  it('finished card job without integrationBranch or PR also enters in-review (SH9)', async () => {
+    const finished = await finishCardJob()
+    expect(finished).toMatchObject({ state: 'in-review', costUsd: 0.1 })
+    expect(finished.prUrl).toBeUndefined()
   })
+})
 
-  it('a refused landing is stuck with why, and a hint retries it in the same worktree', async () => {
-    h.cardBase = 'ws9/integration'
-    h.landResult = { ok: false, reason: 'It conflicts with ws9/integration', note: 'Rebase it.' }
-    const stuck = await finishCardJob()
-    expect(stuck).toMatchObject({ state: 'stuck', waitReason: 'It conflicts with ws9/integration' })
-    expect(h.store.openAsksFor(stuck.id, 'stuck')).toHaveLength(1)
-
-    h.host.retryJob(stuck.id, 'Rebase onto ws9/integration and fix the conflict.')
+describe('local Checks & GitHub Actions CI bounce-back (WS52-6, SH10, SH11)', () => {
+  async function cardInReview(opts: { base?: string; prUrl?: string } = {}): Promise<Job> {
+    if (opts.base) h.cardBase = opts.base
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
-    expect(h.dispatched.at(-1)?.worktree).toMatchObject({
-      path: stuck.worktree,
-      base: 'ws9/integration'
+    const reply = opts.prUrl ? `Opened ${opts.prUrl}` : 'Done with changes.'
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply },
+      costUsd: 0,
+      lastReply: reply
     })
+    await h.host.pump()
+    return job(j.id)
+  }
+
+  it('verifyFailed uses dedicated verifyTries, caps digest at 6000 chars, and resets verifyTries on pass', async () => {
+    const j = await cardInReview({ base: 'ws9/integration' })
+    expect(j.state).toBe('in-review')
+    expect(j.verifyTries).toBe(0)
+
+    // Digest longer than CHECKPOINT_MAX (2000) stays uncut up to VERIFY_DIGEST_MAX (6000).
+    const longDigest = `Checks failed: 1 of 2 (verify, 5s).\n${'x'.repeat(3_500)}`
+    h.host.verifyFailed(j.id, longDigest, { source: 'local' })
+    const retried = job(j.id)
+    expect(retried).toMatchObject({
+      state: 'queued',
+      tries: 0,
+      verifyTries: 1,
+      waitReason: 'Checks failed — retrying (attempt 2/3)'
+    })
+    expect(retried.verifyFailure?.source).toBe('local')
+    expect(retried.verifyFailure?.digest.length).toBe(longDigest.length)
+    expect(retried.verifyFailure?.digest).toContain('x'.repeat(3_500))
+
+    // Launching the retry injects the dedicated ## Checks failed section into the prompt.
+    await h.host.pump()
+    const prompt = h.dispatched.at(-1)!.prompt
+    expect(prompt).toContain('## Checks failed')
+    expect(prompt).toContain("Kleron's local checks")
+    expect(prompt).toContain('commit your fixes on your branch (do not push or open a PR)')
+    expect(prompt).toContain('x'.repeat(3_500))
+
+    // Familiar finishes again -> enters in-review and clears stale verifyFailure.
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply: 'Fixed lint.' },
+      costUsd: 0,
+      lastReply: 'Fixed lint.'
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('in-review')
+    expect(job(j.id).verifyFailure).toBeUndefined()
+    expect(job(j.id).verifyTries).toBe(1)
+
+    // Local checks pass -> resets verifyTries to 0.
+    h.host.verifyPassed(j.id)
+    expect(job(j.id).verifyTries).toBe(0)
+
+    // Digest over VERIFY_DIGEST_MAX (6000) is truncated cleanly.
+    const hugeDigest = 'z'.repeat(VERIFY_DIGEST_MAX + 500)
+    h.host.verifyFailed(j.id, hugeDigest, { source: 'local' })
+    expect(job(j.id).verifyFailure?.digest.length).toBe(VERIFY_DIGEST_MAX + 1)
+    expect(job(j.id).verifyFailure?.digest.endsWith('…')).toBe(true)
+  })
+
+  it('sticks with a Needs You ask once verifyTries reaches maxTries, independent of turn tries', async () => {
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/42' })
+    // Simulate prior turn crashes: tries=2 should NOT exhaust verifyTries.
+    h.store.updateJob(j.id, { tries: 2 })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'queued', tries: 2, verifyTries: 1 })
+    h.store.updateJob(j.id, { state: 'in-review' })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'queued', tries: 2, verifyTries: 2 })
+    h.store.updateJob(j.id, { state: 'in-review' })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'stuck', tries: 2, verifyTries: 3 })
+    expect(h.store.openAsksFor(j.id, 'stuck')).toHaveLength(1)
+  })
+
+  it('formats ## Checks failed for GitHub Actions CI with SHA and hint', () => {
+    const prompt = jobPrompt({
+      id: 'j1',
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      trigger: 'agent-todo',
+      title: 'Fix CI',
+      brief: '# Job brief\n\nDo the work.',
+      branch: 'pip/fix-ci',
+      worktree: '/wt/pip-fix-ci',
+      chatId: 'chat-1',
+      state: 'queued',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      verifyTries: 1,
+      verifyFailure: {
+        source: 'github-ci',
+        sha: 'abcdef1234567890',
+        digest: 'GitHub Actions CI failed: 1 check failed (test).\nFAIL src/foo.test.ts',
+        at: NOW
+      },
+      hint: 'Check the macOS path separator.',
+      createdAt: NOW,
+      startedAt: NOW
+    })
+    expect(prompt).toContain('## Checks failed')
+    expect(prompt).toContain('GitHub Actions CI failed on your pull request (commit `abcdef1`)')
+    expect(prompt).toContain('commit and push your fixes to your branch')
+    expect(prompt).toContain('FAIL src/foo.test.ts')
+    expect(prompt).toContain('Check the macOS path separator.')
+    expect(prompt).not.toContain('## Picking back up')
+  })
+
+  it('SquadReviews ignores pending CI checks, bounces once per failing SHA, and bounds by maxTries (SH11)', async () => {
+    const digestCalls: { jobId: string; checks: readonly PrFailedCheck[] }[] = []
+    h.prCiDigest = async (j, checks) => {
+      digestCalls.push({ jobId: j.id, checks })
+      return `GitHub Actions CI failed: ${checks.map((c) => c.name).join(', ')}\nError: test failed`
+    }
+    h.host = h.make()
+
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/77' })
+    expect(j.state).toBe('in-review')
+
+    // 1. Pending check alongside a failure -> wait for all checks to finish.
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-1111111',
+      pending: true,
+      failedChecks: [{ name: 'test', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id).state).toBe('in-review')
+    expect(digestCalls).toHaveLength(0)
+
+    // 2. All checks finished with a failure -> bounces once for sha-1111111.
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-1111111',
+      pending: false,
+      failedChecks: [
+        {
+          name: 'test',
+          conclusion: 'FAILURE',
+          detailsUrl: 'https://github.com/acme/app/actions/runs/999/job/1'
+        }
+      ]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(digestCalls).toHaveLength(1)
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 1,
+      lastCiFailedSha: 'sha-1111111',
+      waitReason: 'Checks failed (GitHub Actions CI) — retrying (attempt 2/3)'
+    })
+    expect(job(j.id).verifyFailure).toMatchObject({
+      source: 'github-ci',
+      sha: 'sha-1111111',
+      digest: expect.stringContaining('Error: test failed')
+    })
+
+    // 3. Familiar finishes without pushing a new SHA -> polling same SHA does NOT double-bounce.
+    await h.host.pump()
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply: 'Still investigating.' },
+      costUsd: 0,
+      lastReply: 'Still investigating.'
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('in-review')
+    // Local checks passing while awaiting a new green remote SHA must NOT reset verifyTries.
+    h.host.verifyPassed(j.id)
+    expect(job(j.id).verifyTries).toBe(1)
+
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id).state).toBe('in-review')
+    expect(digestCalls).toHaveLength(1)
+
+    // 4. Familiar pushes sha-2222222 which also fails -> bounces (verifyTries: 2).
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-2222222',
+      pending: false,
+      failedChecks: [{ name: 'test', conclusion: 'TIMED_OUT' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 2,
+      lastCiFailedSha: 'sha-2222222'
+    })
+
+    // 5. Familiar pushes sha-3333333 which fails -> exhausts maxTries (3) -> stuck + ask.
+    await h.host.pump()
+    h.store.updateJob(j.id, { state: 'in-review' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-3333333',
+      pending: false,
+      failedChecks: [{ name: 'test', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({
+      state: 'stuck',
+      verifyTries: 3,
+      lastCiFailedSha: 'sha-3333333'
+    })
+    expect(h.store.openAsksFor(j.id, 'stuck')).toHaveLength(1)
+  })
+
+  it('SquadReviews resets verifyTries when CI passes on a new SHA and tolerates prCiDigest errors', async () => {
+    h.prCiDigest = async () => {
+      throw new Error('gh log fetch timed out')
+    }
+    h.host = h.make()
+
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/88' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-bad',
+      pending: false,
+      failedChecks: [{ name: 'lint', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    // Fallback digest still bounces cleanly even though prCiDigest threw.
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 1,
+      lastCiFailedSha: 'sha-bad'
+    })
+    expect(job(j.id).verifyFailure?.digest).toContain('lint: FAILURE')
+
+    // New commit passes CI -> resets verifyTries and lastCiFailedSha.
+    await h.host.pump()
+    h.store.updateJob(j.id, { state: 'in-review' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-good',
+      pending: false,
+      failedChecks: []
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({ state: 'in-review', verifyTries: 0 })
+    expect(job(j.id).lastCiFailedSha).toBeUndefined()
+  })
+
+  it('parsePrViewOutput, extractFailedRunIds and formatCiDigest handle GitHub CLI JSON and cap logs', () => {
+    const parsed = parsePrViewOutput(
+      JSON.stringify({
+        state: 'OPEN',
+        headRefOid: 'abc12345',
+        statusCheckRollup: [
+          {
+            __typename: 'CheckRun',
+            name: 'typecheck',
+            status: 'COMPLETED',
+            conclusion: 'SUCCESS'
+          },
+          {
+            __typename: 'CheckRun',
+            name: 'test',
+            status: 'COMPLETED',
+            conclusion: 'FAILURE',
+            detailsUrl: 'https://github.com/acme/app/actions/runs/123456/job/789'
+          },
+          {
+            __typename: 'StatusContext',
+            context: 'ci/external',
+            state: 'ERROR',
+            targetUrl: 'https://ci.example.com/1'
+          }
+        ]
+      })
+    )
+    expect(parsed).toEqual({
+      state: 'open',
+      headSha: 'abc12345',
+      pending: false,
+      failedChecks: [
+        {
+          name: 'test',
+          conclusion: 'FAILURE',
+          detailsUrl: 'https://github.com/acme/app/actions/runs/123456/job/789'
+        },
+        {
+          name: 'ci/external',
+          conclusion: 'ERROR',
+          detailsUrl: 'https://ci.example.com/1'
+        }
+      ]
+    })
+
+    expect(extractFailedRunIds(parsed!.failedChecks!)).toEqual(['123456'])
+
+    const pending = parsePrViewOutput(
+      JSON.stringify({
+        state: 'OPEN',
+        headRefOid: 'abc12345',
+        statusCheckRollup: [{ name: 'build', status: 'IN_PROGRESS', conclusion: '' }]
+      })
+    )
+    expect(pending?.pending).toBe(true)
+    expect(pending?.failedChecks).toEqual([])
+
+    const longLog = `${'a'.repeat(CI_LOG_TAIL_MAX + 1_000)}TAIL_MARKER`
+    const digest = formatCiDigest(parsed!.failedChecks!, 'test\tfail\t10s', [
+      { runId: '123456', text: longLog }
+    ])
+    expect(digest).toContain('GitHub Actions CI failed: 2 checks failed (test, ci/external).')
+    expect(digest).toContain('test\tfail\t10s')
+    expect(digest).toContain('TAIL_MARKER')
+    expect(digest).toContain('truncated to last')
   })
 })
 
@@ -1221,6 +1542,7 @@ describe('memory (WS37-19)', () => {
         costBaseUsd: 0,
         paid: false,
         tries: 0,
+        verifyTries: 0,
         createdAt: clock + i,
         startedAt: clock + i
       })
@@ -1676,6 +1998,7 @@ describe('resolveJobModel & Squad model/effort dispatch (WS52-3)', () => {
       costBaseUsd: 0,
       paid: true,
       tries: 0,
+      verifyTries: 0,
       createdAt: NOW
     })
 

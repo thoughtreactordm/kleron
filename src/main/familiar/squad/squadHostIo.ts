@@ -8,7 +8,7 @@ import { execFile } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { HUB_JOB_SPACE, type Job, type JobPrState } from '../../../shared/familiar/squad'
+import { HUB_JOB_SPACE, type Job } from '../../../shared/familiar/squad'
 import { AGENT_TODO_STATUS, type KanbanCard } from '../../../shared/kanban'
 import { settingsService } from '../../services/SettingsService'
 import { agentSessionService } from '../../services/AgentSessionService'
@@ -25,9 +25,22 @@ import { getSpacePmRoot, listLiveSpaces } from '../../services/projectState'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
 import { dispatchReport, getHubChatsBackend, type DispatchedChat } from '../../kleron-tools/hub'
 import { spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
-import { runGh } from '../github'
+import { runGh, type RunGhFn } from '../github'
 import { postCommand } from './squadAsks'
-import type { HandoffInput, JobChatState, SquadAskActions, SquadCard } from './squadHostTypes'
+import type {
+  HandoffInput,
+  JobChatState,
+  PrFailedCheck,
+  PrStateInfo,
+  SquadAskActions,
+  SquadCard
+} from './squadHostTypes'
+import {
+  extractFailedRunIds,
+  formatCiDigest,
+  formatFailedChecksFallback,
+  parsePrViewOutput
+} from './squadReviews'
 import type { BriefAttention } from './crossSpaceBrief'
 import type { RoutingCard } from './SquadRouting'
 import { squadWorktreeOf } from './squadHooks'
@@ -256,17 +269,56 @@ function git(args: string[], cwd: string): Promise<void> {
   })
 }
 
-/** Where a job's PR stands, from `gh pr view` (R27). Throws when gh can't say. */
-export async function readPrState(job: Job): Promise<JobPrState | null> {
+/**
+ * Run `gh` best-effort: `gh pr checks` exits non-zero when checks fail even
+ * though stdout carries the check table, and log fetches may fail transiently.
+ */
+async function runGhBestEffort(args: string[], cwd: string, gh: RunGhFn): Promise<string> {
+  try {
+    return await gh(args, cwd)
+  } catch (err) {
+    const cause = (err as { cause?: { stdout?: string } })?.cause
+    if (typeof cause?.stdout === 'string' && cause.stdout.trim()) return cause.stdout
+    return ''
+  }
+}
+
+/** Where a job's PR and GitHub Actions checks stand, from `gh pr view` (R27, SH11). Throws when gh can't say. */
+export async function readPrState(job: Job, gh: RunGhFn = runGh): Promise<PrStateInfo | null> {
   if (!job.prUrl) return null
-  const out = await runGh(
-    ['pr', 'view', job.prUrl, '--json', 'state', '--jq', '.state'],
+  const out = await gh(
+    ['pr', 'view', job.prUrl, '--json', 'state,headRefOid,statusCheckRollup'],
     jobCheckout(job)
   )
-  const state = out.trim().toUpperCase()
-  if (state === 'MERGED') return 'merged'
-  if (state === 'CLOSED') return 'closed'
-  return state === 'OPEN' ? 'open' : null
+  return parsePrViewOutput(out)
+}
+
+/**
+ * Fetch a concise, capped CI failure digest for `job`'s open PR via
+ * `gh pr checks` + `gh run view <runId> --log-failed` (SH11). Tolerates
+ * log-fetch errors gracefully so polling never fails.
+ */
+export async function readPrCiDigest(
+  job: Job,
+  failedChecks: readonly PrFailedCheck[],
+  gh: RunGhFn = runGh
+): Promise<string> {
+  if (!job.prUrl) return formatFailedChecksFallback(failedChecks)
+  let cwd: string
+  try {
+    cwd = jobCheckout(job)
+  } catch {
+    // Space gone or unreadable: still return the rollup summary without failing the poll.
+    return formatFailedChecksFallback(failedChecks)
+  }
+  const checksSummary = await runGhBestEffort(['pr', 'checks', job.prUrl], cwd, gh)
+  const runIds = extractFailedRunIds(failedChecks).slice(0, 2)
+  const logs: { runId: string; text: string }[] = []
+  for (const runId of runIds) {
+    const text = await runGhBestEffort(['run', 'view', runId, '--log-failed'], cwd, gh)
+    if (text.trim()) logs.push({ runId, text })
+  }
+  return formatCiDigest(failedChecks, checksSummary, logs)
 }
 
 /** What Send and Delete run, as you, from the host (§6.2). */

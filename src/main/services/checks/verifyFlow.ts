@@ -28,8 +28,16 @@ export const TODO_STATUS = 'todo'
 
 /** The squad's side of a card it is working (registered while the squad runs). */
 export interface VerifySquadHook {
-  /** The finished job behind `cardId`, and its worktree, or null when no squad job owns it. */
-  jobFor(pmRoot: string, cardId: string): { jobId: string; dir: string | null } | null
+  /**
+   * The job behind `cardId`, and its worktree, or null when no squad job owns it.
+   * `running: true` means the Familiar is still mid-turn; VerifyFlow defers until it settles (SH10).
+   */
+  jobFor(
+    pmRoot: string,
+    cardId: string
+  ): { jobId: string; dir: string | null; running?: boolean } | null
+  /** Checks passed: reset check-failure retry count on the squad job (SH10). */
+  passed?(jobId: string): void
   /** Checks failed: the job takes the digest as its next brief, or is stuck when its tries run out. */
   failed(jobId: string, digest: string): void
 }
@@ -70,6 +78,8 @@ export class VerifyFlow {
   private squad: VerifySquadHook | null = null
   /** Cards whose run is in flight: a second move in doesn't start another. */
   private readonly running = new Set<string>()
+  /** Cards whose verify run was deferred while a squad job was still running (SH10). */
+  private readonly deferred = new Map<string, { pmRoot: string; cardId: string }>()
   /** Chat cards' failures in a row (squad jobs count theirs as tries). */
   private readonly streaks = new Map<string, number>()
   /** Chat cards past VERIFY_MAX_FAILURES, waiting on one of the three ways out. */
@@ -79,6 +89,23 @@ export class VerifyFlow {
 
   setSquad(hook: VerifySquadHook | null): void {
     this.squad = hook
+    if (!hook) this.deferred.clear()
+  }
+
+  /** Whether verification for `(pmRoot, cardId)` is deferred until its running squad job settles. */
+  isDeferred(pmRoot: string, cardId: string): boolean {
+    for (const entry of this.deferred.values()) {
+      if (entry.pmRoot === pmRoot && entry.cardId === cardId) return true
+    }
+    return false
+  }
+
+  /** Run a verification that was deferred while `jobId` was still running (SH10). */
+  resumeDeferred(jobId: string): Promise<void> | null {
+    const pending = this.deferred.get(jobId)
+    if (!pending) return null
+    this.deferred.delete(jobId)
+    return this.start(pending.pmRoot, pending.cardId)
   }
 
   /** Whether finishing a card in `pmRoot` goes through Verify (K42: only with checks.json). */
@@ -101,6 +128,11 @@ export class VerifyFlow {
     const key = keyOf(pmRoot, cardId)
     if (this.running.has(key)) return null
     const squadJob = this.squad?.jobFor(pmRoot, cardId) ?? null
+    if (squadJob?.running) {
+      this.deferred.set(squadJob.jobId, { pmRoot, cardId })
+      return null
+    }
+    if (squadJob) this.deferred.delete(squadJob.jobId)
     const chat = squadJob ? null : this.deps.chatFor(pmRoot, cardId)
     const owner: Owner = squadJob
       ? { kind: 'squad', jobId: squadJob.jobId }
@@ -133,6 +165,7 @@ export class VerifyFlow {
     if (run.status === 'passed') {
       this.streaks.delete(key)
       this.stuck.delete(key)
+      if (owner.kind === 'squad') this.squad?.passed?.(owner.jobId)
       this.deps.reachedReview(card, pmRoot)
       return
     }

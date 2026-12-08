@@ -54,6 +54,7 @@ import {
   readBoard,
   readCard,
   readJobChat,
+  readPrCiDigest,
   readPrState,
   spaceRootOf,
   updateBoardCard
@@ -68,7 +69,6 @@ import { SquadStore, type FamiliarDb } from './SquadStore'
 import { historyCutoff } from '../../services/historyRetention'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
 import { releaseSquadHooks } from './squadHooks'
-import { landOnBase } from './landJob'
 import { verifyFlow } from '../../services/checks/verifyFlowMain'
 import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 import { handleIpc } from '../../ipc/typedIpc'
@@ -344,10 +344,10 @@ function startSquad(): Running {
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     endChat: (chatId) => agentSessionService.stop(chatId),
     releaseWorktree: releaseSquadHooks,
-    land: (job) => landOnBase(job.worktree, job.branch, job.base),
     usage: getProviderUsageService(),
     act: askActions,
     prState: readPrState,
+    prCiDigest: readPrCiDigest,
     onChange: () => {
       reconcileSoon()
       chatApp.syncSoon()
@@ -359,6 +359,7 @@ function startSquad(): Running {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
       pings.jobChanged(job, from)
+      if (from === 'running' && job.state === 'in-review') verifyFlow.resumeDeferred(job.id)
       if (from === 'running' && job.state !== 'running') chatApp.flushJob(job.id)
       if (isHubJob(job) && job.state === 'done' && from === 'running') deliverBrief(job)
     },
@@ -380,7 +381,6 @@ function startSquad(): Running {
     board: readBoard,
     moveCard: moveBoardCard,
     updateCard: updateBoardCard,
-    verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     claimCard: claimBoardCard,
     decide: (req) =>
       getDecisionService().decide({
@@ -483,16 +483,27 @@ function startSquad(): Running {
   setSquadReadOnlyCheck(
     (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
   )
-  // Verify (WS43-9): a finished job's card runs its checks in the job's worktree; a fail re-briefs it.
+  // Verify (WS43-9, SH10): a finished job's card runs its checks in the job's worktree; a fail re-briefs it.
   verifyFlow.setSquad({
     jobFor: (pmRoot, cardId) => {
+      const targetRoot = path.resolve(pmRoot)
       const job = store
-        .listJobs(['in-review', 'done'])
-        .filter((j) => j.cardId === cardId && spaceRootOf(j.spaceId) === pmRoot)
+        .listJobs(['running', 'in-review', 'done'])
+        .filter((j) => {
+          if (j.cardId !== cardId) return false
+          const root = spaceRootOf(j.spaceId)
+          return root !== null && path.resolve(root) === targetRoot
+        })
         .pop()
-      return job ? { jobId: job.id, dir: jobCheckout(job) } : null
+      if (!job) return null
+      return {
+        jobId: job.id,
+        dir: jobCheckout(job),
+        ...(job.state === 'running' ? { running: true } : {})
+      }
     },
-    failed: (jobId, digest) => host.verifyFailed(jobId, digest)
+    passed: (jobId) => host.verifyPassed(jobId),
+    failed: (jobId, digest) => host.verifyFailed(jobId, digest, { source: 'local' })
   })
   return {
     roster,

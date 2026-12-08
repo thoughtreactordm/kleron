@@ -96,11 +96,6 @@ export interface SquadRoutingDeps {
     cardId: string,
     patch: { branch?: string; prUrl?: string }
   ): Promise<void>
-  /**
-   * Whether the space's finished cards go through Verify (a `checks.json`,
-   * K42). Moving a card there runs its checks; absent means straight to review.
-   */
-  verifies?(spaceId: string): boolean
   /** Check a card out to a chat, as `kleron_kanban_assign_to_me` does: a taken-over job's card is yours (U14). */
   claimCard?(spaceId: string, cardId: string, chatId: string): void
   /**

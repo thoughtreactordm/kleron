@@ -34,6 +34,26 @@
       v-html="resultHtml"
     />
     <!-- eslint-enable vue/no-v-html -->
+    <UCollapsible
+      v-if="failureDetail"
+      v-model:open="detailOpen"
+      class="ms-6"
+    >
+      <UButton
+        :label="failureHeadline"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :trailing-icon="detailOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        class="max-w-full justify-start px-1 text-left text-xs text-muted"
+        :ui="{ label: 'truncate' }"
+      />
+      <template #content>
+        <pre
+          class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-elevated p-2 font-mono text-xs text-muted"
+          >{{ failureDetail }}</pre>
+      </template>
+    </UCollapsible>
     <div
       v-if="hasDetails"
       class="ms-6 flex min-w-0 items-center gap-2"
@@ -76,7 +96,7 @@
  * steered. It links the job chat and any PR, and keeps those links through the
  * thread's compaction.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { SquadJobLine, SquadJobLineEvent } from '@shared/familiar/squadThread'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { renderMarkdown } from '@renderer/utils/markdown'
@@ -129,15 +149,29 @@ const LOOK: Record<
     iconClass: 'text-muted',
     badge: 'You took over',
     color: 'neutral'
+  },
+  'checks-failed': {
+    icon: 'i-lucide-rotate-ccw',
+    iconClass: 'text-warning',
+    badge: 'Checks failed',
+    color: 'warning'
   }
 }
 
 const look = computed(() => LOOK[props.line.event])
+const detailOpen = ref(false)
 
 /** What a job with no card found, in the thread where you read it (R30). */
 const resultHtml = computed(() =>
   props.line.event === 'done' && props.line.note ? renderMarkdown(props.line.note) : ''
 )
+
+/** Expandable failure digest for `checks-failed` lines (SH10, SH11). */
+const failureDetail = computed(() =>
+  props.line.event === 'checks-failed' && props.line.detail?.trim() ? props.line.detail.trim() : ''
+)
+
+const failureHeadline = computed(() => failureDetail.value.split('\n')[0] || 'Show failure details')
 
 /** The branch says where a job works: worth showing when it starts. */
 const showBranch = computed(() => props.line.event === 'started')
@@ -157,6 +191,7 @@ const text = computed(() => {
   if (event === 'asked') return note ?? title
   if (event === 'steered') return `You told “${title}”: ${note ?? ''}`
   if (event === 'stuck' && note) return `${title}: ${note}`
+  if (event === 'checks-failed') return note ? `${title} · ${note}` : `${title} · Checks failed`
   return title
 })
 </script>

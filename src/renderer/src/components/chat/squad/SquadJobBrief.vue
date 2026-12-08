@@ -69,6 +69,7 @@ const SECTIONS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^## Where this card came from$/m, () => 'hand-off'],
   [/^## Memory$/m, () => 'memory'],
   [/^## Picking back up$/m, () => 'where it got to'],
+  [/^## Checks failed$/m, () => 'checks failed'],
   [/^It got stuck, and the user's hint/m, () => 'your hint']
 ]
 

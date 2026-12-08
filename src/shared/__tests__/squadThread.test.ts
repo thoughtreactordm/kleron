@@ -25,6 +25,13 @@ describe('jobLineEvent', () => {
     expect(jobLineEvent('running', 'parked', true)).toBe('started')
   })
 
+  it('posts checks-failed when an in-review or done job bounces back to queued (SH10, SH11)', () => {
+    expect(jobLineEvent('queued', 'in-review')).toBe('checks-failed')
+    expect(jobLineEvent('queued', 'done')).toBe('checks-failed')
+    expect(jobLineEvent('queued', 'running')).toBeNull()
+    expect(jobLineEvent('queued', 'stuck')).toBeNull()
+  })
+
   it('posts the ends and stuck, and nothing for a park or no change', () => {
     expect(jobLineEvent('in-review', 'running')).toBe('in-review')
     expect(jobLineEvent('done', 'in-review')).toBe('done')
@@ -54,6 +61,24 @@ describe('jobLine', () => {
       chatId: 'c1',
       branch: 'pip/ws9-4-dock-tabs',
       at: 5
+    })
+    expect(
+      jobLine(job, 'checks-failed', {
+        note: 'Checks failed — retrying (attempt 2/3)',
+        detail: '✗ lint',
+        at: 9
+      })
+    ).toEqual({
+      jobId: 'j1',
+      familiar: 'pip',
+      event: 'checks-failed',
+      title: 'Dock tabs',
+      spaceId: 's1',
+      chatId: 'c1',
+      branch: 'pip/ws9-4-dock-tabs',
+      note: 'Checks failed — retrying (attempt 2/3)',
+      detail: '✗ lint',
+      at: 9
     })
   })
 })

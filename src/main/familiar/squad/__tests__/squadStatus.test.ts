@@ -40,6 +40,7 @@ const job = (patch: Partial<Job>): Job => ({
   costBaseUsd: 0,
   paid: false,
   tries: 0,
+  verifyTries: 0,
   createdAt: NOW,
   ...patch
 })

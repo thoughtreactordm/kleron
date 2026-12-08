@@ -16,7 +16,6 @@ import {
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { HubDispatchOutcome } from '../../kleron-tools/hub'
 import { jobPrompt } from './jobBrief'
-import type { LandResult } from './landJob'
 import type { SquadAllowance } from './squadAllowance'
 import type { SquadAskFlow } from './squadHostAsks'
 import {
@@ -132,16 +131,12 @@ export interface PumpParts {
   launchBrief(job: Job): Promise<string>
 }
 
-type Land = NonNullable<HostCore['deps']['land']>
-
 export class SquadPump {
   private timer: ReturnType<typeof setInterval> | null = null
   private pumping: Promise<void> | null = null
   private again = false
   /** When each running job's chat was first found unreadable. */
   private readonly unseen = new Map<string, number>()
-  /** Finished jobs whose branch is landing on their base right now. */
-  private readonly landing = new Set<string>()
 
   constructor(
     private readonly core: HostCore,
@@ -260,7 +255,7 @@ export class SquadPump {
   private pollRunning(): void {
     const now = (): number => this.core.now()
     for (const job of this.deps.store.listJobs(['running'])) {
-      if (!job.chatId || this.landing.has(job.id)) continue
+      if (!job.chatId) continue
       const chat = this.deps.readChat(job.chatId)
       if (!chat) {
         // A chat a beat old, or in a space mid-switch, can be briefly unreadable.
@@ -297,19 +292,18 @@ export class SquadPump {
           this.finishHubJob(job, report.reply ?? chat.lastReply, progress)
           continue
         }
-        const { land } = this.deps
-        if (job.base && job.worktree && land) {
-          this.landing.add(job.id)
-          void this.land(land, { ...job, base: job.base, worktree: job.worktree }, progress)
-          continue
-        }
         // A run Verify sent back keeps the PR it already opened.
         const prUrl = findPrUrl(report.reply ?? chat.lastReply ?? '') ?? job.prUrl
+        // Finished card jobs (with OR without workstream `integrationBranch` / `job.base`)
+        // always enter `in-review` so VerifyFlow runs `.kleron/checks.json` in `job.worktree`
+        // and passing cards stay in In Review awaiting merge / human sign-off (SH9).
+        const nextState = job.cardId || prUrl ? 'in-review' : 'done'
         this.core.update(job.id, {
           ...progress,
-          state: prUrl ? 'in-review' : 'done',
+          state: nextState,
           prUrl,
           prState: prUrl ? (job.prState ?? 'open') : null,
+          verifyFailure: null,
           waitReason: null,
           endedAt: now()
         })
@@ -366,45 +360,6 @@ export class SquadPump {
     this.core.update(job.id, {
       ...progress,
       state: 'done',
-      waitReason: null,
-      endedAt: this.core.now()
-    })
-  }
-
-  /**
-   * Land a finished job on its base. Landed (or with nothing to land), it is
-   * done; refused (a conflict, a change of yours in the way), it is stuck with
-   * why, and a retry with a hint gives it the chance to fix that.
-   */
-  private async land(
-    land: Land,
-    job: Job & { base: string; worktree: string },
-    progress: JobPatch
-  ): Promise<void> {
-    let result: LandResult
-    try {
-      result = await land(job)
-    } catch (err) {
-      // surfaced: becomes a refused LandResult, so the job sticks with this reason
-      const why = err instanceof Error ? err.message : String(err)
-      result = {
-        ok: false,
-        reason: `Landing on ${job.base} failed`,
-        note: `"${job.title}" finished, but landing it on ${job.base} failed: ${why}`
-      }
-    } finally {
-      this.landing.delete(job.id)
-    }
-    // It may have moved on (taken over, stopped) while git ran.
-    if (this.deps.store.getJob(job.id)?.state !== 'running') return
-    if (!result.ok) {
-      this.core.stick(job, result.reason, `"${job.title}": ${result.note}`, progress)
-      return
-    }
-    this.core.update(job.id, {
-      ...progress,
-      state: 'done',
-      ...(result.moved ? { landedOn: job.base } : {}),
       waitReason: null,
       endedAt: this.core.now()
     })

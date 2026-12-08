@@ -16,6 +16,7 @@ import {
   type Job,
   type JobPrState,
   type JobState,
+  type JobVerifySource,
   type ParsedFamiliarAgent,
   type SquadAskRecord,
   type SquadColumnTrigger,
@@ -106,6 +107,29 @@ export interface JobChatState {
   lastReply: string | null
 }
 
+/** A single failing check reported in GitHub's `statusCheckRollup` (SH11). */
+export interface PrFailedCheck {
+  name: string
+  conclusion: string
+  detailsUrl?: string
+}
+
+/** Rich PR status returned by `readPrState()` (`gh pr view --json state,headRefOid,statusCheckRollup`, SH11). */
+export interface PrStateInfo {
+  state: JobPrState
+  headSha?: string
+  /** True when at least one check is still queued/in-progress/pending. */
+  pending?: boolean
+  /** Completed failing checks (`FAILURE`, `TIMED_OUT`, `ACTION_REQUIRED`, etc.). */
+  failedChecks?: PrFailedCheck[]
+}
+
+/** Options passed to `SquadHost.verifyFailed()` (SH10, SH11). */
+export interface VerifyFailedOptions {
+  source?: JobVerifySource
+  sha?: string
+}
+
 export interface SquadHostDeps {
   store: SquadStore
   squad(): SquadSnapshot
@@ -166,10 +190,16 @@ export interface SquadHostDeps {
   /** The squad's memory (§9). Without it, remember and recall say memory is off. */
   memory?: SquadMemory
   /**
-   * Where an in-review job's PR stands on GitHub (R27); null when GitHub can't
-   * say. Without it, a PR stays in review until you end the job yourself.
+   * Where an in-review job's PR stands on GitHub (R27, SH11); null when GitHub can't
+   * say. Accepts either a plain `JobPrState` or rich `PrStateInfo` with CI checks.
+   * Without it, a PR stays in review until you end the job yourself.
    */
-  prState?(job: Job): Promise<JobPrState | null>
+  prState?(job: Job): Promise<JobPrState | PrStateInfo | null>
+  /**
+   * Fetch a concise, capped GitHub Actions CI failure digest for `job`'s PR (SH11).
+   * Optional: falls back to a formatted summary of `failedChecks` when absent.
+   */
+  prCiDigest?(job: Job, failedChecks: readonly PrFailedCheck[]): Promise<string>
   now?: () => number
   /** Called after any job or pause changes. */
   onChange?: () => void
@@ -228,6 +258,8 @@ export interface HostCore {
   update(id: string, patch: JobPatch): Job | null
   /** End a job as stuck, its stuck ask in Needs you first (U17). */
   stick(job: Job, waitReason: string, note: string, patch?: JobPatch): void
+  /** Bounce a job back after local checks or GitHub Actions CI fail (SH10, SH11). */
+  verifyFailed(id: string, digest: string, opts?: VerifyFailedOptions): void
   /** Read running jobs, then start what the caps allow. */
   pump(): Promise<void>
   /** A Familiar's display name, or its id. */
@@ -244,6 +276,9 @@ export const LOST_AFTER_MS = 2 * 60_000
 
 /** The checkpoint keeps this much of the latest reply. */
 export const CHECKPOINT_MAX = 2_000
+
+/** Check-failure digests keep up to this many characters (uncut ~40-line digests, SH10). */
+export const VERIFY_DIGEST_MAX = 6_000
 
 export const truncate = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text

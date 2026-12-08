@@ -159,7 +159,7 @@ function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): stri
   if (base) {
     return [
       unattended,
-      `- Your branch was cut from \`${base}\`, this workstream's integration branch, and your work lands there. Commit it on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron fast-forwards \`${base}\` to your branch.`,
+      `- Your branch was cut from \`${base}\`, this workstream's integration branch. Commit your work on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron moves the card to In Review and runs checks on your branch.`,
       '- Leave nothing uncommitted: work left out of a commit is left behind.',
       ...checks
     ]
@@ -357,10 +357,37 @@ export function withSection(brief: string, section: readonly string[]): string {
 }
 
 /**
- * The prompt for a job's next attempt. One that ran before (cut off by a quit,
- * a pause or a failed turn) picks up in the same worktree, told where it got to.
+ * The prompt for a job's next attempt. Check/CI failures get a dedicated
+ * `## Checks failed` section with the full digest (SH10, SH11); other resumed
+ * attempts (cut off by a quit, a pause or a failed turn) pick up in the same
+ * worktree, told where they got to.
  */
 export function jobPrompt(job: Job): string {
+  if (job.verifyFailure) {
+    const { digest, source, sha } = job.verifyFailure
+    const isCi = source === 'github-ci'
+    const what = isCi
+      ? `GitHub Actions CI failed on your pull request${sha ? ` (commit \`${sha.slice(0, 7)}\`)` : ''}.`
+      : "Kleron's local checks (`.kleron/checks.json`) failed when this card entered In Review."
+    const finishAction = job.base
+      ? 'commit your fixes on your branch (do not push or open a PR)'
+      : 'commit and push your fixes to your branch'
+    const hint = job.hint?.trim()
+    return [
+      job.brief,
+      '',
+      '## Checks failed',
+      '',
+      what,
+      '',
+      job.worktree
+        ? `Your worktree and branch are as you left them. Inspect the errors below, fix them in your worktree, ${finishAction}, and finish your reply so Kleron moves the card back to In Review and re-runs checks.`
+        : `Inspect the errors below, fix them, ${finishAction}, and finish your reply so Kleron moves the card back to In Review and re-runs checks.`,
+      '',
+      digest.trim(),
+      ...(hint ? ['', "It got stuck, and the user's hint for this attempt is:", '', hint] : [])
+    ].join('\n')
+  }
   if (!job.startedAt) return job.brief
   const where = job.checkpoint?.summary.trim()
   return [

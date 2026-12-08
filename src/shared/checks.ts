@@ -211,6 +211,8 @@ export interface CheckRunStart {
   pmRoot?: string
   dir?: string
   checks?: string[]
+  /** Optional card id: when the card is currently in `in-review`, dispatches via `VerifyFlow` (SH10). */
+  cardId?: string
 }
 
 /** What `checks:latest` returns: the newest run per card and in the asked directory. */

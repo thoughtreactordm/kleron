@@ -150,6 +150,38 @@ describe('VerifyFlow', () => {
     expect(events).toEqual([])
   })
 
+  it('calls squad.passed when checks pass on a squad job and keeps card in In Review (SH10)', async () => {
+    const passed = vi.fn()
+    const failed = vi.fn()
+    flow.setSquad({ jobFor: () => ({ jobId: 'job-1', dir: '/wt/job' }), passed, failed })
+    next = Promise.resolve(makeRun('passed'))
+    await flow.start(ROOT, 'c1')
+    expect(runs[0].dir).toBe('/wt/job')
+    expect(passed).toHaveBeenCalledWith('job-1')
+    expect(failed).not.toHaveBeenCalled()
+    expect(cards.get('c1')!.status).toBe('in-review')
+  })
+
+  it('defers verification while a squad job is still running and runs in its worktree on settle (SH10)', async () => {
+    let jobRunning = true
+    const passed = vi.fn()
+    flow.setSquad({
+      jobFor: () => ({ jobId: 'job-1', dir: '/wt/job', running: jobRunning }),
+      passed,
+      failed: vi.fn()
+    })
+    expect(flow.start(ROOT, 'c1')).toBeNull()
+    expect(runs).toHaveLength(0)
+    expect(flow.isDeferred(ROOT, 'c1')).toBe(true)
+
+    jobRunning = false
+    next = Promise.resolve(makeRun('passed'))
+    await flow.resumeDeferred('job-1')
+    expect(flow.isDeferred(ROOT, 'c1')).toBe(false)
+    expect(runs).toEqual([{ dir: '/wt/job', pmRoot: ROOT, cardId: 'c1', stage: 'verify' }])
+    expect(passed).toHaveBeenCalledWith('job-1')
+  })
+
   it('ignores a run whose card left In Review meanwhile, and a cancelled run', async () => {
     let settle!: (run: CheckRun) => void
     next = new Promise((resolve) => (settle = resolve))

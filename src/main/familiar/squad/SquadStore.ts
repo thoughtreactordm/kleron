@@ -15,6 +15,7 @@ import type {
   JobParkedBy,
   JobPrState,
   JobState,
+  JobVerifyFailure,
   SquadAsk,
   SquadAskRecord,
   SquadAskState,
@@ -74,6 +75,9 @@ interface JobRow {
   paid: number
   spend_allowed: number
   tries: number
+  verify_tries: number
+  verify_failure: string | null
+  last_ci_failed_sha: string | null
   created_at: number
   started_at: number | null
   ended_at: number | null
@@ -139,6 +143,9 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   paid: 'paid',
   spendAllowed: 'spend_allowed',
   tries: 'tries',
+  verifyTries: 'verify_tries',
+  verifyFailure: 'verify_failure',
+  lastCiFailedSha: 'last_ci_failed_sha',
   createdAt: 'created_at',
   startedAt: 'started_at',
   endedAt: 'ended_at'
@@ -148,8 +155,11 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
 function toColumn(key: keyof Omit<Job, 'id'>, value: unknown): unknown {
   // Optional, and stored NOT NULL.
   if (key === 'spendAllowed') return value ? 1 : 0
+  if (key === 'verifyTries') return typeof value === 'number' ? value : 0
   if (value === undefined || value === null) return null
-  if (key === 'trigger' || key === 'checkpoint') return JSON.stringify(value)
+  if (key === 'trigger' || key === 'checkpoint' || key === 'verifyFailure') {
+    return JSON.stringify(value)
+  }
   if (typeof value === 'boolean') return value ? 1 : 0
   return value
 }
@@ -180,6 +190,7 @@ function rowToJob(row: JobRow): Job {
     costBaseUsd: row.cost_base_usd,
     paid: row.paid === 1,
     tries: row.tries,
+    verifyTries: row.verify_tries ?? 0,
     createdAt: row.created_at
   }
   if (row.card_id) job.cardId = row.card_id
@@ -187,6 +198,9 @@ function rowToJob(row: JobRow): Job {
   if (row.parked_by) job.parkedBy = row.parked_by as JobParkedBy
   const checkpoint = parseJson<Job['checkpoint']>(row.checkpoint)
   if (checkpoint) job.checkpoint = checkpoint
+  const verifyFailure = parseJson<JobVerifyFailure>(row.verify_failure)
+  if (verifyFailure) job.verifyFailure = verifyFailure
+  if (row.last_ci_failed_sha) job.lastCiFailedSha = row.last_ci_failed_sha
   if (row.base) job.base = row.base
   if (row.landed_on) job.landedOn = row.landed_on
   if (row.hint) job.hint = row.hint

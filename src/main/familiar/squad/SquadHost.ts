@@ -25,6 +25,8 @@ import {
   type FamiliarId,
   type Job,
   type JobParkedBy,
+  type JobVerifyFailure,
+  type JobVerifySource,
   type SquadAskBulkResult,
   type SquadAskRecord,
   type SquadAskState,
@@ -54,7 +56,7 @@ import type { JobPatch } from './SquadStore'
 import { SquadAllowance } from './squadAllowance'
 import { SquadAskFlow } from './squadHostAsks'
 import {
-  CHECKPOINT_MAX,
+  VERIFY_DIGEST_MAX,
   jobProgress,
   truncate,
   ulid,
@@ -64,7 +66,8 @@ import {
   type HostCore,
   type JobAskInput,
   type SquadHostDeps,
-  type StartJobInput
+  type StartJobInput,
+  type VerifyFailedOptions
 } from './squadHostTypes'
 import { SquadPump } from './squadPump'
 import { SquadReviews } from './squadReviews'
@@ -73,6 +76,7 @@ import { familiarStatuses } from './squadStatus'
 export {
   LOST_AFTER_MS,
   SQUAD_PUMP_MS,
+  VERIFY_DIGEST_MAX,
   parseFamiliarAgent,
   type AskAction,
   type HandoffInput,
@@ -80,13 +84,16 @@ export {
   type JobAskInput,
   type JobChatState,
   type ParsedFamiliarAgent,
+  type PrFailedCheck,
+  type PrStateInfo,
   type SquadAskActions,
   type SquadCaps,
   type SquadCard,
   type SquadHostDeps,
   type SquadModelDefaults,
   type SquadRoutedModel,
-  type StartJobInput
+  type StartJobInput,
+  type VerifyFailedOptions
 } from './squadHostTypes'
 export { jobRouteReason, resolveJobModel, type ResolvedJobModel } from './squadPump'
 export { nextWeekStart, weekStart } from './squadAllowance'
@@ -110,6 +117,7 @@ export class SquadHost {
       now: () => this.now(),
       update: (id, patch) => this.update(id, patch),
       stick: (job, waitReason, note, patch) => this.stick(job, waitReason, note, patch),
+      verifyFailed: (id, digest, opts) => this.verifyFailed(id, digest, opts),
       pump: () => this.pump(),
       nameOf: (id) => this.nameOf(id),
       jobOf: (id) => this.jobOf(id)
@@ -181,6 +189,7 @@ export class SquadHost {
     const out = this.update(id, {
       state: 'queued',
       tries: 0,
+      verifyTries: 0,
       hint: text,
       waitReason: 'Retrying with your hint',
       endedAt: null
@@ -190,41 +199,66 @@ export class SquadHost {
   }
 
   /**
-   * Verify failed on the job's finished work (K42, K48): it queues again in the
-   * same worktree with the digest as where it got to. The failures count as
-   * tries, so past `maxTries` it is stuck instead (K49), with the same three
-   * ways out (U17).
+   * Checks passed on the job's finished work (SH10): clear `verifyFailure` and
+   * reset `verifyTries` to 0 (keeping `verifyTries` only while a prior GitHub
+   * Actions CI failure is awaiting a green remote CI run on a new SHA so
+   * CI-only failures stay bounded by `maxTries`).
    */
-  verifyFailed(id: string, digest: string): void {
+  verifyPassed(id: string): void {
+    const job = this.deps.store.getJob(id)
+    if (!job) return
+    const patch: JobPatch = {}
+    if (job.verifyFailure) patch.verifyFailure = null
+    if (!job.lastCiFailedSha && job.verifyTries > 0) patch.verifyTries = 0
+    if (Object.keys(patch).length > 0) this.update(id, patch)
+  }
+
+  /**
+   * Local checks or GitHub Actions CI failed on the job's finished work (K42,
+   * K48, SH10, SH11): queues again in the same worktree with `verifyFailure`
+   * (capped at `VERIFY_DIGEST_MAX = 6,000` chars) and dedicated `verifyTries`
+   * (separate from turn crashes), sticking with a Needs You ask once
+   * `familiar.squad.maxTries` is exhausted (K49, U17).
+   */
+  verifyFailed(id: string, digest: string, opts: VerifyFailedOptions = {}): void {
     const job = this.deps.store.getJob(id)
     if (!job) throw new Error(`No squad job "${id}".`)
     if (job.state !== 'in-review' && job.state !== 'done') return
-    const tries = job.tries + 1
-    const checkpoint = {
-      summary: truncate(
-        `The work was finished, but the project's checks failed on it. Fix these, then finish again:\n\n${digest}`,
-        CHECKPOINT_MAX
-      ),
+    const source: JobVerifySource = opts.source ?? 'local'
+    const verifyTries = (job.verifyTries ?? 0) + 1
+    const capped = truncate(digest.trim(), VERIFY_DIGEST_MAX)
+    const verifyFailure: JobVerifyFailure = {
+      digest: capped,
+      source,
+      ...(opts.sha ? { sha: opts.sha } : {}),
       at: this.now()
     }
-    if (tries < this.deps.caps().maxTries) {
+    const maxTries = this.deps.caps().maxTries
+    const prefix = source === 'github-ci' ? 'Checks failed (GitHub Actions CI)' : 'Checks failed'
+    if (verifyTries < maxTries) {
       this.update(id, {
-        checkpoint,
-        tries,
+        verifyTries,
+        verifyFailure,
+        ...(opts.sha ? { lastCiFailedSha: opts.sha } : {}),
         state: 'queued',
-        waitReason: 'Checks failed: retrying with the digest',
+        waitReason: `${prefix} — retrying (attempt ${verifyTries + 1}/${maxTries})`,
         endedAt: null
       })
       void this.pump()
       return
     }
-    const times = tries === 1 ? 'once' : `${tries} times`
-    // The digest's headline ("Checks failed: 2 of 3 …"); the whole digest is the checkpoint.
-    const headline = digest.split('\n')[0]
-    this.stick(job, 'Checks failed', `"${job.title}" failed its checks ${times}. ${headline}`, {
-      checkpoint,
-      tries
-    })
+    const times = verifyTries === 1 ? 'once' : `${verifyTries} times`
+    const headline = capped.split('\n')[0] || `${prefix}.`
+    this.stick(
+      job,
+      prefix,
+      `"${job.title}" failed ${source === 'github-ci' ? 'GitHub Actions CI' : 'its checks'} ${times}. ${headline}`,
+      {
+        verifyTries,
+        verifyFailure,
+        ...(opts.sha ? { lastCiFailedSha: opts.sha } : {})
+      }
+    )
   }
 
   /**
@@ -402,6 +436,7 @@ export class SquadHost {
       costBaseUsd: 0,
       paid: false,
       tries: 0,
+      verifyTries: 0,
       createdAt: this.now()
     }
     return this.queue(job)
@@ -445,6 +480,7 @@ export class SquadHost {
       costBaseUsd: 0,
       paid: false,
       tries: 0,
+      verifyTries: 0,
       createdAt: this.now()
     })
   }

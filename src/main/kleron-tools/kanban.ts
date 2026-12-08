@@ -11,6 +11,7 @@ import {
 } from '../services/TaskWorktreeService'
 import { releaseCheckoutOnReview } from '../services/KanbanService'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { OPEN_JOB_STATES } from '../../shared/familiar/squad'
 import {
   TRIAGE_STATUS,
   type KanbanCard,
@@ -31,6 +32,7 @@ import {
 } from './core'
 import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
+import { squadJobOf } from './squad'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
 
@@ -181,6 +183,16 @@ const ticketKeyField = z
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
   'kleron_kanban_move_card with an explicit taskId instead.'
+
+const SQUAD_AUTO_IN_REVIEW_NOTE =
+  'Kleron moves this card to In Review and runs checks automatically when your turn finishes. ' +
+  'Commit/push your work and finish your reply.'
+
+/** Whether `ctx` is an active Familiar job trying to move its own card to In Review mid-turn (SH10). */
+function isActiveSquadJobCard(ctx: KleronToolContext, taskId: string): boolean {
+  const job = squadJobOf(ctx)
+  return !!job && job.cardId === taskId && OPEN_JOB_STATES.includes(job.state)
+}
 
 // ── Kanban tools ─────────────────────────────────────────────────────────────
 
@@ -477,10 +489,33 @@ export const kanbanUpdateCard = defineTool({
   ) {
     const validationError = validateDoneStatusChange(status, humanInstructed)
     if (validationError) return textResult(validationError, true)
+    const deferReview = status === 'in-review' && isActiveSquadJobCard(ctx, taskId)
+    const hasOtherFields =
+      title !== undefined ||
+      priority !== undefined ||
+      labels !== undefined ||
+      workstream !== undefined ||
+      workstreamDependsOn !== undefined ||
+      dependsOn !== undefined ||
+      agent !== undefined ||
+      effort !== undefined ||
+      blocked !== undefined ||
+      blockedReason !== undefined ||
+      wave !== undefined ||
+      repo !== undefined ||
+      branch !== undefined ||
+      prUrl !== undefined ||
+      ticketKey !== undefined ||
+      body !== undefined ||
+      order !== undefined
+    if (deferReview && !hasOtherFields) {
+      return textResult(JSON.stringify({ taskId, moved: false, note: SQUAD_AUTO_IN_REVIEW_NOTE }))
+    }
+    const effectiveStatus = deferReview ? undefined : status
     const gate = await gateOr(
       ctx,
       'kleron_kanban_update_card',
-      { taskId, status, workstream, humanInstructed },
+      { taskId, status: effectiveStatus, workstream, humanInstructed },
       'Agent wants to update a kanban card'
     )
     if ('error' in gate) return gate.error
@@ -490,7 +525,7 @@ export const kanbanUpdateCard = defineTool({
       const previousStatus = (await kanban.getCard(taskId))?.status
       const card = await kanban.updateCard(taskId, {
         title,
-        status,
+        status: effectiveStatus,
         priority,
         labels,
         ...(workstream !== undefined ? { workstream } : {}),
@@ -518,7 +553,13 @@ export const kanbanUpdateCard = defineTool({
       } else {
         releaseCheckoutOnReview(card, root)
       }
-      return textResult(JSON.stringify(kanbanCardSummary(card)))
+      return textResult(
+        JSON.stringify(
+          deferReview
+            ? { ...kanbanCardSummary(card), note: SQUAD_AUTO_IN_REVIEW_NOTE }
+            : kanbanCardSummary(card)
+        )
+      )
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -549,6 +590,9 @@ export const kanbanMoveCard = defineTool({
   async handler({ taskId, status, order, humanInstructed }, ctx) {
     const validationError = validateDoneStatusChange(status, humanInstructed)
     if (validationError) return textResult(validationError, true)
+    if (status === 'in-review' && isActiveSquadJobCard(ctx, taskId)) {
+      return textResult(JSON.stringify({ taskId, moved: false, note: SQUAD_AUTO_IN_REVIEW_NOTE }))
+    }
     const gate = await gateOr(
       ctx,
       'kleron_kanban_move_card',
@@ -693,6 +737,16 @@ export const taskInReview = defineTool({
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
+    const squadJob = squadJobOf(ctx)
+    if (squadJob && squadJob.cardId && OPEN_JOB_STATES.includes(squadJob.state)) {
+      return textResult(
+        JSON.stringify({
+          taskId: squadJob.cardId,
+          moved: false,
+          note: SQUAD_AUTO_IN_REVIEW_NOTE
+        })
+      )
+    }
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
     const root = toolRoot(ctx)

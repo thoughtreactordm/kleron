@@ -108,9 +108,22 @@ export function registerKanbanHandlers(): void {
   handleIpc('checks:run', async (_event, start: CheckRunStart) => {
     const pmRoot = start.pmRoot ?? getPmRoot()
     if (!pmRoot) throw new Error('Open a project first.')
+    if (start.cardId && !start.checks?.length && verifyFlow.verifies(pmRoot)) {
+      const card = await kanbanServiceFor(pmRoot).getCard(start.cardId)
+      if (card?.status === 'in-review') {
+        const settled = verifyFlow.start(pmRoot, start.cardId)
+        if (settled) await settled
+        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
+        if (latest) return summarizeRun(latest)
+        if (verifyFlow.isDeferred(pmRoot, start.cardId)) {
+          throw new Error('Checks will run automatically when the Familiar finishes its turn.')
+        }
+      }
+    }
     const run = await checkRunner.run({
       pmRoot,
       dir: start.dir ?? checkoutDirOf(pmRoot),
+      ...(start.cardId ? { cardId: start.cardId } : {}),
       only: start.checks
     })
     return summarizeRun(run)

@@ -89,8 +89,6 @@ interface Harness {
   takesCards: boolean
   /** Queue cards while paused (SH3). */
   queueWhilePaused: boolean
-  /** The space has checks: finished cards go through Verify (WS43-9). */
-  verifies: boolean
   chats: Map<string, JobChatState>
   pr: JobPrState | null
   clock: number
@@ -134,7 +132,6 @@ beforeEach(() => {
     dispatchOk: false,
     takesCards: true,
     queueWhilePaused: false,
-    verifies: false,
     chats: new Map<string, JobChatState>(),
     pr: null,
     clock: Date.parse('2026-11-21T10:00:00Z')
@@ -212,7 +209,6 @@ beforeEach(() => {
     claimCard: (_s, cardId, chatId) => self.claims.push({ cardId, chatId }),
     takesCards: () => self.takesCards,
     queueWhilePaused: () => self.queueWhilePaused,
-    verifies: () => self.verifies,
     decide: (req) => {
       self.asked.push(req)
       return self.jev(req)
@@ -607,39 +603,44 @@ describe('the card follows its job (R27, U17)', () => {
     expect(viewOf('c1')?.job?.prUrl).toBeUndefined()
   })
 
-  it('moves directly to In Review even when the space has checks (V11 — checks run in-place)', async () => {
-    h.verifies = true
+  it('moves directly to In Review (V11 — checks run in-place)', async () => {
     const job = await pickedUp()
     become(job, { state: 'in-review', prUrl: 'https://x/pull/1', prState: 'open' })
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
   })
 
   it('a finish without a PR moves directly to In Review too', async () => {
-    h.verifies = true
     const job = await pickedUp()
     become(job, { state: 'done', endedAt: Date.now() })
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-review' }])
   })
 
-  it('a job Verify sends back goes back to In Progress with the digest as where it got to (K48)', async () => {
-    h.verifies = true
+  it('a job Verify sends back goes back to In Progress with verifyFailure and dedicated verifyTries (K48, SH10)', async () => {
     const job = await pickedUp()
     become(job, { state: 'in-review', prUrl: 'https://x/pull/1', prState: 'open' })
     h.moves.length = 0
     h.host.verifyFailed(job.id, 'Checks failed: 1 of 2 (verify, 3s).\n✗ lint')
     const back = h.store.getJob(job.id)!
-    expect(back).toMatchObject({ state: 'queued', tries: 1, prUrl: 'https://x/pull/1' })
-    expect(back.checkpoint?.summary).toContain('✗ lint')
+    expect(back).toMatchObject({
+      state: 'queued',
+      tries: 0,
+      verifyTries: 1,
+      prUrl: 'https://x/pull/1',
+      waitReason: 'Checks failed — retrying (attempt 2/3)'
+    })
+    expect(back.verifyFailure).toMatchObject({
+      source: 'local',
+      digest: expect.stringContaining('✗ lint')
+    })
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'in-progress' }])
   })
 
-  it('a job out of tries on failed checks is stuck, with the three ways out (K49)', async () => {
-    h.verifies = true
+  it('a job out of verifyTries on failed checks is stuck, with the three ways out (K49, SH10)', async () => {
     const job = await pickedUp()
-    const review = become(job, { state: 'in-review', prUrl: 'https://x/pull/1', tries: 2 })
+    const review = become(job, { state: 'in-review', prUrl: 'https://x/pull/1', verifyTries: 2 })
     h.moves.length = 0
     h.host.verifyFailed(review.id, 'Checks failed: 1 of 1 (verify, 1s).')
-    expect(h.store.getJob(job.id)).toMatchObject({ state: 'stuck', tries: 3 })
+    expect(h.store.getJob(job.id)).toMatchObject({ state: 'stuck', verifyTries: 3 })
     expect(h.store.openAsksFor(job.id, 'stuck')).toHaveLength(1)
     expect(h.moves).toEqual([{ cardId: 'c1', status: 'agent-todo' }])
   })

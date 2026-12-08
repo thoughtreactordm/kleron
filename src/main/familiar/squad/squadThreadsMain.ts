@@ -212,7 +212,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       const event = jobLineEvent(job.state, from, firstStart)
       if (!event) return
       const note =
-        event === 'stuck'
+        event === 'stuck' || event === 'checks-failed'
           ? job.waitReason
           : // The brief, whole: the checkpoint is cut short (U36).
             event === 'done' && isHubJob(job)
@@ -223,7 +223,11 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
               : event === 'done' && job.landedOn
                 ? `Landed on ${job.landedOn}`
                 : undefined
-      broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
+      const detail =
+        event === 'checks-failed' && job.verifyFailure?.digest
+          ? job.verifyFailure.digest.split('\n').slice(0, 12).join('\n').trim()
+          : undefined
+      broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note, detail }))
     },
     onAsk(rec, job) {
       askLines.push(rec, job)

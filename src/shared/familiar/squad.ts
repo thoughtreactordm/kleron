@@ -208,6 +208,17 @@ export type JobState =
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 
+/** Where a check failure came from: local `.kleron/checks.json` or GitHub Actions CI (SH10, SH11). */
+export type JobVerifySource = 'local' | 'github-ci'
+
+/** Last check failure digest stored on a job for dedicated retry prompting (SH10, SH11). */
+export interface JobVerifyFailure {
+  digest: string
+  source: JobVerifySource
+  sha?: string
+  at: number
+}
+
 /** What parked a job, which decides what picks it back up. */
 export type JobParkedBy =
   /** Kleron quit mid-job: it resumes on the next launch. */
@@ -269,6 +280,12 @@ export interface Job {
   spendAllowed?: boolean
   /** Attempts whose turn failed. Past `familiar.squad.maxTries` the job is stuck. */
   tries: number
+  /** Consecutive check/CI failures (reset to 0 when checks pass, kept separate from turn crashes; SH10). */
+  verifyTries: number
+  /** Most recent local check or GitHub Actions CI failure digest for the next retry prompt (SH10, SH11). */
+  verifyFailure?: JobVerifyFailure
+  /** Last PR head commit SHA bounced for a GitHub Actions CI failure, for SHA deduplication (SH11). */
+  lastCiFailedSha?: string
   createdAt: number
   startedAt?: number
   endedAt?: number

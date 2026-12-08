@@ -109,15 +109,16 @@ export interface SquadAskView {
 /**
  * What a job line reports:
  * - `started`: the job's chat is up;
- * - `in-review`: it opened a PR;
+ * - `in-review`: it opened a PR or moved to review;
  * - `done`: it ended (or its PR merged);
  * - `stuck`: it ran out of tries and waits for you;
  * - `asked`: it handed something back (Needs you);
  * - `steered`: you sent it a message from the thread;
- * - `taken-over`: you took the job over (U14), and its chat is yours.
+ * - `taken-over`: you took the job over (U14), and its chat is yours;
+ * - `checks-failed`: local checks or GitHub Actions CI failed and the job is retrying (SH10, SH11).
  */
 export type SquadJobLineEvent =
-  'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered' | 'taken-over'
+  'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered' | 'taken-over' | 'checks-failed'
 
 /** One job line, as stored in the thread's `squad-job-line` message part. */
 export interface SquadJobLine {
@@ -132,9 +133,12 @@ export interface SquadJobLine {
   prUrl?: string
   /**
    * `asked`: what it handed back; `stuck`: why; `steered`: what you said;
-   * `done`, for a job with no card: its result (R30).
+   * `done`, for a job with no card: its result (R30);
+   * `checks-failed`: retry status line (e.g. "Checks failed — retrying (attempt 2/3)").
    */
   note?: string
+  /** Optional expandable detail (e.g. check-failure headline/digest on `checks-failed`). */
+  detail?: string
   at: number
 }
 
@@ -150,6 +154,9 @@ export function jobLineEvent(
     // held before it ever ran (a schedule slot) is starting.
     case 'running':
       return firstStart ? 'started' : null
+    case 'queued':
+      // Checks or CI failed on an in-review/done job and bounced it back to retry (SH10, SH11).
+      return from === 'in-review' || from === 'done' ? 'checks-failed' : null
     case 'in-review':
       return 'in-review'
     case 'done':
@@ -167,7 +174,7 @@ export function jobLineEvent(
 export function jobLine(
   job: Pick<Job, 'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl'>,
   event: SquadJobLineEvent,
-  opts: { note?: string; at?: number } = {}
+  opts: { note?: string; detail?: string; at?: number } = {}
 ): SquadJobLine {
   return {
     jobId: job.id,
@@ -179,6 +186,7 @@ export function jobLine(
     ...(job.branch ? { branch: job.branch } : {}),
     ...(job.prUrl ? { prUrl: job.prUrl } : {}),
     ...(opts.note ? { note: opts.note } : {}),
+    ...(opts.detail ? { detail: opts.detail } : {}),
     at: opts.at ?? Date.now()
   }
 }
