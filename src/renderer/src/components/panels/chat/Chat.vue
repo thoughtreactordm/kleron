@@ -608,7 +608,7 @@ import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
-import { usePromptHistory } from '@renderer/composables/usePromptHistory'
+import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
@@ -999,8 +999,9 @@ function onPromptKeydown(e: KeyboardEvent): void {
     return
   }
 
-  if (e.key === 'ArrowUp' && !e.shiftKey) {
-    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+  const plainArrow = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing
+  if (e.key === 'ArrowUp' && plainArrow) {
+    if (canCyclePromptHistory('up', e.target, input.value)) {
       const entry = promptHistory.navigateUp(input.value)
       if (entry !== null) {
         e.preventDefault()
@@ -1009,8 +1010,8 @@ function onPromptKeydown(e: KeyboardEvent): void {
       }
     }
   }
-  if (e.key === 'ArrowDown' && !e.shiftKey) {
-    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+  if (e.key === 'ArrowDown' && plainArrow) {
+    if (canCyclePromptHistory('down', e.target, input.value)) {
       const entry = promptHistory.navigateDown()
       if (entry !== null) {
         e.preventDefault()

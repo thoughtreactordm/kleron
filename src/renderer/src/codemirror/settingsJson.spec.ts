@@ -8,7 +8,12 @@ import type { JSONSchema7 } from 'json-schema'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonSchemaMarkdownShim } from '../../../../scripts/viteJsonSchemaMarkdownShim'
 import { renderMarkdown } from './jsonSchemaMarkdown'
-import { isSettingsFile, settingsJsonExtensions } from './settingsJson'
+import {
+  emptySafeJson5ParseLinter,
+  emptySafeJson5SchemaLinter,
+  isSettingsFile,
+  settingsJsonExtensions
+} from './settingsJson'
 
 // ---------------------------------------------------------------------------
 // WS15-9: settings.json validation moved off the previous engine's JSON worker
@@ -96,6 +101,23 @@ describe('settings.json diagnostics', () => {
 
   it('flags a number outside its metadata range', () => {
     expect(diagnose('{ "editor.fontSize": 999 }').length).toBeGreaterThan(0)
+  })
+
+  it('treats an empty or whitespace-only settings.json cleanly without syntax or schema errors', () => {
+    const schema = buildSettingsJsonSchema() as unknown as JSONSchema7
+    const syntaxLint = emptySafeJson5ParseLinter()
+    const schemaLint = emptySafeJson5SchemaLinter()
+    for (const doc of ['', '   ', '\n\t  \n']) {
+      const state = EditorState.create({ doc, extensions: [json5(), stateExtensions(schema)] })
+      expect(syntaxLint({ state } as never)).toEqual([])
+      expect(schemaLint({ state } as never)).toEqual([])
+    }
+  })
+
+  it('still reports a syntax error for malformed non-empty JSON5', async () => {
+    const syntaxLint = emptySafeJson5ParseLinter()
+    const state = EditorState.create({ doc: '{ "editor.fontSize": ', extensions: [json5()] })
+    expect((await syntaxLint({ state } as never)).length).toBeGreaterThan(0)
   })
 })
 
