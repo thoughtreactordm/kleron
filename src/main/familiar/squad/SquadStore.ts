@@ -343,6 +343,8 @@ export class SquadStore {
       loadConnectorWebhooks(): Promise<number>
       /** Asks posted to the chat app whose message doesn't yet say who answered. */
       unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
+      /** Every ask ref sharing one chat-app message (for batched asks, SH8). */
+      askRefsForMessage(provider: ConnectorProvider, messageId: string): ConnectorRef[]
       /** Every message for an ask now says who answered it. */
       settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
     }
@@ -366,6 +368,22 @@ export class SquadStore {
             `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
                ORDER BY created_at, id`
           ).all(provider) as Record<string, unknown>[]
+        ).map((r) => ({
+          provider: String(r.provider) as ConnectorProvider,
+          kind: 'ask' as const,
+          itemId: String(r.item_id),
+          channelId: String(r.channel_id),
+          messageId: String(r.message_id),
+          threadId: r.thread_id == null ? null : String(r.thread_id),
+          createdAt: Number(r.created_at)
+        })),
+      askRefsForMessage: (provider, messageId) =>
+        (
+          stmt(
+            db,
+            `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND message_id = ?
+               ORDER BY created_at, id`
+          ).all(provider, messageId) as Record<string, unknown>[]
         ).map((r) => ({
           provider: String(r.provider) as ConnectorProvider,
           kind: 'ask' as const,

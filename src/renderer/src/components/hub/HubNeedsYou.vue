@@ -40,23 +40,78 @@
         </UButton>
         <template #content>
           <div class="flex flex-col ps-7">
-            <HubSquadAsk
-              v-for="ask in group.asks"
-              :key="ask.id"
-              :ask="ask"
-              :space-name="spaceName(ask.spaceId)"
-            />
+            <template
+              v-for="entry in group.entries"
+              :key="entry.kind === 'batch' ? entry.key : entry.item.id"
+            >
+              <HubSquadAskBatch
+                v-if="entry.kind === 'batch'"
+                :ask-kind="entry.askKind"
+                :sub-kind="entry.subKind"
+                :asks="entry.items"
+                :space-name="spaceName(entry.items[0].spaceId)"
+              />
+              <HubSquadAsk
+                v-else
+                :ask="entry.item"
+                :space-name="spaceName(entry.item.spaceId)"
+              />
+            </template>
           </div>
         </template>
       </UCollapsible>
 
-      <!-- Routing: the app asks, so no Familiar face -->
-      <HubSquadAsk
-        v-for="ask in routing"
-        :key="ask.id"
-        :ask="ask"
-        :space-name="spaceName(ask.spaceId)"
-      />
+      <!-- Routing: the app asks, so no Familiar face; collapse per space when > 3 arrive -->
+      <template
+        v-for="entry in routingEntries"
+        :key="entry.kind === 'group' ? `route:${entry.spaceId}` : entry.ask.id"
+      >
+        <UCollapsible
+          v-if="entry.kind === 'group'"
+          class="my-0.5 rounded-lg border border-default/60 bg-elevated/30 px-1.5 py-1"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            trailing-icon="i-lucide-chevron-down"
+            class="group w-full gap-2 px-1"
+            :ui="{
+              trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180'
+            }"
+          >
+            <UIcon
+              name="i-lucide-split"
+              class="size-3.5 shrink-0 text-warning"
+            />
+            <span class="truncate text-sm text-default">
+              Pick a Familiar for {{ entry.asks.length }} cards · {{ spaceName(entry.spaceId) }}
+            </span>
+            <UBadge
+              :label="String(entry.asks.length)"
+              color="warning"
+              variant="soft"
+              size="xs"
+              class="shrink-0 tabular-nums"
+            />
+          </UButton>
+          <template #content>
+            <div class="flex flex-col border-t border-default/60 pt-1">
+              <HubSquadAsk
+                v-for="ask in entry.asks"
+                :key="ask.id"
+                :ask="ask"
+                :space-name="spaceName(ask.spaceId)"
+              />
+            </div>
+          </template>
+        </UCollapsible>
+        <HubSquadAsk
+          v-else
+          :ask="entry.ask"
+          :space-name="spaceName(entry.ask.spaceId)"
+        />
+      </template>
 
       <USeparator
         v-if="(groups.length || routing.length) && chats.length"
@@ -130,11 +185,13 @@ import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { toolResumeText } from '@renderer/components/chat/permissionCard'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import HubSquadAsk from './HubSquadAsk.vue'
+import HubSquadAskBatch from './HubSquadAskBatch.vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import type { SquadFamiliarRef } from '@shared/familiar/squad'
+import { groupAsks, type GroupedAskEntry } from '@shared/familiar/squadAskBatch'
 import type { SquadAskView } from '@shared/familiar/squadThread'
 
 const props = defineProps<{ items: NeedsYouItem[] }>()
@@ -152,7 +209,7 @@ const asks = computed(() =>
   props.items.flatMap((i) => (i.target.kind === 'squad' ? [i.target.ask] : []))
 )
 
-/** U2: a group per Familiar, in the strip's order; asks oldest first (the list's order). */
+/** U2 + SH8: a group per Familiar, with >= 2 matching asks collapsed into batch cards. */
 const groups = computed(() => {
   const byFamiliar = new Map<string, { familiar: SquadFamiliarRef; asks: SquadAskView[] }>()
   for (const ask of asks.value) {
@@ -166,11 +223,51 @@ const groups = computed(() => {
     const i = order.indexOf(id)
     return i === -1 ? order.length : i
   }
-  return [...byFamiliar.values()].sort((a, b) => rank(a.familiar.id) - rank(b.familiar.id))
+  return [...byFamiliar.values()]
+    .sort((a, b) => rank(a.familiar.id) - rank(b.familiar.id))
+    .map((group) => ({
+      ...group,
+      entries: groupAsks(group.asks, (a) => ({
+        familiar: a.familiar?.id ?? null,
+        ask: a.ask,
+        jobState: a.job?.state ?? null
+      })) as GroupedAskEntry<SquadAskView>[]
+    }))
 })
 
 /** The app's own routing asks. */
 const routing = computed(() => asks.value.filter((a) => !a.familiar))
+
+/** Collapse >= 2 route asks in the same space when > 3 routing asks arrive together (SH8). */
+const routingEntries = computed(() => {
+  const list = routing.value
+  if (list.length <= 3) return list.map((ask) => ({ kind: 'single' as const, ask }))
+  const bySpace = new Map<string, SquadAskView[]>()
+  const order: string[] = []
+  for (const ask of list) {
+    const key = ask.spaceId ?? ''
+    let bucket = bySpace.get(key)
+    if (!bucket) {
+      bucket = []
+      bySpace.set(key, bucket)
+      order.push(key)
+    }
+    bucket.push(ask)
+  }
+  const out: (
+    | { kind: 'single'; ask: SquadAskView }
+    | { kind: 'group'; spaceId: string | null; asks: SquadAskView[] }
+  )[] = []
+  for (const key of order) {
+    const bucket = bySpace.get(key)!
+    if (bucket.length >= 2) {
+      out.push({ kind: 'group', spaceId: bucket[0].spaceId, asks: bucket })
+    } else {
+      out.push({ kind: 'single', ask: bucket[0] })
+    }
+  }
+  return out
+})
 
 const chats = computed(() => props.items.filter((i) => i.target.kind === 'conversation'))
 

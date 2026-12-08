@@ -19,7 +19,15 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import type { Familiar, Job, SquadAsk, SquadMemoryEntry } from '../../../shared/familiar/squad'
+import type {
+  Familiar,
+  Job,
+  SquadAsk,
+  SquadAskRecord,
+  SquadMemoryEntry
+} from '../../../shared/familiar/squad'
+import { askSubKind, batchTitle } from '../../../shared/familiar/squadAskBatch'
+import { jobLine, type SquadJobLine } from '../../../shared/familiar/squadThread'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -304,5 +312,78 @@ export function askNote(ask: SquadAsk): string | null {
     // The stuck line says it; routes, domains and memory aren't a job's.
     default:
       return null
+  }
+}
+
+/** How long rapid `asked` lines from the same `(jobId, kind)` coalesce before posting (SH8). */
+export const ASK_LINE_COALESCE_MS = 5_000
+
+/**
+ * Coalesce rapid `asked` job lines from the same `(jobId, kind)` into one
+ * summary line so a burst (e.g. 23 stale branches) doesn't spam a Familiar's
+ * Hub thread with 23 separate system rows (spec-squad-hardening §4.2, SH8).
+ */
+export class AskLineCoalescer {
+  private readonly pending = new Map<
+    string,
+    {
+      job: Job
+      kind: SquadAsk['kind']
+      recs: SquadAskRecord[]
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
+  private closed = false
+
+  constructor(
+    private readonly emit: (line: SquadJobLine) => void,
+    private readonly windowMs = ASK_LINE_COALESCE_MS
+  ) {}
+
+  push(rec: SquadAskRecord, job: Job): void {
+    if (this.closed) return
+    if (!askNote(rec.ask)) return
+    const key = `${job.id}\0${rec.ask.kind}`
+    const existing = this.pending.get(key)
+    if (existing) {
+      existing.job = job
+      existing.recs.push(rec)
+      clearTimeout(existing.timer)
+      existing.timer = setTimeout(() => this.flushKey(key), this.windowMs)
+      return
+    }
+    const timer = setTimeout(() => this.flushKey(key), this.windowMs)
+    this.pending.set(key, { job, kind: rec.ask.kind, recs: [rec], timer })
+  }
+
+  /** Emit any pending `asked` lines for `jobId` immediately (e.g. before a `done` line). */
+  flushJob(jobId: string): void {
+    if (this.closed) return
+    for (const key of [...this.pending.keys()]) {
+      if (key.startsWith(`${jobId}\0`)) this.flushKey(key)
+    }
+  }
+
+  dispose(): void {
+    this.closed = true
+    for (const entry of this.pending.values()) clearTimeout(entry.timer)
+    this.pending.clear()
+  }
+
+  private flushKey(key: string): void {
+    const entry = this.pending.get(key)
+    if (!entry) return
+    this.pending.delete(key)
+    clearTimeout(entry.timer)
+    if (this.closed || !entry.recs.length) return
+    if (entry.recs.length === 1) {
+      const note = askNote(entry.recs[0].ask)
+      if (note) this.emit(jobLine(entry.job, 'asked', { note }))
+      return
+    }
+    const subKinds = new Set(entry.recs.map((r) => askSubKind(r.ask)))
+    const subKind = subKinds.size === 1 ? [...subKinds][0] : entry.kind
+    const note = batchTitle(entry.kind, subKind, entry.recs.length)
+    this.emit(jobLine(entry.job, 'asked', { note }))
   }
 }

@@ -37,6 +37,8 @@ export const squadApi = {
   squadAsks: () => invokeIpc('squad:asks'),
   squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
     invokeIpc('squad:act-ask', input),
+  squadActAsks: (input: { ids: string[]; action: 'do' | 'dismiss' }) =>
+    invokeIpc('squad:act-asks', input),
   squadRetryJob: (input: { jobId: string; hint: string }) => invokeIpc('squad:retry-job', input),
   squadStuckToTodo: (input: { jobId: string }) => invokeIpc('squad:stuck-to-todo', input),
   // The job chat (WS37-13): its header's job, Stop, and Take over (U14).

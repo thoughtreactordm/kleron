@@ -13,6 +13,7 @@ import type {
   FamiliarId,
   Job,
   JobParkedBy,
+  SquadAskBulkResult,
   SquadAvatar,
   SquadEventTrigger,
   SquadList
@@ -268,6 +269,15 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     }
   }
 
+  /** Answer multiple asks sequentially (SH8). Returns `{ succeeded, failed }`. */
+  async function actOnAsks(ids: string[], action: 'do' | 'dismiss'): Promise<SquadAskBulkResult> {
+    try {
+      return await window.api.squadActAsks({ ids, action })
+    } finally {
+      await refresh()
+    }
+  }
+
   /** Give a hint and retry a stuck job (U17). Throws with why. */
   async function retryJob(jobId: string, hint: string): Promise<void> {
     await window.api.squadRetryJob({ jobId, hint })
@@ -336,6 +346,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     restoreBuiltIns,
     domainFile,
     actOnAsk,
+    actOnAsks,
     retryJob,
     moveStuckToTodo,
     stopJob,

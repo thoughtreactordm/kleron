@@ -1,7 +1,8 @@
-// squadPings.test.ts — WS37-25: the squad's ntfy pings follow one event set,
-// with only "needs you" on by default (U32), and none while Kleron has focus.
+// squadPings.test.ts — WS37-25 & WS52-5 (SH8): the squad's ntfy pings follow
+// one event set, with only "needs you" on by default (U32), none while Kleron
+// has focus, and 4s burst coalescing per (familiar, spaceId).
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   Job,
   SquadAskRecord,
@@ -11,7 +12,7 @@ import type {
 import type { NotifyRequest } from '../../../../shared/notifications'
 import { SETTINGS_DEFAULTS } from '../../../../shared/settings/defaults'
 import { ORIN_BRIEF_SECTION } from '../builtIns'
-import { SquadPings, jobEvent } from '../squadPings'
+import { PING_COALESCE_MS, SquadPings, jobEvent } from '../squadPings'
 
 const DEFAULTS: SquadEventSwitches = {
   'needs-you': SETTINGS_DEFAULTS['familiar.notify.needsYou'],
@@ -61,12 +62,19 @@ function setup(
   const pings = new SquadPings({
     store: {
       listAsks: () => asks.filter((a) => a.state === 'open'),
-      getJob: (id: string) => (id === JOB.id ? JOB : null)
+      getJob: (id: string) =>
+        id === JOB.id ? JOB : id === 'j2' ? ({ ...JOB, id: 'j2', spaceId: 's2' } as Job) : null
     } as never,
-    squad: () => ({ familiars: [{ id: 'pip', name: 'Pip' }] }) as unknown as SquadSnapshot,
+    squad: () =>
+      ({
+        familiars: [
+          { id: 'pip', name: 'Pip' },
+          { id: 'orin', name: 'Orin' }
+        ]
+      }) as unknown as SquadSnapshot,
     events: () => state.events,
     focused: () => state.focused,
-    spaceName: (id) => (id === 's1' ? 'kleron' : undefined),
+    spaceName: (id) => (id === 's1' ? 'kleron' : id === 's2' ? 'oscine' : undefined),
     notify: notify ?? ((req) => void sent.push(req)),
     say: (_f, text) => said.push(text),
     now: () => 1_000
@@ -74,20 +82,97 @@ function setup(
   return { pings, asks, sent, said, state }
 }
 
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('SquadPings', () => {
   it('defaults to "needs you" only (U32)', () => {
     expect(DEFAULTS).toEqual({ 'needs-you': true, brief: false, done: false, stuck: false })
   })
 
-  it('pings a new ask once with the defaults, naming the Familiar and the space', () => {
+  it('pings a single new ask once after the coalescing window, naming Familiar and space', () => {
     const { pings, asks, sent } = setup()
     asks.push(POST)
     pings.sweep()
     pings.sweep()
+    vi.advanceTimersByTime(PING_COALESCE_MS - 1)
+    expect(sent).toHaveLength(0)
+    vi.advanceTimersByTime(1)
     expect(sent).toHaveLength(1)
     expect(sent[0].type).toBe('familiar')
     expect(sent[0].push?.title).toBe('Pip in kleron')
     expect(sent[0].target).toEqual({ kind: 'familiar', familiar: 'pip', open: 'needs-you' })
+    pings.dispose()
+  })
+
+  it('coalesces a burst of 23 asks for one (familiar, spaceId) into 1 summary push (SH8, N7)', () => {
+    const { pings, asks, sent } = setup()
+    for (let i = 0; i < 23; i++) {
+      asks.push({
+        id: `ask-del-${i}`,
+        ask: {
+          kind: 'delete',
+          jobId: 'j1',
+          what: 'Stale secret branch',
+          target: `branch pip/secret-${i}`
+        },
+        familiar: 'pip',
+        raisedBy: 'job',
+        state: 'open',
+        createdAt: 2_000 + i
+      })
+      pings.sweep()
+    }
+    vi.advanceTimersByTime(PING_COALESCE_MS - 1)
+    expect(sent).toHaveLength(0)
+    vi.advanceTimersByTime(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].push).toEqual({
+      title: 'Pip in kleron',
+      message: 'Pip in kleron: 23 items waiting in Needs you.',
+      priority: 4,
+      tags: ['raising_hand']
+    })
+    expect(JSON.stringify(sent[0].push)).not.toContain('secret')
+    pings.dispose()
+  })
+
+  it('keeps bursts from different spaces or Familiars separate, and flushes on job end', () => {
+    const { pings, asks, sent } = setup()
+    asks.push(
+      { ...POST, id: 'a1' },
+      { ...POST, id: 'a2' },
+      {
+        ...POST,
+        id: 'b1',
+        ask: { kind: 'post', jobId: 'j2', target: 'pr 12', draft: 'Looks good' }
+      }
+    )
+    pings.sweep()
+    // Ending j1 flushes (pip, s1) immediately without flushing (pip, s2).
+    pings.jobChanged({ ...JOB, state: 'done' }, 'running')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].push?.message).toBe('Pip in kleron: 2 items waiting in Needs you.')
+
+    vi.advanceTimersByTime(PING_COALESCE_MS)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].push?.title).toBe('Pip in oscine')
+    pings.dispose()
+  })
+
+  it('skips pushing when buffered asks are resolved before the window elapses', () => {
+    const { pings, asks, sent } = setup()
+    asks.push({ ...POST })
+    pings.sweep()
+    asks[0].state = 'done'
+    vi.advanceTimersByTime(PING_COALESCE_MS)
+    expect(sent).toHaveLength(0)
+    pings.dispose()
   })
 
   it("doesn't ping a finished job with the defaults", () => {
@@ -142,8 +227,10 @@ describe('SquadPings', () => {
     const { pings, asks, sent } = setup({ ...DEFAULTS, 'needs-you': false, stuck: true })
     asks.push(POST, STUCK)
     pings.sweep()
+    vi.advanceTimersByTime(PING_COALESCE_MS)
     expect(sent).toHaveLength(1)
     expect(sent[0].title).toContain('stuck')
+    pings.dispose()
   })
 
   it("stays quiet while you're looking at Kleron (the WS34 focus gate)", () => {
@@ -151,14 +238,18 @@ describe('SquadPings', () => {
     state.focused = true
     asks.push(POST)
     pings.sweep()
+    vi.advanceTimersByTime(PING_COALESCE_MS)
     expect(sent).toHaveLength(0)
+    pings.dispose()
   })
 
   it("doesn't ping what was already waiting when the squad started", () => {
     const { pings, asks, sent } = setup()
     asks.push({ ...POST, createdAt: 500 })
     pings.sweep()
+    vi.advanceTimersByTime(PING_COALESCE_MS)
     expect(sent).toHaveLength(0)
+    pings.dispose()
   })
 
   it('keeps going when the layer throws', () => {
@@ -167,7 +258,11 @@ describe('SquadPings', () => {
       throw new Error('boom')
     })
     asks.push(POST)
-    expect(() => pings.sweep()).not.toThrow()
+    expect(() => {
+      pings.sweep()
+      vi.advanceTimersByTime(PING_COALESCE_MS)
+    }).not.toThrow()
     warn.mockRestore()
+    pings.dispose()
   })
 })

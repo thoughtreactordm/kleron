@@ -78,6 +78,7 @@ import type {
   FamiliarLoginItem,
   Job,
   JobParkedBy,
+  SquadAskBulkResult,
   SquadAvatar,
   SquadCardView,
   SquadEventTrigger,
@@ -513,6 +514,7 @@ export interface IpcInvokeMap {
   'squad:asks': () => SquadAskView[]
 
   'squad:act-ask': (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) => unknown
+  'squad:act-asks': (input: { ids: string[]; action: 'do' | 'dismiss' }) => SquadAskBulkResult
   'squad:retry-job': (input: { jobId: string; hint: string }) => void
   'squad:stuck-to-todo': (input: { jobId: string }) => void
   'squad:job': (jobId: string) => Job | null

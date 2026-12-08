@@ -8,14 +8,18 @@ import {
   HANDOFF_MAX_DEPTH,
   type CardHandoff,
   type Familiar,
+  type FamiliarId,
   type Job,
   type SquadAsk,
+  type SquadAskBulkResult,
   type SquadAskRecord,
-  type SquadAskState
+  type SquadAskState,
+  type SquadMemoryEntry,
+  type SquadMemoryOp
 } from '../../../shared/familiar/squad'
 import type { SquadAskView } from '../../../shared/familiar/squadThread'
 import type { JobOrigin } from './jobBrief'
-import { parseDeleteTarget, parsePostTarget } from './squadAsks'
+import { parseDeleteTarget, parsePostTarget, type DeleteTarget } from './squadAsks'
 import type { SquadAllowance } from './squadAllowance'
 import { askViews } from './squadStatus'
 import {
@@ -27,6 +31,26 @@ import {
   type HostCore,
   type JobAskInput
 } from './squadHostTypes'
+
+/** Canonical identity of a delete target so `branch origin/x` and `branch x` dedupe together. */
+function canonicalDeleteKey(target: string): string {
+  const parsed = parseDeleteTarget(target)
+  if ('error' in parsed) return target.trim()
+  return deleteKeyOf(parsed)
+}
+
+function deleteKeyOf(target: DeleteTarget): string {
+  switch (target.kind) {
+    case 'branch':
+      return `branch:${target.name}`
+    case 'card':
+      return `card:${target.id}`
+    case 'doc':
+      return `doc:${target.name}`
+    case 'file':
+      return `file:${target.path}`
+  }
+}
 
 /** An ask read from a job's input, or a throw that says what it lacks. */
 function askOf(jobId: string, input: JobAskInput): SquadAsk {
@@ -113,8 +137,52 @@ export class SquadAskFlow {
   }
 
   /**
+   * Look up an existing open ask matching `ask` to avoid duplicate rows (SH8):
+   * - `delete`: same `(spaceId, canonicalTarget)`
+   * - `handoff`: same `(spaceId, title)`
+   * - `memory`: same `(op, entry.id)`
+   */
+  private findOpenDuplicate(
+    ask: SquadAsk,
+    spaceId?: string,
+    openAsks?: readonly SquadAskRecord[]
+  ): SquadAskRecord | null {
+    if (ask.kind !== 'delete' && ask.kind !== 'handoff' && ask.kind !== 'memory') return null
+    const open = openAsks ?? this.deps.store.listAsks(['open'])
+    const spaceOf = (rec: SquadAskRecord): string | undefined =>
+      'jobId' in rec.ask ? this.deps.store.getJob(rec.ask.jobId)?.spaceId : undefined
+    if (ask.kind === 'delete') {
+      const targetKey = canonicalDeleteKey(ask.target)
+      return (
+        open.find(
+          (rec) =>
+            rec.ask.kind === 'delete' &&
+            spaceOf(rec) === spaceId &&
+            canonicalDeleteKey(rec.ask.target) === targetKey
+        ) ?? null
+      )
+    }
+    if (ask.kind === 'handoff') {
+      const title = ask.title.trim()
+      return (
+        open.find(
+          (rec) =>
+            rec.ask.kind === 'handoff' && spaceOf(rec) === spaceId && rec.ask.title.trim() === title
+        ) ?? null
+      )
+    }
+    return (
+      open.find(
+        (rec) =>
+          rec.ask.kind === 'memory' && rec.ask.op === ask.op && rec.ask.entry.id === ask.entry.id
+      ) ?? null
+    )
+  }
+
+  /**
    * File a hand-back from `jobId`. It lands in Needs you, and the job carries on
-   * (R13). Throws with what to fix when the ask can't be read.
+   * (R13). Throws with what to fix when the ask can't be read. Deduplicates
+   * open `delete` asks on `(spaceId, target)` (SH8).
    */
   fileAsk(
     jobId: string,
@@ -122,7 +190,66 @@ export class SquadAskFlow {
     raisedBy: SquadAskRecord['raisedBy'] = 'job'
   ): SquadAskRecord {
     const job = this.core.jobOf(jobId)
-    const rec = this.open(askOf(jobId, input), job, raisedBy)
+    const ask = askOf(jobId, input)
+    const existing = this.findOpenDuplicate(ask, job.spaceId)
+    if (existing) return existing
+    const rec = this.open(ask, job, raisedBy)
+    this.record(rec, job)
+    return rec
+  }
+
+  /**
+   * File multiple asks from `jobId` atomically: validates every input before
+   * inserting, deduplicates against open asks (and within this call), and emits
+   * a single `onChange()` when any new row is inserted (SH8).
+   */
+  fileAsks(
+    jobId: string,
+    inputs: readonly JobAskInput[],
+    raisedBy: SquadAskRecord['raisedBy'] = 'job'
+  ): SquadAskRecord[] {
+    const job = this.core.jobOf(jobId)
+    if (!inputs.length) throw new Error('At least one ask is required.')
+    const parsed = inputs.map((input) => askOf(jobId, input))
+    const open = this.deps.store.listAsks(['open'])
+    const results: SquadAskRecord[] = []
+    const created: SquadAskRecord[] = []
+    for (const ask of parsed) {
+      const existing = this.findOpenDuplicate(ask, job.spaceId, open)
+      if (existing) {
+        results.push(existing)
+        continue
+      }
+      const rec = this.open(ask, job, raisedBy)
+      this.deps.store.insertAsk(rec)
+      open.push(rec)
+      created.push(rec)
+      results.push(rec)
+    }
+    if (created.length) {
+      this.deps.onChange?.()
+      for (const rec of created) {
+        try {
+          this.deps.onAsk?.(rec, job)
+        } catch (err) {
+          console.warn(`[squad] reporting ask ${rec.id} failed:`, err)
+        }
+      }
+    }
+    return results
+  }
+
+  /** File an "about you" memory ask, deduplicating open asks by `(op, entry.id)` (SH8). */
+  fileMemoryAsk(
+    op: SquadMemoryOp,
+    entry: SquadMemoryEntry,
+    familiar: FamiliarId,
+    job?: Job
+  ): SquadAskRecord {
+    const ask: SquadAsk = { kind: 'memory', op, entry }
+    const existing = this.findOpenDuplicate(ask)
+    if (existing) return existing
+    const rec = this.open(ask, { familiar }, 'job')
     this.record(rec, job)
     return rec
   }
@@ -177,6 +304,47 @@ export class SquadAskFlow {
       throw err
     }
     return close('done')
+  }
+
+  /**
+   * Act on multiple asks sequentially (SH8), avoiding parallel `git push origin --delete`
+   * lock races. Emits one `onChange()` at the end. Failed asks remain open with
+   * their error message recorded, and later asks still execute.
+   */
+  async actMany(ids: readonly string[], action: AskAction): Promise<SquadAskBulkResult> {
+    const succeeded: string[] = []
+    const failed: { id: string; error: string }[] = []
+    let changed = false
+    for (const id of new Set(ids)) {
+      const rec = this.deps.store.getAsk(id)
+      if (!rec) {
+        failed.push({ id, error: `No squad ask "${id}".` })
+        continue
+      }
+      if (rec.state !== 'open') {
+        failed.push({ id, error: `That ask is already ${rec.state}.` })
+        continue
+      }
+      if (action === 'dismiss') {
+        this.deps.store.setAskState(id, 'dismissed', this.core.now())
+        succeeded.push(id)
+        changed = true
+        continue
+      }
+      try {
+        await this.run(rec.ask)
+        this.deps.store.setAskState(id, 'done', this.core.now())
+        succeeded.push(id)
+        changed = true
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        this.deps.store.setAskState(id, 'open', this.core.now(), message)
+        failed.push({ id, error: message })
+        changed = true
+      }
+    }
+    if (changed) this.deps.onChange?.()
+    return { succeeded, failed }
   }
 
   private async run(ask: SquadAsk): Promise<void> {
@@ -285,6 +453,8 @@ export class SquadAskFlow {
         ...(workstream ? { workstream } : {}),
         from: await this.fromLabel(job)
       }
+      const existing = this.findOpenDuplicate(ask, job.spaceId)
+      if (existing) return { asked: existing }
       const rec = this.open(ask, job, 'host')
       this.record(rec, job)
       return { asked: rec }

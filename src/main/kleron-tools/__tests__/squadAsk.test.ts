@@ -202,6 +202,36 @@ describe('kleron_squad_ask', () => {
     )
     expect(bad).toMatchObject({ isError: true, content: expect.stringMatching(/was not filed/) })
   })
+
+  it('files multiple delete targets in one call with deduplication and atomic validation', async () => {
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Monday hygiene' })
+    await host.pump()
+
+    const wrongKind = await squadAsk.handler(
+      { kind: 'post', draft: 'Hi', targets: ['pr 1', 'pr 2'] },
+      ctx('chat-1')
+    )
+    expect(wrongKind.isError).toBe(true)
+
+    const badBatch = await squadAsk.handler(
+      { kind: 'delete', what: 'Stale branches', targets: ['branch pip/ok', 'invalid'] },
+      ctx('chat-1')
+    )
+    expect(badBatch.isError).toBe(true)
+    expect(host.asks()).toHaveLength(0)
+
+    const res = await squadAsk.handler(
+      {
+        kind: 'delete',
+        what: 'Merged stale branches',
+        targets: ['branch origin/pip/old-1', 'branch pip/old-2', 'branch pip/old-1']
+      },
+      ctx('chat-1')
+    )
+    expect(res.isError).toBe(false)
+    expect(res.content).toMatch(/Filed 3 delete asks/)
+    expect(host.asks()).toHaveLength(2)
+  })
 })
 
 describe('kleron_squad_file_card', () => {

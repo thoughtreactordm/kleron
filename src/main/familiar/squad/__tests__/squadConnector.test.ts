@@ -21,7 +21,7 @@ import type {
 import type { FamiliarDb } from '../SquadStore'
 import type { SquadRouteOutcome } from '../../../../shared/familiar/squadThread'
 import { PROSE_LIMIT } from '../../connectors/render'
-import { SquadConnector } from '../squadConnector'
+import { ASK_COALESCE_MS, SquadConnector } from '../squadConnector'
 import { SquadStore } from '../SquadStore'
 
 const squadSql = import.meta.glob('../sql/*.sql', {
@@ -344,5 +344,165 @@ describe('SquadConnector: messages to a Familiar (U33)', () => {
     expect(posts[0].prose).toEqual([para])
     expect(posts[1].prose).toEqual([`${para}\n\nShort end.`])
     expect(posts.every((p) => p.prose![0].length <= PROSE_LIMIT)).toBe(true)
+  })
+})
+
+describe('SquadConnector: batching & coalescing (SH8)', () => {
+  function insertBranchAsks(
+    store: SquadStore,
+    count: number,
+    jobId = 'j-hygiene'
+  ): SquadAskRecord[] {
+    store.insertJob({
+      id: jobId,
+      familiar: 'pip',
+      spaceId: 's1',
+      trigger: { schedule: 'mon 09:00', section: 'Monday hygiene' },
+      title: 'Monday hygiene',
+      brief: '',
+      branch: 'pip/hygiene',
+      worktree: null,
+      chatId: null,
+      state: 'running',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      createdAt: 1_500
+    })
+    const recs: SquadAskRecord[] = []
+    for (let i = 0; i < count; i++) {
+      const rec: SquadAskRecord = {
+        id: `ask-del-${i + 1}`,
+        ask: {
+          kind: 'delete',
+          jobId,
+          what: 'Merged stale branch',
+          target: `branch origin/pip/stale-${i + 1}`
+        },
+        familiar: 'pip',
+        raisedBy: 'job',
+        state: 'open',
+        createdAt: 2_000 + i
+      }
+      store.insertAsk(rec)
+      recs.push(rec)
+    }
+    return recs
+  }
+
+  it('coalesces 23 branch-delete asks over the 4s window into 1 Discord message with 1 mention', async () => {
+    vi.useFakeTimers()
+    try {
+      const { store, chat, posts } = setup()
+      insertBranchAsks(store, 23)
+      chat.syncSoon()
+
+      await vi.advanceTimersByTimeAsync(ASK_COALESCE_MS - 1)
+      expect(posts).toHaveLength(0)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(posts).toHaveLength(1)
+      expect(posts[0].title).toBe('Wants to delete 23 remote branches')
+      expect(posts[0].mentionOwner).toBe(true)
+      expect(posts[0].lines.filter((l) => l.startsWith('• '))).toHaveLength(10)
+      expect(posts[0].lines).toContain('...and 13 more (open Kleron to pick individually)')
+      expect(posts[0].lines).toContain('Job: Monday hygiene')
+      expect(posts[0].actions).toEqual([
+        { id: 'batch:ask-del-1:do', label: 'Delete all (23)', style: 'danger' },
+        { id: 'batch:ask-del-1:dismiss', label: 'Keep all', style: 'secondary' }
+      ])
+      chat.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('flushes coalesced asks immediately when the job leaves running', async () => {
+    vi.useFakeTimers()
+    try {
+      const { store, chat, posts } = setup()
+      insertBranchAsks(store, 3)
+      chat.syncSoon()
+      expect(posts).toHaveLength(0)
+
+      chat.flushJob('j-hygiene')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(posts).toHaveLength(1)
+      expect(posts[0].title).toBe('Wants to delete 3 remote branches')
+      chat.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('answers a batch from Discord buttons, handling partial failures without losing open asks', async () => {
+    const { store, chat, posts, answer, edits } = setup()
+    insertBranchAsks(store, 3)
+    await chat.sync()
+    expect(posts).toHaveLength(1)
+
+    // Second item fails on 'do'; 1 and 3 succeed.
+    answer.act.mockImplementation(async (id: string, action: 'do' | 'dismiss') => {
+      if (id === 'ask-del-2' && action === 'do') {
+        store.setAskState(id, 'open', 5_000, 'protected branch')
+        throw new Error('protected branch')
+      }
+      store.setAskState(id, action === 'do' ? 'done' : 'dismissed', 5_000)
+    })
+
+    const acks: OutboundMessage[] = []
+    await chat.inbound(click('batch:ask-del-1:do', acks), BINDING)
+    expect(acks).toHaveLength(1)
+    expect(acks[0].title).toBe('Wants to delete 1 remote branch')
+    expect(acks[0].lines).toContain('2 of 3 already handled.')
+    expect(acks[0].lines.some((l) => l.includes('protected branch'))).toBe(true)
+    expect(acks[0].actions?.[0].label).toBe('Delete all (1)')
+
+    // Dismissing the remaining item settles the whole batch cleanly.
+    const acks2: OutboundMessage[] = []
+    await chat.inbound(click('batch:ask-del-1:dismiss', acks2), BINDING)
+    expect(acks2).toHaveLength(1)
+    expect(acks2[0].actions).toBeUndefined()
+    expect(acks2[0].lines.at(-1)).toMatch(
+      new RegExp(`^\\*\\*2 deleted, 1 kept\\*\\* by <@${OWNER}> from Discord, `)
+    )
+
+    // Fully settled: subsequent sync makes no further edits.
+    await chat.sync()
+    expect(edits).toHaveLength(0)
+  })
+
+  it('updates remaining count on partial Kleron resolution and settles once all asks resolve', async () => {
+    const { store, chat, posts, edits } = setup()
+    insertBranchAsks(store, 4)
+    await chat.sync()
+    expect(posts).toHaveLength(1)
+
+    // Resolve 2 of 4 in Kleron.
+    store.setAskState('ask-del-1', 'done', 5_000)
+    store.setAskState('ask-del-2', 'done', 5_000)
+    await chat.sync()
+    expect(edits).toHaveLength(1)
+    expect(edits[0].msg.title).toBe('Wants to delete 2 remote branches')
+    expect(edits[0].msg.lines).toContain('2 of 4 already handled.')
+    expect(edits[0].msg.actions?.[0].label).toBe('Delete all (2)')
+    expect(edits[0].msg.mentionOwner).toBe(false)
+
+    // No redundant edit while remaining 2 stay open.
+    await chat.sync()
+    expect(edits).toHaveLength(1)
+
+    // Resolve remaining 2 in Kleron -> single settled edit without buttons.
+    store.setAskState('ask-del-3', 'dismissed', 6_000)
+    store.setAskState('ask-del-4', 'dismissed', 6_000)
+    await chat.sync()
+    expect(edits).toHaveLength(2)
+    expect(edits[1].msg.actions).toBeUndefined()
+    expect(edits[1].msg.lines.at(-1)).toMatch(/^\*\*2 deleted, 2 kept\*\* by you in Kleron, /)
+
+    // Settled: no further edits.
+    await chat.sync()
+    expect(edits).toHaveLength(2)
   })
 })

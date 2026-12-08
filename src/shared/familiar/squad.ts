@@ -465,6 +465,12 @@ export const SQUAD_DELETE_TARGETS =
 
 export type SquadAskState = 'open' | 'done' | 'dismissed'
 
+/** Outcome of acting on multiple asks sequentially (`squad:act-asks`, SH8). */
+export interface SquadAskBulkResult {
+  succeeded: string[]
+  failed: { id: string; error: string }[]
+}
+
 /** An ask as stored: Needs you lists the open ones (R23, WS37-11). */
 export interface SquadAskRecord {
   id: string

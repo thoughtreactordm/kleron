@@ -263,9 +263,10 @@ function startSquad(): Running {
       events: squadEvents(),
       answerAsks: settingsService.get('familiar.connector.answerAsks')
     }),
-    // Needs you's own answers: the same calls as squad:act-ask, answer-route and stuck-to-todo.
+    // Needs you's own answers: the same calls as squad:act-ask, act-asks, answer-route and stuck-to-todo.
     answer: {
       act: (askId, action) => host.actOnAsk(askId, action),
+      actMany: (askIds, action) => host.actOnAsks(askIds, action),
       route: (askId, familiar) => routing.answer(askId, familiar),
       toTodo: (jobId) => routing.moveStuckToTodo(jobId)
     },
@@ -358,6 +359,7 @@ function startSquad(): Running {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
       pings.jobChanged(job, from)
+      if (from === 'running' && job.state !== 'running') chatApp.flushJob(job.id)
       if (isHubJob(job) && job.state === 'done' && from === 'running') deliverBrief(job)
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
@@ -501,6 +503,7 @@ function startSquad(): Running {
     chatHub,
     chatApp,
     close: () => {
+      pings.dispose()
       chatApp.dispose()
       void chatHub.dispose()
       if (reconcileTimer) clearTimeout(reconcileTimer)
@@ -596,6 +599,11 @@ export function installSquad(): void {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.actOnAsk(input.id, input.action, input.draft)
+  })
+  handleIpc('squad:act-asks', (_e, input: { ids: string[]; action: AskAction }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.actOnAsks(input.ids, input.action)
   })
   handleIpc('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
     const host = running?.host

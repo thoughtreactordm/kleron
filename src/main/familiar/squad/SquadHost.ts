@@ -25,7 +25,7 @@ import {
   type FamiliarId,
   type Job,
   type JobParkedBy,
-  type SquadAsk,
+  type SquadAskBulkResult,
   type SquadAskRecord,
   type SquadAskState,
   type SquadBrief,
@@ -636,6 +636,15 @@ export class SquadHost {
     return this.askFlow.fileAsk(jobId, input, raisedBy)
   }
 
+  /** File multiple hand-backs from `jobId` in one pass with a single `onChange()` (SH8). */
+  fileAsks(
+    jobId: string,
+    inputs: readonly JobAskInput[],
+    raisedBy: SquadAskRecord['raisedBy'] = 'job'
+  ): SquadAskRecord[] {
+    return this.askFlow.fileAsks(jobId, inputs, raisedBy)
+  }
+
   /** File cross-domain work from `jobId` into Agent To Do, or past the depth ask first (R32, R33). */
   fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome> {
     return this.askFlow.fileHandoff(jobId, input)
@@ -654,6 +663,11 @@ export class SquadHost {
   /** A click on an ask (§6.2): `do` runs its action, `dismiss` drops it. */
   actOnAsk(id: string, action: AskAction, draft?: string): Promise<SquadAskRecord> {
     return this.askFlow.act(id, action, draft)
+  }
+
+  /** Act on multiple asks sequentially, emitting one `onChange()` at the end (SH8). */
+  actOnAsks(ids: readonly string[], action: AskAction): Promise<SquadAskBulkResult> {
+    return this.askFlow.actMany(ids, action)
   }
 
   // ── Allowance (§5, U18): `squadAllowance.ts` ──────────────────────────────
@@ -712,9 +726,7 @@ export class SquadHost {
     const memory = this.openMemory()
     const change = await memory.plan({ ...input, familiar, spaceId })
     if (change.entry.scope.kind !== 'you') return { landed: await memory.apply(change) }
-    const ask: SquadAsk = { kind: 'memory', op: change.op, entry: change.entry }
-    const rec = this.askFlow.open(ask, { familiar }, 'job')
-    this.askFlow.record(rec, job)
+    const rec = this.askFlow.fileMemoryAsk(change.op, change.entry, familiar, job)
     return { asked: rec, entry: change.entry }
   }
 
