@@ -1465,7 +1465,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Offer the kleron_delegate tools so an agent can hand bounded subtasks to a cheaper model.',
+      'Offer kleron_delegate tools so agents can delegate subtasks to any model or let Smart Routing pick one.',
     group: 'delegation',
     tier: { min: 'advanced' }
   },
@@ -1474,7 +1474,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Delegate Model',
     valueType: 'string',
     default: '',
-    description: 'Delegate model used when a kleron_delegate call omits one, e.g. claude:haiku.',
+    description:
+      'Fallback model used when a kleron_delegate call omits one and Smart Routing is off, e.g. claude:haiku.',
     group: 'delegation'
   },
   {
@@ -2909,7 +2910,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Use Smart Routing to choose a cheaper or stronger model per Squad job when the card does not specify one.',
+      'Use Smart Routing to choose a model sized to each Squad job when the card does not specify one.',
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
@@ -2958,18 +2959,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Closing the window hides it to the tray so the squad keeps working. Quit from the tray menu.',
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
+      'Closing the window hides Kleron to the system tray so background work can keep running. Quit from the tray menu.',
+    group: 'general',
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.startAtLogin',
     label: 'Start at Login',
     valueType: 'boolean',
     default: false,
-    description: 'Start Kleron hidden when you log in, so the squad runs without you opening it.',
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    description: 'Launch Kleron hidden when you sign in so it stays ready in the background.',
+    group: 'general',
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.keepAwake',

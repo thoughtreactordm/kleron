@@ -1,53 +1,54 @@
 <template>
-  <!-- The Squad tab's App group (spec-settings-squad SQ1, SQ2): how Kleron keeps the squad
-       running while you're away, moved over from the old Familiar tab. -->
+  <!-- General tab's App group: tray and login-item lifecycle settings. -->
   <section
     v-show="anyVis('familiar.closeToTray', 'familiar.startAtLogin')"
-    class="space-y-2"
+    class="mt-8"
   >
-    <p class="type-section-label mb-4">App</p>
-    <UFormField
-      v-show="vis('familiar.closeToTray')"
-      :id="settingRowId('familiar.closeToTray')"
-      :label="label('familiar.closeToTray')"
-      :description="desc('familiar.closeToTray')"
-    >
-      <USwitch v-model="closeToTray" />
-    </UFormField>
+    <p class="type-section-label text-muted mb-4">App</p>
+    <div class="space-y-6">
+      <UFormField
+        v-show="vis('familiar.closeToTray')"
+        :id="settingRowId('familiar.closeToTray')"
+        :label="label('familiar.closeToTray')"
+        :description="desc('familiar.closeToTray')"
+      >
+        <USwitch v-model="closeToTray" />
+      </UFormField>
 
-    <UFormField
-      v-show="vis('familiar.startAtLogin')"
-      :id="settingRowId('familiar.startAtLogin')"
-      :label="label('familiar.startAtLogin')"
-      :description="desc('familiar.startAtLogin')"
-    >
-      <div class="space-y-3">
-        <USwitch v-model="startAtLogin" />
-        <UAlert
-          v-if="startAtLogin && loginItem?.error"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-triangle-alert"
-          title="Kleron isn't set to start at login"
-          :description="loginItem.error"
-        />
-        <UAlert
-          v-else-if="startAtLogin && loginItem?.hint"
-          color="neutral"
-          variant="subtle"
-          icon="i-lucide-info"
-          title="Your session may skip XDG autostart"
-          :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
-        >
-          <template #description>
-            Kleron added an autostart entry, but this session doesn't look like it runs them.
-            Hyprland or Sway started without uwsm don't. Start them through uwsm, or add this line
-            to your compositor config:
-            <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
-          </template>
-        </UAlert>
-      </div>
-    </UFormField>
+      <UFormField
+        v-show="vis('familiar.startAtLogin')"
+        :id="settingRowId('familiar.startAtLogin')"
+        :label="label('familiar.startAtLogin')"
+        :description="desc('familiar.startAtLogin')"
+      >
+        <div class="space-y-3">
+          <USwitch v-model="startAtLogin" />
+          <UAlert
+            v-if="startAtLogin && loginItem?.error"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            title="Kleron isn't set to start at login"
+            :description="loginItem.error"
+          />
+          <UAlert
+            v-else-if="startAtLogin && loginItem?.hint"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Your session may skip XDG autostart"
+            :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
+          >
+            <template #description>
+              Kleron added an autostart entry, but this session doesn't look like it runs them.
+              Hyprland or Sway started without uwsm don't. Start them through uwsm, or add this line
+              to your compositor config:
+              <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
+            </template>
+          </UAlert>
+        </div>
+      </UFormField>
+    </div>
   </section>
 </template>
 
@@ -104,7 +105,7 @@ async function copyHint(): Promise<void> {
   }
 }
 
-// Switching the squad on or off adds or removes the login item.
+// Switching Familiars on or off may update the OS login item registration.
 watch(
   () => settingsStore.get('familiar.enabled'),
   () => void refreshLoginItem()

@@ -34,8 +34,8 @@ export const SETTINGS_SECTIONS = [
     label: 'General',
     icon: 'i-lucide-sliders-horizontal',
     category: 'App',
-    description: 'Launch behavior, setup, installed tools and diagnostics.',
-    keywords: 'startup launch onboarding'
+    description: 'Launch behavior, system tray, setup, installed tools and diagnostics.',
+    keywords: 'startup launch onboarding tray login autostart'
   },
   {
     id: 'appearance',
@@ -136,8 +136,8 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-split',
     category: 'Agents',
     description:
-      'Offload bounded subtasks to cheaper models: shell access, the allowlist, time limits and budgets.',
-    keywords: 'delegator delegate'
+      'Let agents delegate bounded subtasks to other models — local, specialized, lower-cost, or smart-routed — with shell access, allowlists, time limits and budgets.',
+    keywords: 'delegator delegate smart routing models'
   },
   {
     id: 'routing',
@@ -156,9 +156,9 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-paw-print',
     category: 'Agents',
     description:
-      'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, set the caps it works within, and keep it running from the tray.',
+      'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, and set the caps it works within.',
     keywords:
-      'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in tray login'
+      'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in'
   },
 
   // ── Models & Providers ───────────────────────────────────────────────────

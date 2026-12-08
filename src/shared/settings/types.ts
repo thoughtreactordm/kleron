@@ -505,7 +505,7 @@ export interface SettingsSchema {
   'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
-  /** Expose the Delegator tools (kleron_delegate*) so orchestrators offload bounded subtasks to cheaper models */
+  /** Expose the Delegator tools (kleron_delegate*) so orchestrators can delegate bounded subtasks to other or smart-routed models */
   'agents.delegator.enabled': boolean
   /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
   'agents.delegator.defaultDelegate': string

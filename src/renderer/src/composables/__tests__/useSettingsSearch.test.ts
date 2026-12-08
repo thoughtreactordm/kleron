@@ -9,13 +9,13 @@ const settingsDirectory = resolve(__dirname, '../../components/settings')
 
 /** Components embedded inside a tab rather than heading one themselves. */
 const EMBEDDED_SECTION: Record<string, string> = {
+  'GeneralAppSettings.vue': 'general',
   'LanguageServerList.vue': 'languageServers',
   'ProviderBrandSettings.vue': 'providers',
   'RoutingDecisionTransports.vue': 'routing',
   'SettingsOllamaModels.vue': 'ollama',
   'SettingsMcpLibrary.vue': 'bridge',
   'SquadChatApp.vue': 'squad',
-  'SquadAppSettings.vue': 'squad',
   'SquadFamiliarPage.vue': 'squad',
   'SquadFamiliarMenu.vue': 'squad',
   'SquadMemoryList.vue': 'squad'
@@ -142,5 +142,16 @@ describe('settings search registry', () => {
     const { matchedEntries, matchedSections } = useSettingsSearch(ref('typesafe'))
     expect(matchedEntries.value).toEqual(new Set(['typesafe.apiKey']))
     expect(matchedSections.value).toEqual(new Set(['routing']))
+  })
+
+  it('finds App tray and login settings under general (WS53-7)', () => {
+    for (const [term, key] of [
+      ['close to tray', 'familiar.closeToTray'],
+      ['start at login', 'familiar.startAtLogin']
+    ]) {
+      const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
+      expect(matchedEntries.value?.has(key)).toBe(true)
+      expect(matchedSections.value).toEqual(new Set(['general']))
+    }
   })
 })

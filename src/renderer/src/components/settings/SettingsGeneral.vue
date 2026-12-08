@@ -106,6 +106,8 @@
       </UFormField>
     </div>
 
+    <GeneralAppSettings :filter="filter" />
+
     <div
       v-show="diagnosticsGroupVisible"
       class="mt-8"
@@ -150,6 +152,7 @@ import { useModeSwitch } from '@renderer/composables/useModeSwitch'
 import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import SettingsSection from './SettingsSection.vue'
 import ExperienceModePicker from './ExperienceModePicker.vue'
+import GeneralAppSettings from './GeneralAppSettings.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{

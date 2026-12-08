@@ -246,8 +246,6 @@
           </InventoryList>
 
           <SquadMemoryList v-show="vis('squad.memory')" />
-
-          <SquadAppSettings :filter="filter" />
         </fieldset>
       </div>
       <SquadActivateModal v-model:open="activateOpen" />
@@ -338,7 +336,6 @@ import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
 import SquadMemoryList from './SquadMemoryList.vue'
-import SquadAppSettings from './SquadAppSettings.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
 import SquadFamiliarPage from './SquadFamiliarPage.vue'
