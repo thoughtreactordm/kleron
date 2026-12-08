@@ -17,6 +17,7 @@ import type {
 import { EXECUTOR_IDS, EXECUTOR_SESSION_PREFIX } from '../../../shared/executors'
 import { ADAPTERS, canSteerLive } from '../../../shared/adapters'
 import type { AgentBrand } from '../../../shared/adapters/types'
+import { BRAND_CAPABILITY, type CapabilityId } from '../../../shared/capabilities'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../AgentSessionService'
 import {
@@ -105,13 +106,104 @@ function defaultOnStreamEvents(listener: StreamEventListener): () => void {
   })
 }
 
+export interface FallbackBrandInput {
+  /** Configured `chat.defaultModel` (e.g. `'claude-sonnet'`, `'codex-gpt-5.4'`, `'ollama:qwen3:8b'`). */
+  defaultModel?: string
+  /** Last probed CLI capabilities, or `null` when detection has not run yet. */
+  capabilities?: Partial<Record<CapabilityId, { available: boolean }>> | null
+  /** Cached Ollama model names, or `null` when Ollama has not been queried yet. */
+  ollamaModels?: readonly string[] | null
+}
+
+/**
+ * Pick a fallback brand when an agent id is omitted or unrecognized:
+ * 1. The configured `chat.defaultModel`'s brand, unless detection proved it unavailable.
+ * 2. The first CLI brand detected as available on this machine.
+ * 3. `'ollama'` when cached local models exist.
+ * 4. `null` when detection ran and found no available provider (callers surface a clear error).
+ * 5. `'claude'` only when detection has not run yet and no default model was configured.
+ */
+export function pickFallbackBrand(input: FallbackBrandInput): AgentBrand | null {
+  const configuredBrand = input.defaultModel?.trim()
+    ? knownLocalAgent(input.defaultModel)?.brand
+    : undefined
+
+  const isAvailable = (brand: AgentBrand): boolean | null => {
+    const capId = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+    if (!capId) {
+      if (brand === 'ollama' && input.ollamaModels && input.ollamaModels.length === 0) return false
+      return true
+    }
+    if (!input.capabilities) return null
+    if (capId in input.capabilities) return input.capabilities[capId]?.available === true
+    return null
+  }
+
+  if (configuredBrand && isAvailable(configuredBrand) !== false) {
+    return configuredBrand
+  }
+
+  if (input.capabilities) {
+    for (const [brand, capId] of Object.entries(BRAND_CAPABILITY)) {
+      if (input.capabilities[capId as CapabilityId]?.available === true) {
+        return brand as AgentBrand
+      }
+    }
+  }
+
+  if (input.ollamaModels && input.ollamaModels.length > 0) {
+    return 'ollama'
+  }
+
+  return input.capabilities ? null : 'claude'
+}
+
+/** Lazy so vitest can import this module without loading electron. */
+function defaultFallbackBrand(): AgentBrand | null {
+  let defaultModel: string | undefined
+  let capabilities: FallbackBrandInput['capabilities'] = null
+  let ollamaModels: readonly string[] | null = null
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { settingsService } = require('../SettingsService') as {
+      settingsService?: { get?: (key: string) => unknown }
+    }
+    const configured = settingsService?.get?.('chat.defaultModel')
+    if (typeof configured === 'string') defaultModel = configured
+  } catch {
+    // settings unavailable in isolated tests: fall through to capabilities
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { cachedCapabilities } = require('../CapabilityService') as {
+      cachedCapabilities?: () => FallbackBrandInput['capabilities']
+    }
+    capabilities = cachedCapabilities?.() ?? null
+  } catch {
+    // capability service unavailable in isolated tests
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ollamaService } = require('../OllamaService') as {
+      ollamaService?: { cachedModelNames?: () => string[] | null }
+    }
+    ollamaModels = ollamaService?.cachedModelNames?.() ?? null
+  } catch {
+    // ollama service unavailable in isolated tests
+  }
+  return pickFallbackBrand({ defaultModel, capabilities, ollamaModels })
+}
+
 /**
  * Resolve an agent id (+ optional context overrides) into a brand/model.
  * Accepts bare brands, `<brand>:<model>`, or catalog-style ids (`claude-opus-4.8`).
+ * When `agentId` is omitted or unrecognized, falls back to the configured/available
+ * brand rather than blindly assuming `'claude'`, and throws if no provider is available.
  */
 export function resolveLocalAgent(
   agentId: string | undefined,
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>,
+  fallbackBrand?: AgentBrand | null
 ): ResolvedAgent {
   const ctxBrand = typeof context?.brand === 'string' ? context.brand.trim() : ''
   const ctxModel = typeof context?.model === 'string' ? context.model.trim() : ''
@@ -125,12 +217,31 @@ export function resolveLocalAgent(
     }
   }
 
-  const raw = agentId?.trim() || 'claude'
-  const known = matchAgent(raw, ctxModel, ctxLabel)
-  if (known) return known
+  const raw = agentId?.trim() ?? ''
+  if (raw) {
+    const known = matchAgent(raw, ctxModel, ctxLabel)
+    if (known) return known
+  }
 
-  // Unknown id — treat as a Claude model string.
-  return { brand: 'claude', model: ctxModel || raw, label: ctxLabel || raw }
+  const fallback = fallbackBrand !== undefined ? fallbackBrand : defaultFallbackBrand()
+  if (!fallback) {
+    throw new Error(
+      raw
+        ? `Unknown agent "${raw}" and no installed CLI or Ollama provider is available.`
+        : 'No agent was specified and no installed CLI or Ollama provider is available.'
+    )
+  }
+
+  if (!raw) {
+    return {
+      brand: fallback,
+      ...(ctxModel ? { model: ctxModel } : {}),
+      label: ctxLabel || ctxModel || fallback
+    }
+  }
+
+  // Unknown id — route to the configured/available fallback brand as a model string.
+  return { brand: fallback, model: ctxModel || raw, label: ctxLabel || raw }
 }
 
 /**

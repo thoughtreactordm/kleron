@@ -173,7 +173,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Workspaces
   'workspaces.enabled': true,
 
-  // Chat
+  // Chat — fallback model when no composer selection is saved. If its CLI is
+  // absent on a machine, runtime fallbacks (`pickFallbackBrand` and the
+  // composer picker) select an available installed provider instead.
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
   'chat.freshMode': false,

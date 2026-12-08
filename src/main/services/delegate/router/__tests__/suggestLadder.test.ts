@@ -91,7 +91,7 @@ describe('suggestLadder', () => {
     expect(all).not.toContain('openrouter:not/featured')
   })
 
-  it('full roster: Claude CLI heads each tier, a model on two gateways keeps the first', () => {
+  it('full roster: priced HTTP models lead ahead of Claude CLI, deduplicating across gateways', () => {
     const ladder = suggestLadder({
       ollama: OLLAMA,
       catalogs: [
@@ -100,16 +100,61 @@ describe('suggestLadder', () => {
       ],
       claudeCli: true
     })
-    expect(ladder.cheap[0]).toBe('claude:haiku')
-    expect(ladder.standard[0]).toBe('claude:sonnet')
-    expect(ladder.strong[0]).toBe('claude:opus')
+    // Priced HTTP models lead each cloud tier; Claude CLI is included without forcing index 0.
+    expect(ladder.cheap[0]).toBe('openrouter:deepseek/deepseek-v4-pro')
+    expect(ladder.cheap).toContain('claude:haiku')
+    expect(ladder.standard[0]).toBe('openrouter:qwen/qwen3-coder')
+    expect(ladder.standard).toContain('claude:sonnet')
+    expect(ladder.strong[0]).toBe('vercel-gateway:openai/gpt-5.3-codex')
+    expect(ladder.strong).toContain('claude:opus')
     const all = Object.values(ladder).flat()
-    expect(all).toContain('openrouter:anthropic/claude-sonnet-5')
     expect(all).not.toContain('vercel-gateway:anthropic/claude-sonnet-5')
-    // gpt-5 family → strong even though its price alone says standard.
-    expect(ladder.strong).toContain('vercel-gateway:openai/gpt-5.3-codex')
     for (const ids of Object.values(ladder))
       expect(ids.length).toBeLessThanOrEqual(SUGGEST_PER_TIER)
     expect(validateLadder(ladder)).toEqual([])
+  })
+
+  it('includes Codex and Cursor CLIs alongside Claude when no HTTP keys are configured', () => {
+    const ladder = suggestLadder({
+      ollama: [],
+      catalogs: [],
+      claudeCli: true,
+      codexCli: true,
+      cursorCli: true
+    })
+    expect(ladder.cheap).toEqual(['claude:haiku', 'codex:gpt-5.4-mini', 'cursor:gpt-5.4-mini'])
+    expect(ladder.standard).toEqual(['claude:sonnet', 'codex:gpt-5.4', 'cursor:composer-2.5'])
+    expect(ladder.strong).toEqual(['claude:opus', 'codex:gpt-6-astra', 'cursor:claude-opus-5-5'])
+    expect(validateLadder(ladder)).toEqual([])
+  })
+
+  it('includes Codex, Cursor, and non-subscription Antigravity models when Claude CLI is absent', () => {
+    const ladder = suggestLadder({
+      ollama: [],
+      catalogs: [],
+      claudeCli: false,
+      codexCli: true,
+      cursorCli: true,
+      antigravity: [
+        { id: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)' },
+        { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+        { id: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }
+      ]
+    })
+    expect(ladder.cheap).toEqual([
+      'antigravity:gemini-3.8-flash-high',
+      'codex:gpt-5.4-mini',
+      'cursor:gpt-5.4-mini'
+    ])
+    expect(ladder.standard).toEqual([
+      'antigravity:gemini-4-neon-medium',
+      'codex:gpt-5.4',
+      'cursor:composer-2.5'
+    ])
+    expect(ladder.strong).toEqual([
+      'antigravity:gemini-3.1-pro-low',
+      'codex:gpt-6-astra',
+      'cursor:claude-opus-5-5'
+    ])
   })
 })

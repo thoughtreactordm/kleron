@@ -1,0 +1,113 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => {
+  const impl = (): Record<string, ReturnType<typeof vi.fn>> => ({
+    start: vi.fn(async () => 'stream:c1'),
+    sendUser: vi.fn(() => true),
+    interrupt: vi.fn(),
+    setPermissionMode: vi.fn(() => true),
+    respondToPermission: vi.fn(() => true),
+    stop: vi.fn(),
+    isAlive: vi.fn(() => true),
+    getSessionId: vi.fn(() => 'sess-1'),
+    stopAll: vi.fn()
+  })
+  return {
+    claude: impl(),
+    codex: impl(),
+    cursor: impl(),
+    http: impl(),
+    antigravity: impl(),
+    kiro: impl(),
+    getSetting: vi.fn((): unknown => 'claude-sonnet'),
+    cachedCapabilities: vi.fn((): unknown => null),
+    cachedModelNames: vi.fn((): string[] | null => null)
+  }
+})
+
+vi.mock('../SettingsService', () => ({ settingsService: { get: h.getSetting } }))
+vi.mock('../CapabilityService', () => ({ cachedCapabilities: h.cachedCapabilities }))
+vi.mock('../OllamaService', () => ({
+  ollamaService: { cachedModelNames: h.cachedModelNames }
+}))
+vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude }))
+vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
+vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor }))
+vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
+vi.mock('../../adapters/antigravity/agySession', () => ({ agyAcpChat: h.antigravity }))
+vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: h.kiro }))
+vi.mock('../windowBroadcast', () => ({ onBroadcast: () => () => {} }))
+vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
+
+import { AgentSessionService } from '../AgentSessionService'
+
+describe('AgentSessionService — brand fallback & unknown conversations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.getSetting.mockImplementation(() => 'claude-sonnet')
+    h.cachedCapabilities.mockReturnValue(null)
+    h.cachedModelNames.mockReturnValue(null)
+  })
+
+  it('does not route unknown conversations to claudeStreamSessionService', () => {
+    const svc = new AgentSessionService()
+    expect(svc.isAlive('never-started')).toBe(false)
+    expect(svc.sendUser('never-started', 'hi')).toBe(false)
+    expect(svc.getSessionId('never-started')).toBeUndefined()
+    expect(svc.setPermissionMode('never-started', 'default')).toBe(false)
+    svc.interrupt('never-started')
+    svc.stop('never-started')
+    expect(h.claude.isAlive).not.toHaveBeenCalled()
+    expect(h.claude.sendUser).not.toHaveBeenCalled()
+    expect(h.claude.interrupt).not.toHaveBeenCalled()
+    expect(h.claude.stop).not.toHaveBeenCalled()
+  })
+
+  it('starts on an available non-Claude CLI when brand is omitted and Claude CLI is absent', async () => {
+    h.cachedCapabilities.mockReturnValue({
+      'cli.claude': { available: false },
+      'cli.codex': { available: true },
+      'cli.cursor': { available: false },
+      'cli.kiro': { available: false }
+    })
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', cwd: '/tmp' })
+    expect(h.codex.start).toHaveBeenCalledTimes(1)
+    expect(h.claude.start).not.toHaveBeenCalled()
+    expect(svc.getAgent('c1')?.brand).toBe('openai')
+  })
+
+  it('honors chat.defaultModel when brand is omitted', async () => {
+    h.getSetting.mockImplementation(() => 'cursor-composer-2.5')
+    h.cachedCapabilities.mockReturnValue({
+      'cli.claude': { available: true },
+      'cli.cursor': { available: true }
+    })
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', cwd: '/tmp' })
+    expect(h.cursor.start).toHaveBeenCalledTimes(1)
+    expect(svc.getAgent('c1')?.brand).toBe('cursor')
+  })
+
+  it('throws when brand is omitted and no provider is available', async () => {
+    h.cachedCapabilities.mockReturnValue({
+      'cli.claude': { available: false },
+      'cli.codex': { available: false },
+      'cli.cursor': { available: false },
+      'cli.kiro': { available: false }
+    })
+    h.cachedModelNames.mockReturnValue([])
+    const svc = new AgentSessionService()
+    await expect(svc.start({ conversationId: 'c1', cwd: '/tmp' })).rejects.toThrow(
+      /no installed CLI or Ollama provider is available/
+    )
+  })
+
+  it('throws on an unsupported brand instead of falling through to Claude', async () => {
+    const svc = new AgentSessionService()
+    await expect(
+      svc.start({ conversationId: 'c1', cwd: '/tmp', brand: 'bogus' as never })
+    ).rejects.toThrow(/Unsupported agent brand/)
+    expect(h.claude.start).not.toHaveBeenCalled()
+  })
+})

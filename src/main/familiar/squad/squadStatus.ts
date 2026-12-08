@@ -169,7 +169,12 @@ export interface SquadSummaryInput {
   brief?: SquadBrief | null
 }
 
-/** An unnamed agent runs on the chat's default, which is Claude unless you set another. */
+/**
+ * Last-resort brand when a Familiar, the Squad default (`familiar.squad.defaultAgent`),
+ * and `chat.defaultModel` all leave the brand unset (e.g. in isolated summary calls).
+ * At runtime `SquadAllowance.brandFor()` resolves Familiar → Squad default → `chat.defaultModel`
+ * before reaching this fallback, and `subscriptionBrands()` uses it only to pick a quota meter.
+ */
 export const DEFAULT_JOB_BRAND = 'claude'
 
 /** The subscription brands the switched-on Familiars run on: the quota meter reads these. */

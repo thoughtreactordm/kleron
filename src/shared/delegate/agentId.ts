@@ -75,6 +75,24 @@ const DELEGATE_TO_CHAT_BRAND: Record<string, string> = {
   ollama: 'ollama'
 }
 
+/**
+ * Concrete CLI model ids Kleron's built-in catalog knows for a delegate brand
+ * (`codex` → `openai`, `cursor` → `cursor`, `claude` → `claude`). Deduplicated
+ * in catalog order so delegate tool hints stay in sync with the chat catalog.
+ */
+export function builtinCliModelsForDelegateBrand(brand: string): string[] {
+  const chatBrand = DELEGATE_TO_CHAT_BRAND[brand]
+  if (!chatBrand) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of BUILTIN_CLI_CATALOG) {
+    if (entry.brand !== chatBrand || !entry.model || seen.has(entry.model)) continue
+    seen.add(entry.model)
+    out.push(entry.model)
+  }
+  return out
+}
+
 /** Normalize version separators (`claude-opus-4-8` ↔ `claude-opus-4.8`) for fuzzy lookup. */
 function normalizeVersionId(value: string): string {
   return value.toLowerCase().replace(/(\d)-(\d)/g, '$1.$2')

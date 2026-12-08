@@ -32,6 +32,9 @@ import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
 import { delegateJobService } from './delegate'
 import { settingsService } from './SettingsService'
+import { cachedCapabilities } from './CapabilityService'
+import { ollamaService } from './OllamaService'
+import { pickFallbackBrand } from './executors/LocalAgentExecutor'
 import { DELEGATE_STOP_POLICIES, type DelegateStopPolicy } from '@shared/settings/types'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import { squadToolGateFor } from '../familiar/squad/squadGate'
@@ -43,7 +46,7 @@ import {
 } from '@shared/streamEvents'
 
 export interface AgentSessionStartOpts extends StreamSessionStartOpts {
-  /** Selected agent brand — decides the transport. Defaults to 'claude'. */
+  /** Selected agent brand — decides the transport. Defaults to the configured/available brand. */
   brand?: AgentBrand
   /** Display label forwarded to the parser (used by non-Claude transports). */
   agentLabel?: string
@@ -118,21 +121,44 @@ export class AgentSessionService {
   }
 
   private implFor(brand: AgentBrand): AgentSessionImpl {
+    if (brand === 'claude') return claudeStreamSessionService
     if (brand === 'openai') return codexExecSession
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return agyAcpChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
     if (brand === 'kiro') return kiroAcpSession
-    return claudeStreamSessionService
+    throw new Error(`Unsupported agent brand: "${String(brand)}"`)
   }
 
-  private resolve(conversationId: string): AgentSessionImpl {
-    return this.implFor(this.brandOf.get(conversationId) ?? 'claude')
+  private resolve(conversationId: string): AgentSessionImpl | undefined {
+    const brand = this.brandOf.get(conversationId)
+    return brand ? this.implFor(brand) : undefined
+  }
+
+  private resolveDefaultBrand(): AgentBrand {
+    let defaultModel: string | undefined
+    try {
+      const configured = settingsService.get('chat.defaultModel')
+      if (typeof configured === 'string') defaultModel = configured
+    } catch {
+      // settings unavailable (e.g. isolated test or early boot): fall through to capability probe
+    }
+    const brand = pickFallbackBrand({
+      defaultModel,
+      capabilities: cachedCapabilities(),
+      ollamaModels: ollamaService.cachedModelNames()
+    })
+    if (!brand) {
+      throw new Error(
+        'No agent brand was specified and no installed CLI or Ollama provider is available.'
+      )
+    }
+    return brand
   }
 
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
-    const brand = opts.brand ?? 'claude'
+    const brand = opts.brand ?? this.resolveDefaultBrand()
     if (opts.permissionHandler && !PERMISSION_HANDLER_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route permission requests to a handler`)
     }
@@ -155,12 +181,12 @@ export class AgentSessionService {
   }
 
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
-    return this.resolve(conversationId).sendUser(conversationId, text, images)
+    return this.resolve(conversationId)?.sendUser(conversationId, text, images) ?? false
   }
 
   interrupt(conversationId: string, opts?: InterruptOptions): void {
     const impl = this.resolve(conversationId)
-    impl.interrupt(conversationId, opts)
+    impl?.interrupt(conversationId, opts)
     // Claude drops a stopped turn's closing event when a newer message is sent
     // before it ends, so its journal entry would stay open until the new turn's
     // turn:start, and a reload in between would replay the stopped turn. Stop
@@ -189,33 +215,33 @@ export class AgentSessionService {
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
-    return this.resolve(conversationId).setPermissionMode(conversationId, mode)
+    return this.resolve(conversationId)?.setPermissionMode(conversationId, mode) ?? false
   }
 
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
-    return this.resolve(conversationId).respondToPermission(conversationId, decision)
+    return this.resolve(conversationId)?.respondToPermission(conversationId, decision) ?? false
   }
 
   stop(conversationId: string): void {
     this.ensureTapped()
-    this.resolve(conversationId).stop(conversationId)
+    this.resolve(conversationId)?.stop(conversationId)
     this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
   }
 
   isAlive(conversationId: string): boolean {
-    return this.resolve(conversationId).isAlive(conversationId)
+    return this.resolve(conversationId)?.isAlive(conversationId) ?? false
   }
 
   getSessionId(conversationId: string): string | undefined {
-    return this.resolve(conversationId).getSessionId(conversationId)
+    return this.resolve(conversationId)?.getSessionId(conversationId)
   }
 
   lostResume(conversationId: string): boolean {
-    return this.resolve(conversationId).lostResume?.(conversationId) ?? false
+    return this.resolve(conversationId)?.lostResume?.(conversationId) ?? false
   }
 
   steer(conversationId: string, text: string): boolean {
-    return this.resolve(conversationId).steer?.(conversationId, text) ?? false
+    return this.resolve(conversationId)?.steer?.(conversationId, text) ?? false
   }
 
   /** The brand and model a conversation's session was started with, if any. */
