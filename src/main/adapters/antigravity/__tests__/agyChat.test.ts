@@ -308,6 +308,7 @@ describe('AgyAcpChat on the probe transcripts', () => {
     const use = h.of('agent:tool-use').find((e) => e.toolName?.startsWith('mcp__'))
     expect(use).toMatchObject({
       toolName: 'mcp__kleron-probe__probe_echo',
+      message: 'kleron-probe: Echo alpha text',
       toolInput: { text: 'alpha' }
     })
     const answered = h.spawned[0].fake.exchanges.find(
@@ -481,6 +482,87 @@ describe('AgyAcpChat scripted', () => {
     expect(h.of('agent:warning')[0].message).toMatch(
       /no longer offers the model "claude-opus-5-5-high", so this chat uses "gemini-3.1-pro-low"/
     )
+  })
+
+  it('formats Kleron MCP, third-party MCP, and agy built-in tools into rich chat events', async () => {
+    const toolUpdate = (update: Record<string, unknown>): FixtureEntry => ({
+      dir: 'agent',
+      t: 0,
+      msg: {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: SESSION_ID, update }
+      } as WireMessage
+    })
+    const h = (current = harness(
+      [
+        scripted({
+          setConfig: 1,
+          turn: [
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c1',
+              name: 'mcp_kleron_kleron_wiki_read',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run mcp_kleron_kleron_wiki_read',
+              rawInput: { name: 'spec-acp', toolSummary: 'Read ACP spec' }
+            }),
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c2',
+              name: 'mcp_nuxt-ui-remote_get-component',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run mcp_nuxt-ui-remote_get-component',
+              rawInput: { componentName: 'UCard', toolSummary: 'Read UCard docs' }
+            }),
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c3',
+              name: 'grep_search',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run grep_search',
+              rawInput: {
+                Query: 'KLERON_TOOL_LABELS',
+                SearchPath: '/tmp/agy/src',
+                toolSummary: 'Find Kleron tool labels'
+              }
+            }),
+            say('All checked.')
+          ]
+        })
+      ],
+      {
+        attachMcp: async () => ({
+          server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+          release: () => {}
+        })
+      }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    h.chat.sendUser('c', 'check tools')
+    await until(() => h.of('turn:end').length === 1)
+
+    const uses = h.of('agent:tool-use')
+    expect(uses).toMatchObject([
+      {
+        toolName: 'mcp__kleron__kleron_wiki_read',
+        message: 'Read doc: spec-acp',
+        toolInput: { name: 'spec-acp' }
+      },
+      {
+        toolName: 'mcp__nuxt-ui-remote__get-component',
+        message: 'nuxt-ui-remote: Read UCard docs',
+        toolInput: { componentName: 'UCard' }
+      },
+      {
+        toolName: 'Grep',
+        message: 'Grep: "KLERON_TOOL_LABELS" in src',
+        toolInput: { pattern: 'KLERON_TOOL_LABELS', path: 'src' }
+      }
+    ])
   })
 
   it('says how to install agy when it is missing', async () => {

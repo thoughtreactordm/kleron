@@ -1034,9 +1034,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     if (entry.turn || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
       const resolveMcpResult = this.deps.resolveMcpResult
+      const mcpServerName = entry.link?.mcp?.server.name
       const ctx = {
         cwd: entry.cwd,
         dialect: this.profile.dialect,
+        ...(mcpServerName && { mcpServers: [mcpServerName] }),
         ...(resolveMcpResult && {
           resolveMcpResult: (
             serverName: string,

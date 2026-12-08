@@ -364,9 +364,11 @@ export class AcpPermissions {
     }
     const { dialect } = this.opts
     const ctx = { dialect }
+    const ownServer = this.opts.kleronMcpServer?.()
     const call = peekAcpToolCall(this.opts.events(), params.toolCall, {
       cwd: this.opts.cwd(),
-      dialect
+      dialect,
+      ...(ownServer && { mcpServers: [ownServer] })
     })
     const meta = dialect.permissionMeta(params, call)
     // Before the Kleron MCP auto-allow: a Familiar may not, say, move a card to done.

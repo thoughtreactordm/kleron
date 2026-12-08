@@ -373,7 +373,7 @@ export function createStreamIngest(c: StreamIngestContext) {
           break
         }
         const filePath =
-          event.type === 'agent:file-edit' && input
+          (event.type === 'agent:file-edit' || event.toolName === 'Read') && input
             ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as
                 string | undefined)
             : undefined

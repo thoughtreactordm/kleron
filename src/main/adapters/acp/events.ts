@@ -38,6 +38,7 @@ import {
   type StreamEvent,
   type UsageSource
 } from '../../../shared/streamEvents'
+import { formatToolMessage } from '../../services/streamParser/toolMessages'
 
 export type AcpUpdate = SessionNotification['update']
 export type AcpEvent = Omit<StreamEvent, 'agentId' | 'timestamp'>
@@ -50,9 +51,10 @@ export interface AcpEventDialect {
   usageSource: UsageSource
   /**
    * Fold what a tool update says beyond standard ACP into the merged call: the
-   * MCP server (`serverName`) and tool (`mcpTool`) for an MCP call.
+   * MCP server (`serverName`) and tool (`mcpTool`), raw/canonical tool name, or
+   * agent-supplied one-line summary.
    */
-  patchToolCall?(call: AcpToolCall, update: ToolCallUpdate): void
+  patchToolCall?(call: AcpToolCall, update: ToolCallUpdate, ctx: AcpEventContext): void
   /** `rawInput` with the agent's argument names mapped onto the ones read here. */
   toolInput?(input: Record<string, unknown>, call: AcpToolCall): Record<string, unknown>
   /** Tool result text without the agent's own boilerplate. */
@@ -75,6 +77,12 @@ export interface AcpToolCall {
   /** Set on MCP calls by the dialect: the server, and the tool when the title doesn't name it. */
   serverName?: string
   mcpTool?: string
+  /** Raw tool name reported by the agent (e.g. `grep_search`, `mcp_kleron_kleron_wiki_read`). */
+  rawName?: string
+  /** Canonical tool name mapped by the dialect (e.g. `Grep`, `Glob`, `LS`, `Agent`). */
+  canonicalName?: string
+  /** Agent-supplied human-readable one-line summary (e.g. agy's `rawInput.toolSummary`). */
+  summary?: string
   /** The tool-use event went out. Edits wait for their diff. */
   announced: boolean
   /** The tool-result event went out. */
@@ -103,6 +111,8 @@ export interface AcpEventContext {
   /** The session cwd; display paths are relative to it. */
   cwd: string
   dialect: AcpEventDialect
+  /** Known MCP server names attached to this session (used to split `mcp_<server>_<tool>`). */
+  mcpServers?: readonly string[]
   /**
    * Optional fallback for completed MCP calls that arrive with empty `content`
    * and `rawOutput` (e.g. `agy acp`, which omits MCP payloads over ACP).
@@ -244,7 +254,7 @@ function patchToolCall(
   if (update.rawOutput !== undefined) call.rawOutput = update.rawOutput
   if (update.content != null) call.content = update.content
   if (update.locations != null) call.locations = update.locations
-  ctx.dialect.patchToolCall?.(call, update)
+  ctx.dialect.patchToolCall?.(call, update, ctx)
   return call
 }
 
@@ -299,7 +309,7 @@ function toolUseEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
         ...base,
         type: 'agent:tool-use',
         toolName,
-        message: path ? `${toolName}: ${path}` : (call.title ?? toolName),
+        message: path ? `${toolName}: ${path}` : (call.summary ?? call.title ?? toolName),
         toolInput: {
           ...(path ? { file_path: path } : {}),
           ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
@@ -311,15 +321,30 @@ function toolUseEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
 
   const mcp = mcpToolName(call)
   const toolName =
-    mcp ?? (call.kind ? KIND_TOOL_NAMES[call.kind] : undefined) ?? call.title ?? 'Tool'
+    mcp ??
+    call.canonicalName ??
+    (call.kind ? KIND_TOOL_NAMES[call.kind] : undefined) ??
+    call.rawName ??
+    call.title ??
+    'Tool'
   const args = mcp && 'arguments' in input ? record(input.arguments) : withoutMeta(input)
+  const toolInput = relativizePaths(args, ctx)
+  const formatted = formatToolMessage(toolName, toolInput, call.summary)
+  const message =
+    formatted !== toolName
+      ? formatted
+      : call.summary || (call.title && !isRawAcpTitle(call.title, call) ? call.title : toolName)
   return {
     ...base,
     type: 'agent:tool-use',
     toolName,
-    message: call.title ?? toolName,
-    toolInput: relativizePaths(args, ctx)
+    message,
+    toolInput
   }
+}
+
+function isRawAcpTitle(title: string, call: AcpToolCall): boolean {
+  return !!call.rawName && title === `Run ${call.rawName}`
 }
 
 const KIND_TOOL_NAMES: Record<string, string> = { search: 'Grep', fetch: 'WebFetch' }

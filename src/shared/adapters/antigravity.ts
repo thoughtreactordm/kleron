@@ -5,9 +5,26 @@ import {
   type ShellHookInvocation
 } from './types'
 
-/** agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`. */
-export function agyMcpTool(name: string): { server: string; tool: string } | undefined {
-  const m = /^mcp_([^_]+)_(.+)$/.exec(name)
+/**
+ * agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`.
+ * Matches against `knownServers` (longest first) before falling back to the
+ * single-segment regex so server names containing underscores split cleanly.
+ */
+export function agyMcpTool(
+  name: string,
+  knownServers?: readonly string[]
+): { server: string; tool: string } | undefined {
+  if (!name.startsWith('mcp_')) return undefined
+  const rest = name.slice(4)
+  if (knownServers?.length) {
+    const sorted = [...knownServers].sort((a, b) => b.length - a.length)
+    for (const server of sorted) {
+      if (server && rest.startsWith(`${server}_`) && rest.length > server.length + 1) {
+        return { server, tool: rest.slice(server.length + 1) }
+      }
+    }
+  }
+  const m = /^([^_]+)_(.+)$/.exec(rest)
   return m ? { server: m[1], tool: m[2] } : undefined
 }
 
