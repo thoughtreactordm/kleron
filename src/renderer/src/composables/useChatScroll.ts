@@ -50,6 +50,8 @@ export interface ChatScrollOptions {
   convId: ComputedRef<string | null>
   /** Whether the panel's thread has any messages loaded. */
   hasMessages: ComputedRef<boolean>
+  /** Whether the host space/grid is currently visible (unveiled and shown). */
+  visible?: Readonly<Ref<boolean>>
 }
 
 export interface ChatScroll {
@@ -69,6 +71,10 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
 
   let stickToBottom = true
   let pinFrame: number | null = null
+  let settleFrame: number | null = null
+  let revealFrame: number | null = null
+  let pendingReveal = false
+  let revealToken = 0
   let contentObserver: ResizeObserver | null = null
   let userInputAt = 0
   let pointerHeld = false
@@ -114,6 +120,7 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     if (distance <= STICKY_THRESHOLD) stickToBottom = true
     else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
       stickToBottom = false
+      cancelSettle()
       stopGlide()
     }
     showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
@@ -129,6 +136,36 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   function stopGlide(): void {
     if (glideFrame !== null) cancelAnimationFrame(glideFrame)
     glideFrame = null
+  }
+
+  function cancelSettle(): void {
+    if (settleFrame !== null) cancelAnimationFrame(settleFrame)
+    settleFrame = null
+  }
+
+  function isRevealing(): boolean {
+    const convId = opts.convId.value
+    return pendingReveal || (!!convId && chatStore.revealMessageRequest?.convId === convId)
+  }
+
+  /**
+   * Snap to the bottom now and once more after Vue flushes and layout settles
+   * (markdown, Shiki blocks, tool cards). Bails out if the user unsticks or a
+   * search-hit reveal takes over before the frame runs.
+   */
+  function settleToBottom(): void {
+    if (!stickToBottom || isRevealing()) return
+    scrollToBottom()
+    void nextTick(() => {
+      if (!stickToBottom || isRevealing()) return
+      scrollToBottom()
+      cancelSettle()
+      settleFrame = requestAnimationFrame(() => {
+        settleFrame = null
+        if (!stickToBottom || isRevealing()) return
+        scrollToBottom()
+      })
+    })
   }
 
   /**
@@ -240,33 +277,47 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
 
   /** Page older history in until `messageId` is loaded, then centre and flash it. */
   async function revealMessage(convId: string, messageId: string): Promise<void> {
-    await chatStore.hydrateConversation(convId)
-    const loaded = (): boolean => chatStore.getMessagesFor(convId).some((m) => m.id === messageId)
-    for (let page = 0; !loaded() && chatStore.hasMoreOlderFor(convId); page++) {
-      if (page === REVEAL_MAX_PAGES) break
-      await chatStore.loadOlderMessages(convId)
-    }
-    if (!loaded()) {
-      notifyError({
-        title: 'Message not found',
-        description:
-          'That chat no longer has the message. It may have been cleared or deleted. Search again for a fresh result.'
-      })
-      return
-    }
-    // Leave the reader at the message rather than re-pinning to the bottom.
+    const token = ++revealToken
+    pendingReveal = true
     stickToBottom = false
-    opts.messageList.value?.ensureMounted(messageId)
-    await nextTick()
-    requestAnimationFrame(() => {
-      const el = container.value?.querySelector<HTMLElement>(
-        `[data-message-id="${CSS.escape(messageId)}"]`
-      )
-      if (!el) return
-      el.scrollIntoView({ block: 'center' })
-      el.classList.add(...REVEAL_FLASH)
-      setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
-    })
+    cancelSettle()
+    stopGlide()
+    try {
+      await chatStore.hydrateConversation(convId)
+      const loaded = (): boolean => chatStore.getMessagesFor(convId).some((m) => m.id === messageId)
+      for (let page = 0; !loaded() && chatStore.hasMoreOlderFor(convId); page++) {
+        if (page === REVEAL_MAX_PAGES) break
+        await chatStore.loadOlderMessages(convId)
+      }
+      if (!loaded()) {
+        if (token === revealToken) pendingReveal = false
+        notifyError({
+          title: 'Message not found',
+          description:
+            'That chat no longer has the message. It may have been cleared or deleted. Search again for a fresh result.'
+        })
+        return
+      }
+      // Leave the reader at the message rather than re-pinning to the bottom.
+      stickToBottom = false
+      opts.messageList.value?.ensureMounted(messageId)
+      await nextTick()
+      if (revealFrame !== null) cancelAnimationFrame(revealFrame)
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = null
+        if (token === revealToken) pendingReveal = false
+        const el = container.value?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(messageId)}"]`
+        )
+        if (!el) return
+        el.scrollIntoView({ block: 'center' })
+        el.classList.add(...REVEAL_FLASH)
+        setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
+      })
+    } catch (err) {
+      if (token === revealToken) pendingReveal = false
+      throw err
+    }
   }
 
   onMounted(() => {
@@ -280,7 +331,7 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     }
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerUp)
-    nextTick(scrollToBottom)
+    settleToBottom()
     contentObserver = new ResizeObserver(onThreadResize)
     // The thread growing (streaming, late-sizing cards) and the scroller itself
     // resizing: a dockview tab re-shown or a panel resized keeps its bottom.
@@ -302,8 +353,29 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     contentObserver?.disconnect()
     contentObserver = null
     if (pinFrame !== null) cancelAnimationFrame(pinFrame)
+    if (revealFrame !== null) cancelAnimationFrame(revealFrame)
+    cancelSettle()
     stopGlide()
   })
+
+  // Attach/re-attach ResizeObserver whenever the content wrapper mounts late
+  // or remounts after `onMounted`.
+  watch(opts.content, (next, prev) => {
+    if (!contentObserver) return
+    if (prev) contentObserver.unobserve(prev)
+    if (next) contentObserver.observe(next)
+  })
+
+  // A warm space hidden behind the Hub or another space skips layout/resizes
+  // while veiled; re-apply the bottom pin when it becomes visible again,
+  // without overriding a user who intentionally scrolled up.
+  if (opts.visible) {
+    watch(opts.visible, (visible, wasVisible) => {
+      if (visible && !wasVisible && stickToBottom && !isRevealing()) {
+        settleToBottom()
+      }
+    })
+  }
 
   watch(() => chatStore.scrollGeneration, pinToBottom)
 
@@ -311,9 +383,17 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   // on a switch, but the welcome embed follows the store's focused chat in
   // place, and a cold hydrate fills an empty thread after mount; either way the
   // previous scroll state must not decide where the new thread lands.
-  watch(opts.convId, () => nextTick(() => followThread()))
+  watch(opts.convId, () =>
+    nextTick(() => {
+      if (!isRevealing()) followThread()
+    })
+  )
   watch(opts.hasMessages, (hasMessages) => {
-    if (hasMessages) nextTick(() => followThread())
+    if (hasMessages) {
+      nextTick(() => {
+        if (!isRevealing()) followThread()
+      })
+    }
   })
 
   // WS20-9: the command palette can't run this panel's anchored scroll itself, so

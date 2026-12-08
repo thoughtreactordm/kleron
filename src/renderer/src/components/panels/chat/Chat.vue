@@ -608,6 +608,7 @@ import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -1027,6 +1028,7 @@ function onPromptKeydown(e: KeyboardEvent): void {
 }
 
 // ── Thread scrolling ────────────────────────────────────────────────────
+const spaceGrid = useSpaceGrid()
 const {
   showJumpToLatest,
   scrolledFromTop,
@@ -1039,7 +1041,8 @@ const {
   content: scrollContentRef,
   messageList: messageListRef,
   convId: effectiveConvId,
-  hasMessages: computed(() => convMessages.value.length > 0)
+  hasMessages: computed(() => convMessages.value.length > 0),
+  visible: computed(() => !(spaceGrid?.veiled.value ?? false))
 })
 
 onMounted(() => {
