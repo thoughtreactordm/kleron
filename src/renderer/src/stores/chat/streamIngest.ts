@@ -457,7 +457,10 @@ export function createStreamIngest(c: StreamIngestContext) {
    * and terminal ownership, so no state is set by hand here.
    */
   async function replayActiveTurn(conversationId: string): Promise<void> {
-    const snapshot = await window.api.claudeStreamGetActiveTurn(conversationId).catch(() => null)
+    const snapshot = await window.api.claudeStreamGetActiveTurn(conversationId).catch((err) => {
+      console.warn('[chat:replay] failed to fetch active turn snapshot', { conversationId, err })
+      return null
+    })
     if (!snapshot) return
     // A turn that started in *this* renderer already has its bubble; replaying
     // would duplicate parts. (startAgentMessage marks the conv hydrated, so this

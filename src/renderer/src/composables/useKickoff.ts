@@ -194,7 +194,8 @@ export function initWikiKickoffResolver(): void {
         return doc.body.slice(0, limit) + '\n\n[truncated — doc exceeds expansion limit]'
       }
       return doc.body
-    } catch {
+    } catch (err) {
+      console.warn('[kickoff:wiki] failed to expand wikilink', { target, err })
       return null
     }
   })
@@ -589,8 +590,14 @@ export function useKickoff() {
     // Capture git baseline BEFORE spawn so the review bridge can correctly
     // attribute agent changes vs pre-existing state.
     const [baselineSha, untrackedBaseline] = await Promise.all([
-      window.api.gitHeadSha().catch(() => null),
-      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+      window.api.gitHeadSha().catch(() => {
+        // Expected in non-git folders or repos with an unborn HEAD.
+        return null
+      }),
+      window.api.gitDiffNames('HEAD').catch(() => {
+        // Expected in non-git folders or repos with an unborn HEAD.
+        return [] as string[]
+      })
     ])
 
     // Decide whether this chat turn can resume the prior CLI session.

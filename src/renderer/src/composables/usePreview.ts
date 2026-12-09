@@ -321,7 +321,12 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     try {
       const result = await raw.screenshot(sessionId, { backendNodeId })
       return result.dataUri
-    } catch {
+    } catch (err) {
+      console.warn('[preview:screenshot] failed to capture element screenshot', {
+        sessionId,
+        backendNodeId,
+        err
+      })
       return null
     }
   }

@@ -467,7 +467,9 @@ async function buildEnvelope(url: string): Promise<Float32Array | null> {
       env[i] = peak
     }
     return env
-  } catch {
+  } catch (err) {
+    // Non-fatal: the <audio> element still plays natively if Web Audio cannot decode the waveform.
+    console.warn('[media:waveform] failed to decode audio envelope', err)
     return null
   } finally {
     void ctx.close()

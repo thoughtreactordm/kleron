@@ -69,7 +69,10 @@ export function artifactExists(artifactId: string): Promise<boolean> {
   const probe = window.api
     .artifactsGet(artifactId)
     .then((meta) => meta !== null)
-    .catch(() => false)
+    .catch((err) => {
+      console.warn('[artifact:exists] failed to probe artifact', { artifactId, err })
+      return false
+    })
   existenceCache.set(artifactId, probe)
   return probe
 }

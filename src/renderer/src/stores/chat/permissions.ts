@@ -472,7 +472,8 @@ export function createPermissions(c: PermissionsContext) {
   async function isInteractionDetached(requestId: string): Promise<boolean> {
     try {
       return await window.api.kleronMcpIsInteractionDetached(requestId)
-    } catch {
+    } catch (err) {
+      console.warn('[chat:permissions] failed to check detached interaction', { requestId, err })
       return false
     }
   }
