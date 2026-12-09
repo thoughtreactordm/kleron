@@ -742,11 +742,6 @@ onBeforeUnmount(() => {
      keep using the alias. */
   --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Flare outward offset (§9.4). `--kleron-tab-radius` and
-     `--kleron-flare-size` live on :root in theme/bridge.css, so tab joins
-     outside the dock (the top menu, portaled sheets) share them. */
-  --kleron-flare-out: calc(-1 * var(--kleron-flare-size));
-
   /* Surfaces. The canvas is painted by the host, and the group and strip are
      transparent over it, in both modes (spec S16). A transparent strip is what
      lets the 1px strip shift below open the line under the active tab only. */
@@ -790,6 +785,7 @@ onBeforeUnmount(() => {
      sets min-height — so a panel's min-content (an untruncated label) would
      widen the content past the group and clip its right edge. */
   min-width: 0;
+  transition: border-color 120ms ease-out;
 }
 
 .dockview-theme-kleron .dv-tabs-and-actions-container {
@@ -984,6 +980,21 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
+/* Active panel group: subtly tint and widen `--kleron-tab-chrome` across any
+   open active group so keyboard and pointer navigation stay legible across the
+   whole grid. Mixing two opaque tokens keeps the stroke opaque, so the active
+   tab, concave flares and card/strip outline join without alpha-doubling.
+   Collapsed edge rails stay neutral unless a tab inside holds `:focus-visible`. */
+.dockview-theme-kleron .dv-groupview.dv-active-group:not(.dv-edge-collapsed) {
+  --kleron-chrome-w: 2px;
+  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 28%, var(--kleron-border-base));
+}
+.dockview-theme-kleron
+  .dv-groupview.dv-active-group:not(.dv-edge-collapsed)
+  .dv-tab.dv-active-tab:focus-visible {
+  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 55%, var(--kleron-border-base));
+}
+
 /* Dragging */
 .dockview-theme-kleron .dv-tab.dv-tab-dragging {
   background-color: var(--ui-bg-muted);
@@ -1010,58 +1021,64 @@ onBeforeUnmount(() => {
 /* drag ghost) still resolves. Physical values throughout: vertical rails   */
 /* set writing-mode on the tabs container, and these must not rotate.       */
 
-.dockview-theme-kleron {
-  --kleron-strip-shift: 0 1px;
-  --kleron-strip-line: 1px 0 0;
-  --kleron-tab-border: 1px 1px 0;
+.dockview-theme-kleron,
+.dockview-theme-kleron .dv-groupview {
+  --kleron-chrome-w: 1px;
+  --kleron-flare-size: calc(
+    var(--kleron-tab-radius) + min(var(--kleron-tab-radius), var(--kleron-chrome-w))
+  );
+  --kleron-flare-out: calc(-1 * var(--kleron-flare-size));
+  --kleron-strip-shift: 0 var(--kleron-chrome-w);
+  --kleron-strip-line: var(--kleron-chrome-w) 0 0;
+  --kleron-tab-border: var(--kleron-chrome-w) var(--kleron-chrome-w) 0;
   --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
   --kleron-flare-start-inset: auto auto 0 var(--kleron-flare-out);
-  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-border: var(--kleron-chrome-w) 0 0 var(--kleron-chrome-w);
   --kleron-flare-start-radius: 100% 0 0 0;
   --kleron-flare-end-inset: auto var(--kleron-flare-out) 0 auto;
-  --kleron-flare-end-border: 1px 1px 0 0;
+  --kleron-flare-end-border: var(--kleron-chrome-w) var(--kleron-chrome-w) 0 0;
   --kleron-flare-end-radius: 0 100% 0 0;
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-bottom {
   --dv-tab-margin: 0 1px 4px;
-  --kleron-strip-shift: 0 -1px;
-  --kleron-strip-line: 0 0 1px;
-  --kleron-tab-border: 0 1px 1px;
+  --kleron-strip-shift: 0 calc(-1 * var(--kleron-chrome-w));
+  --kleron-strip-line: 0 0 var(--kleron-chrome-w);
+  --kleron-tab-border: 0 var(--kleron-chrome-w) var(--kleron-chrome-w);
   --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
   --kleron-flare-start-inset: 0 auto auto var(--kleron-flare-out);
-  --kleron-flare-start-border: 0 0 1px 1px;
+  --kleron-flare-start-border: 0 0 var(--kleron-chrome-w) var(--kleron-chrome-w);
   --kleron-flare-start-radius: 0 0 0 100%;
   --kleron-flare-end-inset: 0 var(--kleron-flare-out) auto auto;
-  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-border: 0 var(--kleron-chrome-w) var(--kleron-chrome-w) 0;
   --kleron-flare-end-radius: 0 0 100% 0;
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-left {
   --dv-tab-margin: 1px 0 1px 4px;
-  --kleron-strip-shift: 1px 0;
-  --kleron-strip-line: 0 0 0 1px;
-  --kleron-tab-border: 1px 0 1px 1px;
+  --kleron-strip-shift: var(--kleron-chrome-w) 0;
+  --kleron-strip-line: 0 0 0 var(--kleron-chrome-w);
+  --kleron-tab-border: var(--kleron-chrome-w) 0 var(--kleron-chrome-w) var(--kleron-chrome-w);
   --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
   --kleron-flare-start-inset: var(--kleron-flare-out) 0 auto auto;
-  --kleron-flare-start-border: 1px 0 0 1px;
+  --kleron-flare-start-border: var(--kleron-chrome-w) 0 0 var(--kleron-chrome-w);
   --kleron-flare-start-radius: 100% 0 0 0;
   --kleron-flare-end-inset: auto 0 var(--kleron-flare-out) auto;
-  --kleron-flare-end-border: 0 0 1px 1px;
+  --kleron-flare-end-border: 0 0 var(--kleron-chrome-w) var(--kleron-chrome-w);
   --kleron-flare-end-radius: 0 0 0 100%;
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-right {
   --dv-tab-margin: 1px 4px 1px 0;
-  --kleron-strip-shift: -1px 0;
-  --kleron-strip-line: 0 1px 0 0;
-  --kleron-tab-border: 1px 1px 1px 0;
+  --kleron-strip-shift: calc(-1 * var(--kleron-chrome-w)) 0;
+  --kleron-strip-line: 0 var(--kleron-chrome-w) 0 0;
+  --kleron-tab-border: var(--kleron-chrome-w) var(--kleron-chrome-w) var(--kleron-chrome-w) 0;
   --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
   --kleron-flare-start-inset: var(--kleron-flare-out) auto auto 0;
-  --kleron-flare-start-border: 1px 1px 0 0;
+  --kleron-flare-start-border: var(--kleron-chrome-w) var(--kleron-chrome-w) 0 0;
   --kleron-flare-start-radius: 0 100% 0 0;
   --kleron-flare-end-inset: auto auto var(--kleron-flare-out) 0;
-  --kleron-flare-end-border: 0 1px 1px 0;
+  --kleron-flare-end-border: 0 var(--kleron-chrome-w) var(--kleron-chrome-w) 0;
   --kleron-flare-end-radius: 0 0 100% 0;
 }
 
@@ -1103,7 +1120,7 @@ html:not([data-panel-spacing='spaced'])
    line, and the active tab covering it, show through wherever the widget is
    docked. Spaced mode adds the card radius, further down. */
 html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overlay {
-  border: 1px solid transparent;
+  border: var(--kleron-chrome-w) solid transparent;
 }
 
 /* Flares: each a square of side r + min(r, 1px) at one of the tab's
@@ -1137,6 +1154,7 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   background-color: var(--ui-bg);
   corner-shape: scoop;
   pointer-events: none;
+  transition: border-color 120ms ease-out;
 }
 
 .dockview-theme-kleron
@@ -1220,7 +1238,7 @@ html[data-panel-spacing='spaced']
   .dockview-theme-kleron
   .dv-groupview:not(.dv-edge-collapsed)
   > .dv-content-container {
-  border: 1px solid var(--kleron-tab-chrome);
+  border: var(--kleron-chrome-w) solid var(--kleron-tab-chrome);
   border-radius: var(--kleron-panel-radius);
   overflow: hidden;
 }
@@ -1229,7 +1247,7 @@ html[data-panel-spacing='spaced']
    content container's border box. A transparent border keeps the card's own
    outline visible through it. */
 html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
-  border: 1px solid transparent;
+  border: var(--kleron-chrome-w) solid transparent;
   border-radius: var(--kleron-panel-radius);
   overflow: hidden;
 }

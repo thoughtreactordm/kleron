@@ -33,20 +33,23 @@ export const PANEL_TABS_UI = {
   // Hide the sliding underline; the active trigger's background is the indicator.
   indicator: 'hidden',
   trigger: [
-    'max-w-48 rounded-t-(--kleron-tab-radius) rounded-b-none border border-transparent',
-    'data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:border-b-transparent',
-    // Cover the list's bottom border under the tab with a 1px shadow in the
-    // content colour. Not a 1px stretch: that changes the tab's height, so its
-    // centred label jumps half a pixel each time a tab gains or loses focus.
-    'data-[state=active]:shadow-[0_1px_0_var(--ui-bg)]',
+    'max-w-48 rounded-t-(--kleron-tab-radius) rounded-b-none border border-b-0 border-transparent',
+    'data-[state=active]:bg-default data-[state=active]:border-default',
+    // Cover the list/strip's 1px bottom border under the active tab without
+    // changing trigger height (which would shift centred labels on switch).
+    // Two stacked 1px shadows stay strictly within 1 CSS px at >=100% zoom
+    // while compounding subpixel alpha to ~99% at <100% zoom where the border
+    // floors to one full device pixel.
+    'data-[state=active]:shadow-[0_1px_0_var(--ui-bg),0_1px_0_var(--ui-bg)]',
     // Flares: a square of side r + min(r, 1px) on each bottom corner, outside
     // the tab and over its 1px side border. A scoop corner turns it into a
     // concave fillet whose border runs from the tab side down into the line.
-    // `bottom` is from the padding edge, above the tab's 1px bottom border, so
-    // -2px lands the flare's last row on the line just below the tab.
+    // With `border-b-0` on every trigger, only the strip's single 1px bottom
+    // border sits below the padding box, so `-bottom-px` lands on the line
+    // without double-border drift at fractional zooms.
     "data-[state=active]:before:content-[''] data-[state=active]:after:content-['']",
     'data-[state=active]:before:absolute data-[state=active]:after:absolute',
-    'data-[state=active]:before:-bottom-[2px] data-[state=active]:after:-bottom-[2px]',
+    'data-[state=active]:before:-bottom-px data-[state=active]:after:-bottom-px',
     'data-[state=active]:before:right-full data-[state=active]:after:left-full',
     'data-[state=active]:before:size-(--kleron-flare-size) data-[state=active]:after:size-(--kleron-flare-size)',
     'data-[state=active]:before:bg-default data-[state=active]:after:bg-default',
