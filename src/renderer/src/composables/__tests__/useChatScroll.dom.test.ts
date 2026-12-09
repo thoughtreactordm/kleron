@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, reactive, ref, type Ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { useChatScroll, type ChatScroll } from '../useChatScroll'
 
@@ -91,14 +91,14 @@ interface MountHarnessOpts {
 interface ScrollHarness {
   wrapper: VueWrapper
   api: ChatScroll
-  container: ReturnType<typeof ref<HTMLElement | null>>
-  content: ReturnType<typeof ref<HTMLElement | null>>
+  container: Ref<HTMLElement | null>
+  content: Ref<HTMLElement | null>
   ensureMounted: ReturnType<typeof vi.fn>
-  convIdRef: ReturnType<typeof ref<string | null>>
-  hasMessagesRef: ReturnType<typeof ref<boolean>>
-  visibleRef: ReturnType<typeof ref<boolean>>
-  showContent: ReturnType<typeof ref<boolean>>
-  contentKey: ReturnType<typeof ref<number>>
+  convIdRef: Ref<string | null>
+  hasMessagesRef: Ref<boolean>
+  visibleRef: Ref<boolean>
+  showContent: Ref<boolean>
+  contentKey: Ref<number>
 }
 
 function mountScrollHarness(opts: MountHarnessOpts = {}): ScrollHarness {
