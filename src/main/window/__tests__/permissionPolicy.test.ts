@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   decidePermission,
+  decideWindowNavigation,
   isRendererOrigin,
   originLabel,
   shouldOpenPopupExternally,
@@ -108,5 +109,39 @@ describe('shouldOpenPopupExternally', () => {
     expect(shouldOpenPopupExternally('')).toBe(false)
     expect(shouldOpenPopupExternally('javascript:alert(1)')).toBe(false)
     expect(shouldOpenPopupExternally('file:///etc/passwd')).toBe(false)
+  })
+})
+
+describe('decideWindowNavigation', () => {
+  const PROD_PAGE = 'file:///opt/Kleron/resources/app.asar/out/renderer/index.html'
+
+  it('blocks file:// navigations in both production and dev windows', () => {
+    expect(decideWindowNavigation('file:///etc/passwd', PROD_PAGE)).toBe('block')
+    expect(decideWindowNavigation(PROD_PAGE, PROD_PAGE)).toBe('block')
+    expect(decideWindowNavigation('file:///etc/passwd', `${DEV}/`)).toBe('block')
+  })
+
+  it('allows same-origin http(s) navigations in dev', () => {
+    expect(decideWindowNavigation(`${DEV}/#/popout?panel=chat`, `${DEV}/`)).toBe('allow')
+  })
+
+  it('routes cross-origin http(s) navigations to the system browser', () => {
+    expect(decideWindowNavigation('https://example.com/docs', PROD_PAGE)).toBe('open-external')
+    expect(decideWindowNavigation('https://example.com/docs', `${DEV}/`)).toBe('open-external')
+    expect(decideWindowNavigation('http://localhost:3000/', `${DEV}/`)).toBe('open-external')
+  })
+
+  it('blocks non-web schemes and malformed URLs', () => {
+    for (const url of [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'blob:https://example.com/123',
+      'chrome://settings',
+      'not a url',
+      ''
+    ]) {
+      expect(decideWindowNavigation(url, PROD_PAGE)).toBe('block')
+      expect(decideWindowNavigation(url, `${DEV}/`)).toBe('block')
+    }
   })
 })

@@ -31,6 +31,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { decideWindowNavigation } from './permissionPolicy'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
@@ -91,21 +92,6 @@ export function showAndSend(channel: string, ...args: unknown[]): void {
 /** Show the window and run a menu action in it, once its renderer has loaded. */
 export function showAndRun(action: MenuActionId): void {
   showAndSend('menu:execute', action)
-}
-
-function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
-  try {
-    const target = new URL(targetUrl)
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
-
-    // In dev the renderer itself is served over http(s); keep same-origin
-    // navigations inside Electron and delegate everything else to the OS.
-    const current = currentUrl ? new URL(currentUrl) : null
-    return !current || target.origin !== current.origin
-  } catch {
-    // unparseable URL: not an external http(s) navigation, so leave it to Electron
-    return false
-  }
 }
 
 /** Physical-key match for the browser-conventional zoom keys (incl. numpad). */
@@ -327,7 +313,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
         parsed.protocol === 'https:' ||
         parsed.protocol === 'mailto:'
       ) {
-        shell.openExternal(details.url)
+        shell.openExternal(parsed.toString())
       }
     } catch {
       // Malformed URL — ignore
@@ -336,9 +322,10 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
   })
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isHttpExternalNavigation(url, mainWindow?.webContents.getURL() ?? '')) return
+    const decision = decideWindowNavigation(url, mainWindow?.webContents.getURL() ?? '')
+    if (decision === 'allow') return
     event.preventDefault()
-    void shell.openExternal(url)
+    if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
   // Intercept Ctrl+W before Chromium's built-in "close window" behavior fires.

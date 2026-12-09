@@ -4,8 +4,7 @@
 // screenshot:saveTempFile.
 // =============================================================================
 // Extracted from src/main/index.ts. Project-root containment goes through
-// checkWithinWorkspace (`gate`), which throws readable errors; the handlers that
-// intentionally bypass it (fs:readDirectory, fs:listAllFiles) still do.
+// checkWithinWorkspace (`gate`), which resolves symlinks and throws readable errors.
 // =============================================================================
 
 import { shell } from 'electron'
@@ -75,11 +74,6 @@ async function readOrNull<T>(
   }
 }
 
-/**
- * Every file in `rootDir` the user would consider part of the project, as paths
- * relative to it. Deliberately outside the workspace gate — the file explorer
- * and command palette both browse checkouts the app has not opened as a project.
- */
 /** Write base64 `data` to a fresh `<uuid>.<ext>` under `os.tmpdir()/<folder>`; its path. */
 async function writeTempFile(folder: string, ext: string, data: string): Promise<string> {
   const dir = path.join(os.tmpdir(), folder)
@@ -155,11 +149,12 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
 
 export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   handleIpc('fs:readDirectory', async (_event, dirPath: string) => {
-    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
+    const resolved = gate(dirPath, 'read')
+    const entries = await fs.promises.readdir(resolved, { withFileTypes: true })
     return entries
       .map((e) => ({
         name: e.name,
-        path: path.join(dirPath, e.name),
+        path: path.join(resolved, e.name),
         type: (e.isDirectory() ? 'directory' : 'file') as 'directory' | 'file',
         ext: e.isFile() ? path.extname(e.name).slice(1) || undefined : undefined,
         children: undefined
@@ -170,7 +165,10 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
       })
   })
 
-  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
+  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => {
+    const resolved = gate(rootDir, 'list')
+    return listProjectFiles(resolved)
+  })
 
   // Recently-modified project files (WS15 — editor empty state). Same listing as
   // fs:listAllFiles, stat'd and ordered newest-first. The cap is generous
@@ -178,7 +176,8 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   // slices; returning only a handful here would let a run of images or docs
   // starve the list.
   handleIpc('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
-    const files = await listProjectFiles(rootDir)
+    const resolved = gate(rootDir, 'list')
+    const files = await listProjectFiles(resolved)
     const stamped: { path: string; modified: number }[] = []
 
     // Sequential rather than a Promise.all over the whole repo — a large
@@ -186,7 +185,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     // stalls every other fs IPC behind it.
     for (const rel of files) {
       try {
-        const stat = await fs.promises.stat(path.join(rootDir, rel))
+        const stat = await fs.promises.stat(path.join(resolved, rel))
         stamped.push({ path: rel, modified: stat.mtimeMs })
       } catch {
         // Listed but unreadable — a stale index entry or a broken symlink.

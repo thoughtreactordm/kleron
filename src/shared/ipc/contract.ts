@@ -11,10 +11,9 @@
  * args are what crosses the wire (not the `window.api` method's own params).
  * The `window.api` surface is derived from the preload domain modules
  * (`src/preload/domains/*`), which call the wrappers below, so a channel's types
- * live here and nowhere else. Two families stay outside this map on purpose:
+ * live here and nowhere else. One family stays outside this map on purpose:
  * preview (`window.kleron.preview`) keeps its own envelope contract in
- * `src/shared/preview/`, and the renderer diagnostics reporter talks
- * `DIAG_CHANNELS` over `window.electron.ipcRenderer`.
+ * `src/shared/preview/`.
  *
  * src/preload/__tests__/contract.test.ts checks that main registers every
  * channel here exactly once and that `window.api` reaches each of them.
@@ -68,6 +67,7 @@ import type {
   TrackerSearchResult
 } from '../trackers'
 import type { EditCommand, EditContextMenuParams } from '../contextMenu'
+import type { DiagDump, DiagReport } from '../diagnostics'
 import type { DecisionTestOutcome, DecisionTransportId } from '../decision/types'
 import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
@@ -265,6 +265,8 @@ export interface IpcInvokeMap {
     ok: boolean
     error?: string
   }
+  'diag:dump': (limit?: number) => DiagDump
+  'diag:logPath': () => string
   // fs
   'fs:readDirectory': (dirPath: string) => Array<{
     name: string
@@ -1020,6 +1022,7 @@ export interface IpcSendMap {
   'app:close-response': (proceed: boolean) => void
   'menu:set-spaces': (model: SpacesMenuModel) => void
   'notifications:notify': (req: NotifyRequest) => void
+  'diag:report': (report: DiagReport) => void
   // agents
   'ollama:chatAbort': (payload: { sessionId: string }) => void
   'ollama:pullAbort': (payload: { model: string }) => void
@@ -1141,6 +1144,7 @@ export interface IpcSendSyncMap {
   // core
   'platform:windowsBuild': () => number
   'diagnostics:enabled': () => boolean
+  'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
 }

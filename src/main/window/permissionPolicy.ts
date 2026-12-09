@@ -80,3 +80,43 @@ export function shouldOpenPopupExternally(url: string): boolean {
     return false
   }
 }
+
+export type NavigationDecision = 'allow' | 'open-external' | 'block'
+
+/**
+ * Policy for `will-navigate` on Kleron's own windows (main + popouts), which
+ * carry the preload script.
+ *
+ * - Same-origin `http:` / `https:` (Vite dev server) is allowed.
+ * - Cross-origin `http:` / `https:` is prevented inside Electron and opened in
+ *   the system browser.
+ * - Everything else — including `file://`, `javascript:`, `data:`, and
+ *   malformed URLs — is blocked outright so a dragged file or injected link
+ *   cannot navigate a preload-bearing window onto local files.
+ */
+export function decideWindowNavigation(targetUrl: string, currentUrl: string): NavigationDecision {
+  let target: URL
+  try {
+    target = new URL(targetUrl)
+  } catch {
+    // unparseable URL: block navigation
+    return 'block'
+  }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    return 'block'
+  }
+  if (currentUrl) {
+    try {
+      const current = new URL(currentUrl)
+      if (
+        (current.protocol === 'http:' || current.protocol === 'https:') &&
+        target.origin === current.origin
+      ) {
+        return 'allow'
+      }
+    } catch {
+      // unparseable currentUrl: treat http(s) target as external
+    }
+  }
+  return 'open-external'
+}

@@ -1,4 +1,3 @@
-import type { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { KleronApi } from './index'
 
@@ -7,7 +6,6 @@ import type { KleronApi } from './index'
 // `src/shared/ipc/contract.ts`, never here.
 declare global {
   interface Window {
-    electron: ElectronAPI
     kleron: {
       preview: PreviewApi
     }

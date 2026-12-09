@@ -33,6 +33,7 @@ import { registerArtifactProtocolHandler } from './artifactProtocol'
 import { applyArtifactNetworkPolicy } from './artifactNetworkPolicy'
 import { ArtifactStoreService, artifactStoreService } from './ArtifactStoreService'
 import { artifactConsoleLog } from './artifactConsoleLog'
+import { parseExternalHttpUrl } from '../../util/urlSafety'
 
 /** Partition string for an artifact. Not `persist:` — storage is ephemeral. */
 export function artifactPartition(id: string): string {
@@ -252,7 +253,8 @@ export class ArtifactViewService {
       if (!artifactId) return
 
       contents.setWindowOpenHandler(({ url }) => {
-        if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+        const safeUrl = parseExternalHttpUrl(url)
+        if (safeUrl) void shell.openExternal(safeUrl)
         return { action: 'deny' }
       })
 

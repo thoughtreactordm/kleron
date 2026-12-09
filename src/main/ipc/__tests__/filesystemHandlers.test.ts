@@ -114,3 +114,31 @@ describe('write, create, rename, duplicate and reveal', () => {
     )
   })
 })
+
+describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () => {
+  it('refuses directories outside the workspace and symlink escapes', async () => {
+    fs.symlinkSync(outside, path.join(root, 'escape'))
+    await expect(invoke('fs:readDirectory', outside)).rejects.toThrow(
+      /outside the workspace, so Kleron won't read it/
+    )
+    await expect(invoke('fs:readDirectory', path.join(root, 'escape'))).rejects.toThrow(
+      /outside the workspace, so Kleron won't read it/
+    )
+    await expect(invoke('fs:listAllFiles', outside)).rejects.toThrow(
+      /outside the workspace, so Kleron won't list it/
+    )
+    await expect(invoke('fs:recentFiles', outside)).rejects.toThrow(
+      /outside the workspace, so Kleron won't list it/
+    )
+  })
+
+  it('lists files inside the workspace normally', async () => {
+    fs.writeFileSync(path.join(root, 'hello.ts'), 'export const x = 1')
+    const entries = (await invoke('fs:readDirectory', root)) as Array<{ name: string }>
+    expect(entries.map((e) => e.name)).toContain('hello.ts')
+    const files = (await invoke('fs:listAllFiles', root)) as string[]
+    expect(files).toContain('hello.ts')
+    const recent = (await invoke('fs:recentFiles', root)) as Array<{ path: string }>
+    expect(recent.map((r) => r.path)).toContain('hello.ts')
+  })
+})

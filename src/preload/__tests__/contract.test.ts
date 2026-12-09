@@ -50,7 +50,6 @@ vi.mock('electron', () => ({
     }
   }
 }))
-vi.mock('@electron-toolkit/preload', () => ({ electronAPI: {} }))
 
 const ROOT = path.resolve(__dirname, '../../..')
 const CONTRACT = path.join(ROOT, 'src/shared/ipc/contract.ts')

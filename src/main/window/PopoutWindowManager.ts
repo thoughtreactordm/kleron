@@ -7,6 +7,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { decideWindowNavigation } from './permissionPolicy'
 import { handleIpc } from '../ipc/typedIpc'
 
 interface PopoutEntry {
@@ -34,19 +35,6 @@ function saveBounds(panelId: string, bounds: PopoutBounds): void {
     (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
   all[panelId] = bounds
   settingsService.set('layout.popoutBounds' as never, all as never)
-}
-
-function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
-  try {
-    const target = new URL(targetUrl)
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
-
-    const current = currentUrl ? new URL(currentUrl) : null
-    return !current || target.origin !== current.origin
-  } catch {
-    // unparseable URL: not an external http(s) navigation, so leave it to Electron
-    return false
-  }
 }
 
 export function createPopoutWindow(
@@ -100,9 +88,10 @@ export function createPopoutWindow(
   })
 
   win.webContents.on('will-navigate', (event, url) => {
-    if (!isHttpExternalNavigation(url, win.webContents.getURL())) return
+    const decision = decideWindowNavigation(url, win.webContents.getURL())
+    if (decision === 'allow') return
     event.preventDefault()
-    void shell.openExternal(url)
+    if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
   // F12 for dev tools, Ctrl+W to dock back

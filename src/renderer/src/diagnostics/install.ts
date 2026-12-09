@@ -10,13 +10,11 @@
 //     screen (≥100 ms), with what was going on at the time
 //   - exposes `window.__kleronDiag` for manual poking from DevTools
 //
-// Transport is `window.electron.ipcRenderer.send`, and a send to an
-// unregistered channel is dropped rather than thrown, so the renderer never
-// fails because of logging. The one preload addition is `window.api.
-// diagnosticsEnabled` — main resolves `diagnostics.mode` against
-// `app.isPackaged` (the renderer has no way to read that itself) and hands
-// over the boolean synchronously at preload init; it gates the dock health
-// probe and its auto-reload below.
+// Transport goes through typed `window.api.diag*` methods exposed by preload
+// (no raw `ipcRenderer` is exposed to the renderer). `window.api.
+// diagnosticsEnabled` is resolved synchronously at preload init from
+// `diagnostics.mode` against `app.isPackaged` (the renderer has no way to read
+// that itself); it gates the dock health probe and its auto-reload below.
 //
 // Uncaught errors, unhandled rejections and Vue errors also toast through
 // `notifyError` (WS26-1), at most TOAST_BURST_LIMIT different ones per
@@ -31,10 +29,8 @@
 // =============================================================================
 
 import type { App, ComponentPublicInstance } from 'vue'
-import type { ElectronAPI } from '@electron-toolkit/preload'
 import {
   createReportBudget,
-  DIAG_CHANNELS,
   DIAG_CONSOLE_PREFIX,
   serializeError,
   type DiagDump,
@@ -119,10 +115,6 @@ function ctx(): DiagContext {
   return { epoch: state.epoch, hmr: state.hmr }
 }
 
-function ipc(): ElectronAPI['ipcRenderer'] | undefined {
-  return (window as { electron?: ElectronAPI }).electron?.ipcRenderer
-}
-
 /**
  * Resolved `diagnostics.mode` from main (see mainDiagnostics.ts's
  * `resolveDiagnosticsConfig`). Defaults to enabled when the bridge is
@@ -130,7 +122,7 @@ function ipc(): ElectronAPI['ipcRenderer'] | undefined {
  * silently change there.
  */
 function diagnosticsEnabled(): boolean {
-  return (window as { api?: { diagnosticsEnabled?: boolean } }).api?.diagnosticsEnabled ?? true
+  return window.api?.diagnosticsEnabled ?? true
 }
 
 function remember(report: DiagReport): void {
@@ -141,7 +133,7 @@ function remember(report: DiagReport): void {
 function send(report: DiagReport): void {
   remember(report)
   try {
-    ipc()?.send(DIAG_CHANNELS.REPORT, report)
+    window.api?.diagReport(report)
   } catch {
     // never let logging throw into the caller
   }
@@ -151,7 +143,7 @@ function send(report: DiagReport): void {
 function sendSync(report: DiagReport): void {
   remember(report)
   try {
-    ipc()?.sendSync(DIAG_CHANNELS.REPORT_SYNC, report)
+    window.api?.diagReportSync(report)
   } catch {
     // ignore
   }
@@ -473,9 +465,8 @@ const HMR_TOAST_GRACE_MS = 1000
 const HMR_TOAST_MAX_MS = 10_000
 
 function logPath(): Promise<string> {
-  const api = ipc()
-  if (!api) return Promise.reject(new Error('ipcRenderer unavailable'))
-  return api.invoke(DIAG_CHANNELS.LOG_PATH) as Promise<string>
+  if (!window.api?.diagLogPath) return Promise.reject(new Error('diagnostics bridge unavailable'))
+  return window.api.diagLogPath()
 }
 
 /** Open the log in the external editor (or the OS default); else copy its path. */
@@ -565,9 +556,8 @@ function installGlobals(kind: 'app' | 'popout'): void {
     report: send,
     dump: () => [...state.ring],
     dumpMain: async (limit) => {
-      const api = ipc()
-      if (!api) throw new Error('ipcRenderer unavailable')
-      return (await api.invoke(DIAG_CHANNELS.DUMP, limit)) as DiagDump
+      if (!window.api?.diagDump) throw new Error('diagnostics bridge unavailable')
+      return await window.api.diagDump(limit)
     },
     logPath,
     health: (reason = 'manual') => runProbe(reason),
