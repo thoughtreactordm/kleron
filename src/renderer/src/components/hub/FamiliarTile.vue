@@ -65,6 +65,7 @@
           :expression="expression"
           :done="done"
           :thread-id="threadId"
+          :side="side"
           @close="threadOpen = false"
         />
       </template>
