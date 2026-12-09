@@ -791,7 +791,7 @@ export class SquadHost {
   threadMemory(familiar: FamiliarId): SquadMemoryEntry[] {
     if (!this.deps.memory) return []
     return this.deps.memory
-      .listSync()
+      .listCached()
       .filter((e) => memoryInScope(e.scope, familiar, ANY_SPACE))
       .sort(briefOrder)
   }

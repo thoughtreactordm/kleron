@@ -114,8 +114,22 @@ function watchLspJson(filePath: string): fs.FSWatcher | null {
   }
 }
 
+let globalLspWatcher: fs.FSWatcher | null = null
 let projectLspWatcher: fs.FSWatcher | null = null
 let projectLspWatchedRoot: string | null = null
+
+/** Close both global and project `lsp.json` watchers and clear any pending rebuild. */
+export function disposeLspWatchers(): void {
+  if (rebuildTimer) {
+    clearTimeout(rebuildTimer)
+    rebuildTimer = null
+  }
+  globalLspWatcher?.close()
+  globalLspWatcher = null
+  projectLspWatcher?.close()
+  projectLspWatcher = null
+  projectLspWatchedRoot = null
+}
 
 /**
  * Point the user-server loader at `projectRoot`, recompose the registry so that
@@ -270,6 +284,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
   // the active project is usually not set yet — the startup path re-syncs once it
   // is — so this initial call typically seeds `null` and is corrected shortly after.
   lspGetWindow = getWindow
-  watchLspJson(globalLspJsonPath())
+  globalLspWatcher?.close()
+  globalLspWatcher = watchLspJson(globalLspJsonPath())
   syncUserServerProjectRoot(getCurrentProjectPath())
 }

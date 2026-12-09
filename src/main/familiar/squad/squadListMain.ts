@@ -48,9 +48,13 @@ let memoryStore: SquadMemory | null = null
  * tells the windows on `squad:changed`, whoever made it, so the list follows.
  */
 export function squadMemory(): SquadMemory {
-  memoryStore ??= new SquadMemory(path.join(familiarsDir(), 'memory'), Date.now, () =>
-    broadcast(SQUAD_CHANGED_CHANNEL)
-  )
+  if (!memoryStore) {
+    memoryStore = new SquadMemory(path.join(familiarsDir(), 'memory'), Date.now, () =>
+      broadcast(SQUAD_CHANGED_CHANNEL)
+    )
+    // Warm the async cache on startup so synchronous thread-steer reads see existing entries.
+    void memoryStore.list()
+  }
   return memoryStore
 }
 

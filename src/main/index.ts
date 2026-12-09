@@ -74,7 +74,7 @@ import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerLspHandlers } from './ipc/lspHandlers'
+import { disposeLspWatchers, registerLspHandlers } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
@@ -416,6 +416,7 @@ app.on('before-quit', () => {
   void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
+  disposeLspWatchers()
   languageServerManager.shutdownAll()
   kleronMcpService.stopAll().catch(() => {
     // the app is quitting; MCP endpoints die with the process anyway

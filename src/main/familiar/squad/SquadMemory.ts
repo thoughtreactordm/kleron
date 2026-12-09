@@ -1,11 +1,12 @@
 // familiar/squad/SquadMemory.ts — the squad's memory store (spec-familiar-squad
 // §9, U23–U25): one markdown file per entry under `~/.kleron/familiars/memory/`,
-// read fresh on each call (a Familiar keeps at most 50). Main enforces the cap.
-// Reads are async, except `listSync` for a thread's session steer, which can't wait.
+// read fresh on each async call (a Familiar keeps at most 50). Main enforces the
+// cap. Every filesystem call is async (`fs/promises`); `listCached` serves a
+// synchronous snapshot for a thread's session steer without blocking the loop.
 // A file you broke by hand is skipped with a warning and never fails a job.
 
 import fs from 'fs/promises'
-import { readFileSync, readdirSync, statSync, type Dirent } from 'fs'
+import type { Dirent } from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
 import {
@@ -80,6 +81,9 @@ export class SquadMemory {
   private readonly onWrite?: () => void
   /** Writes run one at a time, so two adds can't both slip under the cap. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** Latest async listing, kept current on writes so sync callers never block on disk. */
+  private cache: SquadMemoryEntry[] = []
+  private inFlightList: Promise<SquadMemoryEntry[]> | null = null
 
   constructor(dir: string, now: () => number = Date.now, onWrite?: () => void) {
     this.dir = path.resolve(dir)
@@ -115,49 +119,28 @@ export class SquadMemory {
         }
       }
     }
+    this.cache = entries
     return entries
   }
 
-  /** {@link list}, for a caller that can't wait: a thread's session steer. */
-  listSync(): SquadMemoryEntry[] {
-    let scopes: string[]
-    try {
-      scopes = scopeDirs(readdirSync(this.dir, { withFileTypes: true }))
-    } catch (err) {
-      return this.unlisted(err)
+  /**
+   * Synchronous snapshot for a caller that can't wait (a thread's session steer).
+   * Returns the latest cached entries without blocking the event loop and kicks
+   * off a background refresh so hand-edited files surface on the next turn.
+   */
+  listCached(): SquadMemoryEntry[] {
+    if (!this.inFlightList) {
+      this.inFlightList = this.list().finally(() => {
+        this.inFlightList = null
+      })
     }
-    const entries: SquadMemoryEntry[] = []
-    for (const scopeDir of scopes) {
-      const folder = path.join(this.dir, scopeDir)
-      let names: string[]
-      try {
-        names = memoryFiles(readdirSync(folder))
-      } catch (err) {
-        console.warn(`[squad] couldn't list ${folder}:`, err)
-        continue
-      }
-      for (const name of names) {
-        const file = path.join(folder, name)
-        try {
-          pushParsed(
-            entries,
-            file,
-            scopeDir,
-            name,
-            readFileSync(file, 'utf8'),
-            statSync(file).mtimeMs
-          )
-        } catch (err) {
-          console.warn(`[squad] couldn't read memory ${file}:`, err)
-        }
-      }
-    }
-    return entries
+    return this.cache.slice()
   }
 
   /** No entries: the folder is missing (nothing written yet) or unreadable (warned). */
   private unlisted(err: unknown): SquadMemoryEntry[] {
     if (!isMissing(err)) console.warn(`[squad] couldn't list ${this.dir}:`, err)
+    this.cache = []
     return []
   }
 
@@ -237,6 +220,9 @@ export class SquadMemory {
       const file = this.fileFor(entry)
       if (op === 'retire') {
         await fs.rm(file, { force: true })
+        this.cache = this.cache.filter(
+          (e) => !(e.id === entry.id && sameScope(e.scope, entry.scope))
+        )
         this.onWrite?.()
         return entry
       }
@@ -254,6 +240,10 @@ export class SquadMemory {
       const tmp = `${file}.tmp`
       await fs.writeFile(tmp, serializeMemoryEntry(entry))
       await fs.rename(tmp, file)
+      this.cache = [
+        ...this.cache.filter((e) => !(e.id === entry.id && sameScope(e.scope, entry.scope))),
+        entry
+      ]
       this.onWrite?.()
       return entry
     })
@@ -263,6 +253,7 @@ export class SquadMemory {
   forget(entry: Pick<SquadMemoryEntry, 'id' | 'scope'>): Promise<void> {
     return this.serial(async () => {
       await fs.rm(this.fileFor(entry), { force: true })
+      this.cache = this.cache.filter((e) => !(e.id === entry.id && sameScope(e.scope, entry.scope)))
       this.onWrite?.()
     })
   }
@@ -299,6 +290,9 @@ export class SquadMemory {
           console.warn(`[squad] couldn't mark memory ${id} used:`, err)
         }
         entries.push(used)
+        this.cache = this.cache.map((e) =>
+          e.id === used.id && sameScope(e.scope, used.scope) ? used : e
+        )
       }
       if (entries.length) this.onWrite?.()
       return { entries, missing }
