@@ -1,9 +1,27 @@
-/* Avatar SVG paint and motion, ported from the familiar avatar prototype (spec-familiar-avatar). SVG fill classes are the agreed exception to Nuxt-UI-only styling. */
+/* Avatar SVG paint, 2.5D cursor gaze parallax, and state motion (spec-familiar-avatar). SVG fill classes are the agreed exception to Nuxt-UI-only styling. */
+
+.fam-host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  --lx: 0;
+  --ly: 0;
+  --near: 0;
+}
 
 svg.fam {
   display: block;
   overflow: visible;
+  transform: perspective(260px) rotateY(calc(var(--lx) * 14deg)) rotateX(calc(var(--ly) * -11deg))
+    translate(calc(var(--lx) * 1.8px), calc(var(--ly) * 1.4px));
+  transform-origin: center center;
 }
+svg.fam.badge {
+  /* Badge circle clips cleanly: keep tilt subtler so circle edges stay crisp. */
+  transform: perspective(220px) rotateY(calc(var(--lx) * 9deg)) rotateX(calc(var(--ly) * -7deg));
+}
+
+/* Semantic palette paint */
 svg.fam .fur {
   fill: var(--fur);
 }
@@ -19,16 +37,71 @@ svg.fam .nose {
 svg.fam .beak {
   fill: var(--line);
 }
+svg.fam.rim .beak {
+  fill: #46435e; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .beak-shade {
+  fill: #000000; /* raw-colour-ok: avatar prototype */
+  opacity: 0.16;
+}
+svg.fam .beak-hl {
+  fill: none;
+  stroke: var(--light);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+svg.fam .gill-hl {
+  fill: none;
+  stroke: var(--light);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+svg.fam .grain {
+  fill: none;
+  stroke: var(--shade);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 svg.fam .ink-fill {
   fill: var(--ink);
 }
+
+/* Soft plush head shading and crown sheen (hidden at tiny <= 20px for crispness) */
+svg.fam .soft-shade {
+  fill: var(--shade);
+  opacity: 0.28;
+}
+svg.fam .soft-sheen {
+  fill: #ffffff; /* raw-colour-ok: avatar prototype */
+  opacity: 0.2;
+}
+svg.fam.rim .soft-sheen {
+  fill: var(--light);
+  opacity: 0.16;
+}
+svg.fam.rim .soft-shade {
+  fill: #090812; /* raw-colour-ok: avatar prototype */
+  opacity: 0.34;
+}
+svg.fam.tiny .soft-sheen,
+svg.fam.tiny .soft-shade,
+svg.fam.mini .soft-sheen {
+  display: none;
+}
+
 /* The accent part of each animal (kit.ts FamiliarAccentSpec); eyes take it through --eye. */
 svg.fam .acc,
-svg.fam.acc-ears [data-layer='base'] .light,
-svg.fam.acc-face [data-layer='detail'] .light,
-svg.fam.acc-nose [data-layer='detail'] .ink-fill {
+svg.fam.acc-ears [data-layer='ears'] .acc-target,
+svg.fam.acc-gills [data-layer='ears'] .acc-target,
+svg.fam.acc-face [data-layer='detail'] .acc-target,
+svg.fam.acc-nose [data-layer='detail'] .acc-target {
   fill: var(--accent);
 }
+
+/* Kawaii cartoon eyes: clean iris/ink, plump pupil, crisp double catchlight */
 svg.fam .eye-fill {
   fill: var(--eye);
 }
@@ -41,16 +114,20 @@ svg.fam.iris .pupil {
 }
 svg.fam.iris .eye-fill {
   stroke: var(--pupil);
-  stroke-width: 0.8;
+  stroke-width: 0.45;
 }
 svg.fam .mouth-fill {
   fill: var(--mouth);
   stroke: var(--ink);
-  stroke-width: 1;
+  stroke-width: 0.95;
   stroke-linejoin: round;
 }
 svg.fam .hl {
-  fill: #fff; /* raw-colour-ok: avatar prototype */
+  fill: #ffffff; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .hl-sm {
+  fill: #ffffff; /* raw-colour-ok: avatar prototype */
+  opacity: 0.78;
 }
 svg.fam .tongue {
   fill: #fb7185; /* raw-colour-ok: avatar prototype */
@@ -58,19 +135,19 @@ svg.fam .tongue {
 svg.fam .ink-stroke {
   fill: none;
   stroke: var(--ink);
-  stroke-width: 2.4;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 svg.fam .thin {
-  stroke-width: 2;
+  stroke-width: 2.05;
 }
 svg.fam .whisk {
   fill: none;
   stroke: var(--ink);
-  stroke-width: 1.3;
+  stroke-width: 1.35;
   stroke-linecap: round;
-  opacity: 0.35;
+  opacity: 0.34;
 }
 svg.fam .blush {
   fill: #fb7185; /* raw-colour-ok: avatar prototype */
@@ -78,22 +155,26 @@ svg.fam .blush {
 svg.fam .sweat {
   fill: #bae6fd; /* raw-colour-ok: avatar prototype */
   stroke: #0284c7; /* raw-colour-ok: avatar prototype */
-  stroke-width: 0.9;
+  stroke-width: 0.95;
 }
-svg.fam .zz {
-  fill: var(--ink);
-  font:
-    700 11px ui-sans-serif,
-    system-ui,
-    sans-serif;
+svg.fam .sparkle {
+  fill: #fbbf24; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .zz-path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   transform-box: fill-box;
+  transform-origin: center;
   opacity: 0;
-  animation: fam-zz 2.6s ease-in-out infinite;
+  animation: fam-zz 2.8s ease-in-out infinite;
 }
 svg.fam.outline .sil,
 svg.fam.rim .sil {
   stroke: var(--line);
-  stroke-width: 2.6;
+  stroke-width: 2.5;
   stroke-linejoin: round;
 }
 svg.fam.badge.outline .sil,
@@ -105,7 +186,7 @@ svg.fam.badge.tiny .whisk {
   display: none;
 }
 svg.fam.tiny .ink-stroke {
-  stroke-width: 3.2;
+  stroke-width: 3.3;
 }
 svg.fam.tiny .thin {
   stroke-width: 2.8;
@@ -117,16 +198,183 @@ svg.fam .backdrop-dark {
   fill: #0b0d12; /* raw-colour-ok: avatar prototype */
 }
 
+/* ── 2.5D Layer Parallax (driven by --lx, --ly from useAvatarGaze) ───────── */
+svg.fam .px-ears {
+  transform: translate(calc(var(--lx) * -3px), calc(var(--ly) * -2.2px));
+}
+svg.fam .px-detail {
+  transform: translate(calc(var(--lx) * 3.2px), calc(var(--ly) * 2.2px));
+}
+svg.fam .px-blush {
+  transform: translate(calc(var(--lx) * 3.8px), calc(var(--ly) * 2.5px));
+}
+svg.fam .px-face {
+  transform: translate(calc(var(--lx) * 4.4px), calc(var(--ly) * 3px));
+}
+svg.fam .eye-track {
+  transform: translate(calc(var(--lx) * 1.65px), calc(var(--ly) * 1.45px));
+}
+svg.fam .eye-persp-l {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleX(calc(1 - var(--lx) * 0.055)) scaleY(calc(1 - var(--lx) * 0.02));
+}
+svg.fam .eye-persp-r {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleX(calc(1 + var(--lx) * 0.055)) scaleY(calc(1 + var(--lx) * 0.02));
+}
+
+/* ── Whole-head organic motion per state ─────────────────────────────────── */
+svg.fam .rig {
+  transform-box: fill-box;
+  transform-origin: 50% 82%;
+}
+svg.fam.expr-idle .rig {
+  animation: fam-breathe 4.4s ease-in-out infinite;
+}
+svg.fam.expr-asleep .rig {
+  animation: fam-sleep-breathe 4.8s ease-in-out infinite;
+}
+svg.fam.expr-working .rig {
+  animation: fam-work-tilt 3.8s ease-in-out infinite;
+}
+svg.fam.expr-needs .rig {
+  animation: fam-needs-float 2.4s ease-in-out infinite;
+}
+svg.fam.expr-done .rig {
+  animation:
+    fam-done-hop 0.72s cubic-bezier(0.22, 1.35, 0.36, 1) 1,
+    fam-done-bob 2.2s ease-in-out 0.72s infinite;
+}
+svg.fam.expr-failed .rig {
+  animation: fam-failed-shiver 0.55s ease-in-out 1;
+}
+svg.fam.expr-denied .rig {
+  animation: fam-denied-shake 0.48s ease-in-out 1;
+}
+
+/* ── Independent ear, gill, and whisker motion ───────────────────────────── */
+svg.fam .ear-l,
+svg.fam .ear-r {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+}
+svg.fam.expr-idle .ear-l {
+  animation: fam-ear-twitch-l 6.7s ease-in-out infinite;
+}
+svg.fam.expr-idle .ear-r {
+  animation: fam-ear-twitch-r 8.9s ease-in-out infinite;
+}
+svg.fam.expr-working .ear-l {
+  animation: fam-ear-focus-l 3.8s ease-in-out infinite;
+}
+svg.fam.expr-working .ear-r {
+  animation: fam-ear-focus-r 3.8s ease-in-out infinite;
+}
+svg.fam.expr-needs .ear-l {
+  transform: rotate(5deg) translateY(-1px);
+  transition: transform 0.22s ease-out;
+}
+svg.fam.expr-needs .ear-r {
+  transform: rotate(-5deg) translateY(-1px);
+  transition: transform 0.22s ease-out;
+}
+svg.fam.expr-asleep .ear-l,
+svg.fam.expr-failed .ear-l {
+  transform: rotate(-7deg) translateY(1.2px);
+  transition: transform 0.3s ease-out;
+}
+svg.fam.expr-asleep .ear-r,
+svg.fam.expr-failed .ear-r {
+  transform: rotate(7deg) translateY(1.2px);
+  transition: transform 0.3s ease-out;
+}
+svg.fam.expr-done .ear-l {
+  animation: fam-ear-happy-l 2.2s ease-in-out infinite;
+}
+svg.fam.expr-done .ear-r {
+  animation: fam-ear-happy-r 2.2s ease-in-out infinite;
+}
+
+svg.fam .gills-l {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  animation: fam-gill-l 3.2s ease-in-out infinite;
+}
+svg.fam .gills-r {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: fam-gill-r 3.2s ease-in-out infinite;
+}
+
+/* Springy whisker downward bend & bounce (anchored at cheek roots) */
+svg.fam .whisk-l {
+  transform-box: fill-box;
+  transform-origin: 100% 52%;
+}
+svg.fam .whisk-r {
+  transform-box: fill-box;
+  transform-origin: 0% 52%;
+}
+svg.fam.expr-idle .whisk-l {
+  animation: fam-whisk-idle-l 4.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+svg.fam.expr-idle .whisk-r {
+  animation: fam-whisk-idle-r 4.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+svg.fam.expr-working .whisk-l {
+  animation: fam-whisk-work-l 3.8s ease-in-out infinite;
+}
+svg.fam.expr-working .whisk-r {
+  animation: fam-whisk-work-r 3.8s ease-in-out infinite;
+}
+svg.fam.expr-needs .whisk-l {
+  animation: fam-whisk-needs-l 2.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+svg.fam.expr-needs .whisk-r {
+  animation: fam-whisk-needs-r 2.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+svg.fam.expr-done .whisk-l {
+  animation:
+    fam-whisk-hop-l 0.78s cubic-bezier(0.28, 1.45, 0.5, 1) 1,
+    fam-whisk-bob-l 2.2s cubic-bezier(0.34, 1.56, 0.64, 1) 0.78s infinite;
+}
+svg.fam.expr-done .whisk-r {
+  animation:
+    fam-whisk-hop-r 0.78s cubic-bezier(0.28, 1.45, 0.5, 1) 1,
+    fam-whisk-bob-r 2.2s cubic-bezier(0.34, 1.56, 0.64, 1) 0.78s infinite;
+}
+svg.fam.expr-asleep .whisk-l {
+  animation: fam-whisk-sleep-l 4.8s ease-in-out infinite;
+}
+svg.fam.expr-asleep .whisk-r {
+  animation: fam-whisk-sleep-r 4.8s ease-in-out infinite;
+}
+svg.fam.expr-failed .whisk-l {
+  animation: fam-whisk-droop-l 0.6s ease-out forwards;
+}
+svg.fam.expr-failed .whisk-r {
+  animation: fam-whisk-droop-r 0.6s ease-out forwards;
+}
+svg.fam.expr-denied .whisk-l {
+  animation: fam-whisk-deny-l 0.48s ease-in-out 1;
+}
+svg.fam.expr-denied .whisk-r {
+  animation: fam-whisk-deny-r 0.48s ease-in-out 1;
+}
+
+/* ── Eye, peek, sweat, sparkle, and swap animations ──────────────────────── */
 svg.fam .blink {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fam-blink 5.2s infinite;
+  animation: fam-blink 5.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 svg.fam .peek-l,
 svg.fam .peek-r {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fam-peek-l 3.6s ease-in-out infinite;
+  animation: fam-peek-l 3.8s ease-in-out infinite;
 }
 svg.fam .peek-r {
   animation-name: fam-peek-r;
@@ -134,20 +382,488 @@ svg.fam .peek-r {
 svg.fam .peek-mouth {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fam-peek-mouth 3.6s ease-in-out infinite;
+  animation: fam-peek-mouth 3.8s ease-in-out infinite;
+}
+svg.fam.gazing .peek-l,
+svg.fam.gazing .peek-r,
+svg.fam.gazing .peek-mouth {
+  animation-play-state: paused;
+}
+svg.fam.expr-needs .hl {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-twinkle 1.8s ease-in-out infinite;
+}
+svg.fam .sweat-anim {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: fam-sweat 2.1s ease-in-out infinite;
+}
+svg.fam .sparkle-anim {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-sparkle 1.9s ease-in-out infinite;
 }
 svg.fam .swap {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fam-swap 0.2s ease-out;
+  animation: fam-swap 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────────────── */
+@keyframes fam-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-0.9px) scale(0.992, 1.012);
+  }
+}
+@keyframes fam-sleep-breathe {
+  0%,
+  100% {
+    transform: translateY(0.8px) scale(1.016, 0.982);
+  }
+  50% {
+    transform: translateY(-0.8px) scale(0.988, 1.018);
+  }
+}
+@keyframes fam-work-tilt {
+  0%,
+  20%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  38%,
+  54% {
+    transform: rotate(-2.4deg) translateY(-0.6px);
+  }
+  72%,
+  88% {
+    transform: rotate(2.4deg) translateY(-0.6px);
+  }
+}
+@keyframes fam-needs-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-2.2px) scale(1.015, 0.99);
+  }
+  65% {
+    transform: translateY(0.4px) scale(0.995, 1.01);
+  }
+}
+@keyframes fam-done-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  24% {
+    transform: translateY(2px) scale(1.07, 0.92);
+  }
+  55% {
+    transform: translateY(-5.5px) scale(0.95, 1.06);
+  }
+  80% {
+    transform: translateY(0.8px) scale(1.03, 0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+@keyframes fam-done-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-1.5px) rotate(-1.2deg);
+  }
+}
+@keyframes fam-failed-shiver {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  20% {
+    transform: translateX(-2.2px) rotate(-2deg);
+  }
+  40% {
+    transform: translateX(2px) rotate(1.8deg);
+  }
+  60% {
+    transform: translateX(-1.4px) rotate(-1.2deg);
+  }
+  80% {
+    transform: translateX(1px) rotate(0.8deg);
+  }
+}
+@keyframes fam-denied-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  22% {
+    transform: translateX(-3px);
+  }
+  48% {
+    transform: translateX(2.6px);
+  }
+  72% {
+    transform: translateX(-1.6px);
+  }
+  88% {
+    transform: translateX(0.8px);
+  }
+}
+@keyframes fam-ear-twitch-l {
+  0%,
+  86%,
+  100% {
+    transform: rotate(0deg);
+  }
+  89% {
+    transform: rotate(-9deg);
+  }
+  92% {
+    transform: rotate(2deg);
+  }
+  95% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes fam-ear-twitch-r {
+  0%,
+  88%,
+  100% {
+    transform: rotate(0deg);
+  }
+  91% {
+    transform: rotate(8deg);
+  }
+  94% {
+    transform: rotate(-2deg);
+  }
+  97% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes fam-ear-focus-l {
+  0%,
+  20%,
+  100% {
+    transform: rotate(0deg);
+  }
+  38%,
+  54% {
+    transform: rotate(-4deg);
+  }
+  72%,
+  88% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes fam-ear-focus-r {
+  0%,
+  20%,
+  100% {
+    transform: rotate(0deg);
+  }
+  38%,
+  54% {
+    transform: rotate(-3deg);
+  }
+  72%,
+  88% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes fam-ear-happy-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-5deg) translateY(-1px);
+  }
+}
+@keyframes fam-ear-happy-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(5deg) translateY(-1px);
+  }
+}
+@keyframes fam-gill-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-5deg);
+  }
+}
+@keyframes fam-gill-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes fam-whisk-idle-l {
+  0%,
+  100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  38% {
+    transform: rotate(-7.5deg) scaleY(1.04);
+  }
+  56% {
+    transform: rotate(3deg) scaleY(0.98);
+  }
+  72% {
+    transform: rotate(-1.5deg) scaleY(1);
+  }
+}
+@keyframes fam-whisk-idle-r {
+  0%,
+  100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  38% {
+    transform: rotate(7.5deg) scaleY(1.04);
+  }
+  56% {
+    transform: rotate(-3deg) scaleY(0.98);
+  }
+  72% {
+    transform: rotate(1.5deg) scaleY(1);
+  }
+}
+@keyframes fam-whisk-work-l {
+  0%,
+  20%,
+  100% {
+    transform: rotate(0deg);
+  }
+  38%,
+  54% {
+    transform: rotate(-6deg);
+  }
+  72%,
+  88% {
+    transform: rotate(3.5deg);
+  }
+}
+@keyframes fam-whisk-work-r {
+  0%,
+  20%,
+  100% {
+    transform: rotate(0deg);
+  }
+  38%,
+  54% {
+    transform: rotate(-3.5deg);
+  }
+  72%,
+  88% {
+    transform: rotate(6deg);
+  }
+}
+@keyframes fam-whisk-needs-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  32% {
+    transform: rotate(-7deg);
+  }
+  58% {
+    transform: rotate(5.5deg);
+  }
+  78% {
+    transform: rotate(-2deg);
+  }
+}
+@keyframes fam-whisk-needs-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  32% {
+    transform: rotate(7deg);
+  }
+  58% {
+    transform: rotate(-5.5deg);
+  }
+  78% {
+    transform: rotate(2deg);
+  }
+}
+@keyframes fam-whisk-hop-l {
+  0% {
+    transform: rotate(0deg);
+  }
+  24% {
+    transform: rotate(-13deg);
+  }
+  56% {
+    transform: rotate(8deg);
+  }
+  78% {
+    transform: rotate(-4.5deg);
+  }
+  92% {
+    transform: rotate(2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes fam-whisk-hop-r {
+  0% {
+    transform: rotate(0deg);
+  }
+  24% {
+    transform: rotate(13deg);
+  }
+  56% {
+    transform: rotate(-8deg);
+  }
+  78% {
+    transform: rotate(4.5deg);
+  }
+  92% {
+    transform: rotate(-2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes fam-whisk-bob-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  42% {
+    transform: rotate(-8deg);
+  }
+  68% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes fam-whisk-bob-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  42% {
+    transform: rotate(8deg);
+  }
+  68% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes fam-whisk-sleep-l {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  50% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes fam-whisk-sleep-r {
+  0%,
+  100% {
+    transform: rotate(9deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes fam-whisk-droop-l {
+  0% {
+    transform: rotate(0deg);
+  }
+  45% {
+    transform: rotate(-12deg);
+  }
+  75% {
+    transform: rotate(-6deg);
+  }
+  100% {
+    transform: rotate(-9deg);
+  }
+}
+@keyframes fam-whisk-droop-r {
+  0% {
+    transform: rotate(0deg);
+  }
+  45% {
+    transform: rotate(12deg);
+  }
+  75% {
+    transform: rotate(6deg);
+  }
+  100% {
+    transform: rotate(9deg);
+  }
+}
+@keyframes fam-whisk-deny-l {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(4deg);
+  }
+  82% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes fam-whisk-deny-r {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-4deg);
+  }
+  82% {
+    transform: rotate(3deg);
+  }
 }
 @keyframes fam-blink {
   0%,
-  93%,
+  44%,
+  49%,
+  91%,
   100% {
     transform: scaleY(1);
   }
-  96% {
+  46.5% {
+    transform: scaleY(0.06);
+  }
+  93.5% {
+    transform: scaleY(0.06);
+  }
+  95.5% {
+    transform: scaleY(1);
+  }
+  97.5% {
     transform: scaleY(0.08);
   }
 }
@@ -157,13 +873,13 @@ svg.fam .swap {
   100% {
     transform: translateX(0) scale(1);
   }
-  35%,
-  55% {
-    transform: translateX(-1.6px) scale(1.06);
+  38%,
+  54% {
+    transform: translateX(-1.7px) scale(1.06);
   }
-  70%,
-  90% {
-    transform: translateX(1.4px) scale(0.95);
+  72%,
+  88% {
+    transform: translateX(1.5px) scale(0.95);
   }
 }
 @keyframes fam-peek-r {
@@ -172,13 +888,13 @@ svg.fam .swap {
   100% {
     transform: translateX(0) scale(1);
   }
-  35%,
-  55% {
-    transform: translateX(-1.6px) scale(0.95);
+  38%,
+  54% {
+    transform: translateX(-1.7px) scale(0.95);
   }
-  70%,
-  90% {
-    transform: translateX(1.4px) scale(1.06);
+  72%,
+  88% {
+    transform: translateX(1.5px) scale(1.06);
   }
 }
 @keyframes fam-peek-mouth {
@@ -187,43 +903,96 @@ svg.fam .swap {
   100% {
     transform: translateX(0) rotate(0);
   }
-  35%,
-  55% {
-    transform: translateX(1.2px) rotate(-7deg);
+  38%,
+  54% {
+    transform: translateX(1.3px) rotate(-7deg);
   }
-  70%,
-  90% {
-    transform: translateX(-1.2px) rotate(7deg);
+  72%,
+  88% {
+    transform: translateX(-1.3px) rotate(7deg);
+  }
+}
+@keyframes fam-twinkle {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.92;
+  }
+}
+@keyframes fam-sweat {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(4.5px) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.8);
+  }
+}
+@keyframes fam-sparkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.65) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) rotate(16deg);
   }
 }
 @keyframes fam-zz {
   0% {
     opacity: 0;
-    transform: translate(0, 4px);
+    transform: translate(0, 4px) scale(0.75);
   }
-  30% {
-    opacity: 1;
+  28% {
+    opacity: 0.95;
+  }
+  78% {
+    opacity: 0.8;
   }
   100% {
     opacity: 0;
-    transform: translate(4px, -8px);
+    transform: translate(5px, -9px) scale(1.08);
   }
 }
 @keyframes fam-swap {
-  from {
-    opacity: 0.2;
-    transform: scale(0.85);
+  0% {
+    opacity: 0.25;
+    transform: scale(0.86);
   }
-  to {
+  65% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
     opacity: 1;
     transform: scale(1);
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
+  svg.fam,
   svg.fam * {
     animation: none !important;
+    transition: none !important;
   }
-  svg.fam .zz {
-    opacity: 1;
+  svg.fam .zz-path {
+    opacity: 0.9;
+  }
+  svg.fam .sparkle-anim {
+    opacity: 0.95;
   }
 }
