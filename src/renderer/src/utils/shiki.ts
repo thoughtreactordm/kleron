@@ -14,6 +14,8 @@ export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'typescript',
   'javascript',
   'vue',
+  'svelte',
+  'astro',
   'json',
   'css',
   'html',

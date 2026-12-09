@@ -115,6 +115,21 @@ export interface LanguageServerConfig {
    * nearest first; the project root is the fallback.
    */
   rootMarkers: string[]
+  /**
+   * Optional workspace gate checked before acquiring a session (or announcing a
+   * missing binary) for a file. Returning `false` hides this server for that
+   * workspace — used for framework-scoped servers that share a broad language
+   * id (`ngserver` on `typescript`/`html`, `tailwindcss-language-server` on web
+   * languages) so they stay silent in unrelated projects.
+   */
+  appliesToRoot?: (root: string) => boolean
+  /**
+   * Companion server: when missing (`unavailableReason` set), do not announce a
+   * `failed` editor status on open files (which would override a healthy
+   * primary server). Still surfaces as `not-installed` in Settings with its
+   * install hint.
+   */
+  optional?: boolean
   /** Server-specific `initializationOptions` blob. */
   initializationOptions?: PerRoot<unknown>
   /** Extra environment for the child process. */

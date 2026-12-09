@@ -30,6 +30,8 @@ export const LANGUAGE_IDS = [
   'python',
   'rust',
   'vue',
+  'svelte',
+  'astro',
   'shell',
   'go',
   'php',
@@ -91,6 +93,8 @@ const EXTENSION_LANGUAGES: Record<string, LanguageId> = {
   pyw: 'python',
   rs: 'rust',
   vue: 'vue',
+  svelte: 'svelte',
+  astro: 'astro',
   sh: 'shell',
   bash: 'shell',
   zsh: 'shell',
@@ -241,6 +245,10 @@ const LOADERS: Record<LanguageId, Loader> = {
   python: async () => (await import('@codemirror/lang-python')).python(),
   rust: async () => (await import('@codemirror/lang-rust')).rust(),
   vue: async () => (await import('@codemirror/lang-vue')).vue(),
+  // No dedicated Svelte/Astro grammar in CM6 — HTML parses markup plus embedded
+  // <script> and <style> blocks cleanly while keeping their distinct language ids.
+  svelte: async () => (await import('@codemirror/lang-html')).html(),
+  astro: async () => (await import('@codemirror/lang-html')).html(),
   shell: async () =>
     StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell),
   go: async () => (await import('@codemirror/lang-go')).go(),

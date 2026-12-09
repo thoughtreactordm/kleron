@@ -707,6 +707,7 @@ export class LanguageServerManager extends EventEmitter {
     for (const config of configsForLanguage(languageId, this.registry)) {
       if (config.unavailableReason) continue
       const root = resolveWorkspaceRoot(filePath, config, projectRoot)
+      if (config.appliesToRoot && !config.appliesToRoot(root)) continue
       const session = this.sessions.get(sessionKey(config.id, root))
       if (session) found.push(session)
     }
@@ -725,9 +726,14 @@ export class LanguageServerManager extends EventEmitter {
     languageId: string,
     projectRoot: string | null = this.resolveProjectRoot()
   ): LanguageServerSession[] {
-    const configs = configsForLanguage(languageId, this.registry)
+    const applicable: { config: LanguageServerConfig; root: string }[] = []
+    for (const config of configsForLanguage(languageId, this.registry)) {
+      const root = resolveWorkspaceRoot(filePath, config, projectRoot)
+      if (config.appliesToRoot && !config.appliesToRoot(root)) continue
+      applicable.push({ config, root })
+    }
 
-    if (configs.length === 0) {
+    if (applicable.length === 0) {
       this.announce(`none ${languageId}`, {
         serverId: 'none',
         root: projectRoot ?? '',
@@ -740,21 +746,22 @@ export class LanguageServerManager extends EventEmitter {
 
     const sessions: LanguageServerSession[] = []
 
-    for (const config of configs) {
-      const root = resolveWorkspaceRoot(filePath, config, projectRoot)
-
+    for (const { config, root } of applicable) {
       // A missing binary is `failed` rather than `unavailable`: the difference
       // the editor draws is "nothing serves this language" versus "something
-      // should, and here is what to install".
+      // should, and here is what to install". Optional companion servers stay
+      // quiet so they never mask a healthy primary server.
       if (config.unavailableReason) {
-        this.announce(sessionKey(config.id, root), {
-          serverId: config.id,
-          root,
-          languageIds: [...config.languageIds],
-          state: 'failed',
-          message: config.unavailableReason,
-          restarts: 0
-        })
+        if (!config.optional) {
+          this.announce(sessionKey(config.id, root), {
+            serverId: config.id,
+            root,
+            languageIds: [...config.languageIds],
+            state: 'failed',
+            message: config.unavailableReason,
+            restarts: 0
+          })
+        }
         continue
       }
 
