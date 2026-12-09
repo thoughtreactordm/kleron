@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync, statSync } from 'fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { join, relative, resolve } from 'path'
 import MagicString from 'magic-string'
 import { parse as sfcParse, compileTemplate, compileScript } from '@vue/compiler-sfc'
@@ -56,9 +56,12 @@ function transformWithAdapter(
   }
 }
 
-const vueFiles = findVueFiles(TESTBED_SRC)
+// External sibling repo used during the Builder Mode spike; skip cleanly in CI
+// and fresh clones where only the kleron repo is checked out.
+const hasTestbed = existsSync(TESTBED_SRC)
+const vueFiles = hasTestbed ? findVueFiles(TESTBED_SRC) : []
 
-describe('E2E testbed validation', () => {
+describe.skipIf(!hasTestbed)('E2E testbed validation', () => {
   it('found testbed .vue files', () => {
     expect(vueFiles.length).toBeGreaterThan(0)
   })
