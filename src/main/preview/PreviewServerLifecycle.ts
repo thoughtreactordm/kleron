@@ -139,12 +139,12 @@ export class PreviewServerLifecycle {
     }
 
     const runId = ++record.runId
-    const run = new DevServerRun<IPty>({
+    const run: DevServerRun<IPty> = new DevServerRun<IPty>({
       runId,
       ptyId: `preview:${session.id}`,
       term,
       registry: ptyRegistry,
-      isCurrent: () => record.runId === runId && record.run === run,
+      isCurrent: (): boolean => record.runId === runId && record.run === run,
       urlTimeoutMs: URL_DETECTION_TIMEOUT_MS,
       onUrl: (url) => this.onRunUrl(record, run, url),
       onExit: (exitCode) => this.onRunExit(record, run, exitCode),

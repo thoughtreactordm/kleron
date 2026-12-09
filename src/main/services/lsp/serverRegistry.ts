@@ -309,7 +309,7 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
       },
       languageIds: ['vue'],
       rootMarkers: TS_ROOT_MARKERS,
-      initializationOptions: (root) => ({
+      initializationOptions: (root: string) => ({
         typescript: { tsdk: findTypescriptLib(root) ?? bundledTsLib ?? '' }
       }),
       env: node.env,
@@ -332,7 +332,7 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
         : ['typescript', 'tsx', 'javascript', 'jsx'],
       serverLanguageIds: { tsx: 'typescriptreact', jsx: 'javascriptreact' },
       rootMarkers: TS_ROOT_MARKERS,
-      initializationOptions: (root) => {
+      initializationOptions: (root: string) => {
         const workspaceTsLib = findTypescriptLib(root)
         return {
           hostInfo: 'kleron',

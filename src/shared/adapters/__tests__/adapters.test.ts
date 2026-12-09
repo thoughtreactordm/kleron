@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ADAPTERS, getAdapter, hasNoCliTransport, isHttpAgenticBrand } from '../index'
 import type { AgentBrand, KleronMcpEndpoint } from '../types'
-import { BRAND_CAPABILITY } from '../../capabilities'
+import { BRAND_CAPABILITY, type CapabilityId } from '../../capabilities'
 import { CURSOR_MCP_PLUGIN_FILES, CURSOR_MCP_URL_ENV } from '../cursor'
 
 const ENDPOINT: KleronMcpEndpoint = {
@@ -40,7 +40,8 @@ describe('adapter registry', () => {
         expect(adapter.capabilityId).toBeUndefined()
         continue
       }
-      expect(adapter.capabilityId).toBe(BRAND_CAPABILITY[adapter.brand])
+      const capabilityMap: Partial<Record<AgentBrand, CapabilityId>> = BRAND_CAPABILITY
+      expect(adapter.capabilityId).toBe(capabilityMap[adapter.brand])
     }
   })
 

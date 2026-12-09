@@ -12,6 +12,7 @@
   ],
   "compilerOptions": {
     "composite": true,
+    "noImplicitAny": true,
     "baseUrl": ".",
     "types": ["electron-vite/node"],
     "paths": {
