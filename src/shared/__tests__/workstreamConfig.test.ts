@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkstreamConfig } from '../kanban'
 import {
+  computeNextWorkstreamOrdinal,
+  deriveWorkstreamPrefix,
+  fromBijectiveBase26,
+  generateWorkstreamTag,
   hasProjectWorkstreamOverride,
   mergeWorkstreamConfig,
   normalizePartialWorkstreamConfig,
+  parseWorkstreamTagOrdinal,
   stripMatchingGlobalWorkstreamConfig,
+  suggestWorkstreamPrefixes,
+  toBijectiveBase26,
   validateWorkstreamTextOverride
 } from '../workstreamConfig'
 
@@ -150,6 +157,128 @@ describe('workstreamConfig helpers', () => {
       expect(res.value).toBeUndefined()
       expect(res.reset).toBe(true)
       expect(res.error).toBeTruthy()
+    })
+  })
+
+  describe('deriveWorkstreamPrefix & suggestWorkstreamPrefixes (WS53-13)', () => {
+    it('derives initials for hyphenated, underscored, and multi-word names (2-4 letters)', () => {
+      expect(deriveWorkstreamPrefix('kleron-site')).toBe('KS')
+      expect(deriveWorkstreamPrefix('my_web_app')).toBe('MWA')
+      expect(deriveWorkstreamPrefix('north-star-core-api')).toBe('NSCA')
+      expect(deriveWorkstreamPrefix('north-star-core-api-service')).toBe('NSCA')
+      expect(deriveWorkstreamPrefix('my web app')).toBe('MWA')
+    })
+
+    it('splits camelCase and acronym boundaries', () => {
+      expect(deriveWorkstreamPrefix('mediaTools')).toBe('MT')
+      expect(deriveWorkstreamPrefix('myWebApp')).toBe('MWA')
+      expect(deriveWorkstreamPrefix('APIGateway')).toBe('AG')
+    })
+
+    it('derives deterministic 2-4 uppercase letter abbreviations for single-word names', () => {
+      expect(deriveWorkstreamPrefix('kleron')).toBe('KLR')
+      expect(deriveWorkstreamPrefix('oscine')).toBe('OSC')
+      expect(deriveWorkstreamPrefix('aurora')).toBe('AUR')
+      expect(deriveWorkstreamPrefix('core')).toBe('CORE')
+      expect(deriveWorkstreamPrefix('api')).toBe('API')
+      expect(deriveWorkstreamPrefix('ui')).toBe('UI')
+    })
+
+    it('handles numeric, symbol-only, empty, and accented names cleanly', () => {
+      expect(deriveWorkstreamPrefix('12345')).toBe('W')
+      expect(deriveWorkstreamPrefix('---___!!!')).toBe('W')
+      expect(deriveWorkstreamPrefix('')).toBe('W')
+      expect(deriveWorkstreamPrefix(null)).toBe('W')
+      expect(deriveWorkstreamPrefix(undefined)).toBe('W')
+      expect(deriveWorkstreamPrefix('app2')).toBe('APP')
+      expect(deriveWorkstreamPrefix('Café-Crème')).toBe('CC')
+    })
+
+    it('suggests unique 2-4 letter candidates with the primary default first', () => {
+      const kleron = suggestWorkstreamPrefixes('kleron')
+      expect(kleron[0]).toBe('KLR')
+      expect(kleron).toContain('KL')
+      expect(new Set(kleron).size).toBe(kleron.length)
+      expect(kleron.every((c) => /^[A-Z]{2,4}$/.test(c))).toBe(true)
+
+      const site = suggestWorkstreamPrefixes('kleron-site')
+      expect(site[0]).toBe('KS')
+      expect(site.length).toBeGreaterThanOrEqual(2)
+      expect(site.every((c) => /^[A-Z]{2,4}$/.test(c))).toBe(true)
+
+      expect(suggestWorkstreamPrefixes('123')).toEqual(['W'])
+    })
+  })
+
+  describe('monotonic ordinal parsing & tag generation (WS53-13)', () => {
+    it('round-trips bijective base-26 ordinals', () => {
+      for (const [ordinal, letters] of [
+        [1, 'A'],
+        [26, 'Z'],
+        [27, 'AA'],
+        [28, 'AB'],
+        [52, 'AZ'],
+        [53, 'BA'],
+        [702, 'ZZ'],
+        [703, 'AAA']
+      ] as const) {
+        expect(toBijectiveBase26(ordinal)).toBe(letters)
+        expect(fromBijectiveBase26(letters)).toBe(ordinal)
+      }
+      expect(fromBijectiveBase26('')).toBeNull()
+      expect(fromBijectiveBase26('a')).toBeNull()
+      expect(fromBijectiveBase26('12')).toBeNull()
+    })
+
+    it('parses alpha, integer, and decimal tags matching typeInitial', () => {
+      expect(parseWorkstreamTagOrdinal('WA', 'W', 'alpha')).toBe(1)
+      expect(parseWorkstreamTagOrdinal('WAB', 'W', 'alpha')).toBe(28)
+      expect(parseWorkstreamTagOrdinal('WS1', 'WS', 'alpha')).toBeNull()
+
+      expect(parseWorkstreamTagOrdinal('WS52', 'WS', 'integer')).toBe(52)
+      expect(parseWorkstreamTagOrdinal('WS2.4', 'WS', 'integer')).toBeNull()
+      expect(parseWorkstreamTagOrdinal('KLR52', 'WS', 'integer')).toBeNull()
+
+      expect(parseWorkstreamTagOrdinal('KLR2', 'KLR', 'decimal')).toBe(2)
+      expect(parseWorkstreamTagOrdinal('KLR2.4', 'KLR', 'decimal')).toBe(2)
+      expect(parseWorkstreamTagOrdinal('KLR10.12', 'KLR', 'decimal')).toBe(10)
+    })
+
+    it('advances monotonically past gaps, decimal minors, and persisted high-water mark', () => {
+      expect(
+        computeNextWorkstreamOrdinal(['WS49', 'WS52'], {
+          typeInitial: 'WS',
+          numberingModel: 'integer'
+        })
+      ).toBe(53)
+
+      expect(
+        computeNextWorkstreamOrdinal(['KLR1', 'KLR2.4'], {
+          typeInitial: 'KLR',
+          numberingModel: 'decimal'
+        })
+      ).toBe(3)
+
+      expect(
+        computeNextWorkstreamOrdinal(['WA', 'WZ'], {
+          typeInitial: 'W',
+          numberingModel: 'alpha'
+        })
+      ).toBe(27)
+
+      // Persisted high-water mark prevents reusing deleted latest ordinal.
+      expect(
+        computeNextWorkstreamOrdinal(
+          ['WS1', 'WS2'],
+          { typeInitial: 'WS', numberingModel: 'integer' },
+          54
+        )
+      ).toBe(54)
+
+      expect(generateWorkstreamTag(27, { typeInitial: 'W', numberingModel: 'alpha' })).toBe('WAA')
+      expect(generateWorkstreamTag(53, { typeInitial: 'WS', numberingModel: 'decimal' })).toBe(
+        'WS53'
+      )
     })
   })
 })

@@ -67,6 +67,14 @@ export function getSpaceEntry(id: SpaceId): SpaceEntry | null {
   return registry.list().find((e) => e.id === id) ?? null
 }
 
+/** Display name of the registered local space matching `folderPath`, if any. */
+export function findSpaceNameByPath(folderPath: string): string | null {
+  const match = registry
+    .list()
+    .find((e) => sameLocation(e.location, { type: 'local', path: folderPath }))
+  return match?.name?.trim() || null
+}
+
 /** Whether Suspend parked this space (H24). False for an unknown id. */
 export function isSpaceSuspended(id: SpaceId): boolean {
   return registry.list().find((e) => e.id === id)?.suspended === true

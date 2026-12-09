@@ -230,6 +230,17 @@
                       @click="void moveWorkstream(row.ws.tag, 'down')"
                     />
                   </UTooltip>
+                  <UTooltip text="Retire">
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="neutral"
+                      icon="i-lucide-archive"
+                      :aria-label="`Retire ${row.ws.name}`"
+                      data-kanban-retire-workstream-btn
+                      @click="retireTarget = row.ws"
+                    />
+                  </UTooltip>
                   <UTooltip text="Delete">
                     <UButton
                       size="xs"
@@ -364,6 +375,12 @@
       </div>
     </div>
 
+    <KanbanWorkstreamRetireModal
+      :workstream="retireTarget"
+      @close="retireTarget = null"
+      @retired="onRetired"
+    />
+
     <KanbanWorkstreamDeleteModal
       :workstream="deleteTarget"
       @close="deleteTarget = null"
@@ -390,6 +407,7 @@ import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { notifyError } from '@renderer/utils/notifyError'
 import KanbanWorkstreamForm from './KanbanWorkstreamForm.vue'
 import KanbanWorkstreamDeleteModal from './KanbanWorkstreamDeleteModal.vue'
+import KanbanWorkstreamRetireModal from './KanbanWorkstreamRetireModal.vue'
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
@@ -405,6 +423,7 @@ const query = ref('')
 const formMode = ref<'create' | 'edit' | null>(null)
 const editingTag = ref<string | null>(null)
 const deleteTarget = ref<Workstream | null>(null)
+const retireTarget = ref<Workstream | null>(null)
 const refiningTag = ref<string | null>(null)
 
 const trackersEnabled = computed(() => Boolean(settingsStore.get('trackers.enabled')))
@@ -442,6 +461,11 @@ function onFormSaved(): void {
 
 function onDeleted(tag: string): void {
   deleteTarget.value = null
+  if (editingTag.value === tag) closeForm()
+}
+
+function onRetired(tag: string): void {
+  retireTarget.value = null
   if (editingTag.value === tag) closeForm()
 }
 

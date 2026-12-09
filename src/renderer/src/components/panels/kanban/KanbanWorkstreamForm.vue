@@ -196,7 +196,8 @@ const nextTagPreview = computed(() =>
   previewNextWorkstreamTag(
     kanban.workstreamConfig.typeInitial,
     kanban.workstreamConfig.numberingModel,
-    kanban.workstreams.length
+    kanban.workstreams.map((w) => w.tag),
+    kanban.workstreamSnapshot?.nextOrdinal
   )
 )
 

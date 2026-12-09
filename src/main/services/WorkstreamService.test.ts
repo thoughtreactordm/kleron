@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import { WorkstreamService } from './WorkstreamService'
 import {
+  KANBAN_CARDS_DIR,
   KLERON_DIR,
   WORKSTREAMS_FILE,
   WORKSTREAM_STORE_VERSION,
@@ -99,11 +100,91 @@ describe('WorkstreamService', () => {
       expect(() => svc.createWorkstream({ name: 'B', tag: 'W1' })).toThrow(/already exists/)
     })
 
-    it('gap-fills around an explicit tag without colliding', () => {
-      const svc = make({ numberingModel: 'integer' })
-      svc.createWorkstream({ name: 'A', tag: 'W1' })
-      // Auto-gen would try W2 (length+1); free, so it lands there.
-      expect(svc.createWorkstream({ name: 'B' }).tag).toBe('W2')
+    it('advances monotonically past explicit tags and gaps without backfilling (WS53-13)', () => {
+      const svc = make({ numberingModel: 'integer', typeInitial: 'WS' })
+      svc.createWorkstream({ name: 'Forty Nine', tag: 'WS49' })
+      svc.createWorkstream({ name: 'Fifty Two', tag: 'WS52' })
+      // Never backfills WS50 or WS3; advances monotonically to WS53.
+      expect(svc.createWorkstream({ name: 'Next' }).tag).toBe('WS53')
+    })
+
+    it('never reuses the tag of a deleted latest workstream across alpha, integer, and decimal', () => {
+      // Integer
+      const intSvc = make({ numberingModel: 'integer', typeInitial: 'WS' })
+      const ws1 = intSvc.createWorkstream({ name: 'One' })
+      const ws2 = intSvc.createWorkstream({ name: 'Two' })
+      expect(ws1.tag).toBe('WS1')
+      expect(ws2.tag).toBe('WS2')
+      expect(intSvc.deleteWorkstream('WS2')).toBe(true)
+      expect(intSvc.createWorkstream({ name: 'Three' }).tag).toBe('WS3')
+
+      // Alpha
+      fs.rmSync(storeFile(), { force: true })
+      const alphaSvc = make({ numberingModel: 'alpha', typeInitial: 'KLR' })
+      expect(alphaSvc.createWorkstream({ name: 'A' }).tag).toBe('KLRA')
+      expect(alphaSvc.createWorkstream({ name: 'B' }).tag).toBe('KLRB')
+      expect(alphaSvc.deleteWorkstream('KLRB')).toBe(true)
+      expect(alphaSvc.createWorkstream({ name: 'C' }).tag).toBe('KLRC')
+
+      // Decimal (respects major part of manual minor like KLR2.4)
+      fs.rmSync(storeFile(), { force: true })
+      const decSvc = make({ numberingModel: 'decimal', typeInitial: 'KLR' })
+      decSvc.createWorkstream({ name: 'One', tag: 'KLR1' })
+      decSvc.createWorkstream({ name: 'Two Four', tag: 'KLR2.4' })
+      expect(decSvc.createWorkstream({ name: 'Next' }).tag).toBe('KLR3')
+    })
+
+    it('guards auto-generated and explicit tags against orphaned board cards referencing deleted tags', () => {
+      const boardDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR)
+      fs.mkdirSync(boardDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(boardDir, '01CARD-orphaned.md'),
+        [
+          '---',
+          'taskId: 01CARD',
+          'title: Orphaned card',
+          'status: todo',
+          'workstream: WS50',
+          'workstreamId: WS50-4',
+          'order: 0',
+          '---',
+          ''
+        ].join('\n')
+      )
+
+      const svc = make({ numberingModel: 'integer', typeInitial: 'WS' })
+      svc.createWorkstream({ name: 'Forty Nine', tag: 'WS49' })
+
+      // Auto-gen sees WS50 on board cards and jumps to WS51.
+      expect(svc.createWorkstream({ name: 'After Orphan' }).tag).toBe('WS51')
+
+      // Explicit reuse of WS50 is rejected while a board card references it.
+      expect(() => svc.createWorkstream({ name: 'Collide', tag: 'WS50' })).toThrow(
+        /still referenced by 1 existing board card/
+      )
+    })
+
+    it('refuses to delete a workstream that still has cards on the board, and scrubs dependsOn on empty delete', () => {
+      const svc = make({ numberingModel: 'integer', typeInitial: 'WS' })
+      svc.createWorkstream({ name: 'First', tag: 'WS1' })
+      svc.createWorkstream({ name: 'Second', tag: 'WS2', dependsOn: ['WS1'] })
+
+      const boardDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR)
+      fs.mkdirSync(boardDir, { recursive: true })
+      const cardFile = path.join(boardDir, '01ATTACHED-card.md')
+      fs.writeFileSync(
+        cardFile,
+        '---\ntaskId: 01ATTACHED\ntitle: Attached\nstatus: todo\nworkstream: WS1\norder: 0\n---\n'
+      )
+
+      expect(() => svc.deleteWorkstream('WS1')).toThrow(/still assigned/)
+      expect(svc.hasWorkstream('WS1')).toBe(true)
+
+      // Once cards are removed, delete succeeds, scrubs dependsOn, and preserves nextOrdinal.
+      fs.unlinkSync(cardFile)
+      expect(svc.deleteWorkstream('WS1')).toBe(true)
+      expect(svc.getWorkstream('WS2')?.dependsOn).toBeUndefined()
+      expect(svc.createWorkstream({ name: 'Third' }).tag).toBe('WS3')
     })
   })
 
@@ -315,6 +396,62 @@ describe('WorkstreamService', () => {
       expect(() => svc.setProjectConfig({ numberingModel: 'bogus' as 'alpha' })).toThrow(
         /Invalid workstream config/
       )
+    })
+
+    it('derives default typeInitial from space display name, falling back to folder basename then W (WS53-13)', () => {
+      const namedDir = path.join(tmp, 'kleron-site')
+      fs.mkdirSync(namedDir, { recursive: true })
+
+      // 1. Space display name wins over folder basename when global typeInitial is blank (auto).
+      const withSpaceName = new WorkstreamService(
+        () => namedDir,
+        () => ({
+          typeName: 'Workstream',
+          typeInitial: '',
+          numberingModel: 'integer',
+          forceAssignment: false,
+          allowProjectOverride: true
+        }),
+        () => 'North Star Core'
+      )
+      expect(withSpaceName.resolveConfig().typeInitial).toBe('NSC')
+      expect(withSpaceName.createWorkstream({ name: 'Init' }).tag).toBe('NSC1')
+
+      // 2. Folder basename used when no space display name is registered.
+      const fromFolder = new WorkstreamService(
+        () => namedDir,
+        () => ({
+          typeName: 'Workstream',
+          typeInitial: '',
+          numberingModel: 'integer',
+          forceAssignment: false,
+          allowProjectOverride: true
+        })
+      )
+      expect(fromFolder.resolveConfig().typeInitial).toBe('KS')
+
+      // 3. Explicit project override still wins over auto-derived default.
+      fromFolder.setProjectConfig({ typeInitial: 'SITE' })
+      expect(fromFolder.resolveConfig().typeInitial).toBe('SITE')
+      // Setting override equal to the derived default drops the override.
+      fromFolder.setProjectConfig({ typeInitial: 'KS' })
+      expect(fromFolder.getSnapshot().projectConfig).toBeUndefined()
+      expect(fromFolder.resolveConfig().typeInitial).toBe('KS')
+
+      // 4. Symbol/numeric-only folder name falls back to 'W'.
+      const numericDir = path.join(tmp, '12345')
+      fs.mkdirSync(numericDir, { recursive: true })
+      const fallbackSvc = new WorkstreamService(
+        () => numericDir,
+        () => ({
+          typeName: 'Workstream',
+          typeInitial: '',
+          numberingModel: 'alpha',
+          forceAssignment: false,
+          allowProjectOverride: true
+        })
+      )
+      expect(fallbackSvc.resolveConfig().typeInitial).toBe('W')
     })
   })
 

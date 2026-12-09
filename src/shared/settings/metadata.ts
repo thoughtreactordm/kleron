@@ -2043,9 +2043,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'workstreams.typeInitial',
     label: 'Tag Prefix',
     valueType: 'string',
-    default: 'W',
+    default: '',
     description:
-      'Prefix for generated workstream tags, e.g. "W" gives WA, WB and "E" gives E1, E2.',
+      'Prefix for generated workstream tags. Leave blank to derive one from each project name.',
     group: 'kanban'
   },
   {

@@ -213,13 +213,26 @@
         <UFormField
           v-show="vis('workstreams.typeInitial')"
           :label="label('workstreams.typeInitial')"
-          :description="`Letter(s) prepended to each workstream's generated tag — e.g. '${tagPrefix}' yields ${tagPrefix}A, ${tagPrefix}B or ${tagPrefix}1, ${tagPrefix}2.`"
+          :description="typeInitialDescription"
         >
-          <UInput
-            v-model="workstreamsTypeInitial"
-            :disabled="!workstreamsEnabled"
-            class="w-24"
-          />
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="workstreamsTypeInitial"
+              :placeholder="typeInitialPlaceholder"
+              :disabled="!workstreamsEnabled"
+              class="w-40"
+            />
+            <UButton
+              v-if="!isAutoTypeInitial"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-sparkles"
+              label="Use auto"
+              :disabled="!workstreamsEnabled"
+              @click="workstreamsTypeInitial = ''"
+            />
+          </div>
         </UFormField>
         <UFormField
           v-show="vis('workstreams.numberingModel')"
@@ -498,6 +511,10 @@ import {
   type KanbanCardPropertyPreset,
   type WorkstreamNumberingModel
 } from '@shared/kanban'
+import {
+  DEFAULT_WORKSTREAM_FALLBACK_PREFIX,
+  deriveWorkstreamPrefix
+} from '@shared/workstreamConfig'
 import type { SettingsSchema } from '@shared/settings'
 import type { TrackerConnectionTestResult } from '@shared/trackers'
 import { useAppStore } from '@renderer/stores/app'
@@ -645,7 +662,26 @@ const workstreamsAllowProjectOverride = computed({
   set: (v: boolean) => setWorkstreamGlobal('workstreams.allowProjectOverride', v)
 })
 
-const tagPrefix = computed(() => workstreamsTypeInitial.value.trim() || 'W')
+const activeProjectName = computed(() => app.currentProject?.name ?? '')
+const derivedPrefix = computed(() => deriveWorkstreamPrefix(activeProjectName.value))
+const isAutoTypeInitial = computed(() => workstreamsTypeInitial.value.trim() === '')
+const tagPrefix = computed(
+  () =>
+    workstreamsTypeInitial.value.trim() ||
+    (hasProject.value ? derivedPrefix.value : DEFAULT_WORKSTREAM_FALLBACK_PREFIX)
+)
+const typeInitialPlaceholder = computed(() =>
+  hasProject.value ? `Auto (${derivedPrefix.value})` : 'Auto (from project)'
+)
+const typeInitialDescription = computed(() => {
+  if (isAutoTypeInitial.value) {
+    if (hasProject.value) {
+      return `Auto-derived from each project name (${activeProjectName.value} → '${derivedPrefix.value}', e.g. ${derivedPrefix.value}A, ${derivedPrefix.value}1). Leave blank for auto.`
+    }
+    return 'Leave blank to derive a 2–4 letter prefix from each project name (e.g. KS, MWA), or enter a fixed global prefix.'
+  }
+  return `Fixed global prefix '${tagPrefix.value}' (e.g. ${tagPrefix.value}A, ${tagPrefix.value}1). Clear to auto-derive from each project name.`
+})
 const numberingItems = computed(() => numberingModelItems(tagPrefix.value))
 
 type TestableProvider = 'jira' | 'github' | 'linear'

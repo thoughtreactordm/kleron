@@ -300,7 +300,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Project Management — Workstreams
   'workstreams.enabled': false,
   'workstreams.typeName': 'Workstream',
-  'workstreams.typeInitial': 'W',
+  'workstreams.typeInitial': '',
   'workstreams.numberingModel': 'alpha',
   'workstreams.forceAssignment': false,
   'workstreams.allowProjectOverride': true,

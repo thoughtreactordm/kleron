@@ -130,6 +130,9 @@ import type {
   Workstream,
   WorkstreamConfig,
   WorkstreamCreate,
+  WorkstreamDeleteOptions,
+  WorkstreamRetireOptions,
+  WorkstreamRetireResult,
   WorkstreamSnapshot,
   WorkstreamUpdate
 } from '../kanban'
@@ -723,7 +726,8 @@ export interface IpcInvokeMap {
 
   'workstream:update': (tag: string, patch: WorkstreamUpdate) => Workstream
 
-  'workstream:delete': (tag: string) => boolean
+  'workstream:delete': (tag: string, options?: WorkstreamDeleteOptions) => boolean
+  'workstream:retire': (tag: string, options?: WorkstreamRetireOptions) => WorkstreamRetireResult
   'workstream:setProjectConfig': (config: Partial<WorkstreamConfig> | null) => void
   // external trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
   'tracker:parseUrl': (url: string) => TrackerParsedUrl | null

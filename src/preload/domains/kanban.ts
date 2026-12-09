@@ -7,6 +7,8 @@ import type {
   KanbanMigrateToLocalInput,
   WorkstreamConfig,
   WorkstreamCreate,
+  WorkstreamDeleteOptions,
+  WorkstreamRetireOptions,
   WorkstreamUpdate
 } from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
@@ -69,7 +71,10 @@ export const kanbanApi = {
   workstreamCreate: (input: WorkstreamCreate) => invokeIpc('workstream:create', input),
   workstreamUpdate: (tag: string, patch: WorkstreamUpdate) =>
     invokeIpc('workstream:update', tag, patch),
-  workstreamDelete: (tag: string) => invokeIpc('workstream:delete', tag),
+  workstreamDelete: (tag: string, options?: WorkstreamDeleteOptions) =>
+    invokeIpc('workstream:delete', tag, options),
+  workstreamRetire: (tag: string, options?: WorkstreamRetireOptions) =>
+    invokeIpc('workstream:retire', tag, options),
   workstreamSetProjectConfig: (config: Partial<WorkstreamConfig> | null) =>
     invokeIpc('workstream:setProjectConfig', config),
   onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>

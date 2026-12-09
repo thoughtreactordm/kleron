@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
-import { registerSpaceHandlers } from './ipc/spaceHandlers'
+import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
@@ -87,7 +87,7 @@ import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeL
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
-import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
+import { getCurrentProjectPath, getWorkspaceRoots, spaceIdForPmRoot } from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerManager'
 import {
@@ -310,6 +310,14 @@ app.whenReady().then(() => {
     forceAssignment: settingsService.get('workstreams.forceAssignment'),
     allowProjectOverride: settingsService.get('workstreams.allowProjectOverride')
   }))
+  workstreamService.setProjectNameResolver((pmRoot) => {
+    const spaceId = spaceIdForPmRoot(pmRoot)
+    if (spaceId) {
+      const entry = getSpaceEntry(spaceId)
+      if (entry?.name?.trim()) return entry.name
+    }
+    return findSpaceNameByPath(pmRoot)
+  })
 
   registerProjectHandlers(fileWatcherService)
   // Hub chats dispatch into spaces through the main window (WS35-24).

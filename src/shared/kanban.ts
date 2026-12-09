@@ -642,6 +642,12 @@ export interface WorkstreamStore {
    * global settings are stored; omitted when no overrides are active.
    */
   config?: Partial<WorkstreamConfig>
+  /**
+   * Monotonic high-water mark for auto-generated workstream tags (1-based next
+   * ordinal). Deleting or retiring the highest workstream preserves this value
+   * so its tag is never silently reused (WS53-13, WS53-16).
+   */
+  nextOrdinal?: number
   workstreams: Workstream[]
 }
 
@@ -691,9 +697,54 @@ export interface WorkstreamSnapshot {
   config: WorkstreamConfig
   /** Raw partial overrides stored in `.kleron/workstreams.json` (omitted when empty). */
   projectConfig?: Partial<WorkstreamConfig>
+  /** Next monotonic 1-based ordinal for auto-generated workstream tags. */
+  nextOrdinal?: number
   workstreams: Workstream[]
   /** True when `allowProjectOverride` is on and at least one project field is set. */
   projectOverrideActive: boolean
+}
+
+/** How to handle open (non-done) cards when retiring a workstream (WS53-16). */
+export type WorkstreamRetireOpenCardsStrategy = 'reassign' | 'unassign' | 'archive'
+
+/** Options for retiring a workstream (moves done cards to `.arch/`, handles open cards). */
+export interface WorkstreamRetireOptions {
+  /** Required when the workstream still has open (non-`done`) cards. */
+  openCards?: WorkstreamRetireOpenCardsStrategy
+  /** Required when `openCards === 'reassign'`: tag of an active target workstream. */
+  reassignTo?: string
+  /** When true, move the workstream's unshared linked spec doc into `.kleron/wiki/.arch/`. */
+  archiveSpec?: boolean
+}
+
+/** Summary returned by `workstream:retire`. */
+export interface WorkstreamRetireResult {
+  tag: string
+  /** Number of `done` cards moved to `.kleron/board/.arch/`. */
+  archivedDoneCards: number
+  /** Number of open (non-`done`) cards handled according to `openCards`. */
+  handledOpenCards: number
+  openCardsStrategy?: WorkstreamRetireOpenCardsStrategy
+  reassignedTo?: string
+  /** Whether the linked spec wiki doc was moved to `.kleron/wiki/.arch/`. */
+  specArchived: boolean
+  /** Why the spec was not archived when `archiveSpec` was requested. */
+  specSkippedReason?: 'shared' | 'missing' | 'none'
+  /** Number of remaining workstreams whose `dependsOn` had `tag` scrubbed. */
+  scrubbedWorkstreams: number
+  /** Number of remaining board cards whose `workstreamDependsOn` had `tag` scrubbed. */
+  scrubbedCards: number
+}
+
+/** How to handle attached cards when deleting a non-empty workstream (WS53-16). */
+export type WorkstreamDeleteCardsStrategy = 'unassign' | 'reassign' | 'archive' | 'delete'
+
+/** Options for deleting a workstream. Required when any board card is assigned to it. */
+export interface WorkstreamDeleteOptions {
+  /** Strategy for attached cards; required when the stream has >= 1 board card. */
+  cards?: WorkstreamDeleteCardsStrategy
+  /** Required when `cards === 'reassign'`: tag of an active target workstream. */
+  reassignTo?: string
 }
 
 /** The global config + override gate that drives effective-config resolution. */
@@ -705,7 +756,7 @@ export interface GlobalWorkstreamConfig extends WorkstreamConfig {
 /** Built-in fallback global config — mirrors the `workstreams.*` settings defaults. */
 export const DEFAULT_WORKSTREAM_CONFIG: GlobalWorkstreamConfig = {
   typeName: 'Workstream',
-  typeInitial: 'W',
+  typeInitial: '',
   numberingModel: 'alpha',
   forceAssignment: false,
   allowProjectOverride: true
