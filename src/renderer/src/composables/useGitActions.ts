@@ -6,7 +6,7 @@ import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
-import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import { readForReviewQueue, readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
@@ -17,6 +17,9 @@ let headBlobs: { sha: string; byPath: Map<string, Promise<string>> } = {
   sha: '',
   byPath: new Map()
 }
+
+/** The review-queue pass in flight (see `queueAllForReview`); shared by every panel. */
+let reviewPass = 0
 
 /**
  * Return shape for {@link useGitActions}.
@@ -179,15 +182,23 @@ export function useGitActions(): UseGitActions {
     const keepPaths = new Set(entries.map((e) => join(projectPath, e.path)))
     reviewStore.pruneExcept(keepPaths)
 
-    entries.forEach((entry) => {
-      const abs = join(projectPath, entry.path)
-      const isDeleted = entry.status === 'D'
-      Promise.all([
-        // Untracked files have no HEAD version, so don't spawn git to learn that.
-        entry.status === '?' ? '' : headContent(entry.path),
-        isDeleted ? '' : readWorkingTreeSide(abs)
-      ]).then(
-        ([originalContent, modifiedContent]) => {
+    // One file at a time, and a newer refresh abandons this pass. A refresh fires
+    // after every agent edit, and each read is decoded whole in the main process:
+    // reading every changed file at once, per refresh, ran main out of memory in
+    // a repo with large untracked binaries.
+    const pass = ++reviewPass
+    void (async () => {
+      for (const entry of entries) {
+        if (pass !== reviewPass) return
+        const abs = join(projectPath, entry.path)
+        try {
+          const modifiedContent = entry.status === 'D' ? '' : await readForReviewQueue(abs)
+          // Too large to diff (a binary, a big log): no review tab. It still shows
+          // in the panel's file list.
+          if (modifiedContent === null) continue
+          // Untracked files have no HEAD version, so don't spawn git to learn that.
+          const originalContent = entry.status === '?' ? '' : await headContent(entry.path)
+          if (pass !== reviewPass) return
           reviewStore.openDiff({
             filepath: abs,
             title: basename(entry.path),
@@ -195,17 +206,17 @@ export function useGitActions(): UseGitActions {
             originalContent,
             modifiedContent
           })
-        },
-        // Unreadable (no permission, outside the workspace): leave it out of
-        // the review queue rather than queue a diff against a blank file.
-        (err: unknown) =>
+        } catch (err) {
+          // Unreadable (no permission, outside the workspace): leave it out of
+          // the review queue rather than queue a diff against a blank file.
           notifyError({
             title: `Couldn't queue ${entry.path} for review`,
             error: err,
             icon: 'i-lucide-file-x'
           })
-      )
-    })
+        }
+      }
+    })()
   }
 
   // --- Refresh ---

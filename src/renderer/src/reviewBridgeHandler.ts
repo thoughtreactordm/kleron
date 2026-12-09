@@ -8,7 +8,7 @@ import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
 import { languageFromExt } from './utils/languageFromExt'
 import { notifyError } from './utils/notifyError'
-import { readWorkingTreeSide } from './utils/readWorkingTreeSide'
+import { readForReviewQueue } from './utils/readWorkingTreeSide'
 
 const handledIds = new Set<string>()
 
@@ -19,7 +19,8 @@ const handledIds = new Set<string>()
  */
 async function readForReview(absPath: string, filepath: string): Promise<string | null> {
   try {
-    return await readWorkingTreeSide(absPath)
+    // Null too for a file too large to diff (a binary, a big log): left out quietly.
+    return await readForReviewQueue(absPath)
   } catch (err) {
     notifyError({
       title: `Couldn't load ${filepath} for review`,

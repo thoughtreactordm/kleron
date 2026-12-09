@@ -47,7 +47,7 @@ afterEach(() => {
 describe('fs:exists', () => {
   it('tells a missing file apart from one outside the workspace, without throwing', async () => {
     fs.writeFileSync(path.join(root, 'a.ts'), '')
-    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true })
+    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true, size: 0 })
     expect(await invoke('fs:exists', path.join(root, 'b.ts'))).toEqual({ exists: false })
     expect(await invoke('fs:exists', path.join(outside, 'notes.md'))).toEqual({
       exists: false,
@@ -58,6 +58,19 @@ describe('fs:exists', () => {
       exists: false,
       reason: 'no-workspace'
     })
+  })
+})
+
+describe('fs:exists size', () => {
+  it("reports a file's size, and none for a folder", async () => {
+    fs.writeFileSync(path.join(root, 'engine.dll'), '')
+    fs.truncateSync(path.join(root, 'engine.dll'), 3 * 1024 * 1024)
+    fs.mkdirSync(path.join(root, 'src'))
+    expect(await invoke('fs:exists', path.join(root, 'engine.dll'))).toEqual({
+      exists: true,
+      size: 3 * 1024 * 1024
+    })
+    expect(await invoke('fs:exists', path.join(root, 'src'))).toEqual({ exists: true })
   })
 })
 

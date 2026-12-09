@@ -39,4 +39,14 @@ export interface StagedDelete {
 export interface FsExistsResult {
   exists: boolean
   reason?: 'outside-workspace' | 'no-workspace'
+  /** A file's size in bytes. Absent for a folder, and when `exists` is false. */
+  size?: number
 }
+
+/**
+ * The largest file the review queue loads by itself. Queueing reads every
+ * changed file without being asked, and fs:readFile decodes each into one
+ * string in the main process, so a large binary or log is left out of the
+ * queue. A file the user opens by hand is read without a limit.
+ */
+export const MAX_REVIEW_FILE_BYTES = 10 * 1024 * 1024

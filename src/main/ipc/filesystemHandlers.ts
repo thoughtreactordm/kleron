@@ -248,7 +248,9 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) return { exists: false, reason: check.reason }
-    return { exists: !!(await statOrNull(check.resolved)) }
+    const stat = await statOrNull(check.resolved)
+    if (!stat) return { exists: false }
+    return { exists: true, ...(stat.isFile() && { size: stat.size }) }
   })
 
   handleIpc(
