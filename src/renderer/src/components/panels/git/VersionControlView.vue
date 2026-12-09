@@ -221,7 +221,10 @@ const mergeBranches = computed(() =>
 
 // The window's git:changed handler refreshes the store; re-queue review diffs
 // when its file lists land rather than running a second refresh of our own.
-watch(() => gitStore.unstagedFiles, queueAllForReview)
+watch(
+  () => gitStore.unstagedFiles,
+  () => queueAllForReview()
+)
 
 onMounted(() => {
   loadGithubBase()

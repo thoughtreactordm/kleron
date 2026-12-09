@@ -11,6 +11,9 @@ export function registerGitHandlers(): void {
   handleIpc('git:getFileAtRef', (_e, { ref, filepath }: { ref: string; filepath: string }) =>
     git.fileAtRef(ref, filepath)
   )
+  handleIpc('git:getFileAtRefCapped', (_e, { ref, filepath }: { ref: string; filepath: string }) =>
+    git.fileAtRefCapped(ref, filepath)
+  )
   handleIpc('git:headSha', () => git.headSha())
   handleIpc('git:diffNames', (_e, { ref }: { ref: string }) => git.diffNames(ref))
   handleIpc('git:stage', (_e, { filepath }: { filepath: string }) => git.stagePath(filepath))
