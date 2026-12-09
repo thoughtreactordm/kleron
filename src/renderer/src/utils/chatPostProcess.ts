@@ -38,6 +38,7 @@ export function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'tool-result':
         case 'squad-job-line':
         case 'squad-route':
+        case 'squad-reaction':
         case 'verify-stuck':
           return ''
       }

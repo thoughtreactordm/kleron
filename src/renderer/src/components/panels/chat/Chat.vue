@@ -202,6 +202,7 @@
                 ref="messageListRef"
                 :messages="convMessages"
                 :timestamps="!!threadFamiliar"
+                :familiar="threadFamiliar"
                 @select-choice="submitChoice"
                 @select-binary-choice="submitBinaryChoice"
                 @approve-plan="approvePlan"

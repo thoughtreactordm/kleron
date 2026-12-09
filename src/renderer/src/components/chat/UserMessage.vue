@@ -103,6 +103,17 @@
         />
       </div>
 
+      <div
+        v-if="userContext"
+        class="mb-1 flex items-center gap-1 text-xs text-muted"
+      >
+        <UIcon
+          name="i-lucide-corner-down-right"
+          class="size-3 shrink-0"
+        />
+        <span>{{ userContext }}</span>
+      </div>
+
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
       <div
         v-if="userTextToRender"
@@ -156,6 +167,8 @@ const props = defineProps<{
   cancelled?: boolean
   /** In a squad job's chat, the Familiar the message steered (U15). */
   steeredBy?: string
+  /** In a Familiar's thread, a quiet context line (e.g. `Steered WS43-12`). */
+  userContext?: string
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()

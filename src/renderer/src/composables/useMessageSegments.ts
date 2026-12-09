@@ -432,6 +432,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
       part.type === 'context-card' ||
       part.type === 'squad-job-line' ||
       part.type === 'squad-route' ||
+      part.type === 'squad-reaction' ||
       part.type === 'verify-stuck'
     ) {
       continue

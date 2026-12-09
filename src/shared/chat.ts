@@ -140,3 +140,5 @@ export type ChatMessagePart =
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
   /** A chat-run card stuck in Verify (WS43-9, K49): the digest and the three ways out. */
   | { type: 'verify-stuck'; event: VerifyChatEvent }
+  /** Lightweight user reaction on a Familiar's message or job update (spec-familiar-conversational-feed CF7). */
+  | { type: 'squad-reaction'; reaction: 'up' | 'down'; at: number }

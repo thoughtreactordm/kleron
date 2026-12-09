@@ -258,18 +258,24 @@ export function useSquadThreads(): SquadThreadsApi {
     return jobs.find((j) => j.state === 'running' && j.chatId) ?? null
   }
 
-  /** What changed in the thread since the Familiar last spoke: its job lines, as context. */
+  /** What changed in the thread since the Familiar last spoke: its job lines and reactions, as context. */
   function linesSinceReply(threadId: string): string {
     const messages = chat.getMessagesFor(threadId)
     const lines: string[] = []
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]
+      const reaction = m.parts?.find((p) => p.type === 'squad-reaction')
+      if (reaction && reaction.type === 'squad-reaction') {
+        const label = reaction.reaction === 'up' ? 'thumbs-up' : 'thumbs-down'
+        const preview = m.content.trim().slice(0, 100)
+        lines.unshift(`- User reacted (${label}) to: "${preview}"`)
+      }
       if (m.role === 'agent') break
       if (m.role === 'system' && m.parts?.some((p) => p.type === 'squad-job-line')) {
         lines.unshift(`- ${m.content}`)
       }
     }
-    return lines.length ? `[Job lines since your last reply]\n${lines.join('\n')}\n\n` : ''
+    return lines.length ? `[Updates since your last reply]\n${lines.join('\n')}\n\n` : ''
   }
 
   /**
