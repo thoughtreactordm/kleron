@@ -10,6 +10,8 @@
           :expression="preview"
           :size="96"
           :badge="false"
+          :gaze="320"
+          seed="picker-preview"
         />
         <USelect
           v-model="preview"

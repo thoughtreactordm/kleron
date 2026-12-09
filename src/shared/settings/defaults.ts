@@ -405,6 +405,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.routingConfidence': 0.67,
   'familiar.squad.threadTokenBudget': 30000,
   'familiar.squad.queueWhilePaused': false,
+  'familiar.avatarGaze': true,
   'familiar.squad.defaultAgent': 'claude-sonnet',
   'familiar.squad.defaultEffort': 'medium',
   'familiar.squad.smartRouting': true,

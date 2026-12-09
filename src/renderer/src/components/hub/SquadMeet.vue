@@ -33,6 +33,8 @@
             :expression="draft.isOn(f.id) ? 'idle' : 'asleep'"
             :size="52"
             :badge="false"
+            :gaze="220"
+            :seed="f.id"
           />
           <div class="min-w-0 flex-1">
             <div class="type-item-title text-highlighted">{{ f.name }}</div>

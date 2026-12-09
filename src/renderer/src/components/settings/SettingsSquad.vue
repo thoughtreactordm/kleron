@@ -118,13 +118,14 @@
           </section>
 
           <section
-            v-show="vis('familiar.squad.queueWhilePaused')"
+            v-show="anyVis('familiar.squad.queueWhilePaused', 'familiar.avatarGaze')"
             class="space-y-2"
           >
             <div class="mb-4">
               <p class="type-section-label">Behaviour</p>
             </div>
             <UFormField
+              v-show="vis('familiar.squad.queueWhilePaused')"
               :id="settingRowId('familiar.squad.queueWhilePaused')"
               :label="label('familiar.squad.queueWhilePaused')"
               :description="desc('familiar.squad.queueWhilePaused')"
@@ -132,6 +133,17 @@
               <USwitch
                 :model-value="!!settingsStore.get('familiar.squad.queueWhilePaused')"
                 @update:model-value="setBool('familiar.squad.queueWhilePaused', $event)"
+              />
+            </UFormField>
+            <UFormField
+              v-show="vis('familiar.avatarGaze')"
+              :id="settingRowId('familiar.avatarGaze')"
+              :label="label('familiar.avatarGaze')"
+              :description="desc('familiar.avatarGaze')"
+            >
+              <USwitch
+                :model-value="settingsStore.get('familiar.avatarGaze') !== false"
+                @update:model-value="setBool('familiar.avatarGaze', $event)"
               />
             </UFormField>
           </section>

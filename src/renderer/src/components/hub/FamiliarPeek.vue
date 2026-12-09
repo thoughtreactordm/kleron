@@ -10,6 +10,8 @@
           :expression="expression"
           :size="28"
           :badge="false"
+          :gaze="170"
+          :seed="familiar.id"
         />
         <div class="min-w-0">
           <div class="type-item-title truncate">{{ familiar.name }}</div>

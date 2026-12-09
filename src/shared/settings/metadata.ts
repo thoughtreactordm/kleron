@@ -2885,6 +2885,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.avatarGaze',
+    label: 'Avatar cursor gaze',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Subtly turn and look toward your cursor when it approaches a Familiar avatar. Always off under Reduced Motion.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.squad.defaultAgent',
     label: 'Default agent',
     valueType: 'string',
