@@ -8,27 +8,58 @@ import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
 import { languageFromExt } from './utils/languageFromExt'
 import { notifyError } from './utils/notifyError'
-import { readForReviewQueue } from './utils/readWorkingTreeSide'
+import { loadReviewSides, notifyLeftOutForSize } from './utils/readWorkingTreeSide'
 
 const handledIds = new Set<string>()
 
 /**
- * The working-tree side of `filepath`, or null after reporting a read that
- * failed for a reason other than the file being gone (WS26-4). A null result
- * leaves the file out of the review rather than diffing it against a blank.
+ * Both sides of `filepath`, 'too-large' when either is over the review cap, or
+ * null after reporting a read that failed for another reason (WS26-4). Either
+ * non-result leaves the file out of the review rather than diffing it against a
+ * blank.
  */
-async function readForReview(absPath: string, filepath: string): Promise<string | null> {
+async function loadSides(
+  opts: Parameters<typeof loadReviewSides>[0]
+): Promise<Awaited<ReturnType<typeof loadReviewSides>> | 'too-large'> {
   try {
-    // Null too for a file too large to diff (a binary, a big log): left out quietly.
-    return await readForReviewQueue(absPath)
+    return (await loadReviewSides(opts)) ?? 'too-large'
   } catch (err) {
     notifyError({
-      title: `Couldn't load ${filepath} for review`,
+      title: `Couldn't load ${opts.filepath} for review`,
       error: err,
       icon: 'i-lucide-file-x'
     })
     return null
   }
+}
+
+/**
+ * Queue each file for review, one at a time (a read decodes the whole file in
+ * the main process), then surface the first tab. `diffPath` is the path the tab
+ * is keyed on; `absPath` is where the working-tree side is read from.
+ */
+async function queueFilesForReview(
+  files: { filepath: string; diffPath: string; absPath: string }[],
+  baseRef: string,
+  fallbackRef?: string
+): Promise<void> {
+  const reviewStore = useReviewStore()
+  let leftOut = 0
+  for (const { filepath, diffPath, absPath } of files) {
+    const sides = await loadSides({ absPath, filepath, baseRef, fallbackRef })
+    if (sides === 'too-large') leftOut++
+    if (!sides || sides === 'too-large') continue
+    reviewStore.openDiff({
+      filepath: diffPath,
+      title: filepath.split(/[/\\]/).pop()!,
+      language: languageFromExt(filepath),
+      ...sides
+    })
+  }
+  notifyLeftOutForSize(leftOut)
+
+  const firstTabId = reviewStore.tabs[0]?.id ?? null
+  if (firstTabId) reviewStore.setActive(firstTabId)
 }
 
 function toAbsolutePath(projectPath: string, relativePath: string): string {
@@ -60,31 +91,16 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
         }
 
         reviewStore.markAllReviewed()
-        await Promise.all(
-          diff.files.map(async (filepath) => {
-            const originalContent = await window.api
-              .gitGetFileAtRef('HEAD', filepath)
-              .catch(() => '')
-            const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
-            let modifiedContent = await readForReview(worktreeFilePath, filepath)
-            if (modifiedContent === null) return
-            if (!modifiedContent) {
-              modifiedContent = await window.api
-                .gitGetFileAtRef(wt.branch, filepath)
-                .catch(() => '')
-            }
-            reviewStore.openDiff({
-              filepath,
-              title: filepath.split(/[/\\]/).pop()!,
-              language: languageFromExt(filepath),
-              originalContent,
-              modifiedContent
-            })
-          })
+        const wtRoot = wt.path.replace(/\\/g, '/')
+        await queueFilesForReview(
+          diff.files.map((filepath) => ({
+            filepath,
+            diffPath: filepath,
+            absPath: wtRoot + '/' + filepath
+          })),
+          'HEAD',
+          wt.branch
         )
-
-        const firstTabId = reviewStore.tabs[0]?.id ?? null
-        if (firstTabId) reviewStore.setActive(firstTabId)
         return
       } catch {
         // Worktree diff failed — fall through to main repo diff
@@ -112,24 +128,11 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
 
   const projectPath = appStore.currentProject?.path ?? tab?.cwd ?? ''
 
-  await Promise.all(
-    changedFiles.map(async (filepath) => {
+  await queueFilesForReview(
+    changedFiles.map((filepath) => {
       const absolutePath = projectPath ? toAbsolutePath(projectPath, filepath) : filepath
-      const [originalContent, modifiedContent] = await Promise.all([
-        window.api.gitGetFileAtRef(ref, filepath).catch(() => ''),
-        readForReview(absolutePath, filepath)
-      ])
-      if (modifiedContent === null) return
-      reviewStore.openDiff({
-        filepath: absolutePath,
-        title: filepath.split(/[/\\]/).pop()!,
-        language: languageFromExt(filepath),
-        originalContent,
-        modifiedContent
-      })
-    })
+      return { filepath, diffPath: absolutePath, absPath: absolutePath }
+    }),
+    ref
   )
-
-  const firstTabId = reviewStore.tabs[0]?.id ?? null
-  if (firstTabId) reviewStore.setActive(firstTabId)
 }

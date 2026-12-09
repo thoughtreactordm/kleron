@@ -19,6 +19,7 @@ vi.mock('electron', () => ({
   shell: { showItemInFolder: vi.fn() }
 }))
 
+import { MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
 import { registerFilesystemHandlers } from '../filesystemHandlers'
 import { closeAllSpaces, showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import type { FileOpsService } from '../../services/fileOps'
@@ -47,7 +48,7 @@ afterEach(() => {
 describe('fs:exists', () => {
   it('tells a missing file apart from one outside the workspace, without throwing', async () => {
     fs.writeFileSync(path.join(root, 'a.ts'), '')
-    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true, size: 0 })
+    expect(await invoke('fs:exists', path.join(root, 'a.ts'))).toEqual({ exists: true })
     expect(await invoke('fs:exists', path.join(root, 'b.ts'))).toEqual({ exists: false })
     expect(await invoke('fs:exists', path.join(outside, 'notes.md'))).toEqual({
       exists: false,
@@ -58,19 +59,6 @@ describe('fs:exists', () => {
       exists: false,
       reason: 'no-workspace'
     })
-  })
-})
-
-describe('fs:exists size', () => {
-  it("reports a file's size, and none for a folder", async () => {
-    fs.writeFileSync(path.join(root, 'engine.dll'), '')
-    fs.truncateSync(path.join(root, 'engine.dll'), 3 * 1024 * 1024)
-    fs.mkdirSync(path.join(root, 'src'))
-    expect(await invoke('fs:exists', path.join(root, 'engine.dll'))).toEqual({
-      exists: true,
-      size: 3 * 1024 * 1024
-    })
-    expect(await invoke('fs:exists', path.join(root, 'src'))).toEqual({ exists: true })
   })
 })
 
@@ -87,6 +75,80 @@ describe('fs:readFile / fs:readFileBytes', () => {
     )
     await expect(invoke('fs:readFile', path.join(outside, 'notes.md'))).rejects.toThrow(
       `"notes.md" is outside the workspace, so Kleron won't open it.`
+    )
+  })
+})
+
+describe('fs:readFileCapped', () => {
+  const sized = (name: string, bytes: number): string => {
+    const file = path.join(root, name)
+    fs.writeFileSync(file, '')
+    fs.truncateSync(file, bytes)
+    return file
+  }
+
+  it('returns the content of a file under the limit, and of one exactly at it', async () => {
+    fs.writeFileSync(path.join(root, 'a.ts'), 'café')
+    expect(await invoke('fs:readFileCapped', path.join(root, 'a.ts'))).toEqual({
+      status: 'ok',
+      content: 'café'
+    })
+    const atLimit = await invoke('fs:readFileCapped', sized('edge.log', MAX_REVIEW_FILE_BYTES))
+    expect(atLimit).toMatchObject({ status: 'ok' })
+    expect((atLimit as { content: string }).content).toHaveLength(MAX_REVIEW_FILE_BYTES)
+  })
+
+  it('reports a file over the limit as too large without reading its content', async () => {
+    const big = sized('engine.dll', MAX_REVIEW_FILE_BYTES + 1)
+    const readFile = vi.spyOn(fs.promises, 'readFile')
+    const open = fs.promises.open.bind(fs.promises)
+    const reads: unknown[] = []
+    const spy = vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      const handle = await open(...(args as Parameters<typeof open>))
+      reads.push(vi.spyOn(handle, 'read'))
+      return handle
+    })
+    try {
+      expect(await invoke('fs:readFileCapped', big)).toEqual({ status: 'too-large' })
+      expect(readFile).not.toHaveBeenCalled()
+      expect(reads).toHaveLength(1)
+      expect(reads[0]).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+      readFile.mockRestore()
+    }
+  })
+
+  it('stops reading a file that outgrew the limit after the size check', async () => {
+    // The handle's size says it fits; the bytes behind it do not.
+    const file = sized('grows.log', MAX_REVIEW_FILE_BYTES + 5)
+    const open = fs.promises.open.bind(fs.promises)
+    const spy = vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      const handle = await open(...(args as Parameters<typeof open>))
+      vi.spyOn(handle, 'stat').mockResolvedValue({ size: 10 } as fs.Stats as never)
+      return handle
+    })
+    try {
+      expect(await invoke('fs:readFileCapped', file)).toEqual({ status: 'too-large' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('reports a missing file, and rejects a folder or a path outside the workspace', async () => {
+    expect(await invoke('fs:readFileCapped', path.join(root, 'gone.md'))).toEqual({
+      status: 'missing'
+    })
+    fs.mkdirSync(path.join(root, 'src'))
+    await expect(invoke('fs:readFileCapped', path.join(root, 'src'))).rejects.toThrow(
+      '"src" is a folder, not a file.'
+    )
+    await expect(invoke('fs:readFileCapped', path.join(outside, 'notes.md'))).rejects.toThrow(
+      `"notes.md" is outside the workspace, so Kleron won't open it.`
+    )
+    showOnlyFolder(null)
+    await expect(invoke('fs:readFileCapped', path.join(root, 'a.ts'))).rejects.toThrow(
+      "No workspace is open, so Kleron can't open files."
     )
   })
 })

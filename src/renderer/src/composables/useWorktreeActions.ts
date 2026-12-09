@@ -8,7 +8,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { notifyError } from '@renderer/utils/notifyError'
-import { readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import { loadReviewSides, notifyLeftOutForSize } from '@renderer/utils/readWorkingTreeSide'
 
 /**
  * Worktree operations (Preview / Review / Merge / Discard) for a single
@@ -106,27 +106,29 @@ export function useWorktreeActions(): WorktreeActions {
       // content: read from the worktree filesystem first (captures committed AND
       // uncommitted changes), fall back to the branch ref only if absent on disk.
       reviewStore.markAllReviewed()
-      await Promise.all(
-        diff.files.map(async (filepath) => {
-          const originalContent = await window.api.gitGetFileAtRef('HEAD', filepath).catch(() => '')
-
-          const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
-          // Missing on disk reads as '' and falls back to the branch; any other
-          // read failure rejects into the "Review failed" toast below.
-          let modifiedContent = await readWorkingTreeSide(worktreeFilePath)
-          if (!modifiedContent) {
-            modifiedContent = await window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
-          }
-
-          reviewStore.openDiff({
-            filepath,
-            title: filepath.split(/[/\\]/).pop()!,
-            language: languageFromExt(filepath),
-            originalContent,
-            modifiedContent
-          })
+      // One file at a time: each read is decoded whole in the main process. A
+      // disk read failure rejects into the "Review failed" toast below.
+      const wtRoot = wt.path.replace(/\\/g, '/')
+      let leftOut = 0
+      for (const filepath of diff.files) {
+        const sides = await loadReviewSides({
+          absPath: wtRoot + '/' + filepath,
+          filepath,
+          baseRef: 'HEAD',
+          fallbackRef: wt.branch
         })
-      )
+        if (!sides) {
+          leftOut++
+          continue
+        }
+        reviewStore.openDiff({
+          filepath,
+          title: filepath.split(/[/\\]/).pop()!,
+          language: languageFromExt(filepath),
+          ...sides
+        })
+      }
+      notifyLeftOutForSize(leftOut)
 
       if (reviewStore.tabs.length > 0) {
         reviewStore.setActive(reviewStore.tabs[0].id)

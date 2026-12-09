@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   git: {
     status: vi.fn(),
     raw: vi.fn(),
+    show: vi.fn(),
     reset: vi.fn(),
     checkout: vi.fn(),
     push: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('../../git/repoHealth', () => ({
   noteRepoHealth: vi.fn()
 }))
 
+import { MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
 import { registerGitHandlers } from '../gitHandlers'
 
 const invoke = <T = unknown>(channel: string, payload?: unknown): Promise<T> =>
@@ -248,6 +250,33 @@ describe('registerGitHandlers review fixes', () => {
           }
         ]
       })
+    })
+  })
+
+  describe('git:getFileAtRefCapped', () => {
+    const read = (ref = 'HEAD'): Promise<unknown> =>
+      invoke('git:getFileAtRefCapped', { ref, filepath: 'src/a.ts' })
+
+    it('loads a blob under the limit, and one exactly at it', async () => {
+      h.git.show.mockResolvedValue('text')
+      h.git.raw.mockResolvedValue(`${MAX_REVIEW_FILE_BYTES}
+`)
+      expect(await read()).toEqual({ status: 'ok', content: 'text' })
+      expect(h.git.raw).toHaveBeenCalledWith(['cat-file', '-s', 'HEAD:src/a.ts'])
+    })
+
+    it('reports a blob over the limit as too large without loading it', async () => {
+      h.git.raw.mockResolvedValue(`${MAX_REVIEW_FILE_BYTES + 1}
+`)
+      expect(await read()).toEqual({ status: 'too-large' })
+      expect(h.git.show).not.toHaveBeenCalled()
+    })
+
+    it('reads no version at the ref, or an unsafe ref, as an empty base', async () => {
+      h.git.raw.mockRejectedValue(new Error('fatal: path does not exist'))
+      expect(await read()).toEqual({ status: 'ok', content: '' })
+      expect(await read('--upload-pack=x')).toEqual({ status: 'ok', content: '' })
+      expect(h.git.show).not.toHaveBeenCalled()
     })
   })
 })

@@ -20,7 +20,12 @@ import {
   statOrNull,
   type FileOpsService
 } from '../services/fileOps'
-import type { FileTransferOptions, FsExistsResult } from '../../shared/fileOps'
+import {
+  MAX_REVIEW_FILE_BYTES,
+  type CappedRead,
+  type FileTransferOptions,
+  type FsExistsResult
+} from '../../shared/fileOps'
 import { handleIpc } from './typedIpc'
 
 // ── Readable errors (WS26-4) ────────────────────────────────────────────────
@@ -71,6 +76,31 @@ async function readOrNull<T>(
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw describeFsError(err, ...where(resolved))
+  }
+}
+
+/**
+ * Read `abs` as utf-8 unless it is over {@link MAX_REVIEW_FILE_BYTES}. The size
+ * is checked on the open handle and the read itself stops one byte past the
+ * limit, so a file that grows after the check cannot be read whole.
+ */
+async function readCapped(abs: string): Promise<CappedRead> {
+  const handle = await fs.promises.open(abs, 'r')
+  try {
+    if ((await handle.stat()).size > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
+    const chunks: Buffer[] = []
+    let total = 0
+    for (;;) {
+      const buf = Buffer.allocUnsafe(Math.min(1024 * 1024, MAX_REVIEW_FILE_BYTES + 1 - total))
+      const { bytesRead } = await handle.read(buf, 0, buf.length, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      if (total > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
+      chunks.push(buf.subarray(0, bytesRead))
+    }
+    return { status: 'ok', content: Buffer.concat(chunks).toString('utf-8') }
+  } finally {
+    await handle.close()
   }
 }
 
@@ -204,6 +234,12 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     readOrNull(filePath, (abs) => fs.promises.readFile(abs, 'utf-8'))
   )
 
+  // fs:readFile for reads nobody asked for (review loads): a file over
+  // MAX_REVIEW_FILE_BYTES comes back as `too-large` without its content.
+  handleIpc('fs:readFileCapped', async (_event, filePath: string): Promise<CappedRead> => {
+    return (await readOrNull(filePath, readCapped)) ?? { status: 'missing' }
+  })
+
   // Binary read for media (images/audio/video) — returns the raw bytes as a
   // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses
   // this to build an in-memory blob URL; the utf-8 fs:readFile corrupts binary.
@@ -248,9 +284,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) return { exists: false, reason: check.reason }
-    const stat = await statOrNull(check.resolved)
-    if (!stat) return { exists: false }
-    return { exists: true, ...(stat.isFile() && { size: stat.size }) }
+    return { exists: !!(await statOrNull(check.resolved)) }
   })
 
   handleIpc(

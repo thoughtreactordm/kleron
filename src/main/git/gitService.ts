@@ -1,6 +1,7 @@
 import path from 'path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectState'
+import { MAX_REVIEW_FILE_BYTES, type CappedRead } from '../../shared/fileOps'
 import type { GitBranchList, GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import type { GitStatusResult } from '../../shared/gitHealth'
 import type { DiffPatchResult } from '../../shared/diffCard'
@@ -216,6 +217,24 @@ export async function fileAtRef(ref: string, filepath: string): Promise<string> 
     // the comment above: no previous version at this ref is an empty base, not an error
     return ''
   }
+}
+
+/**
+ * {@link fileAtRef} for a read nobody asked for (review loads): the blob's size
+ * is learned first, and one over MAX_REVIEW_FILE_BYTES is never loaded. A path
+ * with no version at the ref is still an empty string.
+ */
+export async function fileAtRefCapped(ref: string, filepath: string): Promise<CappedRead> {
+  try {
+    const size = Number(
+      (await getGit().raw(['cat-file', '-s', `${assertSafeRef(ref)}:${filepath}`])).trim()
+    )
+    if (size > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
+  } catch {
+    // Same as fileAtRef: no previous version at this ref is an empty base.
+    return { status: 'ok', content: '' }
+  }
+  return { status: 'ok', content: await fileAtRef(ref, filepath) }
 }
 
 /** The full SHA of HEAD, or null if the repo has no commits yet. */

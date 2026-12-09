@@ -18,6 +18,8 @@ export const gitApi = {
   gitStatus: () => invokeIpc('git:status'),
   gitGetFileAtRef: (ref: string, filepath: string) =>
     invokeIpc('git:getFileAtRef', { ref, filepath }),
+  gitGetFileAtRefCapped: (ref: string, filepath: string) =>
+    invokeIpc('git:getFileAtRefCapped', { ref, filepath }),
   gitHeadSha: () => invokeIpc('git:headSha'),
   gitDiffNames: (ref: string) => invokeIpc('git:diffNames', { ref }),
   gitStage: (filepath: string) => invokeIpc('git:stage', { filepath }),

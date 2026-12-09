@@ -39,14 +39,20 @@ export interface StagedDelete {
 export interface FsExistsResult {
   exists: boolean
   reason?: 'outside-workspace' | 'no-workspace'
-  /** A file's size in bytes. Absent for a folder, and when `exists` is false. */
-  size?: number
 }
 
 /**
- * The largest file the review queue loads by itself. Queueing reads every
- * changed file without being asked, and fs:readFile decodes each into one
- * string in the main process, so a large binary or log is left out of the
- * queue. A file the user opens by hand is read without a limit.
+ * The largest text a review load reads by itself, from disk or from git. Review
+ * loads (the Git panel's queue, an agent's exit review, a worktree review) read
+ * files nobody asked to open, and each is decoded whole into one string in the
+ * main process, so a large binary or log is left out. Main enforces it: a file
+ * the user opens by hand is read without a limit.
  */
 export const MAX_REVIEW_FILE_BYTES = 10 * 1024 * 1024
+
+/**
+ * A text read capped at {@link MAX_REVIEW_FILE_BYTES}. `missing` is a file that
+ * is not there (fs:readFileCapped only); `too-large` means nothing was returned.
+ */
+export type CappedRead =
+  { status: 'ok'; content: string } | { status: 'missing' } | { status: 'too-large' }

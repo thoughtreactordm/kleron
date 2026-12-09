@@ -6,20 +6,28 @@ import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
-import { readForReviewQueue, readWorkingTreeSide } from '@renderer/utils/readWorkingTreeSide'
+import {
+  gitFileForReviewQueue,
+  notifyLeftOutForSize,
+  readForReviewQueue,
+  readWorkingTreeSide
+} from '@renderer/utils/readWorkingTreeSide'
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
 // `git show` per changed file. HEAD content only changes when HEAD moves, so a
-// new HEAD sha starts a fresh map. Module-level so every panel shares it.
-let headBlobs: { sha: string; byPath: Map<string, Promise<string>> } = {
+// new HEAD sha starts a fresh map. Module-level so every panel shares it. Null is
+// a blob over the review cap: the marker is cached, never the blob.
+let headBlobs: { sha: string; byPath: Map<string, Promise<string | null>> } = {
   sha: '',
   byPath: new Map()
 }
 
-/** The review-queue pass in flight (see `queueAllForReview`); shared by every panel. */
+/** The newest review-queue pass (see `queueAllForReview`); shared by every panel. */
 let reviewPass = 0
+/** Settles when the last started pass has stopped reading; the next pass waits for it. */
+let reviewSettled: Promise<void> = Promise.resolve()
 
 /**
  * Return shape for {@link useGitActions}.
@@ -48,8 +56,11 @@ export interface UseGitActions {
   clearError: (action: string) => void
 
   // --- Refresh ---
-  /** Open (or update) a review diff for every unstaged file. */
-  queueAllForReview: () => void
+  /**
+   * Open (or update) a review diff for every unstaged file. `announce` is for a
+   * pass the user asked for: it reports files left out for size, once.
+   */
+  queueAllForReview: (options?: { announce?: boolean }) => void
   manualRefresh: () => Promise<void>
   loadGithubBase: () => Promise<void>
 
@@ -157,11 +168,13 @@ export function useGitActions(): UseGitActions {
 
   // --- Review queueing ---
 
-  /** A file's content at HEAD, read once per HEAD commit (see `headBlobs`). */
-  function headContent(relativePath: string): Promise<string> {
+  /**
+   * A file's content at HEAD, read once per HEAD commit (see `headBlobs`); null
+   * when the blob is over the review cap.
+   */
+  function headContent(relativePath: string): Promise<string | null> {
     const sha = gitStore.commitLog[0]?.fullHash
-    const read = (): Promise<string> =>
-      window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => '')
+    const read = (): Promise<string | null> => gitFileForReviewQueue('HEAD', relativePath)
     // No commits yet, or the log hasn't loaded: nothing safe to key on.
     if (!sha) return read()
     if (headBlobs.sha !== sha) headBlobs = { sha, byPath: new Map() }
@@ -173,8 +186,15 @@ export function useGitActions(): UseGitActions {
     return content
   }
 
-  function queueAllForReview(): void {
-    const projectPath = store.currentProject?.path.replace(/\\/g, '/')
+  const currentProjectPath = (): string | undefined =>
+    store.currentProject?.path.replace(/\\/g, '/')
+
+  function queueAllForReview({ announce = false }: { announce?: boolean } = {}): void {
+    // Every call abandons the pass in flight, even one with nothing to queue: an
+    // emptied list (project switch or close, commit-all) must not leave the old
+    // pass opening tabs for files that are no longer there.
+    const pass = ++reviewPass
+    const projectPath = currentProjectPath()
     if (!projectPath) return
     const entries = gitStore.unstagedFiles
     if (entries.length === 0) return
@@ -182,23 +202,39 @@ export function useGitActions(): UseGitActions {
     const keepPaths = new Set(entries.map((e) => join(projectPath, e.path)))
     reviewStore.pruneExcept(keepPaths)
 
-    // One file at a time, and a newer refresh abandons this pass. A refresh fires
-    // after every agent edit, and each read is decoded whole in the main process:
-    // reading every changed file at once, per refresh, ran main out of memory in
-    // a repo with large untracked binaries.
-    const pass = ++reviewPass
-    void (async () => {
-      for (const entry of entries) {
-        if (pass !== reviewPass) return
+    // One file at a time, and one pass at a time: a refresh fires after every
+    // agent edit, and each read is decoded whole in the main process, so reading
+    // every changed file at once ran main out of memory in a repo with large
+    // untracked binaries. A newer refresh abandons this pass, but only after the
+    // step in flight has settled, so reads never overlap.
+    const previous = reviewSettled
+    reviewSettled = (async () => {
+      await previous
+      if (pass !== reviewPass) return
+      // Files with no review tab first: an abandoned pass still made progress on
+      // them, so a long list under frequent refreshes is not starved at file 1.
+      const queued = (e: (typeof entries)[number]): boolean =>
+        !!reviewStore.findTabByPath(join(projectPath, e.path))
+      const ordered = [...entries.filter((e) => !queued(e)), ...entries.filter(queued)]
+      let leftOut = 0
+      for (const entry of ordered) {
+        if (pass !== reviewPass || currentProjectPath() !== projectPath) return
         const abs = join(projectPath, entry.path)
         try {
           const modifiedContent = entry.status === 'D' ? '' : await readForReviewQueue(abs)
-          // Too large to diff (a binary, a big log): no review tab. It still shows
-          // in the panel's file list.
-          if (modifiedContent === null) continue
           // Untracked files have no HEAD version, so don't spawn git to learn that.
-          const originalContent = entry.status === '?' ? '' : await headContent(entry.path)
+          const originalContent =
+            modifiedContent === null || entry.status === '?' ? '' : await headContent(entry.path)
           if (pass !== reviewPass) return
+          if (modifiedContent === null || originalContent === null) {
+            // Too large to diff (a binary, a big log), on disk or at HEAD: no
+            // review tab, and a stale one from before it grew is closed. It
+            // still shows in the panel's file list.
+            const stale = reviewStore.findTabByPath(abs)
+            if (stale) reviewStore.closeTab(stale.id)
+            leftOut++
+            continue
+          }
           reviewStore.openDiff({
             filepath: abs,
             title: basename(entry.path),
@@ -216,6 +252,7 @@ export function useGitActions(): UseGitActions {
           })
         }
       }
+      if (announce) notifyLeftOutForSize(leftOut)
     })()
   }
 
@@ -229,7 +266,7 @@ export function useGitActions(): UseGitActions {
       await gitStore.refresh()
       if (gitStore.repoFailure) return
       await loadGithubBase()
-      queueAllForReview()
+      queueAllForReview({ announce: true })
     } finally {
       refreshing.value = false
     }

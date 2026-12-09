@@ -100,6 +100,7 @@ import type {
 import type {
   FileTransferOptions,
   FileTransferResult,
+  CappedRead,
   FsExistsResult,
   StagedDelete
 } from '../fileOps'
@@ -280,6 +281,7 @@ export interface IpcInvokeMap {
   }>
 
   'fs:readFile': (filePath: string) => string | null
+  'fs:readFileCapped': (filePath: string) => CappedRead
   'fs:readFileBytes': (filePath: string) => Uint8Array | null
   'fs:writeFile': (filePath: string, content: string) => void
   'fs:ensureDir': (dirPath: string) => void
@@ -325,6 +327,7 @@ export interface IpcInvokeMap {
   // git
   'git:status': () => GitStatusResult
   'git:getFileAtRef': (payload: { ref: string; filepath: string }) => string
+  'git:getFileAtRefCapped': (payload: { ref: string; filepath: string }) => CappedRead
   'git:headSha': () => string | null
   'git:diffNames': (payload: { ref: string }) => string[]
   'git:stage': (payload: { filepath: string }) => void
