@@ -8,7 +8,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { notifyError } from '@renderer/utils/notifyError'
-import { loadReviewSides, notifyLeftOutForSize } from '@renderer/utils/readWorkingTreeSide'
+import { loadReviewSides, notifyLeftOutOfReview } from '@renderer/utils/readWorkingTreeSide'
 
 /**
  * Worktree operations (Preview / Review / Merge / Discard) for a single
@@ -128,7 +128,7 @@ export function useWorktreeActions(): WorktreeActions {
           ...sides
         })
       }
-      notifyLeftOutForSize(leftOut)
+      notifyLeftOutOfReview(leftOut)
 
       if (reviewStore.tabs.length > 0) {
         reviewStore.setActive(reviewStore.tabs[0].id)

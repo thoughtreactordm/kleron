@@ -30,7 +30,7 @@ vi.mock('../../git/repoHealth', () => ({
   noteRepoHealth: vi.fn()
 }))
 
-import { MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
+import { BINARY_SNIFF_BYTES, MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
 import { registerGitHandlers } from '../gitHandlers'
 
 const invoke = <T = unknown>(channel: string, payload?: unknown): Promise<T> =>
@@ -270,6 +270,19 @@ describe('registerGitHandlers review fixes', () => {
 `)
       expect(await read()).toEqual({ status: 'too-large' })
       expect(h.git.show).not.toHaveBeenCalled()
+    })
+
+    it('reports a blob with a NUL in its first characters as binary', async () => {
+      h.git.raw.mockResolvedValue('3')
+      h.git.show.mockResolvedValue('MZ' + String.fromCharCode(0) + 'binary')
+      expect(await read()).toEqual({ status: 'binary' })
+    })
+
+    it('loads a blob whose only NUL is past the first characters', async () => {
+      const late = 'a'.repeat(BINARY_SNIFF_BYTES) + String.fromCharCode(0)
+      h.git.raw.mockResolvedValue('8001')
+      h.git.show.mockResolvedValue(late)
+      expect(await read()).toEqual({ status: 'ok', content: late })
     })
 
     it('reads no version at the ref, or an unsafe ref, as an empty base', async () => {

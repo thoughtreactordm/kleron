@@ -8,7 +8,7 @@ import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   gitFileForReviewQueue,
-  notifyLeftOutForSize,
+  notifyLeftOutOfReview,
   readForReviewQueue,
   readWorkingTreeSide
 } from '@renderer/utils/readWorkingTreeSide'
@@ -58,7 +58,7 @@ export interface UseGitActions {
   // --- Refresh ---
   /**
    * Open (or update) a review diff for every unstaged file. `announce` is for a
-   * pass the user asked for: it reports files left out for size, once.
+   * pass the user asked for: it reports files left out (binary or too large), once.
    */
   queueAllForReview: (options?: { announce?: boolean }) => void
   manualRefresh: () => Promise<void>
@@ -227,7 +227,7 @@ export function useGitActions(): UseGitActions {
             modifiedContent === null || entry.status === '?' ? '' : await headContent(entry.path)
           if (pass !== reviewPass) return
           if (modifiedContent === null || originalContent === null) {
-            // Too large to diff (a binary, a big log), on disk or at HEAD: no
+            // Binary or too large to diff (a big log), on disk or at HEAD: no
             // review tab, and a stale one from before it grew is closed. It
             // still shows in the panel's file list.
             const stale = reviewStore.findTabByPath(abs)
@@ -252,7 +252,7 @@ export function useGitActions(): UseGitActions {
           })
         }
       }
-      if (announce) notifyLeftOutForSize(leftOut)
+      if (announce) notifyLeftOutOfReview(leftOut)
     })()
   }
 

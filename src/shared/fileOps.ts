@@ -45,14 +45,23 @@ export interface FsExistsResult {
  * The largest text a review load reads by itself, from disk or from git. Review
  * loads (the Git panel's queue, an agent's exit review, a worktree review) read
  * files nobody asked to open, and each is decoded whole into one string in the
- * main process, so a large binary or log is left out. Main enforces it: a file
- * the user opens by hand is read without a limit.
+ * main process, so a large log is left out (binaries are left out at any size,
+ * see {@link CappedRead}). Main enforces it: a file the user opens by hand is
+ * read without a limit.
  */
 export const MAX_REVIEW_FILE_BYTES = 10 * 1024 * 1024
 
+/** How much of a file's start is checked for a NUL byte; mirrors git's own binary check. */
+export const BINARY_SNIFF_BYTES = 8000
+
 /**
  * A text read capped at {@link MAX_REVIEW_FILE_BYTES}. `missing` is a file that
- * is not there (fs:readFileCapped only); `too-large` means nothing was returned.
+ * is not there (fs:readFileCapped only); `too-large` and `binary` (a NUL within
+ * the first {@link BINARY_SNIFF_BYTES}) mean nothing was returned. Review loads
+ * leave out both.
  */
 export type CappedRead =
-  { status: 'ok'; content: string } | { status: 'missing' } | { status: 'too-large' }
+  | { status: 'ok'; content: string }
+  | { status: 'missing' }
+  | { status: 'too-large' }
+  | { status: 'binary' }

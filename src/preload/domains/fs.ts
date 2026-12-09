@@ -14,7 +14,7 @@ export const fsApi = {
     }),
   // Like fsReadFile, but a missing file resolves null instead of rejecting.
   fsReadFileIfExists: (filePath: string) => invokeFs('fs:readFile', filePath),
-  // Review loads: a file over MAX_REVIEW_FILE_BYTES resolves `too-large`, unread.
+  // Review loads: a file over MAX_REVIEW_FILE_BYTES resolves `too-large`, unread; a binary one resolves `binary`.
   fsReadFileCapped: (filePath: string) => invokeFs('fs:readFileCapped', filePath),
   fsReadFileBytes: (filePath: string) =>
     invokeFs('fs:readFileBytes', filePath).then((v) => {

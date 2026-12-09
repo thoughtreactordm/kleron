@@ -15,6 +15,7 @@ vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 // Reading all of them at once, per refresh, exhausted the main process.
 
 const TOO_LARGE: CappedRead = { status: 'too-large' }
+const BINARY: CappedRead = { status: 'binary' }
 const ok = (content: string): CappedRead => ({ status: 'ok', content })
 
 let h: ApiMock
@@ -136,6 +137,18 @@ describe('queueAllForReview', () => {
     expect(tabPaths()).toEqual(['C:/repo/small.ts'])
   })
 
+  it('leaves out a binary file, and closes the review tab of one that became binary', async () => {
+    changed(['a.ts', 'b.ts'])
+    const actions = useGitActions()
+    actions.queueAllForReview()
+    await vi.waitFor(() => expect(useReviewStore().tabs).toHaveLength(2))
+    await settle()
+
+    readDisk.mockImplementation(async (abs: string) => (abs.endsWith('a.ts') ? BINARY : ok('x')))
+    actions.queueAllForReview()
+    await vi.waitFor(() => expect(tabPaths()).toEqual(['C:/repo/b.ts']))
+  })
+
   it('closes the review tab of a file that has since grown over the limit', async () => {
     changed(['a.ts', 'b.ts'])
     const actions = useGitActions()
@@ -248,6 +261,21 @@ describe('queueAllForReview', () => {
         color: 'neutral'
       })
       expect(toastAdd.mock.calls[0][0].description).toContain('10 MB')
+    })
+
+    it('counts a binary file with the rest in the one toast', async () => {
+      readDisk.mockImplementation(async (abs: string) =>
+        abs.endsWith('.dll') ? TOO_LARGE : abs.endsWith('.png') ? BINARY : ok('x')
+      )
+      changed(['a.dll', 'b.png', 'c.ts'])
+
+      useGitActions().queueAllForReview({ announce: true })
+      await vi.waitFor(() => expect(toastAdd).toHaveBeenCalled())
+      await settle()
+
+      expect(toastAdd).toHaveBeenCalledTimes(1)
+      expect(toastAdd.mock.calls[0][0].title).toBe('2 files left out of the review')
+      expect(toastAdd.mock.calls[0][0].description).toContain('Binary')
     })
 
     it('stays silent for the watcher-driven pass, and when nothing was left out', async () => {

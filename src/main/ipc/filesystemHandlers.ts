@@ -21,6 +21,7 @@ import {
   type FileOpsService
 } from '../services/fileOps'
 import {
+  BINARY_SNIFF_BYTES,
   MAX_REVIEW_FILE_BYTES,
   type CappedRead,
   type FileTransferOptions,
@@ -80,8 +81,9 @@ async function readOrNull<T>(
 }
 
 /**
- * Read `abs` as utf-8 unless it is over {@link MAX_REVIEW_FILE_BYTES}. The size
- * is checked on the open handle and the read itself stops one byte past the
+ * Read `abs` as utf-8 unless it is binary (a NUL in its first
+ * {@link BINARY_SNIFF_BYTES}, found before reading further) or over
+ * {@link MAX_REVIEW_FILE_BYTES}. The size is checked on the open handle and the read itself stops one byte past the
  * limit, so a file that grows after the check cannot be read whole.
  */
 async function readCapped(abs: string): Promise<CappedRead> {
@@ -94,6 +96,13 @@ async function readCapped(abs: string): Promise<CappedRead> {
       const buf = Buffer.allocUnsafe(Math.min(1024 * 1024, MAX_REVIEW_FILE_BYTES + 1 - total))
       const { bytesRead } = await handle.read(buf, 0, buf.length, null)
       if (bytesRead === 0) break
+      // Binary is judged on the file's first bytes, before reading any more.
+      if (
+        total < BINARY_SNIFF_BYTES &&
+        buf.subarray(0, Math.min(bytesRead, BINARY_SNIFF_BYTES - total)).includes(0)
+      ) {
+        return { status: 'binary' }
+      }
       total += bytesRead
       if (total > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
       chunks.push(buf.subarray(0, bytesRead))
@@ -235,7 +244,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   )
 
   // fs:readFile for reads nobody asked for (review loads): a file over
-  // MAX_REVIEW_FILE_BYTES comes back as `too-large` without its content.
+  // MAX_REVIEW_FILE_BYTES comes back as `too-large`, and a binary one as `binary`, without content.
   handleIpc('fs:readFileCapped', async (_event, filePath: string): Promise<CappedRead> => {
     return (await readOrNull(filePath, readCapped)) ?? { status: 'missing' }
   })

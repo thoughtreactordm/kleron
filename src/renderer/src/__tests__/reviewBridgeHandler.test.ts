@@ -24,6 +24,7 @@ vi.mock('@renderer/stores/worktrees', () => ({
 // one at a time and leave out a file too large to diff, on either side.
 
 const TOO_LARGE: CappedRead = { status: 'too-large' }
+const BINARY: CappedRead = { status: 'binary' }
 const ok = (content: string): CappedRead => ({ status: 'ok', content })
 
 let h: ApiMock
@@ -95,6 +96,20 @@ describe('handleAgentTerminalExit', () => {
     expect(readDisk).toHaveBeenCalledTimes(4)
     expect(maxInFlight).toBe(1)
     expect(vi.mocked(notifyError)).not.toHaveBeenCalled()
+  })
+
+  it('leaves out a binary file on either side and queues the rest', async () => {
+    readDisk.mockImplementation(async (abs: string) =>
+      abs.endsWith('engine.dll') ? BINARY : ok(`disk ${abs}`)
+    )
+    readGit.mockImplementation(async (ref: string, path: string) =>
+      path === 'old.bin' ? BINARY : ok(`${ref} ${path}`)
+    )
+
+    await exitAgent()
+
+    expect(useReviewStore().tabs.map((t) => t.title)).toEqual(['a.ts', 'b.ts'])
+    expect(toastAdd).toHaveBeenCalledTimes(1)
   })
 
   it('activates the first queued tab, and reports the files left out once', async () => {

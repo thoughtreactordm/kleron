@@ -8,12 +8,12 @@ import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
 import { languageFromExt } from './utils/languageFromExt'
 import { notifyError } from './utils/notifyError'
-import { loadReviewSides, notifyLeftOutForSize } from './utils/readWorkingTreeSide'
+import { loadReviewSides, notifyLeftOutOfReview } from './utils/readWorkingTreeSide'
 
 const handledIds = new Set<string>()
 
 /**
- * Both sides of `filepath`, 'too-large' when either is over the review cap, or
+ * Both sides of `filepath`, 'too-large' when either is binary or over the review cap, or
  * null after reporting a read that failed for another reason (WS26-4). Either
  * non-result leaves the file out of the review rather than diffing it against a
  * blank.
@@ -56,7 +56,7 @@ async function queueFilesForReview(
       ...sides
     })
   }
-  notifyLeftOutForSize(leftOut)
+  notifyLeftOutOfReview(leftOut)
 
   const firstTabId = reviewStore.tabs[0]?.id ?? null
   if (firstTabId) reviewStore.setActive(firstTabId)
