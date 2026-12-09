@@ -36,7 +36,6 @@
     "fetch:whisper": "node scripts/fetch-whisper.cjs",
     "smoke:lsp": "node scripts/smoke-language-servers.cjs",
     "seed:jumbo": "node scripts/seed-jumbo-chat.mjs",
-    "test-project": "vite-node --config vitest.config.ts scripts/test-project.mjs --",
     "build:unpack": "npm run build && npm run fetch:piper && npm run fetch:whisper && node scripts/stage-native-prebuilds.cjs && electron-builder --dir && npm run smoke:lsp",
     "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && node scripts/fetch-whisper.cjs --platform win32 --arch x64 && node scripts/stage-native-prebuilds.cjs --platform win32 --arch x64 && electron-builder --win && npm run smoke:lsp",
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && node scripts/stage-native-prebuilds.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
@@ -47,7 +46,6 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.9.0",
     "@biomejs/wasm-nodejs": "^2.6.8",
-    "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.75",
     "@modelcontextprotocol/sdk": "^1.32.2",
