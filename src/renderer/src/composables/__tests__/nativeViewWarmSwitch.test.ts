@@ -68,21 +68,10 @@ function makeSession(
     worktreeId: projectRoot,
     projectRoot,
     projectSupport: {
-      mode: 'preview-only',
       framework: 'unknown',
-      bundler: 'vite',
       previewable: 'web',
       reason: 'ok',
-      devCommand: 'npm run dev',
-      capabilities: {
-        picker: true,
-        liveEdit: false,
-        insights: true,
-        playwrightSuite: false,
-        playwrightLiveAssertion: false,
-        detachedDevtools: true
-      },
-      tailwindPresent: false
+      devCommand: 'npm run dev'
     },
     status,
     devServerPtyId: null,

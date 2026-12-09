@@ -265,21 +265,10 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       // Detection should never throw — but if it does, surface a preview-only
       // descriptor with the error reason rather than silently failing.
       currentProjectSupport.value = {
-        mode: 'preview-only',
         framework: 'unknown',
-        bundler: 'unknown',
         previewable: 'unknown',
         reason: `Support detection failed: ${(err as Error).message}`,
-        devCommand: null,
-        capabilities: {
-          picker: false,
-          liveEdit: false,
-          insights: true,
-          playwrightSuite: true,
-          playwrightLiveAssertion: true,
-          detachedDevtools: true
-        },
-        tailwindPresent: false
+        devCommand: null
       }
     } finally {
       isDetecting.value = false

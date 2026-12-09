@@ -54,21 +54,10 @@ export type {
 
 /** Default permissive support descriptor used when caller doesn't supply one. */
 const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
-  mode: 'preview-only',
   framework: 'unknown',
-  bundler: 'unknown',
   previewable: 'unknown',
   reason: 'No support detection performed (skeleton default)',
-  devCommand: null,
-  capabilities: {
-    picker: false,
-    liveEdit: false,
-    insights: true,
-    playwrightSuite: true,
-    playwrightLiveAssertion: true,
-    detachedDevtools: true
-  },
-  tailwindPresent: false
+  devCommand: null
 }
 
 /**
