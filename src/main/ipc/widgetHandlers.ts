@@ -41,6 +41,11 @@ import { confineRealPath } from '../services/widgets/pathConfine'
 import { widgetDevWatchers } from '../services/widgets/widgetDevWatchers'
 import { installWidget } from '../services/widgets/widgetInstaller'
 import { widgetBackendManager } from '../services/widgets/WidgetBackendManager'
+import {
+  stopDevSdkServer,
+  syncDevSdkServer,
+  waitForDevSdkServer
+} from '../services/widgets/widgetProtocol'
 import { settingsService } from '../services/SettingsService'
 import {
   fetchVendorFiles,
@@ -211,11 +216,14 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
       const scanned = scanDevWidget(stored)
       devResults.push(scanned.result)
       devIds.add(stored.id)
+      // Keep watching persisted folder links even during transient rebuilds
+      // (e.g. `vite build --watch` briefly emptying `dist/` before copying manifest.json).
+      if (stored.mode === 'folder') {
+        const realDir = realpathOrNull(stored.dir)
+        if (realDir) watchTargets.push({ id: stored.id, dir: realDir })
+      }
       if (scanned.entry) {
         devEntries.push(scanned.entry)
-        if (stored.mode === 'folder') {
-          watchTargets.push({ id: stored.id, dir: scanned.entry.link.dir })
-        }
       }
     }
     widgetDevWatchers.sync(watchTargets, (widgetId) => {
@@ -226,6 +234,7 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
   } else {
     widgetDevWatchers.disposeAll()
   }
+  syncDevSdkServer(devMode && devEntries.some((entry) => entry.link.mode === 'vite'))
 
   const results = [...scanGlobalWidgets().filter((r) => !devIds.has(r.id)), ...devResults]
   const projects: ProjectWidgetEntry[] = []
@@ -531,6 +540,7 @@ function installWidgetChangeTap(): void {
     lastDevMode = next
     if (!next) {
       widgetDevWatchers.disposeAll()
+      stopDevSdkServer()
       console.info('[widgets] dev mode turned off; deactivated dev widget links')
     }
     scanWidgets()
@@ -541,6 +551,7 @@ function installWidgetChangeTap(): void {
 
   app.on?.('before-quit', () => {
     widgetDevWatchers.disposeAll()
+    stopDevSdkServer()
     void widgetBackendManager.stopAll('app-quit')
   })
 }
@@ -548,12 +559,20 @@ function installWidgetChangeTap(): void {
 export function registerWidgetHandlers(): void {
   installWidgetChangeTap()
 
-  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:discover', async (): Promise<WidgetDiscoveryResult[]> => {
+    const results = scanWidgets()
+    await waitForDevSdkServer()
+    return results
+  })
 
   // Re-scan without an app restart. Identical to discover (discovery is a fresh
   // filesystem read each call); a distinct channel keeps the renderer's reload
   // action explicit. No chokidar in v1.
-  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
+  handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => {
+    const results = scanWidgets()
+    await waitForDevSdkServer()
+    return results
+  })
 
   // The Settings "Source" link. `url` comes from a third-party manifest, so it
   // gets the same http(s)-only rule as the widget capability.
@@ -574,9 +593,11 @@ export function registerWidgetHandlers(): void {
   handleIpc('widgets:create', (_e, req: unknown, shown: unknown) => createWidget(req, shown))
 
   // WS55-4: dev-mode-only live widget loader.
-  handleIpc('widgets:linkDev', async (_e, req: unknown): Promise<WidgetDevLink> =>
-    linkDevWidget(req)
-  )
+  handleIpc('widgets:linkDev', async (_e, req: unknown): Promise<WidgetDevLink> => {
+    const link = linkDevWidget(req)
+    await waitForDevSdkServer()
+    return link
+  })
   handleIpc('widgets:unlinkDev', async (_e, id: unknown): Promise<boolean> => unlinkDevWidget(id))
   handleIpc('widgets:listDevLinks', async (): Promise<WidgetDevLink[]> => listDevLinks())
 

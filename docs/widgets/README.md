@@ -82,7 +82,7 @@ External widgets are folders under `~/.kleron/widgets/<id>/`. The folder name is
 
 Discovery runs at startup, from **Settings → Widgets → Reload**, and from the palette command **Widgets: Reload Custom Widgets** (you can bind that command to a shortcut). A folder that fails validation is listed under **Skipped** with the exact error. Discovery fails closed: any invalid field rejects the whole widget.
 
-> External code runs in a sandboxed iframe (`allow-scripts` and `allow-same-origin`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
+> External code runs in a sandboxed iframe (`allow-scripts`, `allow-same-origin`, and `allow-forms` with CSP `form-action 'none'`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
 
 #### Starting from something that works
 
@@ -898,6 +898,7 @@ Every response from the widget origin sends a Content Security Policy:
 - `img-src 'self' data:` plus `https://<host>` for each host in `permissions.network`
 - `connect-src 'self'` plus `https://<host>` and `wss://<host>` for each network host
 - `font-src 'self' data:`
+- `form-action 'none'`: JS `<form>` `submit` handlers with `event.preventDefault()` work, while browser form navigation/submission is blocked.
 
 A host in `permissions.network` does not allow a script from that host. Bundle dependencies into the widget folder.
 

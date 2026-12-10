@@ -46,6 +46,7 @@ describe('buildWidgetCsp', () => {
     expect(csp).toContain("default-src 'self'")
     expect(csp).toContain("script-src 'self'")
     expect(csp).toContain("connect-src 'self'")
+    expect(csp).toContain("form-action 'none'")
     expect(csp).not.toContain('https://')
   })
 

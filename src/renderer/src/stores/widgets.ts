@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, markRaw, watch, nextTick } from 'vue'
+import { ref, computed, markRaw, toRaw, watch, nextTick } from 'vue'
 import type { Component } from 'vue'
 import {
   widgetFrameOrigin,
@@ -154,8 +154,27 @@ function isV3(manifest: WidgetManifest): boolean {
   return (manifest.apiVersion ?? 0) >= 3
 }
 
+// `postMessage` uses structured clone, which throws DataCloneError on Vue
+// reactive Proxies (e.g. `backendStatuses.value[id]` or reactive panel params).
+function stripProxies<T>(value: T): T {
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) return raw.map(stripProxies) as unknown as T
+  if (raw && typeof raw === 'object') {
+    const proto = Object.getPrototypeOf(raw)
+    if (proto === Object.prototype || proto === null) {
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(raw)) out[k] = stripProxies(v)
+      return out as T
+    }
+  }
+  return raw
+}
+
 function postToFrame(frame: Frame, msg: Record<string, unknown>): void {
-  frame.iframe.contentWindow?.postMessage({ ...msg, widgetId: frame.widgetId }, frame.origin)
+  frame.iframe.contentWindow?.postMessage(
+    stripProxies({ ...msg, widgetId: frame.widgetId }),
+    frame.origin
+  )
 }
 
 function postParams(frame: Frame): void {
@@ -522,7 +541,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     currentTheme,
     () => {
       _themeSnapshot = null
-      for (const frame of _frames.values()) postTheme(frame.iframe, frame.widgetId, frame.origin)
+      for (const frame of _frames.values()) {
+        if (frame.ready) postTheme(frame.iframe, frame.widgetId, frame.origin)
+      }
     },
     { flush: 'post' }
   )
@@ -695,6 +716,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     const iframe = document.createElement('iframe')
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
+    // Allow JS `submit` handlers (Vue @submit.prevent, React onSubmit, Enter-to-submit);
+    // CSP `form-action 'none'` still blocks real network/navigation form submissions.
+    iframe.sandbox.add('allow-forms')
     iframe.src = `${origin}/`
     iframe.title = `${manifest.name} widget`
 

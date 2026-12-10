@@ -716,6 +716,7 @@ export function buildWidgetCsp(hosts: readonly string[]): string {
     `img-src ${img.join(' ')}`,
     `connect-src ${connect.join(' ')}`,
     "font-src 'self' data:",
+    "form-action 'none'",
     "base-uri 'none'",
     "object-src 'none'"
   ].join('; ')
