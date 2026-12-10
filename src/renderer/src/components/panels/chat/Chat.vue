@@ -1468,7 +1468,14 @@ function retryReported(): void {
  */
 async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   if (composerFresh.value && !props.conversationId && chatStore.currentConversationId) {
+    const agent = composerAgent.value
+    const effort = composerEffort.value
+    const fafo = composerFafo.value
     chatStore.startNewChat()
+    if (agent) chatStore.setComposerAgent(null, agent)
+    chatStore.setComposerEffort(null, effort)
+    chatStore.setFafoFor(null, fafo)
+    chatStore.setFreshFor(null, true)
   }
 
   let target: string | null = effectiveConvId.value

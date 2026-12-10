@@ -810,6 +810,8 @@ export interface IpcInvokeMap {
     forkSession?: boolean
     brand?: AgentBrand
     agentLabel?: string
+    /** Whether the session was started in FAFO mode (live branch, no worktree). */
+    fafo?: boolean
   }) => string
   'claudeStream:sendUser': (
     conversationId: string,
@@ -833,6 +835,7 @@ export interface IpcInvokeMap {
   'claudeStream:getAgent': (conversationId: string) => {
     brand: AgentBrand
     model?: string
+    fafo?: boolean
   } | null
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null

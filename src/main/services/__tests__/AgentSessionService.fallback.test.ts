@@ -110,4 +110,13 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     ).rejects.toThrow(/Unsupported agent brand/)
     expect(h.claude.start).not.toHaveBeenCalled()
   })
+
+  it('records and returns the FAFO flag the session was started with', async () => {
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', cwd: '/tmp', brand: 'claude', fafo: true })
+    expect(svc.getAgent('c1')).toEqual({ brand: 'claude', model: undefined, fafo: true })
+
+    await svc.start({ conversationId: 'c1', cwd: '/tmp/wt', brand: 'claude', fafo: false })
+    expect(svc.getAgent('c1')).toEqual({ brand: 'claude', model: undefined, fafo: false })
+  })
 })

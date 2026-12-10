@@ -87,6 +87,7 @@ export const chatApi = {
     forkSession?: boolean
     brand?: AgentBrand
     agentLabel?: string
+    fafo?: boolean
   }) => invokeIpc('claudeStream:start', opts),
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
     invokeIpc('claudeStream:sendUser', conversationId, text, images),

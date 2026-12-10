@@ -50,6 +50,8 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   brand?: AgentBrand
   /** Display label forwarded to the parser (used by non-Claude transports). */
   agentLabel?: string
+  /** Whether the session was started in FAFO mode (live branch, bypassing worktree isolation). */
+  fafo?: boolean
 }
 
 /**
@@ -97,6 +99,8 @@ export class AgentSessionService {
   private brandOf = new Map<string, AgentBrand>()
   /** conversationId → model the session started with (undefined = brand default). */
   private modelOf = new Map<string, string | undefined>()
+  /** conversationId → FAFO mode the session started with (undefined = unspecified). */
+  private fafoOf = new Map<string, boolean | undefined>()
   private readonly journal = new TurnJournal()
   private tapped = false
 
@@ -177,6 +181,7 @@ export class AgentSessionService {
     const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
+    this.fafoOf.set(opts.conversationId, opts.fafo)
     return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
@@ -244,10 +249,18 @@ export class AgentSessionService {
     return this.resolve(conversationId)?.steer?.(conversationId, text) ?? false
   }
 
-  /** The brand and model a conversation's session was started with, if any. */
-  getAgent(conversationId: string): { brand: AgentBrand; model?: string } | undefined {
+  /** The brand, model and FAFO mode a conversation's session was started with, if any. */
+  getAgent(
+    conversationId: string
+  ): { brand: AgentBrand; model?: string; fafo?: boolean } | undefined {
     const brand = this.brandOf.get(conversationId)
-    return brand ? { brand, model: this.modelOf.get(conversationId) } : undefined
+    if (!brand) return undefined
+    const fafo = this.fafoOf.get(conversationId)
+    return {
+      brand,
+      model: this.modelOf.get(conversationId),
+      ...(fafo !== undefined ? { fafo } : {})
+    }
   }
 
   /**
