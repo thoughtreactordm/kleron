@@ -77,7 +77,9 @@ export const agyAcpChat = new AgyAcpChat({
   // agy acp omits content/rawOutput on completed MCP tool_call_update events;
   // backfill Kleron's own MCP responses so rich Kleron tool cards render.
   resolveMcpResult: (conversationId, server, tool, input) =>
-    server === 'kleron' ? kleronMcpService.takeRecentToolResult(conversationId, tool, input) : null,
+    server === 'kleron' || server.startsWith('widget-')
+      ? kleronMcpService.takeRecentToolResult(conversationId, tool, input)
+      : null,
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false

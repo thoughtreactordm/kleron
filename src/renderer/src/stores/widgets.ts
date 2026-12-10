@@ -3,6 +3,7 @@ import { ref, computed, markRaw, watch, nextTick } from 'vue'
 import type { Component } from 'vue'
 import {
   widgetFrameOrigin,
+  widgetHasMcpBackend,
   type WidgetApprovalStatus,
   type WidgetBackendEvent,
   type WidgetBackendStatus,
@@ -13,6 +14,8 @@ import {
   type WidgetDevLinkRequest,
   type WidgetDiscoveryResult,
   type WidgetManifest,
+  type WidgetMcpStatus,
+  type WidgetMcpStatusEvent,
   type WidgetPanelParams,
   type WidgetProjectInfo,
   type WidgetTheme
@@ -508,6 +511,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   const widgets = ref<Record<string, WidgetInstance>>({})
   const skipped = ref<SkippedWidget[]>([])
   const backendStatuses = ref<Record<string, WidgetBackendStatus>>({})
+  const mcpStatuses = ref<Record<string, WidgetMcpStatus>>({})
 
   const allWidgets = computed<WidgetInstance[]>(() => Object.values(widgets.value))
 
@@ -553,8 +557,13 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
   }
 
+  function handleMcpStatus(payload: WidgetMcpStatusEvent): void {
+    mcpStatuses.value[payload.widgetId] = payload.status
+  }
+
   window.api.onWidgetsBackendEvent?.(forwardBackendEvent)
   window.api.onWidgetsBackendStatus?.(forwardBackendStatus)
+  window.api.onWidgetsMcpStatus?.(handleMcpStatus)
 
   // Turning a widget off stops it (timers, listeners, iframe); turning it on
   // starts it again.
@@ -729,6 +738,9 @@ export const useWidgetStore = defineStore('widgets', () => {
                   postToFrame(frame, { type: 'host:backend-status', status })
                 }
               })
+            }
+            if (widgetHasMcpBackend(manifest.backend) && !mcpStatuses.value[id]) {
+              void refreshMcpStatus(id)
             }
           }
           if (frame.pendingCommands.length > 0) {
@@ -1166,6 +1178,19 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
   }
 
+  /** Query a widget companion MCP server's current lifecycle state (WS55-7). */
+  async function refreshMcpStatus(widgetId: string): Promise<WidgetMcpStatus | null> {
+    if (!window.api.widgetsMcpStatus) return null
+    try {
+      const status = await window.api.widgetsMcpStatus(widgetId)
+      mcpStatuses.value[widgetId] = status
+      return status
+    } catch {
+      // transient lookup error: keep existing cached status
+      return null
+    }
+  }
+
   /** Restart a widget's companion backend process (WS55-6). Reports its own failure. */
   async function restartWidgetBackend(widgetId: string): Promise<WidgetBackendStatus | null> {
     const name = widgets.value[widgetId]?.manifest.name ?? widgetId
@@ -1191,6 +1216,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     stop(widgetId)
     _builtinSetups.delete(widgetId)
     delete backendStatuses.value[widgetId]
+    delete mcpStatuses.value[widgetId]
     delete widgets.value[widgetId]
   }
 
@@ -1218,6 +1244,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     widgets,
     skipped,
     backendStatuses,
+    mcpStatuses,
     openWidgetsFolder,
     allWidgets,
     activeWidgets,
@@ -1237,6 +1264,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     unlinkDevWidget,
     approveWidget,
     refreshBackendStatus,
+    refreshMcpStatus,
     restartWidgetBackend,
     unregister,
     setData,

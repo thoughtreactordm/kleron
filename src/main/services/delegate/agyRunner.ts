@@ -4,12 +4,14 @@
 import { promises as fs } from 'fs'
 import { resolve } from 'path'
 import type {
+  McpServer,
   PromptResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionConfigOption,
   SessionNotification
 } from '@agentclientprotocol/sdk'
+import { agyMcpTool } from '../../../shared/adapters/antigravity'
 import {
   type AgyApiSession,
   type AgySignIn,
@@ -51,6 +53,8 @@ import type { OneShotDelegateParams } from './cliRunner'
 export interface AgyDelegateParams extends Omit<OneShotDelegateParams, 'shellHook'> {
   /** The configured agy sign-in (Google subscription, Gemini API key, or Vertex). */
   signIn: AgySignIn
+  /** Ephemeral Kleron-managed widget MCP servers attached to this delegate (WS55-7). */
+  mcpServers?: McpServer[]
   /** Tests inject a fake agent. */
   spawn?: AgySessionOptions['spawn']
 }
@@ -130,11 +134,25 @@ async function revertAgyWrite(escape: AgyEscape): Promise<string> {
  */
 export function agyPermissionVerdict(
   req: RequestPermissionRequest,
-  ctx: { cwd: string; allowBash: boolean; writable: boolean; allowlist: readonly string[] }
+  ctx: {
+    cwd: string
+    allowBash: boolean
+    writable: boolean
+    allowlist: readonly string[]
+    /** Attached Kleron-managed widget MCP servers (`widget-<id>`), gated by KleronMcpService. */
+    widgetMcpServers?: readonly string[]
+  }
 ): { allow: boolean; reason?: string } {
   const call = req.toolCall as RequestPermissionRequest['toolCall'] & { name?: string }
   const kind = call.kind ?? 'other'
   const tool = call.name ?? call.title ?? kind
+  if (call.name && ctx.widgetMcpServers?.length) {
+    const parsed = agyMcpTool(call.name, ctx.widgetMcpServers)
+    if (parsed && ctx.widgetMcpServers.includes(parsed.server)) {
+      // KleronMcpService enforces the parent conversation's approval gate on every call.
+      return { allow: true }
+    }
+  }
   if (kind === 'execute' || call.name === 'run_command') {
     if (!ctx.allowBash) {
       return {
@@ -292,11 +310,18 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     }
   }
 
+  const widgetMcpServerNames = (params.mcpServers ?? []).map((s) => s.name)
   const onPermission = async (
     req: RequestPermissionRequest
   ): Promise<RequestPermissionResponse> => {
     deadline.touch()
-    const verdict = agyPermissionVerdict(req, { cwd, allowBash, writable, allowlist })
+    const verdict = agyPermissionVerdict(req, {
+      cwd,
+      allowBash,
+      writable,
+      allowlist,
+      widgetMcpServers: widgetMcpServerNames
+    })
     dlog('permission', {
       tool: (req.toolCall as { name?: string }).name ?? req.toolCall.kind,
       allow: verdict.allow,
@@ -309,6 +334,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
   try {
     const openOpts = {
       cwd,
+      ...(params.mcpServers?.length && { mcpServers: params.mcpServers }),
       onUpdate,
       onPermission,
       signal: deadline.signal,

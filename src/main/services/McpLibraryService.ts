@@ -6,6 +6,8 @@ import { promisify } from 'util'
 import { resolveLoginShellPATH } from '../platform'
 import { resolveSpawnTarget } from '../platform/executable'
 import type { McpLibraryClient, McpLibraryScope, McpLibraryEntry } from '@shared/mcpRegistry'
+import type { SpaceId } from '@shared/spaces'
+import { widgetBackendManager } from './widgets/WidgetBackendManager'
 
 const execFileAsync = promisify(execFile)
 
@@ -58,7 +60,8 @@ export function claudeProjectEntry<T>(
 
 export class McpLibraryService {
   async list(
-    projectPath: string | null
+    projectPath: string | null,
+    spaceId?: SpaceId | null
   ): Promise<{ entries: McpLibraryEntry[]; warnings: string[] }> {
     const warnings: string[] = []
     const entries = this.listClaude(projectPath, warnings)
@@ -70,10 +73,36 @@ export class McpLibraryService {
       warnings.push(error instanceof Error ? error.message : String(error))
     }
 
+    entries.push(...this.listWidgets(spaceId ?? null))
+
     entries.sort((a, b) =>
       `${a.client}:${a.scope}:${a.name}`.localeCompare(`${b.client}:${b.scope}:${b.name}`)
     )
     return { entries, warnings }
+  }
+
+  private listWidgets(spaceId: SpaceId | null): McpLibraryEntry[] {
+    return widgetBackendManager.listMcpLaunchSpecs(spaceId).map((spec) => {
+      const scope: McpLibraryScope = spec.spaceId ? 'project' : 'user'
+      const live = widgetBackendManager.mcpStatus(spec.widgetId)
+      return {
+        id: libraryId('widget', scope, spec.serverName),
+        client: 'widget',
+        name: spec.serverName,
+        scope,
+        transport: 'stdio',
+        command: spec.command,
+        args: spec.args,
+        environmentNames: spec.environmentNames,
+        enabled: true,
+        source: spec.source,
+        attribution: spec.attribution,
+        widgetId: spec.widgetId,
+        widgetName: spec.widgetName,
+        status: live.state,
+        ...(live.error ? { statusError: live.error } : {})
+      }
+    })
   }
 
   private listClaude(projectPath: string | null, warnings: string[]): McpLibraryEntry[] {

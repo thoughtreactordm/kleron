@@ -93,6 +93,13 @@
               variant="subtle"
               size="sm"
             />
+            <UBadge
+              v-if="row.original.mcp"
+              :label="mcpBadgeLabel(row.original.mcp.state)"
+              :color="mcpBadgeColor(row.original.mcp.state)"
+              variant="subtle"
+              size="sm"
+            />
           </div>
           <p class="text-xs text-muted truncate">{{ row.original.detail }}</p>
         </div>
@@ -146,6 +153,38 @@
               }
             ]"
           />
+          <div
+            v-if="item.mcp"
+            class="flex flex-wrap items-center gap-2 text-xs text-muted"
+          >
+            <span class="font-medium text-default">Companion MCP</span>
+            <UBadge
+              :label="item.mcp.attribution"
+              color="primary"
+              variant="subtle"
+              size="sm"
+              class="font-mono"
+            />
+            <UBadge
+              :label="item.mcp.serverName"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="font-mono"
+            />
+            <UBadge
+              :label="mcpStatusLabel(item.mcp.state)"
+              :color="mcpBadgeColor(item.mcp.state)"
+              variant="subtle"
+              size="sm"
+            />
+            <span
+              v-if="item.mcp.error"
+              class="text-error truncate"
+            >
+              {{ item.mcp.error }}
+            </span>
+          </div>
           <WidgetPermissionList
             :grants="item.grants ?? []"
             :added="
@@ -243,7 +282,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
@@ -252,10 +291,14 @@ import { settingModel, useSettingsFields } from '@renderer/composables/useSettin
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
 import {
+  widgetHasMcpBackend,
   widgetHasPanelSurface,
+  widgetMcpAttribution,
+  widgetMcpServerName,
   type WidgetBackendConfig,
   type WidgetDevLink,
   type WidgetInstallSuccess,
+  type WidgetMcpStatusState,
   type WidgetProjectInfo
 } from '@shared/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -299,6 +342,13 @@ interface WidgetRow {
   grants?: string[]
   /** Custom v3 widgets: companion backend config for the Local Process alert (WS55). */
   backend?: WidgetBackendConfig
+  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution & status (WS55-7). */
+  mcp?: {
+    serverName: string
+    attribution: string
+    state: WidgetMcpStatusState
+    error?: string
+  }
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
   /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
@@ -307,9 +357,55 @@ interface WidgetRow {
   devLink?: WidgetDevLink
 }
 
+function mcpStatusLabel(state: WidgetMcpStatusState): string {
+  switch (state) {
+    case 'running':
+      return 'Running'
+    case 'starting':
+      return 'Starting'
+    case 'crashed':
+      return 'Crashed'
+    case 'revoked':
+      return 'Revoked'
+    default:
+      return 'Stopped'
+  }
+}
+
+function mcpBadgeLabel(state: WidgetMcpStatusState): string {
+  return `MCP · ${mcpStatusLabel(state)}`
+}
+
+function mcpBadgeColor(
+  state: WidgetMcpStatusState
+): 'success' | 'info' | 'neutral' | 'error' | 'warning' {
+  switch (state) {
+    case 'running':
+      return 'success'
+    case 'starting':
+      return 'info'
+    case 'crashed':
+      return 'error'
+    case 'revoked':
+      return 'warning'
+    default:
+      return 'neutral'
+  }
+}
+
 function widgetRow(w: WidgetInstance): WidgetRow {
   const m = w.manifest
   const custom = w.source === 'external'
+  const hasMcp = custom && widgetHasMcpBackend(m.backend)
+  const liveMcp = hasMcp ? widgetStore.mcpStatuses[m.id] : undefined
+  const mcpState: WidgetMcpStatusState =
+    w.approval?.state === 'changed'
+      ? 'revoked'
+      : !allowBackends.value || !widgetStore.isWidgetEnabled(m.id) || !!w.approval
+        ? liveMcp?.state === 'revoked'
+          ? 'revoked'
+          : 'stopped'
+        : (liveMcp?.state ?? 'stopped')
   return {
     id: m.id,
     kind: custom ? 'custom' : 'builtin',
@@ -333,11 +429,27 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     url: m.url,
     grants: custom ? widgetPermissionList(m.permissions, m.backend) : undefined,
     backend: custom ? m.backend : undefined,
+    mcp: hasMcp
+      ? {
+          serverName: widgetMcpServerName(m.id),
+          attribution: widgetMcpAttribution(m.id),
+          state: mcpState,
+          ...(liveMcp?.error && mcpState === 'crashed' ? { error: liveMcp.error } : {})
+        }
+      : undefined,
     approval: w.approval,
     project: w.project,
     devLink: w.devLink
   }
 }
+
+onMounted(() => {
+  for (const w of widgetStore.allWidgets) {
+    if (w.source === 'external' && widgetHasMcpBackend(w.manifest.backend)) {
+      void widgetStore.refreshMcpStatus(w.manifest.id)
+    }
+  }
+})
 
 /** The alert over a custom widget's permissions that leads to its consent step. */
 function reviewAlert(row: WidgetRow): { title: string; description: string } | null {

@@ -13,6 +13,7 @@ import {
   type WidgetDiscoveryResult,
   type WidgetInstallResult,
   type WidgetManifest,
+  type WidgetMcpStatus,
   type WidgetProjectInfo
 } from '../../shared/widgets'
 import type { LiveSpace } from '../../shared/spaces'
@@ -619,6 +620,11 @@ export function registerWidgetHandlers(): void {
       return widgetBackendManager.status(widgetId)
     }
   )
+  // WS55-7: companion MCP server status query.
+  handleIpc('widgets:mcpStatus', async (_e, widgetId: unknown): Promise<WidgetMcpStatus> => {
+    if (typeof widgetId !== 'string' || !widgetId) return { state: 'stopped' }
+    return widgetBackendManager.mcpStatus(widgetId)
+  })
 }
 
 // =============================================================================

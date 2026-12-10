@@ -3,7 +3,8 @@ import type {
   WidgetBackendStatusEvent,
   WidgetCallRequest,
   WidgetDevLinkRequest,
-  WidgetInstallRequest
+  WidgetInstallRequest,
+  WidgetMcpStatusEvent
 } from '../../shared/widgets'
 import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
 import { invokeIpc, onIpc } from '../ipc'
@@ -46,5 +47,9 @@ export const widgetsApi = {
   onWidgetsBackendEvent: (callback: (payload: WidgetBackendEvent) => void): (() => void) =>
     onIpc('widgets:backendEvent', callback),
   onWidgetsBackendStatus: (callback: (payload: WidgetBackendStatusEvent) => void): (() => void) =>
-    onIpc('widgets:backendStatus', callback)
+    onIpc('widgets:backendStatus', callback),
+  // WS55-7: companion MCP server status query & push stream.
+  widgetsMcpStatus: (widgetId: string) => invokeIpc('widgets:mcpStatus', widgetId),
+  onWidgetsMcpStatus: (callback: (payload: WidgetMcpStatusEvent) => void): (() => void) =>
+    onIpc('widgets:mcpStatus', callback)
 }

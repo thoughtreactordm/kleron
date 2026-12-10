@@ -221,6 +221,8 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
 /** A live Kleron MCP endpoint, as the agent is told about it. */
 export interface AcpMcpAttachment {
   server: McpServer
+  /** Additional Kleron-managed MCP servers (e.g. approved widget companions, WS55-7). */
+  extraServers?: McpServer[]
   /** Revoke the endpoint. Idempotent. */
   release(): void
 }

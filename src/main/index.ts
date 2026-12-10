@@ -47,7 +47,10 @@ import { kleronMcpService } from './services/KleronMcpService'
 import { agentSessionService } from './services/AgentSessionService'
 import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
-import { registerDelegateAgentLookup } from './services/delegate'
+import {
+  registerDelegateAgentLookup,
+  registerWidgetDelegateSessionOpener
+} from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
 import {
   registerDefaultBoardStorageResolver,
@@ -179,6 +182,7 @@ registerBroadcastTarget(function* () {
   for (const [, entry] of getPopoutWindows()) yield entry.win
 })
 registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
+registerWidgetDelegateSessionOpener((opts) => kleronMcpService.issueWidgetDelegateSession(opts))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
 registerDefaultBoardStorageResolver(() => settingsService.get('kanban.defaultBoardStorage'))

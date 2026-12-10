@@ -26,15 +26,23 @@
 import { spawn, type ChildProcess } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { createRepeatCollapser, createReportBudget } from '../../../shared/diagnostics'
 import { isWindows } from '../../../shared/platform'
 import type { SpaceId } from '../../../shared/spaces'
-import type {
-  WidgetBackendConfig,
-  WidgetBackendEvent,
-  WidgetBackendRuntime,
-  WidgetBackendStatus,
-  WidgetBackendStatusEvent
+import {
+  widgetHasMcpBackend,
+  widgetMcpAttribution,
+  widgetMcpServerName,
+  type WidgetBackendConfig,
+  type WidgetBackendEvent,
+  type WidgetBackendRuntime,
+  type WidgetBackendStatus,
+  type WidgetBackendStatusEvent,
+  type WidgetMcpStatus,
+  type WidgetMcpStatusEvent
 } from '../../../shared/widgets'
 import { resolveLoginShellPATH } from '../../platform/environment'
 import { resolveSpawnTarget } from '../../platform/executable'
@@ -76,7 +84,52 @@ export interface WidgetBackendManagerOptions {
   sourceEnv?: () => NodeJS.ProcessEnv
   emitEvent?: (payload: WidgetBackendEvent) => void
   emitStatus?: (payload: WidgetBackendStatusEvent) => void
+  emitMcpStatus?: (payload: WidgetMcpStatusEvent) => void
   resolveSystemNode?: (entryPath: string) => { command: string; args: string[]; path?: string }
+}
+
+/**
+ * Derived stdio launch descriptor for an approved, enabled widget companion
+ * declaring `backend.mcp` (WS55-7). Always confined inside the widget folder,
+ * with sanitized env and space scoping for project-local widgets.
+ */
+export interface WidgetMcpLaunchSpec {
+  widgetId: string
+  widgetName: string
+  /** Managed MCP server name exposed to agents (`widget-<id>`). */
+  serverName: string
+  /** Unambiguous attribution (`widget:<id>`). */
+  attribution: string
+  command: string
+  args: string[]
+  cwd: string
+  env: Record<string, string>
+  runtime: WidgetBackendRuntime
+  /** Relative manifest entry path (`backend.mcp.entry` or `backend.entry`). */
+  entry: string
+  /** Real, symlink-confined entry script path on disk. */
+  entryPath: string
+  /** True when `backend.mcp.entry` is used; false when `backend.entry --mcp` is used. */
+  dedicatedEntry: boolean
+  /** Sorted environment variable names passed to the companion MCP process. */
+  environmentNames: string[]
+  /** Owning space for project-local widgets; undefined for global/dev widgets. */
+  spaceId?: SpaceId
+  /** Human-readable origin path for display in Settings (`~/.kleron/widgets/<id>`, etc.). */
+  source: string
+}
+
+interface ManagedMcpBackend {
+  widgetId: string
+  spaceId?: SpaceId
+  configSignature: string
+  status: WidgetMcpStatus
+  client: Client | null
+  transport: StdioClientTransport | null
+  connectPromise: Promise<Client> | null
+  stopPromise: Promise<void> | null
+  stopping: boolean
+  stderrBuf: string
 }
 
 interface PendingRpc {
@@ -108,6 +161,8 @@ export interface SanitizedBackendEnvInput {
   widgetId: string
   dataDir: string
   runtime: WidgetBackendRuntime
+  /** Channel mode: `'rpc'` for widget UI JSON-RPC, `'mcp'` for stdio MCP server (D8). */
+  mode?: 'rpc' | 'mcp'
   allowlist?: readonly string[]
   sourceEnv?: NodeJS.ProcessEnv
   loginPath?: string | null
@@ -158,7 +213,7 @@ export function buildSanitizedBackendEnv(input: SanitizedBackendEnvInput): Recor
   // Kleron-owned variables always take precedence.
   env.KLERON_WIDGET_ID = input.widgetId
   env.KLERON_WIDGET_DATA_DIR = input.dataDir
-  env.KLERON_BACKEND_MODE = 'rpc'
+  env.KLERON_BACKEND_MODE = input.mode ?? 'rpc'
   if (input.runtime === 'node') {
     env.ELECTRON_RUN_AS_NODE = '1'
   }
@@ -193,6 +248,16 @@ function widgetWorkingDir(widgetId: string): string | null {
   }
 }
 
+function widgetMcpSourceLabel(widgetId: string): string {
+  const devLink = widgetRegistry.devLinkOf(widgetId)
+  if (devLink) return devLink.dir
+  if (widgetRegistry.projectOf(widgetId)) {
+    const folder = widgetId.replace(/--[0-9a-f]{8}$/, '')
+    return `.kleron/widgets/${folder}`
+  }
+  return `~/.kleron/widgets/${widgetId}`
+}
+
 export class WidgetBackendManager {
   private readonly defaultCallTimeoutMs: number
   private readonly maxCallTimeoutMs: number
@@ -204,6 +269,7 @@ export class WidgetBackendManager {
   private readonly sourceEnv: () => NodeJS.ProcessEnv
   private readonly emitEventFn: (payload: WidgetBackendEvent) => void
   private readonly emitStatusFn: (payload: WidgetBackendStatusEvent) => void
+  private readonly emitMcpStatusFn: (payload: WidgetMcpStatusEvent) => void
   private readonly resolveSystemNodeFn: (entryPath: string) => {
     command: string
     args: string[]
@@ -211,8 +277,12 @@ export class WidgetBackendManager {
   }
 
   private readonly entries = new Map<string, ManagedBackend>()
+  private readonly mcpEntries = new Map<string, ManagedMcpBackend>()
+  private readonly revokedMcpWidgets = new Set<string>()
   private readonly eventListeners = new Set<(payload: WidgetBackendEvent) => void>()
   private readonly statusListeners = new Set<(payload: WidgetBackendStatusEvent) => void>()
+  private readonly mcpStatusListeners = new Set<(payload: WidgetMcpStatusEvent) => void>()
+  private readonly mcpRegistryListeners = new Set<() => void>()
 
   // Diagnostics rate controls per docs/DIAGNOSTICS.md.
   private readonly crashCollapser = createRepeatCollapser(60_000)
@@ -232,6 +302,7 @@ export class WidgetBackendManager {
     this.sourceEnv = options.sourceEnv ?? (() => process.env)
     this.emitEventFn = options.emitEvent ?? ((p) => broadcast('widgets:backendEvent', p))
     this.emitStatusFn = options.emitStatus ?? ((p) => broadcast('widgets:backendStatus', p))
+    this.emitMcpStatusFn = options.emitMcpStatus ?? ((p) => broadcast('widgets:mcpStatus', p))
     this.resolveSystemNodeFn =
       options.resolveSystemNode ??
       ((entryPath) => {
@@ -294,6 +365,7 @@ export class WidgetBackendManager {
           if (nextAllow) {
             for (const id of lastDisabled) {
               if (!nextDisabled.has(id) && widgetRegistry.backendFor(id)) {
+                this.notifyMcpRegistryChanged()
                 void this.start(id).catch((err) => {
                   // surfaced via backend status and diagnostics
                   this.warnDiagnostic(
@@ -321,6 +393,18 @@ export class WidgetBackendManager {
   onStatus(listener: (payload: WidgetBackendStatusEvent) => void): () => void {
     this.statusListeners.add(listener)
     return () => this.statusListeners.delete(listener)
+  }
+
+  /** Subscribe to companion MCP server status changes (primarily for tests/observers). */
+  onMcpStatus(listener: (payload: WidgetMcpStatusEvent) => void): () => void {
+    this.mcpStatusListeners.add(listener)
+    return () => this.mcpStatusListeners.delete(listener)
+  }
+
+  /** Subscribe to companion MCP registration additions/withdrawals. */
+  onMcpRegistryChanged(listener: () => void): () => void {
+    this.mcpRegistryListeners.add(listener)
+    return () => this.mcpRegistryListeners.delete(listener)
   }
 
   private allowBackends(): boolean {
@@ -403,6 +487,25 @@ export class WidgetBackendManager {
         void this.stop(id, 'unloaded')
       }
     }
+
+    // Reconcile companion MCP entries: clear revoked markers for re-approved
+    // widgets and stop any running MCP process whose widget was unloaded,
+    // disabled, dropped `backend.mcp`, or changed its MCP launch config.
+    for (const id of widgetRegistry.listIds()) {
+      if (this.revokedMcpWidgets.has(id) && widgetHasMcpBackend(widgetRegistry.backendFor(id))) {
+        this.revokedMcpWidgets.delete(id)
+        this.emitMcpStatus({ widgetId: id, status: { state: 'stopped' } })
+      }
+    }
+    for (const [id, mcpEntry] of [...this.mcpEntries]) {
+      const spec = this.resolveMcpLaunchSpec(id)
+      if (!spec) {
+        void this.stopMcp(id, 'unloaded')
+      } else if (mcpEntry.configSignature !== this.mcpConfigSignature(spec)) {
+        void this.stopMcp(id, 'config-changed')
+      }
+    }
+    this.notifyMcpRegistryChanged()
   }
 
   /** Current lifecycle status for `widgetId`. */
@@ -477,6 +580,249 @@ export class WidgetBackendManager {
     const entry = this.entries.get(widgetId)
     if (entry) entry.consecutiveCrashes = 0
     return this.start(widgetId)
+  }
+
+  // ===========================================================================
+  // Companion MCP launch specs & managed stdio client lifecycle (WS55-7)
+  // ===========================================================================
+
+  /**
+   * Derive the confined stdio launch spec for an approved, enabled widget with
+   * `backend.mcp` enabled and `widgets.allowBackends === true`. Returns null
+   * whenever any security gate, kill switch, confinement, or trust check fails.
+   */
+  resolveMcpLaunchSpec(widgetId: string): WidgetMcpLaunchSpec | null {
+    if (!isValidWidgetId(widgetId)) return null
+    if (!this.allowBackends()) return null
+    if (!widgetRegistry.verify(widgetId)) return null
+    const manifest = widgetRegistry.get(widgetId)
+    const backend = widgetRegistry.backendFor(widgetId)
+    if (!manifest || !backend || !widgetHasMcpBackend(backend)) return null
+    if (!isWidgetEnabled(widgetId)) return null
+
+    const dedicatedEntry =
+      typeof backend.mcp === 'object' &&
+      backend.mcp !== null &&
+      typeof backend.mcp.entry === 'string' &&
+      backend.mcp.entry.length > 0
+    const relEntry = dedicatedEntry
+      ? ((backend.mcp as { entry: string }).entry as string)
+      : backend.entry
+    const entryPath = resolveWidgetBackendEntry(widgetId, relEntry)
+    if (!entryPath) return null
+    try {
+      if (!fs.statSync(entryPath).isFile()) return null
+    } catch {
+      // missing MCP entrypoint fails closed
+      return null
+    }
+
+    const cwd = widgetWorkingDir(widgetId)
+    if (!cwd) return null
+
+    const runtime: WidgetBackendRuntime = backend.runtime ?? 'node'
+    const dataDir = widgetDataDir(widgetId)
+    let command: string
+    let args: string[]
+    let loginPath: string | undefined
+
+    if (runtime === 'system-node') {
+      const resolved = this.resolveSystemNodeFn(entryPath)
+      command = resolved.command
+      args = dedicatedEntry ? [...resolved.args] : [...resolved.args, '--mcp']
+      loginPath = resolved.path
+    } else {
+      command = process.execPath
+      args = dedicatedEntry ? [entryPath] : [entryPath, '--mcp']
+    }
+
+    const env = buildSanitizedBackendEnv({
+      widgetId,
+      dataDir,
+      runtime,
+      mode: 'mcp',
+      allowlist: backend.env,
+      sourceEnv: this.sourceEnv(),
+      loginPath
+    })
+    const spaceId = widgetRegistry.projectOf(widgetId)?.spaceId
+
+    return {
+      widgetId,
+      widgetName: manifest.name || widgetId,
+      serverName: widgetMcpServerName(widgetId),
+      attribution: widgetMcpAttribution(widgetId),
+      command,
+      args,
+      cwd,
+      env,
+      runtime,
+      entry: relEntry,
+      entryPath,
+      dedicatedEntry,
+      environmentNames: Object.keys(env).sort(),
+      ...(spaceId !== undefined ? { spaceId } : {}),
+      source: widgetMcpSourceLabel(widgetId)
+    }
+  }
+
+  /**
+   * All active, approved widget MCP servers visible to `spaceId`.
+   * Project-local widget MCP servers are strictly scoped to their owning space;
+   * global and dev-linked widget MCP servers are available across all spaces.
+   */
+  listMcpLaunchSpecs(spaceId?: SpaceId | null): WidgetMcpLaunchSpec[] {
+    if (!this.allowBackends()) return []
+    const specs: WidgetMcpLaunchSpec[] = []
+    for (const id of widgetRegistry.listIds()) {
+      const spec = this.resolveMcpLaunchSpec(id)
+      if (!spec) continue
+      if (spec.spaceId !== undefined && spec.spaceId !== spaceId) continue
+      specs.push(spec)
+    }
+    specs.sort((a, b) => a.widgetId.localeCompare(b.widgetId))
+    return specs
+  }
+
+  /**
+   * Re-verify trust, enabled state, kill switch, and space scoping for a
+   * companion MCP request. Withdraws any running MCP process if no longer valid.
+   */
+  verifyMcpAccess(widgetId: string, spaceId?: SpaceId | null): WidgetMcpLaunchSpec | null {
+    const spec = this.resolveMcpLaunchSpec(widgetId)
+    if (!spec) {
+      if (this.mcpEntries.has(widgetId)) {
+        void this.stopMcp(widgetId, this.allowBackends() ? 'revoked' : 'kill-switch')
+      }
+      return null
+    }
+    if (spec.spaceId !== undefined && spec.spaceId !== spaceId) return null
+    return spec
+  }
+
+  /** Current lifecycle status for `widgetId`'s companion MCP server. */
+  mcpStatus(widgetId: string): WidgetMcpStatus {
+    if (!isValidWidgetId(widgetId)) return { state: 'stopped' }
+    if (this.revokedMcpWidgets.has(widgetId)) return { state: 'revoked' }
+    if (!this.allowBackends()) {
+      if (this.mcpEntries.has(widgetId)) void this.stopMcp(widgetId, 'kill-switch')
+      return { state: 'stopped' }
+    }
+    if (!widgetRegistry.verify(widgetId)) {
+      if (this.mcpEntries.has(widgetId)) void this.stopMcp(widgetId, 'revoked')
+      return this.revokedMcpWidgets.has(widgetId) ? { state: 'revoked' } : { state: 'stopped' }
+    }
+    if (!widgetHasMcpBackend(widgetRegistry.backendFor(widgetId))) return { state: 'stopped' }
+    const entry = this.mcpEntries.get(widgetId)
+    return entry ? { ...entry.status } : { state: 'stopped' }
+  }
+
+  /** List tools advertised by `widgetId`'s companion MCP server (lazy-starts stdio process). */
+  async listMcpTools(widgetId: string, spaceId?: SpaceId | null): Promise<Tool[]> {
+    const spec = this.verifyMcpAccess(widgetId, spaceId)
+    if (!spec) throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} is unavailable`)
+    const client = await this.ensureMcpClient(spec)
+    // Re-check after connect in case trust/settings changed mid-handshake.
+    if (!this.verifyMcpAccess(widgetId, spaceId)) {
+      await this.stopMcp(widgetId, 'revoked')
+      throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} was withdrawn`)
+    }
+    const result = await client.listTools()
+    return result.tools ?? []
+  }
+
+  /** Invoke a tool on `widgetId`'s companion MCP server after re-verifying access. */
+  async callMcpTool(
+    widgetId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    spaceId?: SpaceId | null
+  ): Promise<CallToolResult> {
+    const spec = this.verifyMcpAccess(widgetId, spaceId)
+    if (!spec) throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} is unavailable`)
+    const client = await this.ensureMcpClient(spec)
+    if (!this.verifyMcpAccess(widgetId, spaceId)) {
+      await this.stopMcp(widgetId, 'revoked')
+      throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} was withdrawn`)
+    }
+    const result = await client.callTool({ name: toolName, arguments: args })
+    return result as CallToolResult
+  }
+
+  /** Stop and withdraw `widgetId`'s companion MCP process immediately. */
+  async stopMcp(widgetId: string, reason = 'stopped'): Promise<void> {
+    const entry = this.mcpEntries.get(widgetId)
+    const spaceId = entry?.spaceId ?? widgetRegistry.projectOf(widgetId)?.spaceId ?? null
+
+    if (reason === 'revoked') {
+      this.revokedMcpWidgets.add(widgetId)
+    } else if (reason === 'restart') {
+      this.revokedMcpWidgets.delete(widgetId)
+    }
+
+    if (!entry) {
+      if (reason === 'revoked') {
+        console.info('[widget-backend] companion MCP server withdrawn', {
+          widgetId,
+          spaceId,
+          reason
+        })
+        this.emitMcpStatus({ widgetId, status: { state: 'revoked' } })
+        this.notifyMcpRegistryChanged()
+      }
+      return
+    }
+    if (entry.stopPromise) return entry.stopPromise
+
+    const run = (async (): Promise<void> => {
+      entry.stopping = true
+      const client = entry.client
+      const transport = entry.transport
+      entry.client = null
+      entry.transport = null
+      entry.connectPromise = null
+
+      try {
+        if (client) await client.close()
+        else if (transport) await transport.close()
+      } catch (err) {
+        // best-effort teardown; log diagnostic warning
+        this.warnDiagnostic(
+          'error closing companion MCP transport',
+          { widgetId, spaceId, error: err instanceof Error ? err.message : String(err) },
+          `mcp-close:${widgetId}`
+        )
+      }
+
+      this.flushMcpStderr(entry)
+      entry.stopping = false
+      entry.stopPromise = null
+
+      const nextStatus: WidgetMcpStatus =
+        reason === 'revoked' ? { state: 'revoked' } : { state: 'stopped' }
+      this.setMcpStatus(entry, nextStatus)
+      recordWidgetBackendLog(widgetId, 'info', `companion MCP server stopped (${reason})`)
+      console.info('[widget-backend] companion MCP server withdrawn', {
+        widgetId,
+        spaceId,
+        reason
+      })
+
+      if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
+        this.mcpEntries.delete(widgetId)
+      }
+      this.notifyMcpRegistryChanged()
+    })()
+
+    entry.stopPromise = run
+    return run
+  }
+
+  /** Stop every running companion MCP process. */
+  async stopAllMcp(reason = 'shutdown'): Promise<void> {
+    const ids = [...this.mcpEntries.keys()]
+    await Promise.all(ids.map((id) => this.stopMcp(id, reason)))
+    this.notifyMcpRegistryChanged()
   }
 
   /**
@@ -566,11 +912,18 @@ export class WidgetBackendManager {
     })
   }
 
-  /** Cleanly stop one companion process (`SIGTERM` → grace timeout → `SIGKILL`). */
+  /** Cleanly stop one companion process (`SIGTERM` → grace timeout → `SIGKILL`) and its MCP process. */
   async stop(widgetId: string, reason = 'stopped'): Promise<void> {
+    const mcpStop = this.stopMcp(widgetId, reason)
     const entry = this.entries.get(widgetId)
-    if (!entry) return
-    if (entry.stopPromise) return entry.stopPromise
+    if (!entry) {
+      await mcpStop
+      return
+    }
+    if (entry.stopPromise) {
+      await Promise.all([entry.stopPromise, mcpStop])
+      return
+    }
 
     const run = (async (): Promise<void> => {
       if (entry.restartTimer) {
@@ -603,23 +956,27 @@ export class WidgetBackendManager {
     })()
 
     entry.stopPromise = run
-    return run
+    await Promise.all([run, mcpStop])
   }
 
-  /** Stop every project-local companion belonging to `spaceId`. */
+  /** Stop every project-local companion (RPC + MCP) belonging to `spaceId`. */
   async stopForSpace(spaceId: SpaceId): Promise<void> {
-    const ids: string[] = []
+    const ids = new Set<string>()
     for (const [id, entry] of this.entries) {
       const projectSpace = entry.spaceId ?? widgetRegistry.projectOf(id)?.spaceId
-      if (projectSpace === spaceId) ids.push(id)
+      if (projectSpace === spaceId) ids.add(id)
     }
-    await Promise.all(ids.map((id) => this.stop(id, 'space-closed')))
+    for (const [id, entry] of this.mcpEntries) {
+      const projectSpace = entry.spaceId ?? widgetRegistry.projectOf(id)?.spaceId
+      if (projectSpace === spaceId) ids.add(id)
+    }
+    await Promise.all([...ids].map((id) => this.stop(id, 'space-closed')))
   }
 
-  /** Stop every running or backing-off companion process. */
+  /** Stop every running or backing-off companion process (RPC + MCP). */
   async stopAll(reason = 'shutdown'): Promise<void> {
-    const ids = [...this.entries.keys()]
-    await Promise.all(ids.map((id) => this.stop(id, reason)))
+    const ids = new Set<string>([...this.entries.keys(), ...this.mcpEntries.keys()])
+    await Promise.all([...ids].map((id) => this.stop(id, reason)))
   }
 
   /** Tear down watchers and stop all running processes (used in tests and shutdown). */
@@ -629,6 +986,8 @@ export class WidgetBackendManager {
     this.installed = false
     await this.stopAll('dispose')
     this.entries.clear()
+    this.mcpEntries.clear()
+    this.revokedMcpWidgets.clear()
   }
 
   // ===========================================================================
@@ -1130,6 +1489,225 @@ export class WidgetBackendManager {
       ...data,
       ...(collapsed.repeats > 0 ? { repeats: collapsed.repeats } : {})
     })
+  }
+
+  // ===========================================================================
+  // Companion MCP internals (WS55-7)
+  // ===========================================================================
+
+  private mcpConfigSignature(spec: WidgetMcpLaunchSpec): string {
+    return JSON.stringify({
+      command: spec.command,
+      args: spec.args,
+      cwd: spec.cwd,
+      env: spec.env
+    })
+  }
+
+  private async ensureMcpClient(spec: WidgetMcpLaunchSpec): Promise<Client> {
+    const { widgetId } = spec
+    const sig = this.mcpConfigSignature(spec)
+    let entry = this.mcpEntries.get(widgetId)
+
+    if (entry) {
+      if (entry.client && entry.status.state === 'running' && entry.configSignature === sig) {
+        return entry.client
+      }
+      if (entry.connectPromise && entry.configSignature === sig) {
+        return entry.connectPromise
+      }
+      if (entry.client || entry.transport) {
+        await this.stopMcp(widgetId, 'config-changed')
+        entry = this.mcpEntries.get(widgetId)
+      }
+    }
+
+    if (!entry) {
+      entry = {
+        widgetId,
+        spaceId: spec.spaceId,
+        configSignature: sig,
+        status: { state: 'stopped' },
+        client: null,
+        transport: null,
+        connectPromise: null,
+        stopPromise: null,
+        stopping: false,
+        stderrBuf: ''
+      }
+      this.mcpEntries.set(widgetId, entry)
+    } else {
+      entry.spaceId = spec.spaceId
+      entry.configSignature = sig
+      entry.stderrBuf = ''
+    }
+
+    const managed = entry
+    this.revokedMcpWidgets.delete(widgetId)
+    this.setMcpStatus(managed, { state: 'starting' })
+
+    const connect = (async (): Promise<Client> => {
+      try {
+        fs.mkdirSync(widgetDataDir(widgetId), { recursive: true })
+      } catch (err) {
+        // non-fatal: companion MCP may still operate read-only without pre-created dataDir
+        this.warnDiagnostic(
+          'could not pre-create widget data dir for MCP companion',
+          {
+            widgetId,
+            spaceId: spec.spaceId ?? null,
+            error: err instanceof Error ? err.message : String(err)
+          },
+          `mcp-datadir:${widgetId}`
+        )
+      }
+
+      const transport = new StdioClientTransport({
+        command: spec.command,
+        args: spec.args,
+        env: spec.env,
+        cwd: spec.cwd,
+        stderr: 'pipe'
+      })
+
+      // Attach stderr listener before start() so early startup logs are never lost.
+      transport.stderr?.on('data', (chunk: Buffer | string) => {
+        const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+        this.handleMcpStderr(managed, text)
+      })
+
+      const client = new Client({
+        name: 'kleron-widget-mcp-bridge',
+        version: '1.0.0'
+      })
+
+      managed.transport = transport
+      managed.client = client
+      managed.stopping = false
+
+      transport.onerror = (err) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        recordWidgetBackendLog(widgetId, 'error', `companion MCP error: ${msg}`)
+        this.warnDiagnostic(
+          'companion MCP transport error',
+          { widgetId, spaceId: spec.spaceId ?? null, error: msg },
+          `mcp-error:${widgetId}`
+        )
+      }
+
+      transport.onclose = () => {
+        if (managed.transport !== transport) return
+        this.flushMcpStderr(managed)
+        managed.client = null
+        managed.transport = null
+        managed.connectPromise = null
+        if (managed.stopping) return
+        const msg = 'companion MCP process exited unexpectedly'
+        recordWidgetBackendLog(widgetId, 'error', msg)
+        this.warnDiagnostic(
+          msg,
+          { widgetId, spaceId: spec.spaceId ?? null },
+          `mcp-exit:${widgetId}`
+        )
+        this.setMcpStatus(managed, { state: 'crashed', error: msg })
+      }
+
+      recordWidgetBackendLog(
+        widgetId,
+        'info',
+        `starting companion MCP server (${spec.runtime}: ${spec.entry}${spec.dedicatedEntry ? '' : ' --mcp'})`
+      )
+      console.info('[widget-backend] spawning companion MCP server', {
+        widgetId,
+        spaceId: spec.spaceId ?? null,
+        serverName: spec.serverName,
+        runtime: spec.runtime,
+        entry: spec.entry,
+        dedicatedEntry: spec.dedicatedEntry
+      })
+
+      try {
+        await client.connect(transport)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        this.flushMcpStderr(managed)
+        try {
+          await transport.close()
+        } catch {
+          // transport already closed or never spawned
+        }
+        if (managed.transport === transport) {
+          managed.client = null
+          managed.transport = null
+          managed.connectPromise = null
+        }
+        if (!managed.stopping) {
+          recordWidgetBackendLog(widgetId, 'error', `companion MCP failed to start: ${msg}`)
+          this.warnDiagnostic(
+            'companion MCP failed to start',
+            { widgetId, spaceId: spec.spaceId ?? null, error: msg },
+            `mcp-start:${widgetId}`
+          )
+          this.setMcpStatus(managed, { state: 'crashed', error: msg })
+        }
+        throw new Error(`Widget MCP server ${spec.attribution} failed to start: ${msg}`)
+      }
+
+      if (managed.transport !== transport || managed.stopping) {
+        try {
+          await client.close()
+        } catch {
+          // already closed
+        }
+        throw new Error(`Widget MCP server ${spec.attribution} was stopped while starting`)
+      }
+
+      managed.connectPromise = null
+      this.setMcpStatus(managed, { state: 'running' })
+      recordWidgetBackendLog(
+        widgetId,
+        'info',
+        `companion MCP server running (${spec.serverName}, pid ${transport.pid ?? 'unknown'})`
+      )
+      return client
+    })()
+
+    managed.connectPromise = connect
+    return connect
+  }
+
+  private handleMcpStderr(entry: ManagedMcpBackend, chunk: string): void {
+    entry.stderrBuf += chunk
+    if (Buffer.byteLength(entry.stderrBuf, 'utf8') > MAX_STDOUT_BUFFER_BYTES) {
+      entry.stderrBuf = entry.stderrBuf.slice(-4096)
+    }
+    let nl: number
+    while ((nl = entry.stderrBuf.indexOf('\n')) !== -1) {
+      const line = entry.stderrBuf.slice(0, nl).replace(/\r$/, '')
+      entry.stderrBuf = entry.stderrBuf.slice(nl + 1)
+      if (line.length > 0) recordWidgetBackendLog(entry.widgetId, 'error', line)
+    }
+  }
+
+  private flushMcpStderr(entry: ManagedMcpBackend): void {
+    const err = entry.stderrBuf.replace(/\r$/, '')
+    entry.stderrBuf = ''
+    if (err.length > 0) recordWidgetBackendLog(entry.widgetId, 'error', err)
+  }
+
+  private setMcpStatus(entry: ManagedMcpBackend, next: WidgetMcpStatus): void {
+    if (entry.status.state === next.state && entry.status.error === next.error) return
+    entry.status = next
+    this.emitMcpStatus({ widgetId: entry.widgetId, status: { ...next } })
+  }
+
+  private emitMcpStatus(event: WidgetMcpStatusEvent): void {
+    this.emitMcpStatusFn(event)
+    for (const listener of this.mcpStatusListeners) listener(event)
+  }
+
+  private notifyMcpRegistryChanged(): void {
+    for (const listener of this.mcpRegistryListeners) listener()
   }
 }
 

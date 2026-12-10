@@ -181,6 +181,7 @@ export const delegate = defineTool({
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
+      requestDecision: ctx.requestDecision,
       model,
       prompt: args.prompt,
       files: args.files,

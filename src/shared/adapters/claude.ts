@@ -29,11 +29,16 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
   },
   mcpInjection: {
     kind: 'claude-mcp-config',
-    buildArgs: (endpoint: KleronMcpEndpoint): string[] => [
-      '--mcp-config',
-      endpoint.configFilePath ??
-        JSON.stringify({ mcpServers: { kleron: { type: 'http', url: endpoint.url } } })
-    ],
+    buildArgs: (endpoint: KleronMcpEndpoint): string[] => {
+      if (endpoint.configFilePath) return ['--mcp-config', endpoint.configFilePath]
+      const mcpServers: Record<string, { type: 'http'; url: string }> = {
+        kleron: { type: 'http', url: endpoint.url }
+      }
+      for (const ws of endpoint.widgetServers ?? []) {
+        mcpServers[ws.serverName] = { type: 'http', url: ws.url }
+      }
+      return ['--mcp-config', JSON.stringify({ mcpServers })]
+    },
     // Blocking parity tools (kleron_ask_user, plan approval) hold their MCP
     // call open while the user responds — raise the CLI's per-tool timeout
     // well past the app-side interaction timeout (ms).

@@ -155,6 +155,44 @@ export interface WidgetBackendStatusEvent {
   status: WidgetBackendStatus
 }
 
+/** Prefix for Kleron-managed companion MCP server names (`widget-<id>`). */
+export const WIDGET_MCP_SERVER_PREFIX = 'widget-'
+
+/** Managed MCP server name exposed to agents (`widget-<id>`). */
+export function widgetMcpServerName(widgetId: string): string {
+  return `${WIDGET_MCP_SERVER_PREFIX}${widgetId}`
+}
+
+/** Unambiguous attribution string for a widget companion MCP server (`widget:<id>`). */
+export function widgetMcpAttribution(widgetId: string): string {
+  return `widget:${widgetId}`
+}
+
+/** Extract the owning widget id from a managed MCP server name (`widget-<id>`), else null. */
+export function widgetIdFromMcpServerName(serverName: string): string | null {
+  if (!serverName.startsWith(WIDGET_MCP_SERVER_PREFIX)) return null
+  const id = serverName.slice(WIDGET_MCP_SERVER_PREFIX.length)
+  return WIDGET_ID_PATTERN.test(id) ? id : null
+}
+
+/** True when a widget's backend block opts into exposing a companion MCP server. */
+export function widgetHasMcpBackend(backend: WidgetBackendConfig | undefined): boolean {
+  if (!backend || backend.mcp === undefined || backend.mcp === false) return false
+  return backend.mcp === true || typeof backend.mcp === 'object'
+}
+
+export type WidgetMcpStatusState = 'stopped' | 'starting' | 'running' | 'crashed' | 'revoked'
+
+export interface WidgetMcpStatus {
+  state: WidgetMcpStatusState
+  error?: string
+}
+
+export interface WidgetMcpStatusEvent {
+  widgetId: string
+  status: WidgetMcpStatus
+}
+
 export interface WidgetCommandConfig {
   id: string
   title: string

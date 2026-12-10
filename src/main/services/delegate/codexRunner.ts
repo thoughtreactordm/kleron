@@ -140,12 +140,16 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
       params.cwd,
       params.shellHook?.args,
       params.toolless === true,
-      params.writable === true
+      params.writable === true,
+      params.toolless ? [] : (params.mcpArgs ?? [])
     ),
     model: params.model,
     stdin: composeCliMessage(params),
     cwd: params.cwd,
-    env: params.shellHook?.env,
+    env:
+      params.shellHook?.env || params.mcpEnv
+        ? { ...params.shellHook?.env, ...params.mcpEnv }
+        : undefined,
     timeoutMs: params.timeoutMs,
     idleTimeoutMs: params.idleTimeoutMs,
     signal: params.signal,

@@ -231,7 +231,9 @@ import type {
   WidgetDevLinkRequest,
   WidgetDiscoveryResult,
   WidgetInstallRequest,
-  WidgetInstallResult
+  WidgetInstallResult,
+  WidgetMcpStatus,
+  WidgetMcpStatusEvent
 } from '../widgets'
 import type {
   WidgetScaffoldDraft,
@@ -946,6 +948,8 @@ export interface IpcInvokeMap {
   // WS55-6: companion backend lifecycle control & status query.
   'widgets:restartBackend': (widgetId: string) => WidgetBackendStatus
   'widgets:backendStatus': (widgetId: string) => WidgetBackendStatus
+  // WS55-7: companion MCP server lifecycle status query.
+  'widgets:mcpStatus': (widgetId: string) => WidgetMcpStatus
 
   // wiki
   'wiki:list': () => WikiDoc[]
@@ -1162,6 +1166,8 @@ export interface IpcEventMap {
   'widgets:backendEvent': (payload: WidgetBackendEvent) => void
   /** A companion backend changed lifecycle state (WS55-6). */
   'widgets:backendStatus': (payload: WidgetBackendStatusEvent) => void
+  /** A companion MCP server changed lifecycle state (WS55-7). */
+  'widgets:mcpStatus': (payload: WidgetMcpStatusEvent) => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void

@@ -16,7 +16,18 @@ import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { secretsReady } from '../secretsHost'
-import { getCurrentProjectPath } from '../projectState'
+import {
+  getCurrentProjectPath,
+  getVisibleSpaceId,
+  spaceIdForPmRoot,
+  spacesOwningRoot
+} from '../projectState'
+import { widgetBackendManager } from '../widgets/WidgetBackendManager'
+import { CURSOR_MCP_URL_ENV } from '../../../shared/adapters/cursor'
+import type { KleronMcpEndpoint, WidgetMcpEndpoint } from '../../../shared/adapters/types'
+import type { SpaceId } from '../../../shared/spaces'
+import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared/widgets'
+import type { ToolDefinition } from '../../adapters/http-agentic/request'
 import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
 import { ollamaRuntimeFor } from '../ollamaRuntime'
@@ -43,7 +54,11 @@ import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
-import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
+import {
+  DelegateJobService,
+  type DelegateDecisionFn,
+  type DelegateJobRecord
+} from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { delegateAvailability, routeDeps } from './roster'
@@ -98,6 +113,10 @@ export interface RunDelegateOptions {
   id: string
   /** The job's id (`DelegateJobService`), written on every diagnostics line. */
   jobId?: string
+  /** Parent conversation id for approval-gated companion widget MCP tools. */
+  conversationId?: string
+  /** Parent conversation approval gate for companion widget MCP tools (WS55-7). */
+  requestDecision?: DelegateDecisionFn
   prompt: string
   /** Project-relative files preloaded into the delegate's context. */
   files?: string[]
@@ -381,6 +400,286 @@ function delegateKeepAlive(): string | number | undefined {
   }
 }
 
+/** Resolve the owning space id for scoping project-local widget MCP servers in a delegate. */
+function resolveDelegateSpaceId(projectRoot?: string, cwd?: string): SpaceId | null {
+  if (projectRoot) {
+    const byPm = spaceIdForPmRoot(projectRoot)
+    if (byPm) return byPm
+  }
+  if (cwd) {
+    const byPm = spaceIdForPmRoot(cwd)
+    if (byPm) return byPm
+    const owning = spacesOwningRoot(cwd).spaceIds
+    if (owning.length > 0) return owning[0]
+  }
+  return getVisibleSpaceId()
+}
+
+function delegateMcpEnabled(): boolean {
+  try {
+    return settingsService.get('agents.mcp.enabled') !== false
+  } catch {
+    // settings unreadable in early boot/tests: default off for safety
+    return false
+  }
+}
+
+interface DelegateWidgetMcpAttachment {
+  mcpArgs?: string[]
+  mcpEnv?: Record<string, string>
+  mcpAllowedTools?: string[]
+  acpMcpServers?: Array<{ type: 'http'; name: string; url: string; headers: [] }>
+  close(): Promise<void>
+}
+
+/** Late-bound seam into `kleronMcpService.issueWidgetDelegateSession` (breaks delegate ↔ KleronMcpService cycle). */
+export type WidgetDelegateSessionOpener = (opts: {
+  conversationId: string
+  brand: AgentBrand
+  spaceId: SpaceId | null
+  requestDecision: (req: {
+    toolName: string
+    toolInput: Record<string, unknown>
+    message: string
+  }) => Promise<{ requestId: string; behavior: 'allow' | 'deny'; message?: string }>
+  wantsConfigFile?: boolean
+}) => Promise<{
+  endpoint: KleronMcpEndpoint
+  widgetServers: WidgetMcpEndpoint[]
+  revoke(): void
+} | null>
+
+let widgetDelegateSessionOpener: WidgetDelegateSessionOpener | null = null
+
+export function registerWidgetDelegateSessionOpener(opener: WidgetDelegateSessionOpener): void {
+  widgetDelegateSessionOpener = opener
+}
+
+/**
+ * Attach scoped, approval-gated companion widget MCP servers to an eligible
+ * CLI or Antigravity delegate (WS55-7). Best-effort: a bridge error never
+ * blocks the delegate run itself.
+ */
+async function attachDelegateWidgetMcp(opts: {
+  brand: 'claude' | 'codex' | 'cursor' | 'antigravity'
+  conversationId: string
+  spaceId: SpaceId | null
+  requestDecision: DelegateDecisionFn
+}): Promise<DelegateWidgetMcpAttachment | null> {
+  if (!widgetDelegateSessionOpener) return null
+  const adapterBrand: AgentBrand = opts.brand === 'codex' ? 'openai' : opts.brand
+  let session: Awaited<ReturnType<WidgetDelegateSessionOpener>>
+  try {
+    session = await widgetDelegateSessionOpener({
+      conversationId: opts.conversationId,
+      brand: adapterBrand,
+      spaceId: opts.spaceId,
+      requestDecision: async (req) => {
+        const res = await opts.requestDecision(req)
+        return { requestId: '', behavior: res.behavior, message: res.message }
+      },
+      wantsConfigFile: opts.brand === 'claude'
+    })
+  } catch (err) {
+    console.warn('[widget-backend] failed to attach companion MCP to delegate', {
+      brand: opts.brand,
+      spaceId: opts.spaceId,
+      error: err instanceof Error ? err.message : String(err)
+    })
+    return null
+  }
+  if (!session) return null
+
+  const { endpoint, widgetServers, revoke } = session
+
+  if (opts.brand === 'claude') {
+    return {
+      mcpArgs: endpoint.configFilePath ? ['--mcp-config', endpoint.configFilePath] : [],
+      // Claude `-p` headless denies MCP tools unless listed in `--allowedTools`;
+      // KleronMcpService enforces `requestDecision` on every single `tools/call`.
+      mcpAllowedTools: widgetServers.map((ws) => `mcp__${ws.serverName}__*`),
+      mcpEnv: { MCP_TOOL_TIMEOUT: String(4 * 60 * 60 * 1000) },
+      close: async () => revoke()
+    }
+  }
+
+  if (opts.brand === 'codex') {
+    const mcpArgs: string[] = []
+    for (const ws of widgetServers) {
+      mcpArgs.push(
+        '-c',
+        `mcp_servers.${ws.serverName}.url="${ws.headerAuthUrl}"`,
+        '-c',
+        `mcp_servers.${ws.serverName}.bearer_token_env_var="KLERON_MCP_TOKEN"`,
+        '-c',
+        `mcp_servers.${ws.serverName}.tool_timeout_sec=14400`
+      )
+    }
+    return {
+      mcpArgs,
+      mcpEnv: { KLERON_MCP_TOKEN: endpoint.bearerToken },
+      close: async () => revoke()
+    }
+  }
+
+  if (opts.brand === 'cursor') {
+    const pluginDir = join(
+      app.getPath('userData'),
+      'cursor-plugins',
+      `kleron-delegate-widgets-${endpoint.sessionToken}`
+    )
+    const mcpServers: Record<string, { url: string }> = {}
+    for (const ws of widgetServers) {
+      mcpServers[ws.serverName] = { url: `\${env:${CURSOR_MCP_URL_ENV}}/widget/${ws.widgetId}` }
+    }
+    try {
+      await fs.mkdir(join(pluginDir, '.cursor-plugin'), { recursive: true })
+      await fs.writeFile(
+        join(pluginDir, '.cursor-plugin', 'plugin.json'),
+        JSON.stringify({
+          name: 'kleron-delegate-widget-mcp',
+          version: '1.0.0',
+          description: 'Attaches approved Kleron widget companion MCP servers to a delegate.'
+        }),
+        'utf-8'
+      )
+      await fs.writeFile(join(pluginDir, 'mcp.json'), JSON.stringify({ mcpServers }), 'utf-8')
+    } catch (err) {
+      revoke()
+      console.warn('[widget-backend] failed to write Cursor delegate MCP plugin', {
+        spaceId: opts.spaceId,
+        error: err instanceof Error ? err.message : String(err)
+      })
+      return null
+    }
+    return {
+      mcpArgs: ['--approve-mcps', '--plugin-dir', pluginDir],
+      mcpEnv: { [CURSOR_MCP_URL_ENV]: endpoint.url },
+      close: async () => {
+        revoke()
+        await fs.rm(pluginDir, { recursive: true, force: true }).catch(() => {
+          // best-effort cleanup of temp delegate plugin dir
+        })
+      }
+    }
+  }
+
+  return {
+    acpMcpServers: widgetServers.map((ws) => ({
+      type: 'http' as const,
+      name: ws.serverName,
+      url: ws.url,
+      headers: []
+    })),
+    close: async () => revoke()
+  }
+}
+
+const WIDGET_MCP_TOOL_RE = /^mcp__(widget-[a-z][a-z0-9-]*)__(.+)$/
+
+/**
+ * Discover active companion widget MCP tools for an HTTP-agentic (KRA) delegate.
+ * Best-effort per widget so one failing companion never blocks the delegate.
+ */
+async function discoverKraWidgetTools(spaceId: SpaceId | null): Promise<{
+  tools: ToolDefinition[]
+  widgetNames: Map<string, string>
+}> {
+  const specs = widgetBackendManager.listMcpLaunchSpecs(spaceId)
+  const tools: ToolDefinition[] = []
+  const widgetNames = new Map<string, string>()
+
+  for (const spec of specs) {
+    widgetNames.set(spec.widgetId, spec.widgetName)
+    try {
+      const mcpTools = await widgetBackendManager.listMcpTools(spec.widgetId, spaceId)
+      for (const tool of mcpTools) {
+        tools.push({
+          type: 'function',
+          function: {
+            name: `mcp__${spec.serverName}__${tool.name}`,
+            description: `[${spec.attribution}] ${tool.description ?? tool.name}`,
+            parameters: (tool.inputSchema ?? {
+              type: 'object',
+              properties: {}
+            }) as Record<string, unknown>
+          }
+        })
+      }
+    } catch (err) {
+      console.warn('[widget-backend] failed to list companion MCP tools for delegate', {
+        widgetId: spec.widgetId,
+        spaceId,
+        error: err instanceof Error ? err.message : String(err)
+      })
+    }
+  }
+  return { tools, widgetNames }
+}
+
+/** Invoke a companion widget MCP tool for a KRA delegate, strictly approval-gated. */
+async function invokeKraWidgetTool(
+  call: ToolCall,
+  spaceId: SpaceId | null,
+  widgetNames: ReadonlyMap<string, string>,
+  requestDecision: DelegateDecisionFn
+): Promise<ToolResult> {
+  const match = WIDGET_MCP_TOOL_RE.exec(call.function.name)
+  const widgetId = match ? widgetIdFromMcpServerName(match[1]) : null
+  const toolName = match?.[2]
+  if (!widgetId || !toolName) {
+    return { content: `Unknown widget tool "${call.function.name}".`, isError: true }
+  }
+  const attribution = widgetMcpAttribution(widgetId)
+  const spec = widgetBackendManager.verifyMcpAccess(widgetId, spaceId)
+  if (!spec) {
+    return {
+      content: `Widget MCP server ${attribution} is unavailable or revoked.`,
+      isError: true
+    }
+  }
+  let input: Record<string, unknown>
+  try {
+    input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
+  } catch {
+    return { content: `Invalid JSON arguments for '${call.function.name}'.`, isError: true }
+  }
+  const widgetName = widgetNames.get(widgetId) ?? spec.widgetName
+  const decision = await requestDecision({
+    toolName: call.function.name,
+    toolInput: input,
+    message: `Allow delegate to call widget "${widgetName}" (${attribution}) tool ${toolName}?`
+  })
+  if (decision.behavior !== 'allow') {
+    return {
+      content: `The user declined to run ${attribution} tool "${toolName}".${
+        decision.message ? ` Feedback: ${decision.message}` : ''
+      }`,
+      isError: true
+    }
+  }
+  if (!widgetBackendManager.verifyMcpAccess(widgetId, spaceId)) {
+    return {
+      content: `Widget MCP server ${attribution} was withdrawn or revoked.`,
+      isError: true
+    }
+  }
+  try {
+    const result = await widgetBackendManager.callMcpTool(widgetId, toolName, input, spaceId)
+    const text = (result.content ?? [])
+      .map((block) => (block.type === 'text' ? block.text : JSON.stringify(block)))
+      .join('\n')
+    return { content: text || '(empty result)', isError: result.isError === true }
+  } catch (err) {
+    return {
+      content: `${attribution} tool "${toolName}" failed: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+      isError: true
+    }
+  }
+}
+
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
@@ -437,6 +736,9 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const allowBash = !toolless && opts.disallowBash !== true && delegateAllowBash()
   const writable = !toolless && opts.writable === true
   const commandAllowlist = delegateCommandAllowlist()
+  const spaceId = resolveDelegateSpaceId(opts.projectRoot, cwd)
+  const widgetMcpEligible = !toolless && !!opts.requestDecision && delegateMcpEnabled()
+  const delegateConvId = opts.conversationId ?? opts.jobId ?? 'delegate'
 
   const oneShot = {
     model: target.model,
@@ -470,7 +772,22 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         )
       }
     }
-    const params = { ...oneShot, shellHook: hook ?? undefined }
+    const widgetMcp =
+      widgetMcpEligible && opts.requestDecision
+        ? await attachDelegateWidgetMcp({
+            brand: target.brand,
+            conversationId: delegateConvId,
+            spaceId,
+            requestDecision: opts.requestDecision
+          })
+        : null
+    const params = {
+      ...oneShot,
+      shellHook: hook ?? undefined,
+      ...(widgetMcp?.mcpArgs ? { mcpArgs: widgetMcp.mcpArgs } : {}),
+      ...(widgetMcp?.mcpEnv ? { mcpEnv: widgetMcp.mcpEnv } : {}),
+      ...(widgetMcp?.mcpAllowedTools ? { mcpAllowedTools: widgetMcp.mcpAllowedTools } : {})
+    }
     try {
       if (target.brand === 'claude') return requireAnswer(await runClaudeDelegate(params))
       if (target.brand === 'codex') return requireAnswer(await runCodexDelegate(params))
@@ -481,6 +798,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         })
       )
     } finally {
+      await widgetMcp?.close()
       await hook?.close()
     }
   }
@@ -495,7 +813,26 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
           : 'Antigravity is turned off, so Antigravity delegates are too. Turn on Settings → Providers → Antigravity → Use Antigravity to use them.'
       )
     }
-    return requireAnswer(await runAgyDelegate({ ...oneShot, signIn }))
+    const widgetMcp =
+      widgetMcpEligible && opts.requestDecision
+        ? await attachDelegateWidgetMcp({
+            brand: 'antigravity',
+            conversationId: delegateConvId,
+            spaceId,
+            requestDecision: opts.requestDecision
+          })
+        : null
+    try {
+      return requireAnswer(
+        await runAgyDelegate({
+          ...oneShot,
+          signIn,
+          ...(widgetMcp?.acpMcpServers ? { mcpServers: widgetMcp.acpMcpServers } : {})
+        })
+      )
+    } finally {
+      await widgetMcp?.close()
+    }
   }
 
   // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.
@@ -534,6 +871,30 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
   opts.signal?.addEventListener('abort', onAbort, { once: true })
+  const kraWidgetTools =
+    widgetMcpEligible && opts.requestDecision
+      ? await discoverKraWidgetTools(spaceId)
+      : { tools: [] as ToolDefinition[], widgetNames: new Map<string, string>() }
+  const baseRunTool = toolless
+    ? async (call: ToolCall): Promise<ToolResult> => ({
+        content: `Tool '${call.function.name}' is not available: this job has no tools.`,
+        isError: true
+      })
+    : makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki, writable)
+  const runTool =
+    kraWidgetTools.tools.length > 0 && opts.requestDecision
+      ? async (call: ToolCall): Promise<ToolResult> => {
+          if (WIDGET_MCP_TOOL_RE.test(call.function.name)) {
+            return invokeKraWidgetTool(
+              call,
+              spaceId,
+              kraWidgetTools.widgetNames,
+              opts.requestDecision!
+            )
+          }
+          return baseRunTool(call)
+        }
+      : baseRunTool
   try {
     return await runKraDelegate({
       provider,
@@ -541,24 +902,13 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       jobId: opts.jobId,
       prompt: opts.prompt,
       preload,
-      tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),
+      tools: toolless
+        ? []
+        : [...buildDelegateTools(allowBash, commandAllowlist, writable), ...kraWidgetTools.tools],
       toolless,
       useMarkers: capabilities.usesMarkerFallback,
       maxIterations: delegateMaxIterations(),
-      runTool: toolless
-        ? async (call) => ({
-            content: `Tool '${call.function.name}' is not available: this job has no tools.`,
-            isError: true
-          })
-        : makeRunTool(
-            cwd,
-            controller.signal,
-            allowBash,
-            target.brand,
-            commandAllowlist,
-            wiki,
-            writable
-          ),
+      runTool,
       allowBash,
       writable,
       commandAllowlist,

@@ -338,6 +338,13 @@ export interface OneShotDelegateParams {
    */
   shellHook?: ShellHookSpawn
   /**
+   * Ephemeral companion widget MCP attachment for eligible delegates (WS55-7).
+   * Every tool call through this attachment is gated by `KleronMcpService`.
+   */
+  mcpArgs?: string[]
+  mcpEnv?: Record<string, string>
+  mcpAllowedTools?: string[]
+  /**
    * Take the CLI's tools away where it has a flag for it: Claude gets
    * `--tools ""` and no MCP servers, Codex a read-only sandbox. Cursor has no such flag; the
    * caller withholds the shell and points the run at a scratch directory.

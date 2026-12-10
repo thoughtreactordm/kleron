@@ -64,8 +64,15 @@ export async function bindCliSessionMcp(
 export async function bindAcpSessionMcp(opts: SessionMcpOpts): Promise<AcpMcpAttachment | null> {
   const endpoint = await issue(opts)
   if (!endpoint) return null
+  const extraServers = (endpoint.widgetServers ?? []).map((ws) => ({
+    type: 'http' as const,
+    name: ws.serverName,
+    url: ws.url,
+    headers: []
+  }))
   return {
     server: { type: 'http', name: 'kleron', url: endpoint.url, headers: [] },
+    ...(extraServers.length > 0 ? { extraServers } : {}),
     release: () => kleronMcpService.revoke(endpoint.sessionToken)
   }
 }

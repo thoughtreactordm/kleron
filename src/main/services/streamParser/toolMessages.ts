@@ -4,6 +4,7 @@
  * Electron-free.
  */
 import type { StreamEventType } from '../../../shared/streamEvents'
+import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared/widgets'
 
 export const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 export const SHELL_CMD_TOOLS = new Set(['Bash'])
@@ -36,7 +37,9 @@ export function formatToolMessage(
   }
   const mcp = parseMcpToolName(name)
   if (mcp) {
-    return `${mcp.server}: ${cleanSummary || humanizeToolName(mcp.tool)}`
+    const widgetId = widgetIdFromMcpServerName(mcp.server)
+    const label = widgetId ? widgetMcpAttribution(widgetId) : mcp.server
+    return `${label}: ${cleanSummary || humanizeToolName(mcp.tool)}`
   }
   const builtin = formatBuiltinTool(name, input ?? {}, cleanSummary)
   if (builtin !== undefined) return builtin
