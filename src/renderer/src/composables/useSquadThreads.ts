@@ -165,7 +165,7 @@ export function useSquadThreads(): SquadThreadsApi {
   const strip = useSpacesStrip()
   // Send into a chat the way its own composer would (U15: "the same as typing in the job chat").
   const { sendOrQueue: sendAsTyped } = useChatSend()
-  const { availableAgents } = useAgentConfig()
+  const { availableAgents, getAgentById, modelLabel } = useAgentConfig()
 
   /** Each Familiar's thread id, from the Hub's conversation list. */
   const threads = computed(() => {
@@ -239,14 +239,23 @@ export function useSquadThreads(): SquadThreadsApi {
     await chat.persistMessage(convId, msg)
   }
 
+  function resolveJobModelLabel(raw: string | undefined): string | undefined {
+    const trimmed = raw?.trim()
+    if (!trimmed) return undefined
+    return getAgentById(trimmed)?.label ?? modelLabel(trimmed) ?? trimmed
+  }
+
   async function postLine(line: SquadJobLine): Promise<void> {
-    const threadId = await ensureThread(line.familiar)
+    const resolvedModel = resolveJobModelLabel(line.model)
+    const persistedLine: SquadJobLine =
+      resolvedModel && resolvedModel !== line.model ? { ...line, model: resolvedModel } : line
+    const threadId = await ensureThread(persistedLine.familiar)
     await append(threadId, {
       id: crypto.randomUUID(),
       role: 'system',
-      content: jobLineText(line, nameOf(line.familiar)),
-      timestamp: new Date(line.at).toISOString(),
-      parts: [{ type: 'squad-job-line', line }]
+      content: jobLineText(persistedLine, nameOf(persistedLine.familiar)),
+      timestamp: new Date(persistedLine.at).toISOString(),
+      parts: [{ type: 'squad-job-line', line: persistedLine }]
     })
     void maybeCompact(threadId)
   }

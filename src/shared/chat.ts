@@ -142,3 +142,10 @@ export type ChatMessagePart =
   | { type: 'verify-stuck'; event: VerifyChatEvent }
   /** Lightweight user reaction on a Familiar's message or job update (spec-familiar-conversational-feed CF7). */
   | { type: 'squad-reaction'; reaction: 'up' | 'down'; at: number }
+  /** Context for a user reply that answered an inline Familiar ask (spec-familiar-conversational-feed CF5). */
+  | {
+      type: 'squad-ask-answer'
+      askId: string
+      action: 'do' | 'dismiss' | 'take-over'
+      context: string
+    }

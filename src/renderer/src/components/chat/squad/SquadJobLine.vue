@@ -35,7 +35,7 @@
           class="text-xs tabular-nums text-dimmed"
           :title="fullDateTime(line.at)"
         >
-          {{ clockTime(line.at) }}
+          {{ clockTime(line.at) }}<template v-if="effectiveModel"> · {{ effectiveModel }}</template>
         </span>
       </div>
 
@@ -87,6 +87,13 @@
         </template>
       </UCollapsible>
 
+      <!-- Inline quick-reply action chips for open asks (CF5) -->
+      <SquadAskQuickActions
+        v-if="openAsks.length"
+        :asks="openAsks"
+        :line="line"
+      />
+
       <!-- Clean, borderless inline job metadata strip (CF4) -->
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
         <UBadge
@@ -117,7 +124,8 @@
         <button
           v-if="steps && steps.length > 1"
           type="button"
-          class="inline-flex items-center gap-0.5 text-dimmed transition-colors hover:text-muted"
+          :aria-expanded="stepsOpen"
+          class="inline-flex items-center gap-0.5 rounded-sm text-dimmed transition-colors hover:text-muted focus-visible:text-default focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           @click="stepsOpen = !stepsOpen"
         >
           <UIcon
@@ -202,7 +210,8 @@
  * avatar, a borderless metadata strip, expandable lifecycle steps, and an
  * ephemeral deterministic live activity one-liner while actively working.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { matchingOpenAsksForLine } from '@shared/familiar/squadFeed'
 import type {
   SquadJobLine,
   SquadJobLineEvent,
@@ -219,6 +228,7 @@ import { renderMarkdown } from '@renderer/utils/markdown'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
 import SquadSpaceChip from './SquadSpaceChip.vue'
 import SquadFeedbackBar from './SquadFeedbackBar.vue'
+import SquadAskQuickActions from './SquadAskQuickActions.vue'
 
 const props = defineProps<{
   line: SquadJobLine
@@ -230,6 +240,16 @@ const props = defineProps<{
 
 const squad = useSquadThreads()
 const squadStatus = useSquadStatusStore()
+
+watch(
+  () => props.line.event,
+  (event) => {
+    if (event === 'asked') squadStatus.ensureLoaded()
+  },
+  { immediate: true }
+)
+
+const openAsks = computed(() => matchingOpenAsksForLine(props.line, squadStatus.asks))
 
 type BadgeColor = 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info'
 
@@ -325,9 +345,17 @@ const shortClock = computed(() => clockTime(props.line.at).replace(/\s?[AP]M$/i,
 const detailOpen = ref(false)
 const stepsOpen = ref(false)
 
-/** Keep branch/chatId/prUrl from earlier folded steps if the latest event omitted them. */
+/** Keep branch/chatId/prUrl/model from earlier folded steps if the latest event omitted them. */
 const effectiveBranch = computed(
   () => props.line.branch ?? props.steps?.find((s) => s.branch)?.branch
+)
+const effectiveModel = computed(
+  () =>
+    props.line.model ??
+    props.steps
+      ?.slice()
+      .reverse()
+      .find((s) => s.model)?.model
 )
 const effectivePrUrl = computed(
   () =>

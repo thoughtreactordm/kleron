@@ -131,6 +131,8 @@ export interface SquadJobLine {
   chatId?: string
   branch?: string
   prUrl?: string
+  /** Resolved model/agent id or human-readable label that ran the job (CF2, CF3). */
+  model?: string
   /**
    * `asked`: what it handed back; `stuck`: why; `steered`: what you said;
    * `done`, for a job with no card: its result (R30);
@@ -172,10 +174,14 @@ export function jobLineEvent(
 
 /** A job's line for `event`. */
 export function jobLine(
-  job: Pick<Job, 'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl'>,
+  job: Pick<
+    Job,
+    'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl' | 'agentId' | 'agent'
+  >,
   event: SquadJobLineEvent,
-  opts: { note?: string; detail?: string; at?: number } = {}
+  opts: { note?: string; detail?: string; model?: string; at?: number } = {}
 ): SquadJobLine {
+  const model = (opts.model ?? job.agentId ?? job.agent)?.trim()
   return {
     jobId: job.id,
     familiar: job.familiar,
@@ -185,9 +191,27 @@ export function jobLine(
     ...(job.chatId ? { chatId: job.chatId } : {}),
     ...(job.branch ? { branch: job.branch } : {}),
     ...(job.prUrl ? { prUrl: job.prUrl } : {}),
+    ...(model ? { model } : {}),
     ...(opts.note ? { note: opts.note } : {}),
     ...(opts.detail ? { detail: opts.detail } : {}),
     at: opts.at ?? Date.now()
+  }
+}
+
+/** What an ask's job line says it handed back; null for one the thread already hears about. */
+export function askNote(ask: SquadAsk): string | null {
+  switch (ask.kind) {
+    case 'post':
+      return `Wants to post on ${ask.target}`
+    case 'delete':
+      return `Wants to delete: ${ask.what}`
+    case 'spend':
+      return `Wants to spend: ${ask.why}`
+    case 'handoff':
+      return `Wants to file "${ask.title}" for another Familiar`
+    // The stuck line says it; routes, domains and memory aren't a job's.
+    default:
+      return null
   }
 }
 

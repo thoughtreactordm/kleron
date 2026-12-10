@@ -27,7 +27,7 @@ import type {
   SquadMemoryEntry
 } from '../../../shared/familiar/squad'
 import { askSubKind, batchTitle } from '../../../shared/familiar/squadAskBatch'
-import { jobLine, type SquadJobLine } from '../../../shared/familiar/squadThread'
+import { askNote, jobLine, type SquadJobLine } from '../../../shared/familiar/squadThread'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -298,22 +298,7 @@ export function squadThreadGateFor(
 
 // ── Lines ────────────────────────────────────────────────────────────────────
 
-/** What an ask's job line says it handed back; null for one the thread already hears about. */
-export function askNote(ask: SquadAsk): string | null {
-  switch (ask.kind) {
-    case 'post':
-      return `Wants to post on ${ask.target}`
-    case 'delete':
-      return `Wants to delete: ${ask.what}`
-    case 'spend':
-      return `Wants to spend: ${ask.why}`
-    case 'handoff':
-      return `Wants to file "${ask.title}" for another Familiar`
-    // The stuck line says it; routes, domains and memory aren't a job's.
-    default:
-      return null
-  }
-}
+export { askNote }
 
 /** How long rapid `asked` lines from the same `(jobId, kind)` coalesce before posting (SH8). */
 export const ASK_LINE_COALESCE_MS = 5_000

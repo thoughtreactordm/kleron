@@ -61,6 +61,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
+          :aria-expanded="teachOpen"
           @click="toggleTeach"
         />
       </div>
@@ -73,9 +74,12 @@
     >
       <UInput
         v-model="draft"
+        autofocus
+        :aria-label="`Feedback for ${familiar.name}`"
         :placeholder="`Tell ${familiar.name} what to remember or do differently…`"
         size="xs"
         class="flex-1"
+        @keydown.escape="toggleTeach"
       />
       <UButton
         type="submit"

@@ -11,7 +11,8 @@
 //   updates) as `grouped: true` unless a user message intervenes or the model
 //   changes.
 
-import type { SquadJobLine } from './squadThread'
+import type { SquadAsk } from './squad'
+import { askNote, type SquadAskView, type SquadJobLine } from './squadThread'
 
 export interface SquadFeedPartLike {
   type: string
@@ -19,6 +20,7 @@ export interface SquadFeedPartLike {
   toolName?: string
   isError?: boolean
   reaction?: 'up' | 'down'
+  context?: string
 }
 
 export interface SquadFeedMessageLike {
@@ -74,12 +76,28 @@ function hasMemoryWrite(msg: SquadFeedMessageLike): boolean {
   )
 }
 
+function askAnswerContextOf(msg: SquadFeedMessageLike): string | undefined {
+  if (msg.role !== 'user' || !msg.parts) return undefined
+  const part = msg.parts.find(
+    (p) => p.type === 'squad-ask-answer' && typeof p.context === 'string' && p.context.trim()
+  )
+  return part?.context?.trim()
+}
+
 function isFamiliarSpeaker(msg: SquadFeedMessageLike): boolean {
   return msg.role === 'agent' || jobLineOf(msg) !== null
 }
 
-function modelKeyOf(msg: SquadFeedMessageLike): string | null {
-  const label = msg.agentLabel?.trim()
+function modelKeyOf<T extends SquadFeedMessageLike, M>(row: SquadFeedRow<T, M>): string | null {
+  const line = jobLineOf(row.msg)
+  const lineModel =
+    line?.model?.trim() ||
+    row.jobSteps
+      ?.slice()
+      .reverse()
+      .find((s) => s.model?.trim())
+      ?.model?.trim()
+  const label = lineModel || row.msg.agentLabel?.trim()
   return label ? label.toLowerCase() : null
 }
 
@@ -117,10 +135,12 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
       }
     }
 
+    const answerContext = askAnswerContextOf(row.msg)
     out.push({
       msg: row.msg,
       ...(row.mark !== undefined ? { mark: row.mark } : {}),
       grouped: false,
+      ...(answerContext ? { userContext: answerContext } : {}),
       ...(hasMemoryWrite(row.msg) ? { memorySaved: true } : {})
     })
   }
@@ -134,7 +154,7 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
       continue
     }
     const prev = i > 0 ? out[i - 1] : null
-    const curModel = modelKeyOf(cur.msg)
+    const curModel = modelKeyOf(cur)
     if (prev && isFamiliarSpeaker(prev.msg)) {
       const modelChanged = activeModel !== null && curModel !== null && curModel !== activeModel
       cur.grouped = !modelChanged
@@ -146,4 +166,60 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
   }
 
   return out
+}
+
+const BATCH_NOTE_KIND: ReadonlyArray<[RegExp, SquadAsk['kind']]> = [
+  [/^Wants to delete \d+/, 'delete'],
+  [/^Wants to post \d+/, 'post'],
+  [/^Wants to spend \(\d+/, 'spend'],
+  [/^Wants to file \d+/, 'handoff']
+]
+
+const SINGLE_ASK_NOTE_PREFIXES = [
+  'Wants to post on ',
+  'Wants to delete: ',
+  'Wants to spend: ',
+  'Wants to file "'
+]
+
+/**
+ * Find the open `SquadAskView`(s) corresponding to an `asked` job line in a
+ * Familiar's thread (spec-familiar-conversational-feed CF5).
+ *
+ * Matches single asks by exact `askNote`, coalesced bursts by batch kind, and
+ * avoids false positives when an earlier ask on the same job was already
+ * answered while a newer ask remains open.
+ */
+export function matchingOpenAsksForLine(
+  line: SquadJobLine,
+  asks: readonly SquadAskView[]
+): SquadAskView[] {
+  if (line.event !== 'asked' || !asks.length) return []
+
+  const jobAsks = asks.filter((a) => {
+    const askJobId = 'jobId' in a.ask ? a.ask.jobId : a.job?.id
+    if (askJobId !== line.jobId) return false
+    if (a.familiar && a.familiar.id !== line.familiar) return false
+    return true
+  })
+  if (!jobAsks.length) return []
+
+  const note = line.note?.trim()
+  if (!note) return jobAsks
+
+  const exact = jobAsks.filter((a) => askNote(a.ask) === note)
+  if (exact.length) return exact
+
+  for (const [pattern, kind] of BATCH_NOTE_KIND) {
+    if (pattern.test(note)) {
+      return jobAsks.filter((a) => a.ask.kind === kind)
+    }
+  }
+
+  if (SINGLE_ASK_NOTE_PREFIXES.some((prefix) => note.startsWith(prefix))) {
+    return []
+  }
+
+  const byLabel = jobAsks.filter((a) => a.label === note)
+  return byLabel.length ? byLabel : jobAsks
 }

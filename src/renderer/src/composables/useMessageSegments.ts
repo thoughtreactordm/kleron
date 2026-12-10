@@ -433,6 +433,7 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
       part.type === 'squad-job-line' ||
       part.type === 'squad-route' ||
       part.type === 'squad-reaction' ||
+      part.type === 'squad-ask-answer' ||
       part.type === 'verify-stuck'
     ) {
       continue

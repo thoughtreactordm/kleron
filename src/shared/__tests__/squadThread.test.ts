@@ -81,6 +81,29 @@ describe('jobLine', () => {
       at: 9
     })
   })
+
+  it('carries the resolved model from agentId, falling back to agent or opts.model', () => {
+    const base = {
+      id: 'j1',
+      familiar: 'pip',
+      title: 'Dock tabs',
+      spaceId: 's1',
+      chatId: 'c1',
+      branch: 'pip/ws9-4-dock-tabs'
+    } as unknown as Job
+    expect(
+      jobLine({ ...base, agentId: 'claude-sonnet-5.5', agent: 'claude-haiku' }, 'started', {
+        at: 1
+      }).model
+    ).toBe('claude-sonnet-5.5')
+    expect(jobLine({ ...base, agent: 'codex-gpt-5.4' }, 'started', { at: 1 }).model).toBe(
+      'codex-gpt-5.4'
+    )
+    expect(
+      jobLine({ ...base, agentId: 'claude-sonnet-5.5' }, 'started', { model: 'Sonnet 5.5', at: 1 })
+        .model
+    ).toBe('Sonnet 5.5')
+  })
 })
 
 describe('parseAddress', () => {
