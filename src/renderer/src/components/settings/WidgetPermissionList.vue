@@ -13,7 +13,7 @@
         :key="group.tier"
         class="space-y-2"
       >
-        <p class="text-xs font-medium uppercase tracking-wide text-muted">
+        <p class="type-section-label text-muted">
           {{ group.title }}
         </p>
 
