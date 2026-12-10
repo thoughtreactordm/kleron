@@ -18,7 +18,7 @@
 // manifest-derived CSP (widgetRegistry.cspFor).
 // =============================================================================
 
-import { nativeTheme, protocol, type Session } from 'electron'
+import { nativeTheme, protocol, session as electronSession, type Session } from 'electron'
 import { devRendererUrl } from '../../window/rendererUrl'
 import * as fs from 'fs'
 import { WIDGET_SCHEME } from '../../../shared/widgets'
@@ -48,11 +48,51 @@ export function registerWidgetScheme(): void {
   ])
 }
 
+const DEV_SDK_PATHS = new Set(['/__kleron.js', '/__kleron.css', '/__kleron.d.ts'])
+
+/**
+ * If `url` is a request for `/__kleron.js`, `/__kleron.css`, or `/__kleron.d.ts`
+ * from an active Vite dev-linked widget's loopback origin (while `widgets.devMode`
+ * is on), return the `kleron-widget://<id>/...` URL to redirect it to; else null.
+ * Strictly scoped to registered loopback dev links — production requests are untouched.
+ */
+export function resolveDevServerSdkRedirect(url: string): string | null {
+  if (!widgetDevMode()) return null
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    // malformed URL: ignore
+    return null
+  }
+  if (!DEV_SDK_PATHS.has(parsed.pathname)) return null
+  const link = widgetRegistry.devLinkByOrigin(parsed.origin)
+  if (!link) return null
+  return `${WIDGET_SCHEME}://${link.id}${parsed.pathname}`
+}
+
+let devSdkBridgeInstalled = false
+
 /** Install the handler on the default session after app-ready. */
 export function registerWidgetProtocolHandler(session?: Session): void {
   const target = session ? session.protocol : protocol
-  if (target.isProtocolHandled(WIDGET_SCHEME)) return
-  target.handle(WIDGET_SCHEME, (request) => serveWidgetRequest(request.url))
+  if (!target.isProtocolHandled(WIDGET_SCHEME)) {
+    target.handle(WIDGET_SCHEME, (request) => serveWidgetRequest(request.url))
+  }
+  if (devSdkBridgeInstalled) return
+  const targetSession = session ?? electronSession?.defaultSession
+  if (!targetSession?.webRequest) return
+  devSdkBridgeInstalled = true
+  // Redirect `/__kleron.{js,css,d.ts}` on a dev-linked Vite server to the
+  // widget's `kleron-widget://<id>/...` SDK endpoints without altering
+  // production `kleron-widget://` CSP.
+  targetSession.webRequest.onBeforeRequest(
+    { urls: ['http://localhost/*', 'http://127.0.0.1/*'] },
+    (details, callback) => {
+      const redirectURL = resolveDevServerSdkRedirect(details.url)
+      callback(redirectURL ? { redirectURL } : {})
+    }
+  )
 }
 
 /**
@@ -98,6 +138,10 @@ export function serveWidgetRequest(url: string): Response {
     return text(400, 'Malformed widget URL')
   }
 
+  const devLink = widgetDevMode() ? widgetRegistry.devLinkOf(id) : undefined
+  const viteCorsOrigin =
+    devLink?.mode === 'vite' && devLink.devServerUrl ? devLink.devServerUrl : undefined
+
   if (rel === '__kleron.js') {
     // `themeSource` tracks `appearance.colorMode` (window:setNativeColorMode),
     // so this matches the mode the renderer resolved.
@@ -106,11 +150,16 @@ export function serveWidgetRequest(url: string): Response {
     return code(
       widgetSdkSource(id, rendererOrigin(), mode, apiVersion, widgetDevMode()),
       'text/javascript; charset=utf-8',
-      csp
+      csp,
+      viteCorsOrigin
     )
   }
-  if (rel === '__kleron.css') return code(widgetKitCss, 'text/css; charset=utf-8', csp)
-  if (rel === '__kleron.d.ts') return code(widgetSdkTypes, 'text/plain; charset=utf-8', csp)
+  if (rel === '__kleron.css') {
+    return code(widgetKitCss, 'text/css; charset=utf-8', csp, viteCorsOrigin)
+  }
+  if (rel === '__kleron.d.ts') {
+    return code(widgetSdkTypes, 'text/plain; charset=utf-8', csp, viteCorsOrigin)
+  }
 
   if (rel === '' || rel === 'index.html') {
     return serveEntryDocument(id, csp)
@@ -180,8 +229,10 @@ function bytesResponse(bytes: Buffer, mime: string, csp: string): Response {
   })
 }
 
-function code(body: string, mime: string, csp: string): Response {
-  return new Response(body, { status: 200, headers: baseHeaders(mime, csp) })
+function code(body: string, mime: string, csp: string, corsOrigin?: string): Response {
+  const headers = baseHeaders(mime, csp)
+  if (corsOrigin) headers['access-control-allow-origin'] = corsOrigin
+  return new Response(body, { status: 200, headers })
 }
 
 function baseHeaders(mime: string, csp: string): Record<string, string> {

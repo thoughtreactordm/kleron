@@ -17,6 +17,7 @@
 import { app, webContents, type WebContents, type WebFrameMain } from 'electron'
 import { WIDGET_SCHEME, widgetOrigin } from '../../../shared/widgets'
 import { settingsService } from '../SettingsService'
+import { widgetRegistry } from './WidgetRegistryService'
 
 export type WidgetLogLevel = 'debug' | 'info' | 'warning' | 'error'
 
@@ -40,11 +41,14 @@ let seq = 0
 
 const ORIGIN_PREFIX = `${WIDGET_SCHEME}://`
 
-/** The widget id an origin like `kleron-widget://<id>` names, else null. */
+/** The widget id an origin like `kleron-widget://<id>` (or a dev-linked Vite origin) names, else null. */
 export function widgetIdOfOrigin(origin: string | undefined | null): string | null {
-  if (!origin || !origin.startsWith(ORIGIN_PREFIX)) return null
-  const id = origin.slice(ORIGIN_PREFIX.length).replace(/\/.*$/, '')
-  return id || null
+  if (!origin) return null
+  if (origin.startsWith(ORIGIN_PREFIX)) {
+    const id = origin.slice(ORIGIN_PREFIX.length).replace(/\/.*$/, '')
+    return id || null
+  }
+  return widgetRegistry.devLinkByOrigin(origin)?.id ?? null
 }
 
 function devModeOn(): boolean {
@@ -142,12 +146,16 @@ export function installWidgetDevLog(): void {
 /** Every live frame that shows widget `id`, across all windows. */
 function widgetFrames(id: string): WebFrameMain[] {
   const origin = widgetOrigin(id)
+  const devLink = widgetRegistry.devLinkOf(id)
+  const viteOrigin = devLink?.mode === 'vite' ? devLink.devServerUrl : undefined
   const frames: WebFrameMain[] = []
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue
     try {
       for (const frame of contents.mainFrame.framesInSubtree) {
-        if (frame.origin === origin) frames.push(frame)
+        if (frame.origin === origin || (viteOrigin && frame.origin === viteOrigin)) {
+          frames.push(frame)
+        }
       }
     } catch {
       // the contents went away mid-walk (a closing window): it has no frames to reload

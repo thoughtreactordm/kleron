@@ -6,6 +6,7 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { commandPanelId, WIDGET_COMMAND_PREFIX } from '@shared/commands'
 import { widgetOrigin, type WidgetManifest } from '@shared/widgets'
 
@@ -276,5 +277,37 @@ describe('useWidgetStore — chat.draft renderer handoff (WS55-2)', () => {
     })
     // Never auto-submits a turn.
     expect(chat.getMessagesFor('conv-draft')).toHaveLength(0)
+  })
+
+  it('registers Link/Unlink Dev Widget commands only while widgets.devMode is enabled (WS55-4)', async () => {
+    const settings = useSettingsStore()
+    settings.set('widgets.devMode', false)
+    useWidgetCommands()
+    await nextTick()
+
+    expect(registeredCommands.has('widgets:link-dev')).toBe(false)
+    expect(registeredCommands.has('widgets:unlink-dev')).toBe(false)
+
+    settings.set('widgets.devMode', true)
+    await nextTick()
+
+    expect(registeredCommands.get('widgets:link-dev')).toMatchObject({
+      id: 'widgets:link-dev',
+      label: 'Widgets: Link Dev Widget…',
+      category: 'General'
+    })
+    expect(registeredCommands.get('widgets:unlink-dev')).toMatchObject({
+      id: 'widgets:unlink-dev',
+      label: 'Widgets: Unlink Dev Widget…',
+      category: 'General'
+    })
+    expect(commandPanelId('widgets:link-dev')).toBe('widget')
+    expect(commandPanelId('widgets:unlink-dev')).toBe('widget')
+
+    settings.set('widgets.devMode', false)
+    await nextTick()
+
+    expect(registeredCommands.has('widgets:link-dev')).toBe(false)
+    expect(registeredCommands.has('widgets:unlink-dev')).toBe(false)
   })
 })

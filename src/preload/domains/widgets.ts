@@ -1,4 +1,4 @@
-import type { WidgetCallRequest } from '../../shared/widgets'
+import type { WidgetCallRequest, WidgetDevLinkRequest } from '../../shared/widgets'
 import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
 import { invokeIpc, onIpc } from '../ipc'
 
@@ -24,5 +24,11 @@ export const widgetsApi = {
   // with the grants its consent step showed.
   widgetsDraft: (req: WidgetScaffoldRequest) => invokeIpc('widgets:draft', req),
   widgetsCreate: (req: WidgetScaffoldRequest, permissions: string[]) =>
-    invokeIpc('widgets:create', req, permissions)
+    invokeIpc('widgets:create', req, permissions),
+  // WS55-4: dev-mode-only live widget loader (watched dist/ + Vite HMR).
+  widgetsLinkDev: (req: WidgetDevLinkRequest) => invokeIpc('widgets:linkDev', req),
+  widgetsUnlinkDev: (id: string) => invokeIpc('widgets:unlinkDev', id),
+  widgetsListDevLinks: () => invokeIpc('widgets:listDevLinks'),
+  onWidgetsDevReload: (callback: (widgetId: string) => void): (() => void) =>
+    onIpc('widgets:devReload', callback)
 }

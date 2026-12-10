@@ -221,7 +221,13 @@ import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } f
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
-import type { WidgetCallRequest, WidgetCallResult, WidgetDiscoveryResult } from '../widgets'
+import type {
+  WidgetCallRequest,
+  WidgetCallResult,
+  WidgetDevLink,
+  WidgetDevLinkRequest,
+  WidgetDiscoveryResult
+} from '../widgets'
 import type {
   WidgetScaffoldDraft,
   WidgetScaffoldRequest,
@@ -925,6 +931,10 @@ export interface IpcInvokeMap {
   'widgets:draft': (req: WidgetScaffoldRequest) => WidgetScaffoldDraft
   // `permissions`: the grants the consent step showed.
   'widgets:create': (req: WidgetScaffoldRequest, permissions: string[]) => WidgetScaffoldResult
+  // WS55-4: dev-mode-only live widget links (watched dist/ folder or Vite HMR).
+  'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
+  'widgets:unlinkDev': (id: string) => boolean
+  'widgets:listDevLinks': () => WidgetDevLink[]
 
   // wiki
   'wiki:list': () => WikiDoc[]
@@ -1135,6 +1145,8 @@ export interface IpcEventMap {
   'model:changed': (event: ModelChangedEvent) => void
   // widgets: kleron_widget_reload saw a changed manifest, so re-register custom widgets
   'widgets:rediscover': () => void
+  /** A watched dev-linked widget build folder changed on disk (WS55-4). */
+  'widgets:devReload': (widgetId: string) => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void

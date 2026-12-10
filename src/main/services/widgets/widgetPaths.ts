@@ -50,6 +50,8 @@ export function widgetDir(id: string): string {
  * reading arbitrary files.
  */
 export function resolveWidgetAsset(id: string, rel: string): string | null {
+  const devLink = widgetRegistry.devLinkOf(id)
+  if (devLink) return confineRealPath(devLink.dir, '', rel)
   const project = widgetRegistry.projectOf(id)
   if (project) return confineRealPath(project.dir, '', rel)
   let dir: string
@@ -73,7 +75,7 @@ export function resolveWidgetBackendEntry(id: string, rel: string): string | nul
 
 /** Where `id`'s `fs.widget` jail sits: `root/sub`. */
 function dataJail(id: string): { root: string; sub: string } {
-  if (widgetRegistry.projectOf(id)) {
+  if (widgetRegistry.devLinkOf(id) || widgetRegistry.projectOf(id)) {
     if (!isValidWidgetId(id)) throw new Error(`Invalid widget id: ${JSON.stringify(id)}`)
     return { root: path.join(app.getPath('userData'), 'widget-data', id), sub: '' }
   }

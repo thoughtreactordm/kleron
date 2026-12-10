@@ -62,7 +62,7 @@ export type ManifestValidation =
  * the entry document separately. `entry` in the success result is the explicit
  * manifest entry when present (already checked to be a safe relative path).
  */
-export function validateWidgetManifest(raw: unknown, folder: string): ManifestValidation {
+export function validateWidgetManifest(raw: unknown, folder?: string): ManifestValidation {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'manifest.json is not an object' }
   const m = raw as Record<string, unknown>
   const name = typeof m.name === 'string' ? (m.name as string) : undefined
@@ -77,7 +77,7 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (typeof m.id !== 'string' || !WIDGET_ID_PATTERN.test(m.id)) {
     return fail('id must be lowercase, start with a letter, and contain only a-z 0-9 -')
   }
-  if (m.id !== folder) {
+  if (folder !== undefined && m.id !== folder) {
     return fail(`id "${String(m.id)}" must equal the folder name "${folder}"`)
   }
   if (BUILTIN_IDS.has(m.id)) {

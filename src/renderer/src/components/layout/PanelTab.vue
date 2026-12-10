@@ -44,6 +44,13 @@
             >
               <span class="truncate max-w-48 text-inherit">{{ title }}</span>
             </UTooltip>
+            <UBadge
+              v-if="widgetDevBadge"
+              :label="widgetDevBadge"
+              color="info"
+              variant="subtle"
+              size="xs"
+            />
           </div>
           <!-- Hover-only and out of flow: anchored to the `.dv-tab` (the nearest
                positioned box) over its end padding, masking whatever it covers.
@@ -124,9 +131,14 @@ const meta = computed(() => PANEL_METADATA[metaId.value])
 const caps = computed(() => layout.capabilitiesFor(panelId.value))
 // Widget panels share one generic `widget` kind; the icon is the widget's own.
 const widgetStore = useWidgetStore()
+const widgetId = computed(() => parsePanelId(panelId.value).widgetId)
 const icon = computed(() => {
-  const widgetId = parsePanelId(panelId.value).widgetId
-  return (widgetId && widgetStore.widgets[widgetId]?.manifest.icon) || meta.value?.icon
+  return (widgetId.value && widgetStore.widgets[widgetId.value]?.manifest.icon) || meta.value?.icon
+})
+const widgetDevBadge = computed(() => {
+  const link = widgetId.value ? widgetStore.widgets[widgetId.value]?.devLink : undefined
+  if (!link) return null
+  return link.mode === 'vite' ? 'HMR' : 'DEV'
 })
 const isSuffixed = computed(() => panelId.value !== metaId.value)
 

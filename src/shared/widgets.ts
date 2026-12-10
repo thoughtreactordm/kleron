@@ -161,6 +161,72 @@ export function widgetOrigin(id: string): string {
   return `${WIDGET_SCHEME}://${id}`
 }
 
+// =============================================================================
+// Live dev widget loader (WS55-4, `widgets.devMode` only)
+// =============================================================================
+
+export type WidgetDevLinkMode = 'folder' | 'vite'
+
+/** A dev-mode-only link to a watched build folder (`dist/`) or Vite HMR server. */
+export interface WidgetDevLink {
+  /** Widget id (from manifest.json). */
+  id: string
+  /** Display name (from manifest.json). */
+  name: string
+  /** Watched local build folder or local Vite dev server (HMR). */
+  mode: WidgetDevLinkMode
+  /** Absolute path to the build folder (folder mode) or manifest folder (vite mode). */
+  dir: string
+  /** Normalized loopback origin (`http://localhost:<port>` or `http://127.0.0.1:<port>`) for vite mode. */
+  devServerUrl?: string
+}
+
+export type WidgetDevLinkRequest =
+  { mode: 'folder'; dir: string } | { mode: 'vite'; manifestPath: string; devServerUrl: string }
+
+/**
+ * Validate and normalize a Vite dev server URL. Only loopback HTTP origins
+ * (`http://localhost[:port]` or `http://127.0.0.1[:port]`) are allowed; any
+ * non-loopback host, non-http scheme, or embedded credentials are rejected.
+ */
+export function parseLoopbackDevServerUrl(
+  raw: unknown
+): { ok: true; origin: string } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ok: false, error: 'Dev server URL is required' }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    return { ok: false, error: 'Dev server URL is not a valid URL' }
+  }
+  if (parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Dev server URL must use http:// on localhost or 127.0.0.1' }
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Dev server URL must not include credentials' }
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (host !== 'localhost' && host !== '127.0.0.1') {
+    return {
+      ok: false,
+      error: `Non-loopback host "${parsed.hostname}" is not allowed; use http://localhost:<port> or http://127.0.0.1:<port>`
+    }
+  }
+  return { ok: true, origin: parsed.origin }
+}
+
+/**
+ * The origin an external widget's iframe loads from and posts messages with:
+ * `kleron-widget://<id>` for normal and watched-folder widgets, or the single
+ * linked loopback Vite origin for a Vite HMR dev widget.
+ */
+export function widgetFrameOrigin(id: string, devLink?: WidgetDevLink): string {
+  if (devLink?.mode === 'vite' && devLink.devServerUrl) return devLink.devServerUrl
+  return widgetOrigin(id)
+}
+
 export interface WidgetBadgeRule {
   when: string
   color: string
@@ -292,6 +358,8 @@ export interface WidgetDiscoveryResult {
   approval?: WidgetApprovalStatus
   /** Set for a project-local widget (W4): a live space's `.kleron/widgets/<folder>/`. */
   project?: WidgetProjectInfo
+  /** Set for a dev-linked widget (`widgets.devMode`, WS55-4). */
+  devLink?: WidgetDevLink
 }
 
 /** Where a project-local widget comes from, and the content its trust prompt shows. */

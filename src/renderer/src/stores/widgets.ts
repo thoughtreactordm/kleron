@@ -2,10 +2,12 @@ import { defineStore } from 'pinia'
 import { ref, computed, markRaw, watch, nextTick } from 'vue'
 import type { Component } from 'vue'
 import {
-  widgetOrigin,
+  widgetFrameOrigin,
   type WidgetApprovalStatus,
   type WidgetCallResult,
   type WidgetContextCardPayload,
+  type WidgetDevLink,
+  type WidgetDevLinkRequest,
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetPanelParams,
@@ -54,6 +56,11 @@ export interface WidgetInstance {
    * another space shows.
    */
   project?: WidgetProjectInfo
+  /**
+   * A dev-linked widget (`widgets.devMode`, WS55-4): either a watched local
+   * build folder (`dist/`) or a local Vite dev server (HMR).
+   */
+  devLink?: WidgetDevLink
 }
 
 export interface WidgetApi {
@@ -68,6 +75,8 @@ export interface SkippedWidget {
   reason: string
   /** Set when the folder is a project widget's (W4). */
   project?: WidgetProjectInfo
+  /** Set when this skipped widget came from a dev link (WS55-4). */
+  devLink?: WidgetDevLink
 }
 
 export interface BuiltinWidgetOptions {
@@ -103,6 +112,8 @@ interface Frame {
   widgetId: string
   manifest: WidgetManifest
   iframe: HTMLIFrameElement
+  /** Exact origin this iframe loads from and exchanges postMessages with. */
+  origin: string
   /** The panel showing this frame; null for a shared frame with no panel. */
   panelId: string | null
   params: WidgetPanelParams
@@ -134,10 +145,7 @@ function isV2(manifest: WidgetManifest): boolean {
 }
 
 function postToFrame(frame: Frame, msg: Record<string, unknown>): void {
-  frame.iframe.contentWindow?.postMessage(
-    { ...msg, widgetId: frame.widgetId },
-    widgetOrigin(frame.widgetId)
-  )
+  frame.iframe.contentWindow?.postMessage({ ...msg, widgetId: frame.widgetId }, frame.origin)
 }
 
 function postParams(frame: Frame): void {
@@ -325,7 +333,7 @@ async function dispatchWidgetCall(
   if (result.ok) result = await afterCall(frame, name, args, space, result)
   frame.iframe.contentWindow?.postMessage(
     { type: 'widget:response', requestId, ...result },
-    widgetOrigin(frame.widgetId)
+    frame.origin
   )
 }
 
@@ -448,12 +456,9 @@ let _themeSnapshot: WidgetTheme | null = null
 
 // Push the painted theme into a widget. Sent on `widget:ready` (every load,
 // including a reload after a fallback move) and on every theme change.
-function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
+function postTheme(iframe: HTMLIFrameElement, widgetId: string, origin: string): void {
   _themeSnapshot ??= widgetThemeSnapshot(currentTheme.value, resolvedColorMode.value)
-  iframe.contentWindow?.postMessage(
-    { type: 'host:theme', widgetId, theme: _themeSnapshot },
-    widgetOrigin(widgetId)
-  )
+  iframe.contentWindow?.postMessage({ type: 'host:theme', widgetId, theme: _themeSnapshot }, origin)
 }
 
 function buildWidgetContextCard(manifest: WidgetManifest, payload: unknown): ContextCard | null {
@@ -505,7 +510,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     currentTheme,
     () => {
       _themeSnapshot = null
-      for (const frame of _frames.values()) postTheme(frame.iframe, frame.widgetId)
+      for (const frame of _frames.values()) postTheme(frame.iframe, frame.widgetId, frame.origin)
     },
     { flush: 'post' }
   )
@@ -559,7 +564,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   function registerExternal(
     manifest: WidgetManifest,
     approval?: WidgetApprovalStatus,
-    project?: WidgetProjectInfo
+    project?: WidgetProjectInfo,
+    devLink?: WidgetDevLink
   ): void {
     widgets.value[manifest.id] = {
       manifest,
@@ -567,7 +573,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       status: 'suspended',
       source: 'external',
       approval: approval && approval.state !== 'approved' ? approval : undefined,
-      project
+      project,
+      devLink
     }
     if (approval?.state === 'expanded') {
       console.warn(
@@ -628,6 +635,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       params: WidgetPanelParams
       /** A project widget's space (W4): the frame stays scoped to it. */
       spaceId?: SpaceId
+      /** A dev-linked widget's link info (WS55-4): Vite HMR uses its loopback origin. */
+      devLink?: WidgetDevLink
       onReady?: () => void
     }
   ): () => void {
@@ -635,8 +644,10 @@ export const useWidgetStore = defineStore('widgets', () => {
     // origin (bytes + injected SDK served by main), never `srcdoc`. The origin
     // is a real, per-id security origin, so `allow-same-origin` grants the widget
     // its OWN storage while it stays cross-origin to the shell.
+    // WS55-4: a dev-mode Vite HMR widget loads from its single linked loopback
+    // origin (`http://localhost:<port>` / `http://127.0.0.1:<port>`).
     const id = manifest.id
-    const origin = widgetOrigin(id)
+    const origin = widgetFrameOrigin(id, opts.devLink)
 
     const iframe = document.createElement('iframe')
     iframe.sandbox.add('allow-scripts')
@@ -648,6 +659,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       widgetId: id,
       manifest,
       iframe,
+      origin,
       panelId: opts.panelId,
       params: opts.params,
       subscriptions: new Set(),
@@ -670,7 +682,7 @@ export const useWidgetStore = defineStore('widgets', () => {
         case 'widget:ready': {
           frame.ready = true
           opts.onReady?.()
-          postTheme(iframe, id)
+          postTheme(iframe, id, origin)
           postParams(frame)
           void postSpace(frame)
           if (frame.pendingCommands.length > 0) {
@@ -753,6 +765,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       panelId: _sharedPanel.get(id)?.panelId ?? null,
       params: _sharedPanel.get(id)?.params ?? {},
       spaceId: w.project?.spaceId,
+      devLink: w.devLink,
       onReady: () => {
         window.clearTimeout(readyTimer)
         const current = widgets.value[id]
@@ -783,7 +796,8 @@ export const useWidgetStore = defineStore('widgets', () => {
         shared: false,
         panelId,
         params,
-        spaceId: w.project?.spaceId
+        spaceId: w.project?.spaceId,
+        devLink: w.devLink
       })
     )
   }
@@ -864,12 +878,13 @@ export const useWidgetStore = defineStore('widgets', () => {
           id: result.id,
           name: result.name ?? result.id,
           reason,
-          project: result.project
+          project: result.project,
+          devLink: result.devLink
         })
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest, result.approval, result.project)
+      registerExternal(result.manifest, result.approval, result.project, result.devLink)
     }
     promptTrust(results)
   }
@@ -878,10 +893,11 @@ export const useWidgetStore = defineStore('widgets', () => {
   function discoveryKey(
     manifest: WidgetManifest,
     approval: WidgetApprovalStatus | undefined,
-    project: WidgetProjectInfo | undefined
+    project: WidgetProjectInfo | undefined,
+    devLink: WidgetDevLink | undefined
   ): string {
     const pending = approval && approval.state !== 'approved' ? approval : undefined
-    return JSON.stringify([manifest, pending ?? null, project?.hash ?? null])
+    return JSON.stringify([manifest, pending ?? null, project?.hash ?? null, devLink ?? null])
   }
 
   /**
@@ -908,8 +924,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       const result = next.get(w.manifest.id)
       if (
         !result ||
-        discoveryKey(result.manifest!, result.approval, result.project) !==
-          discoveryKey(w.manifest, w.approval, w.project)
+        discoveryKey(result.manifest!, result.approval, result.project, result.devLink) !==
+          discoveryKey(w.manifest, w.approval, w.project, w.devLink)
       ) {
         unregister(w.manifest.id)
       }
@@ -989,6 +1005,63 @@ export const useWidgetStore = defineStore('widgets', () => {
   // Project widgets come and go with their spaces, and with their folders.
   window.api.onSpaceLiveChanged?.(() => void syncExternalWidgets())
   window.api.onWidgetsChanged?.(() => void syncExternalWidgets())
+  // WS55-4: a watched dev build folder rebuilt on disk — re-sync and reload its frame(s).
+  window.api.onWidgetsDevReload?.((widgetId) => void handleDevReload(widgetId))
+
+  async function handleDevReload(widgetId: string): Promise<void> {
+    const before = widgets.value[widgetId]
+    const prevKey = before
+      ? discoveryKey(before.manifest, before.approval, before.project, before.devLink)
+      : null
+    await syncExternalWidgets()
+    const after = widgets.value[widgetId]
+    if (!after || after.source !== 'external') return
+    const nextKey = discoveryKey(after.manifest, after.approval, after.project, after.devLink)
+    // If syncExternalWidgets already restarted the widget due to a manifest change, don't double-reload.
+    if (prevKey !== nextKey) return
+    // Restart the shared frame (and any multi-instance frames) so fresh assets load from disk.
+    const instances: Array<{ panelId: string; params: WidgetPanelParams }> = []
+    for (const [key, frame] of _frames) {
+      if (frame.widgetId === widgetId && key !== widgetId && frame.panelId) {
+        instances.push({ panelId: frame.panelId, params: frame.params })
+      }
+    }
+    for (const inst of instances) stopInstance(inst.panelId)
+    stop(widgetId)
+    start(widgetId)
+    for (const inst of instances) startInstance(inst.panelId, widgetId, inst.params)
+  }
+
+  /** Link a local watched `dist/` folder or Vite HMR dev server (WS55-4). */
+  async function linkDevWidget(req: WidgetDevLinkRequest): Promise<WidgetDevLink | null> {
+    try {
+      const link = await window.api.widgetsLinkDev(req)
+      await syncExternalWidgets()
+      toggleWidget(link.id, true)
+      return link
+    } catch (error) {
+      notifyError({
+        title: 'Could not link dev widget',
+        error
+      })
+      return null
+    }
+  }
+
+  /** Unlink a dev widget and stop its watcher (WS55-4). */
+  async function unlinkDevWidget(id: string): Promise<boolean> {
+    try {
+      const removed = await window.api.widgetsUnlinkDev(id)
+      await syncExternalWidgets()
+      return removed
+    } catch (error) {
+      notifyError({
+        title: 'Could not unlink dev widget',
+        error
+      })
+      return false
+    }
+  }
 
   /**
    * The consent step (W5): record the user's approval of `permissions` (the
@@ -1016,7 +1089,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     const result = results.find((r) => r.id === widgetId)
     unregister(widgetId)
     if (result?.ok && result.manifest) {
-      registerExternal(result.manifest, result.approval, result.project)
+      registerExternal(result.manifest, result.approval, result.project, result.devLink)
     }
     toggleWidget(widgetId, true)
     return true
@@ -1078,6 +1151,8 @@ export const useWidgetStore = defineStore('widgets', () => {
     loadExternalWidgets,
     reloadExternalWidgets,
     syncExternalWidgets,
+    linkDevWidget,
+    unlinkDevWidget,
     approveWidget,
     unregister,
     setData,

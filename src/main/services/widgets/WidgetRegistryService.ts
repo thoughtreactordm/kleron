@@ -28,6 +28,8 @@ import {
   WIDGET_ID_PATTERN,
   type WidgetBackendConfig,
   type WidgetCapability,
+  type WidgetDevLink,
+  type WidgetDevLinkMode,
   type WidgetManifest,
   type WidgetPermissionGrant
 } from '../../../shared/widgets'
@@ -44,6 +46,22 @@ import { TrustedFolder } from './widgetHash'
 
 type ApprovalMap = Record<string, WidgetPermissionGrant[]>
 type TrustMap = Record<string, WidgetTrustRecord>
+
+/** Persisted dev-link record in `<userData>/widget-dev-links.json` (WS55-4). */
+export interface StoredWidgetDevLink {
+  id: string
+  mode: WidgetDevLinkMode
+  dir: string
+  devServerUrl?: string
+}
+
+type DevLinksStoreShape = { links: Record<string, StoredWidgetDevLink> }
+
+/** An active dev-linked widget's registry entry (WS55-4). */
+export interface DevWidgetEntry {
+  manifest: WidgetManifest
+  link: WidgetDevLink
+}
 
 /** A trusted project-local widget's registry entry (W4). */
 export interface ProjectWidgetEntry {
@@ -63,8 +81,10 @@ function isValidId(id: unknown): id is string {
 class WidgetRegistryService {
   private manifests = new Map<string, WidgetManifest>()
   private projects = new Map<string, { spaceId: SpaceId; folder: TrustedFolder }>()
+  private devLinks = new Map<string, WidgetDevLink>()
   private approvals: JsonFileStore<ApprovalMap> | null = null
   private trust: JsonFileStore<TrustMap> | null = null
+  private devLinksStore: JsonFileStore<DevLinksStoreShape> | null = null
   private revokedListener: ((id: string) => void) | null = null
   private revokedListeners = new Set<(id: string) => void>()
   private unloadedListeners = new Set<(id: string) => void>()
@@ -117,20 +137,71 @@ class WidgetRegistryService {
     this.trustStore().set(id, { hash, grants: [...grants] })
   }
 
+  private devLinkStore(): JsonFileStore<DevLinksStoreShape> {
+    this.devLinksStore ??= new JsonFileStore<DevLinksStoreShape>(
+      path.join(app.getPath('userData'), 'widget-dev-links.json'),
+      { links: {} },
+      {} as never
+    )
+    return this.devLinksStore
+  }
+
+  /** All persisted dev links from `<userData>/widget-dev-links.json`. */
+  storedDevLinks(): StoredWidgetDevLink[] {
+    const raw = this.devLinkStore().get('links')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+    const out: StoredWidgetDevLink[] = []
+    for (const entry of Object.values(raw)) {
+      if (!entry || typeof entry !== 'object') continue
+      const { id, mode, dir, devServerUrl } = entry as Partial<StoredWidgetDevLink>
+      if (!isValidId(id)) continue
+      if (mode !== 'folder' && mode !== 'vite') continue
+      if (typeof dir !== 'string' || !dir) continue
+      if (mode === 'vite' && (typeof devServerUrl !== 'string' || !devServerUrl)) continue
+      out.push({ id, mode, dir, ...(devServerUrl ? { devServerUrl } : {}) })
+    }
+    return out
+  }
+
+  /** Persist a dev widget link in `<userData>/widget-dev-links.json`. */
+  saveDevLink(link: StoredWidgetDevLink): void {
+    if (!isValidId(link.id)) throw new Error(`Invalid widget id: ${JSON.stringify(link.id)}`)
+    const current = this.devLinkStore().get('links') ?? {}
+    current[link.id] = {
+      id: link.id,
+      mode: link.mode,
+      dir: link.dir,
+      ...(link.devServerUrl ? { devServerUrl: link.devServerUrl } : {})
+    }
+    this.devLinkStore().set('links', current)
+  }
+
+  /** Remove a persisted dev widget link. Returns whether one was removed. */
+  removeDevLink(id: string): boolean {
+    if (!isValidId(id)) return false
+    const current = this.devLinkStore().get('links') ?? {}
+    if (!Object.prototype.hasOwnProperty.call(current, id)) return false
+    delete current[id]
+    this.devLinkStore().set('links', current)
+    return true
+  }
+
   /**
    * Replace the registry with the manifests from a discovery pass. Only widgets
    * with a valid id and the current apiVersion are retained — the protocol must
    * never serve, nor the dispatcher grant to, a widget the renderer skipped.
-   * Callers pass approved global widgets and trusted project widgets only (see
-   * scanWidgets).
+   * Callers pass approved global widgets, trusted project widgets, and active
+   * dev-linked widgets (only while `widgets.devMode` is enabled).
    */
   setManifests(
     manifests: readonly WidgetManifest[],
-    projects: readonly ProjectWidgetEntry[] = []
+    projects: readonly ProjectWidgetEntry[] = [],
+    devWidgets: readonly DevWidgetEntry[] = []
   ): void {
     const previousIds = new Set(this.manifests.keys())
     this.manifests.clear()
     this.projects.clear()
+    this.devLinks.clear()
     for (const manifest of manifests) {
       if (this.accepts(manifest)) this.manifests.set(manifest.id, manifest)
     }
@@ -141,6 +212,11 @@ class WidgetRegistryService {
         spaceId: entry.spaceId,
         folder: new TrustedFolder(entry.dir, entry.trustedHash)
       })
+    }
+    for (const entry of devWidgets) {
+      if (!this.accepts(entry.manifest)) continue
+      this.manifests.set(entry.manifest.id, entry.manifest)
+      this.devLinks.set(entry.manifest.id, entry.link)
     }
     for (const id of previousIds) {
       if (!this.manifests.has(id)) {
@@ -160,6 +236,19 @@ class WidgetRegistryService {
     return entry
       ? { spaceId: entry.spaceId, dir: entry.folder.dir, trustedHash: entry.folder.trustedHash }
       : undefined
+  }
+
+  /** Active dev link for `id`, only while registered and `widgets.devMode` is on. */
+  devLinkOf(id: string): WidgetDevLink | undefined {
+    return this.devLinks.get(id)
+  }
+
+  /** Active Vite dev link matching `origin` (`http://localhost:<port>` / `http://127.0.0.1:<port>`). */
+  devLinkByOrigin(origin: string): WidgetDevLink | undefined {
+    for (const link of this.devLinks.values()) {
+      if (link.mode === 'vite' && link.devServerUrl === origin) return link
+    }
+    return undefined
   }
 
   /**

@@ -14,6 +14,15 @@
     >
       <template #toolbar>
         <UButton
+          v-if="devMode"
+          icon="i-lucide-link"
+          label="Link dev widget"
+          variant="soft"
+          color="primary"
+          size="sm"
+          @click="openLinkDevModal"
+        />
+        <UButton
           icon="i-lucide-folder-open"
           label="Open folder"
           variant="ghost"
@@ -34,6 +43,13 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="truncate font-medium">{{ row.original.name }}</span>
+            <UBadge
+              v-if="row.original.devLink"
+              :label="row.original.devLink.mode === 'vite' ? 'HMR' : 'DEV'"
+              color="info"
+              variant="subtle"
+              size="sm"
+            />
             <UBadge
               v-if="row.original.kind === 'skipped'"
               label="Skipped"
@@ -151,7 +167,18 @@
               color: 'neutral',
               variant: 'outline',
               onClick: () => widgetStore.openWidgetsFolder(item.folder)
-            }
+            },
+            ...(item.devLink
+              ? [
+                  {
+                    label: 'Unlink',
+                    icon: 'i-lucide-unlink',
+                    color: 'neutral' as const,
+                    variant: 'outline' as const,
+                    onClick: () => void widgetStore.unlinkDevWidget(item.devLink!.id)
+                  }
+                ]
+              : [])
           ]"
         />
       </template>
@@ -216,11 +243,18 @@ import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useS
 import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
-import type { WidgetBackendConfig, WidgetProjectInfo } from '@shared/widgets'
+import {
+  widgetHasPanelSurface,
+  type WidgetBackendConfig,
+  type WidgetDevLink,
+  type WidgetProjectInfo
+} from '@shared/widgets'
+import { useLayoutStore } from '@renderer/stores/layout'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
+import WidgetDevLinkModal from '@renderer/components/widgets/WidgetDevLinkModal.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -259,6 +293,8 @@ interface WidgetRow {
   approval?: WidgetInstance['approval']
   /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
   project?: WidgetProjectInfo
+  /** A dev-linked widget (WS55-4): watched dist/ or Vite HMR server. */
+  devLink?: WidgetDevLink
 }
 
 function widgetRow(w: WidgetInstance): WidgetRow {
@@ -273,7 +309,14 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     detail: [
       `by ${m.author}`,
       m.type === 'thin' ? 'Status' : 'Interactive',
-      ...(w.project ? [`from ${w.project.spaceName}`] : [])
+      ...(w.project ? [`from ${w.project.spaceName}`] : []),
+      ...(w.devLink
+        ? [
+            w.devLink.mode === 'vite'
+              ? `HMR: ${w.devLink.devServerUrl}`
+              : `Watched: ${w.devLink.dir}`
+          ]
+        : [])
     ].join(' · '),
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
@@ -281,7 +324,8 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     grants: custom ? widgetPermissionList(m.permissions, m.backend) : undefined,
     backend: custom ? m.backend : undefined,
     approval: w.approval,
-    project: w.project
+    project: w.project,
+    devLink: w.devLink
   }
 }
 
@@ -327,11 +371,16 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       name: s.name,
       author: '',
       icon: 'i-lucide-puzzle',
-      detail: s.project
-        ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
-        : `~/.kleron/widgets/${s.id}`,
+      detail: s.devLink
+        ? s.devLink.mode === 'vite'
+          ? `HMR: ${s.devLink.devServerUrl}`
+          : `Watched: ${s.devLink.dir}`
+        : s.project
+          ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
+          : `~/.kleron/widgets/${s.id}`,
       problem: s.reason,
-      folder: s.id
+      folder: s.id,
+      devLink: s.devLink
     }))
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
@@ -381,6 +430,15 @@ useSettingsItemTarget('widgets', {
 
 function menuItems(row: WidgetRow): DropdownMenuItem[] {
   return [
+    ...(row.devLink
+      ? [
+          {
+            label: 'Unlink dev widget',
+            icon: 'i-lucide-unlink',
+            onSelect: () => void widgetStore.unlinkDevWidget(row.devLink!.id)
+          }
+        ]
+      : []),
     ...(row.url
       ? [{ label: 'View source', icon: 'i-lucide-external-link', onSelect: () => openSource(row) }]
       : []),
@@ -390,6 +448,19 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
     }
   ]
+}
+
+const overlay = useOverlay()
+const layoutStore = useLayoutStore()
+
+async function openLinkDevModal(): Promise<void> {
+  const link = (await overlay.create(WidgetDevLinkModal, { destroyOnClose: true }).open()) as
+    WidgetDevLink | null | undefined
+  if (!link) return
+  const inst = widgetStore.widgets[link.id]
+  if (inst && widgetHasPanelSurface(inst.manifest)) {
+    layoutStore.openWidgetPanel(link.id)
+  }
 }
 
 // Turning a custom widget on is a consent step (W5): its permissions show in a

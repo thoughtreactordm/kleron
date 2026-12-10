@@ -213,7 +213,9 @@ export const WIDGET_COMMAND_PREFIX = 'widget:cmd:'
 export function commandPanelId(commandId: string): string | null {
   if (
     commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX) ||
-    commandId.startsWith(WIDGET_COMMAND_PREFIX)
+    commandId.startsWith(WIDGET_COMMAND_PREFIX) ||
+    commandId === 'widgets:link-dev' ||
+    commandId === 'widgets:unlink-dev'
   ) {
     return 'widget'
   }

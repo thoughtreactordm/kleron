@@ -5,7 +5,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { registerWidgetChatOpener, useWidgetStore } from '@renderer/stores/widgets'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { WIDGET_COMMAND_PREFIX, WIDGET_PANEL_COMMAND_PREFIX } from '@shared/commands'
-import { widgetHasPanelSurface } from '@shared/widgets'
+import { widgetHasPanelSurface, type WidgetDevLink } from '@shared/widgets'
 
 /**
  * Command-palette entries for widgets.
@@ -31,15 +31,46 @@ export function useWidgetCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
   const layout = useLayoutStore()
   const widgetStore = useWidgetStore()
+  const settings = useSettingsStore()
 
   registerWidgetChatOpener((convId, opts) => layout.openConversationPanel(convId, opts))
 
   registerAction('widgets:reload', () => void widgetStore.reloadExternalWidgets())
   registerAction('widgets:open-folder', () => void widgetStore.openWidgetsFolder())
   registerAction('widgets:toggle-dev-mode', () => {
-    const settings = useSettingsStore()
     settings.set('widgets.devMode', !settings.get('widgets.devMode'))
   })
+
+  // WS55-4: dev-mode-only palette commands for linking / unlinking live dev widgets.
+  watch(
+    () => settings.get('widgets.devMode') === true,
+    (devModeOn) => {
+      if (devModeOn) {
+        registerCommand(
+          {
+            id: 'widgets:link-dev',
+            label: 'Widgets: Link Dev Widget…',
+            category: 'General',
+            icon: 'i-lucide-link'
+          },
+          () => void openDevLinkModal(layout, widgetStore)
+        )
+        registerCommand(
+          {
+            id: 'widgets:unlink-dev',
+            label: 'Widgets: Unlink Dev Widget…',
+            category: 'General',
+            icon: 'i-lucide-unlink'
+          },
+          () => void openDevUnlinkModal()
+        )
+      } else {
+        unregisterCommand('widgets:link-dev')
+        unregisterCommand('widgets:unlink-dev')
+      }
+    },
+    { immediate: true }
+  )
 
   let registeredPanels = new Set<string>()
   let registeredManifestCommands = new Set<string>()
@@ -123,4 +154,27 @@ export function useWidgetCommands(): void {
     },
     { immediate: true, deep: true }
   )
+}
+
+async function openDevLinkModal(
+  layout: ReturnType<typeof useLayoutStore>,
+  widgetStore: ReturnType<typeof useWidgetStore>
+): Promise<void> {
+  const { default: WidgetDevLinkModal } =
+    await import('@renderer/components/widgets/WidgetDevLinkModal.vue')
+  const overlay = useOverlay()
+  const link = (await overlay.create(WidgetDevLinkModal, { destroyOnClose: true }).open()) as
+    WidgetDevLink | null | undefined
+  if (!link) return
+  const inst = widgetStore.widgets[link.id]
+  if (inst && widgetHasPanelSurface(inst.manifest)) {
+    layout.openWidgetPanel(link.id)
+  }
+}
+
+async function openDevUnlinkModal(): Promise<void> {
+  const { default: WidgetDevUnlinkModal } =
+    await import('@renderer/components/widgets/WidgetDevUnlinkModal.vue')
+  const overlay = useOverlay()
+  await overlay.create(WidgetDevUnlinkModal, { destroyOnClose: true }).open()
 }
