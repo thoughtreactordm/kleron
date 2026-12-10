@@ -14,16 +14,25 @@
 import type { CapabilityId } from '../capabilities'
 import type { MarkerGrammarSpec } from './markerGrammar'
 
-export type AgentBrand =
-  | 'claude'
-  | 'cursor'
-  | 'ollama'
-  | 'openai'
-  | 'openrouter'
-  | 'vercel-gateway'
-  | 'kimi'
-  | 'antigravity'
-  | 'kiro'
+export const AGENT_BRANDS = [
+  'claude',
+  'cursor',
+  'ollama',
+  'openai',
+  'openrouter',
+  'vercel-gateway',
+  'kimi',
+  'antigravity',
+  'kiro'
+] as const
+
+export type AgentBrand = (typeof AGENT_BRANDS)[number]
+
+const AGENT_BRAND_SET: ReadonlySet<string> = new Set(AGENT_BRANDS)
+
+export function isAgentBrand(value: unknown): value is AgentBrand {
+  return typeof value === 'string' && AGENT_BRAND_SET.has(value)
+}
 
 /**
  * Parser dispatch key consumed by StreamParserService.attach().

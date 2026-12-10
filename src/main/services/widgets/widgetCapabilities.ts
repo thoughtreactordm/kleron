@@ -18,6 +18,11 @@
 //   select — reads a granted record for the renderer to pin as an `entity` card
 //   space  — `{ id, name }` of the widget's space, never a path
 //
+// v3 capabilities (apiVersion 3, spec-widget-sdk-v3 §3):
+//   usage.get / usage.getAll — host-owned provider usage snapshots (no secrets)
+//   chat.draft               — validates prompt + optional context cards for
+//                              interactive composer handoff in the renderer
+//
 // Explicitly out: MCP pass-through, fs.project, settings write, layout /
 // addPanel, terminal/pty.
 // =============================================================================
@@ -28,9 +33,16 @@ import * as path from 'path'
 import {
   type WidgetCallRequest,
   type WidgetCallResult,
-  type WidgetCapability
+  type WidgetCapability,
+  type WidgetContextCardPayload
 } from '../../../shared/widgets'
-import { isAllowedExternalUrl, isSafeWidgetSetting } from '../../../shared/widgetPolicy'
+import {
+  isAllowedExternalUrl,
+  isSafeWidgetSetting,
+  validateWidgetContextCardPayload
+} from '../../../shared/widgetPolicy'
+import { isAgentBrand, type AgentBrand } from '../../../shared/adapters/types'
+import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import type { SettingsSchema } from '../../../shared/settings/schema'
 import type { ModelQuery, RecordRef } from '../../../shared/projectModel'
 import type { SpaceId } from '../../../shared/spaces'
@@ -38,6 +50,8 @@ import { settingsService } from '../SettingsService'
 import { getSpaceWorkspace, getVisibleSpaceId } from '../projectState'
 import { listSpaceEntries } from '../../kleron-tools/spaces'
 import { projectModelFor } from '../projectModel/registry'
+import { secretsReady } from '../secretsHost'
+import { getProviderUsageService } from '../usage/providerUsageHost'
 import { widgetRegistry } from './WidgetRegistryService'
 import { isValidWidgetId, resolveWidgetDataPath, widgetDataDir } from './widgetPaths'
 import { handleIpc } from '../../ipc/typedIpc'
@@ -84,6 +98,12 @@ export async function handleWidgetCall(req: WidgetCallRequest): Promise<WidgetCa
       return settingsGet(args.key)
     case 'shell.openExternal':
       return openExternal(args.url)
+    case 'usage.get':
+      return usageGet(args.brand)
+    case 'usage.getAll':
+      return usageGetAll()
+    case 'chat.draft':
+      return chatDraft(args, spaceId)
     default:
       return { ok: false, error: 'unknown' }
   }
@@ -262,6 +282,56 @@ function spaceInfo(spaceId: SpaceId | undefined): WidgetCallResult {
   if (!id || !workspace) return { ok: true, data: null }
   const name = listSpaceEntries().find((e) => e.id === id)?.name ?? workspace.name
   return { ok: true, data: { id, name } }
+}
+
+// =============================================================================
+// Host agent capabilities (v3, WS55-2)
+// =============================================================================
+
+const MAX_CHAT_DRAFT_CHARS = 100_000
+const MAX_CHAT_DRAFT_CARDS = 20
+
+async function usageGet(brand: unknown): Promise<WidgetCallResult> {
+  if (!isAgentBrand(brand)) return { ok: false, error: 'invalid brand' }
+  await secretsReady()
+  const snapshot = await getProviderUsageService().get(brand)
+  return { ok: true, data: snapshot }
+}
+
+async function usageGetAll(): Promise<WidgetCallResult> {
+  await secretsReady()
+  const snapshots = getProviderUsageService().getAll()
+  const byBrand: Partial<Record<AgentBrand, ProviderUsageSnapshot>> = {}
+  for (const snapshot of snapshots) byBrand[snapshot.brand] = snapshot
+  return { ok: true, data: byBrand }
+}
+
+function chatDraft(args: Record<string, unknown>, spaceId: SpaceId | undefined): WidgetCallResult {
+  if (typeof args.prompt !== 'string') return { ok: false, error: 'invalid payload' }
+  if (args.prompt.length > MAX_CHAT_DRAFT_CHARS) return tooLarge
+
+  let contextCards: WidgetContextCardPayload[] = []
+  if (args.contextCards !== undefined) {
+    if (!Array.isArray(args.contextCards) || args.contextCards.length > MAX_CHAT_DRAFT_CARDS) {
+      return { ok: false, error: 'invalid contextCards' }
+    }
+    const validated: WidgetContextCardPayload[] = []
+    for (const raw of args.contextCards) {
+      const card = validateWidgetContextCardPayload(raw)
+      if (!card) return { ok: false, error: 'invalid contextCards' }
+      validated.push(card)
+    }
+    contextCards = validated
+  }
+
+  return {
+    ok: true,
+    data: {
+      prompt: args.prompt,
+      contextCards,
+      spaceId: spaceId ?? getVisibleSpaceId() ?? null
+    }
+  }
 }
 
 /** Register the `widgets:call` IPC dispatcher. */

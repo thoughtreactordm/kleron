@@ -46,6 +46,7 @@ export function widgetSdkSource(
   const INBOUND = JSON.stringify(inboundOrigin(parentOrigin))
   const MODE = JSON.stringify(colorMode)
   const v2 = apiVersion >= 2 ? V2_MEMBERS : ''
+  const v3 = apiVersion >= 3 ? V3_MEMBERS : ''
   const dev = devMode ? DEV_MEMBERS : ''
   return `(function(){
   var ID = ${ID};
@@ -130,7 +131,7 @@ export function widgetSdkSource(
     openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); },
     log: function(){}
   };
-${v2}${dev}
+${v2}${v3}${dev}
 
   window.addEventListener('message', function(e){
     // The sender must be the parent window itself, not just share its origin:
@@ -154,7 +155,10 @@ ${v2}${dev}
     }
     if (msg.widgetId !== ID) return;
     if (msg.type === 'host:refresh') emit(listeners.refresh);
-    if (msg.type === 'host:command' && typeof msg.command === 'string') emit(listeners.command[msg.command] || [], msg.command);
+    if (msg.type === 'host:command'){
+      var cmd = typeof msg.command === 'string' ? msg.command : (typeof msg.id === 'string' ? msg.id : null);
+      if (cmd) emit(listeners.command[cmd] || [], cmd);
+    }
     if (msg.type === 'host:theme') applyTheme(msg.theme);
     if (onHostMessage) onHostMessage(msg);
   });
@@ -234,6 +238,25 @@ const V2_MEMBERS = `
         if (c && typeof c.typeId === 'string') (byType[c.typeId] = byType[c.typeId] || []).push(c);
       }
       for (var t in byType) emit(modelListeners[t] || [], byType[t]);
+    }
+  };
+`
+
+/**
+ * The apiVersion 3 members (WS55-2), spliced in after the v2 `kleron` object.
+ * Usage snapshots and interactive chat drafts go through the main dispatcher.
+ */
+const V3_MEMBERS = `
+  kleron.apiVersion = 3;
+  kleron.usage = {
+    get: function(brand){ return kleron.request('usage.get', { brand: brand }); },
+    getAll: function(){ return kleron.request('usage.getAll', {}); }
+  };
+  kleron.chat = {
+    draft: function(req){
+      var payload = req && typeof req === 'object' ? { prompt: req.prompt } : {};
+      if (req && typeof req === 'object' && req.contextCards !== undefined) payload.contextCards = req.contextCards;
+      return kleron.request('chat.draft', payload);
     }
   };
 `

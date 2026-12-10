@@ -97,8 +97,10 @@ export function useCommandRegistry(): {
 
     const existing = commands.value.find((c) => c.id === seed.id)
     if (existing) {
-      existing.action = action
-      existing.shortcut = shortcutFor(seed.id)
+      Object.assign(existing, rest, {
+        shortcut: shortcutFor(seed.id),
+        action
+      })
       return
     }
     commands.value.push({

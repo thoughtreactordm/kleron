@@ -30,6 +30,7 @@ import {
   type WidgetApprovalStatus,
   type WidgetBackendConfig,
   type WidgetCapability,
+  type WidgetContextCardPayload,
   type WidgetDelegateMaxTier,
   type WidgetManifest,
   type WidgetPermissionDiff,
@@ -725,5 +726,34 @@ export function isAllowedExternalUrl(url: unknown): url is string {
     return protocol === 'http:' || protocol === 'https:'
   } catch {
     return false
+  }
+}
+
+/**
+ * Validate and sanitize a widget context-card payload (`createContextCard` and
+ * v3 `chat.draft`). Returns a clean plain object or null when invalid.
+ */
+export function validateWidgetContextCardPayload(raw: unknown): WidgetContextCardPayload | null {
+  if (!isObject(raw)) return null
+  if (
+    typeof raw.title !== 'string' ||
+    typeof raw.summary !== 'string' ||
+    typeof raw.content !== 'string'
+  ) {
+    return null
+  }
+  let metadata: Record<string, unknown> | undefined
+  if (raw.metadata !== undefined) {
+    if (!isObject(raw.metadata)) return null
+    metadata = {}
+    for (const [k, v] of Object.entries(raw.metadata)) {
+      if (k !== '__proto__') metadata[k] = v
+    }
+  }
+  return {
+    title: raw.title,
+    summary: raw.summary,
+    content: raw.content,
+    ...(metadata ? { metadata } : {})
   }
 }

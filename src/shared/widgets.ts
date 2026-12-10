@@ -400,7 +400,7 @@ export interface WidgetTheme {
 // === widgetOrigin(id), never '*'.
 export type WidgetHostMessage =
   | { type: 'host:refresh'; widgetId: string }
-  | { type: 'host:command'; widgetId: string; command: string }
+  | { type: 'host:command'; widgetId: string; command: string; id?: string }
   | { type: 'host:theme'; widgetId: string; theme: WidgetTheme }
   // apiVersion 2 only.
   | { type: 'host:space'; widgetId: string; space: WidgetSpaceInfo | null }

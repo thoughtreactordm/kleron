@@ -201,13 +201,22 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
 /** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
 export const WIDGET_PANEL_COMMAND_PREFIX = 'panel:open-widget-'
 
+/** Id prefix of manifest-declared v3 widget palette commands (WS55-2). */
+export const WIDGET_COMMAND_PREFIX = 'widget:cmd:'
+
 /**
  * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`,
- * `panel:open-widget-<id>` → `widget`), or null for any other command. Lets the palette and menus hide commands for
- * panels that are turned off (WS24-2).
+ * `panel:open-widget-<id>` / `widget:cmd:<id>:<cmd>` → `widget`), or null for
+ * any other command. Lets the palette and menus hide commands for panels that
+ * are turned off (WS24-2).
  */
 export function commandPanelId(commandId: string): string | null {
-  if (commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX)) return 'widget'
+  if (
+    commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX) ||
+    commandId.startsWith(WIDGET_COMMAND_PREFIX)
+  ) {
+    return 'widget'
+  }
   const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
   return match && PANEL_METADATA[match[1]] ? match[1] : null
 }

@@ -1,16 +1,18 @@
 import { defineStore } from 'pinia'
-import { ref, computed, markRaw, watch } from 'vue'
+import { ref, computed, markRaw, watch, nextTick } from 'vue'
 import type { Component } from 'vue'
 import {
   widgetOrigin,
   type WidgetApprovalStatus,
   type WidgetCallResult,
+  type WidgetContextCardPayload,
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetPanelParams,
   type WidgetProjectInfo,
   type WidgetTheme
 } from '@shared/widgets'
+import { validateWidgetContextCardPayload } from '@shared/widgetPolicy'
 import type { ContextCard } from '@shared/contextCards'
 import type { ModelChangedEvent, ModelRecord } from '@shared/projectModel'
 import { isForSpace, type SpaceId } from '@shared/spaces'
@@ -22,6 +24,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 // A cycle (openSettingsAt → layout store → this store), but a safe one: none of
 // them touches the others at module load, only inside functions.
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { useAppStore } from './app'
+import { useChatStore } from './chat'
+import { useLayoutStore } from './layout'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -115,6 +120,8 @@ interface Frame {
   frozen: boolean
   /** A model change arrived while frozen: re-read on thaw. */
   missedChange: boolean
+  /** Commands invoked while the frame was still loading, flushed on `widget:ready`. */
+  pendingCommands: string[]
   ready: boolean
 }
 
@@ -316,23 +323,71 @@ async function dispatchWidgetCall(
   } catch {
     result = { ok: false, error: 'error' }
   }
-  if (result.ok) result = afterCall(frame, name, args, space, result)
+  if (result.ok) result = await afterCall(frame, name, args, space, result)
   frame.iframe.contentWindow?.postMessage(
     { type: 'widget:response', requestId, ...result },
     widgetOrigin(frame.widgetId)
   )
 }
 
+interface ChatDraftPayload {
+  prompt?: string
+  contextCards?: WidgetContextCardPayload[]
+  spaceId?: SpaceId | null
+}
+
+/**
+ * Hand a validated `chat.draft` payload to the active chat composer in the
+ * widget's space: open/focus chat, prefill the prompt, pin any context cards,
+ * and focus the textarea for the user to review and send. Never auto-submits.
+ */
+async function applyChatDraft(
+  frame: Frame,
+  data: ChatDraftPayload | undefined
+): Promise<WidgetCallResult> {
+  if (!data || typeof data.prompt !== 'string') return { ok: false, error: 'invalid payload' }
+  const targetSpaceId = data.spaceId ?? frame.space
+  if (targetSpaceId && shownSpaceId.value !== targetSpaceId) {
+    const shown = await useAppStore().showSpace(targetSpaceId)
+    if (!shown) return { ok: false, error: 'space unavailable' }
+  }
+
+  const chat = useChatStore()
+  const layout = useLayoutStore()
+  const convId =
+    chat.spaceConversationId ?? chat.sortedConversations[0]?.id ?? (await chat.createConversation())
+
+  await layout.openConversationPanel(convId, targetSpaceId ? { spaceId: targetSpaceId } : undefined)
+  chat.setDraftFor(convId, data.prompt)
+
+  if (Array.isArray(data.contextCards) && data.contextCards.length > 0) {
+    const contextCards = useContextCardsStore()
+    for (const raw of data.contextCards) {
+      const card = buildWidgetContextCard(frame.manifest, raw)
+      if (card) contextCards.add(card, convId)
+    }
+  }
+
+  await nextTick()
+  const textarea =
+    document.querySelector<HTMLTextAreaElement>(
+      '.dv-active-group textarea[aria-label="Message"]'
+    ) ?? document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
+  textarea?.focus()
+
+  return { ok: true }
+}
+
 // The renderer's half of a granted call: track subscriptions so they can be
-// released and forwarded, and pin a selected record as an `entity` card (W6),
-// built from the record main read, never from what the widget sent.
-function afterCall(
+// released and forwarded, pin a selected record as an `entity` card (W6), and
+// apply `chat.draft` to the active chat composer (WS55-2).
+async function afterCall(
   frame: Frame,
   name: string,
   args: Record<string, unknown>,
   space: SpaceId | null,
   result: Extract<WidgetCallResult, { ok: true }>
-): WidgetCallResult {
+): Promise<WidgetCallResult> {
   const typeId = typeof args.typeId === 'string' ? args.typeId : ''
   if (name === 'model.subscribe' && space === frame.space) frame.subscriptions.add(typeId)
   if (name === 'model.unsubscribe') frame.subscriptions.delete(typeId)
@@ -343,6 +398,9 @@ function afterCall(
       buildEntityCard(data.record, data.type, frame.panelId ?? frame.widgetId)
     )
     return { ok: true, data: data.record.ref }
+  }
+  if (name === 'chat.draft') {
+    return applyChatDraft(frame, result.data as ChatDraftPayload | undefined)
   }
   return result
 }
@@ -384,20 +442,10 @@ function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
   )
 }
 
-// A context card from a widget, validated renderer-side (default granted).
-function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void {
-  if (manifest.permissions?.contextCards === false) return
-  if (!payload || typeof payload !== 'object') return
-  const p = payload as Record<string, unknown>
-  if (
-    typeof p.title !== 'string' ||
-    typeof p.summary !== 'string' ||
-    typeof p.content !== 'string'
-  ) {
-    return
-  }
-
-  const card: ContextCard = {
+function buildWidgetContextCard(manifest: WidgetManifest, payload: unknown): ContextCard | null {
+  const p = validateWidgetContextCardPayload(payload)
+  if (!p) return null
+  return {
     id: crypto.randomUUID(),
     type: 'widget-output',
     title: p.title,
@@ -408,14 +456,19 @@ function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void 
       metadata: {
         widgetId: manifest.id,
         widgetName: manifest.name,
-        ...(p.metadata && typeof p.metadata === 'object' ? p.metadata : {})
+        ...(p.metadata ?? {})
       }
     },
     pinned: true,
     createdAt: Date.now()
   }
+}
 
-  useContextCardsStore().add(card)
+// A context card from a widget, validated renderer-side (default granted).
+function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void {
+  if (manifest.permissions?.contextCards === false) return
+  const card = buildWidgetContextCard(manifest, payload)
+  if (card) useContextCardsStore().add(card)
 }
 
 // APP-SCOPED — no project-close reset. This store is the widget *registry*
@@ -588,6 +641,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       pinned: !!opts.spaceId,
       frozen: !!opts.spaceId && opts.spaceId !== shownSpaceId.value,
       missedChange: false,
+      pendingCommands: [],
       ready: false
     }
 
@@ -605,6 +659,12 @@ export const useWidgetStore = defineStore('widgets', () => {
           postTheme(iframe, id)
           postParams(frame)
           void postSpace(frame)
+          if (frame.pendingCommands.length > 0) {
+            const queued = frame.pendingCommands.splice(0)
+            for (const cmd of queued) {
+              postToFrame(frame, { type: 'host:command', command: cmd, id: cmd })
+            }
+          }
           return
         }
         case 'widget:setData': {
@@ -744,16 +804,20 @@ export const useWidgetStore = defineStore('widgets', () => {
   }
 
   /**
-   * Deliver a manifest command (trigger `action`, `menu` item) to a running
-   * external widget's `kleron.onCommand` handler (its shared frame).
+   * Deliver a manifest command (trigger `action`, `menu` item, or v3 palette
+   * command) to an external widget's `kleron.onCommand` handler (its shared
+   * frame). Starts the widget if it is enabled and not running yet, and queues
+   * the command if the iframe has not reported `widget:ready` yet.
    */
   function sendCommand(widgetId: string, command: string): void {
-    const iframe = _iframes.get(widgetId)
-    if (!iframe) return
-    iframe.contentWindow?.postMessage(
-      { type: 'host:command', widgetId, command },
-      widgetOrigin(widgetId)
-    )
+    if (!_frames.has(widgetId)) start(widgetId)
+    const frame = _frames.get(widgetId)
+    if (!frame) return
+    if (!frame.ready) {
+      frame.pendingCommands.push(command)
+      return
+    }
+    postToFrame(frame, { type: 'host:command', command, id: command })
   }
 
   /**
