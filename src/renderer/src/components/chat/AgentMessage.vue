@@ -38,7 +38,7 @@
               />
               <span
                 v-else
-                class="pt-1 text-[10px] tabular-nums text-dimmed opacity-0 transition-opacity group-hover/msg:opacity-100"
+                class="pt-1 type-micro tabular-nums text-dimmed opacity-0 transition-opacity group-hover/msg:opacity-100"
                 :title="fullDateTime(msg.timestamp)"
               >
                 {{ shortClock }}
@@ -54,7 +54,7 @@
                 v-if="familiar && !grouped"
                 class="flex flex-wrap items-baseline gap-2"
               >
-                <span class="text-sm font-semibold text-highlighted">{{ familiar.name }}</span>
+                <span class="type-item-title text-highlighted">{{ familiar.name }}</span>
                 <span
                   class="text-xs tabular-nums text-dimmed"
                   :title="fullDateTime(msg.timestamp)"
