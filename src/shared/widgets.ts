@@ -184,6 +184,44 @@ export interface WidgetDevLink {
 export type WidgetDevLinkRequest =
   { mode: 'folder'; dir: string } | { mode: 'vite'; manifestPath: string; devServerUrl: string }
 
+// =============================================================================
+// One-click widget installer (WS55-5)
+// =============================================================================
+
+export type WidgetInstallSource = 'folder' | 'zip' | 'git'
+
+export interface WidgetInstallRequest {
+  source: WidgetInstallSource
+  pathOrUrl: string
+  overwrite?: boolean
+}
+
+export interface WidgetInstallSuccess {
+  ok: true
+  id: string
+  name: string
+  manifest: WidgetManifest
+  overwritten: boolean
+}
+
+export interface WidgetInstallConflict {
+  ok: false
+  conflict: true
+  id: string
+  name: string
+  existingName?: string
+  error: string
+}
+
+export interface WidgetInstallFailure {
+  ok: false
+  conflict?: false
+  error: string
+}
+
+export type WidgetInstallResult =
+  WidgetInstallSuccess | WidgetInstallConflict | WidgetInstallFailure
+
 /**
  * Validate and normalize a Vite dev server URL. Only loopback HTTP origins
  * (`http://localhost[:port]` or `http://127.0.0.1[:port]`) are allowed; any

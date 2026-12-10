@@ -43,6 +43,7 @@ export type ShortcutAction =
   | 'settings.openMcp'
   | 'appearance.toggleColorMode'
   | 'appearance.noctaliaSettings'
+  | 'widgets.install'
   | 'widgets.reload'
   | 'widgets.openFolder'
   | 'widgets.toggleDevMode'
@@ -173,6 +174,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'appearance.toggleColorMode': '',
   'appearance.noctaliaSettings': '',
   // Unbound by default; rebindable in Settings → Shortcuts.
+  'widgets.install': '',
   'widgets.reload': '',
   'widgets.openFolder': '',
   'widgets.toggleDevMode': '',

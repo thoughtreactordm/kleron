@@ -226,7 +226,9 @@ import type {
   WidgetCallResult,
   WidgetDevLink,
   WidgetDevLinkRequest,
-  WidgetDiscoveryResult
+  WidgetDiscoveryResult,
+  WidgetInstallRequest,
+  WidgetInstallResult
 } from '../widgets'
 import type {
   WidgetScaffoldDraft,
@@ -935,6 +937,9 @@ export interface IpcInvokeMap {
   'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
   'widgets:unlinkDev': (id: string) => boolean
   'widgets:listDevLinks': () => WidgetDevLink[]
+  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  'widgets:install': (req: WidgetInstallRequest) => WidgetInstallResult
+  'widgets:pickZip': () => string | null
 
   // wiki
   'wiki:list': () => WikiDoc[]

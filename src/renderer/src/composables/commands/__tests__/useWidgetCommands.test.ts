@@ -310,4 +310,8 @@ describe('useWidgetStore — chat.draft renderer handoff (WS55-2)', () => {
     expect(registeredCommands.has('widgets:link-dev')).toBe(false)
     expect(registeredCommands.has('widgets:unlink-dev')).toBe(false)
   })
+
+  it('maps widgets:install to the widget panel kind (WS55-5)', () => {
+    expect(commandPanelId('widgets:install')).toBe('widget')
+  })
 })

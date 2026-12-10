@@ -1,4 +1,4 @@
-import { app, shell } from 'electron'
+import { app, dialog, shell } from 'electron'
 import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -10,6 +10,7 @@ import {
   type WidgetDevLinkMode,
   type WidgetDevLinkRequest,
   type WidgetDiscoveryResult,
+  type WidgetInstallResult,
   type WidgetManifest,
   type WidgetProjectInfo
 } from '../../shared/widgets'
@@ -36,6 +37,7 @@ import {
 import { hashWidgetFolder } from '../services/widgets/widgetHash'
 import { confineRealPath } from '../services/widgets/pathConfine'
 import { widgetDevWatchers } from '../services/widgets/widgetDevWatchers'
+import { installWidget } from '../services/widgets/widgetInstaller'
 import { settingsService } from '../services/SettingsService'
 import {
   fetchVendorFiles,
@@ -570,6 +572,31 @@ export function registerWidgetHandlers(): void {
   )
   handleIpc('widgets:unlinkDev', async (_e, id: unknown): Promise<boolean> => unlinkDevWidget(id))
   handleIpc('widgets:listDevLinks', async (): Promise<WidgetDevLink[]> => listDevLinks())
+
+  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  handleIpc('widgets:install', async (_e, req: unknown): Promise<WidgetInstallResult> => {
+    const result = await installWidget(req, { targetRoot: widgetsRoot() })
+    if (result.ok) {
+      scanWidgets()
+      broadcast('widgets:changed')
+      console.info('[widgets] installed widget', {
+        widgetId: result.id,
+        source: (req as { source?: unknown } | null)?.source,
+        overwritten: result.overwritten
+      })
+    }
+    return result
+  })
+
+  handleIpc('widgets:pickZip', async (): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openFile'],
+      title: 'Select Widget Archive (.zip)',
+      filters: [{ name: 'Widget Archives', extensions: ['zip'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
 }
 
 // =============================================================================

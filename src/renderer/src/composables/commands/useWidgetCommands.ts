@@ -5,7 +5,12 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { registerWidgetChatOpener, useWidgetStore } from '@renderer/stores/widgets'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { WIDGET_COMMAND_PREFIX, WIDGET_PANEL_COMMAND_PREFIX } from '@shared/commands'
-import { widgetHasPanelSurface, type WidgetDevLink } from '@shared/widgets'
+import { widgetPermissionList } from '@shared/widgetPolicy'
+import {
+  widgetHasPanelSurface,
+  type WidgetDevLink,
+  type WidgetInstallSuccess
+} from '@shared/widgets'
 
 /**
  * Command-palette entries for widgets.
@@ -35,6 +40,7 @@ export function useWidgetCommands(): void {
 
   registerWidgetChatOpener((convId, opts) => layout.openConversationPanel(convId, opts))
 
+  registerAction('widgets:install', () => void openInstallWidgetModal(widgetStore, settings))
   registerAction('widgets:reload', () => void widgetStore.reloadExternalWidgets())
   registerAction('widgets:open-folder', () => void widgetStore.openWidgetsFolder())
   registerAction('widgets:toggle-dev-mode', () => {
@@ -154,6 +160,56 @@ export function useWidgetCommands(): void {
     },
     { immediate: true, deep: true }
   )
+}
+
+async function openInstallWidgetModal(
+  widgetStore: ReturnType<typeof useWidgetStore>,
+  settings: ReturnType<typeof useSettingsStore>
+): Promise<void> {
+  const { default: WidgetInstallModal } =
+    await import('@renderer/components/widgets/WidgetInstallModal.vue')
+  const overlay = useOverlay()
+  const installed = (await overlay.create(WidgetInstallModal, { destroyOnClose: true }).open()) as
+    WidgetInstallSuccess | null | undefined
+  if (!installed) return
+
+  const inst = widgetStore.widgets[installed.id]
+  if (!inst) return
+  const grants = widgetPermissionList(inst.manifest.permissions, inst.manifest.backend)
+  const { default: WidgetConsentModal } =
+    await import('@renderer/components/settings/WidgetConsentModal.vue')
+
+  const consentModal = overlay.create(WidgetConsentModal, {
+    destroyOnClose: true,
+    props: {
+      open: true,
+      name: inst.manifest.name,
+      author: inst.manifest.author,
+      grants,
+      backend: inst.manifest.backend,
+      allowBackends: settings.get('widgets.allowBackends') === true,
+      expanded: inst.approval?.state === 'expanded',
+      changed: inst.approval?.state === 'changed',
+      trustFrom: inst.project?.spaceName,
+      added: inst.approval?.diff.added,
+      removed: inst.approval?.diff.removed,
+      busy: false,
+      'onUpdate:open': (open: boolean) => {
+        if (!open) consentModal.close(false)
+      },
+      onApprove: async () => {
+        consentModal.patch({ busy: true })
+        try {
+          if (await widgetStore.approveWidget(inst.manifest.id, grants)) {
+            consentModal.close(true)
+          }
+        } finally {
+          consentModal.patch({ busy: false })
+        }
+      }
+    }
+  })
+  await consentModal.open()
 }
 
 async function openDevLinkModal(

@@ -14,6 +14,14 @@
     >
       <template #toolbar>
         <UButton
+          icon="i-lucide-download"
+          label="Install widget"
+          variant="soft"
+          color="primary"
+          size="sm"
+          @click="openInstallModal"
+        />
+        <UButton
           v-if="devMode"
           icon="i-lucide-link"
           label="Link dev widget"
@@ -247,6 +255,7 @@ import {
   widgetHasPanelSurface,
   type WidgetBackendConfig,
   type WidgetDevLink,
+  type WidgetInstallSuccess,
   type WidgetProjectInfo
 } from '@shared/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -255,6 +264,7 @@ import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
 import WidgetDevLinkModal from '@renderer/components/widgets/WidgetDevLinkModal.vue'
+import WidgetInstallModal from '@renderer/components/widgets/WidgetInstallModal.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -400,6 +410,13 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
           'Drop a widget folder into ~/.kleron/widgets/, or ask an agent to build one with the build-kleron-thin-widget or build-kleron-rich-widget skill.',
         actions: [
           {
+            label: 'Install widget',
+            icon: 'i-lucide-download',
+            color: 'primary',
+            variant: 'soft',
+            onClick: () => void openInstallModal()
+          },
+          {
             label: 'Open folder',
             icon: 'i-lucide-folder-open',
             color: 'neutral',
@@ -452,6 +469,16 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
 
 const overlay = useOverlay()
 const layoutStore = useLayoutStore()
+
+async function openInstallModal(): Promise<void> {
+  const installed = (await overlay.create(WidgetInstallModal, { destroyOnClose: true }).open()) as
+    WidgetInstallSuccess | null | undefined
+  if (!installed) return
+  const inst = widgetStore.widgets[installed.id]
+  if (inst) {
+    askConsent(widgetRow(inst))
+  }
+}
 
 async function openLinkDevModal(): Promise<void> {
   const link = (await overlay.create(WidgetDevLinkModal, { destroyOnClose: true }).open()) as

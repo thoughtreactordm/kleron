@@ -1,4 +1,8 @@
-import type { WidgetCallRequest, WidgetDevLinkRequest } from '../../shared/widgets'
+import type {
+  WidgetCallRequest,
+  WidgetDevLinkRequest,
+  WidgetInstallRequest
+} from '../../shared/widgets'
 import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
 import { invokeIpc, onIpc } from '../ipc'
 
@@ -30,5 +34,8 @@ export const widgetsApi = {
   widgetsUnlinkDev: (id: string) => invokeIpc('widgets:unlinkDev', id),
   widgetsListDevLinks: () => invokeIpc('widgets:listDevLinks'),
   onWidgetsDevReload: (callback: (widgetId: string) => void): (() => void) =>
-    onIpc('widgets:devReload', callback)
+    onIpc('widgets:devReload', callback),
+  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  widgetsInstall: (req: WidgetInstallRequest) => invokeIpc('widgets:install', req),
+  widgetsPickZip: () => invokeIpc('widgets:pickZip')
 }

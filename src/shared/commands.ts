@@ -214,6 +214,7 @@ export function commandPanelId(commandId: string): string | null {
   if (
     commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX) ||
     commandId.startsWith(WIDGET_COMMAND_PREFIX) ||
+    commandId === 'widgets:install' ||
     commandId === 'widgets:link-dev' ||
     commandId === 'widgets:unlink-dev'
   ) {
@@ -1229,6 +1230,12 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
 
 const WIDGET_SEEDS: CommandSeed[] = [
   {
+    id: 'widgets:install',
+    label: 'Widgets: Install Widget…',
+    category: 'General',
+    icon: 'i-lucide-download'
+  },
+  {
     id: 'widgets:reload',
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
@@ -1425,6 +1432,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-mcp': 'settings.openMcp',
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
+  'widgets:install': 'widgets.install',
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
