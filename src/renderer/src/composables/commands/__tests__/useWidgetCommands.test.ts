@@ -314,4 +314,8 @@ describe('useWidgetStore — chat.draft renderer handoff (WS55-2)', () => {
   it('maps widgets:install to the widget panel kind (WS55-5)', () => {
     expect(commandPanelId('widgets:install')).toBe('widget')
   })
+
+  it('maps widgets:restart-backend to the widget panel kind (WS55-6)', () => {
+    expect(commandPanelId('widgets:restart-backend')).toBe('widget')
+  })
 })

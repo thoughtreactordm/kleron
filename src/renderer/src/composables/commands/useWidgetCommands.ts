@@ -46,6 +46,7 @@ export function useWidgetCommands(): void {
   registerAction('widgets:toggle-dev-mode', () => {
     settings.set('widgets.devMode', !settings.get('widgets.devMode'))
   })
+  registerAction('widgets:restart-backend', () => void openRestartBackendModal())
 
   // WS55-4: dev-mode-only palette commands for linking / unlinking live dev widgets.
   watch(
@@ -233,4 +234,11 @@ async function openDevUnlinkModal(): Promise<void> {
     await import('@renderer/components/widgets/WidgetDevUnlinkModal.vue')
   const overlay = useOverlay()
   await overlay.create(WidgetDevUnlinkModal, { destroyOnClose: true }).open()
+}
+
+async function openRestartBackendModal(): Promise<void> {
+  const { default: WidgetRestartBackendModal } =
+    await import('@renderer/components/widgets/WidgetRestartBackendModal.vue')
+  const overlay = useOverlay()
+  await overlay.create(WidgetRestartBackendModal, { destroyOnClose: true }).open()
 }

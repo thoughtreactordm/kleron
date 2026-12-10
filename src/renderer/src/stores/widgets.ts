@@ -4,6 +4,9 @@ import type { Component } from 'vue'
 import {
   widgetFrameOrigin,
   type WidgetApprovalStatus,
+  type WidgetBackendEvent,
+  type WidgetBackendStatus,
+  type WidgetBackendStatusEvent,
   type WidgetCallResult,
   type WidgetContextCardPayload,
   type WidgetDevLink,
@@ -142,6 +145,10 @@ const _sharedPanel = new Map<string, { panelId: string; params: WidgetPanelParam
 
 function isV2(manifest: WidgetManifest): boolean {
   return (manifest.apiVersion ?? 0) >= 2
+}
+
+function isV3(manifest: WidgetManifest): boolean {
+  return (manifest.apiVersion ?? 0) >= 3
 }
 
 function postToFrame(frame: Frame, msg: Record<string, unknown>): void {
@@ -500,6 +507,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   const settings = useSettingsStore()
   const widgets = ref<Record<string, WidgetInstance>>({})
   const skipped = ref<SkippedWidget[]>([])
+  const backendStatuses = ref<Record<string, WidgetBackendStatus>>({})
 
   const allWidgets = computed<WidgetInstance[]>(() => Object.values(widgets.value))
 
@@ -521,6 +529,32 @@ export const useWidgetStore = defineStore('widgets', () => {
   window.api.onModelChanged?.(forwardModelChange)
   // kleron_widget_reload (dev mode) saw a manifest change: register the new one.
   window.api.onWidgetsRediscover?.(() => void reloadExternalWidgets())
+
+  // WS55-6: relay companion backend JSON-RPC notifications & status updates to v3 frames.
+  function forwardBackendEvent(payload: WidgetBackendEvent): void {
+    for (const frame of _frames.values()) {
+      if (frame.widgetId !== payload.widgetId || !isV3(frame.manifest) || !frame.ready) continue
+      postToFrame(frame, {
+        type: 'host:backend-event',
+        event: payload.event,
+        payload: payload.payload
+      })
+    }
+  }
+
+  function forwardBackendStatus(payload: WidgetBackendStatusEvent): void {
+    backendStatuses.value[payload.widgetId] = payload.status
+    for (const frame of _frames.values()) {
+      if (frame.widgetId !== payload.widgetId || !isV3(frame.manifest) || !frame.ready) continue
+      postToFrame(frame, {
+        type: 'host:backend-status',
+        status: payload.status
+      })
+    }
+  }
+
+  window.api.onWidgetsBackendEvent?.(forwardBackendEvent)
+  window.api.onWidgetsBackendStatus?.(forwardBackendStatus)
 
   // Turning a widget off stops it (timers, listeners, iframe); turning it on
   // starts it again.
@@ -685,6 +719,18 @@ export const useWidgetStore = defineStore('widgets', () => {
           postTheme(iframe, id, origin)
           postParams(frame)
           void postSpace(frame)
+          if (isV3(manifest) && manifest.backend && manifest.permissions?.['backend.process']) {
+            const knownStatus = backendStatuses.value[id]
+            if (knownStatus) {
+              postToFrame(frame, { type: 'host:backend-status', status: knownStatus })
+            } else {
+              void refreshBackendStatus(id).then((status) => {
+                if (status && frame.ready) {
+                  postToFrame(frame, { type: 'host:backend-status', status })
+                }
+              })
+            }
+          }
           if (frame.pendingCommands.length > 0) {
             const queued = frame.pendingCommands.splice(0)
             for (const cmd of queued) {
@@ -1107,9 +1153,44 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
   }
 
+  /** Query a widget companion backend's current lifecycle state (WS55-6). */
+  async function refreshBackendStatus(widgetId: string): Promise<WidgetBackendStatus | null> {
+    if (!window.api.widgetsBackendStatus) return null
+    try {
+      const status = await window.api.widgetsBackendStatus(widgetId)
+      backendStatuses.value[widgetId] = status
+      return status
+    } catch {
+      // transient lookup error: keep existing cached status
+      return null
+    }
+  }
+
+  /** Restart a widget's companion backend process (WS55-6). Reports its own failure. */
+  async function restartWidgetBackend(widgetId: string): Promise<WidgetBackendStatus | null> {
+    const name = widgets.value[widgetId]?.manifest.name ?? widgetId
+    try {
+      const status = await window.api.widgetsRestartBackend(widgetId)
+      backendStatuses.value[widgetId] = status
+      useToast().add({
+        title: `Restarted "${name}" backend`,
+        icon: 'i-lucide-rotate-cw',
+        color: 'success'
+      })
+      return status
+    } catch (error) {
+      notifyError({
+        title: `Could not restart "${name}" backend`,
+        error
+      })
+      return null
+    }
+  }
+
   function unregister(widgetId: string): void {
     stop(widgetId)
     _builtinSetups.delete(widgetId)
+    delete backendStatuses.value[widgetId]
     delete widgets.value[widgetId]
   }
 
@@ -1136,6 +1217,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   return {
     widgets,
     skipped,
+    backendStatuses,
     openWidgetsFolder,
     allWidgets,
     activeWidgets,
@@ -1154,6 +1236,8 @@ export const useWidgetStore = defineStore('widgets', () => {
     linkDevWidget,
     unlinkDevWidget,
     approveWidget,
+    refreshBackendStatus,
+    restartWidgetBackend,
     unregister,
     setData,
     toggleWidget,

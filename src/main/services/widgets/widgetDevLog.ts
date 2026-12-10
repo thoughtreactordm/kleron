@@ -20,15 +20,18 @@ import { settingsService } from '../SettingsService'
 import { widgetRegistry } from './WidgetRegistryService'
 
 export type WidgetLogLevel = 'debug' | 'info' | 'warning' | 'error'
+export type WidgetLogSource = 'ui' | 'backend'
 
 export interface WidgetLogEntry {
   /** Monotonic per process, so a reader can ask for what came after an entry. */
   seq: number
   ts: number
   level: WidgetLogLevel
+  /** Where the entry originated: the widget iframe (`ui`) or companion process (`backend`). */
+  source: WidgetLogSource
   message: string
   /** `<path>:<line>` inside the widget, when Chromium names one. */
-  source?: string
+  location?: string
 }
 
 /** Entries kept per widget; the oldest go first. */
@@ -60,10 +63,16 @@ function devModeOn(): boolean {
   }
 }
 
-/** Record one console line from a widget frame. Exported for tests. */
+/** Record one console or backend line for a widget. Exported for tests. */
 export function recordWidgetLog(
   widgetId: string,
-  entry: { level: WidgetLogLevel; message: string; source?: string; ts?: number }
+  entry: {
+    level: WidgetLogLevel
+    message: string
+    source?: WidgetLogSource
+    location?: string
+    ts?: number
+  }
 ): WidgetLogEntry {
   const message =
     entry.message.length > WIDGET_LOG_MESSAGE_MAX
@@ -73,14 +82,29 @@ export function recordWidgetLog(
     seq: ++seq,
     ts: entry.ts ?? Date.now(),
     level: entry.level,
+    source: entry.source ?? 'ui',
     message,
-    ...(entry.source ? { source: entry.source } : {})
+    ...(entry.location ? { location: entry.location } : {})
   }
   const list = logs.get(widgetId) ?? []
   list.push(record)
   if (list.length > WIDGET_LOG_CAP) list.splice(0, list.length - WIDGET_LOG_CAP)
   logs.set(widgetId, list)
   return record
+}
+
+/**
+ * Record one companion-backend line (stderr, non-protocol stdout, or lifecycle
+ * event) tagged `source: 'backend'`. Only records while `widgets.devMode` is on,
+ * matching iframe console capture.
+ */
+export function recordWidgetBackendLog(
+  widgetId: string,
+  level: WidgetLogLevel,
+  message: string
+): WidgetLogEntry | null {
+  if (!devModeOn()) return null
+  return recordWidgetLog(widgetId, { level, message, source: 'backend' })
 }
 
 /** A widget's entries, oldest first, optionally only those after `afterSeq`. */
@@ -128,8 +152,9 @@ function attach(contents: WebContents): void {
     if (!id || !devModeOn()) return
     recordWidgetLog(id, {
       level: event.level,
+      source: 'ui',
       message: event.message,
-      source: sourceOf(event.sourceId, event.lineNumber)
+      location: sourceOf(event.sourceId, event.lineNumber)
     })
   })
 }

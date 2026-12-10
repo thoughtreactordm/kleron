@@ -1,4 +1,6 @@
 import type {
+  WidgetBackendEvent,
+  WidgetBackendStatusEvent,
   WidgetCallRequest,
   WidgetDevLinkRequest,
   WidgetInstallRequest
@@ -37,5 +39,12 @@ export const widgetsApi = {
     onIpc('widgets:devReload', callback),
   // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
   widgetsInstall: (req: WidgetInstallRequest) => invokeIpc('widgets:install', req),
-  widgetsPickZip: () => invokeIpc('widgets:pickZip')
+  widgetsPickZip: () => invokeIpc('widgets:pickZip'),
+  // WS55-6: companion backend control, status, and push streams.
+  widgetsRestartBackend: (widgetId: string) => invokeIpc('widgets:restartBackend', widgetId),
+  widgetsBackendStatus: (widgetId: string) => invokeIpc('widgets:backendStatus', widgetId),
+  onWidgetsBackendEvent: (callback: (payload: WidgetBackendEvent) => void): (() => void) =>
+    onIpc('widgets:backendEvent', callback),
+  onWidgetsBackendStatus: (callback: (payload: WidgetBackendStatusEvent) => void): (() => void) =>
+    onIpc('widgets:backendStatus', callback)
 }

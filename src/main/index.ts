@@ -36,6 +36,7 @@ import {
   registerWidgetProtocolHandler
 } from './services/widgets/widgetProtocol'
 import { registerWidgetCapabilityHandlers } from './services/widgets/widgetCapabilities'
+import { widgetBackendManager } from './services/widgets/WidgetBackendManager'
 import { installProjectModelTap } from './services/projectModel/registry'
 import { installWidgetDevLog } from './services/widgets/widgetDevLog'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
@@ -426,6 +427,9 @@ app.on('before-quit', () => {
   settingsService.stopWatching()
   disposeLspWatchers()
   languageServerManager.shutdownAll()
+  widgetBackendManager.stopAll('app-quit').catch(() => {
+    // the app is quitting; companion processes die with the app anyway
+  })
   kleronMcpService.stopAll().catch(() => {
     // the app is quitting; MCP endpoints die with the process anyway
   })

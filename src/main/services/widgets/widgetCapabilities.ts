@@ -25,6 +25,8 @@
 //   delegate.run / await / status / cancel — bounded, strictly read-only
 //                              delegate jobs scoped to the widget's space and
 //                              attributed to `widget:<id>`
+//   backend.call / status    — host-relayed stdio JSON-RPC bridge to an approved
+//                              companion process (WidgetBackendManager)
 //
 // Explicitly out: MCP pass-through, fs.project, settings write, layout /
 // addPanel, terminal/pty.
@@ -71,6 +73,7 @@ import {
   type DelegateJobSnapshot
 } from '../delegate/DelegateJobService'
 import { widgetRegistry } from './WidgetRegistryService'
+import { widgetBackendManager } from './WidgetBackendManager'
 import { isValidWidgetId, resolveWidgetDataPath, widgetDataDir } from './widgetPaths'
 import { handleIpc } from '../../ipc/typedIpc'
 
@@ -130,6 +133,10 @@ export async function handleWidgetCall(req: WidgetCallRequest): Promise<WidgetCa
       return delegateStatus(widgetId, args)
     case 'delegate.cancel':
       return delegateCancel(widgetId, args)
+    case 'backend.call':
+      return backendCall(widgetId, args)
+    case 'backend.status':
+      return backendStatus(widgetId)
     default:
       return { ok: false, error: 'unknown' }
   }
@@ -607,6 +614,51 @@ function delegateCancel(widgetId: string, args: Record<string, unknown>): Widget
   if (!cancelled) return { ok: false, error: 'not found' }
   console.info('[widgets] delegate job cancelled', { widgetId, jobId: args.jobId })
   return { ok: true }
+}
+
+// =============================================================================
+// Companion backend JSON-RPC bridge (v3, WS55-6)
+// =============================================================================
+
+async function backendCall(
+  widgetId: string,
+  args: Record<string, unknown>
+): Promise<WidgetCallResult> {
+  if (typeof args.method !== 'string' || args.method.length === 0) {
+    return { ok: false, error: 'invalid method' }
+  }
+  if (args.args !== undefined && !isRecord(args.args)) {
+    return { ok: false, error: 'invalid args' }
+  }
+  let timeoutMs: number | undefined
+  if (args.timeoutMs !== undefined) {
+    if (
+      typeof args.timeoutMs !== 'number' ||
+      !Number.isFinite(args.timeoutMs) ||
+      args.timeoutMs <= 0
+    ) {
+      return { ok: false, error: 'invalid timeoutMs' }
+    }
+    timeoutMs = args.timeoutMs
+  }
+
+  try {
+    const data = await widgetBackendManager.call(
+      widgetId,
+      args.method,
+      args.args as Record<string, unknown> | undefined,
+      timeoutMs
+    )
+    return { ok: true, data }
+  } catch (err) {
+    // surfaced: returned to the widget as ok:false with the reason
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function backendStatus(widgetId: string): WidgetCallResult {
+  if (!widgetRegistry.backendFor(widgetId)) return deny
+  return { ok: true, data: widgetBackendManager.status(widgetId) }
 }
 
 /**

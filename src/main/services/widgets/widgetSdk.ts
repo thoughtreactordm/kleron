@@ -244,12 +244,17 @@ const V2_MEMBERS = `
 `
 
 /**
- * The apiVersion 3 members (WS55-2, WS55-3), spliced in after the v2 `kleron`
- * object. Usage snapshots, interactive chat drafts, and bounded read-only
- * delegate jobs go through the main dispatcher.
+ * The apiVersion 3 members (WS55-2, WS55-3, WS55-6), spliced in after the v2
+ * `kleron` object. Usage snapshots, interactive chat drafts, bounded read-only
+ * delegate jobs, and companion backend JSON-RPC calls/events go through the
+ * main dispatcher and host bridge.
  */
 const V3_MEMBERS = `
   var DELEGATE_AWAIT_TIMEOUT_MS = 135000;
+  var BACKEND_CALL_TIMEOUT_MS = 65000;
+  var backendEventListeners = Object.create(null);
+  var backendStatusListeners = [];
+  var lastBackendStatus = null;
   kleron.apiVersion = 3;
   kleron.usage = {
     get: function(brand){ return kleron.request('usage.get', { brand: brand }); },
@@ -281,6 +286,44 @@ const V3_MEMBERS = `
     },
     cancel: function(jobId){
       return kleron.request('delegate.cancel', { jobId: jobId });
+    }
+  };
+  kleron.backend = {
+    call: function(method, args, timeoutMs){
+      var payload = { method: method };
+      if (args !== undefined) payload.args = args;
+      if (typeof timeoutMs === 'number' && timeoutMs > 0) payload.timeoutMs = timeoutMs;
+      var reqTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs + 5000 : BACKEND_CALL_TIMEOUT_MS;
+      return kleron.request('backend.call', payload, reqTimeout);
+    },
+    onEvent: function(event, cb){
+      if (typeof event !== 'string' || !event || typeof cb !== 'function') return function(){};
+      var list = backendEventListeners[event] || (backendEventListeners[event] = []);
+      return on(list, cb);
+    },
+    status: function(){
+      return kleron.request('backend.status', {}).then(function(s){
+        if (s && typeof s === 'object') lastBackendStatus = s;
+        return s;
+      });
+    },
+    onStatus: function(cb){
+      if (typeof cb !== 'function') return function(){};
+      var off = on(backendStatusListeners, cb);
+      if (lastBackendStatus) { try { cb(lastBackendStatus); } catch (err) { console.error('[kleron]', err); } }
+      return off;
+    }
+  };
+  var prevV2HostMessage = onHostMessage;
+  onHostMessage = function(msg){
+    if (prevV2HostMessage) prevV2HostMessage(msg);
+    if (msg.type === 'host:backend-event' && typeof msg.event === 'string'){
+      emit(backendEventListeners[msg.event] || [], msg.payload);
+    }
+    if (msg.type === 'host:backend-status' && msg.status && typeof msg.status === 'object'){
+      lastBackendStatus = msg.status;
+      emit(backendStatusListeners, msg.status);
+      emit(backendEventListeners['backend:status'] || [], msg.status);
     }
   };
 `

@@ -447,6 +447,15 @@ useSettingsItemTarget('widgets', {
 
 function menuItems(row: WidgetRow): DropdownMenuItem[] {
   return [
+    ...(row.backend && !row.approval && widgetStore.isWidgetEnabled(row.id) && allowBackends.value
+      ? [
+          {
+            label: 'Restart backend',
+            icon: 'i-lucide-rotate-cw',
+            onSelect: () => void widgetStore.restartWidgetBackend(row.id)
+          }
+        ]
+      : []),
     ...(row.devLink
       ? [
           {

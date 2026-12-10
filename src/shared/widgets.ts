@@ -137,6 +137,24 @@ export type WidgetBackendRuntime = (typeof WIDGET_BACKEND_RUNTIMES)[number]
 export const WIDGET_BACKEND_RESTART_POLICIES = ['never', 'on-failure'] as const
 export type WidgetBackendRestartPolicy = (typeof WIDGET_BACKEND_RESTART_POLICIES)[number]
 
+export type WidgetBackendState = 'stopped' | 'starting' | 'running' | 'crashed'
+
+export interface WidgetBackendStatus {
+  state: WidgetBackendState
+  error?: string
+}
+
+export interface WidgetBackendEvent {
+  widgetId: string
+  event: string
+  payload: unknown
+}
+
+export interface WidgetBackendStatusEvent {
+  widgetId: string
+  status: WidgetBackendStatus
+}
+
 export interface WidgetCommandConfig {
   id: string
   title: string
@@ -559,6 +577,9 @@ export type WidgetHostMessage =
       panel: { id: string | null; params: WidgetPanelParams }
     }
   | { type: 'host:model-change'; widgetId: string; changes: ModelChange[] }
+  // apiVersion 3 (WS55-6): companion backend notifications and lifecycle pushes.
+  | { type: 'host:backend-event'; widgetId: string; event: string; payload: unknown }
+  | { type: 'host:backend-status'; widgetId: string; status: WidgetBackendStatus }
   | ({ type: 'widget:response'; requestId: string } & WidgetCallResult)
 
 // Expression evaluator for manifest rules (no eval). Two-character operators

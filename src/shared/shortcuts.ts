@@ -47,6 +47,7 @@ export type ShortcutAction =
   | 'widgets.reload'
   | 'widgets.openFolder'
   | 'widgets.toggleDevMode'
+  | 'widgets.restartBackend'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
@@ -178,6 +179,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'widgets.reload': '',
   'widgets.openFolder': '',
   'widgets.toggleDevMode': '',
+  'widgets.restartBackend': '',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',

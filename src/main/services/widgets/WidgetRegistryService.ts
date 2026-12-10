@@ -293,6 +293,11 @@ class WidgetRegistryService {
     return this.manifests.has(id)
   }
 
+  /** Every currently registered (validated and approved) widget id. */
+  listIds(): string[] {
+    return [...this.manifests.keys()]
+  }
+
   /**
    * The capabilities `id` may invoke through the dispatcher. Derived from
    * permissions; an unknown widget grants nothing.

@@ -65,6 +65,7 @@ import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
 import { languageServerManager } from '../services/LanguageServerManager'
+import { widgetBackendManager } from '../services/widgets/WidgetBackendManager'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
 let fileWatcher: FileWatcherService | null = null
@@ -320,6 +321,9 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   // the dbs close, though the router drops a late write either way.
   agentSessionService.stopWhere((conv) => chatDbRouter.projectFor(conv) === null)
   languageServerManager.closeSpace(id)
+  widgetBackendManager.stopForSpace(id).catch((err) => {
+    console.warn('[space:close] could not stop widget backends', { spaceId: id }, err)
+  })
   // A conversation pinned to any of its roots may have opened that chat.db.
   for (const root of released) closeChatDatabase(root)
   await getPreviewSessionManager()

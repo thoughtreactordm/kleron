@@ -40,7 +40,9 @@ const m = vi.hoisted(() => ({
   },
   broadcast: vi.fn(),
   resolveDelegateModel: vi.fn(),
-  delegateRunner: vi.fn()
+  delegateRunner: vi.fn(),
+  backendCall: vi.fn(),
+  backendStatus: vi.fn()
 }))
 vi.mock('../../projectModel/registry', () => ({
   projectModelFor: (spaceId?: string) => {
@@ -74,6 +76,17 @@ vi.mock('../../delegate', async () => {
     resolveDelegateModel: (opts: unknown) => m.resolveDelegateModel(opts)
   }
 })
+vi.mock('../WidgetBackendManager', () => ({
+  widgetBackendManager: {
+    call: (...args: unknown[]) => m.backendCall(...args),
+    status: (...args: unknown[]) => m.backendStatus(...args),
+    install: vi.fn(),
+    stop: vi.fn(),
+    stopAll: vi.fn(),
+    stopForSpace: vi.fn(),
+    sync: vi.fn()
+  }
+}))
 
 import {
   cancelWidgetDelegateJobs,
@@ -890,5 +903,99 @@ describe('v3 delegate.run capability (WS55-3)', () => {
       cancelWidgetDelegateJobs('proj-del--deadbeef', 'revoked')
       fs.rmSync(tmp, { recursive: true, force: true })
     }
+  })
+})
+
+describe('v3 companion backend capabilities (WS55-6)', () => {
+  beforeEach(() => {
+    m.backendCall.mockReset()
+    m.backendStatus.mockReset()
+    widgetRegistry.setManifests([
+      {
+        apiVersion: 3,
+        id: 'with-backend',
+        name: 'With Backend',
+        author: 'you',
+        type: 'rich',
+        icon: 'i-lucide-terminal',
+        trigger: {},
+        backend: { entry: 'server.js' },
+        permissions: { 'backend.process': true }
+      } as WidgetManifest,
+      {
+        apiVersion: 3,
+        id: 'no-backend',
+        name: 'No Backend',
+        author: 'you',
+        type: 'rich',
+        icon: 'i-lucide-box',
+        trigger: {},
+        permissions: {}
+      } as WidgetManifest
+    ])
+  })
+
+  afterAll(() => {
+    widgetRegistry.setManifests([])
+  })
+
+  it('denies backend.call and backend.status without permissions["backend.process"]', async () => {
+    expect(
+      await handleWidgetCall({
+        widgetId: 'no-backend',
+        name: 'backend.call',
+        args: { method: 'ping' }
+      })
+    ).toEqual({ ok: false, error: 'denied' })
+    expect(await handleWidgetCall({ widgetId: 'no-backend', name: 'backend.status' })).toEqual({
+      ok: false,
+      error: 'denied'
+    })
+  })
+
+  it('validates method/args/timeoutMs and routes backend.call & backend.status to WidgetBackendManager', async () => {
+    expect(
+      await handleWidgetCall({ widgetId: 'with-backend', name: 'backend.call', args: {} })
+    ).toEqual({ ok: false, error: 'invalid method' })
+    expect(
+      await handleWidgetCall({
+        widgetId: 'with-backend',
+        name: 'backend.call',
+        args: { method: 'ping', args: 'not-an-object' }
+      })
+    ).toEqual({ ok: false, error: 'invalid args' })
+    expect(
+      await handleWidgetCall({
+        widgetId: 'with-backend',
+        name: 'backend.call',
+        args: { method: 'ping', timeoutMs: -5 }
+      })
+    ).toEqual({ ok: false, error: 'invalid timeoutMs' })
+
+    m.backendCall.mockResolvedValueOnce({ answer: 42 })
+    expect(
+      await handleWidgetCall({
+        widgetId: 'with-backend',
+        name: 'backend.call',
+        args: { method: 'compute', args: { x: 6 }, timeoutMs: 5000 }
+      })
+    ).toEqual({ ok: true, data: { answer: 42 } })
+    expect(m.backendCall).toHaveBeenCalledWith('with-backend', 'compute', { x: 6 }, 5000)
+
+    m.backendCall.mockRejectedValueOnce(new Error('backend crashed'))
+    expect(
+      await handleWidgetCall({
+        widgetId: 'with-backend',
+        name: 'backend.call',
+        args: { method: 'compute' }
+      })
+    ).toEqual({ ok: false, error: 'backend crashed' })
+
+    m.backendStatus.mockReturnValueOnce({ state: 'running' })
+    expect(await handleWidgetCall({ widgetId: 'with-backend', name: 'backend.status' })).toEqual({
+      ok: true,
+      data: { state: 'running' }
+    })
+    expect(m.backendStatus).toHaveBeenCalledWith('with-backend')
   })
 })

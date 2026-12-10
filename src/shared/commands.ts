@@ -216,7 +216,8 @@ export function commandPanelId(commandId: string): string | null {
     commandId.startsWith(WIDGET_COMMAND_PREFIX) ||
     commandId === 'widgets:install' ||
     commandId === 'widgets:link-dev' ||
-    commandId === 'widgets:unlink-dev'
+    commandId === 'widgets:unlink-dev' ||
+    commandId === 'widgets:restart-backend'
   ) {
     return 'widget'
   }
@@ -1252,6 +1253,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Toggle Widget Dev Mode',
     category: 'General',
     icon: 'i-lucide-bug-play'
+  },
+  {
+    id: 'widgets:restart-backend',
+    label: 'Widgets: Restart Widget Backend',
+    category: 'General',
+    icon: 'i-lucide-rotate-cw'
   }
 ]
 
@@ -1436,6 +1443,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
+  'widgets:restart-backend': 'widgets.restartBackend',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:open-scope-deck': 'kanban.openScopeDeck',

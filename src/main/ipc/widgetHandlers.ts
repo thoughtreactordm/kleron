@@ -6,6 +6,7 @@ import {
   isProjectWidgetId,
   MAX_WIDGET_ID_LENGTH,
   parseLoopbackDevServerUrl,
+  type WidgetBackendStatus,
   type WidgetDevLink,
   type WidgetDevLinkMode,
   type WidgetDevLinkRequest,
@@ -38,6 +39,7 @@ import { hashWidgetFolder } from '../services/widgets/widgetHash'
 import { confineRealPath } from '../services/widgets/pathConfine'
 import { widgetDevWatchers } from '../services/widgets/widgetDevWatchers'
 import { installWidget } from '../services/widgets/widgetInstaller'
+import { widgetBackendManager } from '../services/widgets/WidgetBackendManager'
 import { settingsService } from '../services/SettingsService'
 import {
   fetchVendorFiles,
@@ -250,6 +252,7 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
     projects,
     devEntries
   )
+  widgetBackendManager.sync()
   return results
 }
 
@@ -533,8 +536,11 @@ function installWidgetChangeTap(): void {
     broadcast('widgets:changed')
   })
 
+  widgetBackendManager.install()
+
   app.on?.('before-quit', () => {
     widgetDevWatchers.disposeAll()
+    void widgetBackendManager.stopAll('app-quit')
   })
 }
 
@@ -597,6 +603,22 @@ export function registerWidgetHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
   })
+
+  // WS55-6: companion backend restart & status query.
+  handleIpc(
+    'widgets:restartBackend',
+    async (_e, widgetId: unknown): Promise<WidgetBackendStatus> => {
+      if (typeof widgetId !== 'string' || !widgetId) throw new Error('Invalid widget id')
+      return widgetBackendManager.restart(widgetId)
+    }
+  )
+  handleIpc(
+    'widgets:backendStatus',
+    async (_e, widgetId: unknown): Promise<WidgetBackendStatus> => {
+      if (typeof widgetId !== 'string' || !widgetId) return { state: 'stopped' }
+      return widgetBackendManager.status(widgetId)
+    }
+  )
 }
 
 // =============================================================================

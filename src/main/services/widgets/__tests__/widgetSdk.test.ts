@@ -356,6 +356,13 @@ describe('widgetSdkSource v3 members (WS55-2)', () => {
       status: (jobId?: string) => Promise<unknown>
       cancel: (jobId: string) => Promise<unknown>
     }
+    backend?: {
+      call: (method: string, args?: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>
+      onEvent: (event: string, cb: (payload: unknown) => void) => () => void
+      status: () => Promise<{ state: string; error?: string }>
+      onStatus: (cb: (status: { state: string; error?: string }) => void) => () => void
+    }
+    space?: { id: string; name: string } | null
     onCommand?: (cmd: string, cb: (id: string) => void) => () => void
   }
   type Call = { name: string; args: Record<string, unknown>; requestId: string }
@@ -368,9 +375,11 @@ describe('widgetSdkSource v3 members (WS55-2)', () => {
     expect(v1.usage).toBeUndefined()
     expect(v1.chat).toBeUndefined()
     expect(v1.delegate).toBeUndefined()
+    expect(v1.backend).toBeUndefined()
     expect(v2.usage).toBeUndefined()
     expect(v2.chat).toBeUndefined()
     expect(v2.delegate).toBeUndefined()
+    expect(v2.backend).toBeUndefined()
   })
 
   it('exposes apiVersion 3, usage.get/getAll, and chat.draft through widget:call', () => {
@@ -467,5 +476,52 @@ describe('widgetSdkSource v3 members (WS55-2)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('exposes backend.call, backend.status, backend.onEvent, and backend.onStatus on apiVersion 3 without breaking v2 host messages', async () => {
+    const { kleron, posted, deliver } = bootSdk('dark', 3)
+    const k = kleron as unknown as V3
+
+    const callPromise = k.backend!.call('summarize', { count: 3 })
+    const statusPromise = k.backend!.status()
+    const [rpcCall, statusCall] = calls(posted)
+    expect(rpcCall.name).toBe('backend.call')
+    expect(rpcCall.args).toEqual({ method: 'summarize', args: { count: 3 } })
+    expect(statusCall.name).toBe('backend.status')
+    expect(statusCall.args).toEqual({})
+
+    deliver({ type: 'widget:response', requestId: rpcCall.requestId, ok: true, data: { ok: 3 } })
+    deliver({
+      type: 'widget:response',
+      requestId: statusCall.requestId,
+      ok: true,
+      data: { state: 'running' }
+    })
+    await expect(callPromise).resolves.toEqual({ ok: 3 })
+    await expect(statusPromise).resolves.toEqual({ state: 'running' })
+
+    // Server-initiated notification + unsubscribe
+    const received: unknown[] = []
+    const off = k.backend!.onEvent('tick', (payload) => received.push(payload))
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'tick', payload: { n: 1 } })
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'other', payload: { n: 9 } })
+    off()
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'tick', payload: { n: 2 } })
+    expect(received).toEqual([{ n: 1 }])
+
+    // Status push replays last status to late onStatus subscribers and emits backend:status
+    const statusSeen: unknown[] = []
+    const offStatus = k.backend!.onStatus((s) => statusSeen.push(s))
+    deliver({
+      type: 'host:backend-status',
+      widgetId: 'todo',
+      status: { state: 'crashed', error: 'boom' }
+    })
+    offStatus()
+    expect(statusSeen).toEqual([{ state: 'running' }, { state: 'crashed', error: 'boom' }])
+
+    // v2 host:space still works alongside v3 host handlers
+    deliver({ type: 'host:space', widgetId: 'todo', space: { id: 's1', name: 'Main' } })
+    expect(k.space).toEqual({ id: 's1', name: 'Main' })
   })
 })
