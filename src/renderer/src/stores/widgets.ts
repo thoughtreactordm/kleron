@@ -26,7 +26,6 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useAppStore } from './app'
 import { useChatStore } from './chat'
-import { useLayoutStore } from './layout'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -336,6 +335,22 @@ interface ChatDraftPayload {
   spaceId?: SpaceId | null
 }
 
+type OpenChatConversation = (
+  conversationId: string,
+  opts?: { spaceId?: SpaceId }
+) => Promise<string>
+
+let _openChatConversation: OpenChatConversation | null = null
+
+/**
+ * Register the layout callback used by `chat.draft` to open/focus the active
+ * chat panel. Injected from `useWidgetCommands` so `stores/widgets.ts` does not
+ * import `stores/layout.ts` (which already imports `stores/widgets.ts`).
+ */
+export function registerWidgetChatOpener(opener: OpenChatConversation | null): void {
+  _openChatConversation = opener
+}
+
 /**
  * Hand a validated `chat.draft` payload to the active chat composer in the
  * widget's space: open/focus chat, prefill the prompt, pin any context cards,
@@ -353,11 +368,10 @@ async function applyChatDraft(
   }
 
   const chat = useChatStore()
-  const layout = useLayoutStore()
   const convId =
     chat.spaceConversationId ?? chat.sortedConversations[0]?.id ?? (await chat.createConversation())
 
-  await layout.openConversationPanel(convId, targetSpaceId ? { spaceId: targetSpaceId } : undefined)
+  await _openChatConversation?.(convId, targetSpaceId ? { spaceId: targetSpaceId } : undefined)
   chat.setDraftFor(convId, data.prompt)
 
   if (Array.isArray(data.contextCards) && data.contextCards.length > 0) {

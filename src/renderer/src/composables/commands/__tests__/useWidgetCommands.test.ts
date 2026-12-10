@@ -198,6 +198,7 @@ describe('useWidgetStore — chat.draft renderer handoff (WS55-2)', () => {
     const openConvSpy = vi
       .spyOn(useLayoutStore(), 'openConversationPanel')
       .mockResolvedValue('chat:conv-draft')
+    useWidgetCommands()
     const api = window.api as unknown as {
       widgetsCall: ReturnType<typeof vi.fn>
       sendMessage?: ReturnType<typeof vi.fn>

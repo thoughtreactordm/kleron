@@ -2,7 +2,7 @@ import { watch } from 'vue'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useWidgetStore } from '@renderer/stores/widgets'
+import { registerWidgetChatOpener, useWidgetStore } from '@renderer/stores/widgets'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { WIDGET_COMMAND_PREFIX, WIDGET_PANEL_COMMAND_PREFIX } from '@shared/commands'
 import { widgetHasPanelSurface } from '@shared/widgets'
@@ -31,6 +31,8 @@ export function useWidgetCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
   const layout = useLayoutStore()
   const widgetStore = useWidgetStore()
+
+  registerWidgetChatOpener((convId, opts) => layout.openConversationPanel(convId, opts))
 
   registerAction('widgets:reload', () => void widgetStore.reloadExternalWidgets())
   registerAction('widgets:open-folder', () => void widgetStore.openWidgetsFolder())
