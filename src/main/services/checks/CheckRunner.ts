@@ -100,6 +100,9 @@ export function composeRunLog(run: CheckRun, output: (name: string) => string | 
     if (!text.endsWith('\n')) text += '\n'
     text += `${outcomeLine(r)}\n`
   }
+  if (run.status === 'failed' && run.digest) {
+    text += `\n${ANSI_BOLD}── Summary (${run.dir}) ──${ANSI_RESET}\n${run.digest}\n`
+  }
   return text
 }
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VERIFY_MAX_FAILURES, type CheckRun, type VerifyChatEvent } from '../../../../shared/checks'
 import type { KanbanCard } from '../../../../shared/kanban'
-import type { CheckRunRequest } from '../CheckRunner'
+import { composeRunLog, type CheckRunRequest } from '../CheckRunner'
 import { VerifyFlow, type VerifyFlowDeps } from '../verifyFlow'
 
 const ROOT = '/proj'
@@ -214,5 +214,41 @@ describe('VerifyFlow', () => {
       expect.stringContaining('checks.json is invalid.')
     )
     expect(cards.get('c1')!.status).toBe('in-review')
+  })
+
+  it('notifies the user with failing check names and dir when an unbound card fails', async () => {
+    chat = null
+    next = Promise.resolve(
+      makeRun('failed', {
+        results: [
+          {
+            name: 'test',
+            command: 'npm run test:run',
+            parser: 'vitest',
+            blocking: 'hard',
+            status: 'failed',
+            exitCode: 1,
+            failures: [],
+            failureCount: 1
+          }
+        ]
+      })
+    )
+    await flow.start(ROOT, 'c1')
+    expect(cards.get('c1')!.status).toBe('in-progress')
+    expect(events).toEqual([])
+    expect(deps.notify).toHaveBeenCalledWith(
+      'Checks failed on "Card one"',
+      expect.stringContaining(`test failed in ${ROOT}`)
+    )
+  })
+
+  it('composeRunLog appends the run dir and digest footer on failed runs', () => {
+    const failedRun = makeRun('failed', {
+      digest: 'Checks failed: 1 of 1 (verify, 1.0s).\n✗ test (1 failing)'
+    })
+    const log = composeRunLog(failedRun, () => '')
+    expect(log).toContain(`── Summary (${ROOT}) ──`)
+    expect(log).toContain('✗ test (1 failing)')
   })
 })

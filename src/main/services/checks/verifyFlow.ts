@@ -14,6 +14,7 @@
 // Electron-free: main wires the deps in `./index.ts`.
 // =============================================================================
 import {
+  isFailedResult,
   VERIFY_MAX_FAILURES,
   type CheckRun,
   type VerifyChatEvent,
@@ -178,7 +179,15 @@ export class VerifyFlow {
     const failures = (this.streaks.get(key) ?? 0) + 1
     this.streaks.set(key, failures)
     await board.moveCard(cardId, IN_PROGRESS_STATUS)
-    if (owner.kind !== 'chat') return
+    if (owner.kind !== 'chat') {
+      const failedNames = run.results.filter(isFailedResult).map((r) => r.name)
+      const detail =
+        failedNames.length > 0
+          ? `${failedNames.join(', ')} failed in ${run.dir}. Click the check chip on the card to view the log.`
+          : `Moved back to In Progress (${run.dir}). Click the check chip on the card to view the log.`
+      this.deps.notify(`Checks failed on "${card.title}"`, detail)
+      return
+    }
     const stuck = failures >= VERIFY_MAX_FAILURES
     if (stuck) this.stuck.set(key, { title: card.title, digest, failures })
     this.deps.toChat({
