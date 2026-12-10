@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { convertArtifactPage, scaffoldManifest, widgetFolderName } from '../widgetScaffold'
-import { validateWidgetManifest, widgetPermissionList } from '../widgetPolicy'
-import { buildWidgetCsp } from '../widgetPolicy'
+import {
+  convertArtifactPage,
+  scaffoldCompanionBackendSource,
+  scaffoldManifest,
+  scaffoldV3WidgetTemplate,
+  widgetFolderName
+} from '../widgetScaffold'
+import { buildWidgetCsp, validateWidgetManifest, widgetPermissionList } from '../widgetPolicy'
 
 const CDN = ['unpkg.com', 'cdn.jsdelivr.net', 'cdn.tailwindcss.com', 'fonts.googleapis.com']
 const allowed = (url: string): boolean => {
@@ -47,6 +52,36 @@ describe('scaffoldManifest', () => {
       'model.read:kleron.doc',
       'contextCards'
     ])
+  })
+
+  it('supports v3 commands and companion backend boilerplate', () => {
+    const tpl = scaffoldV3WidgetTemplate({
+      name: 'Pulse Monitor',
+      includeBackend: true,
+      includeMcp: true,
+      commands: [{ id: 'refresh-now', title: 'Refresh Now' }],
+      permissions: { 'usage.read': true, 'chat.draft': true }
+    })
+    expect(tpl.folder).toBe('pulse-monitor')
+    expect(tpl.manifest.apiVersion).toBe(3)
+    expect(tpl.manifest.backend).toEqual({
+      entry: 'backend.cjs',
+      runtime: 'node',
+      mcp: true,
+      restartPolicy: 'on-failure'
+    })
+    expect(tpl.manifest.permissions?.['backend.process']).toBe(true)
+
+    const result = validateWidgetManifest(JSON.parse(tpl.files['manifest.json']), tpl.folder)
+    expect(result.ok).toBe(true)
+    expect(widgetPermissionList(tpl.manifest.permissions, tpl.manifest.backend)).toContain(
+      'backend.process:backend.cjs:node:mcp'
+    )
+    expect(tpl.files['backend.cjs']).toContain("process.argv.includes('--mcp')")
+    expect(tpl.files['backend.cjs']).toContain('pulse_monitor_ping')
+
+    const rpcOnly = scaffoldCompanionBackendSource({ id: 'simple', name: 'Simple', mcp: false })
+    expect(rpcOnly).not.toContain('runMcp')
   })
 })
 

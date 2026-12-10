@@ -26,7 +26,8 @@ export default defineConfig(async () => {
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer/src'),
-        '@shared': resolve(__dirname, 'src/shared')
+        '@shared': resolve(__dirname, 'src/shared'),
+        '@kleron/widget-testing': resolve(__dirname, 'packages/widget-testing/src/index.ts')
       }
     },
     test: {
@@ -53,7 +54,8 @@ export default defineConfig(async () => {
             include: [
               'src/**/*.{test,spec}.ts',
               'packages/widget-testing/test/**/*.test.ts',
-              'packages/vite-plugin-source-map/test/**/*.test.ts'
+              'packages/vite-plugin-source-map/test/**/*.test.ts',
+              'docs/widgets/examples/*/test/**/*.test.ts'
             ],
             exclude: ['src/**/*.dom.test.ts']
           }

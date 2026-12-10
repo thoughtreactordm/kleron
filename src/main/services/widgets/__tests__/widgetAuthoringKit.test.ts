@@ -12,7 +12,16 @@ import { createMockHost } from '../../../../../packages/widget-testing/src/index
 const D_TS = path.resolve(__dirname, '../../../../../packages/widget-testing/kleron-widget.d.ts')
 
 /** Nested objects whose members count as part of the API. */
-const NAMESPACES = new Set(['fs', 'settings', 'model', 'panel'])
+const NAMESPACES = new Set([
+  'fs',
+  'settings',
+  'model',
+  'panel',
+  'usage',
+  'chat',
+  'delegate',
+  'backend'
+])
 
 /** `widgetId`, `fs.read`, `model.query`, ...: every member, one level into the namespaces. */
 function members(obj: Record<string, unknown>): string[] {
@@ -61,10 +70,12 @@ describe('the mock host matches the real SDK', () => {
     [1, false],
     [1, true],
     [2, false],
-    [2, true]
+    [2, true],
+    [3, false],
+    [3, true]
   ])('apiVersion %i, dev mode %s', (apiVersion, devMode) => {
     const real = bootSdk(apiVersion, devMode).kleron
-    const mock = createMockHost({ apiVersion: apiVersion as 1 | 2, devMode }).kleron
+    const mock = createMockHost({ apiVersion: apiVersion as 1 | 2 | 3, devMode }).kleron
     expect(members(mock as unknown as Record<string, unknown>)).toEqual(members(real))
   })
 })
@@ -108,10 +119,25 @@ describe('kleron-widget.d.ts matches the real SDK', () => {
     expect(diagnostics(probeFor("KleronWidget.Sdk['fs']", fs))).toEqual([])
   })
 
-  it('type-checks a widget written against it', () => {
+  it('declares exactly the v3 SDK members', () => {
+    const { kleron } = bootSdk(3, true)
+    const top = Object.keys(kleron)
+    expect(diagnostics(probeFor('KleronWidget.SdkV3', top))).toEqual([])
+    const usage = Object.keys(kleron.usage as object)
+    expect(diagnostics(probeFor('KleronWidget.Usage', usage))).toEqual([])
+    const chat = Object.keys(kleron.chat as object)
+    expect(diagnostics(probeFor('KleronWidget.Chat', chat))).toEqual([])
+    const delegate = Object.keys(kleron.delegate as object)
+    expect(diagnostics(probeFor('KleronWidget.Delegate', delegate))).toEqual([])
+    const backend = Object.keys(kleron.backend as object)
+    expect(diagnostics(probeFor('KleronWidget.Backend', backend))).toEqual([])
+  })
+
+  it('type-checks a v2/v3 widget written against it', () => {
     const widget = `
       kleron.setData({ count: 0 })
       kleron.onTheme(({ colorMode, vars }) => { void colorMode; void vars['--ui-bg'] })
+      kleron.onCommand('refresh-pulse', (cmd) => { void cmd.toLowerCase() })
       async function load(): Promise<void> {
         const page = await kleron.model.query<{ title: string; status: string }>({ typeId: 'kleron.card', limit: 20 })
         for (const r of page.records) kleron.log(r.ref.recordId, r.data.title.toUpperCase(), r.data.status)
@@ -122,6 +148,38 @@ describe('kleron-widget.d.ts matches the real SDK', () => {
         kleron.onSpace((s) => void s?.name)
         const files = await window.kleron.fs.list()
         if (files.truncated) kleron.log('cut short')
+
+        // v3 capabilities
+        const claude = await kleron.usage.get('claude')
+        if (claude?.available) kleron.log(claude.windows.length)
+        const allUsage = await kleron.usage.getAll()
+        void allUsage.openai?.planName
+
+        const { jobId } = await kleron.delegate.run({
+          prompt: 'Summarize',
+          taskClass: 'read-digest',
+          maxTier: 'cheap',
+          timeoutSeconds: 30
+        })
+        const statusList = await kleron.delegate.status(jobId)
+        void statusList[0]?.status
+        const result = await kleron.delegate.await(jobId)
+        if (result.success) {
+          await kleron.chat.draft({
+            prompt: result.result,
+            contextCards: [{ title: 'Digest', summary: 'Summary', content: result.result }]
+          })
+        }
+        await kleron.delegate.cancel(jobId)
+
+        const backendStatus = await kleron.backend.status()
+        void backendStatus.state
+        const offStatus = kleron.backend.onStatus((s) => void s.error)
+        const offEvt = kleron.backend.onEvent('pulse:heartbeat', (payload) => void payload)
+        const reply = await kleron.backend.call<{ ok: boolean }>('pulse.snapshot', { space: 'main' }, 5000)
+        void reply.ok
+        offStatus()
+        offEvt()
       }
       void load()
       export {}

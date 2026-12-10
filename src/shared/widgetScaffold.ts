@@ -10,6 +10,8 @@
 import {
   BUILTIN_WIDGET_IDS,
   WIDGET_API_VERSION,
+  type WidgetBackendConfig,
+  type WidgetCommandConfig,
   type WidgetManifest,
   type WidgetPermissions
 } from './widgets'
@@ -80,13 +82,19 @@ export function widgetFolderName(name: string): string {
   return slug
 }
 
-/** The manifest a scaffolded widget starts with: a v2 panel widget. */
+/** The manifest a scaffolded widget starts with: an apiVersion 3 panel widget. */
 export function scaffoldManifest(input: {
   folder: string
   name: string
   icon: string
   permissions: WidgetPermissions
+  commands?: WidgetCommandConfig[]
+  backend?: WidgetBackendConfig
 }): WidgetManifest {
+  const permissions: WidgetPermissions = {
+    ...input.permissions,
+    ...(input.backend ? { 'backend.process': true } : {})
+  }
   return {
     apiVersion: WIDGET_API_VERSION,
     id: input.folder,
@@ -97,9 +105,225 @@ export function scaffoldManifest(input: {
     entry: 'index.html',
     surfaces: ['panel'],
     panel: { title: input.name, defaultSlot: 'right', minWidth: 280 },
+    ...(input.commands && input.commands.length > 0 ? { commands: input.commands } : {}),
+    ...(input.backend ? { backend: input.backend } : {}),
     trigger: {},
-    permissions: input.permissions
+    permissions
   }
+}
+
+export interface V3WidgetTemplateInput {
+  name: string
+  icon?: string
+  /** Include a zero-dependency Node companion backend (`backend.cjs`). */
+  includeBackend?: boolean
+  /** When `includeBackend` is true, also wire `--mcp` dual-channel MCP server support. */
+  includeMcp?: boolean
+  permissions?: WidgetPermissions
+  commands?: WidgetCommandConfig[]
+}
+
+export interface V3WidgetTemplate {
+  folder: string
+  manifest: WidgetManifest
+  files: Record<string, string>
+}
+
+/**
+ * Zero-dependency Node.js companion backend boilerplate supporting Kleron's
+ * dual-channel v3 protocol: newline-delimited JSON-RPC 2.0 over stdin/stdout
+ * for widget UI calls (`kleron.backend.call` / `onEvent`), and optional stdio
+ * MCP (`--mcp` / `KLERON_BACKEND_MODE=mcp`) for agents and delegates.
+ */
+export function scaffoldCompanionBackendSource(input: {
+  id: string
+  name: string
+  mcp?: boolean
+}): string {
+  const safeName = JSON.stringify(input.name)
+  const safeId = JSON.stringify(input.id)
+  const toolName = `${input.id.replace(/-/g, '_')}_ping`
+  const mcpBlock = input.mcp
+    ? `
+if (process.argv.includes('--mcp') || process.env.KLERON_BACKEND_MODE === 'mcp') {
+  runMcp()
+} else {
+  runRpc()
+}
+
+function runMcp() {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+  rl.on('line', (line) => {
+    if (!line.trim()) return
+    let req
+    try {
+      req = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (req.method === 'notifications/initialized') return
+    if (req.method === 'initialize') {
+      send({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          protocolVersion: '2024-11-05',
+          capabilities: { tools: {} },
+          serverInfo: { name: ${safeId}, version: '0.1.0' }
+        }
+      })
+      return
+    }
+    if (req.method === 'tools/list') {
+      send({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          tools: [
+            {
+              name: ${JSON.stringify(toolName)},
+              description: 'Check companion backend health for ' + ${safeName},
+              inputSchema: { type: 'object', properties: {} }
+            }
+          ]
+        }
+      })
+      return
+    }
+    if (req.method === 'tools/call') {
+      const name = req.params && req.params.name
+      if (name === ${JSON.stringify(toolName)}) {
+        send({
+          jsonrpc: '2.0',
+          id: req.id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify({ ok: true, widgetId: WIDGET_ID }) }]
+          }
+        })
+        return
+      }
+      send({
+        jsonrpc: '2.0',
+        id: req.id,
+        error: { code: -32601, message: 'Unknown tool: ' + String(name) }
+      })
+      return
+    }
+    send({
+      jsonrpc: '2.0',
+      id: req.id,
+      error: { code: -32601, message: 'Method not found: ' + String(req.method) }
+    })
+  })
+}
+`
+    : `
+runRpc()
+`
+
+  return `'use strict'
+// Companion backend for ${input.name} (apiVersion 3).
+// Runs under Kleron's built-in Electron Node (runtime: "node") by default.
+const readline = require('readline')
+
+const WIDGET_ID = process.env.KLERON_WIDGET_ID || ${safeId}
+
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + '\\n')
+}
+
+function runRpc() {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+  rl.on('line', (line) => {
+    if (!line.trim()) return
+    let req
+    try {
+      req = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (req.method === 'ping') {
+      send({ jsonrpc: '2.0', id: req.id, result: { ok: true, widgetId: WIDGET_ID } })
+      return
+    }
+    send({
+      jsonrpc: '2.0',
+      id: req.id,
+      error: { code: -32601, message: 'Unknown method: ' + String(req.method) }
+    })
+  })
+}
+${mcpBlock.trimStart()}`
+}
+
+/**
+ * Scaffold a minimal, valid `apiVersion: 3` widget starter (manifest, HTML,
+ * JS, and optional companion backend boilerplate).
+ */
+export function scaffoldV3WidgetTemplate(input: V3WidgetTemplateInput): V3WidgetTemplate {
+  const folder = widgetFolderName(input.name)
+  const includeBackend = input.includeBackend === true
+  const includeMcp = includeBackend && input.includeMcp === true
+  const backend: WidgetBackendConfig | undefined = includeBackend
+    ? {
+        entry: 'backend.cjs',
+        runtime: 'node',
+        ...(includeMcp ? { mcp: true } : {}),
+        restartPolicy: 'on-failure'
+      }
+    : undefined
+  const manifest = scaffoldManifest({
+    folder,
+    name: input.name,
+    icon: input.icon ?? 'i-lucide-sparkles',
+    permissions: input.permissions ?? {},
+    commands: input.commands,
+    backend
+  })
+
+  const html = [
+    '<!doctype html>',
+    '<html>',
+    '  <head>',
+    '    <meta charset="utf-8" />',
+    '    <script src="/__kleron.js"></script>',
+    '    <link rel="stylesheet" href="/__kleron.css" />',
+    '  </head>',
+    '  <body style="margin: 0; padding: 12px">',
+    `    <div id="app" class="k-stack"><strong class="k-highlighted">${input.name}</strong></div>`,
+    '    <script type="module" src="app.js"></script>',
+    '  </body>',
+    '</html>',
+    ''
+  ].join('\n')
+
+  const appJs = includeBackend
+    ? [
+        `const app = document.getElementById('app')`,
+        `kleron.backend.status().then((s) => kleron.log('backend status', s))`,
+        `kleron.backend.call('ping').then((res) => {`,
+        `  const p = document.createElement('p')`,
+        `  p.className = 'k-muted'`,
+        `  p.textContent = 'Backend ready: ' + JSON.stringify(res)`,
+        `  app.append(p)`,
+        `})`,
+        ''
+      ].join('\n')
+    : [`kleron.onSpace((space) => {`, `  kleron.log('active space', space)`, `})`, ''].join('\n')
+
+  const files: Record<string, string> = {
+    'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    'index.html': html,
+    'app.js': appJs
+  }
+  if (includeBackend) {
+    files['backend.cjs'] = scaffoldCompanionBackendSource({
+      id: folder,
+      name: input.name,
+      mcp: includeMcp
+    })
+  }
+  return { folder, manifest, files }
 }
 
 // =============================================================================

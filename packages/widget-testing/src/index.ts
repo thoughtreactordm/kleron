@@ -5,10 +5,12 @@
 // @kleron/widget-testing — a mock Kleron host for unit-testing widget logic.
 // =============================================================================
 // `createMockHost()` builds a `kleron` object with the SDK's members and the
-// host's rules (permission checks, error messages, the model's paging),
-// backed by in-memory files, settings and model records. Tests drive
-// the host side (refresh, commands, theme, space, params, model changes) and
-// inspect what the widget did (setData, context cards, selections, calls, logs).
+// host's rules (permission checks, error messages, the model's paging, v3
+// delegate tier clamping, companion backend RPC/events), backed by in-memory
+// records, files, settings, usage snapshots and stub handlers. Tests drive the
+// host side (refresh, commands, theme, space, params, model changes, backend
+// events/status) and inspect what the widget did (setData, context cards,
+// selections, chat drafts, delegate runs, backend calls, calls, logs).
 //
 // It mirrors kleron-widget.d.ts, which is the SDK's source of truth. Kleron's
 // own tests check that the mock and the real SDK have the same members.
@@ -19,6 +21,15 @@ type Space = KleronWidget.Space
 type Ref = KleronWidget.Ref
 type ModelChange = KleronWidget.ModelChange
 type ModelRecord = KleronWidget.ModelRecord
+type AgentBrand = KleronWidget.AgentBrand
+type ProviderUsageSnapshot = KleronWidget.ProviderUsageSnapshot
+type ChatDraftRequest = KleronWidget.ChatDraftRequest
+type WidgetDelegateMaxTier = KleronWidget.WidgetDelegateMaxTier
+type WidgetDelegateTaskClass = KleronWidget.WidgetDelegateTaskClass
+type WidgetDelegateRunRequest = KleronWidget.WidgetDelegateRunRequest
+type WidgetDelegateResult = KleronWidget.WidgetDelegateResult
+type WidgetDelegateStatus = KleronWidget.WidgetDelegateStatus
+type BackendStatus = KleronWidget.BackendStatus
 
 /** The manifest's `permissions` block, as Kleron reads it. */
 export interface MockPermissions {
@@ -28,6 +39,13 @@ export interface MockPermissions {
   'fs.widget'?: boolean
   'settings.read'?: boolean
   'model.read'?: string[]
+  'usage.read'?: boolean
+  'chat.draft'?: boolean
+  'delegate.run'?: {
+    maxTier?: WidgetDelegateMaxTier
+    readOnly?: true
+  }
+  'backend.process'?: boolean
 }
 
 /**
@@ -45,10 +63,55 @@ export interface MockModelType {
   relations?: Record<string, string>
 }
 
+export interface MockDelegateRunContext {
+  jobId: string
+  prompt: string
+  taskClass?: WidgetDelegateTaskClass
+  /** Effective maxTier after clamping to manifest grant and global cap. */
+  maxTier: WidgetDelegateMaxTier
+  timeoutSeconds: number
+}
+
+export interface MockDelegateOptions {
+  /** Simulated global `widgets.delegateMaxTier` cap (default `'cheap'`). */
+  globalMaxTier?: WidgetDelegateMaxTier
+  /**
+   * Custom handler called when the widget invokes `kleron.delegate.run`.
+   * Return a string (used as `result`) or a partial `WidgetDelegateResult`.
+   * Throwing or rejecting produces a failed `WidgetDelegateResult` (`success: false`).
+   */
+  handler?: (
+    ctx: MockDelegateRunContext
+  ) => string | Partial<WidgetDelegateResult> | Promise<string | Partial<WidgetDelegateResult>>
+  /** Default result fields used when `handler` is omitted. */
+  defaultResult?: Partial<WidgetDelegateResult>
+}
+
+export interface MockBackendOptions {
+  /**
+   * Initial companion status. Defaults to `{ state: 'running' }` when
+   * `permissions['backend.process']` is `true`, otherwise `{ state: 'stopped' }`.
+   */
+  status?: BackendStatus
+  /** Per-method JSON-RPC stubs invoked by `kleron.backend.call(method, args)`. */
+  handlers?: Record<string, (args: Record<string, unknown>) => unknown | Promise<unknown>>
+  /** Fallback JSON-RPC stub for any method not listed in `handlers`. */
+  handler?: (method: string, args: Record<string, unknown>) => unknown | Promise<unknown>
+}
+
+export interface MockBackendCall {
+  method: string
+  args: Record<string, unknown>
+  timeoutMs?: number
+}
+
 export interface MockHostOptions {
   widgetId?: string
-  /** Default 2. Version 1 leaves every v2 member off `kleron`, as Kleron does. */
-  apiVersion?: 1 | 2
+  /**
+   * Default 3. Version 1 leaves v2/v3 members off `kleron`; version 2 leaves
+   * v3 members off `kleron`, matching Kleron's real SDK.
+   */
+  apiVersion?: 1 | 2 | 3
   permissions?: MockPermissions
   theme?: Theme
   /** Default `{ id: 'space-1', name: 'Test Space' }`. */
@@ -62,6 +125,12 @@ export interface MockHostOptions {
   /** Files in the widget's data folder, by relative path. */
   files?: Record<string, string>
   settings?: Partial<Record<KleronWidget.SafeSettingKey, unknown>>
+  /** Initial provider usage snapshots keyed by brand (`usage.read`). */
+  usage?: Partial<Record<AgentBrand, ProviderUsageSnapshot>>
+  /** Stub configuration for bounded read-only `kleron.delegate.*` calls. */
+  delegate?: MockDelegateOptions
+  /** Stub configuration for companion `kleron.backend.*` calls and status. */
+  backend?: MockBackendOptions
   /** Default true: `kleron.log` records into `host.logs`, as in widget dev mode. */
   devMode?: boolean
 }
@@ -75,7 +144,7 @@ export interface MockCall {
 
 export interface MockHost {
   /** The SDK the widget sees. `install()` puts it on `globalThis`. */
-  kleron: KleronWidget.SdkV2
+  kleron: KleronWidget.SdkV3
   /** Set `globalThis.kleron` (and `window.kleron` when there is a window). Returns an undo. */
   install(): () => void
 
@@ -86,6 +155,14 @@ export interface MockHost {
   /** Records the widget selected, in order. */
   selections: Ref[]
   openedUrls: string[]
+  /** Drafts handed to chat via `kleron.chat.draft`, in order. */
+  chatDrafts: ChatDraftRequest[]
+  /** Bounded delegate jobs started via `kleron.delegate.run`, in order. */
+  delegateRuns: MockDelegateRunContext[]
+  /** Job ids cancelled via `kleron.delegate.cancel`, in order. */
+  delegateCancelled: string[]
+  /** Companion JSON-RPC calls made via `kleron.backend.call`, in order. */
+  backendCalls: MockBackendCall[]
   /** Every privileged call, in order, with its outcome. */
   calls: MockCall[]
   /** Each `kleron.log(...)` call's arguments. */
@@ -99,7 +176,10 @@ export interface MockHost {
 
   // ── Driving the host side ──────────────────────────────────────────────
   refresh(): void
+  /** Dispatch a command to `kleron.onCommand(command, cb)` listeners. */
   command(command: string): void
+  /** Alias for `command(id)` — triggers a manifest palette/menu/action command. */
+  triggerCommand(id: string): void
   setTheme(theme: Theme): void
   setSpace(space: Space | null): void
   setParams(params: Record<string, unknown>, panelId?: string | null): void
@@ -109,6 +189,12 @@ export interface MockHost {
   putRecord(typeId: string, record: Record<string, unknown>): void
   /** Delete a record outside the widget and tell subscribers. */
   deleteRecord(typeId: string, recordId: string): void
+  /** Update or clear a brand's usage snapshot returned by `kleron.usage.*`. */
+  setUsage(brand: AgentBrand, snapshot: ProviderUsageSnapshot | null): void
+  /** Emit a companion backend JSON-RPC notification to `kleron.backend.onEvent` listeners. */
+  emitBackendEvent(event: string, payload?: unknown): void
+  /** Update companion backend status and push it to `onStatus` and `onEvent('backend:status')` listeners. */
+  setBackendStatus(status: BackendStatus): void
   /** Resolve once every pending call has answered. */
   flush(): Promise<void>
 }
@@ -122,7 +208,30 @@ const SAFE_SETTINGS: ReadonlySet<string> = new Set([
   'editor.tabSize',
   'editor.formatOnSave'
 ])
+const AGENT_BRANDS: ReadonlySet<string> = new Set([
+  'claude',
+  'cursor',
+  'ollama',
+  'openai',
+  'openrouter',
+  'vercel-gateway',
+  'kimi',
+  'antigravity',
+  'kiro'
+])
+const DELEGATE_TIERS: readonly WidgetDelegateMaxTier[] = ['local', 'cheap', 'standard']
+const DELEGATE_TASK_CLASSES: ReadonlySet<string> = new Set([
+  'read-digest',
+  'search',
+  'writing',
+  'reasoning',
+  'review'
+])
 const MAX_FILE_BYTES = 5 * 1024 * 1024
+const MAX_PROMPT_CHARS = 100_000
+const MAX_CHAT_DRAFT_CARDS = 20
+const DEFAULT_DELEGATE_TIMEOUT_SECONDS = 60
+const MAX_DELEGATE_TIMEOUT_SECONDS = 120
 const PAGE_DEFAULT = 50
 const PAGE_MAX = 200
 
@@ -171,9 +280,62 @@ function on<A>(list: ((arg: A) => void)[], cb: (arg: A) => void): () => void {
   }
 }
 
+function clampDelegateTier(
+  requested: unknown,
+  manifestMaxTier: WidgetDelegateMaxTier | undefined,
+  globalMaxTier: WidgetDelegateMaxTier | undefined
+): WidgetDelegateMaxTier | null {
+  const rank = (tier: unknown): number => {
+    const idx =
+      typeof tier === 'string' ? DELEGATE_TIERS.indexOf(tier as WidgetDelegateMaxTier) : -1
+    return idx >= 0 ? idx : DELEGATE_TIERS.indexOf('cheap')
+  }
+  const ceiling = Math.min(rank(manifestMaxTier), rank(globalMaxTier))
+  if (requested === undefined) return DELEGATE_TIERS[ceiling]
+  if (typeof requested !== 'string') return null
+  if (requested === 'strong') return DELEGATE_TIERS[ceiling]
+  const reqIdx = DELEGATE_TIERS.indexOf(requested as WidgetDelegateMaxTier)
+  if (reqIdx < 0) return null
+  return DELEGATE_TIERS[Math.min(reqIdx, ceiling)]
+}
+
+function validateContextCard(raw: unknown): KleronWidget.ContextCardPayload | null {
+  if (!isRecord(raw)) return null
+  if (
+    typeof raw.title !== 'string' ||
+    typeof raw.summary !== 'string' ||
+    typeof raw.content !== 'string'
+  ) {
+    return null
+  }
+  let metadata: Record<string, unknown> | undefined
+  if (raw.metadata !== undefined) {
+    if (!isRecord(raw.metadata)) return null
+    metadata = {}
+    for (const [k, v] of Object.entries(raw.metadata)) {
+      if (k !== '__proto__') metadata[k] = v
+    }
+  }
+  return {
+    title: raw.title,
+    summary: raw.summary,
+    content: raw.content,
+    ...(metadata ? { metadata } : {})
+  }
+}
+
+interface MockDelegateJob {
+  status: WidgetDelegateStatus
+  promise: Promise<WidgetDelegateResult>
+  cancelled: boolean
+  settleCancelled?: (result: WidgetDelegateResult) => void
+}
+
 export function createMockHost(options: MockHostOptions = {}): MockHost {
   const widgetId = options.widgetId ?? 'test-widget'
-  const v2 = (options.apiVersion ?? 2) === 2
+  const apiVersion = options.apiVersion ?? 3
+  const v2 = apiVersion >= 2
+  const v3 = apiVersion >= 3
   const perms = options.permissions ?? {}
   const devMode = options.devMode ?? true
   const readTypes = new Set(v2 ? (perms['model.read'] ?? []) : [])
@@ -188,13 +350,32 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     store.set(type.id, byId)
   }
 
+  const usageStore = new Map<AgentBrand, ProviderUsageSnapshot>()
+  if (options.usage) {
+    for (const [brand, snapshot] of Object.entries(options.usage)) {
+      if (snapshot && AGENT_BRANDS.has(brand)) {
+        usageStore.set(brand as AgentBrand, clone(snapshot))
+      }
+    }
+  }
+
+  const delegateJobs = new Map<string, MockDelegateJob>()
+  let delegateSeq = 0
+
+  let backendStatusState: BackendStatus = clone(
+    options.backend?.status ?? { state: perms['backend.process'] ? 'running' : 'stopped' }
+  )
+  let lastBackendStatus: BackendStatus | null = null
+
   const listeners = {
     refresh: [] as (() => void)[],
     theme: [] as ((t: Theme) => void)[],
     command: new Map<string, ((c: string) => void)[]>(),
     params: [] as ((p: Record<string, unknown>) => void)[],
     space: [] as ((s: Space | null) => void)[],
-    model: new Map<string, ((c: ModelChange[]) => void)[]>()
+    model: new Map<string, ((c: ModelChange[]) => void)[]>(),
+    backendEvent: new Map<string, ((payload: unknown) => void)[]>(),
+    backendStatus: [] as ((s: BackendStatus) => void)[]
   }
   const pending = new Set<Promise<unknown>>()
 
@@ -312,8 +493,137 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     return [...seen].map(([name, isDir]) => ({ name, dir: isDir }))
   }
 
+  function startDelegateJob(args: Record<string, unknown>): { jobId: string } {
+    const perm = perms['delegate.run']
+    if (!perm || (perm as { readOnly?: unknown }).readOnly === false) fail('denied')
+    if (typeof args.prompt !== 'string' || args.prompt.trim().length === 0) fail('invalid prompt')
+    if (args.prompt.length > MAX_PROMPT_CHARS) fail('too large')
+
+    let taskClass: WidgetDelegateTaskClass | undefined
+    if (args.taskClass !== undefined) {
+      if (typeof args.taskClass !== 'string' || !DELEGATE_TASK_CLASSES.has(args.taskClass)) {
+        fail('invalid taskClass')
+      }
+      taskClass = args.taskClass as WidgetDelegateTaskClass
+    }
+
+    const maxTier = clampDelegateTier(args.maxTier, perm.maxTier, options.delegate?.globalMaxTier)
+    if (!maxTier) fail('invalid maxTier')
+
+    let timeoutSeconds = DEFAULT_DELEGATE_TIMEOUT_SECONDS
+    if (args.timeoutSeconds !== undefined) {
+      if (
+        typeof args.timeoutSeconds !== 'number' ||
+        !Number.isFinite(args.timeoutSeconds) ||
+        args.timeoutSeconds <= 0
+      ) {
+        fail('invalid timeoutSeconds')
+      }
+      timeoutSeconds = Math.min(
+        Math.max(1, Math.round(args.timeoutSeconds)),
+        MAX_DELEGATE_TIMEOUT_SECONDS
+      )
+    }
+
+    const jobId = `dlg-${++delegateSeq}`
+    const startedAt = Date.now()
+    const ctx: MockDelegateRunContext = {
+      jobId,
+      prompt: args.prompt,
+      ...(taskClass !== undefined ? { taskClass } : {}),
+      maxTier,
+      timeoutSeconds
+    }
+    host.delegateRuns.push(clone(ctx))
+
+    const defaultModel = options.delegate?.defaultResult?.model ?? `mock:${maxTier}`
+    const job: MockDelegateJob = {
+      cancelled: false,
+      status: {
+        jobId,
+        model: defaultModel,
+        status: 'running',
+        promptHead: args.prompt.slice(0, 80),
+        startedAt
+      },
+      promise: Promise.resolve({
+        jobId,
+        success: true,
+        result: '',
+        model: defaultModel,
+        durationMs: 0
+      })
+    }
+
+    let resolveCancelled!: (res: WidgetDelegateResult) => void
+    const cancelRace = new Promise<WidgetDelegateResult>((resolve) => {
+      resolveCancelled = resolve
+    })
+    job.settleCancelled = resolveCancelled
+
+    const runWork = Promise.resolve().then(async (): Promise<WidgetDelegateResult> => {
+      try {
+        const raw = options.delegate?.handler
+          ? await options.delegate.handler(clone(ctx))
+          : (options.delegate?.defaultResult ?? { result: '' })
+        if (job.cancelled) return cancelRace
+        const finishedAt = Date.now()
+        const partial: Partial<WidgetDelegateResult> =
+          typeof raw === 'string' ? { result: raw } : raw
+        const res: WidgetDelegateResult = {
+          jobId,
+          success: partial.success ?? true,
+          result: partial.result ?? '',
+          model: partial.model ?? defaultModel,
+          durationMs: partial.durationMs ?? Math.max(0, finishedAt - startedAt),
+          ...(partial.inputTokens !== undefined ? { inputTokens: partial.inputTokens } : {}),
+          ...(partial.outputTokens !== undefined ? { outputTokens: partial.outputTokens } : {}),
+          ...(partial.costUsd !== undefined ? { costUsd: partial.costUsd } : {}),
+          ...(partial.error !== undefined ? { error: partial.error } : {}),
+          ...(partial.stillRunning ? { stillRunning: true } : {}),
+          ...(partial.status !== undefined ? { status: partial.status } : {})
+        }
+        job.status = {
+          ...job.status,
+          model: res.model,
+          status: res.success ? 'done' : 'failed',
+          finishedAt,
+          durationMs: res.durationMs,
+          success: res.success,
+          ...(res.error !== undefined ? { error: res.error } : {})
+        }
+        return res
+      } catch (err) {
+        if (job.cancelled) return cancelRace
+        const finishedAt = Date.now()
+        const error = err instanceof Error ? err.message : String(err)
+        const durationMs = Math.max(0, finishedAt - startedAt)
+        job.status = {
+          ...job.status,
+          status: 'failed',
+          finishedAt,
+          durationMs,
+          success: false,
+          error
+        }
+        return {
+          jobId,
+          success: false,
+          result: '',
+          model: defaultModel,
+          durationMs,
+          error
+        }
+      }
+    })
+
+    job.promise = Promise.race([runWork, cancelRace])
+    delegateJobs.set(jobId, job)
+    return { jobId }
+  }
+
   /** The host side of `kleron.request`: what Kleron's dispatcher answers. */
-  function dispatch(name: string, args: Record<string, unknown>): unknown {
+  async function dispatch(name: string, args: Record<string, unknown>): Promise<unknown> {
     switch (name) {
       case 'fs.read': {
         if (!perms['fs.widget']) fail('denied')
@@ -386,14 +696,153 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
         return { record: toRecord(type, data), type: { id: type.id, label: type.label ?? type.id } }
       }
     }
+    if (!v3) fail('denied')
+    switch (name) {
+      case 'usage.get': {
+        if (!perms['usage.read']) fail('denied')
+        if (typeof args.brand !== 'string' || !AGENT_BRANDS.has(args.brand)) fail('invalid brand')
+        return usageStore.get(args.brand as AgentBrand) ?? null
+      }
+      case 'usage.getAll': {
+        if (!perms['usage.read']) fail('denied')
+        const out: Partial<Record<AgentBrand, ProviderUsageSnapshot>> = {}
+        for (const [brand, snap] of usageStore) out[brand] = snap
+        return out
+      }
+      case 'chat.draft': {
+        if (!perms['chat.draft']) fail('denied')
+        if (typeof args.prompt !== 'string') fail('invalid payload')
+        if (args.prompt.length > MAX_PROMPT_CHARS) fail('too large')
+        let contextCards: KleronWidget.ContextCardPayload[] | undefined
+        if (args.contextCards !== undefined) {
+          if (
+            !Array.isArray(args.contextCards) ||
+            args.contextCards.length > MAX_CHAT_DRAFT_CARDS
+          ) {
+            fail('invalid contextCards')
+          }
+          const validated: KleronWidget.ContextCardPayload[] = []
+          for (const raw of args.contextCards) {
+            const card = validateContextCard(raw)
+            if (!card) fail('invalid contextCards')
+            validated.push(card)
+          }
+          contextCards = validated
+        }
+        host.chatDrafts.push(
+          clone({
+            prompt: args.prompt,
+            ...(contextCards !== undefined ? { contextCards } : {})
+          })
+        )
+        return undefined
+      }
+      case 'delegate.run':
+        return startDelegateJob(args)
+      case 'delegate.await': {
+        if (!perms['delegate.run']) fail('denied')
+        if (typeof args.jobId !== 'string' || args.jobId.length === 0) fail('invalid jobId')
+        const job = delegateJobs.get(args.jobId)
+        if (!job) fail('not found')
+        return await job.promise
+      }
+      case 'delegate.status': {
+        if (!perms['delegate.run']) fail('denied')
+        if (
+          args.jobId !== undefined &&
+          (typeof args.jobId !== 'string' || args.jobId.length === 0)
+        ) {
+          fail('invalid jobId')
+        }
+        if (typeof args.jobId === 'string') {
+          const job = delegateJobs.get(args.jobId)
+          return job ? [clone(job.status)] : []
+        }
+        return [...delegateJobs.values()].map((j) => clone(j.status))
+      }
+      case 'delegate.cancel': {
+        if (!perms['delegate.run']) fail('denied')
+        if (typeof args.jobId !== 'string' || args.jobId.length === 0) fail('invalid jobId')
+        const job = delegateJobs.get(args.jobId)
+        if (!job) fail('not found')
+        host.delegateCancelled.push(args.jobId)
+        if (job.status.status === 'queued' || job.status.status === 'running') {
+          job.cancelled = true
+          const finishedAt = Date.now()
+          const durationMs = Math.max(0, finishedAt - job.status.startedAt)
+          job.status = {
+            ...job.status,
+            status: 'failed',
+            finishedAt,
+            durationMs,
+            success: false,
+            error: 'cancelled'
+          }
+          job.settleCancelled?.({
+            jobId: args.jobId,
+            success: false,
+            result: '',
+            model: job.status.model,
+            durationMs,
+            error: 'cancelled'
+          })
+        }
+        return undefined
+      }
+      case 'backend.call': {
+        if (!perms['backend.process']) fail('denied')
+        if (typeof args.method !== 'string' || args.method.length === 0) fail('invalid method')
+        if (args.args !== undefined && !isRecord(args.args)) fail('invalid args')
+        let timeoutMs: number | undefined
+        if (args.timeoutMs !== undefined) {
+          if (
+            typeof args.timeoutMs !== 'number' ||
+            !Number.isFinite(args.timeoutMs) ||
+            args.timeoutMs <= 0
+          ) {
+            fail('invalid timeoutMs')
+          }
+          timeoutMs = args.timeoutMs
+        }
+        if (backendStatusState.state !== 'running') {
+          fail(backendStatusState.error || `backend is ${backendStatusState.state}`)
+        }
+        const callArgs = isRecord(args.args) ? clone(args.args) : {}
+        host.backendCalls.push({
+          method: args.method,
+          args: callArgs,
+          ...(timeoutMs !== undefined ? { timeoutMs } : {})
+        })
+        const named = options.backend?.handlers?.[args.method]
+        const fn = named ?? options.backend?.handler
+        if (!fn) fail(`Unknown method: ${args.method}`)
+        try {
+          return named
+            ? await named(callArgs)
+            : await options.backend!.handler!(args.method, callArgs)
+        } catch (err) {
+          fail(err instanceof Error ? err.message : String(err))
+        }
+        break
+      }
+      case 'backend.status': {
+        if (!perms['backend.process']) fail('denied')
+        return { ...backendStatusState }
+      }
+    }
     fail('unknown')
   }
 
-  function request<T = unknown>(name: string, args?: Record<string, unknown>): Promise<T> {
+  function request<T = unknown>(
+    name: string,
+    args?: Record<string, unknown>,
+    timeoutMs?: number
+  ): Promise<T> {
+    void timeoutMs
     const callArgs = clone(args ?? {})
-    const promise = Promise.resolve().then(() => {
+    const promise = Promise.resolve().then(async () => {
       try {
-        const data = dispatch(name, callArgs)
+        const data = await dispatch(name, callArgs)
         host.calls.push({ name, args: callArgs, ok: true })
         return clone(data) as T
       } catch (err) {
@@ -458,7 +907,7 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       }
     }
     Object.assign(kleron, {
-      apiVersion: 2,
+      apiVersion: v3 ? 3 : 2,
       space: options.space === undefined ? { id: 'space-1', name: 'Test Space' } : options.space,
       panel,
       onSpace(cb: (space: Space | null) => void) {
@@ -492,6 +941,71 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     })
   }
 
+  if (v3) {
+    Object.assign(kleron, {
+      usage: {
+        get: (brand: AgentBrand) => request<ProviderUsageSnapshot | null>('usage.get', { brand }),
+        getAll: () =>
+          request<Partial<Record<AgentBrand, ProviderUsageSnapshot>>>('usage.getAll', {})
+      },
+      chat: {
+        draft: (req: ChatDraftRequest) => {
+          const payload: Record<string, unknown> = isRecord(req) ? { prompt: req.prompt } : {}
+          if (isRecord(req) && req.contextCards !== undefined) {
+            payload.contextCards = req.contextCards
+          }
+          return request<void>('chat.draft', payload)
+        }
+      },
+      delegate: {
+        run: (req: WidgetDelegateRunRequest) => {
+          const payload: Record<string, unknown> = isRecord(req) ? { prompt: req.prompt } : {}
+          if (isRecord(req)) {
+            if (req.taskClass !== undefined) payload.taskClass = req.taskClass
+            if (req.maxTier !== undefined) payload.maxTier = req.maxTier
+            if (req.timeoutSeconds !== undefined) payload.timeoutSeconds = req.timeoutSeconds
+          }
+          return request<{ jobId: string }>('delegate.run', payload)
+        },
+        await: (jobId: string) => request<WidgetDelegateResult>('delegate.await', { jobId }),
+        status: (jobId?: string) =>
+          request<WidgetDelegateStatus[]>('delegate.status', jobId !== undefined ? { jobId } : {}),
+        cancel: (jobId: string) => request<void>('delegate.cancel', { jobId })
+      },
+      backend: {
+        call: <T = unknown>(method: string, args?: Record<string, unknown>, timeoutMs?: number) => {
+          const payload: Record<string, unknown> = { method }
+          if (args !== undefined) payload.args = args
+          if (typeof timeoutMs === 'number' && timeoutMs > 0) payload.timeoutMs = timeoutMs
+          return request<T>('backend.call', payload, timeoutMs)
+        },
+        onEvent(event: string, cb: (payload: unknown) => void) {
+          if (typeof event !== 'string' || !event || typeof cb !== 'function') return () => {}
+          const list = listeners.backendEvent.get(event) ?? []
+          listeners.backendEvent.set(event, list)
+          return on(list, cb)
+        },
+        status: () =>
+          request<BackendStatus>('backend.status', {}).then((s) => {
+            if (isRecord(s)) lastBackendStatus = clone(s)
+            return s
+          }),
+        onStatus(cb: (status: BackendStatus) => void) {
+          if (typeof cb !== 'function') return () => {}
+          const off = on(listeners.backendStatus, cb)
+          if (lastBackendStatus) {
+            try {
+              cb(clone(lastBackendStatus))
+            } catch (err) {
+              console.error('[kleron]', err)
+            }
+          }
+          return off
+        }
+      }
+    })
+  }
+
   function applyTheme(theme: Theme): void {
     kleron.theme = clone(theme)
     if (typeof document !== 'undefined') {
@@ -504,8 +1018,12 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     emit(listeners.theme, kleron.theme as Theme)
   }
 
+  function dispatchCommand(command: string): void {
+    emit(listeners.command.get(command) ?? [], command)
+  }
+
   const host: MockHost = {
-    kleron: kleron as unknown as KleronWidget.SdkV2,
+    kleron: kleron as unknown as KleronWidget.SdkV3,
     install() {
       const g = globalThis as Record<string, unknown>
       const hadWindow = typeof g.window === 'object' && g.window !== null
@@ -522,13 +1040,18 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
     contextCards: [],
     selections: [],
     openedUrls: [],
+    chatDrafts: [],
+    delegateRuns: [],
+    delegateCancelled: [],
+    backendCalls: [],
     calls: [],
     logs: [],
     files: new Map(Object.entries(options.files ?? {})),
     subscriptions: new Set(),
     records: (typeId) => [...(store.get(typeId)?.values() ?? [])].map(clone),
     refresh: () => emit(listeners.refresh as ((a: void) => void)[], undefined),
-    command: (command) => emit(listeners.command.get(command) ?? [], command),
+    command: dispatchCommand,
+    triggerCommand: dispatchCommand,
     setTheme: applyTheme,
     setSpace(space) {
       if (!v2) return
@@ -558,6 +1081,21 @@ export function createMockHost(options: MockHostOptions = {}): MockHost {
       if (store.get(typeId)?.delete(recordId)) {
         host.emitModelChange([{ typeId, recordIds: [recordId], kind: 'delete' }])
       }
+    },
+    setUsage(brand, snapshot) {
+      if (snapshot === null) usageStore.delete(brand)
+      else usageStore.set(brand, clone(snapshot))
+    },
+    emitBackendEvent(event, payload) {
+      if (!v3) return
+      emit(listeners.backendEvent.get(event) ?? [], clone(payload))
+    },
+    setBackendStatus(status) {
+      backendStatusState = clone(status)
+      if (!v3) return
+      lastBackendStatus = clone(status)
+      emit(listeners.backendStatus, clone(status))
+      emit(listeners.backendEvent.get('backend:status') ?? [], clone(status))
     },
     async flush() {
       while (pending.size > 0) await Promise.allSettled([...pending])

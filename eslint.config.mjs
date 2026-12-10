@@ -156,5 +156,26 @@ export default defineConfig(
       }
     },
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
+  },
+  {
+    // Sample external widget companion backends: plain CommonJS Node scripts.
+    files: ['docs/widgets/examples/**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        require: 'readonly',
+        module: 'readonly',
+        exports: 'readonly',
+        process: 'readonly',
+        console: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        Buffer: 'readonly'
+      }
+    },
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      '@typescript-eslint/no-require-imports': 'off'
+    }
   }
 )
