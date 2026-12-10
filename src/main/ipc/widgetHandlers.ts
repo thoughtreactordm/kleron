@@ -45,7 +45,7 @@ import {
   stopDevSdkServer,
   syncDevSdkServer,
   waitForDevSdkServer
-} from '../services/widgets/widgetProtocol'
+} from '../services/widgets/widgetDevSdkServer'
 import { settingsService } from '../services/SettingsService'
 import {
   fetchVendorFiles,

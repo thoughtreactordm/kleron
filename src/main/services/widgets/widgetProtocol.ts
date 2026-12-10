@@ -21,14 +21,22 @@
 import { nativeTheme, protocol, session as electronSession, type Session } from 'electron'
 import { devRendererUrl } from '../../window/rendererUrl'
 import * as fs from 'fs'
-import * as http from 'http'
 import { WIDGET_SCHEME } from '../../../shared/widgets'
 import { widgetRegistry } from './WidgetRegistryService'
 import { isValidWidgetId, resolveWidgetAsset } from './widgetPaths'
 import { widgetSdkSource } from './widgetSdk'
 import { settingsService } from '../SettingsService'
+import {
+  devSdkServerOrigin,
+  registerDevSdkHandler,
+  stopDevSdkServer,
+  syncDevSdkServer,
+  waitForDevSdkServer
+} from './widgetDevSdkServer'
 import widgetKitCss from './kleron-widget.css?raw'
 import widgetSdkTypes from '../../../../packages/widget-testing/kleron-widget.d.ts?raw'
+
+export { devSdkServerOrigin, stopDevSdkServer, syncDevSdkServer, waitForDevSdkServer }
 
 /**
  * Declare the scheme as privileged. MUST run before `app.whenReady()` —
@@ -51,112 +59,6 @@ export function registerWidgetScheme(): void {
 
 const DEV_SDK_PATHS = new Set(['/__kleron.js', '/__kleron.css', '/__kleron.d.ts'])
 
-// Loopback HTTP server for Vite HMR dev widgets: Chromium blocks cross-scheme
-// redirects from `http://localhost:<port>/__kleron.js` to `kleron-widget://`
-// (`ERR_UNSAFE_REDIRECT`), so `onBeforeRequest` redirects to this ephemeral
-// `http://127.0.0.1:<port>/<id>/__kleron.*` bridge instead. Started lazily only
-// when `widgets.devMode` is on and a Vite dev link is active.
-let devSdkServer: http.Server | null = null
-let devSdkOrigin: string | null = null
-let devSdkStartPromise: Promise<string | null> | null = null
-
-/** Current loopback HTTP origin serving `/__kleron.*` for active Vite dev links, or null. */
-export function devSdkServerOrigin(): string | null {
-  return devSdkOrigin
-}
-
-/**
- * Start the ephemeral loopback HTTP dev-SDK server when `hasViteLinks` is true
- * (and `widgets.devMode` is on), or close it when no Vite dev links remain.
- */
-export function syncDevSdkServer(hasViteLinks: boolean): void {
-  if (!hasViteLinks || !widgetDevMode()) {
-    stopDevSdkServer()
-    return
-  }
-  if (devSdkServer || devSdkStartPromise) return
-  const server = http.createServer((req, res) => {
-    void handleDevSdkHttpRequest(req, res)
-  })
-  devSdkServer = server
-  devSdkStartPromise = new Promise<string | null>((resolve) => {
-    server.once('error', (err) => {
-      console.warn('[widgets] dev SDK loopback server failed', err)
-      if (devSdkServer === server) {
-        devSdkServer = null
-        devSdkOrigin = null
-        devSdkStartPromise = null
-      }
-      resolve(null)
-    })
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address()
-      if (addr && typeof addr === 'object') {
-        devSdkOrigin = `http://127.0.0.1:${addr.port}`
-        resolve(devSdkOrigin)
-      } else {
-        resolve(null)
-      }
-    })
-    server.unref()
-  })
-}
-
-/** Wait for any in-flight dev-SDK loopback server startup to finish binding its port. */
-export async function waitForDevSdkServer(): Promise<string | null> {
-  if (devSdkOrigin) return devSdkOrigin
-  if (devSdkStartPromise) return devSdkStartPromise
-  return null
-}
-
-/** Stop the ephemeral loopback HTTP dev-SDK server immediately. */
-export function stopDevSdkServer(): void {
-  const server = devSdkServer
-  devSdkServer = null
-  devSdkOrigin = null
-  devSdkStartPromise = null
-  if (server) {
-    try {
-      server.close()
-    } catch {
-      // server already closed
-    }
-  }
-}
-
-async function handleDevSdkHttpRequest(
-  req: http.IncomingMessage,
-  res: http.ServerResponse
-): Promise<void> {
-  if (!widgetDevMode()) {
-    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
-    res.end('Widget dev mode is disabled')
-    return
-  }
-  const url = req.url ?? '/'
-  const match = /^\/([a-z][a-z0-9-]*)\/(__kleron\.(?:js|css|d\.ts))(?:\?.*)?$/.exec(url)
-  if (!match) {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    res.end('Not found')
-    return
-  }
-  const [, id, file] = match
-  const link = widgetRegistry.devLinkOf(id)
-  if (!link || link.mode !== 'vite') {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    res.end('No active Vite dev link for widget')
-    return
-  }
-  const response = serveWidgetRequest(`${WIDGET_SCHEME}://${id}/${file}`)
-  const headers: Record<string, string> = {}
-  response.headers.forEach((value, key) => {
-    headers[key] = value
-  })
-  const body = Buffer.from(await response.arrayBuffer())
-  res.writeHead(response.status, headers)
-  res.end(body)
-}
-
 /**
  * If `url` is a request for `/__kleron.js`, `/__kleron.css`, or `/__kleron.d.ts`
  * from an active Vite dev-linked widget's loopback origin (while `widgets.devMode`
@@ -166,7 +68,7 @@ async function handleDevSdkHttpRequest(
  */
 export function resolveDevServerSdkRedirect(
   url: string,
-  sdkHttpOrigin: string | null = devSdkOrigin
+  sdkHttpOrigin: string | null = devSdkServerOrigin()
 ): string | null {
   if (!widgetDevMode()) return null
   let parsed: URL
@@ -440,3 +342,5 @@ function mimeFor(abs: string): string {
   const ext = dot >= 0 ? abs.slice(dot).toLowerCase() : ''
   return MIME_BY_EXT[ext] ?? 'application/octet-stream'
 }
+
+registerDevSdkHandler(serveWidgetRequest, widgetDevMode)
