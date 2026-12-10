@@ -124,7 +124,7 @@ const _frames = new Map<string, Frame>()
 const _sharedPanel = new Map<string, { panelId: string; params: WidgetPanelParams }>()
 
 function isV2(manifest: WidgetManifest): boolean {
-  return manifest.apiVersion === 2
+  return (manifest.apiVersion ?? 0) >= 2
 }
 
 function postToFrame(frame: Frame, msg: Record<string, unknown>): void {

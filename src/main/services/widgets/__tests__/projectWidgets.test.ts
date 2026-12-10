@@ -206,4 +206,44 @@ describe('project-local widgets', () => {
     expect(scanWidgets().some((r) => r.id === ID)).toBe(false)
     expect(widgetRegistry.has(ID)).toBe(false)
   })
+
+  it('hashes companion backend scripts and revokes trust when a backend file changes', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const backendDir = path.join(widget, 'backend')
+    fs.mkdirSync(backendDir, { recursive: true })
+    fs.writeFileSync(path.join(backendDir, 'server.js'), 'console.log("v1")')
+    fs.writeFileSync(
+      path.join(widget, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 3,
+        id: 'board',
+        name: 'Board',
+        author: 'repo',
+        type: 'rich',
+        icon: 'i-lucide-box',
+        trigger: {},
+        backend: { entry: 'backend/server.js', runtime: 'node' },
+        permissions: { 'backend.process': true }
+      })
+    )
+
+    const fresh = find(scanWidgets(), ID)
+    expect(fresh.ok).toBe(true)
+    const grants = widgetPermissionList(fresh.manifest?.permissions, fresh.manifest?.backend)
+    approveWidget(ID, grants, fresh.project?.hash)
+    expect(widgetRegistry.has(ID)).toBe(true)
+    expect(widgetRegistry.verify(ID)).toBe(true)
+
+    // Modify the backend script on disk — folder hash must mismatch and revoke trust
+    fs.writeFileSync(path.join(backendDir, 'server.js'), 'console.log("pwned")')
+    vi.setSystemTime(Date.now() + 5_000)
+    const revoked = vi.fn()
+    widgetRegistry.onRevoked(revoked)
+
+    expect(widgetRegistry.verify(ID)).toBe(false)
+    expect(revoked).toHaveBeenCalledWith(ID)
+    expect(widgetRegistry.has(ID)).toBe(false)
+    expect(find(scanWidgets(), ID).approval?.state).toBe('changed')
+    widgetRegistry.onRevoked(null)
+  })
 })

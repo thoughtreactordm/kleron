@@ -7,6 +7,7 @@ import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
 import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
+import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
 import { CHAT_DENSITY_MODES, DELEGATE_STOP_POLICIES, type SettingMetadata } from './types'
@@ -2778,6 +2779,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Record custom widgets' console and errors, and let agents reload widgets and read those logs.",
     group: 'widgets',
     tier: 'ungated' // off in every mode: an opt-in tool for widget authors
+  },
+  {
+    key: 'widgets.allowBackends',
+    label: 'Allow Companion Backends',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let approved widgets run local companion processes. Off acts as a global kill switch; consent is still required.',
+    group: 'widgets',
+    tier: 'ungated' // sub-setting of panels.enabled.widget
+  },
+  {
+    key: 'widgets.delegateMaxTier',
+    label: 'Widget Delegate Max Tier',
+    valueType: 'string',
+    default: 'cheap',
+    description:
+      'Highest model tier a widget may use for read-only AI delegate tasks. Clamps higher manifest requests.',
+    group: 'widgets',
+    enum: [...WIDGET_DELEGATE_TIERS],
+    tier: 'ungated' // sub-setting of panels.enabled.widget
   },
 
   // ── Familiar (WS31) ────────────────────────────────────────────────────────

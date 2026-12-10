@@ -26,6 +26,7 @@ import * as path from 'path'
 import {
   WIDGET_API_VERSIONS,
   WIDGET_ID_PATTERN,
+  type WidgetBackendConfig,
   type WidgetCapability,
   type WidgetManifest,
   type WidgetPermissionGrant
@@ -195,6 +196,17 @@ class WidgetRegistryService {
   modelGrantsFor(id: string): Set<string> {
     const manifest = this.manifests.get(id)
     return deriveModelGrants(manifest?.permissions, manifest?.apiVersion)
+  }
+
+  /**
+   * The companion backend config for `id`, only when apiVersion >= 3 and
+   * `permissions['backend.process'] === true`.
+   */
+  backendFor(id: string): WidgetBackendConfig | undefined {
+    const manifest = this.manifests.get(id)
+    if (!manifest || (manifest.apiVersion ?? 0) < 3) return undefined
+    if (manifest.permissions?.['backend.process'] !== true) return undefined
+    return manifest.backend
   }
 
   /**

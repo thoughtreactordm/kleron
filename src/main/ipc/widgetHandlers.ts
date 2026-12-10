@@ -25,6 +25,7 @@ import {
 } from '../../shared/widgetScaffold'
 import { widgetRegistry, type ProjectWidgetEntry } from '../services/widgets/WidgetRegistryService'
 import { hashWidgetFolder } from '../services/widgets/widgetHash'
+import { confineRealPath } from '../services/widgets/pathConfine'
 import {
   fetchVendorFiles,
   planWidget,
@@ -75,7 +76,39 @@ function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResu
     }
   }
 
+  // apiVersion 3 companion backend entries must stay confined inside the widget
+  // folder (following symlinks) and exist as regular files.
+  if (manifest.backend) {
+    const widgetDir = path.join(root, folder)
+    const entryError = verifyConfinedFile(widgetDir, manifest.backend.entry, 'backend.entry')
+    if (entryError) {
+      return { ok: false, id: folder, name: manifest.name, manifest: null, error: entryError }
+    }
+    if (typeof manifest.backend.mcp === 'object' && manifest.backend.mcp.entry) {
+      const mcpError = verifyConfinedFile(
+        widgetDir,
+        manifest.backend.mcp.entry,
+        'backend.mcp.entry'
+      )
+      if (mcpError) {
+        return { ok: false, id: folder, name: manifest.name, manifest: null, error: mcpError }
+      }
+    }
+  }
+
   return { ok: true, id: manifest.id, name: manifest.name, manifest }
+}
+
+function verifyConfinedFile(widgetDir: string, rel: string, field: string): string | null {
+  const resolved = confineRealPath(widgetDir, '', rel)
+  if (!resolved) return `${field} "${rel}" escapes the widget folder`
+  try {
+    if (!fs.statSync(resolved).isFile()) return `${field} "${rel}" is not a file`
+  } catch {
+    // missing file fails closed at discovery
+    return `${field} "${rel}" not found`
+  }
+  return null
 }
 
 function fileExists(root: string, folder: string, rel: string): boolean {
@@ -179,7 +212,8 @@ function scanGlobalWidgets(): WidgetDiscoveryResult[] {
     if (result.ok && result.manifest) {
       result.approval = checkWidgetApproval(
         result.manifest.permissions,
-        widgetRegistry.approvedPermissions(result.manifest.id)
+        widgetRegistry.approvedPermissions(result.manifest.id),
+        result.manifest.backend
       )
     }
     results.push(result)
@@ -322,7 +356,12 @@ function scanProjectFolder(
       ...result,
       id,
       manifest,
-      approval: checkWidgetTrust(manifest.permissions, hashed.hash, widgetRegistry.trustRecord(id)),
+      approval: checkWidgetTrust(
+        manifest.permissions,
+        hashed.hash,
+        widgetRegistry.trustRecord(id),
+        manifest.backend
+      ),
       project: project(hashed.hash)
     },
     dir: real
@@ -354,7 +393,7 @@ export function approveWidget(
   if (!result.ok || !result.manifest) {
     throw new Error(result.error ?? `~/.kleron/widgets/${id} failed validation.`)
   }
-  const current = widgetPermissionList(result.manifest.permissions)
+  const current = widgetPermissionList(result.manifest.permissions, result.manifest.backend)
   const seen = new Set<string>(shown)
   if (current.some((g) => !seen.has(g))) {
     throw new Error(
@@ -382,7 +421,7 @@ function trustProjectWidget(id: string, shown: string[], hash: unknown): void {
   const changed = (): Error =>
     new Error('The widget changed while you were reviewing it. Reload widgets and review it again.')
   if (typeof hash !== 'string' || hash !== result.project.hash) throw changed()
-  const current = widgetPermissionList(result.manifest.permissions)
+  const current = widgetPermissionList(result.manifest.permissions, result.manifest.backend)
   const seen = new Set<string>(shown)
   if (current.some((g) => !seen.has(g))) throw changed()
   widgetRegistry.trustProject(id, result.project.hash, current)
@@ -479,7 +518,7 @@ function draftWidget(raw: unknown): ResolvedDraft {
       location: project ? `.kleron/widgets/${folder}` : `~/.kleron/widgets/${folder}`,
       spaceName: project ? space.name : undefined,
       manifest: plan.manifest,
-      grants: widgetPermissionList(plan.manifest.permissions),
+      grants: widgetPermissionList(plan.manifest.permissions, plan.manifest.backend),
       files: [...Object.keys(plan.files), ...plan.vendor.map((v) => v.file)].sort(),
       warnings: plan.warnings,
       exists: fs.existsSync(path.join(root, folder))

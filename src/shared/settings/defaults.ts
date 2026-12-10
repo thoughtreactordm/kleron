@@ -394,6 +394,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Widgets
   'widgets.enabled': {},
   'widgets.devMode': false,
+  'widgets.allowBackends': true,
+  'widgets.delegateMaxTier': 'cheap',
 
   // Familiar
   'familiar.enabled': false,

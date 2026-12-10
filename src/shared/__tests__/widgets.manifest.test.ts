@@ -30,10 +30,11 @@ describe('validateWidgetManifest', () => {
     if (result.ok) expect(result.manifest.id).toBe('demo')
   })
 
-  it('requires apiVersion 1 or 2 (clean break, no pre-v1 adapter)', () => {
+  it('requires apiVersion 1, 2, or 3 (clean break, no pre-v1 adapter)', () => {
     expect(validateWidgetManifest(demo({ apiVersion: undefined }), 'demo').ok).toBe(false)
-    expect(validateWidgetManifest(demo({ apiVersion: 3 }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ apiVersion: 4 }), 'demo').ok).toBe(false)
     expect(validateWidgetManifest(demo({ apiVersion: 2 }), 'demo').ok).toBe(true)
+    expect(validateWidgetManifest(demo({ apiVersion: 3 }), 'demo').ok).toBe(true)
     const r = validateWidgetManifest(demo({ apiVersion: undefined }), 'demo')
     expect(r.ok ? '' : r.error).toMatch(/apiVersion/)
   })
@@ -330,5 +331,137 @@ describe('validateWidgetManifest v2 (WS3-18)', () => {
       panel: { singleton: true }
     })
     expect(validateWidgetManifest(v1, 'demo').ok).toBe(true)
+  })
+})
+
+describe('validateWidgetManifest v3 (WS55-1)', () => {
+  const v3 = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+    demo({ apiVersion: 3, ...overrides })
+  const error = (raw: Record<string, unknown>): string => {
+    const r = validateWidgetManifest(raw, 'demo')
+    return r.ok ? '' : r.error
+  }
+
+  it('accepts a full valid v3 manifest with commands, delegate.run, and companion backend', () => {
+    const r = validateWidgetManifest(
+      v3({
+        panel: { singleton: false },
+        commands: [
+          { id: 'sync-now', title: 'Sync Now', icon: 'i-lucide-refresh-cw' },
+          { id: 'open-log', title: 'Open Log' }
+        ],
+        backend: {
+          entry: 'backend/index.js',
+          runtime: 'system-node',
+          mcp: { entry: 'backend/mcp.js' },
+          env: ['MY_API_TOKEN', 'DEBUG_LEVEL'],
+          restartPolicy: 'on-failure'
+        },
+        permissions: {
+          'model.read': ['kleron.card'],
+          'usage.read': true,
+          'chat.draft': true,
+          'delegate.run': { maxTier: 'standard', readOnly: true },
+          'backend.process': true
+        }
+      }),
+      'demo'
+    )
+    expect(r.ok).toBe(true)
+  })
+
+  it('gates v3 permissions, commands, and backend strictly behind apiVersion 3', () => {
+    for (const ver of [1, 2]) {
+      expect(error(demo({ apiVersion: ver, permissions: { 'usage.read': true } }))).toMatch(
+        /apiVersion": 3/
+      )
+      expect(error(demo({ apiVersion: ver, permissions: { 'chat.draft': true } }))).toMatch(
+        /apiVersion": 3/
+      )
+      expect(error(demo({ apiVersion: ver, permissions: { 'delegate.run': {} } }))).toMatch(
+        /apiVersion": 3/
+      )
+      expect(
+        error(
+          demo({
+            apiVersion: ver,
+            permissions: { 'backend.process': true },
+            backend: { entry: 'server.js' }
+          })
+        )
+      ).toMatch(/apiVersion": 3/)
+      expect(error(demo({ apiVersion: ver, commands: [{ id: 'run', title: 'Run' }] }))).toMatch(
+        /apiVersion": 3/
+      )
+      expect(error(demo({ apiVersion: ver, backend: { entry: 'server.js' } }))).toMatch(
+        /apiVersion": 3/
+      )
+    }
+  })
+
+  it('validates commands[] shape, id pattern, title, and uniqueness', () => {
+    expect(validateWidgetManifest(v3({ commands: [] }), 'demo').ok).toBe(true)
+    expect(error(v3({ commands: 'run' }))).toMatch(/array/)
+    expect(error(v3({ commands: [{ id: 'BadId', title: 'Run' }] }))).toMatch(/lowercase/)
+    expect(error(v3({ commands: [{ id: '1run', title: 'Run' }] }))).toMatch(/lowercase/)
+    expect(error(v3({ commands: [{ id: 'run', title: '   ' }] }))).toMatch(/title/)
+    expect(
+      error(
+        v3({
+          commands: [
+            { id: 'run', title: 'Run' },
+            { id: 'run', title: 'Run Again' }
+          ]
+        })
+      )
+    ).toMatch(/duplicate command id/)
+    expect(error(v3({ commands: [{ id: 'run', title: 'Run', icon: '' }] }))).toMatch(/icon/)
+  })
+
+  it('validates backend block fail-closed', () => {
+    const withPerm = (backend: unknown): Record<string, unknown> =>
+      v3({ permissions: { 'backend.process': true }, backend })
+
+    // Missing permission or missing backend block
+    expect(error(v3({ backend: { entry: 'server.js' } }))).toMatch(/backend\.process/)
+    expect(error(v3({ permissions: { 'backend.process': true } }))).toMatch(/backend/)
+
+    // Path traversal on entry & mcp.entry
+    expect(error(withPerm({ entry: '../escape.js' }))).toMatch(/escapes/)
+    expect(error(withPerm({ entry: '/etc/passwd' }))).toMatch(/escapes/)
+    expect(error(withPerm({ entry: 'server.js', mcp: { entry: '../mcp.js' } }))).toMatch(/escapes/)
+
+    // Runtime, restartPolicy, env, mcp shape
+    expect(
+      validateWidgetManifest(withPerm({ entry: 'server.js', runtime: 'node' }), 'demo').ok
+    ).toBe(true)
+    expect(error(withPerm({ entry: 'server.js', runtime: 'python' }))).toMatch(/runtime/)
+    expect(error(withPerm({ entry: 'server.js', restartPolicy: 'always' }))).toMatch(
+      /restartPolicy/
+    )
+    expect(error(withPerm({ entry: 'server.js', env: ['1BAD'] }))).toMatch(/environment variable/)
+    expect(error(withPerm({ entry: 'server.js', env: ['FOO=BAR'] }))).toMatch(
+      /environment variable/
+    )
+    expect(error(withPerm({ entry: 'server.js', mcp: 'yes' }))).toMatch(/backend\.mcp/)
+    expect(validateWidgetManifest(withPerm({ entry: 'server.js', mcp: true }), 'demo').ok).toBe(
+      true
+    )
+  })
+
+  it('validates delegate.run strictly read-only and rejects strong tier', () => {
+    expect(validateWidgetManifest(v3({ permissions: { 'delegate.run': {} } }), 'demo').ok).toBe(
+      true
+    )
+    expect(
+      validateWidgetManifest(
+        v3({ permissions: { 'delegate.run': { maxTier: 'local', readOnly: true } } }),
+        'demo'
+      ).ok
+    ).toBe(true)
+    expect(error(v3({ permissions: { 'delegate.run': { maxTier: 'strong' } } }))).toMatch(/maxTier/)
+    expect(error(v3({ permissions: { 'delegate.run': { readOnly: false } } }))).toMatch(/readOnly/)
+    expect(error(v3({ permissions: { 'delegate.run': true } }))).toMatch(/must be an object/)
+    expect(error(v3({ permissions: { 'delegate.run': { allowBash: true } } }))).toMatch(/unknown/)
   })
 })

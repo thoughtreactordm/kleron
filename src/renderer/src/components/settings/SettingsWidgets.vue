@@ -132,6 +132,8 @@
                 ? item.approval.diff.removed
                 : undefined
             "
+            :backend="item.backend"
+            :allow-backends="allowBackends"
           />
         </div>
         <UAlert
@@ -155,14 +157,36 @@
       </template>
     </InventoryList>
 
-    <UFormField
-      v-show="vis('widgets.devMode')"
-      :label="label('widgets.devMode')"
-      :description="desc('widgets.devMode')"
-      class="mt-6"
-    >
-      <USwitch v-model="devMode" />
-    </UFormField>
+    <div class="mt-6 space-y-4">
+      <UFormField
+        v-show="vis('widgets.allowBackends')"
+        :label="label('widgets.allowBackends')"
+        :description="desc('widgets.allowBackends')"
+      >
+        <USwitch v-model="allowBackends" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('widgets.delegateMaxTier')"
+        :label="label('widgets.delegateMaxTier')"
+        :description="desc('widgets.delegateMaxTier')"
+      >
+        <USelect
+          v-model="delegateMaxTier"
+          :items="DELEGATE_TIER_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('widgets.devMode')"
+        :label="label('widgets.devMode')"
+        :description="desc('widgets.devMode')"
+      >
+        <USwitch v-model="devMode" />
+      </UFormField>
+    </div>
 
     <WidgetConsentModal
       v-if="consent"
@@ -170,6 +194,8 @@
       :name="consent.name"
       :author="consent.author"
       :grants="consent.grants ?? []"
+      :backend="consent.backend"
+      :allow-backends="allowBackends"
       :expanded="consent.approval?.state === 'expanded'"
       :changed="consent.approval?.state === 'changed'"
       :trust-from="consent.project?.spaceName"
@@ -190,7 +216,7 @@ import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useS
 import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
-import type { WidgetProjectInfo } from '@shared/widgets'
+import type { WidgetBackendConfig, WidgetProjectInfo } from '@shared/widgets'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
@@ -203,6 +229,14 @@ const props = defineProps<{
 const widgetStore = useWidgetStore()
 const { vis, label, desc } = useSettingsFields(props)
 const devMode = settingModel('widgets.devMode')
+const allowBackends = settingModel('widgets.allowBackends')
+const delegateMaxTier = settingModel('widgets.delegateMaxTier')
+
+const DELEGATE_TIER_ITEMS = [
+  { label: 'Local only', value: 'local' },
+  { label: 'Cheap', value: 'cheap' },
+  { label: 'Standard', value: 'standard' }
+]
 
 interface WidgetRow {
   /** The widget id, or `skipped:<folder>` (a skipped folder can share a builtin's id). */
@@ -219,6 +253,8 @@ interface WidgetRow {
   url?: string
   /** Custom widgets: the permission grants its manifest asks for (W5). */
   grants?: string[]
+  /** Custom v3 widgets: companion backend config for the Local Process alert (WS55). */
+  backend?: WidgetBackendConfig
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
   /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
@@ -242,7 +278,8 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
     url: m.url,
-    grants: custom ? widgetPermissionList(m.permissions) : undefined,
+    grants: custom ? widgetPermissionList(m.permissions, m.backend) : undefined,
+    backend: custom ? m.backend : undefined,
     approval: w.approval,
     project: w.project
   }

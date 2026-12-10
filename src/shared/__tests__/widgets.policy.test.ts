@@ -8,7 +8,8 @@ import {
   describeWidgetPermission,
   diffWidgetPermissions,
   deriveModelGrants,
-  widgetPermissionList
+  widgetPermissionList,
+  widgetPermissionRiskTier
 } from '../widgetPolicy'
 import { widgetOrigin } from '../widgets'
 
@@ -206,5 +207,129 @@ describe('v2 grants (WS3-18)', () => {
       state: 'expanded',
       diff: expect.objectContaining({ added: ['model.read:kleron.doc'] })
     })
+  })
+})
+
+describe('v3 grants, approval escalation & risk tiers (WS55-1)', () => {
+  const v3Perms = {
+    'model.read': ['kleron.card'],
+    'usage.read': true,
+    'chat.draft': true,
+    'delegate.run': { maxTier: 'cheap' as const, readOnly: true as const },
+    'backend.process': true
+  }
+
+  it('derives v3 capabilities only for apiVersion 3 and preserves v2 capabilities', () => {
+    expect([...deriveWidgetGrants(v3Perms, 1)]).toEqual([])
+    const v2 = deriveWidgetGrants(v3Perms, 2)
+    expect(v2.has('model.query')).toBe(true)
+    expect(v2.has('usage.get')).toBe(false)
+    expect(v2.has('delegate.run')).toBe(false)
+    expect(v2.has('chat.draft')).toBe(false)
+    expect(v2.has('backend.call')).toBe(false)
+
+    const v3 = deriveWidgetGrants(v3Perms, 3)
+    for (const cap of [
+      'space',
+      'model.query',
+      'select',
+      'usage.get',
+      'usage.getAll',
+      'chat.draft',
+      'delegate.run',
+      'delegate.await',
+      'delegate.status',
+      'delegate.cancel',
+      'backend.call',
+      'backend.status'
+    ] as const) {
+      expect(v3.has(cap), cap).toBe(true)
+    }
+    expect([...deriveModelGrants(v3Perms, 3)]).toEqual(['kleron.card'])
+  })
+
+  it('encodes delegate.run:<maxTier> and backend.process:<entry>:<runtime>[:mcp]', () => {
+    expect(
+      widgetPermissionList(
+        { 'delegate.run': {}, 'backend.process': true, contextCards: false },
+        { entry: 'server.js' }
+      )
+    ).toEqual(['delegate.run:cheap', 'backend.process:server.js:node'])
+
+    expect(
+      widgetPermissionList(
+        { 'delegate.run': { maxTier: 'standard' }, 'backend.process': true, contextCards: false },
+        { entry: 'bin/worker.js', runtime: 'system-node', mcp: true }
+      )
+    ).toEqual(['delegate.run:standard', 'backend.process:bin/worker.js:system-node:mcp'])
+
+    expect(
+      widgetPermissionList(
+        { 'backend.process': true, contextCards: false },
+        { entry: 'server.js', mcp: { entry: 'mcp.js' } }
+      )
+    ).toEqual(['backend.process:server.js:node:mcp:mcp.js'])
+  })
+
+  it('triggers re-approval on delegate maxTier escalation or backend entry/runtime/mcp changes', () => {
+    const basePerms = { 'delegate.run': { maxTier: 'local' as const }, 'backend.process': true }
+    const baseBackend = { entry: 'server.js', runtime: 'node' as const, mcp: false }
+    const approved = widgetPermissionList(basePerms, baseBackend)
+
+    // Unchanged stays approved
+    expect(checkWidgetApproval(basePerms, approved, baseBackend)).toEqual({ state: 'approved' })
+
+    // Escalating maxTier triggers re-approval
+    const tierUp = checkWidgetApproval(
+      { ...basePerms, 'delegate.run': { maxTier: 'cheap' } },
+      approved,
+      baseBackend
+    )
+    expect(tierUp.state).toBe('expanded')
+
+    // Switching runtime triggers re-approval
+    const runtimeSwitch = checkWidgetApproval(basePerms, approved, {
+      ...baseBackend,
+      runtime: 'system-node'
+    })
+    expect(runtimeSwitch.state).toBe('expanded')
+
+    // Enabling MCP triggers re-approval
+    const mcpOn = checkWidgetApproval(basePerms, approved, { ...baseBackend, mcp: true })
+    expect(mcpOn.state).toBe('expanded')
+
+    // Changing backend entry triggers re-approval
+    const entryChange = checkWidgetApproval(basePerms, approved, {
+      ...baseBackend,
+      entry: 'other.js'
+    })
+    expect(entryChange.state).toBe('expanded')
+  })
+
+  it('assigns every permission grant to the expected risk tier', () => {
+    expect(widgetPermissionRiskTier('model.read:kleron.card')).toBe('read-ui')
+    expect(widgetPermissionRiskTier('usage.read')).toBe('read-ui')
+    expect(widgetPermissionRiskTier('settings.read')).toBe('read-ui')
+    expect(widgetPermissionRiskTier('chat.draft')).toBe('read-ui')
+    expect(widgetPermissionRiskTier('contextCards')).toBe('read-ui')
+
+    expect(widgetPermissionRiskTier('network:api.example.com')).toBe('network-storage')
+    expect(widgetPermissionRiskTier('fs.widget')).toBe('network-storage')
+    expect(widgetPermissionRiskTier('shell.openExternal')).toBe('network-storage')
+
+    expect(widgetPermissionRiskTier('delegate.run:cheap')).toBe('ai-spend')
+    expect(widgetPermissionRiskTier('backend.process:server.js:node')).toBe('local-process')
+    expect(widgetPermissionRiskTier('backend.process:server.js:system-node:mcp')).toBe(
+      'local-process'
+    )
+  })
+
+  it('describes v3 grants in plain language', () => {
+    expect(describeWidgetPermission('usage.read').label).toMatch(/usage/i)
+    expect(describeWidgetPermission('chat.draft').label).toMatch(/draft/i)
+    expect(describeWidgetPermission('delegate.run:standard').label).toMatch(/read-only.*standard/i)
+    expect(describeWidgetPermission('backend.process:server.js:system-node:mcp').label).toMatch(
+      /server\.js.*system Node.*MCP/i
+    )
   })
 })

@@ -24,11 +24,14 @@ export interface WidgetPanelConfig {
 // `apiVersion` or they are skipped at discovery. Builtins are in-process
 // trusted Vue and omit it (see stores/widgets.ts loadExternalWidgets).
 // Version 2 is additive (W8): model access, selection, panel params and
-// `kleron.space`. A v1 widget keeps working unchanged and gets none of them.
-export const WIDGET_API_VERSIONS = [1, 2] as const
+// `kleron.space`. Version 3 is additive (WS55): host agent capabilities
+// (`usage.read`, `delegate.run`, `chat.draft`), manifest palette commands,
+// and optional companion backends (`backend.process`). v1/v2 widgets keep
+// working unchanged.
+export const WIDGET_API_VERSIONS = [1, 2, 3] as const
 export type WidgetApiVersion = (typeof WIDGET_API_VERSIONS)[number]
 /** The newest version, the one new widgets should declare. */
-export const WIDGET_API_VERSION = 2 as const
+export const WIDGET_API_VERSION = 3 as const
 
 // Privileged origin that serves external widget bytes. Cloned from the
 // `kleron-artifact://` pattern: each widget id is its own security origin, the
@@ -69,9 +72,46 @@ export const WIDGET_PERMISSION_KEYS = [
   'settings.read'
 ] as const
 
-// Keys only an `apiVersion: 2` manifest may declare (W2): the built-in model
-// types a widget reads (`kleron.card`, `kleron.doc`).
+// Keys only an `apiVersion: 2` (or higher) manifest may declare (W2): the
+// built-in model types a widget reads (`kleron.card`, `kleron.doc`).
 export const WIDGET_V2_PERMISSION_KEYS = ['model.read'] as const
+
+// Keys only an `apiVersion: 3` manifest may declare (WS55): host agent
+// capabilities and optional companion backend process.
+export const WIDGET_V3_PERMISSION_KEYS = [
+  'usage.read',
+  'chat.draft',
+  'delegate.run',
+  'backend.process'
+] as const
+
+export const WIDGET_DELEGATE_TIERS = ['local', 'cheap', 'standard'] as const
+export type WidgetDelegateMaxTier = (typeof WIDGET_DELEGATE_TIERS)[number]
+
+export const WIDGET_BACKEND_RUNTIMES = ['node', 'system-node'] as const
+export type WidgetBackendRuntime = (typeof WIDGET_BACKEND_RUNTIMES)[number]
+
+export const WIDGET_BACKEND_RESTART_POLICIES = ['never', 'on-failure'] as const
+export type WidgetBackendRestartPolicy = (typeof WIDGET_BACKEND_RESTART_POLICIES)[number]
+
+export interface WidgetCommandConfig {
+  id: string
+  title: string
+  icon?: string
+}
+
+export interface WidgetBackendConfig {
+  entry: string
+  runtime?: WidgetBackendRuntime
+  mcp?: boolean | { entry?: string }
+  env?: string[]
+  restartPolicy?: WidgetBackendRestartPolicy
+}
+
+export interface WidgetDelegatePermission {
+  maxTier?: WidgetDelegateMaxTier
+  readOnly?: true
+}
 
 /** The origin an external widget's iframe reports (`kleron-widget://<id>`). */
 export function widgetOrigin(id: string): string {
@@ -122,6 +162,14 @@ export interface WidgetPermissions {
   'settings.read'?: boolean
   // apiVersion 2: built-in model types the widget may query, get and watch.
   'model.read'?: string[]
+  // apiVersion 3 (WS55): read provider usage windows/credits.
+  'usage.read'?: boolean
+  // apiVersion 3 (WS55): hand a drafted prompt + context cards to chat.
+  'chat.draft'?: boolean
+  // apiVersion 3 (WS55): bounded, read-only delegate execution.
+  'delegate.run'?: WidgetDelegatePermission
+  // apiVersion 3 (WS55): run a local companion process declared in `backend`.
+  'backend.process'?: boolean
 }
 
 // Privileged capabilities routed to the main dispatcher (widgets:call). setData
@@ -139,7 +187,17 @@ export const WIDGET_CAPABILITIES = [
   'model.subscribe',
   'model.unsubscribe',
   'select',
-  'space'
+  'space',
+  // apiVersion 3 (WS55).
+  'usage.get',
+  'usage.getAll',
+  'delegate.run',
+  'delegate.await',
+  'delegate.status',
+  'delegate.cancel',
+  'chat.draft',
+  'backend.call',
+  'backend.status'
 ] as const
 export type WidgetCapability = (typeof WIDGET_CAPABILITIES)[number]
 
@@ -245,6 +303,10 @@ export interface WidgetManifest {
   // Panel-registration block (WS3-4). Its presence opts the widget into a panel
   // surface. No Dockview wiring until WS3-5.
   panel?: WidgetPanelConfig
+  // apiVersion 3 (WS55): palette entries dispatching `host:command`.
+  commands?: WidgetCommandConfig[]
+  // apiVersion 3 (WS55): optional local companion process (requires backend.process).
+  backend?: WidgetBackendConfig
   trigger: WidgetTriggerConfig
   action?: {
     type: 'bridge-command' | 'shell-open'
@@ -278,9 +340,9 @@ export function widgetHasPanelSurface(manifest: WidgetManifest): boolean {
   return widgetSurfaces(manifest).includes('panel')
 }
 
-/** True when the user may open more than one panel of the widget (`singleton: false`, v2). */
+/** True when the user may open more than one panel of the widget (`singleton: false`, v2+). */
 export function widgetIsMultiInstance(manifest: WidgetManifest): boolean {
-  return manifest.apiVersion === 2 && manifest.panel?.singleton === false
+  return (manifest.apiVersion ?? 0) >= 2 && manifest.panel?.singleton === false
 }
 
 /** True when the widget should appear as a bottom-bar gadget. */

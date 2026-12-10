@@ -45,7 +45,7 @@ export function widgetSdkSource(
   const PARENT = JSON.stringify(parentOrigin)
   const INBOUND = JSON.stringify(inboundOrigin(parentOrigin))
   const MODE = JSON.stringify(colorMode)
-  const v2 = apiVersion === 2 ? V2_MEMBERS : ''
+  const v2 = apiVersion >= 2 ? V2_MEMBERS : ''
   const dev = devMode ? DEV_MEMBERS : ''
   return `(function(){
   var ID = ${ID};

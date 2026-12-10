@@ -21,6 +21,7 @@ import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
+import type { WidgetDelegateMaxTier } from '../widgets'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -816,6 +817,16 @@ export interface SettingsSchema {
    * `kleron_widget_reload` and `kleron_widget_logs` tools.
    */
   'widgets.devMode': boolean
+  /**
+   * Global kill switch for widget companion backends (WS55). Per-widget consent
+   * is still required; turning this off stops and blocks all companion backends.
+   */
+  'widgets.allowBackends': boolean
+  /**
+   * Global ceiling on model tier for read-only widget delegate runs (WS55).
+   * Clamps any higher `maxTier` requested by a widget manifest.
+   */
+  'widgets.delegateMaxTier': WidgetDelegateMaxTier
 
   // Familiar (WS37) — the squad: each Familiar owns a domain
   /** Run the Familiar squad (WS37): its roster, jobs and schedules */

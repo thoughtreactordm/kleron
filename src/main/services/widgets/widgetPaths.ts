@@ -62,6 +62,15 @@ export function resolveWidgetAsset(id: string, rel: string): string | null {
   return confineRealPath(dir, '', rel)
 }
 
+/**
+ * Resolve a companion backend script (`backend.entry` or `backend.mcp.entry`)
+ * inside the widget dir. Returns the symlink-confined real path, or null when
+ * it escapes the widget folder.
+ */
+export function resolveWidgetBackendEntry(id: string, rel: string): string | null {
+  return resolveWidgetAsset(id, rel)
+}
+
 /** Where `id`'s `fs.widget` jail sits: `root/sub`. */
 function dataJail(id: string): { root: string; sub: string } {
   if (widgetRegistry.projectOf(id)) {

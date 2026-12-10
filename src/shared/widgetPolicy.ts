@@ -19,12 +19,18 @@
 
 import {
   WIDGET_API_VERSIONS,
+  WIDGET_BACKEND_RESTART_POLICIES,
+  WIDGET_BACKEND_RUNTIMES,
+  WIDGET_DELEGATE_TIERS,
   WIDGET_ID_PATTERN,
   WIDGET_PERMISSION_KEYS,
   WIDGET_V2_PERMISSION_KEYS,
+  WIDGET_V3_PERMISSION_KEYS,
   BUILTIN_WIDGET_IDS,
   type WidgetApprovalStatus,
+  type WidgetBackendConfig,
   type WidgetCapability,
+  type WidgetDelegateMaxTier,
   type WidgetManifest,
   type WidgetPermissionDiff,
   type WidgetPermissionGrant,
@@ -35,6 +41,11 @@ import { BUILTIN_MODEL_TYPE, BUILTIN_MODEL_TYPE_IDS, isBuiltinModelType } from '
 
 const PERMISSION_KEYS = new Set<string>(WIDGET_PERMISSION_KEYS)
 const V2_PERMISSION_KEYS = new Set<string>(WIDGET_V2_PERMISSION_KEYS)
+const V3_PERMISSION_KEYS = new Set<string>(WIDGET_V3_PERMISSION_KEYS)
+const DELEGATE_TIERS = new Set<string>(WIDGET_DELEGATE_TIERS)
+const BACKEND_RUNTIMES = new Set<string>(WIDGET_BACKEND_RUNTIMES)
+const BACKEND_RESTART_POLICIES = new Set<string>(WIDGET_BACKEND_RESTART_POLICIES)
+const ENV_VAR_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const API_VERSIONS = new Set<unknown>(WIDGET_API_VERSIONS)
 const BUILTIN_IDS = new Set<string>(BUILTIN_WIDGET_IDS)
 const SURFACES = new Set(['gadget', 'panel'])
@@ -59,7 +70,9 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (!API_VERSIONS.has(m.apiVersion)) {
     return fail(`Missing or unsupported apiVersion (requires ${WIDGET_API_VERSIONS.join(' or ')})`)
   }
-  const v2 = m.apiVersion === 2
+  const apiVersion = m.apiVersion as number
+  const v2 = apiVersion >= 2
+  const v3 = apiVersion >= 3
   if (typeof m.id !== 'string' || !WIDGET_ID_PATTERN.test(m.id)) {
     return fail('id must be lowercase, start with a letter, and contain only a-z 0-9 -')
   }
@@ -91,8 +104,12 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     if (v2Only.length > 0 && !v2) {
       return fail(`permission key(s) ${v2Only.join(', ')} need "apiVersion": 2`)
     }
+    const v3Only = Object.keys(perms).filter((k) => V3_PERMISSION_KEYS.has(k))
+    if (v3Only.length > 0 && !v3) {
+      return fail(`permission key(s) ${v3Only.join(', ')} need "apiVersion": 3`)
+    }
     const unknown = Object.keys(perms).filter(
-      (k) => !PERMISSION_KEYS.has(k) && !V2_PERMISSION_KEYS.has(k)
+      (k) => !PERMISSION_KEYS.has(k) && !V2_PERMISSION_KEYS.has(k) && !V3_PERMISSION_KEYS.has(k)
     )
     if (unknown.length > 0) return fail(`unknown permission key(s): ${unknown.join(', ')}`)
     for (const key of v2Only) {
@@ -101,6 +118,10 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
         return fail(`permissions["${key}"] must list ${BUILTIN_MODEL_TYPE_IDS.join(' and/or ')}`)
       }
     }
+    if (perms['delegate.run'] !== undefined) {
+      const delegateError = validateDelegatePermission(perms['delegate.run'])
+      if (delegateError) return fail(delegateError)
+    }
     if (
       perms.network !== undefined &&
       (!Array.isArray(perms.network) || perms.network.some((h) => typeof h !== 'string'))
@@ -108,7 +129,11 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
       return fail('permissions.network must be an array of host names')
     }
     const flag = Object.keys(perms).find(
-      (k) => k !== 'network' && !V2_PERMISSION_KEYS.has(k) && typeof perms[k] !== 'boolean'
+      (k) =>
+        k !== 'network' &&
+        k !== 'delegate.run' &&
+        !V2_PERMISSION_KEYS.has(k) &&
+        typeof perms[k] !== 'boolean'
     )
     if (flag) return fail(`permissions["${flag}"] must be true or false`)
   }
@@ -166,8 +191,102 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   if (actionError) return fail(actionError)
   const menuError = validateMenu(m.menu)
   if (menuError) return fail(menuError)
+  const commandsError = validateCommands(m.commands, v3)
+  if (commandsError) return fail(commandsError)
+  const backendError = validateBackend(m.backend, m.permissions, v3)
+  if (backendError) return fail(backendError)
 
   return { ok: true, manifest: raw as WidgetManifest, entry }
+}
+
+/** Validate `permissions["delegate.run"]` (apiVersion 3, WS55). Null when valid. */
+function validateDelegatePermission(raw: unknown): string | null {
+  if (!isObject(raw)) return 'permissions["delegate.run"] must be an object'
+  const unknown = Object.keys(raw).filter((k) => k !== 'maxTier' && k !== 'readOnly')
+  if (unknown.length > 0) {
+    return `permissions["delegate.run"] has unknown key(s): ${unknown.join(', ')}`
+  }
+  if (raw.maxTier !== undefined) {
+    if (typeof raw.maxTier !== 'string' || !DELEGATE_TIERS.has(raw.maxTier)) {
+      return `permissions["delegate.run"].maxTier must be ${WIDGET_DELEGATE_TIERS.map((t) => `"${t}"`).join(' | ')}`
+    }
+  }
+  if (raw.readOnly !== undefined && raw.readOnly !== true) {
+    return 'permissions["delegate.run"].readOnly must be true (write-capable delegates are not supported)'
+  }
+  return null
+}
+
+/** Validate manifest-declared palette commands (apiVersion 3, WS55). Null when valid. */
+function validateCommands(commands: unknown, v3: boolean): string | null {
+  if (commands === undefined) return null
+  if (!v3) return 'commands needs "apiVersion": 3'
+  if (!Array.isArray(commands)) return 'commands must be an array'
+  const seen = new Set<string>()
+  for (const item of commands) {
+    if (!isObject(item)) return 'commands items must be objects'
+    if (typeof item.id !== 'string' || !WIDGET_ID_PATTERN.test(item.id)) {
+      return `command id "${String(item.id)}" must be lowercase, start with a letter, and contain only a-z 0-9 -`
+    }
+    if (seen.has(item.id)) return `duplicate command id "${item.id}"`
+    seen.add(item.id)
+    if (typeof item.title !== 'string' || item.title.trim().length === 0) {
+      return `command "${item.id}" needs a non-empty "title"`
+    }
+    if (item.icon !== undefined && (typeof item.icon !== 'string' || item.icon.length === 0)) {
+      return `command "${item.id}": icon must be a non-empty string`
+    }
+  }
+  return null
+}
+
+/** Validate optional companion backend block (apiVersion 3, WS55). Null when valid. */
+function validateBackend(backend: unknown, permissions: unknown, v3: boolean): string | null {
+  const hasPermission = isObject(permissions) && permissions['backend.process'] === true
+  if (backend === undefined) {
+    return hasPermission ? 'permissions["backend.process"] requires a "backend" block' : null
+  }
+  if (!v3) return 'backend needs "apiVersion": 3'
+  if (!isObject(backend)) return 'backend must be an object'
+  if (!hasPermission) return 'backend requires permissions["backend.process"]: true'
+  if (typeof backend.entry !== 'string' || !isSafeRelativePath(backend.entry)) {
+    return `backend.entry "${String(backend.entry)}" escapes the widget folder`
+  }
+  if (
+    backend.runtime !== undefined &&
+    (typeof backend.runtime !== 'string' || !BACKEND_RUNTIMES.has(backend.runtime))
+  ) {
+    return 'backend.runtime must be "node" or "system-node"'
+  }
+  if (backend.mcp !== undefined) {
+    if (typeof backend.mcp !== 'boolean') {
+      if (!isObject(backend.mcp)) {
+        return 'backend.mcp must be true, false, or { "entry": "<path>" }'
+      }
+      if (
+        backend.mcp.entry !== undefined &&
+        (typeof backend.mcp.entry !== 'string' || !isSafeRelativePath(backend.mcp.entry))
+      ) {
+        return `backend.mcp.entry "${String(backend.mcp.entry)}" escapes the widget folder`
+      }
+    }
+  }
+  if (backend.env !== undefined) {
+    if (
+      !Array.isArray(backend.env) ||
+      backend.env.some((v) => typeof v !== 'string' || !ENV_VAR_PATTERN.test(v))
+    ) {
+      return 'backend.env must be an array of valid environment variable names'
+    }
+  }
+  if (
+    backend.restartPolicy !== undefined &&
+    (typeof backend.restartPolicy !== 'string' ||
+      !BACKEND_RESTART_POLICIES.has(backend.restartPolicy))
+  ) {
+    return 'backend.restartPolicy must be "never" or "on-failure"'
+  }
+  return null
 }
 
 /**
@@ -280,7 +399,8 @@ export function deriveWidgetGrants(
   apiVersion: number = 1
 ): Set<WidgetCapability> {
   const granted = new Set<WidgetCapability>()
-  const v2 = apiVersion === 2
+  const v2 = apiVersion >= 2
+  const v3 = apiVersion >= 3
   if (v2) granted.add('space')
   if (!perms) return granted
   if (perms['fs.widget']) {
@@ -303,6 +423,22 @@ export function deriveWidgetGrants(
     }
     if (perms.contextCards !== false) granted.add('select')
   }
+  if (!v3) return granted
+  if (perms['usage.read']) {
+    granted.add('usage.get')
+    granted.add('usage.getAll')
+  }
+  if (perms['chat.draft']) granted.add('chat.draft')
+  if (perms['delegate.run']) {
+    granted.add('delegate.run')
+    granted.add('delegate.await')
+    granted.add('delegate.status')
+    granted.add('delegate.cancel')
+  }
+  if (perms['backend.process']) {
+    granted.add('backend.call')
+    granted.add('backend.status')
+  }
   return granted
 }
 
@@ -312,29 +448,94 @@ export function deriveModelGrants(
   apiVersion: number = 1
 ): Set<string> {
   const list = perms?.['model.read']
-  return new Set(apiVersion === 2 && Array.isArray(list) ? list.filter(isBuiltinModelType) : [])
+  return new Set(apiVersion >= 2 && Array.isArray(list) ? list.filter(isBuiltinModelType) : [])
 }
 
 // =============================================================================
-// Consent (W5)
+// Consent (W5, WS55)
 // =============================================================================
 // A manifest's permissions flatten to atomic grants so an approval can be
 // stored as a list and diffed against the next discovery. Settings → Widgets,
 // the consent modal and the project-widget trust prompt (P3) all describe the
-// grants through `describeWidgetPermission`.
+// grants through `describeWidgetPermission` and group them by risk tier.
 
-const FLAG_GRANTS = ['fs.widget', 'settings.read', 'shell.openExternal', 'contextCards'] as const
+const FLAG_GRANTS = [
+  'fs.widget',
+  'settings.read',
+  'shell.openExternal',
+  'contextCards',
+  'usage.read',
+  'chat.draft'
+] as const
 const NETWORK_PREFIX = 'network:'
 const MODEL_READ_PREFIX = 'model.read:'
+const DELEGATE_RUN_PREFIX = 'delegate.run:'
+const BACKEND_PROCESS_PREFIX = 'backend.process:'
+
+export const WIDGET_RISK_TIERS = [
+  'read-ui',
+  'network-storage',
+  'ai-spend',
+  'local-process'
+] as const
+export type WidgetRiskTier = (typeof WIDGET_RISK_TIERS)[number]
+
+/** Risk tier for grouping permission grants in consent and Settings UI (WS55). */
+export function widgetPermissionRiskTier(grant: WidgetPermissionGrant): WidgetRiskTier {
+  if (grant === 'backend.process' || grant.startsWith(BACKEND_PROCESS_PREFIX)) {
+    return 'local-process'
+  }
+  if (grant === 'delegate.run' || grant.startsWith(DELEGATE_RUN_PREFIX)) {
+    return 'ai-spend'
+  }
+  if (grant.startsWith(NETWORK_PREFIX) || grant === 'fs.widget' || grant === 'shell.openExternal') {
+    return 'network-storage'
+  }
+  return 'read-ui'
+}
+
+/** Encode a companion backend's grant string so entry/runtime/mcp changes trigger re-approval. */
+export function formatBackendGrant(
+  backend: WidgetBackendConfig | undefined
+): WidgetPermissionGrant {
+  if (!backend) return 'backend.process'
+  const runtime = backend.runtime ?? 'node'
+  let mcpSuffix = ''
+  if (backend.mcp) {
+    mcpSuffix =
+      typeof backend.mcp === 'object' && backend.mcp.entry ? `:mcp:${backend.mcp.entry}` : ':mcp'
+  }
+  return `${BACKEND_PROCESS_PREFIX}${backend.entry}:${runtime}${mcpSuffix}`
+}
+
+/** Parse a `backend.process:<entry>:<runtime>[:mcp[:<mcpEntry>]]` grant. */
+export function parseBackendGrant(grant: WidgetPermissionGrant): {
+  entry: string
+  runtime: string
+  mcp: boolean
+  mcpEntry?: string
+} | null {
+  if (!grant.startsWith(BACKEND_PROCESS_PREFIX)) return null
+  const rest = grant.slice(BACKEND_PROCESS_PREFIX.length)
+  const parts = rest.split(':')
+  if (parts.length < 2) return null
+  const [entry, runtime, mcpFlag, ...mcpEntryParts] = parts
+  const mcp = mcpFlag === 'mcp'
+  const mcpEntry = mcp && mcpEntryParts.length > 0 ? mcpEntryParts.join(':') : undefined
+  return { entry, runtime, mcp, mcpEntry }
+}
 
 /**
  * The atomic grants a manifest asks for, in display order: hosts first, then
- * model types read (`model.read:<typeId>`), then flags.
+ * model types read (`model.read:<typeId>`), then flags, then v3 scoped grants
+ * (`delegate.run:<maxTier>`, `backend.process:<entry>:<runtime>[:mcp]`).
  * `contextCards` is granted unless the manifest sets it to false. A widget
- * that adds a type asks again, like one that adds a host.
+ * that adds a type, escalates `maxTier`, switches `runtime`, enables `mcp`,
+ * or changes `backend.entry` asks again.
  */
 export function widgetPermissionList(
-  perms: WidgetPermissions | undefined
+  perms: WidgetPermissions | undefined,
+  backend?: WidgetBackendConfig
 ): WidgetPermissionGrant[] {
   const hosts = normalizeAllowlist(perms?.network ?? []).sort()
   const types = (list: unknown): string[] =>
@@ -344,10 +545,19 @@ export function widgetPermissionList(
   const flags = FLAG_GRANTS.filter((key) =>
     key === 'contextCards' ? perms?.contextCards !== false : perms?.[key] === true
   )
+  const scoped: WidgetPermissionGrant[] = []
+  if (perms?.['delegate.run']) {
+    const tier: WidgetDelegateMaxTier = perms['delegate.run'].maxTier ?? 'cheap'
+    scoped.push(`${DELEGATE_RUN_PREFIX}${tier}`)
+  }
+  if (perms?.['backend.process'] === true) {
+    scoped.push(formatBackendGrant(backend))
+  }
   return [
     ...hosts.map((h) => `${NETWORK_PREFIX}${h}`),
     ...types(perms?.['model.read']).map((t) => `${MODEL_READ_PREFIX}${t}`),
-    ...flags
+    ...flags,
+    ...scoped
   ]
 }
 
@@ -365,6 +575,24 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
       ? { label: 'Can read your wiki docs', icon: 'i-lucide-book-open' }
       : { label: 'Can read your kanban cards', icon: 'i-lucide-square-kanban' }
   }
+  if (grant.startsWith(DELEGATE_RUN_PREFIX)) {
+    const tier = grant.slice(DELEGATE_RUN_PREFIX.length)
+    return {
+      label: `Can run read-only AI delegate tasks (up to ${tier} tier)`,
+      icon: 'i-lucide-sparkles'
+    }
+  }
+  if (grant.startsWith(BACKEND_PROCESS_PREFIX)) {
+    const parsed = parseBackendGrant(grant)
+    if (parsed) {
+      const runtimeLabel = parsed.runtime === 'system-node' ? 'system Node' : 'built-in Node'
+      const mcpText = parsed.mcp ? ', with MCP tools' : ''
+      return {
+        label: `Runs local process ${parsed.entry} (${runtimeLabel}${mcpText})`,
+        icon: 'i-lucide-terminal'
+      }
+    }
+  }
   switch (grant) {
     case 'fs.widget':
       return { label: 'Can save files in its own folder', icon: 'i-lucide-folder' }
@@ -374,6 +602,18 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
       return { label: 'Can open links in your browser', icon: 'i-lucide-external-link' }
     case 'contextCards':
       return { label: 'Can add context cards to chat', icon: 'i-lucide-message-square-plus' }
+    case 'usage.read':
+      return {
+        label: 'Can read your AI provider usage windows and credits',
+        icon: 'i-lucide-gauge'
+      }
+    case 'chat.draft':
+      return {
+        label: 'Can prefill a chat draft for you to review and send',
+        icon: 'i-lucide-message-square-text'
+      }
+    case 'backend.process':
+      return { label: 'Runs a local process on your machine', icon: 'i-lucide-terminal' }
     default:
       return { label: grant, icon: 'i-lucide-key-round' }
   }
@@ -400,9 +640,10 @@ export function diffWidgetPermissions(
  */
 export function checkWidgetApproval(
   perms: WidgetPermissions | undefined,
-  approved: readonly WidgetPermissionGrant[] | undefined
+  approved: readonly WidgetPermissionGrant[] | undefined,
+  backend?: WidgetBackendConfig
 ): WidgetApprovalStatus {
-  const current = widgetPermissionList(perms)
+  const current = widgetPermissionList(perms, backend)
   if (approved === undefined) return { state: 'new', diff: diffWidgetPermissions([], current) }
   const diff = diffWidgetPermissions(approved, current)
   return diff.added.length > 0 ? { state: 'expanded', diff } : { state: 'approved' }
@@ -422,9 +663,10 @@ export interface WidgetTrustRecord {
 export function checkWidgetTrust(
   perms: WidgetPermissions | undefined,
   hash: string,
-  trusted: WidgetTrustRecord | undefined
+  trusted: WidgetTrustRecord | undefined,
+  backend?: WidgetBackendConfig
 ): WidgetApprovalStatus {
-  const current = widgetPermissionList(perms)
+  const current = widgetPermissionList(perms, backend)
   if (!trusted) return { state: 'new', diff: diffWidgetPermissions([], current) }
   if (trusted.hash === hash) return { state: 'approved' }
   return { state: 'changed', diff: diffWidgetPermissions(trusted.grants, current) }
