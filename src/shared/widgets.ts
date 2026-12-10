@@ -88,6 +88,49 @@ export const WIDGET_V3_PERMISSION_KEYS = [
 export const WIDGET_DELEGATE_TIERS = ['local', 'cheap', 'standard'] as const
 export type WidgetDelegateMaxTier = (typeof WIDGET_DELEGATE_TIERS)[number]
 
+/** Read-only task classes a v3 widget may request on `kleron.delegate.run`. */
+export const WIDGET_DELEGATE_TASK_CLASSES = [
+  'read-digest',
+  'search',
+  'writing',
+  'reasoning',
+  'review'
+] as const
+export type WidgetDelegateTaskClass = (typeof WIDGET_DELEGATE_TASK_CLASSES)[number]
+
+export interface WidgetDelegateRunRequest {
+  prompt: string
+  taskClass?: WidgetDelegateTaskClass
+  maxTier?: WidgetDelegateMaxTier
+  timeoutSeconds?: number
+}
+
+export interface WidgetDelegateResult {
+  jobId: string
+  success: boolean
+  result: string
+  model: string
+  durationMs: number
+  inputTokens?: number
+  outputTokens?: number
+  costUsd?: number
+  error?: string
+  stillRunning?: true
+  status?: 'queued' | 'running'
+}
+
+export interface WidgetDelegateStatus {
+  jobId: string
+  model: string
+  status: 'queued' | 'running' | 'done' | 'failed'
+  promptHead: string
+  startedAt: number
+  finishedAt?: number
+  durationMs?: number
+  success?: boolean
+  error?: string
+}
+
 export const WIDGET_BACKEND_RUNTIMES = ['node', 'system-node'] as const
 export type WidgetBackendRuntime = (typeof WIDGET_BACKEND_RUNTIMES)[number]
 

@@ -66,6 +66,8 @@ class WidgetRegistryService {
   private approvals: JsonFileStore<ApprovalMap> | null = null
   private trust: JsonFileStore<TrustMap> | null = null
   private revokedListener: ((id: string) => void) | null = null
+  private revokedListeners = new Set<(id: string) => void>()
+  private unloadedListeners = new Set<(id: string) => void>()
 
   private approvalStore(): JsonFileStore<ApprovalMap> {
     this.approvals ??= new JsonFileStore<ApprovalMap>(
@@ -126,6 +128,7 @@ class WidgetRegistryService {
     manifests: readonly WidgetManifest[],
     projects: readonly ProjectWidgetEntry[] = []
   ): void {
+    const previousIds = new Set(this.manifests.keys())
     this.manifests.clear()
     this.projects.clear()
     for (const manifest of manifests) {
@@ -138,6 +141,11 @@ class WidgetRegistryService {
         spaceId: entry.spaceId,
         folder: new TrustedFolder(entry.dir, entry.trustedHash)
       })
+    }
+    for (const id of previousIds) {
+      if (!this.manifests.has(id)) {
+        for (const listener of this.unloadedListeners) listener(id)
+      }
     }
   }
 
@@ -167,12 +175,25 @@ class WidgetRegistryService {
     this.projects.delete(id)
     console.warn('[widgets] project widget changed since it was trusted; revoked', { widgetId: id })
     this.revokedListener?.(id)
+    for (const listener of this.revokedListeners) listener(id)
     return false
   }
 
   /** Called with a project widget's id when `verify` revokes it. */
   onRevoked(listener: ((id: string) => void) | null): void {
     this.revokedListener = listener
+  }
+
+  /** Subscribe an additional listener invoked when `verify` revokes a widget. */
+  addRevokedListener(listener: (id: string) => void): () => void {
+    this.revokedListeners.add(listener)
+    return () => this.revokedListeners.delete(listener)
+  }
+
+  /** Subscribe a listener invoked when a widget is removed by `setManifests`. */
+  addUnloadedListener(listener: (id: string) => void): () => void {
+    this.unloadedListeners.add(listener)
+    return () => this.unloadedListeners.delete(listener)
   }
 
   get(id: string): WidgetManifest | undefined {

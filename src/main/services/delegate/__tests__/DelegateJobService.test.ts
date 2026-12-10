@@ -718,4 +718,17 @@ describe('DelegateJobService per-job runtime', () => {
     const result = await svc.await('c1', jobId)
     expect(result).not.toHaveProperty('runtime')
   })
+
+  it('forwards disallowBash to the runner when set', async () => {
+    const seen: (boolean | undefined)[] = []
+    const svc = new DelegateJobService(async (o) => {
+      seen.push(o.disallowBash)
+      return ok('x')
+    })
+    const j1 = svc.start({ ...params('widget:demo', 'p1'), disallowBash: true })
+    const j2 = svc.start(params('c1', 'p2'))
+    await svc.await('widget:demo', j1)
+    await svc.await('c1', j2)
+    expect(seen).toEqual([true, undefined])
+  })
 })

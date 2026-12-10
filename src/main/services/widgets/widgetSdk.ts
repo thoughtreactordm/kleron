@@ -106,13 +106,14 @@ export function widgetSdkSource(
     },
     // Replays the current theme, so registering late never misses it.
     onTheme: function(cb){ var off = on(listeners.theme, cb); if (kleron.theme) cb(kleron.theme); return off; },
-    request: function(name, args){
+    request: function(name, args, timeoutMs){
       var requestId = ID + ':' + (++seq);
+      var ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : REQUEST_TIMEOUT_MS;
       return new Promise(function(resolve, reject){
         var timer = setTimeout(function(){
           delete pending[requestId];
           reject(new Error('timeout'));
-        }, REQUEST_TIMEOUT_MS);
+        }, ms);
         pending[requestId] = {
           resolve: function(v){ clearTimeout(timer); resolve(v); },
           reject: function(err){ clearTimeout(timer); reject(err); }
@@ -243,10 +244,12 @@ const V2_MEMBERS = `
 `
 
 /**
- * The apiVersion 3 members (WS55-2), spliced in after the v2 `kleron` object.
- * Usage snapshots and interactive chat drafts go through the main dispatcher.
+ * The apiVersion 3 members (WS55-2, WS55-3), spliced in after the v2 `kleron`
+ * object. Usage snapshots, interactive chat drafts, and bounded read-only
+ * delegate jobs go through the main dispatcher.
  */
 const V3_MEMBERS = `
+  var DELEGATE_AWAIT_TIMEOUT_MS = 135000;
   kleron.apiVersion = 3;
   kleron.usage = {
     get: function(brand){ return kleron.request('usage.get', { brand: brand }); },
@@ -257,6 +260,27 @@ const V3_MEMBERS = `
       var payload = req && typeof req === 'object' ? { prompt: req.prompt } : {};
       if (req && typeof req === 'object' && req.contextCards !== undefined) payload.contextCards = req.contextCards;
       return kleron.request('chat.draft', payload);
+    }
+  };
+  kleron.delegate = {
+    run: function(req){
+      var payload = req && typeof req === 'object' ? { prompt: req.prompt } : {};
+      if (req && typeof req === 'object'){
+        if (req.taskClass !== undefined) payload.taskClass = req.taskClass;
+        if (req.maxTier !== undefined) payload.maxTier = req.maxTier;
+        if (req.timeoutSeconds !== undefined) payload.timeoutSeconds = req.timeoutSeconds;
+      }
+      return kleron.request('delegate.run', payload);
+    },
+    await: function(jobId){
+      return kleron.request('delegate.await', { jobId: jobId }, DELEGATE_AWAIT_TIMEOUT_MS);
+    },
+    status: function(jobId){
+      var payload = jobId !== undefined ? { jobId: jobId } : {};
+      return kleron.request('delegate.status', payload);
+    },
+    cancel: function(jobId){
+      return kleron.request('delegate.cancel', { jobId: jobId });
     }
   };
 `

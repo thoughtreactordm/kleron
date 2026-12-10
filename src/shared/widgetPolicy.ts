@@ -218,6 +218,33 @@ function validateDelegatePermission(raw: unknown): string | null {
   return null
 }
 
+function tierRank(tier: unknown, fallback: WidgetDelegateMaxTier = 'cheap'): number {
+  const idx =
+    typeof tier === 'string' ? WIDGET_DELEGATE_TIERS.indexOf(tier as WidgetDelegateMaxTier) : -1
+  return idx >= 0 ? idx : WIDGET_DELEGATE_TIERS.indexOf(fallback)
+}
+
+/**
+ * Clamp a widget delegate call's effective `maxTier` to
+ * `min(requested, manifestMaxTier ?? 'cheap', globalMaxTier ?? 'cheap')`
+ * ordered `local < cheap < standard`. `'strong'` is never reachable in v3.0
+ * (clamped down to the manifest/global ceiling). Returns null when `requested`
+ * is present but not a recognized tier string.
+ */
+export function clampWidgetDelegateTier(
+  requested: unknown,
+  manifestMaxTier: WidgetDelegateMaxTier | undefined,
+  globalMaxTier: unknown
+): WidgetDelegateMaxTier | null {
+  const ceilingRank = Math.min(tierRank(manifestMaxTier, 'cheap'), tierRank(globalMaxTier, 'cheap'))
+  if (requested === undefined) return WIDGET_DELEGATE_TIERS[ceilingRank]
+  if (typeof requested !== 'string') return null
+  if (requested === 'strong') return WIDGET_DELEGATE_TIERS[ceilingRank]
+  const reqIdx = WIDGET_DELEGATE_TIERS.indexOf(requested as WidgetDelegateMaxTier)
+  if (reqIdx < 0) return null
+  return WIDGET_DELEGATE_TIERS[Math.min(reqIdx, ceilingRank)]
+}
+
 /** Validate manifest-declared palette commands (apiVersion 3, WS55). Null when valid. */
 function validateCommands(commands: unknown, v3: boolean): string | null {
   if (commands === undefined) return null

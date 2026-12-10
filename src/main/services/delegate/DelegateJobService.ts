@@ -47,6 +47,8 @@ export type DelegateRunner = (opts: {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Force shell/bash tools off even when `agents.delegator.allowBash` is enabled (e.g. widget delegates). */
+  disallowBash?: boolean
   /** Task class hint, used to pick the delegate's reasoning effort. */
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
@@ -78,6 +80,8 @@ export interface DelegateJobParams {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Force shell/bash tools off even when `agents.delegator.allowBash` is enabled (e.g. widget delegates). */
+  disallowBash?: boolean
   /** Task class hint for reasoning effort selection. */
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
@@ -500,6 +504,7 @@ export class DelegateJobService {
         projectRoot: job.params.projectRoot,
         ...(job.params.toolless && { toolless: true }),
         ...(job.params.writable && { writable: true }),
+        ...(job.params.disallowBash && { disallowBash: true }),
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         ...(job.params.runtime && { runtime: job.params.runtime }),
         signal: job.controller.signal,

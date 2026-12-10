@@ -128,6 +128,8 @@ export interface RunDelegateOptions {
    * Without it every runner is read-only.
    */
   writable?: boolean
+  /** Force shell/bash tools off even when `agents.delegator.allowBash` is enabled. */
+  disallowBash?: boolean
   /** Optional task class hint (e.g. 'search', 'read-digest', 'codegen', 'review', 'reasoning'). */
   taskClass?: string
   /**
@@ -432,7 +434,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     )
   }
   const toolless = opts.toolless === true
-  const allowBash = !toolless && delegateAllowBash()
+  const allowBash = !toolless && opts.disallowBash !== true && delegateAllowBash()
   const writable = !toolless && opts.writable === true
   const commandAllowlist = delegateCommandAllowlist()
 

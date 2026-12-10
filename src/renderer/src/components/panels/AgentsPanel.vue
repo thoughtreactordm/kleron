@@ -199,7 +199,7 @@ import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSu
 import { useClearRunHistory } from '@renderer/composables/useClearRunHistory'
 import { PROSE_AI_OWNER } from '@shared/prose'
 import type { ConversationRunGroup } from '@shared/agents/run'
-import type { BackgroundTask } from '@shared/streamEvents'
+import { WIDGET_TASK_OWNER_PREFIX, type BackgroundTask } from '@shared/streamEvents'
 import { pageHistoryByDay, runGroupMatches } from '../agents/runFormat'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import PanelHeader from './_shared/PanelHeader.vue'
@@ -233,6 +233,13 @@ const noMatchTitle = computed(() => `No agents match "${query.value.trim()}"`)
 
 const DETACHED_LABELS: Record<string, string> = { [PROSE_AI_OWNER]: 'Prose AI' }
 
+function detachedOwnerLabel(owner: string): string {
+  if (owner.startsWith(WIDGET_TASK_OWNER_PREFIX)) {
+    return `Widget: ${owner.slice(WIDGET_TASK_OWNER_PREFIX.length)}`
+  }
+  return DETACHED_LABELS[owner] ?? 'Panel jobs'
+}
+
 // Subagents with no chat to hang off, grouped by the panel that ran them.
 const backgroundTasksStore = useBackgroundTasksStore()
 // Which finished conversations had subagents, without loading them (D11). It
@@ -247,7 +254,7 @@ const detachedGroups = computed(() => {
   }
   return [...groups].map(([owner, tasks]) => ({
     owner,
-    label: DETACHED_LABELS[owner] ?? 'Panel jobs',
+    label: detachedOwnerLabel(owner),
     tasks: tasks.reverse()
   }))
 })

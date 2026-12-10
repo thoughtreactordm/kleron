@@ -22,6 +22,9 @@
 //   usage.get / usage.getAll — host-owned provider usage snapshots (no secrets)
 //   chat.draft               — validates prompt + optional context cards for
 //                              interactive composer handoff in the renderer
+//   delegate.run / await / status / cancel — bounded, strictly read-only
+//                              delegate jobs scoped to the widget's space and
+//                              attributed to `widget:<id>`
 //
 // Explicitly out: MCP pass-through, fs.project, settings write, layout /
 // addPanel, terminal/pty.
@@ -31,12 +34,19 @@ import { shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import {
+  WIDGET_DELEGATE_TASK_CLASSES,
+  WIDGET_DELEGATE_TIERS,
   type WidgetCallRequest,
   type WidgetCallResult,
   type WidgetCapability,
-  type WidgetContextCardPayload
+  type WidgetContextCardPayload,
+  type WidgetDelegateMaxTier,
+  type WidgetDelegateResult,
+  type WidgetDelegateStatus,
+  type WidgetDelegateTaskClass
 } from '../../../shared/widgets'
 import {
+  clampWidgetDelegateTier,
   isAllowedExternalUrl,
   isSafeWidgetSetting,
   validateWidgetContextCardPayload
@@ -46,12 +56,20 @@ import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import type { SettingsSchema } from '../../../shared/settings/schema'
 import type { ModelQuery, RecordRef } from '../../../shared/projectModel'
 import type { SpaceId } from '../../../shared/spaces'
+import { widgetTaskOwner, type StreamEvent } from '../../../shared/streamEvents'
 import { settingsService } from '../SettingsService'
-import { getSpaceWorkspace, getVisibleSpaceId } from '../projectState'
+import { getSpacePmRoot, getSpaceWorkspace, getVisibleSpaceId } from '../projectState'
+import { broadcast } from '../windowBroadcast'
 import { listSpaceEntries } from '../../kleron-tools/spaces'
 import { projectModelFor } from '../projectModel/registry'
 import { secretsReady } from '../secretsHost'
 import { getProviderUsageService } from '../usage/providerUsageHost'
+import { delegateJobService, resolveDelegateModel } from '../delegate'
+import {
+  isAwaitTimeout,
+  type DelegateCancelOutcome,
+  type DelegateJobSnapshot
+} from '../delegate/DelegateJobService'
 import { widgetRegistry } from './WidgetRegistryService'
 import { isValidWidgetId, resolveWidgetDataPath, widgetDataDir } from './widgetPaths'
 import { handleIpc } from '../../ipc/typedIpc'
@@ -104,6 +122,14 @@ export async function handleWidgetCall(req: WidgetCallRequest): Promise<WidgetCa
       return usageGetAll()
     case 'chat.draft':
       return chatDraft(args, spaceId)
+    case 'delegate.run':
+      return delegateRun(widgetId, args, spaceId)
+    case 'delegate.await':
+      return delegateAwait(widgetId, args)
+    case 'delegate.status':
+      return delegateStatus(widgetId, args)
+    case 'delegate.cancel':
+      return delegateCancel(widgetId, args)
     default:
       return { ok: false, error: 'unknown' }
   }
@@ -334,8 +360,310 @@ function chatDraft(args: Record<string, unknown>, spaceId: SpaceId | undefined):
   }
 }
 
+// =============================================================================
+// Bounded read-only delegate capability (v3, WS55-3)
+// =============================================================================
+
+const MAX_DELEGATE_PROMPT_CHARS = 100_000
+export const DEFAULT_WIDGET_DELEGATE_TIMEOUT_SECONDS = 60
+export const MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS = 120
+export const WIDGET_DELEGATE_MAX_CONCURRENT = 2
+export const WIDGET_DELEGATE_RATE_LIMIT = 10
+export const WIDGET_DELEGATE_RATE_WINDOW_MS = 60_000
+
+const DELEGATE_TASK_CLASS_SET = new Set<string>(WIDGET_DELEGATE_TASK_CLASSES)
+
+/** Sliding-window start timestamps per widget id for rate limiting. */
+const delegateRateTimestamps = new Map<string, number[]>()
+/** In-flight `resolveDelegateModel` calls per widget id, counted toward concurrency. */
+const delegateStarting = new Map<string, number>()
+
+/** Reset per-widget delegate quota counters (exported for tests). */
+export function resetWidgetDelegateQuotas(): void {
+  delegateRateTimestamps.clear()
+  delegateStarting.clear()
+}
+
+function isWidgetDisabled(widgetId: string): boolean {
+  const enabledMap = settingsService.get('widgets.enabled')
+  return isRecord(enabledMap) && enabledMap[widgetId] === false
+}
+
+function activeWidgetJobCount(owner: string): number {
+  const list = delegateJobService.status(owner)
+  if (!Array.isArray(list)) return 0
+  return list.filter((j) => j.status === 'queued' || j.status === 'running').length
+}
+
+function tierWithinCap(tier: string, cap: WidgetDelegateMaxTier): boolean {
+  const idx = WIDGET_DELEGATE_TIERS.indexOf(tier as WidgetDelegateMaxTier)
+  const capIdx = WIDGET_DELEGATE_TIERS.indexOf(cap)
+  return idx >= 0 && idx <= capIdx
+}
+
+async function delegateRun(
+  widgetId: string,
+  args: Record<string, unknown>,
+  spaceId: SpaceId | undefined
+): Promise<WidgetCallResult> {
+  const manifest = widgetRegistry.get(widgetId)
+  const perm = manifest?.permissions?.['delegate.run']
+  if (!perm || (perm as { readOnly?: unknown }).readOnly === false) return deny
+  if (isWidgetDisabled(widgetId)) return deny
+
+  if (typeof args.prompt !== 'string' || args.prompt.trim().length === 0) {
+    return { ok: false, error: 'invalid prompt' }
+  }
+  if (args.prompt.length > MAX_DELEGATE_PROMPT_CHARS) return tooLarge
+
+  let taskClass: WidgetDelegateTaskClass | undefined
+  if (args.taskClass !== undefined) {
+    if (typeof args.taskClass !== 'string' || !DELEGATE_TASK_CLASS_SET.has(args.taskClass)) {
+      return { ok: false, error: 'invalid taskClass' }
+    }
+    taskClass = args.taskClass as WidgetDelegateTaskClass
+  }
+
+  const maxTier = clampWidgetDelegateTier(
+    args.maxTier,
+    perm.maxTier,
+    settingsService.get('widgets.delegateMaxTier')
+  )
+  if (!maxTier) return { ok: false, error: 'invalid maxTier' }
+
+  let timeoutSeconds = DEFAULT_WIDGET_DELEGATE_TIMEOUT_SECONDS
+  if (args.timeoutSeconds !== undefined) {
+    if (
+      typeof args.timeoutSeconds !== 'number' ||
+      !Number.isFinite(args.timeoutSeconds) ||
+      args.timeoutSeconds <= 0
+    ) {
+      return { ok: false, error: 'invalid timeoutSeconds' }
+    }
+    timeoutSeconds = Math.min(
+      Math.max(1, Math.round(args.timeoutSeconds)),
+      MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS
+    )
+  }
+
+  const owner = widgetTaskOwner(widgetId)
+  const active = activeWidgetJobCount(owner) + (delegateStarting.get(widgetId) ?? 0)
+  if (active >= WIDGET_DELEGATE_MAX_CONCURRENT) {
+    console.warn('[widgets] delegate job denied by quota', {
+      widgetId,
+      reason: 'concurrency_limit',
+      active,
+      limit: WIDGET_DELEGATE_MAX_CONCURRENT
+    })
+    return { ok: false, error: 'concurrency_limit' }
+  }
+
+  const now = Date.now()
+  const recent = (delegateRateTimestamps.get(widgetId) ?? []).filter(
+    (ts) => now - ts < WIDGET_DELEGATE_RATE_WINDOW_MS
+  )
+  if (recent.length >= WIDGET_DELEGATE_RATE_LIMIT) {
+    delegateRateTimestamps.set(widgetId, recent)
+    console.warn('[widgets] delegate job denied by quota', {
+      widgetId,
+      reason: 'rate_limited',
+      count: recent.length,
+      limit: WIDGET_DELEGATE_RATE_LIMIT,
+      windowMs: WIDGET_DELEGATE_RATE_WINDOW_MS
+    })
+    return { ok: false, error: 'rate_limited' }
+  }
+  recent.push(now)
+  delegateRateTimestamps.set(widgetId, recent)
+
+  delegateStarting.set(widgetId, (delegateStarting.get(widgetId) ?? 0) + 1)
+  try {
+    const resolvedSpaceId = spaceId ?? getVisibleSpaceId() ?? undefined
+    const pmRoot = resolvedSpaceId ? (getSpacePmRoot(resolvedSpaceId) ?? undefined) : undefined
+    const roots = pmRoot ? { cwd: pmRoot, projectRoot: pmRoot } : {}
+
+    let resolved: Awaited<ReturnType<typeof resolveDelegateModel>>
+    try {
+      resolved = await resolveDelegateModel({
+        prompt: args.prompt,
+        hints: {
+          maxTier,
+          ...(taskClass && { taskClass })
+        },
+        conversationId: owner,
+        ...roots
+      })
+    } catch (err) {
+      // surfaced: returned to the widget as ok:false with the reason
+      console.warn('[widgets] delegate model resolution failed', { widgetId, maxTier }, err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    if (!resolved) {
+      return { ok: false, error: 'no delegate model configured' }
+    }
+
+    // Re-check trust and enabled state after async model resolution.
+    if (!widgetRegistry.verify(widgetId) || isWidgetDisabled(widgetId)) return deny
+
+    // Defense-in-depth: never escalate past the clamped maxTier.
+    const escalation =
+      resolved.escalation && tierWithinCap(resolved.escalation.tier, maxTier)
+        ? resolved.escalation
+        : undefined
+
+    const jobId = delegateJobService.start({
+      conversationId: owner,
+      emit: (partial) => {
+        const event: StreamEvent = { ...partial, agentId: owner, timestamp: Date.now() }
+        broadcast('parser:event', [event])
+      },
+      model: resolved.id,
+      prompt: args.prompt,
+      timeoutSeconds,
+      source: resolved.source,
+      disallowBash: true,
+      ...roots,
+      ...(taskClass && { taskClass }),
+      ...(resolved.route && { route: resolved.route }),
+      ...(escalation && { escalation })
+    })
+    console.info('[widgets] delegate job started', {
+      widgetId,
+      jobId,
+      model: resolved.id,
+      maxTier,
+      spaceId: resolvedSpaceId ?? null
+    })
+    return { ok: true, data: { jobId } }
+  } finally {
+    const remaining = (delegateStarting.get(widgetId) ?? 1) - 1
+    if (remaining <= 0) delegateStarting.delete(widgetId)
+    else delegateStarting.set(widgetId, remaining)
+  }
+}
+
+async function delegateAwait(
+  widgetId: string,
+  args: Record<string, unknown>
+): Promise<WidgetCallResult> {
+  if (isWidgetDisabled(widgetId)) return deny
+  if (typeof args.jobId !== 'string' || args.jobId.length === 0) {
+    return { ok: false, error: 'invalid jobId' }
+  }
+  const waitSeconds = MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS + 5
+  const result = await delegateJobService.await(widgetTaskOwner(widgetId), args.jobId, waitSeconds)
+  if (!result) return { ok: false, error: 'not found' }
+
+  if (isAwaitTimeout(result)) {
+    const payload: WidgetDelegateResult = {
+      jobId: args.jobId,
+      success: false,
+      result: '',
+      model: result.model,
+      durationMs: result.durationMs,
+      error: result.error,
+      stillRunning: true,
+      status: result.status
+    }
+    return { ok: true, data: payload }
+  }
+
+  const payload: WidgetDelegateResult = {
+    jobId: args.jobId,
+    success: result.success,
+    result: result.text,
+    model: result.model,
+    durationMs: result.durationMs,
+    ...(result.inputTokens !== undefined && { inputTokens: result.inputTokens }),
+    ...(result.outputTokens !== undefined && { outputTokens: result.outputTokens }),
+    ...(result.costUsd !== undefined && { costUsd: result.costUsd }),
+    ...(result.error !== undefined && { error: result.error })
+  }
+  return { ok: true, data: payload }
+}
+
+function delegateStatus(widgetId: string, args: Record<string, unknown>): WidgetCallResult {
+  if (isWidgetDisabled(widgetId)) return deny
+  if (args.jobId !== undefined && (typeof args.jobId !== 'string' || args.jobId.length === 0)) {
+    return { ok: false, error: 'invalid jobId' }
+  }
+  const owner = widgetTaskOwner(widgetId)
+  const raw = delegateJobService.status(owner, args.jobId as string | undefined)
+  let list: DelegateJobSnapshot[]
+  if (args.jobId !== undefined) {
+    list = raw && !Array.isArray(raw) ? [raw] : []
+  } else {
+    list = Array.isArray(raw) ? raw : []
+  }
+  return { ok: true, data: list satisfies WidgetDelegateStatus[] }
+}
+
+function delegateCancel(widgetId: string, args: Record<string, unknown>): WidgetCallResult {
+  if (isWidgetDisabled(widgetId)) return deny
+  if (typeof args.jobId !== 'string' || args.jobId.length === 0) {
+    return { ok: false, error: 'invalid jobId' }
+  }
+  const cancelled = delegateJobService.cancel(widgetTaskOwner(widgetId), args.jobId)
+  if (!cancelled) return { ok: false, error: 'not found' }
+  console.info('[widgets] delegate job cancelled', { widgetId, jobId: args.jobId })
+  return { ok: true }
+}
+
+/**
+ * Cancel all active delegate jobs owned by `widget:<widgetId>` immediately when
+ * the widget is disabled, unloaded, or revoked.
+ */
+export function cancelWidgetDelegateJobs(
+  widgetId: string,
+  reason: 'revoked' | 'disabled' | 'unloaded'
+): DelegateCancelOutcome {
+  const outcome = delegateJobService.cancelAll(widgetTaskOwner(widgetId), 'all')
+  if (outcome.cancelled.length > 0) {
+    console.info('[widgets] cancelled widget delegate jobs', {
+      widgetId,
+      reason,
+      jobIds: outcome.cancelled
+    })
+  }
+  return outcome
+}
+
+// Cancel active delegate jobs whenever a widget is revoked or unloaded.
+widgetRegistry.addRevokedListener((id) => cancelWidgetDelegateJobs(id, 'revoked'))
+widgetRegistry.addUnloadedListener((id) => cancelWidgetDelegateJobs(id, 'unloaded'))
+
+let disableWatcherInstalled = false
+let lastDisabledWidgets = new Set<string>()
+
+function installWidgetDisableWatcher(): void {
+  if (disableWatcherInstalled || typeof settingsService.onChange !== 'function') return
+  disableWatcherInstalled = true
+  const initial = settingsService.get('widgets.enabled')
+  if (isRecord(initial)) {
+    lastDisabledWidgets = new Set(
+      Object.entries(initial)
+        .filter(([, enabled]) => enabled === false)
+        .map(([id]) => id)
+    )
+  }
+  settingsService.onChange((next) => {
+    const map = next['widgets.enabled']
+    const nextDisabled = new Set<string>()
+    if (isRecord(map)) {
+      for (const [id, enabled] of Object.entries(map)) {
+        if (enabled === false) nextDisabled.add(id)
+      }
+    }
+    for (const id of nextDisabled) {
+      if (!lastDisabledWidgets.has(id)) cancelWidgetDelegateJobs(id, 'disabled')
+    }
+    lastDisabledWidgets = nextDisabled
+  })
+}
+
 /** Register the `widgets:call` IPC dispatcher. */
 export function registerWidgetCapabilityHandlers(): void {
+  installWidgetDisableWatcher()
   handleIpc('widgets:call', async (_e, req: WidgetCallRequest): Promise<WidgetCallResult> => {
     try {
       return await handleWidgetCall(req)

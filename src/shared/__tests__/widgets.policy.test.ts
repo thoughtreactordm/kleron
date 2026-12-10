@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  clampWidgetDelegateTier,
   deriveWidgetGrants,
   buildWidgetCsp,
   isSafeWidgetSetting,
@@ -331,5 +332,28 @@ describe('v3 grants, approval escalation & risk tiers (WS55-1)', () => {
     expect(describeWidgetPermission('backend.process:server.js:system-node:mcp').label).toMatch(
       /server\.js.*system Node.*MCP/i
     )
+  })
+})
+
+describe('clampWidgetDelegateTier (WS55-3)', () => {
+  it('clamps to min(request, manifest, global) ordered local < cheap < standard', () => {
+    expect(clampWidgetDelegateTier('standard', 'standard', 'standard')).toBe('standard')
+    expect(clampWidgetDelegateTier('standard', 'cheap', 'standard')).toBe('cheap')
+    expect(clampWidgetDelegateTier('standard', 'standard', 'local')).toBe('local')
+    expect(clampWidgetDelegateTier('local', 'standard', 'standard')).toBe('local')
+    expect(clampWidgetDelegateTier('cheap', 'standard', 'standard')).toBe('cheap')
+  })
+
+  it('defaults omitted manifest and unknown global caps to cheap', () => {
+    expect(clampWidgetDelegateTier(undefined, undefined, 'standard')).toBe('cheap')
+    expect(clampWidgetDelegateTier('standard', 'standard', undefined)).toBe('cheap')
+    expect(clampWidgetDelegateTier('standard', 'standard', 'strong')).toBe('cheap')
+  })
+
+  it('never allows strong and rejects unrecognized requested tiers', () => {
+    expect(clampWidgetDelegateTier('strong', 'standard', 'standard')).toBe('standard')
+    expect(clampWidgetDelegateTier('strong', 'cheap', 'standard')).toBe('cheap')
+    expect(clampWidgetDelegateTier('ultra', 'standard', 'standard')).toBeNull()
+    expect(clampWidgetDelegateTier(123, 'standard', 'standard')).toBeNull()
   })
 })

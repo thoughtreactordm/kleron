@@ -5,12 +5,24 @@ import * as path from 'path'
 
 // The dispatcher imports electron and the settings service; stub what it
 // touches. `home` is the fake home the widgets root resolves under.
-const h = vi.hoisted(() => ({ home: '' }))
+const h = vi.hoisted(() => ({
+  home: '',
+  settings: {} as Record<string, unknown>,
+  settingsListeners: new Set<(next: Record<string, unknown>) => void>()
+}))
 vi.mock('electron', () => ({
   app: { getPath: () => h.home },
   shell: { openExternal: vi.fn(async () => undefined) }
 }))
-vi.mock('../../SettingsService', () => ({ settingsService: { get: () => undefined } }))
+vi.mock('../../SettingsService', () => ({
+  settingsService: {
+    get: (key: string) => h.settings[key],
+    onChange: (cb: (next: Record<string, unknown>) => void) => {
+      h.settingsListeners.add(cb)
+      return () => h.settingsListeners.delete(cb)
+    }
+  }
+}))
 vi.mock('../../../ipc/typedIpc', () => ({ handleIpc: vi.fn() }))
 
 // The project model a v2 widget reaches: one fake service in space `s1`.
@@ -25,7 +37,10 @@ const m = vi.hoisted(() => ({
   usage: {
     get: vi.fn(),
     getAll: vi.fn()
-  }
+  },
+  broadcast: vi.fn(),
+  resolveDelegateModel: vi.fn(),
+  delegateRunner: vi.fn()
 }))
 vi.mock('../../projectModel/registry', () => ({
   projectModelFor: (spaceId?: string) => {
@@ -39,19 +54,47 @@ vi.mock('../../secretsHost', () => ({
 vi.mock('../../usage/providerUsageHost', () => ({
   getProviderUsageService: () => m.usage
 }))
+vi.mock('../../windowBroadcast', () => ({
+  broadcast: (...args: unknown[]) => m.broadcast(...args)
+}))
 vi.mock('../../projectState', () => ({
   getVisibleSpaceId: () => 's1',
+  getPmRoot: () => '/spaces/s1',
+  getSpacePmRoot: (id: string) => (id ? `/spaces/${id}` : null),
   getSpaceWorkspace: (id: string) =>
     id === 's1' || id === 's2' ? { name: 'Untitled Workspace', folders: [] } : null
 }))
 vi.mock('../../../kleron-tools/spaces', () => ({
   listSpaceEntries: () => [{ id: 's1', name: 'Shop', location: { type: 'local', path: '/p' } }]
 }))
+vi.mock('../../delegate', async () => {
+  const { DelegateJobService } = await import('../../delegate/DelegateJobService')
+  return {
+    delegateJobService: new DelegateJobService((opts) => m.delegateRunner(opts)),
+    resolveDelegateModel: (opts: unknown) => m.resolveDelegateModel(opts)
+  }
+})
 
-import { handleWidgetCall, MAX_LIST_ENTRIES } from '../widgetCapabilities'
+import {
+  cancelWidgetDelegateJobs,
+  handleWidgetCall,
+  MAX_LIST_ENTRIES,
+  MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS,
+  registerWidgetCapabilityHandlers,
+  resetWidgetDelegateQuotas,
+  WIDGET_DELEGATE_MAX_CONCURRENT,
+  WIDGET_DELEGATE_RATE_LIMIT,
+  WIDGET_DELEGATE_RATE_WINDOW_MS
+} from '../widgetCapabilities'
+import { delegateJobService } from '../../delegate'
 import { widgetRegistry } from '../WidgetRegistryService'
 import { hashWidgetFolder } from '../widgetHash'
-import type { WidgetCallResult, WidgetManifest } from '../../../../shared/widgets'
+import type {
+  WidgetCallResult,
+  WidgetDelegateResult,
+  WidgetDelegateStatus,
+  WidgetManifest
+} from '../../../../shared/widgets'
 
 function manifest(id: string): WidgetManifest {
   return {
@@ -449,6 +492,402 @@ describe('v3 usage.read & chat.draft capabilities (WS55-2)', () => {
         warn.mockRestore()
       }
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})
+
+// ── apiVersion 3: bounded read-only delegate.run (WS55-3) ────────────────────
+
+interface DeferredRun {
+  opts: Record<string, unknown>
+  resolve: (text?: string) => void
+  reject: (error: string) => void
+}
+
+function makeDeferredRunner(): {
+  pending: DeferredRun[]
+  fn: (opts: Record<string, unknown>) => Promise<{
+    success: boolean
+    text: string
+    model: string
+    durationMs: number
+    error?: string
+  }>
+} {
+  const pending: DeferredRun[] = []
+  return {
+    pending,
+    fn: (opts) =>
+      new Promise((resolve) => {
+        const signal = opts.signal as AbortSignal | undefined
+        const finish = (res: {
+          success: boolean
+          text: string
+          model: string
+          durationMs: number
+          error?: string
+        }): void => resolve(res)
+        signal?.addEventListener('abort', () =>
+          finish({
+            success: false,
+            text: '',
+            model: String(opts.id),
+            durationMs: 5,
+            error: 'Delegate was cancelled.'
+          })
+        )
+        pending.push({
+          opts,
+          resolve: (text = 'summary') =>
+            finish({ success: true, text, model: String(opts.id), durationMs: 12 }),
+          reject: (error) =>
+            finish({ success: false, text: '', model: String(opts.id), durationMs: 12, error })
+        })
+      })
+  }
+}
+
+describe('v3 delegate.run capability (WS55-3)', () => {
+  const call = (
+    widgetId: string,
+    name: string,
+    args?: Record<string, unknown>,
+    spaceId?: string
+  ): Promise<WidgetCallResult> => handleWidgetCall({ widgetId, name, args, spaceId })
+
+  beforeAll(() => {
+    registerWidgetCapabilityHandlers()
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetWidgetDelegateQuotas()
+    h.settings = { 'widgets.delegateMaxTier': 'standard', 'widgets.enabled': {} }
+    for (const listener of h.settingsListeners) listener(h.settings)
+    widgetRegistry.setManifests([
+      v3('del-std', { 'delegate.run': { maxTier: 'standard', readOnly: true } }),
+      v3('del-cheap', { 'delegate.run': { maxTier: 'cheap' } }),
+      v3('del-default', { 'delegate.run': {} }),
+      v3('del-other', { 'delegate.run': { maxTier: 'cheap' } }),
+      v3('no-del', {}),
+      v2('v2-del', { 'delegate.run': { maxTier: 'cheap' } })
+    ])
+    m.resolveDelegateModel.mockResolvedValue({
+      id: 'openrouter:cheap/model',
+      source: 'router'
+    })
+    m.delegateRunner.mockResolvedValue({
+      success: true,
+      text: 'ok',
+      model: 'openrouter:cheap/model',
+      durationMs: 10,
+      inputTokens: 100,
+      outputTokens: 20,
+      costUsd: 0.001
+    })
+  })
+
+  afterAll(() => {
+    widgetRegistry.setManifests([])
+    resetWidgetDelegateQuotas()
+  })
+
+  it('denies delegate calls without delegate.run permission or below apiVersion 3', async () => {
+    const denied = { ok: false, error: 'denied' }
+    for (const widgetId of ['no-del', 'v2-del']) {
+      expect(await call(widgetId, 'delegate.run', { prompt: 'hi' })).toEqual(denied)
+      expect(await call(widgetId, 'delegate.await', { jobId: 'dlg-1' })).toEqual(denied)
+      expect(await call(widgetId, 'delegate.status')).toEqual(denied)
+      expect(await call(widgetId, 'delegate.cancel', { jobId: 'dlg-1' })).toEqual(denied)
+    }
+    expect(m.resolveDelegateModel).not.toHaveBeenCalled()
+  })
+
+  it('clamps maxTier against both manifest grant and widgets.delegateMaxTier, never allowing strong', async () => {
+    // Manifest cap (cheap) beats request (standard) & global (standard).
+    const r1 = await call('del-cheap', 'delegate.run', { prompt: 'p1', maxTier: 'standard' })
+    expect(r1.ok).toBe(true)
+    expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hints: { maxTier: 'cheap' } })
+    )
+
+    // Omitted manifest maxTier defaults to cheap.
+    const r2 = await call('del-default', 'delegate.run', { prompt: 'p2', maxTier: 'standard' })
+    expect(r2.ok).toBe(true)
+    expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hints: { maxTier: 'cheap' } })
+    )
+
+    // Global widgets.delegateMaxTier (local) beats manifest (standard) & request (standard).
+    h.settings['widgets.delegateMaxTier'] = 'local'
+    const r3 = await call('del-std', 'delegate.run', { prompt: 'p3', maxTier: 'standard' })
+    expect(r3.ok).toBe(true)
+    expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hints: { maxTier: 'local' } })
+    )
+
+    // 'strong' is clamped down to the ceiling, never reaching resolveDelegateModel.
+    h.settings['widgets.delegateMaxTier'] = 'standard'
+    const r4 = await call('del-std', 'delegate.run', { prompt: 'p4', maxTier: 'strong' })
+    expect(r4.ok).toBe(true)
+    expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hints: { maxTier: 'standard' } })
+    )
+
+    // Escalation above clamped tier is dropped.
+    m.resolveDelegateModel.mockResolvedValueOnce({
+      id: 'ollama:small',
+      source: 'router',
+      route: { tier: 'cheap', model: 'ollama:small', source: 'router', reasons: [] },
+      escalation: { model: 'claude:opus', tier: 'strong' }
+    })
+    const r5 = await call('del-std', 'delegate.run', { prompt: 'p5', maxTier: 'cheap' })
+    expect(r5.ok).toBe(true)
+    expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hints: { maxTier: 'cheap' } })
+    )
+  })
+
+  it('enforces strictly read-only execution: strips write/shell and clamps timeoutSeconds', async () => {
+    // codegen is not in the read-only taskClass allowlist.
+    expect(
+      await call('del-std', 'delegate.run', { prompt: 'write file', taskClass: 'codegen' })
+    ).toEqual({ ok: false, error: 'invalid taskClass' })
+
+    const r = await call(
+      'del-std',
+      'delegate.run',
+      {
+        prompt: 'summarize',
+        taskClass: 'read-digest',
+        needs: ['write'],
+        writable: true,
+        timeoutSeconds: 9999
+      },
+      's2'
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const { jobId } = r.data as { jobId: string }
+
+    const awaited = await call('del-std', 'delegate.await', { jobId })
+    expect(awaited.ok).toBe(true)
+    expect((awaited as { ok: true; data: WidgetDelegateResult }).data).toMatchObject({
+      jobId,
+      success: true,
+      result: 'ok',
+      model: 'openrouter:cheap/model',
+      costUsd: 0.001
+    })
+
+    // Runner received disallowBash: true, no writable flag, clamped timeout, and s2 roots.
+    expect(m.delegateRunner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        disallowBash: true,
+        timeoutSeconds: MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS,
+        cwd: '/spaces/s2',
+        projectRoot: '/spaces/s2',
+        taskClass: 'read-digest'
+      })
+    )
+    const runnerOpts = m.delegateRunner.mock.calls[0][0] as Record<string, unknown>
+    expect(runnerOpts.writable).toBeUndefined()
+
+    // Broadcasted task events carry owner `widget:del-std`.
+    const taskEvents = m.broadcast.mock.calls
+      .filter(([ch]) => ch === 'parser:event')
+      .flatMap(([, evts]) => evts as { agentId: string }[])
+    expect(taskEvents.length).toBeGreaterThan(0)
+    expect(taskEvents.every((e) => e.agentId === 'widget:del-std')).toBe(true)
+  })
+
+  it('isolates jobs strictly to widget:<id> (cannot inspect or cancel other widgets or chats)', async () => {
+    const deferred = makeDeferredRunner()
+    m.delegateRunner.mockImplementation(deferred.fn)
+
+    const started = await call('del-cheap', 'delegate.run', { prompt: 'widget A job' })
+    expect(started.ok).toBe(true)
+    const { jobId: widgetAJob } = (started as { ok: true; data: { jobId: string } }).data
+
+    // Also start a chat conversation's job directly on delegateJobService.
+    const chatJob = delegateJobService.start({
+      conversationId: 'conv-123',
+      emit: () => {},
+      model: 'ollama:m',
+      prompt: 'chat job'
+    })
+
+    // Widget A sees its own job.
+    const ownStatus = await call('del-cheap', 'delegate.status', { jobId: widgetAJob })
+    expect(ownStatus.ok).toBe(true)
+    expect((ownStatus as { ok: true; data: WidgetDelegateStatus[] }).data[0]?.jobId).toBe(
+      widgetAJob
+    )
+
+    // Widget B cannot status, await, or cancel Widget A's job or the chat job.
+    expect(await call('del-other', 'delegate.status', { jobId: widgetAJob })).toEqual({
+      ok: true,
+      data: []
+    })
+    expect(await call('del-other', 'delegate.status', { jobId: chatJob })).toEqual({
+      ok: true,
+      data: []
+    })
+    expect(await call('del-other', 'delegate.await', { jobId: widgetAJob })).toEqual({
+      ok: false,
+      error: 'not found'
+    })
+    expect(await call('del-other', 'delegate.await', { jobId: chatJob })).toEqual({
+      ok: false,
+      error: 'not found'
+    })
+    expect(await call('del-other', 'delegate.cancel', { jobId: widgetAJob })).toEqual({
+      ok: false,
+      error: 'not found'
+    })
+    expect(await call('del-other', 'delegate.cancel', { jobId: chatJob })).toEqual({
+      ok: false,
+      error: 'not found'
+    })
+
+    // Widget A can cancel its own job; chat job remains untouched.
+    expect(await call('del-cheap', 'delegate.cancel', { jobId: widgetAJob })).toEqual({ ok: true })
+    expect(delegateJobService.status('conv-123', chatJob)).toMatchObject({ status: 'running' })
+    delegateJobService.clearConversation('conv-123')
+  })
+
+  it('enforces per-widget concurrency cap and sliding-window rate cap', async () => {
+    const deferred = makeDeferredRunner()
+    m.delegateRunner.mockImplementation(deferred.fn)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // Fill concurrency limit (max 2 active jobs).
+      const jobs: string[] = []
+      for (let i = 0; i < WIDGET_DELEGATE_MAX_CONCURRENT; i++) {
+        const r = await call('del-std', 'delegate.run', { prompt: `job ${i}` })
+        expect(r.ok).toBe(true)
+        jobs.push((r as { ok: true; data: { jobId: string } }).data.jobId)
+      }
+
+      // 3rd concurrent job is rejected with concurrency_limit.
+      const overflow = await call('del-std', 'delegate.run', { prompt: 'overflow' })
+      expect(overflow).toEqual({ ok: false, error: 'concurrency_limit' })
+      expect(warn).toHaveBeenCalledWith(
+        '[widgets] delegate job denied by quota',
+        expect.objectContaining({ widgetId: 'del-std', reason: 'concurrency_limit' })
+      )
+
+      // Finish both jobs so concurrency drops to 0.
+      for (const p of deferred.pending) p.resolve('done')
+      for (const jobId of jobs) await call('del-std', 'delegate.await', { jobId })
+
+      // Exhaust the sliding-window rate cap with fast-completing jobs.
+      m.delegateRunner.mockResolvedValue({
+        success: true,
+        text: 'fast',
+        model: 'openrouter:cheap/model',
+        durationMs: 1
+      })
+      const remaining = WIDGET_DELEGATE_RATE_LIMIT - WIDGET_DELEGATE_MAX_CONCURRENT
+      for (let i = 0; i < remaining; i++) {
+        const r = await call('del-std', 'delegate.run', { prompt: `rate ${i}` })
+        expect(r.ok).toBe(true)
+        await call('del-std', 'delegate.await', {
+          jobId: (r as { ok: true; data: { jobId: string } }).data.jobId
+        })
+      }
+
+      // Next job within the window hits rate_limited.
+      const rateLimited = await call('del-std', 'delegate.run', { prompt: 'too fast' })
+      expect(rateLimited).toEqual({ ok: false, error: 'rate_limited' })
+      expect(warn).toHaveBeenCalledWith(
+        '[widgets] delegate job denied by quota',
+        expect.objectContaining({ widgetId: 'del-std', reason: 'rate_limited' })
+      )
+
+      // Advancing past the window admits a new job.
+      const nowSpy = vi
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.now() + WIDGET_DELEGATE_RATE_WINDOW_MS + 1000)
+      try {
+        const afterWindow = await call('del-std', 'delegate.run', { prompt: 'fresh window' })
+        expect(afterWindow.ok).toBe(true)
+      } finally {
+        nowSpy.mockRestore()
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('cancels active jobs immediately when a widget is disabled or unloaded', async () => {
+    const deferred = makeDeferredRunner()
+    m.delegateRunner.mockImplementation(deferred.fn)
+
+    const started = await call('del-cheap', 'delegate.run', { prompt: 'long job' })
+    expect(started.ok).toBe(true)
+    const { jobId } = (started as { ok: true; data: { jobId: string } }).data
+
+    // Disabling the widget via settings triggers immediate cancellation and denies new calls.
+    h.settings['widgets.enabled'] = { 'del-cheap': false }
+    for (const listener of h.settingsListeners) listener(h.settings)
+
+    const res = await delegateJobService.await('widget:del-cheap', jobId, 5)
+    expect(res).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+    expect(await call('del-cheap', 'delegate.run', { prompt: 'blocked' })).toEqual({
+      ok: false,
+      error: 'denied'
+    })
+
+    // Unloading a widget via setManifests cancels its active jobs too.
+    const started2 = await call('del-other', 'delegate.run', { prompt: 'unload job' })
+    expect(started2.ok).toBe(true)
+    const { jobId: jobId2 } = (started2 as { ok: true; data: { jobId: string } }).data
+    widgetRegistry.setManifests([])
+    const res2 = await delegateJobService.await('widget:del-other', jobId2, 5)
+    expect(res2).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+  })
+
+  it('scopes project-local widget delegates to its space and cancels active jobs on revocation', async () => {
+    const deferred = makeDeferredRunner()
+    m.delegateRunner.mockImplementation(deferred.fn)
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-v3-del-proj-')))
+    try {
+      fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>ok</h1>')
+      const hashed = hashWidgetFolder(tmp)
+      expect(hashed.ok).toBe(true)
+      const trustedHash = hashed.ok ? hashed.hash : ''
+      const projId = 'proj-del--deadbeef'
+      const projManifest = v3(projId, { 'delegate.run': { maxTier: 'cheap' } })
+      widgetRegistry.setManifests(
+        [],
+        [{ manifest: projManifest, spaceId: 's-proj', dir: tmp, trustedHash }]
+      )
+
+      // Even if req.spaceId says 'other', the project widget scopes to 's-proj'.
+      const started = await call(projId, 'delegate.run', { prompt: 'inspect project' }, 'other')
+      expect(started.ok).toBe(true)
+      const { jobId } = (started as { ok: true; data: { jobId: string } }).data
+      expect(m.resolveDelegateModel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cwd: '/spaces/s-proj', projectRoot: '/spaces/s-proj' })
+      )
+
+      // Tamper with the folder and advance past TrustedFolder's 1s check TTL.
+      fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>tampered</h1>')
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        expect(await call(projId, 'delegate.status')).toEqual({ ok: false, error: 'denied' })
+        // Revocation via verify() cancelled the in-flight delegate job immediately.
+        const res = await delegateJobService.await(`widget:${projId}`, jobId, 5)
+        expect(res).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+      } finally {
+        nowSpy.mockRestore()
+        warn.mockRestore()
+      }
+    } finally {
+      cancelWidgetDelegateJobs('proj-del--deadbeef', 'revoked')
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
