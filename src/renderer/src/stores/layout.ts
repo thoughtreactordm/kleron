@@ -2077,6 +2077,40 @@ export const useLayoutStore = defineStore('layout', () => {
     return api.getPanel(panelId)
   }
 
+  /**
+   * Show the panel that renders one store-backed instance (an Editor or Wiki
+   * instance id), mounting it under that exact id when it is gone. Unlike
+   * {@link ensurePanel} it never substitutes another panel of the same kind:
+   * the instance's tabs live in its store under this id, so showing a sibling
+   * (`wiki-2` for `wiki`) left the file just opened in a tab nothing rendered.
+   */
+  function ensureInstancePanel(instanceId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const existing = api.getPanel(instanceId)
+    if (existing) {
+      expandRailOf(api, existing)
+      existing.api.setActive()
+      return
+    }
+    const kind = panelKind(instanceId)
+    const meta = PANEL_METADATA[kind]
+    if (!meta || !guardPanel(kind)) return
+    if (instanceId === kind) {
+      mountCatalogPanel(api, kind, false)
+      return
+    }
+    api.addPanel({
+      id: instanceId,
+      component: kind + 'Panel',
+      title: meta.title,
+      tabComponent: 'panelTab',
+      params: { instanceId },
+      position: resolvePosition(api, meta.defaultSlot)
+    })
+    applyPanelConstraints(api, instanceId)
+  }
+
   function ensurePanel(panelId: string): void {
     if (panelId === 'chat') {
       void launchConversation()
@@ -2842,6 +2876,7 @@ export const useLayoutStore = defineStore('layout', () => {
     cycleTab,
     cycleGroup,
     ensurePanel,
+    ensureInstancePanel,
     revealPanel,
     isPanelAvailable,
     isCommandOffered,

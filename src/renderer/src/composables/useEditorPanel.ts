@@ -72,7 +72,7 @@ export function useEditorPanel(): {
   const layout = useLayoutStore()
 
   function ensureVisible(): void {
-    layout.ensurePanel(codeStore.activeInstanceId)
+    layout.ensureInstancePanel(codeStore.activeInstanceId)
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {

@@ -20,7 +20,7 @@ vi.mock('@renderer/stores/code', () => ({
 
 vi.mock('@renderer/stores/layout', () => ({
   dockviewApi: { value: null },
-  useLayoutStore: () => ({ guardPanel: () => true, ensurePanel: vi.fn() })
+  useLayoutStore: () => ({ guardPanel: () => true, ensureInstancePanel: vi.fn() })
 }))
 
 vi.mock('@renderer/utils/notifyError', () => ({

@@ -21,7 +21,7 @@ export function useWikiPanel(): {
   const { openProse } = useProsePanel()
 
   function ensureVisible(): void {
-    layout.ensurePanel(wikiStore.activeInstanceId)
+    layout.ensureInstancePanel(wikiStore.activeInstanceId)
   }
 
   function openWiki(filePath: string, opts?: { mode?: WikiMode; newTab?: boolean }): void {

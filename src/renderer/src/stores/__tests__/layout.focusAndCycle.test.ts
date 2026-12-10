@@ -383,6 +383,75 @@ describe('layout store — programmatic panel lookup (multi-instance)', () => {
   })
 })
 
+describe('layout store — ensureInstancePanel (store-backed Editor/Wiki instances)', () => {
+  beforeEach(() => {
+    setupHarness()
+  })
+
+  afterEach(() => {
+    dockviewApi.value = null
+    vi.unstubAllGlobals()
+  })
+
+  // The reported bug: the primary `wiki` panel left the layout while its store
+  // instance kept the doc just opened. Focusing `wiki-2` instead showed an
+  // empty state; the instance's own panel has to come back.
+  it('mounts the primary panel under its own id rather than focusing a sibling instance', () => {
+    const dock = createFakeDock({
+      groups: [
+        { id: 'chat-g', location: { type: 'grid' }, panelIds: ['chat:c1'] },
+        { id: 'right-g', location: { type: 'grid' }, panelIds: ['kanban', 'wiki-2'] }
+      ],
+      activeGroupId: 'chat-g'
+    })
+    dockviewApi.value = dock.api
+    const layout = useLayoutStore()
+
+    layout.ensureInstancePanel('wiki')
+
+    expect(dock.adds).toEqual([{ id: 'wiki' }])
+    expect(dock.api.getPanel('wiki-2')!.api.setActive).not.toHaveBeenCalled()
+  })
+
+  it('remounts a numbered instance whose panel is gone under that same id', () => {
+    const dock = createFakeDock({
+      groups: [{ id: 'g1', location: { type: 'grid' }, panelIds: ['chat:c1', 'editor'] }],
+      activeGroupId: 'g1'
+    })
+    dockviewApi.value = dock.api
+    const layout = useLayoutStore()
+
+    layout.ensureInstancePanel('editor-2')
+
+    expect(dock.adds).toEqual([{ id: 'editor-2' }])
+    expect(dock.api.getPanel('editor')!.api.setActive).not.toHaveBeenCalled()
+  })
+
+  it('focuses the exact mounted panel, expanding the collapsed rail that holds it', () => {
+    const dock = createFakeDock({
+      groups: [
+        {
+          id: 'edge-right',
+          location: { type: 'edge', position: 'right' },
+          panelIds: ['kanban', 'editor'],
+          collapsed: true
+        },
+        { id: 'chat-g', location: { type: 'grid' }, panelIds: ['chat:c1', 'editor-2'] }
+      ],
+      activeGroupId: 'chat-g'
+    })
+    dockviewApi.value = dock.api
+    const layout = useLayoutStore()
+
+    layout.ensureInstancePanel('editor')
+
+    expect(dock.adds).toEqual([])
+    expect(dock.edges.get('right')!.expand).toHaveBeenCalledTimes(1)
+    expect(dock.api.getPanel('editor')!.api.setActive).toHaveBeenCalledTimes(1)
+    expect(dock.api.getPanel('editor-2')!.api.setActive).not.toHaveBeenCalled()
+  })
+})
+
 describe('layout store — cycleGroup', () => {
   beforeEach(() => {
     setupHarness()
