@@ -1,13 +1,81 @@
 <template>
   <div class="space-y-4">
-    <!-- Search -->
-    <UInput
-      v-model="search"
-      aria-label="Search shortcuts"
-      placeholder="Search by action or binding..."
-      icon="i-lucide-search"
-      class="w-full"
-    />
+    <!-- Search + actions bar -->
+    <div class="flex flex-wrap items-center gap-2">
+      <UInput
+        v-model="search"
+        aria-label="Search shortcuts"
+        placeholder="Search by action, scope, or binding..."
+        icon="i-lucide-search"
+        class="min-w-56 flex-1"
+      />
+
+      <UButton
+        v-if="totalConflictingActions > 0 || conflictFilter"
+        size="sm"
+        :color="conflictFilter ? 'warning' : 'neutral'"
+        :variant="conflictFilter ? 'soft' : 'outline'"
+        icon="i-lucide-alert-triangle"
+        :label="
+          conflictFilter
+            ? 'Clear conflict filter'
+            : `${totalConflictingActions} conflict${totalConflictingActions === 1 ? '' : 's'}`
+        "
+        @click="toggleConflictFilter"
+      />
+
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-rotate-ccw"
+        label="Reset to platform defaults"
+        :disabled="overriddenCount === 0"
+        @click="resetAllOpen = true"
+      />
+    </div>
+
+    <!-- Active conflict filter banner -->
+    <div
+      v-if="conflictFilter"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
+    >
+      <div class="flex flex-wrap items-center gap-2 text-default">
+        <UIcon
+          name="i-lucide-alert-triangle"
+          class="size-4 shrink-0 text-warning"
+        />
+        <span v-if="conflictFilter.kind === 'binding'">
+          Showing conflicting {{ SHORTCUT_SCOPE_LABELS[conflictFilter.scope] }} bindings for
+        </span>
+        <span v-else>Showing all conflicting shortcuts</span>
+        <span
+          v-if="conflictFilter.kind === 'binding'"
+          class="inline-flex items-center gap-1.5"
+        >
+          <span
+            v-for="(seg, si) in formatShortcutKeycaps(conflictFilter.binding)"
+            :key="si"
+            class="inline-flex items-center gap-0.5"
+          >
+            <UKbd
+              v-for="(cap, ci) in seg"
+              :key="ci"
+              :value="cap"
+              size="sm"
+              variant="subtle"
+            />
+          </span>
+        </span>
+      </div>
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        label="Show all"
+        @click="clearConflictFilter"
+      />
+    </div>
 
     <UTable
       :data="filteredRows"
@@ -16,48 +84,138 @@
       :ui="TABLE_UI"
     >
       <template #empty>
-        <p class="py-4 text-center text-sm text-muted">No shortcuts match "{{ search }}"</p>
+        <p class="py-4 text-center text-sm text-muted">
+          <template v-if="conflictFilter">No conflicting shortcuts remain.</template>
+          <template v-else>No shortcuts match "{{ search }}"</template>
+        </p>
+      </template>
+
+      <template #label-cell="{ row }">
+        <div class="flex flex-wrap items-center gap-2">
+          <span>{{ row.original.label }}</span>
+          <UBadge
+            v-if="row.original.scope !== 'global'"
+            :label="SHORTCUT_SCOPE_LABELS[row.original.scope]"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+          />
+          <button
+            v-if="row.original.conflicts.length > 0"
+            type="button"
+            class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+            :aria-label="`Filter conflicting bindings for ${row.original.label}`"
+            @click="filterByConflict(row.original)"
+          >
+            <UBadge
+              color="warning"
+              variant="subtle"
+              size="sm"
+              icon="i-lucide-alert-triangle"
+              :label="conflictBadgeLabel(row.original.conflicts)"
+            />
+          </button>
+        </div>
       </template>
 
       <template #current-cell="{ row }">
         <span
           v-if="recording === row.original.action"
-          class="font-mono text-xs px-2 py-1 rounded border border-primary bg-primary/10 text-primary inline-block"
+          class="inline-flex items-center gap-1.5 rounded border border-primary bg-primary/10 px-2 py-1 text-xs text-primary"
         >
-          {{ chordFirstKey ? formatBinding(chordFirstKey) + ' …' : 'Press key combination…' }}
+          <template v-if="chordFirstKey">
+            <span
+              v-for="(seg, si) in formatShortcutKeycaps(chordFirstKey)"
+              :key="si"
+              class="inline-flex items-center gap-0.5"
+            >
+              <UKbd
+                v-for="(cap, ci) in seg"
+                :key="ci"
+                :value="cap"
+                size="sm"
+                variant="subtle"
+              />
+            </span>
+            <span>…</span>
+          </template>
+          <span
+            v-else
+            class="font-mono"
+            >Press key combination…</span
+          >
         </span>
         <UButton
           v-else
           size="xs"
-          color="neutral"
+          :color="row.original.conflicts.length > 0 ? 'warning' : 'neutral'"
           variant="outline"
-          class="font-mono"
-          :class="{ 'opacity-40 italic': !row.original.current }"
-          :label="row.original.current ? formatBinding(row.original.current) : 'unbound'"
           @click="startRecording(row.original.action)"
-        />
+        >
+          <span
+            v-if="row.original.current"
+            class="inline-flex items-center gap-2"
+          >
+            <span
+              v-for="(seg, si) in formatShortcutKeycaps(row.original.current)"
+              :key="si"
+              class="inline-flex items-center gap-0.5"
+            >
+              <UKbd
+                v-for="(cap, ci) in seg"
+                :key="ci"
+                :value="cap"
+                size="sm"
+                variant="subtle"
+              />
+            </span>
+          </span>
+          <span
+            v-else
+            class="font-mono italic opacity-40"
+            >unbound</span
+          >
+        </UButton>
       </template>
 
       <template #default-cell="{ row }">
         <span
-          class="font-mono text-xs text-muted"
+          v-if="row.original.default"
+          class="inline-flex items-center gap-2 text-muted"
           :class="{ 'line-through opacity-40': row.original.isOverridden }"
         >
-          {{ formatBinding(row.original.default) }}
+          <span
+            v-for="(seg, si) in formatShortcutKeycaps(row.original.default)"
+            :key="si"
+            class="inline-flex items-center gap-0.5"
+          >
+            <UKbd
+              v-for="(cap, ci) in seg"
+              :key="ci"
+              :value="cap"
+              size="sm"
+              variant="outline"
+            />
+          </span>
         </span>
+        <span
+          v-else
+          class="text-xs text-muted opacity-40"
+          >—</span
+        >
       </template>
 
       <template #reset-cell="{ row }">
         <UTooltip
           v-if="row.original.isOverridden"
-          text="Reset to default"
+          text="Reset to platform default"
         >
           <UButton
             icon="i-lucide-rotate-ccw"
             size="xs"
             variant="ghost"
             color="neutral"
-            aria-label="Reset to default"
+            aria-label="Reset to platform default"
             @click="resetShortcut(row.original.action)"
           />
         </UTooltip>
@@ -66,7 +224,7 @@
 
     <!-- Editor keybindings — fixed, generated from the CodeMirror registry -->
     <div
-      v-if="filteredEditorRows.length"
+      v-if="filteredEditorRows.length && !conflictFilter"
       class="space-y-2"
     >
       <div class="space-y-0.5">
@@ -84,14 +242,26 @@
         :ui="{ ...TABLE_UI, thead: 'hidden' }"
       >
         <template #binding-cell="{ row }">
-          <span class="font-mono text-xs text-muted">{{
-            formatBinding(row.original.binding)
-          }}</span>
+          <span class="inline-flex items-center gap-2 text-muted">
+            <span
+              v-for="(seg, si) in formatShortcutKeycaps(row.original.binding)"
+              :key="si"
+              class="inline-flex items-center gap-0.5"
+            >
+              <UKbd
+                v-for="(cap, ci) in seg"
+                :key="ci"
+                :value="cap"
+                size="sm"
+                variant="outline"
+              />
+            </span>
+          </span>
         </template>
       </UTable>
     </div>
 
-    <!-- Conflict confirmation modal -->
+    <!-- Conflict confirmation modal (when recording a colliding binding) -->
     <UModal
       v-model:open="conflictOpen"
       title="Binding conflict"
@@ -102,15 +272,26 @@
         <div class="flex items-start gap-3">
           <UIcon
             name="i-lucide-alert-triangle"
-            class="size-5 text-warning shrink-0 mt-0.5"
+            class="size-5 shrink-0 text-warning mt-0.5"
           />
           <div class="space-y-2 text-sm">
-            <p class="text-default">
-              <span
-                class="font-mono text-xs bg-elevated border border-default px-1.5 py-0.5 rounded"
-                >{{ formatBinding(pendingBinding?.binding ?? '') }}</span
-              >
-              is already assigned to
+            <p class="text-default flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center gap-1">
+                <span
+                  v-for="(seg, si) in formatShortcutKeycaps(pendingBinding?.binding ?? '')"
+                  :key="si"
+                  class="inline-flex items-center gap-0.5"
+                >
+                  <UKbd
+                    v-for="(cap, ci) in seg"
+                    :key="ci"
+                    :value="cap"
+                    size="sm"
+                    variant="subtle"
+                  />
+                </span>
+              </span>
+              <span>is already assigned to</span>
               <strong>{{
                 pendingBinding ? actionLabel(pendingBinding.conflictAction) : ''
               }}</strong>.
@@ -143,6 +324,43 @@
         </div>
       </template>
     </UModal>
+
+    <!-- Reset all confirmation modal -->
+    <UModal
+      v-model:open="resetAllOpen"
+      title="Reset to platform defaults?"
+    >
+      <template #body>
+        <div class="flex items-start gap-3">
+          <UIcon
+            name="i-lucide-rotate-ccw"
+            class="size-5 shrink-0 text-warning mt-0.5"
+          />
+          <p class="text-sm text-default">
+            This will clear {{ overriddenCount }} custom shortcut override{{
+              overriddenCount === 1 ? '' : 's'
+            }}
+            and restore the default {{ platformLabel }} keybindings.
+          </p>
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton
+            variant="ghost"
+            color="neutral"
+            @click="resetAllOpen = false"
+            >Cancel</UButton
+          >
+          <UButton
+            color="warning"
+            @click="confirmResetAll"
+            >Reset to platform defaults</UButton
+          >
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -150,10 +368,29 @@
 import { ref, computed, onUnmounted } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
+import { currentPlatform } from '@shared/platform'
+import {
+  SHORTCUT_DEFAULTS,
+  SHORTCUT_SCOPE_LABELS,
+  formatShortcut,
+  formatShortcutKeycaps,
+  getDefaultShortcut,
+  getShortcutScope,
+  normalizeShortcut,
+  type ShortcutAction,
+  type ShortcutScope
+} from '@shared/shortcuts'
+import { keyboardEventToBinding } from '@renderer/utils/shortcutMatch'
 import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
 
 const settingsStore = useSettingsStore()
+
+const platformLabel = computed(() => {
+  const p = currentPlatform()
+  if (p === 'darwin') return 'macOS'
+  if (p === 'win32') return 'Windows'
+  return 'Linux'
+})
 
 // ── Label utilities ────────────────────────────────────────────────────────
 
@@ -175,33 +412,69 @@ function actionLabel(action: string): string {
   return `${camelToWords(namespace)}: ${camelToWords(rest)}`
 }
 
-/** Convert internal binding to display format. Handles chords (space-separated). */
-function formatBinding(binding: string): string {
-  if (!binding) return ''
-  return binding
-    .split(' ')
-    .map((part) => part.split('_').join('+'))
-    .join(' ')
+function conflictBadgeLabel(conflicts: ShortcutAction[]): string {
+  if (conflicts.length === 1) return `Conflict · ${actionLabel(conflicts[0])}`
+  return `${conflicts.length} conflicts`
 }
 
-// ── Row data ───────────────────────────────────────────────────────────────
+// ── Row data & same-scope conflict detection ───────────────────────────────
 
 const actions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
 
-const rows = computed(() => {
+const baseRows = computed(() => {
   const overrides = settingsStore.get('shortcuts') as Record<string, string>
   return actions.map((action) => {
     const hasOverride = Object.prototype.hasOwnProperty.call(overrides, action)
-    const current = hasOverride ? overrides[action] : SHORTCUT_DEFAULTS[action]
+    const defaultBinding = getDefaultShortcut(action)
+    const current = hasOverride ? overrides[action] : defaultBinding
     return {
       action,
       label: actionLabel(action),
+      scope: getShortcutScope(action),
       current,
-      default: SHORTCUT_DEFAULTS[action],
+      normalizedCurrent: normalizeShortcut(current),
+      default: defaultBinding,
       isOverridden: hasOverride
     }
   })
 })
+
+const conflictsByAction = computed(() => {
+  const byScopeAndKey = new Map<string, ShortcutAction[]>()
+  for (const row of baseRows.value) {
+    if (!row.normalizedCurrent) continue
+    const bucketKey = `${row.scope}::${row.normalizedCurrent}`
+    let bucket = byScopeAndKey.get(bucketKey)
+    if (!bucket) {
+      bucket = []
+      byScopeAndKey.set(bucketKey, bucket)
+    }
+    bucket.push(row.action)
+  }
+
+  const map = new Map<ShortcutAction, ShortcutAction[]>()
+  for (const bucket of byScopeAndKey.values()) {
+    if (bucket.length < 2) continue
+    for (const action of bucket) {
+      map.set(
+        action,
+        bucket.filter((other) => other !== action)
+      )
+    }
+  }
+  return map
+})
+
+const rows = computed(() =>
+  baseRows.value.map((row) => ({
+    ...row,
+    conflicts: conflictsByAction.value.get(row.action) ?? []
+  }))
+)
+
+const totalConflictingActions = computed(() => conflictsByAction.value.size)
+
+const overriddenCount = computed(() => baseRows.value.filter((r) => r.isOverridden).length)
 
 type ShortcutRow = (typeof rows.value)[number]
 type EditorRow = (typeof editorRows.value)[number]
@@ -213,31 +486,70 @@ const TABLE_UI = {
 }
 
 const columns: TableColumn<ShortcutRow>[] = [
-  { accessorKey: 'label', header: 'Action', meta: { class: { th: 'w-[40%]' } } },
-  { id: 'current', header: 'Binding', meta: { class: { th: 'w-[28%]' } } },
-  { id: 'default', header: 'Default', meta: { class: { th: 'w-[28%]' } } },
+  { id: 'label', accessorKey: 'label', header: 'Action', meta: { class: { th: 'w-[44%]' } } },
+  { id: 'current', header: 'Binding', meta: { class: { th: 'w-[26%]' } } },
+  { id: 'default', header: 'Default', meta: { class: { th: 'w-[24%]' } } },
   { id: 'reset', header: '', meta: { class: { th: 'w-10' } } }
 ]
 
 const editorColumns: TableColumn<EditorRow>[] = [
-  { accessorKey: 'label', header: 'Command', meta: { class: { td: 'w-[40%]' } } },
+  { accessorKey: 'label', header: 'Command', meta: { class: { td: 'w-[44%]' } } },
   {
     accessorKey: 'category',
     header: 'Category',
-    meta: { class: { td: 'w-[28%] text-muted' } }
+    meta: { class: { td: 'w-[26%] text-muted' } }
   },
   { id: 'binding', header: 'Binding' }
 ]
 
-// ── Search ─────────────────────────────────────────────────────────────────
+// ── Search & conflict filter ───────────────────────────────────────────────
+
+type ConflictFilter = { kind: 'all' } | { kind: 'binding'; scope: ShortcutScope; binding: string }
 
 const search = ref('')
+const conflictFilter = ref<ConflictFilter | null>(null)
+
+function filterByConflict(row: ShortcutRow): void {
+  if (!row.normalizedCurrent) return
+  search.value = ''
+  conflictFilter.value = {
+    kind: 'binding',
+    scope: row.scope,
+    binding: row.normalizedCurrent
+  }
+}
+
+function toggleConflictFilter(): void {
+  if (conflictFilter.value) {
+    conflictFilter.value = null
+  } else {
+    search.value = ''
+    conflictFilter.value = { kind: 'all' }
+  }
+}
+
+function clearConflictFilter(): void {
+  conflictFilter.value = null
+}
 
 const filteredRows = computed(() => {
+  let list = rows.value
+  const cf = conflictFilter.value
+  if (cf) {
+    if (cf.kind === 'all') {
+      list = list.filter((r) => r.conflicts.length > 0)
+    } else {
+      list = list.filter((r) => r.scope === cf.scope && r.normalizedCurrent === cf.binding)
+    }
+  }
   const q = search.value.trim().toLowerCase()
-  if (!q) return rows.value
-  return rows.value.filter(
-    (r) => r.label.toLowerCase().includes(q) || formatBinding(r.current).toLowerCase().includes(q)
+  if (!q) return list
+  return list.filter(
+    (r) =>
+      r.label.toLowerCase().includes(q) ||
+      SHORTCUT_SCOPE_LABELS[r.scope].toLowerCase().includes(q) ||
+      formatShortcut(r.current).toLowerCase().includes(q) ||
+      r.current.toLowerCase().includes(q)
   )
 })
 
@@ -261,35 +573,30 @@ const filteredEditorRows = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return editorRows.value
   return editorRows.value.filter(
-    (r) => r.label.toLowerCase().includes(q) || formatBinding(r.binding).toLowerCase().includes(q)
+    (r) =>
+      r.label.toLowerCase().includes(q) ||
+      formatShortcut(r.binding).toLowerCase().includes(q) ||
+      r.binding.toLowerCase().includes(q)
   )
 })
 
-// ── Key recording (supports single and chord bindings) ────────────────────
+// ── Key recording (supports single, raw_ctrl, Option dead keys, and chords) ─
 
 const recording = ref<ShortcutAction | null>(null)
 const chordFirstKey = ref<string | null>(null)
 let chordRecordTimeout: ReturnType<typeof setTimeout> | null = null
 
-function buildBinding(e: KeyboardEvent): string {
-  const key = e.key.toLowerCase()
-  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
-  const parts: string[] = []
-  if (e.ctrlKey) parts.push('ctrl')
-  if (e.shiftKey) parts.push('shift')
-  if (e.altKey) parts.push('alt')
-  if (e.metaKey) parts.push('meta')
-  parts.push(key === ' ' ? 'space' : key)
-  return parts.join('_')
-}
-
 function findConflict(binding: string, excludeAction: ShortcutAction): ShortcutAction | null {
+  const normalized = normalizeShortcut(binding)
+  if (!normalized) return null
+  const scope = getShortcutScope(excludeAction)
   const overrides = settingsStore.get('shortcuts') as Record<string, string>
   for (const action of actions) {
     if (action === excludeAction) continue
+    if (getShortcutScope(action) !== scope) continue
     const hasOverride = Object.prototype.hasOwnProperty.call(overrides, action)
-    const resolved = hasOverride ? overrides[action] : SHORTCUT_DEFAULTS[action]
-    if (resolved === binding) return action
+    const resolved = hasOverride ? overrides[action] : getDefaultShortcut(action)
+    if (normalizeShortcut(resolved) === normalized) return action
   }
   return null
 }
@@ -333,7 +640,7 @@ function onKeyDown(e: KeyboardEvent): void {
   const action = recording.value
   if (!action) return
 
-  const binding = buildBinding(e)
+  const binding = keyboardEventToBinding(e)
   if (!binding) return
 
   if (chordFirstKey.value) {
@@ -358,12 +665,20 @@ function saveOverride(action: ShortcutAction, binding: string): void {
   settingsStore.set('shortcuts', overrides)
 }
 
-// ── Reset ──────────────────────────────────────────────────────────────────
+// ── Reset (single row & reset all to platform defaults) ────────────────────
+
+const resetAllOpen = ref(false)
 
 function resetShortcut(action: ShortcutAction): void {
   const overrides = { ...(settingsStore.get('shortcuts') as Record<string, string>) }
   delete overrides[action]
   settingsStore.set('shortcuts', overrides)
+}
+
+function confirmResetAll(): void {
+  settingsStore.set('shortcuts', {})
+  resetAllOpen.value = false
+  conflictFilter.value = null
 }
 
 // ── Conflict dialog ────────────────────────────────────────────────────────

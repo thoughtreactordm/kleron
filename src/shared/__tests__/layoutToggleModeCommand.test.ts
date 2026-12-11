@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMAND_SEED, COMMAND_SHORTCUT_MAP } from '../commands'
-import { SHORTCUT_DEFAULTS } from '../shortcuts'
+import { SHORTCUT_DEFAULTS, getDefaultShortcut, type ShortcutAction } from '../shortcuts'
 
 describe('layout toggle-mode command', () => {
   it('exposes a palette command mapped to a conflict-free shortcut', () => {
@@ -11,7 +11,10 @@ describe('layout toggle-mode command', () => {
       icon: 'i-lucide-layout-panel-left'
     })
     expect(COMMAND_SHORTCUT_MAP['layout:toggle-mode']).toBe('layout.toggleMode')
-    expect(SHORTCUT_DEFAULTS['layout.toggleMode']).toBe('ctrl_alt_shift_m')
-    expect(Object.values(SHORTCUT_DEFAULTS).filter((v) => v === 'ctrl_alt_shift_m')).toHaveLength(1)
+    expect(getDefaultShortcut('layout.toggleMode', 'linux')).toBe('ctrl_alt_shift_m')
+    const allActions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
+    expect(
+      allActions.filter((a) => getDefaultShortcut(a, 'linux') === 'ctrl_alt_shift_m')
+    ).toHaveLength(1)
   })
 })

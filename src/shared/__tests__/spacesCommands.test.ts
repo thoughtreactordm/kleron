@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMAND_SHORTCUT_MAP } from '../commands'
-import { SHORTCUT_DEFAULTS } from '../shortcuts'
+import { SHORTCUT_DEFAULTS, getDefaultShortcut, type ShortcutAction } from '../shortcuts'
 import {
   enterSpaceAction,
   isSpacesMenuAction,
@@ -10,11 +10,12 @@ import {
 
 describe('Spaces shortcuts', () => {
   it('binds Go to Hub, Back to last space and the strip toggle to keys nothing else uses', () => {
-    expect(SHORTCUT_DEFAULTS['spaces.goToHub']).toBe('ctrl_alt_j')
-    expect(SHORTCUT_DEFAULTS['spaces.backToLast']).toBe('ctrl_alt_k')
-    expect(SHORTCUT_DEFAULTS['spaces.toggleStrip']).toBe('ctrl_alt_b')
+    expect(getDefaultShortcut('spaces.goToHub', 'linux')).toBe('ctrl_alt_j')
+    expect(getDefaultShortcut('spaces.backToLast', 'linux')).toBe('ctrl_alt_k')
+    expect(getDefaultShortcut('spaces.toggleStrip', 'linux')).toBe('ctrl_alt_b')
+    const allActions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
     for (const key of ['ctrl_alt_j', 'ctrl_alt_k', 'ctrl_alt_b']) {
-      expect(Object.values(SHORTCUT_DEFAULTS).filter((v) => v === key)).toHaveLength(1)
+      expect(allActions.filter((a) => getDefaultShortcut(a, 'linux') === key)).toHaveLength(1)
     }
   })
 
@@ -25,8 +26,8 @@ describe('Spaces shortcuts', () => {
   })
 
   it('leaves Suspend and Close bindable but unbound', () => {
-    expect(SHORTCUT_DEFAULTS['spaces.suspendSpace']).toBe('')
-    expect(SHORTCUT_DEFAULTS['spaces.closeSpace']).toBe('')
+    expect(getDefaultShortcut('spaces.suspendSpace', 'linux')).toBe('')
+    expect(getDefaultShortcut('spaces.closeSpace', 'linux')).toBe('')
     expect(COMMAND_SHORTCUT_MAP['spaces:suspend']).toBe('spaces.suspendSpace')
     expect(COMMAND_SHORTCUT_MAP['spaces:close']).toBe('spaces.closeSpace')
   })
