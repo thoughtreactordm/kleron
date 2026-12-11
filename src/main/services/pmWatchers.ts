@@ -15,6 +15,7 @@ import { WikiWatcher } from './WikiWatcher'
 import { WikiService, shareLinkCache, unshareLinkCache } from './WikiService'
 import { ProseConfigService } from './ProseConfigService'
 import { startProjectModel, stopProjectModel } from './projectModel/registry'
+import { detectAndHealGitWipe, snapshotBoard } from './BoardBackupService'
 
 interface PmWatchSet {
   kanban: KanbanWatcher
@@ -38,6 +39,12 @@ function startRoot(root: string): PmWatchSet {
   }
   kanban.start(root)
   set.workstreams.start(root)
+  // Heal any git-wiped local board on space open, then ensure the git-immune mirror is seeded.
+  void detectAndHealGitWipe(root)
+    .then(() => snapshotBoard(root))
+    .catch(() => {
+      // Best-effort mirror seed/heal; normal reads also auto-heal.
+    })
   // Share the link cache before the first index build, so the visible-space
   // singleton and bound tools read the index this watcher keeps fresh.
   shareLinkCache(root)

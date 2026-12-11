@@ -6,6 +6,7 @@ import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMai
 import { checkRunner, checkoutDirOf } from '../services/checks'
 import { broadcast } from '../services/windowBroadcast'
 import { migrateBoardToLocal, probeKanbanGitStatus } from '../util/workspaceFiles'
+import { snapshotBoard } from '../services/BoardBackupService'
 import type {
   KanbanCardCreate,
   KanbanCardUpdate,
@@ -189,7 +190,13 @@ export function registerKanbanHandlers(): void {
   handleIpc('kanban:migrateToLocal', async (_event, input: KanbanMigrateToLocalInput) => {
     const root = getPmRoot()
     if (!root) throw new Error('No project is open in Kleron.')
-    return migrateBoardToLocal(root, input)
+    const res = await migrateBoardToLocal(root, input)
+    // Immediately snapshot the now-local board into the git-immune mirror so a
+    // subsequent branch checkout onto an older tracked commit can never wipe it.
+    await snapshotBoard(root, { force: true }).catch(() => {
+      // Best-effort initial mirror right after migration.
+    })
+    return res
   })
 
   handleIpc('kanban:dismissLocalBoardBanner', () => {
