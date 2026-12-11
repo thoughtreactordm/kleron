@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-w-0 items-center gap-2 text-sm text-muted">
+  <div class="mt-2 flex min-w-0 items-center gap-2 pt-1.5 text-sm leading-5 text-muted">
     <!-- Polite live region: announces phase transitions without spamming every 1s timer tick. -->
     <span
       class="sr-only"
@@ -16,24 +16,38 @@
       :class="iconClass"
     />
 
-    <span
-      aria-hidden="true"
-      class="busy-shimmer min-w-0 truncate"
-      >{{ status.label }}</span
-    >
+    <div class="flex min-w-0 items-baseline gap-2">
+      <span
+        aria-hidden="true"
+        class="busy-shimmer min-w-0 truncate"
+        >{{ status.label }}</span
+      >
 
-    <span
-      v-if="status.detail"
-      aria-hidden="true"
-      class="min-w-0 max-w-48 truncate text-xs text-dimmed"
-      >· {{ status.detail }}</span
-    >
+      <template v-if="status.detail">
+        <span
+          aria-hidden="true"
+          class="shrink-0 text-dimmed/60"
+          >·</span
+        >
+        <span
+          aria-hidden="true"
+          class="min-w-0 max-w-48 truncate text-dimmed"
+          >{{ status.detail }}</span
+        >
+      </template>
 
-    <span
-      aria-hidden="true"
-      class="shrink-0 text-xs tabular-nums text-dimmed"
-      >{{ elapsedLabel }}</span
-    >
+      <span
+        aria-hidden="true"
+        class="shrink-0 text-dimmed/60"
+        >·</span
+      >
+
+      <span
+        aria-hidden="true"
+        class="shrink-0 tabular-nums text-dimmed"
+        >{{ elapsedLabel }}</span
+      >
+    </div>
   </div>
 </template>
 

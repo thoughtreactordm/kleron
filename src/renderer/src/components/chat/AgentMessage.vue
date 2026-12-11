@@ -128,7 +128,6 @@
                 <GeneratingIndicator
                   v-if="showBusyIndicator && liveBusyStatus"
                   :status="liveBusyStatus"
-                  class="pt-1"
                 />
               </Transition>
 
