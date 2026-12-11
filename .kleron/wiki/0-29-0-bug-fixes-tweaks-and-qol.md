@@ -1,9 +1,16 @@
 ---
 title: '0.29.0 Bug fixes, tweaks, and QoL'
 created: '2026-12-10T23:23:04.981Z'
-updated: '2026-12-10T23:23:04.981Z'
+updated: '2026-12-11T02:16:00.000Z'
 ---
 # 0.29.0 Bug fixes, tweaks, and QoL
+
+> **Specs & Workstreams (cut 2026-12-10):**
+> - **WS56 (0.29.0 Bug Fixes, Tweaks & QoL):** [[spec-0-29-0-qol-and-fixes]] — 10 cards (`WS56-1..10`)
+> - **WS57 (Agents Panel 3.0):** [[spec-agents-panel-3]] — 6 cards (`WS57-1..6`)
+> - **WS58 (Model Picker Upgrades):** [[spec-model-picker-upgrades]] — 4 cards (`WS58-1..4`)
+> - **WS59 (Delegate Tribunal):** [[spec-delegate-tribunal]] — 6 cards (`WS59-1..6`)
+> - **WS60 (Familiar Polish 2.0):** [[spec-familiar-polish-2]] — 6 cards (`WS60-1..6`)
 
  - Saving new wiki articles is bugged; the just save as Untitled and do not get added to the recent list; they are saved properly and can be reopended with the right formatting in place
  - Inner panel tabs shift when they are clicked through
