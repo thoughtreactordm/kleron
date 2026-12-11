@@ -144,6 +144,4 @@ Bug reports and ideas are welcome in [Issues](https://github.com/thoughtreactord
 
 ## License and trademark
 
-The source code is licensed under the [MIT License](LICENSE).
-
-The Kleron™ name, logomark, icon, wordmark and visual identity are trademarks of Thought Reactor and are not covered by the MIT License. Forks distributed as separate products must remove the Kleron name and brand assets. Factual references such as "a fork of Kleron" or "based on Kleron" are permitted. See [TRADEMARK.md](TRADEMARK.md).
+The source code is licensed under the [MIT License](LICENSE). The Kleron™ name and brand assets are trademarks of Thought Reactor and are not covered by the MIT License. See [TRADEMARK.md](TRADEMARK.md) for the complete trademark policy.
