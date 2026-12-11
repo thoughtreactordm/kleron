@@ -60,35 +60,105 @@ export const KANBAN_CARD_PROPERTIES: readonly KanbanCardProperty[] = [
 /** Visibility map for board card properties, persisted in `kanban.cardProperties`. */
 export type KanbanCardProperties = Record<KanbanCardProperty, boolean>
 
-/** Metadata for rendering card-property toggles in Settings and the Properties popover. */
-export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<{
+/** Logical grouping for card-property toggles in Settings. */
+export type KanbanCardPropertyGroup = 'identity' | 'workflow' | 'live'
+
+export interface KanbanCardPropertyMeta {
   key: KanbanCardProperty
   label: string
   description: string
+  icon: string
+  group: KanbanCardPropertyGroup
+}
+
+export const KANBAN_CARD_PROPERTY_GROUPS: ReadonlyArray<{
+  id: KanbanCardPropertyGroup
+  label: string
 }> = [
-  { key: 'id', label: 'Card ID', description: 'Workstream static ID (e.g. WS51-1)' },
+  { id: 'identity', label: 'Identity' },
+  { id: 'workflow', label: 'Workflow' },
+  { id: 'live', label: 'Live Signals' }
+]
+
+/** Metadata for rendering card-property toggles in Settings and the Properties popover. */
+export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<KanbanCardPropertyMeta> = [
+  {
+    key: 'id',
+    label: 'Card ID',
+    description: 'Workstream static ID (e.g. WS51-1)',
+    icon: 'i-lucide-hash',
+    group: 'identity'
+  },
   {
     key: 'workstream',
     label: 'Workstream',
-    description: 'Workstream tag badge (auto-hidden when scoped or grouped)'
+    description: 'Workstream tag badge (auto-hidden when scoped or grouped)',
+    icon: 'i-lucide-layers',
+    group: 'identity'
   },
-  { key: 'priority', label: 'Priority', description: 'Priority indicator icon' },
+  {
+    key: 'priority',
+    label: 'Priority',
+    description: 'Priority indicator icon',
+    icon: 'i-lucide-signal',
+    group: 'workflow'
+  },
   {
     key: 'signals',
     label: 'Attention signals',
-    description: 'Blocked state, check failures, and squad questions'
+    description: 'Blocked state, check failures, and squad questions',
+    icon: 'i-lucide-alert-triangle',
+    group: 'live'
   },
   {
     key: 'live',
     label: 'Live status',
-    description: 'Running worktree, merge-ready state, and active Familiar'
+    description: 'Running worktree, merge-ready state, and active Familiar',
+    icon: 'i-lucide-activity',
+    group: 'live'
   },
-  { key: 'labels', label: 'Labels', description: 'Freeform card labels' },
-  { key: 'pr', label: 'Pull request', description: 'Linked pull request indicator' },
-  { key: 'wave', label: 'Wave', description: 'Optional wave or phase tag' },
-  { key: 'ticket', label: 'External ticket', description: 'Linked external issue key' },
-  { key: 'agent', label: 'Agent', description: 'Preferred kickoff agent badge' },
-  { key: 'excerpt', label: 'Body excerpt', description: 'Short preview of the card description' }
+  {
+    key: 'labels',
+    label: 'Labels',
+    description: 'Freeform card labels',
+    icon: 'i-lucide-tag',
+    group: 'identity'
+  },
+  {
+    key: 'pr',
+    label: 'Pull request',
+    description: 'Linked pull request indicator',
+    icon: 'i-lucide-git-pull-request',
+    group: 'workflow'
+  },
+  {
+    key: 'wave',
+    label: 'Wave',
+    description: 'Optional wave or phase tag',
+    icon: 'i-lucide-milestone',
+    group: 'workflow'
+  },
+  {
+    key: 'ticket',
+    label: 'External ticket',
+    description: 'Linked external issue key',
+    icon: 'i-lucide-ticket',
+    group: 'workflow'
+  },
+  {
+    key: 'agent',
+    label: 'Agent',
+    description: 'Preferred kickoff agent badge',
+    icon: 'i-lucide-bot',
+    group: 'live'
+  },
+  {
+    key: 'excerpt',
+    label: 'Body excerpt',
+    description: 'Short preview of the card description',
+    icon: 'i-lucide-align-left',
+    group: 'identity'
+  }
 ]
 
 /** One-click presets for `kanban.cardProperties`. */

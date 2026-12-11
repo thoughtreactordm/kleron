@@ -149,36 +149,89 @@
           v-show="vis('kanban.cardProperties')"
           :label="label('kanban.cardProperties')"
           :description="desc('kanban.cardProperties')"
+          class="settings-row-stacked"
         >
-          <div class="space-y-3">
-            <UFieldGroup size="xs">
-              <UButton
-                v-for="preset in CARD_PROPERTY_PRESET_ITEMS"
-                :key="preset.value"
-                :label="preset.label"
-                :variant="activeCardPreset === preset.value ? 'subtle' : 'outline'"
-                :color="activeCardPreset === preset.value ? 'primary' : 'neutral'"
-                :disabled="!kanbanEnabled"
-                @click="applyCardPropertyPreset(preset.value)"
-              />
-            </UFieldGroup>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div
-                v-for="item in KANBAN_CARD_PROPERTY_META"
-                :key="item.key"
-                class="flex items-center justify-between gap-3 rounded-md border border-default px-2.5 py-1.5"
-              >
-                <div class="min-w-0">
-                  <p class="type-item-title truncate">{{ item.label }}</p>
-                  <p class="type-micro text-muted truncate">{{ item.description }}</p>
-                </div>
-                <USwitch
-                  :model-value="cardProperties[item.key]"
-                  :disabled="!kanbanEnabled"
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <UFieldGroup size="xs">
+                  <UButton
+                    v-for="preset in CARD_PROPERTY_PRESET_ITEMS"
+                    :key="preset.value"
+                    :label="preset.label"
+                    :icon="activeCardPreset === preset.value ? 'i-lucide-check' : undefined"
+                    :variant="activeCardPreset === preset.value ? 'soft' : 'outline'"
+                    :color="activeCardPreset === preset.value ? 'primary' : 'neutral'"
+                    :disabled="!kanbanEnabled"
+                    :aria-pressed="activeCardPreset === preset.value"
+                    :data-card-property-preset="preset.value"
+                    @click="applyCardPropertyPreset(preset.value)"
+                  />
+                </UFieldGroup>
+                <UBadge
+                  v-if="activeCardPreset === null"
+                  label="Custom"
+                  variant="subtle"
+                  color="neutral"
                   size="sm"
-                  :aria-label="item.label"
-                  @update:model-value="setCardProperty(item.key, Boolean($event))"
+                  data-card-property-custom
                 />
+              </div>
+              <UBadge
+                :label="`${enabledCardPropertyCount} of ${KANBAN_CARD_PROPERTIES.length} shown`"
+                variant="subtle"
+                color="neutral"
+                size="sm"
+                class="tabular-nums"
+                data-card-property-count
+              />
+            </div>
+
+            <div class="space-y-4">
+              <div
+                v-for="group in cardPropertyGroups"
+                :key="group.id"
+                :data-card-property-group="group.id"
+              >
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="text-xs font-medium text-muted">{{ group.label }}</span>
+                  <span class="text-xs text-dimmed tabular-nums">
+                    {{ group.enabledCount }}/{{ group.items.length }}
+                  </span>
+                </div>
+                <div class="rounded-lg ring ring-default divide-y divide-default overflow-hidden">
+                  <div
+                    v-for="item in group.items"
+                    :key="item.key"
+                    class="flex items-center justify-between gap-4 px-3.5 py-2.5 transition-colors hover:bg-elevated/40"
+                    :class="!kanbanEnabled && 'opacity-60'"
+                    :data-card-property-row="item.key"
+                  >
+                    <div class="flex items-start gap-3 min-w-0">
+                      <UIcon
+                        :name="item.icon"
+                        class="size-4 shrink-0 mt-0.5"
+                        :class="cardProperties[item.key] ? 'text-primary' : 'text-dimmed'"
+                      />
+                      <div class="min-w-0">
+                        <p class="text-sm font-medium text-highlighted leading-snug">
+                          {{ item.label }}
+                        </p>
+                        <p class="text-xs text-muted leading-relaxed">
+                          {{ item.description }}
+                        </p>
+                      </div>
+                    </div>
+                    <USwitch
+                      :model-value="cardProperties[item.key]"
+                      :disabled="!kanbanEnabled"
+                      size="sm"
+                      class="shrink-0"
+                      :aria-label="item.label"
+                      @update:model-value="setCardProperty(item.key, Boolean($event))"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -503,6 +556,7 @@
 import { computed, reactive } from 'vue'
 import {
   KANBAN_CARD_PROPERTIES,
+  KANBAN_CARD_PROPERTY_GROUPS,
   KANBAN_CARD_PROPERTY_META,
   KANBAN_CARD_PROPERTY_PRESETS,
   normalizeKanbanCardProperties,
@@ -608,6 +662,18 @@ const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
 
 const cardProperties = computed<KanbanCardProperties>(() =>
   normalizeKanbanCardProperties(settingsStore.get('kanban.cardProperties'))
+)
+
+const enabledCardPropertyCount = computed(
+  () => KANBAN_CARD_PROPERTIES.filter((k) => cardProperties.value[k]).length
+)
+
+const cardPropertyGroups = computed(() =>
+  KANBAN_CARD_PROPERTY_GROUPS.map((group) => {
+    const items = KANBAN_CARD_PROPERTY_META.filter((item) => item.group === group.id)
+    const enabledCount = items.filter((item) => cardProperties.value[item.key]).length
+    return { ...group, items, enabledCount }
+  })
 )
 
 const activeCardPreset = computed<KanbanCardPropertyPreset | null>(() => {

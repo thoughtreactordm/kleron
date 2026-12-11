@@ -236,9 +236,10 @@ function onKeydown(e: KeyboardEvent): void {
       emit('delete-selected')
       e.preventDefault()
     }
-  } else if (e.key === 'Escape') {
+  } else if (e.key === 'Escape' && kanban.hasCardSelection) {
     kanban.clearSelection()
     e.preventDefault()
+    e.stopPropagation()
   }
 }
 

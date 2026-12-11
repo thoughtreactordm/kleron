@@ -6,6 +6,7 @@ import {
   type KanbanColumn,
   type Workstream
 } from '@shared/kanban'
+import KanbanBoard from '@renderer/components/panels/kanban/KanbanBoard.vue'
 import KanbanCardInspector from '@renderer/components/panels/kanban/KanbanCardInspector.vue'
 import KanbanWorkstreamPeek from '@renderer/components/panels/kanban/KanbanWorkstreamPeek.vue'
 import KanbanCardPanel from '@renderer/components/panels/kanban/KanbanCardPanel.vue'
@@ -433,5 +434,93 @@ describe('WS51-4 Unified USplitter Card Inspector, Workstream Peek & Dockview ta
       'docked'
     )
     expect(setTitle).toHaveBeenCalledWith('WS51-4 · Docked Card Title')
+  })
+
+  it('layers Escape: ignores foreign document overlays, respects panel overlays, reverts & blurs inline edits, and clears selection before closing split', async () => {
+    const mounted = mountInApp(KanbanPanel)
+    wrapper = mounted.wrapper
+    const { kanban, settings } = seedStores([makeCard('c1', 'todo', 0), makeCard('c2', 'todo', 1)])
+    settings.set('kanban.inspectorMode', 'bottom')
+    await settle()
+
+    const sidePanel = useKanbanSidePanel()
+    sidePanel.openCard('c1')
+    await settle()
+    expect(sidePanel.activePanel.value).toBe('card')
+
+    // 1. A foreign dialog outside the Kanban panel does NOT block Escape from closing the split
+    const foreignDialog = document.createElement('div')
+    foreignDialog.setAttribute('role', 'dialog')
+    document.body.appendChild(foreignDialog)
+    try {
+      await wrapper.find('[data-tour-id="kanban"]').trigger('keydown', { key: 'Escape' })
+      await settle()
+      expect(sidePanel.activePanel.value).toBeNull()
+    } finally {
+      foreignDialog.remove()
+    }
+
+    // Re-open split for remaining layering checks
+    sidePanel.openCard('c1')
+    await settle()
+
+    // 2. A panel-owned overlay (trigger inside Kanban with aria-expanded="true" & aria-haspopup) blocks Escape
+    const panelTrigger = document.createElement('button')
+    panelTrigger.setAttribute('aria-haspopup', 'menu')
+    panelTrigger.setAttribute('aria-expanded', 'true')
+    wrapper.find('[data-tour-id="kanban"]').element.appendChild(panelTrigger)
+    try {
+      await wrapper.find('[data-tour-id="kanban"]').trigger('keydown', { key: 'Escape' })
+      await settle()
+      expect(sidePanel.activePanel.value).toBe('card')
+    } finally {
+      panelTrigger.remove()
+    }
+
+    // 3. Inline edit in KanbanCardInspector reverts & blurs to inspector root on first Escape,
+    //    keeping split open; second Escape closes the split.
+    const branchWrapper = wrapper.find('[data-kanban-prop-branch]')
+    const branchInput = (
+      branchWrapper.element.tagName === 'INPUT'
+        ? branchWrapper.element
+        : branchWrapper.find('input').element
+    ) as HTMLInputElement
+    branchInput.focus()
+    await branchWrapper.setValue('feat/unsaved-branch')
+    await branchWrapper.trigger('keydown', { key: 'Escape' })
+    await settle()
+    expect(branchInput.value).toBe('')
+    expect(document.activeElement).toBe(wrapper.find('[data-kanban-card-inspector]').element)
+    expect(sidePanel.activePanel.value).toBe('card')
+
+    // Second Escape from inspector root closes the split
+    await wrapper.find('[data-kanban-card-inspector]').trigger('keydown', { key: 'Escape' })
+    await settle()
+    expect(sidePanel.activePanel.value).toBeNull()
+
+    // 4. Multi-card selection in board: first Escape clears selection without closing split;
+    //    second Escape closes the split.
+    sidePanel.openCard('c1')
+    await settle()
+    kanban.selectCard('c1', 'replace')
+    kanban.selectCard('c2', 'toggle')
+    await settle()
+    expect(kanban.selectedCount).toBe(2)
+
+    const boardEl = wrapper.findComponent(KanbanBoard).find('[tabindex="0"]').element as HTMLElement
+    boardEl.focus()
+    boardEl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    )
+    await settle()
+    expect(kanban.selectedCount).toBe(0)
+    expect(sidePanel.activePanel.value).toBe('card')
+
+    // Second Escape now closes the split
+    boardEl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    )
+    await settle()
+    expect(sidePanel.activePanel.value).toBeNull()
   })
 })

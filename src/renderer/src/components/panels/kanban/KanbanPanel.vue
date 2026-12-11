@@ -1,6 +1,7 @@
 <template>
   <DockviewProviders>
     <div
+      ref="panelRootRef"
       class="w-full h-full flex flex-col overflow-hidden"
       tabindex="-1"
       data-tour-id="kanban"
@@ -716,8 +717,47 @@ function isTextEntry(el: EventTarget | null): boolean {
   )
 }
 
+const OVERLAY_ROLE_SELECTOR = '[role="listbox"],[role="menu"],[role="dialog"]'
+const panelRootRef = ref<HTMLElement | null>(null)
+
 function hasOpenOverlay(): boolean {
-  return Boolean(document.querySelector('[role="listbox"],[role="menu"],[role="dialog"]'))
+  if (
+    sidePanel.confirmDiscardOpen.value ||
+    bulkDeleteOpen.value ||
+    kanban.importTicketModalOpen ||
+    kanban.driftModalTag !== null ||
+    cardMenu.orphanOpen.value ||
+    cardMenu.discardDialogOpen.value ||
+    cardMenu.pickerState.value !== null
+  ) {
+    return true
+  }
+
+  const root = panelRootRef.value
+  if (!root) return false
+
+  if (root.querySelector(OVERLAY_ROLE_SELECTOR)) return true
+
+  const triggers = root.querySelectorAll('[aria-expanded="true"][aria-haspopup], [aria-controls]')
+  for (const trigger of triggers) {
+    if (trigger.getAttribute('aria-expanded') === 'true' && trigger.hasAttribute('aria-haspopup')) {
+      return true
+    }
+    const controls = trigger.getAttribute('aria-controls')
+    if (!controls) continue
+    for (const id of controls.trim().split(/\s+/)) {
+      if (!id) continue
+      const target = document.getElementById(id)
+      if (
+        target &&
+        (target.matches(OVERLAY_ROLE_SELECTOR) || target.querySelector(OVERLAY_ROLE_SELECTOR))
+      ) {
+        return true
+      }
+    }
+  }
+
+  return false
 }
 
 function onPanelKeydown(e: KeyboardEvent): void {
@@ -766,7 +806,7 @@ function onPanelKeydown(e: KeyboardEvent): void {
     }
   }
 
-  if (e.key !== 'Escape' || sidePanel.activePanel.value === null) return
+  if (e.key !== 'Escape' || e.defaultPrevented || sidePanel.activePanel.value === null) return
   if (hasOpenOverlay()) return
   e.preventDefault()
   e.stopPropagation()

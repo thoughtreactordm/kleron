@@ -1,6 +1,8 @@
 <template>
   <div
-    class="flex h-full min-h-0 flex-col overflow-hidden bg-default"
+    ref="inspectorRootRef"
+    tabindex="-1"
+    class="flex h-full min-h-0 flex-col overflow-hidden bg-default focus:outline-none"
     data-kanban-card-inspector
     :data-inspector-mode="docked ? 'docked' : mode"
   >
@@ -394,7 +396,10 @@
           <!-- Description body: MarkdownViewer or CodeMirror 6 MarkdownEditor -->
           <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <template v-if="editingBody">
-              <div class="absolute inset-0">
+              <div
+                class="absolute inset-0"
+                @keydown.escape="onBodyEditorEscape"
+              >
                 <MarkdownEditor
                   v-model="bodyDraft"
                   @save="void saveBody()"
@@ -639,7 +644,9 @@
               data-kanban-prop-blocked-reason
               @blur="commitBlockedReason"
               @keydown.enter.prevent="commitBlockedReason"
-              @keydown.escape.stop.prevent="blockedReasonDraft = card.blockedReason ?? ''"
+              @keydown.escape.stop.prevent="
+                revertInlineField(() => (blockedReasonDraft = card.blockedReason ?? ''), $event)
+              "
             />
           </div>
 
@@ -745,7 +752,9 @@
                 data-kanban-prop-branch
                 @blur="commitBranch"
                 @keydown.enter.prevent="commitBranch"
-                @keydown.escape.stop.prevent="branchDraft = card.branch ?? ''"
+                @keydown.escape.stop.prevent="
+                  revertInlineField(() => (branchDraft = card.branch ?? ''), $event)
+                "
               />
               <UTooltip text="Create git branch…">
                 <IconButton
@@ -788,7 +797,9 @@
                   data-kanban-prop-pr
                   @blur="commitPrUrl"
                   @keydown.enter.prevent="commitPrUrl"
-                  @keydown.escape.stop.prevent="prUrlDraft = card.prUrl ?? ''"
+                  @keydown.escape.stop.prevent="
+                    revertInlineField(() => (prUrlDraft = card.prUrl ?? ''), $event)
+                  "
                 />
                 <UTooltip text="Copy PR title & footer">
                   <IconButton
@@ -835,7 +846,9 @@
                 data-kanban-prop-wave
                 @blur="commitWave"
                 @keydown.enter.prevent="commitWave"
-                @keydown.escape.stop.prevent="waveDraft = card.wave ?? ''"
+                @keydown.escape.stop.prevent="
+                  revertInlineField(() => (waveDraft = card.wave ?? ''), $event)
+                "
               />
             </UFormField>
 
@@ -852,7 +865,9 @@
                 data-kanban-prop-ticket
                 @blur="commitTicketKey"
                 @keydown.enter.prevent="commitTicketKey"
-                @keydown.escape.stop.prevent="ticketKeyDraft = card.ticketKey ?? ''"
+                @keydown.escape.stop.prevent="
+                  revertInlineField(() => (ticketKeyDraft = card.ticketKey ?? ''), $event)
+                "
               />
             </UFormField>
           </div>
@@ -1299,9 +1314,23 @@ function onTitleBlur(): void {
   commitTitle(false)
 }
 
+const inspectorRootRef = ref<HTMLElement | null>(null)
+
+function blurToInspector(target?: EventTarget | HTMLElement | null): void {
+  if (target instanceof HTMLElement) {
+    target.blur()
+  }
+  inspectorRootRef.value?.focus({ preventScroll: true })
+}
+
+function revertInlineField(reset: () => void, e: KeyboardEvent): void {
+  reset()
+  blurToInspector(e.target)
+}
+
 function revertTitle(): void {
   titleDraft.value = props.card.title
-  titleInputRef.value?.inputRef?.blur()
+  blurToInspector(titleInputRef.value?.inputRef)
 }
 
 // ── Description: MarkdownViewer ↔ CodeMirror MarkdownEditor + Dirty Guard ──
@@ -1371,6 +1400,16 @@ function confirmLocalDiscard(): void {
   localDiscardOpen.value = false
   bodyDraft.value = props.card.body
   editingBody.value = false
+}
+
+function onBodyEditorEscape(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  e.preventDefault()
+  e.stopPropagation()
+  cancelBodyEdit()
+  if (!editingBody.value) {
+    inspectorRootRef.value?.focus({ preventScroll: true })
+  }
 }
 
 function cancelBodyEdit(): void {
