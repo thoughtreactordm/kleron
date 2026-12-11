@@ -141,7 +141,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Optional local Kleron git checkout used for read-only bug diagnosis and isolated fix worktrees instead of cloning a fork.',
+      'Local Kleron git checkout for read-only bug diagnosis and isolated fix worktrees instead of cloning a fork.',
     group: 'general',
     tier: { values: { lite: '', nimble: '' } } // Advanced-only local checkout path; Lite/Nimble default to empty
   },
