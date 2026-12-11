@@ -332,16 +332,44 @@
 }
 
 /* ─── Tables ─────────────────────────────────────────────────────────────── */
-.chat-markdown table {
+/*
+ * Outer rounded frame + horizontal scroll container. `border-collapse: collapse`
+ * on <table> ignores `border-radius` in Chromium and squeezes columns inside
+ * narrow chat panels; putting the rounded border and `overflow-x: auto` on the
+ * wrapper clips corners cleanly while `width: max-content; min-width: 100%`
+ * lets wide tables scroll instead of crushing columns into single-letter strips.
+ */
+.chat-markdown .chat-table-wrapper {
   width: 100%;
   max-width: 100%;
   margin: calc(1.25em * var(--chat-space, 1)) 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  font-size: 0.95rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
+  border-radius: calc(var(--ui-radius) * 1.5);
+  background: var(--ui-bg);
+  scrollbar-width: thin;
+}
+
+.chat-markdown table {
+  width: max-content;
+  min-width: 100%;
+  margin: calc(1.25em * var(--chat-space, 1)) 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 1.5);
+  overflow: hidden;
   table-layout: auto;
+}
+
+.chat-markdown .chat-table-wrapper > table {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .chat-markdown thead {
@@ -349,8 +377,9 @@
 }
 
 .chat-markdown th {
-  padding: 0.55em 0.85em;
+  padding: 0.6em 0.95em;
   text-align: left;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--ui-text-highlighted);
   border-bottom: 1px solid var(--ui-border);
@@ -358,12 +387,17 @@
 }
 
 .chat-markdown td {
-  padding: 0.55em 0.85em;
+  padding: 0.65em 0.95em;
+  max-width: 24rem;
   color: var(--ui-text-muted);
   border-bottom: 1px solid var(--ui-border-muted);
   vertical-align: top;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.chat-markdown td code {
   word-break: break-word;
-  overflow-wrap: anywhere;
 }
 
 .chat-markdown tbody tr:last-child td {

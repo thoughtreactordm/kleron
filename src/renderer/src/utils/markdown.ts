@@ -113,6 +113,17 @@ function injectCodeCopyButtons(html: string): string {
 }
 
 /**
+ * Wrap rendered GFM tables in an overflow-x scroll container so wide tables
+ * scroll horizontally instead of crushing columns, and rounded borders clip
+ * cleanly (CSS `border-collapse: collapse` ignores `border-radius`).
+ */
+function wrapTables(html: string): string {
+  return html
+    .replace(/<table\b([^>]*)>/g, '<div class="chat-table-wrapper"><table$1>')
+    .replace(/<\/table>/g, '</table></div>')
+}
+
+/**
  * Markdown for surfaces that are not chat messages — LSP hover tooltips and
  * completion documentation.
  *
@@ -139,7 +150,7 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
   trackGrammars()
   try {
     // A fresh env per render: the link renderers keep depth counters on it.
-    return mdFamiliar.render(unwrapWholeFence(text), { ...env })
+    return wrapTables(mdFamiliar.render(unwrapWholeFence(text), { ...env }))
   } catch (err) {
     console.error(
       '[renderFamiliarMarkdown] markdown render failed, falling back to plaintext:',
@@ -157,7 +168,7 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
 export function renderMarkdown(text: string, opts?: { chunk?: boolean }): string {
   trackGrammars()
   try {
-    return injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text)))
+    return wrapTables(injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text))))
   } catch (err) {
     // A markdown-it parse failure must never blank the message bubble. Vue
     // aborts a component's render if its render function throws, so an
