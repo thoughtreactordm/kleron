@@ -57,7 +57,12 @@ export const PANEL_TABS_UI = {
     'data-[state=active]:before:border-t data-[state=active]:before:border-l data-[state=active]:before:rounded-tl-[100%]',
     'data-[state=active]:after:border-t data-[state=active]:after:border-r data-[state=active]:after:rounded-tr-[100%]',
     'data-[state=active]:before:[corner-shape:scoop] data-[state=active]:after:[corner-shape:scoop]',
-    'before:pointer-events-none after:pointer-events-none'
+    // Scope `pointer-events-none` to `data-[state=active]`: in Tailwind v4 any
+    // bare `before:*`/`after:*` utility sets `content: var(--tw-content)` (`""`),
+    // which creates static pseudo-elements on inactive tabs and adds two extra
+    // flex `gap-1` slots (+8px) that vanish when the active tab switches them to
+    // `position: absolute`.
+    'data-[state=active]:before:pointer-events-none data-[state=active]:after:pointer-events-none'
   ].join(' '),
   content: 'flex-1 min-h-0 relative'
 }
