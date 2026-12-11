@@ -50,13 +50,13 @@ const CLAUDE_CLI: ReadonlyArray<[Tier, string]> = [
 ]
 
 const CODEX_CLI: ReadonlyArray<[Tier, string]> = [
-  ['cheap', 'codex:gpt-5.4-mini'],
-  ['standard', 'codex:gpt-5.4'],
-  ['strong', 'codex:gpt-6-astra']
+  ['cheap', 'codex:gpt-6-luna'],
+  ['standard', 'codex:gpt-6.2-sol'],
+  ['strong', 'codex:gpt-6.3-astra']
 ]
 
 const CURSOR_CLI: ReadonlyArray<[Tier, string]> = [
-  ['cheap', 'cursor:gpt-5.4-mini'],
+  ['cheap', 'cursor:gpt-6-luna'],
   ['standard', 'cursor:composer-2.5'],
   ['strong', 'cursor:claude-opus-5-5']
 ]

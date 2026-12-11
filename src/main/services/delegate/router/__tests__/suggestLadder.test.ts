@@ -122,9 +122,9 @@ describe('suggestLadder', () => {
       codexCli: true,
       cursorCli: true
     })
-    expect(ladder.cheap).toEqual(['claude:haiku', 'codex:gpt-5.4-mini', 'cursor:gpt-5.4-mini'])
-    expect(ladder.standard).toEqual(['claude:sonnet', 'codex:gpt-5.4', 'cursor:composer-2.5'])
-    expect(ladder.strong).toEqual(['claude:opus', 'codex:gpt-6-astra', 'cursor:claude-opus-5-5'])
+    expect(ladder.cheap).toEqual(['claude:haiku', 'codex:gpt-6-luna', 'cursor:gpt-6-luna'])
+    expect(ladder.standard).toEqual(['claude:sonnet', 'codex:gpt-6.2-sol', 'cursor:composer-2.5'])
+    expect(ladder.strong).toEqual(['claude:opus', 'codex:gpt-6.3-astra', 'cursor:claude-opus-5-5'])
     expect(validateLadder(ladder)).toEqual([])
   })
 
@@ -143,17 +143,17 @@ describe('suggestLadder', () => {
     })
     expect(ladder.cheap).toEqual([
       'antigravity:gemini-3.8-flash-high',
-      'codex:gpt-5.4-mini',
-      'cursor:gpt-5.4-mini'
+      'codex:gpt-6-luna',
+      'cursor:gpt-6-luna'
     ])
     expect(ladder.standard).toEqual([
       'antigravity:gemini-4-neon-medium',
-      'codex:gpt-5.4',
+      'codex:gpt-6.2-sol',
       'cursor:composer-2.5'
     ])
     expect(ladder.strong).toEqual([
       'antigravity:gemini-3.1-pro-low',
-      'codex:gpt-6-astra',
+      'codex:gpt-6.3-astra',
       'cursor:claude-opus-5-5'
     ])
   })

@@ -33,71 +33,61 @@ const OPENAI_56_REASONING_EFFORTS: ReasoningEffort[] = [
   'max'
 ]
 
+// Astra doesn't take `none` (absent from both the Codex and Cursor catalogs).
+const OPENAI_ASTRA_REASONING_EFFORTS = OPENAI_56_REASONING_EFFORTS.filter((e) => e !== 'none')
+
+/** A GPT-6-generation Codex model: 1.05M context, 128K output, reasoning + vision. */
+function gpt6(model: string, label: string, note: string): ModelCapability {
+  return {
+    provider: 'openai',
+    model,
+    label,
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: model.includes('astra')
+      ? OPENAI_ASTRA_REASONING_EFFORTS
+      : OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: [note]
+  }
+}
+
 export const OPENAI_MODEL_CAPABILITIES: Record<string, ModelCapability> = {
-  'gpt-6-astra': {
-    provider: 'openai',
-    model: 'gpt-6-astra',
-    label: 'GPT 6 Astra',
-    transport: 'cli-codex',
-    supportsReasoningEffort: true,
-    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
-    supportsVerbosity: true,
-    supportsVisionInput: true,
-    supportsToolUse: true,
-    supportsResume: true,
-    contextWindowTokens: 1_050_000,
-    maxOutputTokens: 128_000,
-    productionRecommended: true,
-    notes: ['Flagship GPT-6 model for complex reasoning and coding.']
-  },
-  'gpt-6-astra-pro': {
-    provider: 'openai',
-    model: 'gpt-6-astra-pro',
-    label: 'GPT 6 Astra Pro',
-    transport: 'cli-codex',
-    supportsReasoningEffort: true,
-    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
-    supportsVerbosity: true,
-    supportsVisionInput: true,
-    supportsToolUse: true,
-    supportsResume: true,
-    contextWindowTokens: 1_050_000,
-    maxOutputTokens: 128_000,
-    productionRecommended: true,
-    notes: ['Highest-capability GPT-6 tier for the hardest reasoning and coding tasks.']
-  },
-  'gpt-6.1-sol': {
-    provider: 'openai',
-    model: 'gpt-6.1-sol',
-    label: 'GPT 6.1 Sol',
-    transport: 'cli-codex',
-    supportsReasoningEffort: true,
-    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
-    supportsVerbosity: true,
-    supportsVisionInput: true,
-    supportsToolUse: true,
-    supportsResume: true,
-    contextWindowTokens: 1_050_000,
-    maxOutputTokens: 128_000,
-    productionRecommended: true,
-    notes: ['Near-Astra GPT-6 model for complex coding and professional work at lower cost.']
-  },
-  'gpt-6-sol': {
-    provider: 'openai',
-    model: 'gpt-6-sol',
-    label: 'GPT 6 Sol',
-    transport: 'cli-codex',
-    supportsReasoningEffort: true,
-    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
-    supportsVerbosity: true,
-    supportsVisionInput: true,
-    supportsToolUse: true,
-    supportsResume: true,
-    contextWindowTokens: 1_050_000,
-    maxOutputTokens: 128_000,
-    productionRecommended: true,
-    notes: ['GPT-6 model that balances intelligence and cost.']
-  },
+  'gpt-6.3-astra': gpt6(
+    'gpt-6.3-astra',
+    'GPT 6.3 Astra',
+    'Flagship GPT-6 model (Dec 2026); adds persistent mode in Codex and the Responses API.'
+  ),
+  'gpt-6.2-astra': gpt6('gpt-6.2-astra', 'GPT 6.2 Astra', 'Previous GPT-6 flagship.'),
+  'gpt-6-astra': gpt6('gpt-6-astra', 'GPT 6 Astra', 'Original GPT-6 flagship.'),
+  'gpt-6-astra-pro': gpt6(
+    'gpt-6-astra-pro',
+    'GPT 6 Astra Pro',
+    'Highest-capability GPT-6 tier for the hardest reasoning and coding tasks.'
+  ),
+  'gpt-6.2-sol': gpt6(
+    'gpt-6.2-sol',
+    'GPT 6.2 Sol',
+    'Near-Astra GPT-6 model for complex coding and professional work at lower cost.'
+  ),
+  'gpt-6.1-sol': gpt6('gpt-6.1-sol', 'GPT 6.1 Sol', 'Previous GPT-6 Sol release.'),
+  'gpt-6-sol': gpt6('gpt-6-sol', 'GPT 6 Sol', 'GPT-6 model that balances intelligence and cost.'),
+  'gpt-6.1-terra': gpt6(
+    'gpt-6.1-terra',
+    'GPT 6.1 Terra',
+    'Mid-tier GPT-6 model between Sol and Luna on cost.'
+  ),
+  'gpt-6-luna': gpt6(
+    'gpt-6-luna',
+    'GPT 6 Luna',
+    'GPT-6 model optimized for cost-sensitive workloads.'
+  ),
   'gpt-5.6-sol': {
     provider: 'openai',
     model: 'gpt-5.6-sol',
