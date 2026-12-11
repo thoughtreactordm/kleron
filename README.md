@@ -54,9 +54,9 @@ Installed CLIs are detected at startup. Kleron also runs an MCP server that give
 
 ## Privacy and data
 
-**Kleron itself has no central server and sends no telemetry.** Chats are stored locally in SQLite under the app's data folder. Boards and wiki pages are files in your repo. No Kleron account is required.
+**Kleron itself has no central server and sends no telemetry.** The application does not relay, collect, or transmit any data on its own behalf. Chats are stored locally in SQLite under the app's data folder. Boards and wiki pages are files in your repo. No Kleron account is required.
 
-Each agent CLI and model provider has its own terms of service and telemetry. Kleron does not modify their data handling—when you use Claude Code, Codex, or other agents through Kleron, you are subject to those providers' terms, the same as running them directly in a terminal.
+**Agent providers have their own telemetry.** Each agent CLI and model provider (Claude Code, Codex, Cursor, OpenRouter, etc.) has its own terms of service and data handling. When you use these agents through Kleron, you are subject to those providers' terms—the same as running them directly in a terminal. Kleron does not modify or intercept their telemetry.
 
 ## Building from source
 
