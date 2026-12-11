@@ -52,9 +52,9 @@
               size="xs"
             />
           </div>
-          <!-- Hover-only and out of flow: anchored to the `.dv-tab` (the nearest
-               positioned box) over its end padding, masking whatever it covers.
-               Placement and the fade live in PanelHost's tab chrome. -->
+          <!-- Anchored to `.dv-tab` inside its reserved end padding so active
+               and inactive tabs keep an identical width. Visibility lives in
+               PanelHost's tab chrome. -->
           <div
             v-if="closeable"
             class="panel-tab-close"

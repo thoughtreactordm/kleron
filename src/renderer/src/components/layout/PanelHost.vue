@@ -7,6 +7,7 @@
       class="panel-host__dock"
       :theme="kleronTheme"
       :disable-floating-groups="true"
+      :disable-tabs-overflow-list="true"
       :tab-group-accent="'off'"
       default-tab-component="panelTab"
       right-header-actions-component="panelActions"
@@ -793,19 +794,38 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 
+/* Defensive surface styling if Dockview's native overflow popover ever renders
+   (normally replaced by PanelTabsOverflow.vue via disableTabsOverflowList).
+   Without this it inherits transparent `--dv-group-view-background-color`. */
+.dockview-theme-kleron .dv-tabs-overflow-container {
+  background-color: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--dv-floating-box-shadow);
+  padding: 4px;
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-tab {
+  border-radius: var(--radius-sm);
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-active-tab {
+  background-color: var(--ui-bg-accented);
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-inactive-tab:hover {
+  background-color: var(--ui-bg-muted);
+}
+
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
 /* Corners, open side and margin come from the strip geometry table below.
-   Padding glides, so the active tab's (and its neighbour's) wider end
-   padding slides the strip into place on a switch instead of jumping. */
+   Padding is constant between active and inactive states so switching tabs
+   never shifts neighboring tabs along the strip. */
 .dockview-theme-kleron .dv-tab {
   border-radius: var(--kleron-tab-corners);
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
     box-shadow 120ms ease-out,
-    border-color 120ms ease-out,
-    padding var(--dv-transition-duration) ease-out;
+    border-color 120ms ease-out;
 }
 
 /* Tab borders — muted on all tabs, elevated on active */
@@ -887,58 +907,34 @@ onBeforeUnmount(() => {
 }
 
 /* ── Tab box and hover close ──────────────────────────────────────────── */
-/* Equal end padding, logical so a vertical rail's tabs pad along their     */
-/* length. PanelTab's row fills the tab and centres the label across the    */
-/* strip (dockview-vue sizes its part to 100%). The close button sits out   */
-/* of flow (the `.dv-tab` is its positioned box). An active tab keeps it    */
-/* showing in a wider end padding, just past the title. Inactive tabs show  */
-/* it on hover or focus only, over the end of the title, on a backdrop that */
-/* fades from transparent to the canvas.                                    */
+/* Logical padding so a vertical rail's tabs pad along their length.        */
+/* Closeable tabs reserve the close button's inline-end slot consistently   */
+/* in both active and inactive states so clicking a tab never shifts its    */
+/* label or neighboring tabs. Inactive tabs fade the close button in on     */
+/* hover or focus; active tabs keep it visible. Non-closeable tabs (e.g.    */
+/* chat zone) keep symmetric 14px padding.                                  */
 .dockview-theme-kleron .dv-tabs-container > .dv-tab {
-  --kleron-tab-close-fade: to right;
   padding-block: 0;
   padding-inline: 14px;
 }
-.dockview-theme-kleron .dv-tabs-container-vertical > .dv-tab {
-  --kleron-tab-close-fade: to bottom;
+.dockview-theme-kleron .dv-tabs-container > .dv-tab:has(.panel-tab-close) {
+  padding-inline-end: 30px;
 }
 
-/* Centred on the cross axis by inset + auto margins, sized to the button, so
-   the backdrop never paints over the tab's rounded corner. The 16px button
-   hangs 6px past the tab's end into the gap before the next tab's label, so
-   it and its fade sit in the padding and leave the title clear. Raised over
-   the next tab, which paints later. The tabs container's end padding keeps
-   the last tab's overhang inside its clip. */
+/* Centred on the cross axis by inset + auto margins, sized to the button,
+   anchored inside the reserved end padding so it never overlaps the title
+   or overhangs into neighboring tabs. */
 .dockview-theme-kleron .dv-tab .panel-tab-close {
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  inset-inline-end: -6px;
+  inset-inline-end: 10px;
   block-size: fit-content;
   margin-block: auto;
   display: flex;
-  padding-inline-start: 4px;
-  background: linear-gradient(
-    var(--kleron-tab-close-fade),
-    transparent,
-    var(--kleron-surface-canvas) 4px
-  );
   opacity: 0;
   pointer-events: none;
-  /* The inset glides with the tab's padding, so the close rides out to its
-     active spot rather than snapping there. */
-  transition:
-    opacity 120ms ease-out,
-    inset var(--dv-transition-duration) ease-out;
-}
-/* Before the active tab the gap holds its outline and flare, so the close
-   stays inside its own tab there, in a wider end padding that clears the
-   title (button 2..18px from the edge, fade to 22px). */
-.dockview-theme-kleron .dv-tabs-container > .dv-tab:has(+ .dv-tab.dv-active-tab) {
-  padding-inline-end: 22px;
-}
-.dockview-theme-kleron .dv-tab:has(+ .dv-tab.dv-active-tab) .panel-tab-close {
-  inset-inline-end: 2px;
+  transition: opacity 120ms ease-out;
 }
 .dockview-theme-kleron .dv-tab:not(.dv-tab-dragging):hover .panel-tab-close,
 .dockview-theme-kleron .dv-tab:focus-visible .panel-tab-close,
@@ -947,16 +943,7 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 
-/* Active: room for the close past the title, so it never covers it. The X
-   glyph starts 6px after the title and ends 12px from the edge. Tabs that
-   can't close (the chat zone) keep the even padding. */
-.dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab:has(.panel-tab-close) {
-  padding-inline-end: 30px;
-}
 .dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab .panel-tab-close {
-  inset-inline-end: 10px;
-  padding-inline-start: 0;
-  background: none;
   opacity: 1;
   pointer-events: auto;
 }
