@@ -111,10 +111,10 @@
             :should-scroll-to-bottom="false"
             :should-auto-scroll="false"
             :auto-scroll="false"
-            :compact="densityCompact"
+            :compact="false"
             :spacing-offset="densitySpacingOffset"
             :ui="{ root: densityMessagesRootClass }"
-            :data-chat-density="densityMode"
+            :data-chat-density="chatDensity"
           >
             <template
               v-if="convMessages.length === 0"
@@ -647,7 +647,7 @@ import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensity } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const props = defineProps<{
@@ -665,18 +665,14 @@ const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
 const { embedded, popover = false } = useChatEmbed()
 
-/** Global chat density — drives message spacing and (via children) collapse/quiet. */
-const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
-const densityCompact = computed(
-  () => densityMode.value === 'compact' || densityMode.value === 'quiet'
-)
+/** Global chat spacing density (tight = 1×, cozy = 1.5×, spacious = 2×). */
+const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
 const densitySpacingOffset = computed(() => {
-  switch (densityMode.value) {
+  switch (chatDensity.value) {
     case 'spacious':
-      return 56
-    case 'compact':
-    case 'quiet':
-      return 8
+      return 32
+    case 'cozy':
+      return 24
     default:
       return 16
   }
@@ -684,15 +680,13 @@ const densitySpacingOffset = computed(() => {
 const densityMessagesRootClass = computed(() => {
   // A popover's narrow column keeps the density's gaps but not its side air.
   const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
-  switch (densityMode.value) {
+  switch (chatDensity.value) {
     case 'spacious':
-      // Wider gap between messages; intra-message air lives in MessageParts CSS.
-      return `${pad('px-8 pt-12')} gap-6 chat-density-spacious`
-    case 'compact':
-    case 'quiet':
-      return `${pad('px-6 pt-4')} gap-1 chat-density-compact`
+      return `${pad('px-8 pt-12')} gap-7 chat-density-spacious`
+    case 'cozy':
+      return `${pad('px-8 pt-10')} gap-4 chat-density-cozy`
     default:
-      return `${pad('px-8 pt-8')} gap-2 chat-density-default`
+      return `${pad('px-8 pt-8')} gap-2 chat-density-tight`
   }
 })
 

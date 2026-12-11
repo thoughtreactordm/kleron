@@ -429,6 +429,36 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // Split legacy `chat.densityMode` (which conflated spacing and tool/thinking
+  // visibility) into independent `chat.verbosityMode` and `chat.density` keys.
+  if (raw['chat.densityMode'] !== undefined) {
+    const legacy = raw['chat.densityMode']
+    const verbosityMap: Record<string, string> = {
+      quiet: 'quiet',
+      compact: 'compact',
+      default: 'default',
+      spacious: 'default',
+      verbose: 'verbose'
+    }
+    const densityMap: Record<string, string> = {
+      quiet: 'tight',
+      compact: 'tight',
+      default: 'cozy',
+      verbose: 'cozy',
+      spacious: 'spacious'
+    }
+    if (typeof legacy === 'string') {
+      if (raw['chat.verbosityMode'] === undefined && legacy in verbosityMap) {
+        raw['chat.verbosityMode'] = verbosityMap[legacy]
+      }
+      if (raw['chat.density'] === undefined && legacy in densityMap) {
+        raw['chat.density'] = densityMap[legacy]
+      }
+    }
+    delete raw['chat.densityMode']
+    changed = true
+  }
+
   // WS51-1: Notion-style card properties replace the 3-step `kanban.cardDensity`
   // enum. Preserve the user's density intent when `kanban.cardProperties` hasn't
   // been customised yet, then drop the legacy key.

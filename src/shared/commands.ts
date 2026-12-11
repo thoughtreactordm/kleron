@@ -635,9 +635,15 @@ const CHAT_SEEDS: CommandSeed[] = [
   },
   {
     id: 'chat:cycle-density',
-    label: 'Chat: Cycle Density Mode',
+    label: 'Chat: Cycle Density',
     category: 'Chat',
     icon: 'i-lucide-rows-3'
+  },
+  {
+    id: 'chat:cycle-verbosity',
+    label: 'Chat: Cycle Verbosity',
+    category: 'Chat',
+    icon: 'i-lucide-sliders-horizontal'
   },
   {
     id: 'chat:show-earlier',

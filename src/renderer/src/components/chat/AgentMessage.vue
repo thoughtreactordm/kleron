@@ -101,7 +101,7 @@
               <MessageParts
                 v-if="showParts"
                 :segments="segments"
-                :rendered-text-html="renderedTextHtml"
+                :rendered-text-chunks="renderedTextChunks"
                 :is-round-collapsed="isRoundCollapsed"
                 :streaming="msg.streaming === true"
                 :round-summary="roundSummary"
@@ -215,7 +215,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensity } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import { copyToClipboard } from '@renderer/utils/clipboard'
@@ -276,17 +276,17 @@ const entranceClass = useMountEntrance()
 const { conversationId } = useChatConversation()
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
-/** Flex gap (not space-y) so MessageParts can add a larger reply top margin. */
+/** Flex gap (not space-y) scaled 1× / 1.5× / 2× with `chat.density`. */
 const contentSpacingClass = computed(() => {
-  const density = settingsStore.get('chat.densityMode') as ChatDensityMode
-  if (density === 'spacious') return 'flex flex-col gap-3'
-  if (density === 'compact' || density === 'quiet') return 'flex flex-col gap-1.5'
+  const density = (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy'
+  if (density === 'spacious') return 'flex flex-col gap-4'
+  if (density === 'cozy') return 'flex flex-col gap-3'
   return 'flex flex-col gap-2'
 })
 
 const {
   segments,
-  renderedTextHtml,
+  renderedTextChunks,
   showParts,
   fallbackContentHtml,
   isRoundCollapsed,

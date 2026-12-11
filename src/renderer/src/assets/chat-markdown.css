@@ -22,6 +22,7 @@
  * unlayered, so they beat Tailwind's text-sm / text-default.
  */
 .chat-markdown.chat-markdown-compact {
+  --chat-space: 1;
   font-size: 0.875rem;
   line-height: 1.5;
   color: var(--ui-text);
@@ -40,17 +41,19 @@
   margin-top: 0.5em;
 }
 
-.chat-markdown > :first-child {
+.chat-markdown > :first-child,
+.chat-markdown > .chat-markdown-chunk:first-child > :first-child {
   margin-top: 0;
 }
 
-.chat-markdown > :last-child {
+.chat-markdown > :last-child,
+.chat-markdown > .chat-markdown-chunk:last-child > :last-child {
   margin-bottom: 0;
 }
 
 /* ─── Paragraphs & inline ────────────────────────────────────────────────── */
 .chat-markdown p {
-  margin: 0.85em 0;
+  margin: calc(0.85em * var(--chat-space, 1)) 0;
   color: var(--ui-text-muted);
 }
 
@@ -139,7 +142,7 @@
 .chat-markdown hr {
   border: 0;
   border-top: 1px solid var(--ui-border-muted);
-  margin: 2em 0;
+  margin: calc(2em * var(--chat-space, 1)) 0;
 }
 
 /* ─── Code (inline + block) ──────────────────────────────────────────────── */
@@ -158,7 +161,7 @@
   border-radius: var(--ui-radius);
   padding: 1.25em 1.5em;
   overflow-x: auto;
-  margin: 1em 0;
+  margin: calc(1em * var(--chat-space, 1)) 0;
   font-size: 0.95rem;
   line-height: 1.55;
   font-family: 'Space Mono', monospace;
@@ -195,7 +198,7 @@
 .chat-markdown h4,
 .chat-markdown h5,
 .chat-markdown h6 {
-  margin: 1.5em 0 0.5em;
+  margin: calc(1.5em * var(--chat-space, 1)) 0 calc(0.5em * var(--chat-space, 1));
   font-weight: 700;
   color: var(--ui-text-highlighted);
   line-height: 1.25;
@@ -228,7 +231,7 @@
 /* ─── Lists ──────────────────────────────────────────────────────────────── */
 .chat-markdown ul,
 .chat-markdown ol {
-  margin: 0.85em 0;
+  margin: calc(0.85em * var(--chat-space, 1)) 0;
   padding-left: 1.75em;
 }
 
@@ -254,7 +257,7 @@
 }
 
 .chat-markdown li {
-  margin: 0.2em 0;
+  margin: calc(0.2em * var(--chat-space, 1)) 0;
   color: var(--ui-text-muted);
 }
 
@@ -311,7 +314,7 @@
 .chat-markdown blockquote {
   border-left: 3px solid var(--ui-primary);
   padding: 0.25em 0 0.25em 1em;
-  margin: 1em 0;
+  margin: calc(1em * var(--chat-space, 1)) 0;
   color: var(--ui-text-muted);
   font-style: italic;
 }
@@ -332,7 +335,7 @@
 .chat-markdown table {
   width: 100%;
   max-width: 100%;
-  margin: 1.25em 0;
+  margin: calc(1.25em * var(--chat-space, 1)) 0;
   border-collapse: collapse;
   border-spacing: 0;
   font-size: 0.95rem;
@@ -619,13 +622,61 @@
   animation: chat-fade-in 150ms ease-in reverse;
 }
 
-/* ─── Chat density (spacious) ───────────────────────────────────────────── */
-/* Tool rows get a little vertical padding so they don't stack like a list. */
+/* One-shot reveal for complex blocks (tables, code fences, blockquotes) held while streaming */
+@keyframes chat-block-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat-block-reveal {
+  animation: chat-block-reveal 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-block-reveal {
+    animation: none;
+  }
+}
+
+/* ─── Chat density spacing scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ── */
+[data-chat-density='tight'] {
+  --chat-space: 1;
+}
+
+[data-chat-density='cozy'] {
+  --chat-space: 1.5;
+}
+
+[data-chat-density='spacious'] {
+  --chat-space: 2;
+}
+
+[data-chat-density='cozy'] .chat-msg-root {
+  padding-bottom: 0.75rem;
+}
+
+[data-chat-density='spacious'] .chat-msg-root {
+  padding-bottom: 1.5rem;
+}
+
+[data-chat-density='cozy'] .chat-density-tool {
+  padding-block: 0.2rem;
+}
+
 [data-chat-density='spacious'] .chat-density-tool {
   padding-block: 0.35rem;
 }
 
+[data-chat-density='cozy'] .chat-density-round + .chat-markdown {
+  margin-top: 0.75rem;
+}
+
 [data-chat-density='spacious'] .chat-density-round + .chat-markdown {
-  /* Fallback if a text segment follows a round without the Vue class helper. */
   margin-top: 1.25rem;
 }

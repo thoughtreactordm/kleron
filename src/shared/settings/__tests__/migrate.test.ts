@@ -769,4 +769,34 @@ describe('migrateStoredSettings — Kanban overhaul (WS51-1)', () => {
     // Idempotent on second run.
     expect(migrateStoredSettings(raw)).toBe(false)
   })
+
+  it.each([
+    ['quiet', 'quiet', 'tight'],
+    ['compact', 'compact', 'tight'],
+    ['default', 'default', 'cozy'],
+    ['verbose', 'verbose', 'cozy'],
+    ['spacious', 'default', 'spacious']
+  ])(
+    'splits legacy chat.densityMode=%s into verbosity=%s and density=%s',
+    (legacy, expectedVerbosity, expectedDensity) => {
+      const raw: Record<string, unknown> = { 'chat.densityMode': legacy }
+      expect(migrateStoredSettings(raw)).toBe(true)
+      expect(raw['chat.densityMode']).toBeUndefined()
+      expect(raw['chat.verbosityMode']).toBe(expectedVerbosity)
+      expect(raw['chat.density']).toBe(expectedDensity)
+      expect(migrateStoredSettings(raw)).toBe(false)
+    }
+  )
+
+  it('does not overwrite already-set chat.verbosityMode or chat.density when dropping legacy chat.densityMode', () => {
+    const raw: Record<string, unknown> = {
+      'chat.densityMode': 'compact',
+      'chat.verbosityMode': 'verbose',
+      'chat.density': 'spacious'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['chat.densityMode']).toBeUndefined()
+    expect(raw['chat.verbosityMode']).toBe('verbose')
+    expect(raw['chat.density']).toBe('spacious')
+  })
 })

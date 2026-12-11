@@ -10,7 +10,12 @@ import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/theme
 import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
-import { CHAT_DENSITY_MODES, DELEGATE_STOP_POLICIES, type SettingMetadata } from './types'
+import {
+  CHAT_DENSITIES,
+  CHAT_VERBOSITY_MODES,
+  DELEGATE_STOP_POLICIES,
+  type SettingMetadata
+} from './types'
 
 // WS24 keys land here ahead of the cards that enforce them, `hidden` until
 // then: each card unhides its keys when it wires the behaviour and the control.
@@ -1136,13 +1141,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
-    key: 'chat.densityMode',
-    label: 'Chat Density',
+    key: 'chat.verbosityMode',
+    label: 'Chat Verbosity',
     valueType: 'string',
     default: 'default',
-    description: 'How roomy the chat transcript is and how much tool activity it shows.',
+    description: 'How much tool activity and agent thinking appears in the chat transcript.',
     group: 'chat',
-    enum: [...CHAT_DENSITY_MODES]
+    enum: [...CHAT_VERBOSITY_MODES]
+  },
+  {
+    key: 'chat.density',
+    label: 'Chat Density',
+    valueType: 'string',
+    default: 'cozy',
+    description: 'Vertical spacing and breathing room between messages and transcript blocks.',
+    group: 'chat',
+    enum: [...CHAT_DENSITIES]
   },
   {
     key: 'chat.queue.autoSend',

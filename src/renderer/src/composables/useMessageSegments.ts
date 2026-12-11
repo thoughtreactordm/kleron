@@ -1,5 +1,9 @@
 import { computed, toRaw, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import {
+  splitStreamingMarkdown,
+  type PendingBlockPlaceholder
+} from '@renderer/utils/streamingMarkdown'
 import { currentTheme, grammarEpoch } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
@@ -52,10 +56,22 @@ export type Segment =
       awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
     }
 
+export interface RenderedTextChunk {
+  /** Stable key across flushes so Vue preserves settled DOM nodes. */
+  key: string
+  /** Rendered HTML for prose / settled blocks; empty while pending. */
+  html: string
+  /** True when a complex block (table/code/blockquote) just finished assembling and should fade in once. */
+  reveal?: boolean
+  /** Live placeholder metadata while an incomplete table/code/blockquote is still streaming. */
+  pending?: PendingBlockPlaceholder
+}
+
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
   renderedTextHtml: ComputedRef<Map<TextPart, string>>
-  /** Whether any segment is visible in the current density (else the fallback shows). */
+  renderedTextChunks: ComputedRef<Map<TextPart, RenderedTextChunk[]>>
+  /** Whether any segment is visible in the current verbosity (else the fallback shows). */
   showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
@@ -120,6 +136,120 @@ export function settledMarkdownEnd(text: string, from = 0): number {
     i = nl + 1
   }
   return end
+}
+
+/**
+ * Per-part chunk cache backing `renderedTextChunks`. Keeps settled blocks
+ * (prose, tables, code fences, blockquotes) rendered once and keyed stably so
+ * Vue never tears down or re-animates completed blocks while the tail grows.
+ */
+interface PartChunkState {
+  theme: string
+  text: string
+  streaming: boolean
+  wasStreamed: boolean
+  heldStarts: Set<number>
+  blockHtml: Map<string, { slice: string; html: string }>
+  chunks: RenderedTextChunk[]
+}
+
+const chunkCache = new WeakMap<TextPart, PartChunkState>()
+
+function renderTextPartChunks(
+  key: TextPart,
+  text: string,
+  theme: string,
+  streaming: boolean
+): RenderedTextChunk[] {
+  const prev = chunkCache.get(key)
+  if (prev && prev.theme === theme && prev.text === text && prev.streaming === streaming) {
+    return prev.chunks
+  }
+
+  // Non-streaming message that never streamed in this session (e.g. hydrated
+  // history) renders as one plain chunk with no reveal animation.
+  const wasStreamed = streaming || (prev?.wasStreamed ?? false)
+  if (!wasStreamed) {
+    const html = renderMarkdown(text)
+    const chunks: RenderedTextChunk[] = html ? [{ key: 'full', html, reveal: false }] : []
+    chunkCache.set(key, {
+      theme,
+      text,
+      streaming: false,
+      wasStreamed: false,
+      heldStarts: new Set(),
+      blockHtml: new Map(),
+      chunks
+    })
+    return chunks
+  }
+
+  // Whole-message ```markdown wrapper or cross-block reference links reconcile
+  // via full-document rendering once streaming finishes (or live for whole fence).
+  if (WHOLE_FENCE_OPEN.test(text.trim()) || (!streaming && REFERENCE_DEF.test(text))) {
+    const html = renderMarkdown(text)
+    const chunks: RenderedTextChunk[] = html ? [{ key: 'full', html, reveal: false }] : []
+    chunkCache.set(key, {
+      theme,
+      text,
+      streaming,
+      wasStreamed,
+      heldStarts: prev?.heldStarts ?? new Set(),
+      blockHtml: new Map(),
+      chunks
+    })
+    return chunks
+  }
+
+  const blockHtml =
+    prev && prev.theme === theme && text.startsWith(prev.text) ? prev.blockHtml : new Map()
+  const heldStarts =
+    prev && prev.theme === theme && text.startsWith(prev.text) ? prev.heldStarts : new Set<number>()
+
+  const blocks = splitStreamingMarkdown(text, streaming)
+  const chunks: RenderedTextChunk[] = []
+
+  for (const block of blocks) {
+    if (!block.closed && block.pending) {
+      heldStarts.add(block.start)
+      chunks.push({
+        key: `pending-${block.kind}-${block.start}`,
+        html: '',
+        pending: block.pending
+      })
+      continue
+    }
+
+    const slice = text.slice(block.start, block.end)
+    const cacheKey = `${block.kind}-${block.start}`
+    const cachedBlock = blockHtml.get(cacheKey)
+    let html: string
+    if (cachedBlock && cachedBlock.slice === slice) {
+      html = cachedBlock.html
+    } else {
+      html = renderMarkdown(slice, { chunk: true })
+      blockHtml.set(cacheKey, { slice, html })
+    }
+
+    if (!html.trim()) continue
+    const reveal = block.kind !== 'prose' && heldStarts.has(block.start)
+    chunks.push({
+      key: cacheKey,
+      html,
+      ...(reveal ? { reveal: true } : {})
+    })
+  }
+
+  chunkCache.set(key, {
+    theme,
+    text,
+    streaming,
+    wasStreamed,
+    heldStarts,
+    blockHtml,
+    chunks
+  })
+  return chunks
 }
 
 /**
@@ -489,10 +619,10 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
  * classification are unchanged.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
-  // Thoughts render only in Verbose. Reading the setting here makes a density
+  // Thoughts render only in Verbose. Reading the setting here makes a verbosity
   // switch recompute every message's segments, so already-rendered turns follow.
   const settingsStore = useSettingsStore()
-  const showThinking = computed(() => settingsStore.get('chat.densityMode') === 'verbose')
+  const showThinking = computed(() => settingsStore.get('chat.verbosityMode') === 'verbose')
 
   const segments = computed<Segment[]>((previous) =>
     shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
@@ -544,9 +674,22 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return map
   })
 
-  /** Whether any segment renders in this density: Quiet hides rounds. */
+  const renderedTextChunks = computed(() => {
+    const theme = `${currentTheme.value}#${grammarEpoch.value}`
+    const streaming = !!msg.value.streaming
+    const map = new Map<TextPart, RenderedTextChunk[]>()
+    for (const seg of segments.value) {
+      if (seg.kind !== 'text') continue
+      const part = seg.part
+      const key = toRaw(part)
+      map.set(part, renderTextPartChunks(key, part.text, theme, streaming))
+    }
+    return map
+  })
+
+  /** Whether any segment renders in this verbosity: Quiet hides rounds. */
   const showParts = computed(() => {
-    const quiet = settingsStore.get('chat.densityMode') === 'quiet'
+    const quiet = settingsStore.get('chat.verbosityMode') === 'quiet'
     return segments.value.some((s) => !(quiet && s.kind === 'round'))
   })
 
@@ -578,6 +721,7 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   return {
     segments,
     renderedTextHtml,
+    renderedTextChunks,
     showParts,
     fallbackContentHtml,
     isRoundCollapsed,

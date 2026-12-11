@@ -79,15 +79,23 @@ export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as
 export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
 
 /**
- * Global chat transcript density.
- * - `default` — Cozy: roomy spacing, tool rounds stay expanded (no thinking)
- * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
- * - `compact` — tight spacing, rounds auto-collapse when done
- * - `quiet` — tight spacing; tool activity suppressed (messages + rich UI only)
- * - `verbose` — default layout, plus the agent's thinking (the only mode that shows it)
+ * Global chat transcript verbosity — how much agent activity is shown.
+ * - `quiet` — messages and rich UI only (hides tool rounds and thinking)
+ * - `compact` — compact tool chips; finished rounds auto-collapse into a summary chip
+ * - `default` — tool-call cards (follows `chat.tools.autoExpandMode`), hides thinking
+ * - `verbose` — full tool-call cards plus the agent's thinking as it arrives
  */
-export const CHAT_DENSITY_MODES = ['default', 'spacious', 'compact', 'quiet', 'verbose'] as const
-export type ChatDensityMode = (typeof CHAT_DENSITY_MODES)[number]
+export const CHAT_VERBOSITY_MODES = ['quiet', 'compact', 'default', 'verbose'] as const
+export type ChatVerbosityMode = (typeof CHAT_VERBOSITY_MODES)[number]
+
+/**
+ * Global chat transcript spacing density.
+ * - `tight` — 1x baseline spacing
+ * - `cozy` — 1.5x vertical spacing (default)
+ * - `spacious` — 2x vertical spacing
+ */
+export const CHAT_DENSITIES = ['tight', 'cozy', 'spacious'] as const
+export type ChatDensity = (typeof CHAT_DENSITIES)[number]
 
 /**
  * Auto-expansion mode for individual tool call cards in the chat transcript.
@@ -429,8 +437,10 @@ export interface SettingsSchema {
    * it never survives a reload.
    */
   'chat.lastComposerSelection': LastComposerSelection
-  /** Global chat transcript density (spacing + thinking/tool visibility) */
-  'chat.densityMode': ChatDensityMode
+  /** Global chat transcript verbosity (tool/thinking visibility) */
+  'chat.verbosityMode': ChatVerbosityMode
+  /** Global chat transcript spacing density (tight = 1x, cozy = 1.5x, spacious = 2x) */
+  'chat.density': ChatDensity
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
   'chat.queue.autoSend': boolean
   /** Open subagent cards in the transcript expanded (prompt, activity, result) instead of collapsed */

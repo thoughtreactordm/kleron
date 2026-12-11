@@ -214,7 +214,8 @@
     <div
       v-show="
         anyVis(
-          'chat.densityMode',
+          'chat.verbosityMode',
+          'chat.density',
           'chat.subagents.expandByDefault',
           'chat.tools.autoExpandMode',
           'chat.tools.maxVisibleCalls'
@@ -225,13 +226,25 @@
       <p class="type-section-label text-muted mb-4">Transcript</p>
       <div class="space-y-6">
         <UFormField
-          v-show="vis('chat.densityMode')"
-          :label="label('chat.densityMode')"
-          :description="densityModeDescription"
+          v-show="vis('chat.density')"
+          :label="label('chat.density')"
+          :description="densityDescription"
         >
           <USelect
-            v-model="chatDensityMode"
-            :items="densityModeItems"
+            v-model="chatDensity"
+            :items="densityItems"
+            value-key="value"
+            class="w-56"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.verbosityMode')"
+          :label="label('chat.verbosityMode')"
+          :description="verbosityModeDescription"
+        >
+          <USelect
+            v-model="chatVerbosityMode"
+            :items="verbosityModeItems"
             value-key="value"
             class="w-56"
           />
@@ -328,7 +341,8 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import type {
-  ChatDensityMode,
+  ChatDensity,
+  ChatVerbosityMode,
   ChatEffortCeiling,
   LastComposerSelection
 } from '@shared/settings/schema'
@@ -419,26 +433,42 @@ const permissionModeItems = [
 
 const chatPermissionMode = settingModel('chat.permissionMode')
 
-const densityModeItems: Array<{ label: string; value: ChatDensityMode }> = [
-  { label: 'Default / Cozy', value: 'default' },
-  { label: 'Spacious', value: 'spacious' },
-  { label: 'Compact', value: 'compact' },
+const densityItems: Array<{ label: string; value: ChatDensity }> = [
+  { label: 'Tight', value: 'tight' },
+  { label: 'Cozy', value: 'cozy' },
+  { label: 'Spacious', value: 'spacious' }
+]
+
+const DENSITY_DESCRIPTIONS: Record<ChatDensity, string> = {
+  tight: 'Compact baseline spacing (1×) — fits the most content on screen.',
+  cozy: 'Balanced breathing room (1.5× Tight) across messages, paragraphs, and tool rounds.',
+  spacious: 'Generous, airy spacing (2× Tight) for long-form reading and review.'
+}
+
+const chatDensity = settingModel('chat.density')
+
+const densityDescription = computed(
+  () => DENSITY_DESCRIPTIONS[chatDensity.value] ?? DENSITY_DESCRIPTIONS.cozy
+)
+
+const verbosityModeItems: Array<{ label: string; value: ChatVerbosityMode }> = [
   { label: 'Quiet', value: 'quiet' },
+  { label: 'Compact', value: 'compact' },
+  { label: 'Standard', value: 'default' },
   { label: 'Verbose', value: 'verbose' }
 ]
 
-const DENSITY_DESCRIPTIONS: Record<ChatDensityMode, string> = {
-  default: 'Roomy spacing with tool activity fully expanded.',
-  spacious: 'Airy spacing with tool-call cards kept open inside a subtle group box.',
-  compact: 'Tighter spacing; tool rounds auto-collapse when done.',
-  quiet: 'Tight spacing; hide tool results — messages and rich UI only.',
-  verbose: "Default spacing, plus the agent's thoughts as they arrive. Every other mode hides them."
+const VERBOSITY_DESCRIPTIONS: Record<ChatVerbosityMode, string> = {
+  quiet: 'Messages and rich UI only — hides tool rounds and thinking.',
+  compact: 'Compact tool chips; finished rounds auto-collapse into a summary row.',
+  default: 'Structured tool-call cards with normal expansion; hides thinking.',
+  verbose: "Tool-call cards plus the agent's thinking as it arrives."
 }
 
-const chatDensityMode = settingModel('chat.densityMode')
+const chatVerbosityMode = settingModel('chat.verbosityMode')
 
-const densityModeDescription = computed(
-  () => DENSITY_DESCRIPTIONS[chatDensityMode.value] ?? DENSITY_DESCRIPTIONS.default
+const verbosityModeDescription = computed(
+  () => VERBOSITY_DESCRIPTIONS[chatVerbosityMode.value] ?? VERBOSITY_DESCRIPTIONS.default
 )
 
 const chatQueueAutoSend = settingModel('chat.queue.autoSend')

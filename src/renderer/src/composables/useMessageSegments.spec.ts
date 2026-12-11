@@ -37,7 +37,7 @@ describe('useMessageSegments — segment grouping', () => {
 
   it('collapses consecutive thinking/tool parts into a single round (Verbose)', () => {
     ;(window as unknown as { api: Record<string, unknown> }).api.settingsSet = async () => {}
-    void useSettingsStore().set('chat.densityMode', 'verbose')
+    void useSettingsStore().set('chat.verbosityMode', 'verbose')
     const parts = [
       { type: 'thinking', text: 'hmm' },
       { type: 'tool-use', toolName: 'Read', callId: '1' },
