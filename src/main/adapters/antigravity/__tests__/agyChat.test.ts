@@ -565,6 +565,120 @@ describe('AgyAcpChat scripted', () => {
     ])
   })
 
+  it('auto-allows lazy call_mcp_tool calls to Kleron MCP and prompts with unwrapped args for other servers', async () => {
+    const cards: Array<{ toolName: string; toolInput: unknown }> = []
+    const lazyPermission = (
+      id: string,
+      callId: string,
+      rawInput: Record<string, unknown>,
+      answer: 'allow' | 'deny'
+    ): FixtureEntry[] => {
+      const toolCall = {
+        sessionUpdate: 'tool_call',
+        toolCallId: callId,
+        name: 'call_mcp_tool',
+        args: rawInput,
+        rawInput,
+        status: 'pending',
+        kind: 'other',
+        title: 'Run call_mcp_tool'
+      }
+      return [
+        {
+          dir: 'agent',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: { sessionId: SESSION_ID, update: toolCall }
+          } as WireMessage
+        },
+        {
+          dir: 'agent',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            id,
+            method: 'session/request_permission',
+            params: {
+              sessionId: SESSION_ID,
+              toolCall,
+              options: [
+                { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+                { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+              ]
+            }
+          } as WireMessage
+        },
+        {
+          dir: 'client',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            id,
+            result: { outcome: { outcome: 'selected', optionId: answer } }
+          } as WireMessage
+        }
+      ]
+    }
+
+    const h = (current = harness(
+      [
+        scripted({
+          setConfig: 1,
+          turn: [
+            ...lazyPermission(
+              'p-kleron',
+              'c-kleron',
+              { ServerName: 'kleron', ToolName: 'kleron_wiki_list', Arguments: {} },
+              'allow'
+            ),
+            ...lazyPermission(
+              'p-other',
+              'c-other',
+              {
+                ServerName: 'nuxt-ui-remote',
+                ToolName: 'get-component',
+                Arguments: { componentName: 'UButton' }
+              },
+              'allow'
+            ),
+            say('Done.')
+          ]
+        })
+      ],
+      {
+        attachMcp: async () => ({
+          server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+          release: () => {}
+        }),
+        requestDecision: async ({ request }) => {
+          cards.push({ toolName: request.toolName, toolInput: request.toolInput })
+          return { requestId: 'r', behavior: 'allow' }
+        }
+      }
+    ))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    h.chat.sendUser('c', 'list wiki and check button')
+    await until(() => h.of('turn:end').length === 1)
+
+    // Kleron's own MCP call was auto-allowed without a card; third-party prompted with unwrapped args.
+    expect(cards).toEqual([
+      {
+        toolName: 'mcp__nuxt-ui-remote__get-component',
+        toolInput: { componentName: 'UButton' }
+      }
+    ])
+    const replies = h.spawned[0].fake.exchanges
+      .filter((x) => x.method === 'session/request_permission')
+      .map((x) => x.reply)
+    expect(replies).toEqual([
+      { outcome: { outcome: 'selected', optionId: 'allow' } },
+      { outcome: { outcome: 'selected', optionId: 'allow' } }
+    ])
+  })
+
   it('says how to install agy when it is missing', async () => {
     const h = (current = harness([scripted({})], { spawnError: 'spawn agy ENOENT' }))
     await expect(h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })).rejects.toThrow(

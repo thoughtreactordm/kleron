@@ -139,18 +139,21 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
   agentName: 'Antigravity',
   usageSource: 'antigravity',
   patchToolCall(call: AcpToolCall, update: ToolCallUpdate, ctx: AcpEventContext): void {
+    const asObj = (v: unknown): Record<string, unknown> | undefined =>
+      v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
     const rawInput =
-      update.rawInput && typeof update.rawInput === 'object' && !Array.isArray(update.rawInput)
-        ? (update.rawInput as Record<string, unknown>)
-        : undefined
+      asObj(update.rawInput) ?? asObj((update as { args?: unknown }).args) ?? asObj(call.rawInput)
     const summary = typeof rawInput?.toolSummary === 'string' ? rawInput.toolSummary.trim() : ''
     if (summary) call.summary = summary
 
-    // Non-standard: agy repeats its own tool name (`run_command`, `grep_search`, `mcp_kleron_x`).
-    const name = (update as { name?: unknown }).name
-    if (typeof name !== 'string' || !name) return
+    // Non-standard: agy repeats its own tool name (`run_command`, `grep_search`,
+    // eager `mcp_kleron_x`, or lazy `call_mcp_tool`). Fall back to the previously
+    // merged name when a follow-up patch supplies rawInput without repeating `name`.
+    const updateName = (update as { name?: unknown }).name
+    const name = typeof updateName === 'string' && updateName ? updateName : call.rawName
+    if (!name) return
     call.rawName = name
-    const mcp = agyMcpTool(name, ctx.mcpServers)
+    const mcp = agyMcpTool(name, ctx.mcpServers, rawInput)
     if (mcp) {
       call.serverName = mcp.server
       call.mcpTool = mcp.tool
@@ -160,6 +163,17 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
     if (canonical) call.canonicalName = canonical
   },
   toolInput(input, call) {
+    if (call.rawName === 'call_mcp_tool') {
+      const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
+      if (unwrapped) {
+        const out: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(unwrapped)) {
+          if (key === 'toolSummary' || key === 'WaitMsBeforeAsync') continue
+          out[key] = value
+        }
+        return out
+      }
+    }
     const out: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(input)) {
       if (key === 'toolSummary') {

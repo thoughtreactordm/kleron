@@ -390,6 +390,37 @@ describe('permission requests', () => {
     })
     expect(replies()).toEqual([deny, deny, allow])
   })
+
+  it('allows lazy call_mcp_tool for attached widget MCP servers and refuses other servers', async () => {
+    const { agyPermissionVerdict } = await import('../agyRunner')
+    const req = (rawInput: Record<string, unknown>): Parameters<typeof agyPermissionVerdict>[0] =>
+      ({
+        sessionId: SESSION_ID,
+        toolCall: {
+          toolCallId: 'c1',
+          name: 'call_mcp_tool',
+          kind: 'other',
+          rawInput
+        },
+        options: []
+      }) as Parameters<typeof agyPermissionVerdict>[0]
+    const ctx = {
+      cwd,
+      allowBash: false,
+      writable: false,
+      allowlist: [],
+      widgetMcpServers: ['widget-demo']
+    }
+    expect(
+      agyPermissionVerdict(req({ ServerName: 'widget-demo', ToolName: 'ping', Arguments: {} }), ctx)
+    ).toEqual({ allow: true })
+    expect(
+      agyPermissionVerdict(
+        req({ ServerName: 'other-server', ToolName: 'ping', Arguments: {} }),
+        ctx
+      ).allow
+    ).toBe(false)
+  })
 })
 
 describe('the write guard', () => {

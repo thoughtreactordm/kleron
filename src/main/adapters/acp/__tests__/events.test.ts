@@ -48,9 +48,111 @@ describe('agyMcpTool', () => {
       tool: 'ping'
     })
   })
+
+  it('extracts lazy call_mcp_tool, list_resources, and read_resource calls (agy 1.5.28+)', () => {
+    expect(
+      agyMcpTool('call_mcp_tool', ['kleron'], {
+        ServerName: 'kleron',
+        ToolName: 'kleron_wiki_read',
+        Arguments: { name: 'architecture' }
+      })
+    ).toEqual({
+      server: 'kleron',
+      tool: 'kleron_wiki_read',
+      args: { name: 'architecture' }
+    })
+    expect(
+      agyMcpTool('call_mcp_tool', undefined, {
+        ServerName: 'kleron',
+        ToolName: 'kleron_wiki_list'
+      })
+    ).toEqual({
+      server: 'kleron',
+      tool: 'kleron_wiki_list',
+      args: {}
+    })
+    expect(agyMcpTool('list_resources', undefined, { ServerName: 'kleron' })).toEqual({
+      server: 'kleron',
+      tool: 'list_resources'
+    })
+    expect(
+      agyMcpTool('read_resource', undefined, { ServerName: 'kleron', Uri: 'kleron://info' })
+    ).toEqual({
+      server: 'kleron',
+      tool: 'read_resource'
+    })
+    expect(agyMcpTool('call_mcp_tool', undefined, { ServerName: 'kleron' })).toBeUndefined()
+  })
 })
 
 describe('ACP normalizeAcpUpdate with AGY_EVENT_DIALECT', () => {
+  it('formats lazy call_mcp_tool calls with unwrapped arguments and backfills MCP results', () => {
+    const resolveCalls: Array<{ server: string; tool: string; input: Record<string, unknown> }> = []
+    const events = normalizeAgy(
+      [
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'lazy1',
+          name: 'call_mcp_tool',
+          kind: 'other',
+          status: 'in_progress',
+          title: 'Run call_mcp_tool',
+          rawInput: {
+            ServerName: 'kleron',
+            ToolName: 'kleron_wiki_read',
+            Arguments: { name: 'architecture' }
+          }
+        },
+        {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'lazy1',
+          status: 'completed'
+        },
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'lazy2',
+          name: 'call_mcp_tool',
+          kind: 'other',
+          status: 'in_progress',
+          title: 'Run call_mcp_tool',
+          rawInput: {
+            ServerName: 'nuxt-ui-remote',
+            ToolName: 'get-component',
+            Arguments: { componentName: 'UButton' }
+          }
+        }
+      ],
+      {
+        mcpServers: ['kleron'],
+        resolveMcpResult: (server, tool, input) => {
+          resolveCalls.push({ server, tool, input })
+          return { content: '# Architecture' }
+        }
+      }
+    )
+
+    expect(events[0]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_wiki_read',
+      message: 'Read doc: architecture',
+      toolInput: { name: 'architecture' }
+    })
+    expect(events[1]).toMatchObject({
+      type: 'agent:tool-result',
+      callId: 'lazy1',
+      content: '# Architecture',
+      isError: false
+    })
+    expect(resolveCalls).toEqual([
+      { server: 'kleron', tool: 'kleron_wiki_read', input: { name: 'architecture' } }
+    ])
+    expect(events[2]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__nuxt-ui-remote__get-component',
+      message: 'nuxt-ui-remote: get component',
+      toolInput: { componentName: 'UButton' }
+    })
+  })
   it('formats Kleron MCP calls through formatKleronTool instead of raw Run mcp_ titles', () => {
     const events = normalizeAgy(
       [

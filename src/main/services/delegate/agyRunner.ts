@@ -143,11 +143,14 @@ export function agyPermissionVerdict(
     widgetMcpServers?: readonly string[]
   }
 ): { allow: boolean; reason?: string } {
-  const call = req.toolCall as RequestPermissionRequest['toolCall'] & { name?: string }
+  const call = req.toolCall as RequestPermissionRequest['toolCall'] & {
+    name?: string
+    args?: unknown
+  }
   const kind = call.kind ?? 'other'
   const tool = call.name ?? call.title ?? kind
   if (call.name && ctx.widgetMcpServers?.length) {
-    const parsed = agyMcpTool(call.name, ctx.widgetMcpServers)
+    const parsed = agyMcpTool(call.name, ctx.widgetMcpServers, call.rawInput ?? call.args)
     if (parsed && ctx.widgetMcpServers.includes(parsed.server)) {
       // KleronMcpService enforces the parent conversation's approval gate on every call.
       return { allow: true }

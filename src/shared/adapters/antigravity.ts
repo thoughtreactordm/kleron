@@ -6,14 +6,55 @@ import {
 } from './types'
 
 /**
- * agy's tool-call `name` for an MCP tool: `mcp_<server>_<tool>`.
- * Matches against `knownServers` (longest first) before falling back to the
- * single-segment regex so server names containing underscores split cleanly.
+ * Parsed MCP identity from an `agy` tool call.
+ *
+ * `agy` <= 1.5.18 registers MCP tools eagerly as `mcp_<server>_<tool>` with
+ * flat arguments. `agy` >= 1.5.28 lazy-loads MCP tools behind `call_mcp_tool`
+ * (`{ ServerName, ToolName, Arguments }`), plus `list_resources` /
+ * `read_resource` (`{ ServerName }`).
+ */
+export interface AgyMcpCallInfo {
+  server: string
+  tool: string
+  /** Set for lazy `call_mcp_tool` wrapper calls: the unwrapped tool arguments. */
+  args?: Record<string, unknown>
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
+}
+
+/**
+ * Extract the MCP server, tool name, and (for lazy `call_mcp_tool` calls)
+ * unwrapped arguments from an `agy` tool call.
+ * Matches against `knownServers` (longest first) for `mcp_<server>_<tool>`
+ * before falling back to the single-segment regex so server names containing
+ * underscores split cleanly.
  */
 export function agyMcpTool(
   name: string,
-  knownServers?: readonly string[]
-): { server: string; tool: string } | undefined {
+  knownServers?: readonly string[],
+  rawInput?: unknown
+): AgyMcpCallInfo | undefined {
+  const input = asRecord(rawInput)
+  if (name === 'call_mcp_tool') {
+    const server = nonEmptyString(input?.ServerName) ?? nonEmptyString(input?.serverName)
+    const tool = nonEmptyString(input?.ToolName) ?? nonEmptyString(input?.toolName)
+    if (!server || !tool) return undefined
+    const args = asRecord(input?.Arguments ?? input?.arguments) ?? {}
+    return { server, tool, args }
+  }
+  if (name === 'list_resources' || name === 'read_resource') {
+    const server = nonEmptyString(input?.ServerName) ?? nonEmptyString(input?.serverName)
+    if (!server) return undefined
+    return { server, tool: name }
+  }
   if (!name.startsWith('mcp_')) return undefined
   const rest = name.slice(4)
   if (knownServers?.length) {
