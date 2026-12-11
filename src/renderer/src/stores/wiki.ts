@@ -277,6 +277,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.title = title ?? filenameBase(path)
     tab.isDirty = false
     draftContents.delete(tabId)
+    recordVisit(path)
   }
 
   function canGoBack(tab: WikiTab): boolean {
@@ -329,8 +330,10 @@ export const useWikiStore = defineStore('wiki', () => {
     saveHandlers.set(tabId, fn)
   }
 
-  function clearSaveHandler(tabId: string): void {
-    saveHandlers.delete(tabId)
+  function clearSaveHandler(tabId: string, fn?: () => Promise<void>): void {
+    if (!fn || saveHandlers.get(tabId) === fn) {
+      saveHandlers.delete(tabId)
+    }
   }
 
   function setDraft(tabId: string, content: string): void {
