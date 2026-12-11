@@ -177,7 +177,7 @@ describe('useChatSend: sending after the composer model changed', () => {
       content: 'worktree answer',
       timestamp: '2026-11-14T00:00:01Z'
     })
-    chat.setClaudeSessionId('old-wt-session', 'claude', CONV)
+    chat.setClaudeSessionId('old-wt-session')
     liveSessionOn(selected, false)
     chat.setFafoFor(CONV, true)
 
