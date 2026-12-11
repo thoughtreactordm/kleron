@@ -1,5 +1,6 @@
 import { ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { describeLiveToolActivity, type LiveToolActivity } from '@shared/familiar/liveActivity'
+import { toolPartToLiveEvent } from '@shared/chat/liveActivity'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
 import type { ChatMessage } from '@renderer/types'
@@ -19,14 +20,7 @@ export function seedActivityFromMessages(
     for (let j = parts.length - 1; j >= 0; j--) {
       const part = parts[j]
       if (part.type !== 'tool-use') continue
-      const toolInput = part.filePath
-        ? { file_path: part.filePath, ...(part.toolInput ?? {}) }
-        : part.toolInput
-      const activity = describeLiveToolActivity({
-        type: 'agent:tool-use',
-        toolName: part.toolName,
-        toolInput
-      })
+      const activity = describeLiveToolActivity(toolPartToLiveEvent(part))
       if (activity) return activity
     }
   }

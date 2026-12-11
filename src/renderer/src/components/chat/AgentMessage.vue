@@ -123,12 +123,11 @@
                 class="w-fit"
               />
 
-              <!-- Streaming indicator — playful animated phrase -->
+              <!-- Contextual live busy status strip -->
               <Transition name="chat-fade">
                 <GeneratingIndicator
-                  v-if="msg.streaming"
-                  :rotation="rotationTick"
-                  :progress="progressState"
+                  v-if="showBusyIndicator && liveBusyStatus"
+                  :status="liveBusyStatus"
                   class="pt-1"
                 />
               </Transition>
@@ -189,7 +188,9 @@
 import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
+import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
@@ -238,6 +239,7 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const backgroundTasksStore = useBackgroundTasksStore()
 const settingsStore = useSettingsStore()
 const entranceClass = useMountEntrance()
 
@@ -260,10 +262,47 @@ const {
   showParts,
   fallbackContentHtml,
   isRoundCollapsed,
-  rotationTick,
-  progressState,
   roundSummary
 } = useMessageSegments(toRef(props, 'msg'))
+
+const mountedAt = Date.now()
+const turnStartedAt = computed(() => {
+  const parsed = Date.parse(props.msg.timestamp)
+  return Number.isFinite(parsed) ? parsed : mountedAt
+})
+
+// Gate reactive store reads behind `props.msg.streaming` so completed messages
+// in a long thread never subscribe to backgroundTasks / pendingPermissions.
+const liveBusyStatus = computed<LiveBusyStatus | null>(() => {
+  if (!props.msg.streaming) return null
+  const convId = conversationId.value
+  return deriveLiveBusyStatus({
+    parts: props.msg.parts,
+    content: props.msg.content,
+    runningTasks: backgroundTasksStore.tasksFor(convId),
+    hasPendingPermission: chatStore.getPermissionsFor(convId).length > 0,
+    startedAt: turnStartedAt.value
+  })
+})
+
+/**
+ * Suppress `waiting-permission` whenever ChatWaitingBar (running/parked tasks)
+ * or ChatPermissionPrompt (pending permission requests) is already rendering
+ * above the composer, so the two never double-render.
+ */
+const showBusyIndicator = computed(() => {
+  const status = liveBusyStatus.value
+  if (!status) return false
+  if (status.phase === 'waiting-permission') {
+    const convId = conversationId.value
+    const waitingBarVisible =
+      chatStore.getWaitingTasksFor(convId).length > 0 ||
+      backgroundTasksStore.tasksFor(convId).length > 0
+    const permissionPromptVisible = chatStore.getPermissionsFor(convId).length > 0
+    if (waitingBarVisible || permissionPromptVisible) return false
+  }
+  return true
+})
 
 /**
  * The action bar's tooltips mount on the first hover or focus, not with every

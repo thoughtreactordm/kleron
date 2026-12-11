@@ -1,168 +1,111 @@
 <template>
-  <span class="generating-indicator type-item-title font-mono">
-    <!-- One live text for screen readers; the animated letters are visual only. -->
+  <div class="flex min-w-0 items-center gap-2 text-sm text-muted">
+    <!-- Polite live region: announces phase transitions without spamming every 1s timer tick. -->
     <span
       class="sr-only"
       role="status"
-      >{{ phrase }}</span
+      aria-live="polite"
+      aria-atomic="true"
+      >{{ announcedStatus }}</span
     >
+
+    <UIcon
+      :name="status.icon"
+      aria-hidden="true"
+      class="size-4 shrink-0"
+      :class="iconClass"
+    />
+
     <span
       aria-hidden="true"
-      class="contents"
+      class="busy-shimmer min-w-0 truncate"
+      >{{ status.label }}</span
     >
-      <span
-        v-for="(ch, i) in chars"
-        :key="`${rotationCount}-${i}`"
-        class="generating-char"
-        :style="{ animationDelay: `${i * 80}ms` }"
-        >{{ ch === ' ' ? '\u00A0' : ch }}</span
-      >
-    </span>
-  </span>
+
+    <span
+      v-if="status.detail"
+      aria-hidden="true"
+      class="min-w-0 max-w-48 truncate text-xs text-dimmed"
+      >· {{ status.detail }}</span
+    >
+
+    <span
+      aria-hidden="true"
+      class="shrink-0 text-xs tabular-nums text-dimmed"
+      >{{ elapsedLabel }}</span
+    >
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-
-export interface ProgressState {
-  kind: 'file-edits' | 'shell-cmd' | 'file-reads' | null
-  total: number
-  done: number
-}
+import { formatElapsedTimer, type LiveBusyStatus } from '@shared/chat/liveActivity'
+import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 
 const props = defineProps<{
-  /**
-   * Monotonic counter the parent bumps whenever a fresh tool call appears
-   * (i.e. a tool-use whose name differs from the previous one). When it
-   * changes, we roll a new phrase so the user sees the indicator refresh
-   * in step with real backend progress.
-   */
-  rotation?: number
-  /** Structured progress derived from tool-use stream events. When kind is
-   * non-null, renders a structured status line instead of a random phrase. */
-  progress?: ProgressState
+  status: LiveBusyStatus
 }>()
 
-const PHRASES = [
-  'Getting it in the oven...',
-  'Turning dials...',
-  'Brewing coffee...',
-  'Summoning electrons...',
-  'Consulting the oracle...',
-  'Herding photons...',
-  'Whisking thoughts...',
-  'Untangling wires...',
-  'Warming up neurons...',
-  'Shuffling bits...',
-  'Tuning frequencies...',
-  'Polishing pixels...',
-  'Stirring the pot...',
-  'Cooking up ideas...',
-  'Winding the spring...',
-  'Kindling sparks...',
-  'Greasing the gears...',
-  'Reticulating splines...',
-  'Scribbling notes...',
-  'Chasing tangents...',
-  'Plotting the course...',
-  'Weaving threads...',
-  'Sharpening pencils...',
-  'Lighting the fuse...',
-  'Spinning up the engine...'
-]
+const now = useSharedNow()
 
-let lastIndex = -1
-function pickPhrase(): string {
-  if (PHRASES.length <= 1) return PHRASES[0] ?? ''
-  let idx = Math.floor(Math.random() * PHRASES.length)
-  if (idx === lastIndex) idx = (idx + 1) % PHRASES.length
-  lastIndex = idx
-  return PHRASES[idx]
-}
+const elapsedLabel = computed(() => formatElapsedTimer(now.value - props.status.startedAt))
 
-function buildProgressPhrase(p: ProgressState): string {
-  if (p.kind === 'file-edits') {
-    if (p.total === 1) return p.done === 0 ? 'Editing file...' : 'Edited 1 file.'
-    if (p.done >= p.total) return `Edited ${p.total} files.`
-    return `Editing files... ${p.done}/${p.total} done`
+const iconClass = computed(() => {
+  if (props.status.phase === 'connecting') {
+    return 'animate-spin motion-reduce:animate-none text-primary'
   }
-  if (p.kind === 'shell-cmd') return 'Running command...'
-  if (p.kind === 'file-reads') return 'Reading files...'
-  return ''
-}
-
-const randomPhrase = ref(pickPhrase())
-// Reactive key that participates in the v-for keys so Vue fully remounts
-// each character span on phrase/kind transitions, guaranteeing the bounce
-// animation restarts cleanly.
-const rotationCount = ref(0)
-
-watch(
-  () => props.rotation,
-  (next, prev) => {
-    if (next === prev) return
-    randomPhrase.value = pickPhrase()
-    rotationCount.value++
+  if (props.status.phase === 'waiting-permission') {
+    return 'text-warning'
   }
-)
-
-// Restart animation when the progress kind changes (e.g. reading → editing).
-// Count updates within a kind (e.g. 1/3 → 2/3) flow through without remount.
-watch(
-  () => props.progress?.kind,
-  (newKind, oldKind) => {
-    if (newKind !== oldKind) rotationCount.value++
-  }
-)
-
-const phrase = computed(() => {
-  if (props.progress?.kind) return buildProgressPhrase(props.progress)
-  return randomPhrase.value
+  return 'animate-pulse motion-reduce:animate-none text-primary'
 })
 
-const chars = computed(() => phrase.value.split(''))
+// Announce initial status on mount and subsequent phase transitions only.
+const announcedStatus = ref(props.status.label)
+
+watch(
+  () => props.status.phase,
+  (nextPhase, prevPhase) => {
+    if (nextPhase !== prevPhase) {
+      announcedStatus.value = props.status.label
+    }
+  }
+)
 </script>
 
 <style scoped>
-.generating-indicator {
-  display: flex;
-  width: fit-content;
-  color: var(--ui-primary);
-  letter-spacing: 0.01em;
+.busy-shimmer {
+  color: var(--ui-text-muted);
+  background-image: linear-gradient(
+    100deg,
+    var(--ui-text-muted) 0%,
+    var(--ui-text-muted) 38%,
+    var(--ui-text-highlighted) 50%,
+    var(--ui-text-muted) 62%,
+    var(--ui-text-muted) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: busy-label-shimmer 2.2s linear infinite;
 }
 
-.generating-char {
-  display: inline-block;
-  /* No will-change: it promoted every char to its own layer (~25 per phrase). */
-  animation: generating-wave 2.4s linear infinite;
-}
-
-/*
- * The crest lives in a narrow window (0% → ~18%) and the rest of the cycle is
- * flat at rest. With each char offset by 80ms this turns the row into a
- * distinct peak that travels across the phrase, instead of every char doing a
- * smooth sine-wave in parallel.
- */
-@keyframes generating-wave {
+@keyframes busy-label-shimmer {
   0% {
-    transform: translateY(0);
-    filter: brightness(0.7);
-    opacity: 0.65;
-  }
-  7% {
-    transform: translateY(-2px);
-    filter: brightness(1.6);
-    opacity: 1;
-  }
-  18% {
-    transform: translateY(0);
-    filter: brightness(0.7);
-    opacity: 0.65;
+    background-position: 100% 0;
   }
   100% {
-    transform: translateY(0);
-    filter: brightness(0.7);
-    opacity: 0.65;
+    background-position: -140% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .busy-shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentcolor;
   }
 }
 </style>

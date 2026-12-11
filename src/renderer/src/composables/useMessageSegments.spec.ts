@@ -220,19 +220,6 @@ describe('useMessageSegments — isRoundCollapsed', () => {
   })
 })
 
-describe('useMessageSegments — rotationTick', () => {
-  it('counts distinct tool-name transitions, not repeats', () => {
-    const parts = [
-      { type: 'tool-use', toolName: 'Read', callId: '1' },
-      { type: 'tool-use', toolName: 'Read', callId: '2' },
-      { type: 'tool-use', toolName: 'Write', callId: '3' },
-      { type: 'tool-use', toolName: 'Read', callId: '4' }
-    ] as unknown as ChatMessagePart[]
-    const { rotationTick } = useMessageSegments(msgRef(parts))
-    expect(rotationTick.value).toBe(3)
-  })
-})
-
 describe('roundSummary', () => {
   it('summarizes reasoning and tool counts', () => {
     const parts = [

@@ -11,7 +11,6 @@ import {
 import { useSettingsStore } from '@renderer/stores/settings'
 import { NO_OUTPUT_PLACEHOLDER } from '@renderer/utils/conversationHistory'
 import type { ChatMessage, ChatMessagePart } from '../types'
-import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
 export type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 export type ErrorPart = Extract<ChatMessagePart, { type: 'error' }>
@@ -60,8 +59,6 @@ export interface UseMessageSegmentsReturn {
   showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
-  rotationTick: ComputedRef<number>
-  progressState: ComputedRef<ProgressState>
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
@@ -578,102 +575,14 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return segments.value.some((s) => s.kind === 'text')
   })
 
-  /**
-   * Counts distinct tool-name transitions in the raw parts list. Back-to-back
-   * tool-use entries for the same tool (e.g. Read, Read, Read) don't advance
-   * the counter — only a change to a different tool (Read → Write) does. The
-   * GeneratingIndicator watches this and rolls a new quip on each bump.
-   */
-  const rotationTick = computed(() => {
-    const parts = msg.value.parts
-    if (!parts) return 0
-    let tick = 0
-    let lastToolName: string | null = null
-    for (const p of parts) {
-      if (p.type !== 'tool-use') continue
-      if (p.toolName !== lastToolName) {
-        tick++
-        lastToolName = p.toolName
-      }
-    }
-    return tick
-  })
-
-  /**
-   * Derives structured progress from the streaming message's tool-use parts.
-   * Returns { kind: null } when no pending tool call is active (falls back to
-   * the animated random phrase in GeneratingIndicator).
-   */
-  const progressState = computed<ProgressState>(() => {
-    if (!msg.value.streaming) return { kind: null, total: 0, done: 0 }
-    const parts = msg.value.parts ?? []
-
-    const resultCallIds = new Set<string>()
-    for (const p of parts) {
-      if (p.type === 'tool-result' && p.callId) resultCallIds.add(p.callId)
-    }
-
-    type TU = Extract<ChatMessagePart, { type: 'tool-use' }>
-    const toolUses = parts.filter((p): p is TU => p.type === 'tool-use')
-
-    // Find the latest tool-use that has no matching result yet (currently active).
-    let latestPending: TU | null = null
-    for (let i = toolUses.length - 1; i >= 0; i--) {
-      const tu = toolUses[i]
-      if (!tu.callId || !resultCallIds.has(tu.callId)) {
-        latestPending = tu
-        break
-      }
-    }
-
-    // Nothing pending: every call has its result. Keep reporting edit progress
-    // while the most recent call was an edit, so the counter reads "3/3" in the
-    // gap before the next call (or the closing text) instead of flashing back
-    // to a random phrase — with results arriving sub-second, that gap is where
-    // the user actually sees the indicator.
-    const latest = latestPending ?? toolUses[toolUses.length - 1]
-    if (!latest) return { kind: null, total: 0, done: 0 }
-
-    const pendingKind = classifyToolUse(latest.toolName, latest.filePath)
-    if (!latestPending && pendingKind !== 'file-edit') return { kind: null, total: 0, done: 0 }
-
-    if (pendingKind === 'file-edit') {
-      const fileEdits = toolUses.filter(
-        (p) => classifyToolUse(p.toolName, p.filePath) === 'file-edit'
-      )
-      const done = fileEdits.filter((p) => p.callId && resultCallIds.has(p.callId)).length
-      return { kind: 'file-edits', total: fileEdits.length, done }
-    }
-
-    if (pendingKind === 'shell-cmd') return { kind: 'shell-cmd', total: 0, done: 0 }
-    return { kind: 'file-reads', total: 0, done: 0 }
-  })
-
   return {
     segments,
     renderedTextHtml,
     showParts,
     fallbackContentHtml,
     isRoundCollapsed,
-    rotationTick,
-    progressState,
     roundSummary
   }
-}
-
-/**
- * Classify a tool-use part into one of three progress categories:
- * - file-edit: part has a filePath (came from agent:file-edit events)
- * - shell-cmd: toolName matches bash/shell patterns (from agent:shell-cmd)
- * - file-reads: everything else (Read, Glob, Grep, etc.)
- */
-function classifyToolUse(
-  toolName: string,
-  filePath: string | undefined
-): 'file-edit' | 'shell-cmd' | 'file-reads' {
-  if (filePath !== undefined) return 'file-edit'
-  if (/bash|shell|execute|run/i.test(toolName)) return 'shell-cmd'
-  return 'file-reads'
 }
 
 export function roundSummary(parts: RoundInnerPart[]): string {
