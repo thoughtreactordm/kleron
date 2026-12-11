@@ -17,22 +17,22 @@ import type { ShortcutAction } from '@shared/shortcuts'
  * top of its own capture-phase handler (preserving ordering against the rest of
  * its shortcuts); `PopoutShell` registers it as a standalone capture listener.
  */
+export const COMMAND_PALETTE_MODES: ReadonlyArray<readonly [ShortcutAction, CommandPaletteMode]> = [
+  ['commandPalette.toggle', 'command'],
+  ['commandPalette.fileSearch', 'file'],
+  ['commandPalette.terminalRun', 'terminal'],
+  ['commandPalette.chatRun', 'chat'],
+  ['commandPalette.f1', 'command']
+]
+
 export function useCommandPaletteShortcuts(): {
   handleKeydown: (e: KeyboardEvent) => boolean
 } {
   const { resolve } = useShortcuts()
   const palette = useCommandPaletteStore()
 
-  const MODES: ReadonlyArray<readonly [ShortcutAction, CommandPaletteMode]> = [
-    ['commandPalette.toggle', 'command'],
-    ['commandPalette.fileSearch', 'file'],
-    ['commandPalette.terminalRun', 'terminal'],
-    ['commandPalette.chatRun', 'chat'],
-    ['commandPalette.f1', 'command']
-  ]
-
   function handleKeydown(e: KeyboardEvent): boolean {
-    for (const [action, mode] of MODES) {
+    for (const [action, mode] of COMMAND_PALETTE_MODES) {
       const key = resolve(action)
       if (key && matchesNuxtShortcut(e, key)) {
         e.preventDefault()

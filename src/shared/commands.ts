@@ -1537,3 +1537,12 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'git:stash-pop': 'git.stashPop',
   'git:discard-all': 'git.discardAll'
 }
+
+/**
+ * Inverse of `COMMAND_SHORTCUT_MAP` (`ShortcutAction` → palette command ID).
+ * Used by the generic command-registry fallback in `useAppShortcuts` so any
+ * shortcut action with a palette command executes when bound.
+ */
+export const SHORTCUT_COMMAND_MAP: Partial<Record<ShortcutAction, string>> = Object.fromEntries(
+  Object.entries(COMMAND_SHORTCUT_MAP).map(([commandId, action]) => [action, commandId])
+) as Partial<Record<ShortcutAction, string>>

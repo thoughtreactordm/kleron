@@ -1,4 +1,5 @@
 import { useCommandRegistry } from '../useCommandRegistry'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -176,8 +177,21 @@ export function useGitCommands(): void {
     )
   )
 
-  // git:commit / git:create-branch / git:checkout-branch / git:merge /
-  // git:rebase / git:discard-all are intentionally NOT registered — they are
-  // intercepted by id in CommandPalette.vue, which collects input via its git
-  // sub-phase and calls the exported run* helpers above.
+  // Input/confirm git ops: in-palette selection intercepts them before cmd.action(),
+  // while keyboard shortcuts / external invocations open the palette directly into
+  // that git sub-phase.
+  const palette = useCommandPaletteStore()
+  for (const id of [
+    'git:commit',
+    'git:create-branch',
+    'git:checkout-branch',
+    'git:merge',
+    'git:rebase',
+    'git:discard-all'
+  ]) {
+    registerAction(id, () => {
+      if (noProject()) return
+      palette.openGitCommand(id)
+    })
+  }
 }
