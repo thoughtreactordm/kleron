@@ -182,11 +182,12 @@ export class KanbanService {
   }
 
   /**
-   * Auto-recreate a missing `.kleron/board.json` when `.kleron/board/*.md` card
-   * files already exist on disk (e.g. after git deleted an excluded `board.json`),
-   * preserving any custom column statuses found in the surviving cards.
+   * Synthesize a `KanbanBoard` from surviving `.kleron/board/*.md` card files when
+   * `board.json` is missing on disk (e.g. after git deleted an excluded `board.json`
+   * with no mirror available). Pure read unless `persist: true` is passed — keeps
+   * background readers (`ProjectModelService`, watchers) free of side-effect writes.
    */
-  private async recoverMissingBoardFile(): Promise<KanbanBoard> {
+  private async synthesizeBoardFromCards(opts?: { persist?: boolean }): Promise<KanbanBoard> {
     const columns: KanbanColumn[] = DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     const knownIds = new Set(columns.map((c) => c.id))
     let files: string[] = []
@@ -212,18 +213,18 @@ export class KanbanService {
       }
     }
     const board: KanbanBoard = { version: KANBAN_BOARD_VERSION, columns }
-    await this.writeBoard(board)
-    // If workstreams.json vanished alongside board.json (e.g. git wipe with no mirror),
-    // rebuild workstream entries from surviving card frontmatter as well.
-    try {
-      workstreamService.forRoot(this.root()).recoverFromBoardCardsIfMissing()
-    } catch {
-      // Best-effort workstream recovery; board recovery already succeeded.
+    if (opts?.persist) {
+      await this.writeBoard(board)
+      try {
+        workstreamService.forRoot(this.root()).recoverFromBoardCardsIfMissing()
+      } catch {
+        // Best-effort workstream recovery; board recovery already succeeded.
+      }
+      console.warn('[kanban:recovery] recreated missing board.json from existing cards on disk', {
+        root: this.root(),
+        cardCount: files.length
+      })
     }
-    console.warn('[kanban:recovery] recreated missing board.json from existing cards on disk', {
-      root: this.root(),
-      cardCount: files.length
-    })
     return board
   }
 
@@ -238,7 +239,7 @@ export class KanbanService {
 
   private async initNow(options?: KanbanInitOptions): Promise<KanbanBoard> {
     if ((await statOrNull(this.boardFilePath())) !== null) return this.readBoard()
-    if (await this.hasOrphanCardFiles()) return this.recoverMissingBoardFile()
+    if (await this.hasOrphanCardFiles()) return this.synthesizeBoardFromCards({ persist: true })
     const storage = options?.storage ?? defaultBoardStorageResolver()
     await applyBoardGitExclude(this.root(), storage)
     await fs.mkdir(this.cardsDir(), { recursive: true })
@@ -252,7 +253,7 @@ export class KanbanService {
 
   /** Initialize lazily on first write so agents never have to call an init tool. */
   private async ensureInitialized(): Promise<void> {
-    if (!(await this.isInitialized())) await this.initNow()
+    if ((await statOrNull(this.boardFilePath())) === null) await this.initNow()
   }
 
   // ── Board read/write ───────────────────────────────────────────────────────
@@ -272,7 +273,7 @@ export class KanbanService {
         if (healed !== null) {
           raw = healed
         } else if (await this.hasOrphanCardFiles()) {
-          return this.recoverMissingBoardFile()
+          return this.synthesizeBoardFromCards()
         } else {
           throw err
         }

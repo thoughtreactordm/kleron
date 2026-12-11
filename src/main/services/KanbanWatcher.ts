@@ -13,7 +13,7 @@ import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { spacesWithPmRoot } from './projectState'
-import { detectAndHealGitWipe } from './BoardBackupService'
+import { detectAndHealGitWipe, mirrorDirFor } from './BoardBackupService'
 import {
   KANBAN_CHANGED_CHANNEL,
   KLERON_DIR,
@@ -24,6 +24,8 @@ export class KanbanWatcher {
   private watcher: FSWatcher | null = null
   private root: string | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
+  private sawUnlink = false
+  private generation = 0
   private readonly listeners = new Set<() => void>()
 
   /** `broadcast: false` for a main-only watch (Familiar's board events on another project). */
@@ -48,10 +50,16 @@ export class KanbanWatcher {
       ignored: /(^|[/\\])\.[^/\\]+\.tmp$/
     })
     const onChange = (): void => this.emitDebounced()
-    this.watcher.on('add', onChange).on('change', onChange).on('unlink', onChange)
+    const onUnlink = (): void => {
+      this.sawUnlink = true
+      this.emitDebounced()
+    }
+    this.watcher.on('add', onChange).on('change', onChange).on('unlink', onUnlink)
   }
 
   stop(): void {
+    this.generation++
+    this.sawUnlink = false
     this.watcher?.close()
     this.watcher = null
     this.root = null
@@ -65,22 +73,33 @@ export class KanbanWatcher {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
-      void this.flushChange()
+      const root = this.root
+      if (!root) return
+      const shouldHeal = this.sawUnlink && mirrorDirFor(root) !== null
+      this.sawUnlink = false
+      if (!shouldHeal) {
+        this.deliverChange(root, false)
+        return
+      }
+      const gen = this.generation
+      void this.healAndDeliver(root, gen)
     }, 150)
   }
 
-  private async flushChange(): Promise<void> {
-    const root = this.root
-    if (!root) return
+  private async healAndDeliver(root: string, gen: number): Promise<void> {
     // If an external git checkout/merge/pull deleted excluded board files, heal
     // them from the git-immune mirror BEFORE notifying the renderer so the UI
     // never flashes "Initialize Board" or loses cards/workstreams.
     const healed = await detectAndHealGitWipe(root).catch(() => null)
-    if (this.root !== root) return
+    if (this.generation !== gen || this.root !== root) return
+    this.deliverChange(root, Boolean(healed?.restoredWorkstreams))
+  }
+
+  private deliverChange(root: string, restoredWorkstreams: boolean): void {
     if (this.opts.broadcast !== false) {
       const spaces = spacesWithPmRoot(root)
       broadcast(KANBAN_CHANGED_CHANNEL, spaces)
-      if (healed?.restoredWorkstreams) {
+      if (restoredWorkstreams) {
         broadcast(WORKSTREAMS_CHANGED_CHANNEL, spaces)
       }
     }

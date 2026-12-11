@@ -153,9 +153,13 @@ describe('BoardBackupService — git-wipe protection & auto-recovery', () => {
 
     expect(await kbSvc.isInitialized()).toBe(true)
 
+    // Pure read shows all surviving cards without forcing "Initialize Board".
     const snap = await kbSvc.getBoard()
     expect(snap).not.toBeNull()
     expect(snap!.cards.map((c) => c.taskId)).toEqual([card.taskId])
+
+    // Explicit init/repair persists board.json and reconstructs workstreams.json from cards.
+    await kbSvc.init()
     expect(fs.existsSync(path.join(repoDir, '.kleron', 'board.json'))).toBe(true)
 
     const recoveredWs = wsSvc.readStore()
