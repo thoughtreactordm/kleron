@@ -8,6 +8,19 @@ Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-
 
 > **Downloads:** there are no packaged releases yet. Release builds are being set up and will appear on [GitHub Releases](https://github.com/thoughtreactordm/kleron/releases). Until then, [build from source](#building-from-source).
 
+## Quick start
+
+**Prerequisites:** Node.js 24+ (Node 26 recommended), npm, Git
+
+```bash
+git clone https://github.com/thoughtreactordm/kleron.git
+cd kleron
+npm install
+npm run dev
+```
+
+The app opens in development mode. For speech features, see [Building from source](#building-from-source) below.
+
 ## What you get
 
 **Work the way the task needs**
