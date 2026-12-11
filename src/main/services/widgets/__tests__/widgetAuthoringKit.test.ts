@@ -107,7 +107,9 @@ describe('kleron-widget.d.ts matches the real SDK', () => {
     return `const probe: Record<keyof ${typeName}, true> = { ${keys.map((k) => `${JSON.stringify(k)}: true`).join(', ')} }\nexport {}`
   }
 
-  it('declares exactly the v2 SDK members', () => {
+  // Each call to diagnostics() creates a fresh TypeScript program; these two
+  // tests run several probes and sit near Vitest's 5s default under CI load.
+  it('declares exactly the v2 SDK members', { timeout: 30_000 }, () => {
     const { kleron } = bootSdk(2, true)
     const top = Object.keys(kleron)
     expect(diagnostics(probeFor('KleronWidget.SdkV2', top))).toEqual([])
@@ -119,7 +121,7 @@ describe('kleron-widget.d.ts matches the real SDK', () => {
     expect(diagnostics(probeFor("KleronWidget.Sdk['fs']", fs))).toEqual([])
   })
 
-  it('declares exactly the v3 SDK members', () => {
+  it('declares exactly the v3 SDK members', { timeout: 30_000 }, () => {
     const { kleron } = bootSdk(3, true)
     const top = Object.keys(kleron)
     expect(diagnostics(probeFor('KleronWidget.SdkV3', top))).toEqual([])
