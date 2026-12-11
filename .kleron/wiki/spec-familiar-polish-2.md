@@ -1,23 +1,24 @@
 ---
-title: 'Spec: Familiar Polish — Voice, Avatars, Rail & Library'
+title: 'Spec: Familiar Polish — Voice, Avatars, Rail, Library & Playbook Memory'
 created: '2026-12-11T00:35:00.000Z'
-updated: '2026-12-11T02:11:00.000Z'
+updated: '2026-12-11T16:55:00.000Z'
 ---
-# Spec: Familiar Polish — Voice, Avatars, Rail & Library
+# Spec: Familiar Polish — Voice, Avatars, Rail, Library & Playbook Memory
 
-**Status:** Draft — Design Locked, 2026-12-10.  
+**Status:** Draft — Design Locked, 2026-12-11.  
 **Source:** [[0-29-0-bug-fixes-tweaks-and-qol]] (Enhancements → More Familiar Polish).  
-**Related:** [[spec-familiar-conversational-feed]], [[spec-familiar-avatar]], [[spec-familiar-squad]], [[spec-artifacts]], [[spec-hub]].
+**Related:** [[spec-familiar-conversational-feed]], [[spec-familiar-avatar]], [[spec-familiar-squad]], [[spec-settings-squad]], [[spec-artifacts]], [[spec-hub]].
 
 ---
 
 ## 1. Why
 
-Even after WS54 ([[spec-familiar-conversational-feed]]), four concrete rough edges remain:
+Even after WS54 ([[spec-familiar-conversational-feed]]), five concrete rough edges remain:
 1. **Still feels like sharing info cards, not chatting:** Job completion lines and Squad prompts still produce report-style headers and prominent metadata badge strips rather than natural teammate messages with quiet receipts.
 2. **Small avatars look blurry/pixelated:** Across the 31 `<FamiliarAvatar>` tags (24 files), two compounding issues make small avatars read poorly: (a) **14 call sites explicitly pass `:badge="false"`** — including `FamiliarTile.vue:46` (`30px`), `HubSquadRow.vue:29` (`20px`), `ParkedJobsPopover.vue:35` (`20px`), `SquadResumeModal.vue:21` (`24px`), `FamiliarPeek.vue:12` (`28px`), and `FamiliarThreadPopover.vue:68` (`30px`) — bypassing the `size <= 32` circular crop and shrinking the full 108×108 silhouette down; and (b) `avatar.css:12–21` applies a 3D `perspective()` + `rotateX`/`rotateY` transform to **every** `svg.fam` unconditionally (`260px`, and `220px` for badges), causing Chromium to rasterize the SVG as a 3D layer and soften thin strokes at small sizes.
 3. **Spaces side rail is cramped:** `SpacesStrip.vue` (`w-13` / 52px) renders `FamiliarTile` at `30px` with `:badge="false"` (`FamiliarTile.vue:45–46`) and `:gaze="160"`, so the uncropped head shrinks inside the 30px box and blurs under the 3D transform, reading smaller and fuzzier than `SpaceTile` icons.
 4. **Familiars can't curate a persistent Library:** Familiars can call `kleron_wiki_create` / `kleron_create_artifact`, but they have no concept of "my managed docs & artifacts" — so they create duplicates, can't track living briefs/playbooks across sessions, and users have nowhere to browse a Familiar's body of work.
+5. **Autonomous `SquadMemory` notes overlap Playbooks, `AGENTS.md`, and Library while introducing drift:** The 50-entry markdown note store (`~/.kleron/familiars/memory/`) has structural failure modes — repo-path keys are never passed by `SquadHost.jobMemory()`, non-card jobs drop all keyed notes, `usedAt` only increments on `kleron_squad_recall` (causing concise one-line rules to be flagged for retirement after 20 jobs), and autonomous end-of-job reflection creates stale clutter outside git. With FP4's Familiar Library covering living docs, `AGENTS.md`/wiki covering repo conventions, and `<id>.md` Playbooks covering per-Familiar behavior, replacing `SquadMemory` with a single shared `you.md` plus approval-gated playbook/doc edit proposals removes an entire redundant persistence layer and eliminates the planned Hub Memory UI redesign ([[spec-settings-squad]] SQ5).
 
 ---
 
@@ -29,6 +30,7 @@ Even after WS54 ([[spec-familiar-conversational-feed]]), four concrete rough edg
 | **FP2** | **Crisp small avatars + two-tier rule** | Ship both root fixes together: (1) disable the `perspective()` / `rotateX` / `rotateY` transform (and cursor gaze) whenever `badge` is active or `size < 44`, and add a crisp ring to badges; (2) audit all 31 `<FamiliarAvatar>` tags (especially the 14 sites explicitly overriding `:badge="false"`) under one rule: **large surfaces (`≥ 44px`)** render the full portrait (`badge: false`), **compact surfaces (`≤ 36px`)** render the zoomed circular badge (`badge: true`). Raise `renderAvatar.ts` badge threshold from `≤ 32` to `≤ 36`. |
 | **FP3** | **Spaces rail — fix badge & crispness before widening** | Ship FP2's transform + circular badge fix on `FamiliarTile` first and re-judge the 52px rail. Only if it still reads cramped, build the interactive mock (`scripts/mocks/spaces-rail/`) comparing the current `w-13` (52px) with crisp circular badge vs `w-16` (64px) vs `w-18` (72px), and `SpaceTile` visual balance, before changing the production strip width. Widening takes horizontal space from every user. |
 | **FP4** | **Hybrid Bot Library** | Each Familiar owns a **Library** covering **both**: (a) **Managed Space Docs** — space Wikis (`.kleron/wiki/`) and Artifacts (`.kleron/artifacts/`) created or claimed by that Familiar (recorded in `squad.db` + lightweight `managedBy` metadata), and (b) **Personal Cross-Space Library** — docs/artifacts owned by the Familiar across spaces under `<userData>/squad/library/<familiarId>/` (or `.kleron/squad-library/`). Surfaced in a **Library** tab on the Familiar's popover/Hub view + MCP tools so Familiars update existing docs in place instead of duplicating. |
+| **FP5** | **Shared `you.md` & Playbook Edit Proposals (Retire `SquadMemory`)** | Retire the 50-entry `SquadMemory` store, `kleron_squad_remember` / `kleron_squad_recall`, autonomous end-of-job reflection nudges, and `SquadMemoryList.vue`. Replace with: (a) a single shared **`~/.kleron/familiars/you.md`** ("About you") file always loaded into job briefs and thread steers, (b) **`kleron_squad_propose_edit`** letting a Familiar propose diff-previewed edits to its own Playbook body (`<id>.md`, never frontmatter) or `you.md` — always gated by user approval via a `doc-edit` ask (one-click **Apply** in *Needs you* or inline after **Teach**), and (c) **Library (FP4)** + **`AGENTS.md`/wiki** for living docs and repo conventions. **Jev routing memory** (`squad_routes` / `squadRouteJev.ts`) stays untouched. |
 
 ---
 
@@ -140,7 +142,7 @@ Exposed to Familiar chats/jobs (auto-allowed for reads; writes inherit existing 
 2. `kleron_familiar_library_save({ scope: 'space' | 'personal', kind: 'wiki' | 'artifact', refKey?, title, body, artifactType?, summary?, tags? })` — creates or **updates in place** if `refKey` matches an existing library item, returning the canonical `id` and `refKey`.
 3. `kleron_familiar_library_claim({ scope: 'space', kind: 'wiki' | 'artifact', refKey, summary?, tags? })` — registers an already-created space wiki/artifact into the Familiar's managed library.
 4. `kleron_familiar_library_remove({ id, deleteFile?: boolean })` — unregisters from library (optionally deleting personal files; never deletes repo files without explicit approval).
-- **Automatic context awareness:** `withMemory` (`jobBrief.ts`) and `threadSteer` (`squadThreads.ts`) include a compact `## Your Library (N items)` title+key index (capped at top 15 pinned/recent items) so the Familiar always knows what docs it manages and updates them instead of creating duplicates.
+- **Automatic context awareness:** `jobBrief.ts` and `squadThreads.ts` include a compact `## Your Library (N items)` title+key index (capped at top 15 pinned/recent items) so the Familiar always knows what docs it manages and updates them instead of creating duplicates.
 
 ### 6.4 Library UI
 - **FamiliarThreadPopover.vue & Hub Familiar view:** Add a clean `Chat | Library` segmented toggle (`UTabs`) in the Familiar header.
@@ -152,7 +154,61 @@ Exposed to Familiar chats/jobs (auto-allowed for reads; writes inherit existing 
 
 ---
 
-## 7. Proposed Workstream & Card Cut
+## 7. Part E — Shared `you.md`, Playbook Edit Proposals & Memory Retirement (FP5)
+
+### 7.1 Shared `you.md` ("About you") (`src/main/familiar/squad/aboutYou.ts`)
+- **Storage:** One plain markdown file at `~/.kleron/familiars/you.md` (no required YAML frontmatter). Created lazily with a short `# About you` starter header the first time the user clicks **Edit file** or accepts a `target: 'you'` proposal.
+- **Read & budget:** Async `read()` + synchronous `readCached()` snapshot (same non-blocking event-loop pattern `SquadMemory` used for `threadSteer`). Prompt injection caps at `ABOUT_YOU_MAX_CHARS = 4_000` (~1k tokens) with a clean truncation note if exceeded.
+- **Non-destructive one-time migration:** On first load, if `~/.kleron/familiars/you.md` does not exist and `~/.kleron/familiars/memory/you/*.md` contains legacy entries, fold them into `you.md` as markdown bullets (`- <summary>` + indented body when present). Leave `~/.kleron/familiars/memory/` untouched on disk as a backup — never delete legacy user files automatically.
+- **Injection:**
+  - **Job briefs (`jobBrief.ts`):** Replace `## Memory` with `## About you` (omitted when `you.md` is empty/starter-only). Remove the autonomous `## Before you finish` memory-writing nudge and the 20-job unused-entry retirement list completely.
+  - **Hub threads (`squadThreads.ts`):** Replace `Your memory:` with `About the owner:` (from `you.md`). Tell the Familiar concisely: when the owner teaches a lasting preference or workflow rule, call `kleron_squad_propose_edit` (`target: 'playbook'` for this Familiar's behavior, `target: 'you'` for cross-squad owner preferences); for living docs use `kleron_familiar_library_save`; for repo conventions propose an edit to `AGENTS.md`/`CLAUDE.md`.
+
+### 7.2 Playbook & `you.md` Edit Proposals (`kleron_squad_propose_edit`)
+- **Tool (`src/main/kleron-tools/squad.ts`, `gate.ts`, `curatedKleronToolNames.ts`):** Replace `kleron_squad_remember` and `kleron_squad_recall` with a single tool `kleron_squad_propose_edit` (gated to squad jobs & Familiar threads):
+  - `target: 'playbook' | 'you'` — `'playbook'` targets the calling Familiar's own playbook body (`~/.kleron/familiars/<id>.md`), never its YAML frontmatter (`on`, `triggers`, `agent`, `code`, etc.); `'you'` targets `~/.kleron/familiars/you.md`.
+  - `op: 'append' | 'replace'`
+    - `append`: appends `content` under `section` (`## <section>`, creating the section at the end of the playbook if absent, or appending to the end of `you.md`).
+    - `replace`: replaces an exact existing `find` substring with `content` (empty `content` deletes the matched snippet). Validated at proposal time — if `find` is missing or matches multiple locations, returns a clear tool error so the Familiar can re-read and refine.
+  - `summary: string` — required one-line description shown in *Needs you*, thread lines, and chat-app mirrors.
+- **Always approval-gated (`SquadAsk` `kind: 'doc-edit'`):**
+  ```ts
+  | {
+      kind: 'doc-edit'
+      target: 'playbook' | 'you'
+      op: 'append' | 'replace'
+      summary: string
+      section?: string
+      find?: string
+      content: string
+      before?: string   // concise snippet shown in diff preview (replace)
+      after: string     // concise snippet shown in diff preview
+    }
+  ```
+  - Deduplicates open `doc-edit` asks on `(familiar, target, op, section ?? '', content.trim())`.
+  - **On Apply (`squadHostAsks.ts`):**
+    - `target === 'playbook'`: applies via `SquadRoster.editPlaybook(familiarId, ...)` — splits frontmatter from body, edits body only, re-validates via `parseFamiliarFile`, writes atomically, reloads roster, and broadcasts `squad:changed`.
+    - `target === 'you'`: applies via `SquadAboutYou.applyEdit(...)`, writes atomically, updates cache, and broadcasts `squad:changed`.
+    - If `replace`'s `find` snippet no longer matches because the file was edited in the meantime, fails cleanly with an actionable error telling the user to open the file or ask the Familiar to re-propose.
+  - **Legacy SQLite resilience:** Keep a read-only display fallback in `squadStatus.ts`, `squadAskBatch.ts`, and `squadConnector.ts` for any historical closed `kind: 'memory'` ask rows in `squad.db` so existing installs never error on old rows.
+
+### 7.3 UI & Retirement Cleanup
+- **Inline & Hub Ask UI (`HubSquadAsk.vue`, `SquadAskQuickActions.vue`, `squadAskBatch.ts`):**
+  - Render `doc-edit` asks with clear target heading (`Update <Name>'s playbook` / `Update About you`), summary line, and a compact inline diff preview (`- before` / `+ after`).
+  - Actions: primary **`Apply to playbook`** / **`Update About you`** + **`Dismiss`** (batched: **`Apply all (N)`** / **`Dismiss all`**).
+- **Conversational Feed & `Teach` Loop (`SquadFeedbackBar.vue`, `squadFeed.ts`, `AgentMessage.vue`, `liveActivity.ts`):**
+  - `Teach` placeholder: `"Tell <Name> what to do differently or add to its playbook…"`.
+  - `squadFeed.ts`: replace `memorySaved` with `editProposed` (detecting successful `kleron_squad_propose_edit`) so the reply displays a quiet `Proposed playbook edit` / `Proposed About you edit` chip right above the one-click Apply ask card.
+  - `liveActivity.ts`: replace `kleron_squad_remember` / `kleron_squad_recall` matchers with `kleron_squad_propose_edit`.
+- **Settings → Squad (`SettingsSquad.vue`, `useSettingsSearch.ts`, `squadListMain.ts`, `preload/domains/squad.ts`, `shared/ipc/contract.ts`):**
+  - Remove `SquadMemoryList.vue`, `squad:memory`, `squad:forget-memory`, `SquadMemory.ts`, `memoryFile.ts`, and `squadMemory.test.ts`.
+  - Add `squad:about-you-file` IPC (mirrors `squad:domain-file`, ensuring starter `you.md` exists and returning its path).
+  - Replace `<SquadMemoryList />` in `SettingsSquad.vue` with a compact Nuxt UI `UCard` **"About you"** with an **Edit `you.md`** button (opens in editor via `useOpenSquadFile`) and a one-line explanation: *"Shared preferences every Familiar reads. Individual rules live in each Familiar's playbook; living docs live in its Library."*
+- **Unchanged:** **Jev routing memory** (`squadRouteJev.ts`, `squad_routes` table) remains completely intact.
+
+---
+
+## 8. Proposed Workstream & Card Cut
 
 Suggested Workstream: **WS60 — Familiar Polish 2.0** (integration branch: `ws60/integration` cut from `0-29-0/integration`, card branches `ws60/<slug>`).
 
@@ -164,3 +220,5 @@ Suggested Workstream: **WS60 — Familiar Polish 2.0** (integration branch: `ws6
 | 3 (after 3) | **WS60-4: Apply signed-off Spaces side rail sizing** | `SpacesStrip.vue`, `SpaceTile.vue`, `FamiliarTile.vue`, `SpacesStripShell.vue` |
 | 2 (parallel) | **WS60-5: Hybrid Familiar Library storage, service & MCP tools** | `017_familiar_library.sql`, `FamiliarLibraryService.ts`, `kleron-tools/familiarLibrary.ts`, `jobBrief.ts` / `squadThreads.ts` index injection, IPC + tests |
 | 3 (after 5) | **WS60-6: Familiar Library UI (Popover, Hub & Peek)** | `FamiliarLibraryView.vue`, `FamiliarThreadPopover.vue` `Chat | Library` tabs, Hub Familiar view, `FamiliarPeek.vue`, open/promote-to-space actions + DOM tests |
+| 4 (after 1, 5) | **WS60-7: Shared `you.md`, `kleron_squad_propose_edit` backend & `SquadMemory` retirement** | `aboutYou.ts` (incl. `memory/you/` migration), `SquadRoster.editPlaybook`, `doc-edit` ask flow & IPC, `kleron_squad_propose_edit` MCP tool, `jobBrief.ts` / `squadThreads.ts` prompt switch, retire `SquadMemory.ts` / `memoryFile.ts` + unit tests |
+| 5 (after 7) | **WS60-8: Playbook & `you.md` proposal UI (diff preview, Teach loop & Settings cleanup)** | `HubSquadAsk.vue`, `SquadAskQuickActions.vue`, `SquadFeedbackBar.vue`, `AgentMessage.vue`, `SettingsSquad.vue` ("About you" card replacing `SquadMemoryList.vue`), `useSettingsSearch.ts` + DOM tests |
