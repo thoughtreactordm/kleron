@@ -1,5 +1,8 @@
+import { app } from 'electron'
 import { DIAG_CHANNELS, sanitizeReport, truncateText } from '@shared/diagnostics'
+import { buildBugReportBundle } from '../diagnostics/bugReportBundle'
 import { getDiagnosticsLog, rawConsole } from '../diagnostics/mainDiagnostics'
+import { settingsService } from '../services/SettingsService'
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /** Tags that are worth a terminal line even at info level — they are the reload timeline. */
@@ -34,4 +37,19 @@ export function registerDiagnosticsHandlers(): void {
   )
 
   handleIpc(DIAG_CHANNELS.LOG_PATH, () => getDiagnosticsLog().filePath)
+
+  handleIpc(DIAG_CHANNELS.CAPTURE_BUG_REPORT, (_event, input) =>
+    buildBugReportBundle({
+      log: getDiagnosticsLog(),
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron,
+      platform: process.platform,
+      arch: process.arch,
+      experienceMode: settingsService.get('experience.mode'),
+      activePanel: input?.activePanel,
+      workspacePaths: input?.workspacePaths,
+      error: input?.error,
+      tailLines: input?.tailLines
+    })
+  )
 }

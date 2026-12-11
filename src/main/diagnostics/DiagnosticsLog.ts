@@ -25,9 +25,10 @@ export interface DiagnosticsLogOptions {
   ringSize?: number
   /**
    * When false, the constructor never touches disk (no `logs/` dir, no stat)
-   * and `record()` is a no-op — the diagnostics "off" state. `dump()` still
-   * works, returning an empty ring, and `filePath` still reports the would-be
-   * path. Default true.
+   * and `record()` skips file appends — the diagnostics "off" state. The
+   * bounded in-memory ring still populates so `dump()` and bug reports have
+   * recent entries even in packaged builds (`diagnostics.mode: 'auto'`).
+   * `filePath` still reports the would-be path. Default true.
    */
   enabled?: boolean
 }
@@ -114,7 +115,6 @@ export class DiagnosticsLog {
       ...(typeof input.epoch === 'string' ? { epoch: input.epoch } : {}),
       ...(typeof input.hmr === 'number' ? { hmr: input.hmr } : {})
     }
-    if (!this.enabled) return entry
     this.ring.push(entry)
     if (this.ring.length > this.ringSize) {
       const over = this.ring.length - this.ringSize

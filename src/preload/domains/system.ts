@@ -1,5 +1,6 @@
 import { invokeIpc, sendIpc, sendSyncIpc, onIpc } from '../ipc'
 import type { ArtifactOpenPayload } from '@shared/artifacts'
+import type { BugReportCaptureInput } from '@shared/bugReport'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type { DiagReport } from '@shared/diagnostics'
 import type { NotificationTarget, NotificationToast, NotifyRequest } from '@shared/notifications'
@@ -70,6 +71,8 @@ export const systemApi = {
   diagReportSync: (report: DiagReport): boolean => sendSyncIpc('diag:reportSync', report),
   diagDump: (limit?: number) => invokeIpc('diag:dump', limit),
   diagLogPath: () => invokeIpc('diag:logPath'),
+  diagCaptureBugReport: (input?: BugReportCaptureInput) =>
+    invokeIpc('diag:captureBugReport', input),
   /** An agent tool needs the Preview panel shown (WS18-7): reveal it without taking focus. */
   onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void): (() => void) =>
     onIpc('kleron:open-preview', callback),

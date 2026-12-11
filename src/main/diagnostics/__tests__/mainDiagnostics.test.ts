@@ -97,16 +97,31 @@ describe('installMainDiagnostics — consoleTee', () => {
     expect(tags).toContain('explicit')
   })
 
-  it('mode off disables the JSONL sink outright — no logs directory, dump stays empty', async () => {
+  it('mode off disables the disk sink and console tee, while explicit records still populate the ring', async () => {
     settingsMock = { mode: 'off', consoleTee: true }
     const { getDiagnosticsLog } = await installFresh()
     const diag = getDiagnosticsLog()
 
     console.log('never recorded')
-    diag.record({ src: 'main', level: 'info', tag: 'explicit', msg: 'also dropped' })
+    diag.record({ src: 'main', level: 'error', tag: 'explicit', msg: 'buffered in ring' })
 
     expect(fs.existsSync(path.join(dir, 'logs'))).toBe(false)
-    expect(diag.dump().entries).toEqual([])
+    expect(diag.writable).toBe(false)
+    expect(diag.dump().entries.map((e) => e.tag)).toEqual(['explicit'])
+  })
+
+  it('auto in a packaged build skips disk writes while keeping the ring populated for bug reports', async () => {
+    isPackagedMock = true
+    settingsMock = { mode: 'auto', consoleTee: true }
+    const { getDiagnosticsLog } = await installFresh()
+    const diag = getDiagnosticsLog()
+
+    diag.record({ src: 'renderer', level: 'error', tag: 'vue:error', msg: 'boom in packaged' })
+
+    expect(fs.existsSync(path.join(dir, 'logs'))).toBe(false)
+    expect(diag.writable).toBe(false)
+    expect(diag.dump().entries).toHaveLength(1)
+    expect(diag.dump().entries[0]).toMatchObject({ tag: 'vue:error', msg: 'boom in packaged' })
   })
 })
 

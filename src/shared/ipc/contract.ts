@@ -36,6 +36,7 @@ import type {
   ArtifactVersionContent,
   ArtifactVersionRef
 } from '../artifacts'
+import type { BugReportBundle, BugReportCaptureInput } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
 import type {
   ChatCreateTarget,
@@ -284,6 +285,7 @@ export interface IpcInvokeMap {
   }
   'diag:dump': (limit?: number) => DiagDump
   'diag:logPath': () => string
+  'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
   // fs
   'fs:readDirectory': (dirPath: string) => Array<{
     name: string
