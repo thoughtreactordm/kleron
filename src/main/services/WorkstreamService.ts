@@ -24,6 +24,7 @@ import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
 import { parse as parseFrontmatter } from '../util/frontmatter'
+import { mirrorWriteWorkstreamsSync, readMirroredWorkstreamsSync } from './BoardBackupService'
 import { getPmRoot } from './projectState'
 import {
   DEFAULT_WORKSTREAM_CONFIG,
@@ -124,8 +125,23 @@ export class WorkstreamService {
     try {
       raw = fs.readFileSync(this.storeFilePath(), 'utf8')
     } catch {
-      // workstreams.json not created yet: empty registry until the first mutation
-      return { version: WORKSTREAM_STORE_VERSION, workstreams: [] }
+      // workstreams.json missing: restore immediately from the git-immune mirror if present.
+      const mirrored = readMirroredWorkstreamsSync(this.root())
+      if (mirrored !== null) {
+        try {
+          fs.mkdirSync(path.dirname(this.storeFilePath()), { recursive: true })
+          atomicWrite(this.storeFilePath(), mirrored)
+          console.warn('[kanban:recovery] restored missing workstreams.json from mirror', {
+            root: this.root()
+          })
+          raw = mirrored
+        } catch {
+          raw = mirrored
+        }
+      } else {
+        // workstreams.json not created yet: empty registry until the first mutation
+        return { version: WORKSTREAM_STORE_VERSION, workstreams: [] }
+      }
     }
     let parsed: unknown
     try {
@@ -206,8 +222,82 @@ export class WorkstreamService {
   }
 
   private writeStore(store: WorkstreamStore): void {
+    const json = JSON.stringify(store, null, 2) + '\n'
     fs.mkdirSync(path.dirname(this.storeFilePath()), { recursive: true })
-    atomicWrite(this.storeFilePath(), JSON.stringify(store, null, 2) + '\n')
+    atomicWrite(this.storeFilePath(), json)
+    mirrorWriteWorkstreamsSync(this.root(), json)
+  }
+
+  /**
+   * Last-resort recovery invoked when `board.json` itself vanished alongside
+   * `workstreams.json` and no mirror exists yet: rebuild minimal workstream
+   * entries from surviving `.kleron/board/*.md` frontmatter so existing
+   * workstream groupings and counters never disappear silently.
+   */
+  recoverFromBoardCardsIfMissing(): WorkstreamStore | null {
+    if (fs.existsSync(this.storeFilePath())) return null
+    const mirrored = readMirroredWorkstreamsSync(this.root())
+    if (mirrored !== null) {
+      return this.readStore()
+    }
+    const cardsDir = path.join(this.root(), KLERON_DIR, KANBAN_CARDS_DIR)
+    let files: string[]
+    try {
+      files = fs.readdirSync(cardsDir).filter((f) => f.endsWith('.md'))
+    } catch {
+      // No cards directory on disk.
+      return null
+    }
+    const byTag = new Map<string, { cardCounter: number }>()
+    for (const file of files) {
+      try {
+        const raw = fs.readFileSync(path.join(cardsDir, file), 'utf8')
+        const { data } = parseFrontmatter(raw)
+        const tag = typeof data.workstream === 'string' ? data.workstream.trim() : ''
+        if (!tag) continue
+        const wsId = typeof data.workstreamId === 'string' ? data.workstreamId.trim() : ''
+        const numMatch = /-(\d+)$/.exec(wsId)
+        const seq = numMatch ? Number.parseInt(numMatch[1], 10) : 0
+        const existing = byTag.get(tag)
+        if (!existing) {
+          byTag.set(tag, { cardCounter: Number.isFinite(seq) && seq > 0 ? seq : 1 })
+        } else {
+          existing.cardCounter = Math.max(existing.cardCounter, seq)
+        }
+      } catch {
+        // Skip unreadable card files during recovery scan.
+      }
+    }
+    if (byTag.size === 0) return null
+    const sortedTags = [...byTag.keys()].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    )
+    const workstreams: Workstream[] = sortedTags.map((tag, idx) => ({
+      tag,
+      name: tag,
+      order: idx,
+      cardCounter: byTag.get(tag)!.cardCounter
+    }))
+    const effectiveConfig = this.resolveEffectiveGlobalConfig()
+    let nextOrdinal = computeNextWorkstreamOrdinal(sortedTags, effectiveConfig)
+    for (const tag of sortedTags) {
+      const m = /(\d+)$/.exec(tag)
+      if (m) {
+        const n = Number.parseInt(m[1], 10)
+        if (Number.isFinite(n) && n + 1 > nextOrdinal) nextOrdinal = n + 1
+      }
+    }
+    const store: WorkstreamStore = {
+      version: WORKSTREAM_STORE_VERSION,
+      nextOrdinal,
+      workstreams
+    }
+    this.writeStore(store)
+    console.warn('[kanban:recovery] reconstructed missing workstreams.json from board cards', {
+      root: this.root(),
+      workstreamCount: workstreams.length
+    })
+    return store
   }
 
   // ── Config resolution ────────────────────────────────────────────────────

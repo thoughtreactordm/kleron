@@ -69,6 +69,7 @@ import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { registerTrackerHandlers } from './ipc/trackerHandlers'
 import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
+import { setBoardMirrorBaseDirResolver } from './services/BoardBackupService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -308,6 +309,9 @@ app.whenReady().then(() => {
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
   registerTrackerHandlers()
+  // Git-immune local board mirror under `<userData>/board-mirrors` so branch
+  // checkouts / merges can never wipe locally-excluded boards or workstreams.
+  setBoardMirrorBaseDirResolver(() => path.join(app.getPath('userData'), 'board-mirrors'))
   // Resolve the effective workstream config from the live `workstreams.*`
   // settings (WorkstreamService stays settings-free; main owns the wiring).
   workstreamService.setGlobalConfigResolver(() => ({

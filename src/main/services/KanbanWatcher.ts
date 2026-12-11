@@ -13,7 +13,12 @@ import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { spacesWithPmRoot } from './projectState'
-import { KANBAN_CHANGED_CHANNEL, KLERON_DIR } from '../../shared/kanban'
+import { detectAndHealGitWipe } from './BoardBackupService'
+import {
+  KANBAN_CHANGED_CHANNEL,
+  KLERON_DIR,
+  WORKSTREAMS_CHANGED_CHANNEL
+} from '../../shared/kanban'
 
 export class KanbanWatcher {
   private watcher: FSWatcher | null = null
@@ -60,16 +65,31 @@ export class KanbanWatcher {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
-      if (this.opts.broadcast !== false && this.root) {
-        broadcast(KANBAN_CHANGED_CHANNEL, spacesWithPmRoot(this.root))
-      }
-      for (const listener of this.listeners) {
-        try {
-          listener()
-        } catch {
-          // One consumer must not prevent the remaining change listeners.
-        }
-      }
+      void this.flushChange()
     }, 150)
+  }
+
+  private async flushChange(): Promise<void> {
+    const root = this.root
+    if (!root) return
+    // If an external git checkout/merge/pull deleted excluded board files, heal
+    // them from the git-immune mirror BEFORE notifying the renderer so the UI
+    // never flashes "Initialize Board" or loses cards/workstreams.
+    const healed = await detectAndHealGitWipe(root).catch(() => null)
+    if (this.root !== root) return
+    if (this.opts.broadcast !== false) {
+      const spaces = spacesWithPmRoot(root)
+      broadcast(KANBAN_CHANGED_CHANNEL, spaces)
+      if (healed?.restoredWorkstreams) {
+        broadcast(WORKSTREAMS_CHANGED_CHANNEL, spaces)
+      }
+    }
+    for (const listener of this.listeners) {
+      try {
+        listener()
+      } catch {
+        // One consumer must not prevent the remaining change listeners.
+      }
+    }
   }
 }
