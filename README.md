@@ -8,6 +8,8 @@ Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-
 
 > **Downloads:** there are no packaged releases yet. Release builds are being set up and will appear on [GitHub Releases](https://github.com/thoughtreactordm/kleron/releases). Until then, [build from source](#building-from-source).
 
+![Kleron workspace](docs/images/kleron-hero.png)
+
 ## What you get
 
 **Work the way the task needs**
