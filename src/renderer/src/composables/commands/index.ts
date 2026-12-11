@@ -12,6 +12,7 @@ import { useWorkspaceCommands } from './useWorkspaceCommands'
 import { useSpacesCommands } from './useSpacesCommands'
 import { useKanbanCommands } from './useKanbanCommands'
 import { useOnboardingCommands } from './useOnboardingCommands'
+import { useBugReportCommands } from './useBugReportCommands'
 import { useWikiCommands } from './useWikiCommands'
 import { useProseCommands } from './useProseCommands'
 import { useArtifactCommands } from './useArtifactCommands'
@@ -30,6 +31,7 @@ export function registerAppCommands(): void {
   useSpacesCommands()
   useKanbanCommands()
   useOnboardingCommands()
+  useBugReportCommands()
   useWikiCommands()
   useProseCommands()
   useWikiOpenHandlers()

@@ -13,7 +13,8 @@ export const CONTEXT_CARD_ICONS: Record<ContextCardType, string> = {
   'widget-output': 'i-lucide-layout-grid',
   image: 'i-lucide-image',
   'pasted-text': 'i-lucide-clipboard-paste',
-  entity: 'i-lucide-table-properties'
+  entity: 'i-lucide-table-properties',
+  'bug-report': 'i-lucide-bug'
 }
 
 export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
@@ -27,7 +28,8 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'widget-output': 'Widget',
   image: 'Image',
   'pasted-text': 'Pasted Text',
-  entity: 'Record'
+  entity: 'Record',
+  'bug-report': 'Bug Report'
 }
 
 const EXCERPT_MAX_LINES = 8

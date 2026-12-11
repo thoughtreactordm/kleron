@@ -171,6 +171,12 @@ export interface SettingsSchema {
    */
   'diagnostics.consoleTee': boolean
 
+  // Bug reporting
+  /** GitHub repository (`owner/repo`) where bug reports are filed */
+  'bugReport.repo': string
+  /** Attach a compact Report action to unexpected error toasts */
+  'bugReport.showToastAction': boolean
+
   // Editor
   /** Font stack for the code editor */
   'editor.fontFamily': string

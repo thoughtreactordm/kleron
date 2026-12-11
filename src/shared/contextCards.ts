@@ -13,6 +13,8 @@ export type ContextCardType =
   | 'pasted-text'
   /** A kanban card or wiki doc a widget picked (`RecordRef` in `source.metadata.ref`, W6). */
   | 'entity'
+  /** Scrubbed diagnostics snapshot attached to a Bug Report chat (WS56-9). */
+  | 'bug-report'
 
 /**
  * Per-type default intent for pinned context cards (WS10-5).
@@ -29,7 +31,8 @@ export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
   'pasted-text': 'reference this',
   insight: 'reference this',
   'widget-output': 'reference this',
-  entity: 'reference this'
+  entity: 'reference this',
+  'bug-report': 'draft a bug report'
 }
 
 export interface ContextCardSource {

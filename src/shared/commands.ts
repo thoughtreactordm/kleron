@@ -1381,8 +1381,18 @@ const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
+const BUG_REPORT_SEEDS: CommandSeed[] = [
+  {
+    id: 'bugReport.open',
+    label: 'Report a Bug',
+    category: 'General',
+    icon: 'i-lucide-bug'
+  }
+]
+
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
+  ...BUG_REPORT_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,
@@ -1477,6 +1487,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'editor.toggleWordWrap': 'editor.toggleWordWrap',
   'editor.toggleLanguageServer': 'editor.toggleLanguageServer',
   'settings:open-mcp': 'settings.openMcp',
+  'bugReport.open': 'bugReport.open',
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
   'widgets:install': 'widgets.install',

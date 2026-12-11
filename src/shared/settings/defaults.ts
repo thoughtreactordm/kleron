@@ -48,6 +48,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'diagnostics.mode': 'auto',
   'diagnostics.consoleTee': true,
 
+  // Bug reporting
+  'bugReport.repo': 'thoughtreactordm/kleron',
+  'bugReport.showToastAction': true,
+
   // Editor
   'editor.fontFamily': 'Menlo, Courier New, monospace',
   'editor.fontSize': 14,

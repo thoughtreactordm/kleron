@@ -31,12 +31,13 @@ import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
+import { useBugReportStore } from '@renderer/stores/bugReport'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { registerBuiltinWidgets } from '@renderer/widgets/builtins'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
-import { notifyError } from '@renderer/utils/notifyError'
+import { notifyError, registerBugReportHandler } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useSignInAlerts } from './useProviderAccounts'
 import { useWikiPanel } from './useWikiPanel'
@@ -368,6 +369,12 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       useBackgroundTasksStore().init()
       useUsageStore().init()
       useSignInAlerts()
+      unsubscribers.push(
+        registerBugReportHandler(
+          (errorContext) => useBugReportStore().open(errorContext),
+          () => settingsStore.get('bugReport.showToastAction') !== false
+        )
+      )
       registerBuiltinWidgets()
       useWidgetStore().loadExternalWidgets()
       registerAppCommands()

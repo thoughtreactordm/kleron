@@ -27,7 +27,8 @@ const LABEL_MAP: Record<string, string> = {
   'widget-output': 'widget',
   image: 'image',
   'pasted-text': 'pasted text',
-  entity: 'record'
+  entity: 'record',
+  'bug-report': 'bug report'
 }
 
 /**

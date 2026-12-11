@@ -77,6 +77,7 @@ export type ShortcutAction =
   | 'project.openAlt'
   | 'settings.toggle'
   | 'settings.openMcp'
+  | 'bugReport.open'
   | 'appearance.toggleColorMode'
   | 'appearance.noctaliaSettings'
   | 'widgets.install'
@@ -446,7 +447,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // WS35-15: bindable but unbound by default. Both end a space, so they get no
   // key until the shortcut audit gives them one an accidental press can't hit.
   'spaces.suspendSpace': { default: '' },
-  'spaces.closeSpace': { default: '' }
+  'spaces.closeSpace': { default: '' },
+  // Bug reporting (WS56-9) — bindable; unbound by default
+  'bugReport.open': { default: '' }
 }
 
 /** Resolve the default binding for `action` on `platform` (`mac ?? default` on darwin). */

@@ -496,9 +496,9 @@ const OPEN_LOG_ACTION: NotifyErrorAction = {
   onClick: () => void openDiagnosticsLog()
 }
 
-function toastError(copy: ErrorToastCopy): void {
+function toastError(copy: ErrorToastCopy, error?: unknown): void {
   if (Date.now() < state.toastsQuietUntil) return
-  notifyError({ ...copy, actions: [OPEN_LOG_ACTION], budget: toastBudget })
+  notifyError({ ...copy, error, reportable: true, actions: [OPEN_LOG_ACTION], budget: toastBudget })
 }
 
 function installGlobals(kind: 'app' | 'popout'): void {
@@ -507,11 +507,12 @@ function installGlobals(kind: 'app' | 'popout'): void {
 
   window.addEventListener('error', (ev) => {
     send(windowErrorReport(ev, ctx()))
-    if (!isBenignError(ev.error, ev.message)) toastError(uncaughtErrorToast(ev.error, ev.message))
+    if (!isBenignError(ev.error, ev.message))
+      toastError(uncaughtErrorToast(ev.error, ev.message), ev.error)
   })
   window.addEventListener('unhandledrejection', (ev) => {
     send(rejectionReport(ev.reason, ctx()))
-    if (!isBenignError(ev.reason)) toastError(uncaughtErrorToast(ev.reason))
+    if (!isBenignError(ev.reason)) toastError(uncaughtErrorToast(ev.reason), ev.reason)
   })
   window.addEventListener('pagehide', () =>
     sendSync({ level: 'info', tag: 'page:unload', msg: kind, ...ctx() })
@@ -609,7 +610,7 @@ export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popo
     // prefix tells the main-side console forwarder this is already reported.
     console.error(`${DIAG_CONSOLE_PREFIX} vue error in <${name ?? '?'}> during ${info}:`, err)
     send(vueErrorReport(err, info, name, ctx()))
-    if (!isBenignError(err)) toastError(vueErrorToast(err, info, name))
+    if (!isBenignError(err)) toastError(vueErrorToast(err, info, name), err)
   }
 
   if (import.meta.env.DEV && opts.kind === 'app' && diagnosticsEnabled()) {

@@ -125,6 +125,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'general'
   },
 
+  // ── Bug Reporting ────────────────────────────────────────────────────────
+  {
+    key: 'bugReport.repo',
+    label: 'Bug Report Repository',
+    valueType: 'string',
+    default: 'thoughtreactordm/kleron',
+    description: 'GitHub repository (owner/repo) where bug reports are filed.',
+    group: 'general',
+    tier: 'ungated' // target repository slug for bug reports across all experience modes
+  },
+  {
+    key: 'bugReport.showToastAction',
+    label: 'Show Report Action on Error Toasts',
+    valueType: 'boolean',
+    default: true,
+    description: 'Attach a Report button to unexpected error notifications.',
+    group: 'general',
+    tier: { min: 'lite' }
+  },
+
   // ── Editor ───────────────────────────────────────────────────────────────
   {
     key: 'editor.fontFamily',

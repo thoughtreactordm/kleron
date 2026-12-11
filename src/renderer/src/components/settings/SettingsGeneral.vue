@@ -134,6 +134,26 @@
         >
           <USwitch v-model="diagnosticsConsoleTee" />
         </UFormField>
+
+        <UFormField
+          v-show="vis('bugReport.showToastAction')"
+          :label="label('bugReport.showToastAction')"
+          :description="desc('bugReport.showToastAction')"
+        >
+          <USwitch v-model="bugReportShowToastAction" />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('bugReport.repo')"
+          :label="label('bugReport.repo')"
+          :description="desc('bugReport.repo')"
+        >
+          <UInput
+            v-model="bugReportRepo"
+            placeholder="owner/repo"
+            class="w-64"
+          />
+        </UFormField>
       </div>
     </div>
   </SettingsSection>
@@ -162,7 +182,12 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const diagnosticsGroupVisible = computed(() =>
-  ['diagnostics.mode', 'diagnostics.consoleTee'].some(vis)
+  [
+    'diagnostics.mode',
+    'diagnostics.consoleTee',
+    'bugReport.showToastAction',
+    'bugReport.repo'
+  ].some(vis)
 )
 
 const DIAGNOSTICS_MODE_ITEMS = [
@@ -206,4 +231,6 @@ const workspacesEnabled = settingModel('workspaces.enabled')
 const minimalTopMenu = settingModel('general.minimalTopMenu')
 const diagnosticsMode = settingModel('diagnostics.mode')
 const diagnosticsConsoleTee = settingModel('diagnostics.consoleTee')
+const bugReportShowToastAction = settingModel('bugReport.showToastAction')
+const bugReportRepo = settingModel('bugReport.repo')
 </script>
