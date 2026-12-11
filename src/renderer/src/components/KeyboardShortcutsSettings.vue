@@ -48,9 +48,12 @@
         <span v-if="conflictFilter.kind === 'binding'">
           Showing conflicting {{ SHORTCUT_SCOPE_LABELS[conflictFilter.scope] }} bindings for
         </span>
+        <span v-else-if="conflictFilter.kind === 'shadow'">
+          Showing shortcuts sharing binding
+        </span>
         <span v-else>Showing all conflicting shortcuts</span>
         <span
-          v-if="conflictFilter.kind === 'binding'"
+          v-if="conflictFilter.kind === 'binding' || conflictFilter.kind === 'shadow'"
           class="inline-flex items-center gap-1.5"
         >
           <span
@@ -115,6 +118,25 @@
               :label="conflictBadgeLabel(row.original.conflicts)"
             />
           </button>
+          <UTooltip
+            v-else-if="row.original.shadowedBy.length > 0"
+            text="A global shortcut intercepts this key before the editor sees it. Click to view both and rebind either."
+          >
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+              :aria-label="`Filter shadowed binding for ${row.original.label}`"
+              @click="filterByShadow(row.original)"
+            >
+              <UBadge
+                color="info"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-layers"
+                :label="`Shadowed by ${actionLabel(row.original.shadowedBy[0])}`"
+              />
+            </button>
+          </UTooltip>
         </div>
       </template>
 
@@ -221,45 +243,6 @@
         </UTooltip>
       </template>
     </UTable>
-
-    <!-- Editor keybindings — fixed, generated from the CodeMirror registry -->
-    <div
-      v-if="filteredEditorRows.length && !conflictFilter"
-      class="space-y-2"
-    >
-      <div class="space-y-0.5">
-        <p class="type-section-label text-muted">Editor Commands</p>
-        <p class="text-xs text-muted">
-          Built into the code editor and active while it has focus. Not rebindable yet — every one
-          of them is also searchable in the command palette.
-        </p>
-      </div>
-
-      <UTable
-        :data="filteredEditorRows"
-        :columns="editorColumns"
-        :get-row-id="(row: EditorRow) => row.id"
-        :ui="{ ...TABLE_UI, thead: 'hidden' }"
-      >
-        <template #binding-cell="{ row }">
-          <span class="inline-flex items-center gap-2 text-muted">
-            <span
-              v-for="(seg, si) in formatShortcutKeycaps(row.original.binding)"
-              :key="si"
-              class="inline-flex items-center gap-0.5"
-            >
-              <UKbd
-                v-for="(cap, ci) in seg"
-                :key="ci"
-                :value="cap"
-                size="sm"
-                variant="outline"
-              />
-            </span>
-          </span>
-        </template>
-      </UTable>
-    </div>
 
     <!-- Conflict confirmation modal (when recording a colliding binding) -->
     <UModal
@@ -381,7 +364,6 @@ import {
   type ShortcutScope
 } from '@shared/shortcuts'
 import { keyboardEventToBinding } from '@renderer/utils/shortcutMatch'
-import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
 
 const settingsStore = useSettingsStore()
 
@@ -465,10 +447,33 @@ const conflictsByAction = computed(() => {
   return map
 })
 
+const globalByKey = computed(() => {
+  const map = new Map<string, ShortcutAction[]>()
+  for (const row of baseRows.value) {
+    if (row.scope !== 'global' || !row.normalizedCurrent) continue
+    let bucket = map.get(row.normalizedCurrent)
+    if (!bucket) {
+      bucket = []
+      map.set(row.normalizedCurrent, bucket)
+    }
+    bucket.push(row.action)
+  }
+  return map
+})
+
+const CAPTURE_EDITOR_ACTIONS = new Set<ShortcutAction>([
+  'editor.goToDefinition',
+  'editor.findReferences'
+])
+
 const rows = computed(() =>
   baseRows.value.map((row) => ({
     ...row,
-    conflicts: conflictsByAction.value.get(row.action) ?? []
+    conflicts: conflictsByAction.value.get(row.action) ?? [],
+    shadowedBy:
+      row.scope === 'editor' && row.normalizedCurrent && !CAPTURE_EDITOR_ACTIONS.has(row.action)
+        ? (globalByKey.value.get(row.normalizedCurrent) ?? [])
+        : []
   }))
 )
 
@@ -477,7 +482,6 @@ const totalConflictingActions = computed(() => conflictsByAction.value.size)
 const overriddenCount = computed(() => baseRows.value.filter((r) => r.isOverridden).length)
 
 type ShortcutRow = (typeof rows.value)[number]
-type EditorRow = (typeof editorRows.value)[number]
 
 const TABLE_UI = {
   root: 'rounded-lg ring ring-default text-sm',
@@ -492,19 +496,12 @@ const columns: TableColumn<ShortcutRow>[] = [
   { id: 'reset', header: '', meta: { class: { th: 'w-10' } } }
 ]
 
-const editorColumns: TableColumn<EditorRow>[] = [
-  { accessorKey: 'label', header: 'Command', meta: { class: { td: 'w-[44%]' } } },
-  {
-    accessorKey: 'category',
-    header: 'Category',
-    meta: { class: { td: 'w-[26%] text-muted' } }
-  },
-  { id: 'binding', header: 'Binding' }
-]
-
 // ── Search & conflict filter ───────────────────────────────────────────────
 
-type ConflictFilter = { kind: 'all' } | { kind: 'binding'; scope: ShortcutScope; binding: string }
+type ConflictFilter =
+  | { kind: 'all' }
+  | { kind: 'binding'; scope: ShortcutScope; binding: string }
+  | { kind: 'shadow'; binding: string }
 
 const search = ref('')
 const conflictFilter = ref<ConflictFilter | null>(null)
@@ -515,6 +512,15 @@ function filterByConflict(row: ShortcutRow): void {
   conflictFilter.value = {
     kind: 'binding',
     scope: row.scope,
+    binding: row.normalizedCurrent
+  }
+}
+
+function filterByShadow(row: ShortcutRow): void {
+  if (!row.normalizedCurrent) return
+  search.value = ''
+  conflictFilter.value = {
+    kind: 'shadow',
     binding: row.normalizedCurrent
   }
 }
@@ -538,6 +544,8 @@ const filteredRows = computed(() => {
   if (cf) {
     if (cf.kind === 'all') {
       list = list.filter((r) => r.conflicts.length > 0)
+    } else if (cf.kind === 'shadow') {
+      list = list.filter((r) => r.normalizedCurrent === cf.binding)
     } else {
       list = list.filter((r) => r.scope === cf.scope && r.normalizedCurrent === cf.binding)
     }
@@ -550,33 +558,6 @@ const filteredRows = computed(() => {
       SHORTCUT_SCOPE_LABELS[r.scope].toLowerCase().includes(q) ||
       formatShortcut(r.current).toLowerCase().includes(q) ||
       r.current.toLowerCase().includes(q)
-  )
-})
-
-// ── Editor keybindings (read-only) ─────────────────────────────────────────
-
-// Generated from the CodeMirror command registry rather than `SHORTCUT_DEFAULTS`
-// — these bindings live inside the editor's own keymap, so the recorder above
-// cannot rebind them. Listing them here keeps the settings page an honest
-// inventory of what the keyboard does.
-const editorRows = computed(() =>
-  EDITOR_COMMANDS.flatMap((command) => {
-    if (command.unavailable) return []
-    const binding = editorCommandBinding(command)
-    return binding
-      ? [{ id: command.id, label: command.label, category: command.category, binding }]
-      : []
-  })
-)
-
-const filteredEditorRows = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  if (!q) return editorRows.value
-  return editorRows.value.filter(
-    (r) =>
-      r.label.toLowerCase().includes(q) ||
-      formatShortcut(r.binding).toLowerCase().includes(q) ||
-      r.binding.toLowerCase().includes(q)
   )
 })
 

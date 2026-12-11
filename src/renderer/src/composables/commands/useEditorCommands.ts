@@ -29,7 +29,7 @@ export function useEditorCommands(): void {
   const { registerCommand } = useCommandRegistry()
 
   const install = async (): Promise<void> => {
-    const [{ EDITOR_COMMANDS, editorCommandBinding }, { setNavigationHost }] = await Promise.all([
+    const [{ EDITOR_COMMANDS }, { setNavigationHost }] = await Promise.all([
       import('@renderer/codemirror/commandRegistry'),
       import('@renderer/codemirror')
     ])
@@ -63,8 +63,7 @@ export function useEditorCommands(): void {
           id: MENU_ID_BY_COMMAND[command.id] ?? command.id,
           label: command.label,
           category: 'Editor',
-          icon: command.icon,
-          shortcut: editorCommandBinding(command)
+          icon: command.icon
         },
         run
       )

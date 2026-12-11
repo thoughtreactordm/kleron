@@ -158,7 +158,10 @@ describe('shortcut dispatch exhaustiveness (CI guard)', () => {
     .map((f) => readFileSync(f, 'utf8'))
     .join('\n')
 
-  const componentCorpus = collectSourceFiles(join(RENDERER_SRC, 'components'))
+  const componentCorpus = [
+    ...collectSourceFiles(join(RENDERER_SRC, 'components')),
+    join(RENDERER_SRC, 'codemirror/commandRegistry.ts')
+  ]
     .map((f) => readFileSync(f, 'utf8'))
     .join('\n')
 

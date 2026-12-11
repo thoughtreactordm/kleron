@@ -140,4 +140,46 @@ describe('KeyboardShortcutsSettings (WS56-8)', () => {
 
     expect(settings.get('shortcuts')).toEqual({})
   })
+
+  it('lists CodeMirror editor commands in the main rebindable table with shadowed-by-global hints', async () => {
+    ;({ wrapper } = mountInApp(KeyboardShortcutsSettings))
+    const settings = useSettingsStore()
+    await settle()
+
+    // No separate read-only Editor Commands section anymore
+    expect(wrapper.text()).not.toContain('Not rebindable yet')
+
+    const toggleCommentRow = wrapper
+      .findAll('tbody tr')
+      .find((tr) => tr.text().includes('Editor: Toggle Comment'))
+    expect(toggleCommentRow).toBeDefined()
+    expect(toggleCommentRow!.text()).toContain('Editor')
+
+    vi.useFakeTimers()
+    await toggleCommentRow!.find('button').trigger('click')
+    await nextTick()
+
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '/',
+        code: 'Slash',
+        metaKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true
+      })
+    )
+    vi.advanceTimersByTime(2100)
+    vi.useRealTimers()
+    await settle()
+
+    expect((settings.get('shortcuts') as Record<string, string>)['editor.toggleComment']).toBe(
+      'ctrl_shift_/'
+    )
+
+    // Editor: Fold defaults to ctrl_alt_[ on macOS, shadowed by global Panel: Previous Group
+    const shadowBtn = wrapper.find('button[aria-label*="Filter shadowed binding"]')
+    expect(shadowBtn.exists()).toBe(true)
+    expect(shadowBtn.text()).toContain('Shadowed by')
+  })
 })

@@ -32,6 +32,40 @@ export type ShortcutAction =
   | 'editor.toggle'
   | 'editor.goToDefinition'
   | 'editor.findReferences'
+  | 'editor.gotoLine'
+  | 'editor.find'
+  | 'editor.replace'
+  | 'editor.findNext'
+  | 'editor.findPrevious'
+  | 'editor.goToSymbol'
+  | 'editor.selectNextOccurrence'
+  | 'editor.selectAllOccurrences'
+  | 'editor.addCursorAbove'
+  | 'editor.addCursorBelow'
+  | 'editor.moveLineUp'
+  | 'editor.moveLineDown'
+  | 'editor.copyLineUp'
+  | 'editor.copyLineDown'
+  | 'editor.toggleComment'
+  | 'editor.indentMore'
+  | 'editor.indentLess'
+  | 'editor.transformUppercase'
+  | 'editor.transformLowercase'
+  | 'editor.transformTitleCase'
+  | 'editor.fold'
+  | 'editor.unfold'
+  | 'editor.foldAll'
+  | 'editor.unfoldAll'
+  | 'editor.formatDocument'
+  | 'editor.nextChange'
+  | 'editor.previousChange'
+  | 'editor.acceptChange'
+  | 'editor.revertChange'
+  | 'editor.acceptAllChanges'
+  | 'editor.revertAllChanges'
+  | 'editor.toggleDiffLayout'
+  | 'editor.toggleWordWrap'
+  | 'editor.toggleLanguageServer'
   | 'preview.toggle'
   | 'insights.toggle'
   | 'panel.nextTab'
@@ -152,6 +186,40 @@ export const SHORTCUT_SCOPES: Partial<Record<ShortcutAction, ShortcutScope>> = {
   'explorer.delete': 'explorer',
   'editor.goToDefinition': 'editor',
   'editor.findReferences': 'editor',
+  'editor.gotoLine': 'editor',
+  'editor.find': 'editor',
+  'editor.replace': 'editor',
+  'editor.findNext': 'editor',
+  'editor.findPrevious': 'editor',
+  'editor.goToSymbol': 'editor',
+  'editor.selectNextOccurrence': 'editor',
+  'editor.selectAllOccurrences': 'editor',
+  'editor.addCursorAbove': 'editor',
+  'editor.addCursorBelow': 'editor',
+  'editor.moveLineUp': 'editor',
+  'editor.moveLineDown': 'editor',
+  'editor.copyLineUp': 'editor',
+  'editor.copyLineDown': 'editor',
+  'editor.toggleComment': 'editor',
+  'editor.indentMore': 'editor',
+  'editor.indentLess': 'editor',
+  'editor.transformUppercase': 'editor',
+  'editor.transformLowercase': 'editor',
+  'editor.transformTitleCase': 'editor',
+  'editor.fold': 'editor',
+  'editor.unfold': 'editor',
+  'editor.foldAll': 'editor',
+  'editor.unfoldAll': 'editor',
+  'editor.formatDocument': 'editor',
+  'editor.nextChange': 'editor',
+  'editor.previousChange': 'editor',
+  'editor.acceptChange': 'editor',
+  'editor.revertChange': 'editor',
+  'editor.acceptAllChanges': 'editor',
+  'editor.revertAllChanges': 'editor',
+  'editor.toggleDiffLayout': 'editor',
+  'editor.toggleWordWrap': 'editor',
+  'editor.toggleLanguageServer': 'editor',
   'prose.toggleSource': 'prose',
   'prose.search': 'prose',
   'prose.moveBlockUp': 'prose',
@@ -225,6 +293,42 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // (WindowManager), so these default to conflict-free combos instead.
   'editor.goToDefinition': { default: 'ctrl_alt_g' },
   'editor.findReferences': { default: 'ctrl_alt_shift_g' },
+  // CodeMirror editor commands — active while an editor view has focus,
+  // reconfigured live via `keymapCompartment` in `createEditor.ts`.
+  'editor.gotoLine': { default: 'ctrl_g' },
+  'editor.find': { default: 'ctrl_f' },
+  'editor.replace': { default: 'ctrl_h' },
+  'editor.findNext': { default: 'f3', mac: 'ctrl_alt_n' },
+  'editor.findPrevious': { default: 'shift_f3', mac: 'ctrl_alt_shift_n' },
+  'editor.goToSymbol': { default: 'ctrl_shift_o' },
+  'editor.selectNextOccurrence': { default: 'ctrl_d' },
+  'editor.selectAllOccurrences': { default: 'ctrl_shift_l' },
+  'editor.addCursorAbove': { default: 'ctrl_alt_arrowup' },
+  'editor.addCursorBelow': { default: 'ctrl_alt_arrowdown' },
+  'editor.moveLineUp': { default: 'alt_arrowup' },
+  'editor.moveLineDown': { default: 'alt_arrowdown' },
+  'editor.copyLineUp': { default: 'alt_shift_arrowup' },
+  'editor.copyLineDown': { default: 'alt_shift_arrowdown' },
+  'editor.toggleComment': { default: 'ctrl_/' },
+  'editor.indentMore': { default: 'ctrl_]' },
+  'editor.indentLess': { default: 'ctrl_[' },
+  'editor.transformUppercase': { default: '' },
+  'editor.transformLowercase': { default: '' },
+  'editor.transformTitleCase': { default: '' },
+  'editor.fold': { default: 'ctrl_shift_[', mac: 'ctrl_alt_[' },
+  'editor.unfold': { default: 'ctrl_shift_]', mac: 'ctrl_alt_]' },
+  'editor.foldAll': { default: 'ctrl_alt_[', mac: 'raw_ctrl_alt_[' },
+  'editor.unfoldAll': { default: 'ctrl_alt_]', mac: 'raw_ctrl_alt_]' },
+  'editor.formatDocument': { default: 'alt_shift_f' },
+  'editor.nextChange': { default: 'f7', mac: 'alt_shift_]' },
+  'editor.previousChange': { default: 'shift_f7', mac: 'alt_shift_[' },
+  'editor.acceptChange': { default: '' },
+  'editor.revertChange': { default: '' },
+  'editor.acceptAllChanges': { default: '' },
+  'editor.revertAllChanges': { default: '' },
+  'editor.toggleDiffLayout': { default: '' },
+  'editor.toggleWordWrap': { default: 'alt_z' },
+  'editor.toggleLanguageServer': { default: '' },
   'preview.toggle': { default: 'ctrl_shift_v' },
   'insights.toggle': { default: 'ctrl_shift_i' },
   // Compact / 86% / Magic Keyboard safe (no PageUp/PageDown) and native macOS tab switching.
