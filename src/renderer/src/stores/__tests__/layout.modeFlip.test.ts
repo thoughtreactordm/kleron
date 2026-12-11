@@ -5,7 +5,18 @@ import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { useSettingsStore } from '../settings'
 import { useLayoutStore, dockviewApi, isPanelDragging, workspaceMode } from '../layout'
-import { LEGACY_V2_KEY, readSnapshot, snapshotKey, writeSnapshot } from '../layoutStorage'
+import {
+  LAYOUT_MODE_KEY,
+  LEGACY_V2_KEY,
+  modeKey,
+  readSnapshot,
+  readStoredMode,
+  snapshotKey,
+  writeSnapshot,
+  writeStoredMode
+} from '../layoutStorage'
+import { useAppStore } from '../app'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { chatPanelId } from '@shared/panelId'
 
 function installLocalStorage(): Map<string, string> {
@@ -263,5 +274,69 @@ describe('layout — mode flip + dual persistence', () => {
     expect(api.panels.some((p) => p.id === 'chat')).toBe(false)
     expect(api.panels.some((p) => p.id.startsWith('chat:'))).toBe(true)
     expect(api.panels.some((p) => p.id === 'explorer')).toBe(true)
+  })
+
+  it('keeps an Editor-only space in Editor Mode despite a leftover legacy key', async () => {
+    const app = useAppStore()
+    await app.openProject({ path: '/projects/editor-only', name: 'editor-only' })
+    const spaceId = shownSpaceId.value!
+    writeSnapshot('editor', snapshotOf(['terminal', 'editor']), '/projects/editor-only')
+    writeStoredMode('editor', spaceId)
+    localStorage.setItem(LEGACY_V2_KEY, JSON.stringify(snapshotOf(['chat', 'wiki'])))
+
+    const setItemSpy = vi.spyOn(localStorage, 'setItem')
+    await layout.hydrate()
+
+    expect(workspaceMode.value).toBe('editor')
+    expect(setItemSpy).not.toHaveBeenCalled()
+    expect(localStorage.getItem(modeKey(spaceId))).toBe('editor')
+    expect(localStorage.getItem(LEGACY_V2_KEY)).not.toBeNull()
+  })
+
+  it('does not trigger legacy migration or overwrite saved mode when booting at Hub', async () => {
+    shownSpaceId.value = null
+    writeStoredMode('editor')
+    localStorage.setItem(LEGACY_V2_KEY, JSON.stringify(snapshotOf(['chat', 'wiki'])))
+
+    const setItemSpy = vi.spyOn(localStorage, 'setItem')
+    await layout.hydrate()
+
+    expect(workspaceMode.value).toBe('editor')
+    expect(setItemSpy).not.toHaveBeenCalled()
+    expect(localStorage.getItem(LAYOUT_MODE_KEY)).toBe('editor')
+    expect(localStorage.getItem(LEGACY_V2_KEY)).not.toBeNull()
+  })
+
+  it('clamps to Chat Mode in memory under Lite without overwriting saved Editor Mode and restores on Advanced', async () => {
+    const app = useAppStore()
+    await app.openProject({ path: '/projects/roundtrip', name: 'roundtrip' })
+    const spaceId = shownSpaceId.value!
+    writeSnapshot('chat', snapshotOf(['explorer', chatPanelId('c1')]), '/projects/roundtrip')
+    writeSnapshot('editor', snapshotOf(['terminal', 'editor']), '/projects/roundtrip')
+    writeStoredMode('editor', spaceId)
+
+    // Boot in Lite (layout.allowEditorMode = false): clamps in memory, leaves saved mode intact.
+    useSettingsStore()._data['layout.allowEditorMode'] = false
+    await layout.hydrate()
+    expect(workspaceMode.value).toBe('chat')
+    expect(readStoredMode(spaceId)).toBe('editor')
+    expect(localStorage.getItem(modeKey(spaceId))).toBe('editor')
+
+    // Switch back to Advanced in-session: restores saved Editor Mode.
+    const { api } = fakeApi(['explorer', chatPanelId('c1')])
+    dockviewApi.value = api
+    useSettingsStore()._data['layout.allowEditorMode'] = true
+    await vi.waitFor(() => expect(workspaceMode.value).toBe('editor'))
+    expect(readStoredMode(spaceId)).toBe('editor')
+
+    // Switch to Lite again in-session: clamps to Chat, still preserves saved Editor Mode.
+    useSettingsStore()._data['layout.allowEditorMode'] = false
+    await vi.waitFor(() => expect(workspaceMode.value).toBe('chat'))
+    expect(readStoredMode(spaceId)).toBe('editor')
+
+    // Re-hydrate in Advanced (simulated restart): restores Editor Mode.
+    useSettingsStore()._data['layout.allowEditorMode'] = true
+    await layout.hydrate()
+    expect(workspaceMode.value).toBe('editor')
   })
 })

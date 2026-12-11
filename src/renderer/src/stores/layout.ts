@@ -1124,9 +1124,18 @@ export const useLayoutStore = defineStore('layout', () => {
     () => useSettingsStore().get('chat.allowMultipleChats') !== false
   )
 
-  // The outgoing Editor snapshot is persisted by the flip as usual.
+  // When Editor Mode is turned off (e.g. switching to Lite), clamp the live
+  // workspace to Chat Mode in memory while saving the outgoing Editor snapshot,
+  // without overwriting the user's saved mode. When turned back on (e.g.
+  // returning to Advanced), restore the space's saved Editor preference.
   watch(editorModeAllowed, (allowed) => {
-    if (!allowed && workspaceMode.value === 'editor') void setWorkspaceMode('chat')
+    if (!allowed && workspaceMode.value === 'editor') {
+      void applyWorkspaceMode('chat', { persistMode: false })
+    } else if (allowed && workspaceMode.value === 'chat') {
+      if (readStoredMode(currentModeSpaceKey()) === 'editor') {
+        void applyWorkspaceMode('editor', { persistMode: false })
+      }
+    }
   })
 
   /**
@@ -1212,6 +1221,27 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   )
 
+  function currentModeSpaceKey(): string | null {
+    return activeGridSpaceId() ?? layoutSpaceId ?? shownSpaceId.value ?? currentProjectPath()
+  }
+
+  function resolveModeForSpace(spaceKey: string | null, projectPath: string | null): WorkspaceMode {
+    const settings = useSettingsStore()
+    const storedMode = readStoredMode(spaceKey)
+    const defaultMode = parseWorkspaceMode(settings.get('layout.defaultMode') as string) ?? 'chat'
+    // A legacy layout migrates into Chat Mode in place (spec §9), but only for
+    // an actual project (never at Hub) with no v3 snapshot in either mode and
+    // no stored mode yet.
+    const hasAnyV3 = hasV3Snapshot('chat', projectPath) || hasV3Snapshot('editor', projectPath)
+    const hasLegacy =
+      projectPath !== null &&
+      !hasAnyV3 &&
+      storedMode === null &&
+      readLegacyLayout(projectPath) != null
+    const mode = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
+    return editorModeAllowed.value ? mode : 'chat'
+  }
+
   async function hydrate(): Promise<void> {
     const settings = useSettingsStore()
     const chatPreset = (settings.get(PRESET_SETTINGS_KEY) as string) || DEFAULT_PRESET
@@ -1221,20 +1251,12 @@ export const useLayoutStore = defineStore('layout', () => {
     const storedChatPreset = readStoredPreset('chat')
     if (storedChatPreset) activePresetByMode.value.chat = storedChatPreset
 
-    const storedMode = readStoredMode()
-    const defaultMode = parseWorkspaceMode(settings.get('layout.defaultMode') as string) ?? 'chat'
-    // A legacy layout migrates into Chat Mode in place (spec §9) and records
-    // Chat Mode as current. defaultMode only applies when nothing is stored
-    // and there is no v1/v2 payload to migrate.
+    layoutSpaceId = shownSpaceId.value
     const projectPath = currentProjectPath()
-    const hasChatV3 = hasV3Snapshot('chat', projectPath)
-    const hasLegacy = !hasChatV3 && readLegacyLayout(projectPath) != null
-    const mode = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
-    workspaceMode.value = editorModeAllowed.value ? mode : 'chat'
-    writeStoredMode(workspaceMode.value)
+    workspaceMode.value = resolveModeForSpace(currentModeSpaceKey(), projectPath)
+    if (layoutSpaceId) modeBySpace.set(layoutSpaceId, workspaceMode.value)
 
     loadSavedStateForProject(projectPath)
-    layoutSpaceId = shownSpaceId.value
     hydrated = true
   }
 
@@ -1376,6 +1398,7 @@ export const useLayoutStore = defineStore('layout', () => {
       const ok = persistLayoutNow()
       const projectPath = currentProjectPath()
       if (ok && hasV3Snapshot('chat', projectPath)) {
+        writeStoredMode('chat', currentModeSpaceKey())
         removeLegacyKeys(pendingLegacyCleanup)
         pendingLegacyCleanup = null
       }
@@ -2458,6 +2481,13 @@ export const useLayoutStore = defineStore('layout', () => {
    * Editor Mode when `layout.allowEditorMode` is off.
    */
   async function setWorkspaceMode(next: WorkspaceMode): Promise<boolean> {
+    return applyWorkspaceMode(next, { persistMode: true })
+  }
+
+  async function applyWorkspaceMode(
+    next: WorkspaceMode,
+    opts: { persistMode: boolean }
+  ): Promise<boolean> {
     if (next === workspaceMode.value) return true
     if (next === 'editor' && !editorModeAllowed.value) {
       toastTurnedOff('Editor Mode', 'i-lucide-layout-panel-left')
@@ -2468,10 +2498,13 @@ export const useLayoutStore = defineStore('layout', () => {
       return true
     }
     pendingMode = null
+    const spaceId = activeGridSpaceId() ?? layoutSpaceId ?? shownSpaceId.value
+    const spaceKey = currentModeSpaceKey()
     const api = dockviewApi.value
     if (!api) {
       workspaceMode.value = next
-      writeStoredMode(next)
+      if (spaceId) modeBySpace.set(spaceId, next)
+      if (opts.persistMode) writeStoredMode(next, spaceKey)
       return true
     }
 
@@ -2484,7 +2517,8 @@ export const useLayoutStore = defineStore('layout', () => {
         return false
       }
       workspaceMode.value = next
-      writeStoredMode(next)
+      if (spaceId) modeBySpace.set(spaceId, next)
+      if (opts.persistMode) writeStoredMode(next, spaceKey)
       loadSavedStateForProject(currentProjectPath())
       await restoreLiveLayout()
       const focus = api.activePanel ?? api.panels[0]
@@ -2765,11 +2799,23 @@ export const useLayoutStore = defineStore('layout', () => {
     dockviewApi.value = null
     layoutSpaceId = next
     if (!next) return
-    const mode = modeBySpace.get(next)
-    if (mode && (mode === 'chat' || editorModeAllowed.value)) workspaceMode.value = mode
-    loadSavedStateForProject(currentProjectPath())
-    panelMru.value = mruBySpace.get(next) ?? []
+    const projectPath = currentProjectPath()
     const slot = gridSlots.get(next)
+    const cachedMode = modeBySpace.get(next)
+    const storedMode = readStoredMode(next)
+    const targetMode =
+      storedMode === null && slot?.restored && cachedMode
+        ? editorModeAllowed.value
+          ? cachedMode
+          : 'chat'
+        : resolveModeForSpace(next, projectPath)
+    if (slot?.restored && cachedMode && cachedMode !== targetMode) {
+      slot.restored = false
+    }
+    workspaceMode.value = targetMode
+    modeBySpace.set(next, targetMode)
+    loadSavedStateForProject(projectPath)
+    panelMru.value = mruBySpace.get(next) ?? []
     if (slot) activateGrid(slot)
   })
   lifecycle.onSpaceClose((spaceId) => {
