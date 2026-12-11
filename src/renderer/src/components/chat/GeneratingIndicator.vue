@@ -26,7 +26,7 @@
       <template v-if="status.detail">
         <span
           aria-hidden="true"
-          class="shrink-0 text-dimmed/60"
+          class="shrink-0 text-dimmed"
           >·</span
         >
         <span
@@ -38,7 +38,7 @@
 
       <span
         aria-hidden="true"
-        class="shrink-0 text-dimmed/60"
+        class="shrink-0 text-dimmed"
         >·</span
       >
 

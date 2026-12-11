@@ -64,16 +64,38 @@
                 </span>
               </div>
 
-              <!-- Standard chat: standalone model badge -->
-              <UBadge
-                v-else-if="!familiar && msg.agentLabel"
-                :label="msg.agentLabel"
-                :icon="msg.agentIcon"
-                size="md"
-                variant="subtle"
-                color="secondary"
-                class="w-fit"
-              />
+              <!-- Standard chat: brand avatar + agent label & timestamp header -->
+              <div
+                v-else-if="!familiar && (msg.agentLabel || msg.agentIcon)"
+                class="flex items-center gap-2.5"
+              >
+                <UAvatar
+                  :icon="standardAgentIcon"
+                  :alt="msg.agentLabel || 'Agent'"
+                  size="lg"
+                  color="secondary"
+                  :ui="{
+                    root: msg.streaming
+                      ? 'ring-1 ring-inset ring-secondary/40'
+                      : 'ring-1 ring-inset ring-secondary/20',
+                    icon: 'size-5'
+                  }"
+                />
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span
+                    v-if="msg.agentLabel"
+                    class="type-item-title text-highlighted"
+                    >{{ msg.agentLabel }}</span
+                  >
+                  <span
+                    v-if="msg.timestamp"
+                    class="text-xs tabular-nums text-dimmed"
+                    :title="fullDateTime(msg.timestamp)"
+                  >
+                    {{ clockTime(msg.timestamp) }}
+                  </span>
+                </div>
+              </div>
 
               <!-- Structured parts grouped into segments (text | choice | round) -->
               <MessageParts
@@ -187,6 +209,7 @@
 import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
+import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -227,6 +250,12 @@ const props = defineProps<{
 }>()
 
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
+const standardAgentIcon = computed(
+  () =>
+    props.msg.agentIcon ||
+    (props.msg.brand ? agentBrandIcon(props.msg.brand) : undefined) ||
+    'i-lucide-bot'
+)
 
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
