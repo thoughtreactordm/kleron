@@ -923,6 +923,8 @@ export interface IpcInvokeMap {
     method: string
     params: object | undefined
   }) => unknown
+  'preview:go-back': (sessionId: string) => void
+  'preview:go-forward': (sessionId: string) => void
   'preview:capturePage': (sessionId: string) => string | null
   'preview:revokeAgentControl': (conversationId: string) => void
   'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig

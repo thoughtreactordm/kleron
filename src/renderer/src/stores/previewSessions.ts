@@ -21,6 +21,7 @@ import type {
   PreviewSession,
   ProjectSupport
 } from '@shared/preview/preview'
+import type { SessionNavigatedEvent } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { usePreviewConfigStore } from './previewConfig'
 import { useSettingsStore } from './settings'
@@ -41,6 +42,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const lastFailure = ref<string | null>(null)
   /** Conversations currently holding a preview-control grant (WS18-2 indicator). */
   const agentControllingConversationIds = ref<Set<string>>(new Set())
+  /** Per-session browser history availability driven by `session:navigated`. */
+  const navStateBySessionId = ref<Record<string, { canGoBack: boolean; canGoForward: boolean }>>({})
 
   const hasAnySession = computed<boolean>(() => sessions.value.length > 0)
 
@@ -51,6 +54,18 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     return (projectRoot: string): PreviewSession | null =>
       sessions.value.find((s) => s.projectRoot === projectRoot) ?? null
   })
+
+  const navigationState = computed(() => {
+    return (sessionId: string): { canGoBack: boolean; canGoForward: boolean } =>
+      navStateBySessionId.value[sessionId] ?? { canGoBack: false, canGoForward: false }
+  })
+
+  function clearNavState(sessionId: string): void {
+    if (!(sessionId in navStateBySessionId.value)) return
+    const next = { ...navStateBySessionId.value }
+    delete next[sessionId]
+    navStateBySessionId.value = next
+  }
 
   /**
    * Install the lifecycle event listener exactly once. Called from App.vue
@@ -91,6 +106,13 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     if (type === 'changed') {
       const session = payload as PreviewSession
       upsertSession(session)
+      if (
+        session.status === 'stopped' ||
+        session.status === 'crashed' ||
+        session.status === 'sleeping'
+      ) {
+        clearNavState(session.id)
+      }
       // Drop sessions that have transitioned to `stopped` so the BUILD tab
       // strip's "no active sessions" empty state can render correctly.
       if (session.status === 'stopped') {
@@ -102,6 +124,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     } else if (type === 'crashed') {
       const data = payload as { session: PreviewSession; reason: string }
       upsertSession(data.session)
+      clearNavState(data.session.id)
       lastFailure.value = data.reason
     } else if (type === 'failed') {
       const data = payload as {
@@ -109,7 +132,32 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
         failure: { reason: string; message: string }
       }
       upsertSession(data.session)
+      clearNavState(data.session.id)
       lastFailure.value = data.failure.message
+    }
+  }
+
+  /**
+   * Apply a main-frame `session:navigated` update: sync the session's current
+   * URL and its Back/Forward history availability without a duplicate
+   * `session:changed` round-trip.
+   */
+  function applyNavigation(event: SessionNavigatedEvent): void {
+    const prev = navStateBySessionId.value[event.sessionId]
+    if (!prev || prev.canGoBack !== event.canGoBack || prev.canGoForward !== event.canGoForward) {
+      navStateBySessionId.value = {
+        ...navStateBySessionId.value,
+        [event.sessionId]: {
+          canGoBack: event.canGoBack,
+          canGoForward: event.canGoForward
+        }
+      }
+    }
+    if (event.url) {
+      const idx = sessions.value.findIndex((s) => s.id === event.sessionId)
+      if (idx !== -1 && sessions.value[idx].url !== event.url) {
+        sessions.value[idx] = { ...sessions.value[idx], url: event.url }
+      }
     }
   }
 
@@ -280,6 +328,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     currentProjectSupport.value = null
     lastFailure.value = null
     agentControllingConversationIds.value = new Set()
+    navStateBySessionId.value = {}
   }
 
   /** Revoke every live agent preview-control grant (from the "Stop" indicator). */
@@ -311,8 +360,10 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     isAgentControlling,
     revokeAgentControl,
     sessionForProject,
+    navigationState,
     subscribeEvents,
     applyEvent,
+    applyNavigation,
     upsertSession,
     createAndStart,
     createFromActiveConfig,

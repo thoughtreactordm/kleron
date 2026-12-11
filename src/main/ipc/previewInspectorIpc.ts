@@ -191,11 +191,16 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
   // A navigation replaces the document: inspect mode and every nodeId die with
   // it (E11). Exit picking and tell the renderer, which drops its picking
   // state and re-resolves the selection by source.
-  manager.on('session:navigated', (data: { sessionId: string; url: string }) => {
+  manager.on('session:navigated', (data: SessionNavigatedEvent) => {
     if (picker.isPicking(data.sessionId)) void picker.exitPicker(data.sessionId)
     const window = getMainWindow()
     if (!window || window.isDestroyed()) return
-    const event: SessionNavigatedEvent = { sessionId: data.sessionId, url: data.url }
+    const event: SessionNavigatedEvent = {
+      sessionId: data.sessionId,
+      url: data.url,
+      canGoBack: data.canGoBack,
+      canGoForward: data.canGoForward
+    }
     window.webContents.send(PREVIEW_CHANNELS.SESSION_NAVIGATED, event)
   })
 

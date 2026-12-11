@@ -69,7 +69,7 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
  * `session:crashed`) per the WS-A spec, plus the CDP lifecycle added by
  * WS18-10: `session:debugger-attached` (DebuggerAttachedEvent, emitted before
  * the first `loadURL` and on every re-attach), `session:navigated`
- * ({ sessionId, url } on each main-frame navigation) and
+ * ({ sessionId, url, canGoBack, canGoForward } on each main-frame navigation) and
  * `session:view-disposed` ({ sessionId } when the view is torn down). WS18-7
  * adds `session:surface` ({ sessionId } when the renderer reports new bounds or
  * visibility), which the agent waits key off.
@@ -437,6 +437,20 @@ export class PreviewSessionManager extends EventEmitter {
       expectNavigation: true
     })
     return this.loadResult(record, outcome, record.session.url ?? '')
+  }
+
+  /** Navigate backward in the session's native navigation history if possible. */
+  goBack(sessionId: string): void {
+    const record = this.liveViewOrThrow(sessionId, 'goBack')
+    const history = record.view!.webContents.navigationHistory
+    if (history.canGoBack()) history.goBack()
+  }
+
+  /** Navigate forward in the session's native navigation history if possible. */
+  goForward(sessionId: string): void {
+    const record = this.liveViewOrThrow(sessionId, 'goForward')
+    const history = record.view!.webContents.navigationHistory
+    if (history.canGoForward()) history.goForward()
   }
 
   private loadResult(

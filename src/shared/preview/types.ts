@@ -246,6 +246,8 @@ export interface PickerPickEvent {
 export interface SessionNavigatedEvent {
   sessionId: string
   url: string
+  canGoBack: boolean
+  canGoForward: boolean
 }
 export interface SessionHmrEvent {
   sessionId: string

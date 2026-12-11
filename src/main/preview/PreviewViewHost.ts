@@ -415,7 +415,33 @@ export class PreviewViewHost {
     view.webContents.on('did-navigate', (_event, navigatedUrl) => {
       if (!this.isViewLive(record, view)) return
       this.applyZoom(record)
-      this.events.emit('session:navigated', { sessionId: record.session.id, url: navigatedUrl })
+      if (navigatedUrl === 'about:blank' && record.session.status !== 'ready') return
+      this.emitNavigated(record, view, navigatedUrl)
+    })
+    // SPA / History-API navigations (pushState, replaceState, hashchange,
+    // in-page back/forward) do not fire `did-navigate`. Forward main-frame
+    // in-page navigations through the same `session:navigated` path so the
+    // URL bar, history buttons, and main's session.url stay in sync.
+    view.webContents.on('did-navigate-in-page', (_event, navigatedUrl, isMainFrame) => {
+      if (!isMainFrame || !this.isViewLive(record, view)) return
+      this.emitNavigated(record, view, navigatedUrl)
+    })
+  }
+
+  private emitNavigated(
+    record: InternalPreviewSessionRecord,
+    view: WebContentsView,
+    navigatedUrl: string
+  ): void {
+    if (navigatedUrl) {
+      record.session.url = navigatedUrl
+    }
+    const history = view.webContents.navigationHistory
+    this.events.emit('session:navigated', {
+      sessionId: record.session.id,
+      url: navigatedUrl,
+      canGoBack: history?.canGoBack() ?? false,
+      canGoForward: history?.canGoForward() ?? false
     })
   }
 
@@ -490,6 +516,13 @@ export class PreviewViewHost {
     }
     if (!this.isViewLive(record, view)) {
       throw new Error('webContents was destroyed during loadURL')
+    }
+    // Prune the internal `about:blank` entry loaded before debugger.attach so
+    // Back stays disabled on a freshly mounted page.
+    const history = view.webContents.navigationHistory
+    if (history?.canGoBack()) {
+      history.clear()
+      this.emitNavigated(record, view, view.webContents.getURL() || url)
     }
     this.applyZoom(record)
   }

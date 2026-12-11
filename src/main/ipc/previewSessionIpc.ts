@@ -96,6 +96,14 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     }
   )
 
+  handleIpc('preview:go-back', (_event, sessionId: string) => {
+    manager.goBack(sessionId)
+  })
+
+  handleIpc('preview:go-forward', (_event, sessionId: string) => {
+    manager.goForward(sessionId)
+  })
+
   handleIpc('preview:capturePage', async (_event, sessionId: string): Promise<string | null> => {
     return manager.capturePage(sessionId)
   })

@@ -38,6 +38,7 @@ import {
   type PreviewStorePickerError
 } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { enrichSelectedElement, initPreviewAdapters } from '@renderer/services/preview-adapters'
@@ -196,6 +197,7 @@ let activeBridgeOwner: symbol | null = null
 
 export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   const store = usePreviewStore()
+  const previewSessionsStore = usePreviewSessionsStore()
   const { openFile } = useFileOpen()
   const grid = useSpaceGrid()
   const owner = Symbol('usePreview')
@@ -252,6 +254,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   })
 
   const unsubNavigated = raw.onSessionNavigated((event) => {
+    previewSessionsStore.applyNavigation(event)
     if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
     store.handleNavigation(event.url)
   })

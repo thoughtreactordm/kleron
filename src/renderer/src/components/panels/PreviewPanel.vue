@@ -12,7 +12,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            :disabled="!hasActiveSession"
+            :disabled="!hasActiveSession || !canGoBack"
             @click="goBack"
           />
           <IconButton
@@ -21,7 +21,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            :disabled="!hasActiveSession"
+            :disabled="!hasActiveSession || !canGoForward"
             @click="goForward"
           />
           <IconButton
@@ -391,6 +391,12 @@ const hasActiveSession = computed(
   () => activeSession.value !== null && activeSession.value.status === 'ready'
 )
 
+const navState = computed(() =>
+  activeSession.value ? previewSessionsStore.navigationState(activeSession.value.id) : null
+)
+const canGoBack = computed(() => navState.value?.canGoBack ?? false)
+const canGoForward = computed(() => navState.value?.canGoForward ?? false)
+
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
 const configItems = computed(() =>
@@ -738,12 +744,24 @@ async function sendPageCommand(what: string, method: string, params?: object): P
   }
 }
 
-function goBack(): Promise<void> {
-  return sendPageCommand('go back', 'Runtime.evaluate', { expression: 'history.back()' })
+async function goBack(): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await window.api.previewGoBack(session.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't go back", error: err })
+  }
 }
 
-function goForward(): Promise<void> {
-  return sendPageCommand('go forward', 'Runtime.evaluate', { expression: 'history.forward()' })
+async function goForward(): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await window.api.previewGoForward(session.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't go forward", error: err })
+  }
 }
 
 function reload(): Promise<void> {
@@ -812,7 +830,8 @@ watch(
   () => activeSession.value?.url,
   (url) => {
     if (url) urlInput.value = url
-  }
+  },
+  { immediate: true }
 )
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────
