@@ -303,7 +303,7 @@
           />
         </UDropdownMenu>
         <IconButton
-          label="Settings (Ctrl+,)"
+          :label="settingsButtonLabel"
           icon="i-lucide-settings"
           :variant="isSettingsOpen() ? 'soft' : 'ghost'"
           size="sm"
@@ -479,7 +479,7 @@ import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
-import { computed, markRaw, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -513,6 +513,9 @@ import {
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
+import { formatShortcut } from '@shared/shortcuts'
+import { isTextInputTarget, matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import {
   EDITOR_EDIT_COMMANDS,
@@ -929,9 +932,19 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   const panelId = PANEL_TOGGLE_ACTIONS[item.action]
   if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
+  const shortcutAction = COMMAND_SHORTCUT_MAP[item.action]
+  const resolvedBinding = shortcutAction ? resolve(shortcutAction) : ''
+  const kbds = shortcutAction
+    ? resolvedBinding
+      ? bindingToKbds(resolvedBinding)
+      : undefined
+    : item.kbds
+      ? bindingToKbds(item.kbds.join('_'))
+      : undefined
+
   return {
     label: item.label,
-    kbds: item.kbds,
+    kbds,
     icon,
     disabled:
       item.disabled ||
@@ -1171,12 +1184,20 @@ function deletePresetFromMenu(name: string): void {
 
 const { resolve } = useShortcuts()
 
-defineShortcuts(
-  computed(() => {
-    const shortcuts: Record<string, () => void> = {}
-    const key = resolve('settings.toggle')
-    if (key) shortcuts[key] = () => toggleSettings()
-    return shortcuts
-  })
-)
+const settingsButtonLabel = computed(() => {
+  const hint = formatShortcut(resolve('settings.toggle'))
+  return hint ? `Settings (${hint})` : 'Settings'
+})
+
+function onSettingsShortcutKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && isTextInputTarget(e.target)) return
+  const key = resolve('settings.toggle')
+  if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) return
+  e.preventDefault()
+  toggleSettings()
+}
+
+onMounted(() => document.addEventListener('keydown', onSettingsShortcutKeydown))
+onUnmounted(() => document.removeEventListener('keydown', onSettingsShortcutKeydown))
 </script>

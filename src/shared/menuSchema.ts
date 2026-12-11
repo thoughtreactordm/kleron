@@ -246,10 +246,10 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Go to Line…', action: 'go:line', kbds: ['ctrl', 'g'] }
       ],
       [
-        { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'PageDown'] },
-        { label: 'Previous Tab', action: 'panel:previousTab', kbds: ['ctrl', 'PageUp'] },
-        { label: 'Next Group', action: 'panel:nextGroup', kbds: ['alt', 'PageDown'] },
-        { label: 'Previous Group', action: 'panel:previousGroup', kbds: ['alt', 'PageUp'] }
+        { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'shift', ']'] },
+        { label: 'Previous Tab', action: 'panel:previousTab', kbds: ['ctrl', 'shift', '['] },
+        { label: 'Next Group', action: 'panel:nextGroup', kbds: ['ctrl', 'alt', ']'] },
+        { label: 'Previous Group', action: 'panel:previousGroup', kbds: ['ctrl', 'alt', '['] }
       ]
     ]
   },

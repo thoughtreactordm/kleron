@@ -1,3 +1,4 @@
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, shell } from 'electron'
 import path from 'path'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
@@ -94,13 +95,18 @@ export function createPopoutWindow(
     if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
-  // F12 for dev tools, Ctrl+W to dock back
+  // F12 for dev tools, Ctrl+W / Cmd+W to dock back
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (input.key === 'F12') {
       win.webContents.toggleDevTools()
     }
-    if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+    const hasOnlyPrimary =
+      isPrimaryModifier(input) &&
+      !(isMac() ? input.control : input.meta) &&
+      !input.alt &&
+      !input.shift
+    if (input.key.toLowerCase() === 'w' && hasOnlyPrimary) {
       event.preventDefault()
       dockBackPopout(panelId)
     }

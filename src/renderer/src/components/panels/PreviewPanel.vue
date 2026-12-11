@@ -327,7 +327,7 @@ import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { notifyError } from '@renderer/utils/notifyError'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import {
@@ -443,7 +443,7 @@ const { resolve: resolveShortcut } = useShortcuts()
 /** Single (non-chord) binding → UDropdownMenu `kbds`, honoring user overrides. */
 function shortcutKbds(action: ShortcutAction): string[] | undefined {
   const binding = resolveShortcut(action)
-  return binding && !binding.includes(' ') ? binding.split('_') : undefined
+  return binding && !binding.includes(' ') ? bindingToKbds(binding) : undefined
 }
 
 const zoomFactor = computed(() => activeSession.value?.zoomFactor ?? 1)

@@ -366,6 +366,7 @@ import KanbanCardInspector from './KanbanCardInspector.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 
 // Rare external-tracker modals: lazy-loaded on open so their forms/USelect
@@ -764,7 +765,8 @@ function onPanelKeydown(e: KeyboardEvent): void {
   const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor')
   if (
     e.key.toLowerCase() === 'f' &&
-    (e.ctrlKey || e.metaKey) &&
+    isPrimaryModifier(e) &&
+    !(isMac() ? e.ctrlKey : e.metaKey) &&
     !e.shiftKey &&
     !e.altKey &&
     !inEditor &&

@@ -8,7 +8,7 @@
 // PreviewServerLifecycle mounts and disposes through it.
 // =============================================================================
 
-import { isPrimaryModifier } from '@shared/platform'
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { currentWindowChrome } from '../window/windowTheme'
 import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
@@ -125,6 +125,49 @@ function safeOrigin(url: string): string | null {
     // unparseable URL: the caller treats null as "no origin"
     return null
   }
+}
+
+/** Minimal Electron `Input` shape needed to decide whether to forward to the renderer. */
+export interface PreviewKeyInputLike {
+  key: string
+  code?: string
+  control: boolean
+  meta: boolean
+  alt: boolean
+  shift: boolean
+}
+
+/**
+ * Decide whether a keydown inside an embedded preview `WebContentsView` should
+ * be forwarded to the parent renderer so Kleron's capture-phase shortcuts fire.
+ * Uses the platform primary modifier (`Cmd` on macOS, `Ctrl` on Win/Linux) and
+ * checks `input.code` so macOS Option dead keys (`Option+R` → `®`) still forward.
+ */
+export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
+  const key = input.key.toLowerCase()
+  const code = input.code ?? ''
+  const primary = isPrimaryModifier(input) && !(isMac() ? input.control : input.meta)
+  return (
+    // Mod+I — chat run / palette
+    ((key === 'i' || code === 'KeyI') && primary && !input.alt && !input.shift) ||
+    // Mod+K — chord leader (Mod+K Mod+P, Mod+K Mod+O, etc.)
+    ((key === 'k' || code === 'KeyK') && primary && !input.alt && !input.shift) ||
+    // Mod+Alt+R — preview reload
+    ((key === 'r' || code === 'KeyR') && primary && input.alt && !input.shift) ||
+    // Mod+Shift+. — pin selection as context card
+    ((key === '>' || key === '.' || code === 'Period') && primary && !input.alt && input.shift) ||
+    // Mod+Shift+Backspace — dismiss all context cards
+    ((key === 'backspace' || code === 'Backspace') && primary && !input.alt && input.shift) ||
+    // Escape — exit picker / dismiss diff modal
+    (key === 'escape' && !input.control && !input.alt && !input.meta)
+  )
+}
+
+/** Key code sent to `webContents.sendInputEvent` so macOS Option-rewritten keys still match. */
+export function forwardedPreviewKeyCode(input: PreviewKeyInputLike): string {
+  if (input.alt && input.code === 'KeyR') return 'r'
+  if (input.shift && input.code === 'Period') return '.'
+  return input.key
 }
 
 export class PreviewViewHost {
@@ -346,7 +389,6 @@ export class PreviewViewHost {
       if (input.type !== 'keyDown') return
       const pw = this.parentWindow
       if (!pw || pw.isDestroyed()) return
-      const key = input.key.toLowerCase()
 
       // Zoom keys — Ctrl/Cmd + = / - / 0 (Alt variants included so the
       // preview.zoom* shortcuts work while the page has focus) act on THIS
@@ -362,26 +404,12 @@ export class PreviewViewHost {
         }
       }
 
-      const shouldForward =
-        // Ctrl+I — picker toggle
-        (key === 'i' && input.control && !input.alt && !input.meta && !input.shift) ||
-        // Ctrl+K — chord leader (Ctrl+K Ctrl+P, Ctrl+K Ctrl+O, etc.)
-        (key === 'k' && input.control && !input.alt && !input.meta && !input.shift) ||
-        // Ctrl+Alt+R — preview reload
-        (key === 'r' && input.control && input.alt && !input.meta && !input.shift) ||
-        // Ctrl+Shift+. — pin selection as context card
-        (key === '>' && input.control && !input.alt && !input.meta && input.shift) ||
-        // Ctrl+Shift+Backspace — dismiss all context cards
-        (key === 'backspace' && input.control && !input.alt && !input.meta && input.shift) ||
-        // Escape — exit picker / dismiss diff modal
-        (key === 'escape' && !input.control && !input.alt && !input.meta)
-
-      if (shouldForward) {
+      if (shouldForwardPreviewInput(input)) {
         event.preventDefault()
         pw.webContents.focus()
         pw.webContents.sendInputEvent({
           type: 'keyDown',
-          keyCode: input.key,
+          keyCode: forwardedPreviewKeyCode(input),
           modifiers: [
             ...(input.control ? (['control'] as const) : []),
             ...(input.shift ? (['shift'] as const) : []),
