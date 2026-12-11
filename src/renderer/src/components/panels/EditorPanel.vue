@@ -168,7 +168,9 @@ const tabItems = computed<TabsItem[]>(() => {
     // Same file-type glyph the explorer tree uses, as the tab's leading icon.
     icon: fileIcon(tab.filepath),
     slot: tab.id,
-    ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
+    // Avoid `italic` on preview tabs: clicking pins the tab and removing italic
+    // alters glyph advance width, shifting neighboring tabs horizontally.
+    ui: tab.preview ? ({ label: 'opacity-65' } as TabsItem['ui']) : undefined
   }))
   const trailing: TabsItem[] = []
   for (const tab of inst.diffTabs) {

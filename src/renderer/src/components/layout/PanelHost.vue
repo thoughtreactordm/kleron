@@ -7,6 +7,7 @@
       class="panel-host__dock"
       :theme="kleronTheme"
       :disable-floating-groups="true"
+      :disable-tabs-overflow-list="true"
       :tab-group-accent="'off'"
       default-tab-component="panelTab"
       right-header-actions-component="panelActions"
@@ -791,6 +792,26 @@ onBeforeUnmount(() => {
 
 .dockview-theme-kleron .dv-tabs-and-actions-container {
   border-bottom: none;
+}
+
+/* Defensive surface styling if Dockview's native overflow popover ever renders
+   (normally replaced by PanelTabsOverflow.vue via disableTabsOverflowList).
+   Without this it inherits transparent `--dv-group-view-background-color`. */
+.dockview-theme-kleron .dv-tabs-overflow-container {
+  background-color: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--dv-floating-box-shadow);
+  padding: 4px;
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-tab {
+  border-radius: var(--radius-sm);
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-active-tab {
+  background-color: var(--ui-bg-accented);
+}
+.dockview-theme-kleron .dv-tabs-overflow-container .dv-inactive-tab:hover {
+  background-color: var(--ui-bg-muted);
 }
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
