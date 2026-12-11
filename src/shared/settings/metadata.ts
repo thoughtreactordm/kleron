@@ -1043,6 +1043,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
+    key: 'usage.readLogin.antigravity',
+    label: 'Check Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'On a Google sign-in, let Kleron run `agy usage --json` to show your Antigravity plan limits.',
+    group: 'providers',
+    item: 'antigravity',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
     key: 'chat.maxConversations',
     label: 'Max Conversations',
     valueType: 'number',

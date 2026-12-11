@@ -87,9 +87,12 @@
         :color="usageColor(w.percentUsed)"
         size="sm"
       />
-      <div class="flex items-center justify-between gap-2 text-muted">
-        <span>{{ w.subtitle }}</span>
-        <span v-if="countdownFor(w)">
+      <div class="flex items-center justify-between gap-3 text-muted">
+        <span class="truncate">{{ w.subtitle }}</span>
+        <span
+          v-if="countdownFor(w)"
+          class="shrink-0 whitespace-nowrap"
+        >
           resets in {{ countdownFor(w) }}
           <span
             v-if="isOverPacing(w, now)"

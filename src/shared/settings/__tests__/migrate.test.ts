@@ -61,7 +61,8 @@ describe('migrateStoredSettings', () => {
     // An explicit per-brand choice already saved wins over the migrated off.
     expect(raw).toEqual({
       'usage.readLogin.claude': false,
-      'usage.readLogin.codex': true
+      'usage.readLogin.codex': true,
+      'usage.readLogin.antigravity': false
     })
   })
 

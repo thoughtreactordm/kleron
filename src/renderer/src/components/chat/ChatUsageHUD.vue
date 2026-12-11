@@ -89,7 +89,7 @@
            per-model and credit details are in the popover. -->
       <UPopover
         v-if="sessionChip || usageNotice"
-        :ui="{ content: 'w-80' }"
+        :ui="{ content: 'w-112 max-w-[calc(100vw-2rem)]' }"
       >
         <UTooltip :text="usageTitle">
           <UButton

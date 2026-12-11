@@ -6,7 +6,7 @@
     <UPopover
       v-for="chip in chips"
       :key="chip.brand"
-      :ui="{ content: 'w-80' }"
+      :ui="{ content: 'w-112 max-w-[calc(100vw-2rem)]' }"
     >
       <UTooltip :text="chip.title">
         <UButton

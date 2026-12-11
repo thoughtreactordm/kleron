@@ -189,6 +189,14 @@
       >
         <SecretInput secret-key="antigravity.geminiApiKey" />
       </UFormField>
+      <UFormField
+        v-if="antigravityApiAuth === 'google'"
+        :id="settingRowId('usage.readLogin.antigravity')"
+        :label="label('usage.readLogin.antigravity')"
+        :description="`${desc('usage.readLogin.antigravity')} ${ANTIGRAVITY_DISCLOSURE}`"
+      >
+        <USwitch v-model="readLoginAntigravity" />
+      </UFormField>
       <UAlert
         v-if="antigravityApiAuth === 'google'"
         color="info"
@@ -412,6 +420,8 @@ const LOGIN_DISCLOSURE =
   'Plan usage runs `claude -p /usage`, which starts no agent turn. Kleron never reads the login.'
 const CODEX_DISCLOSURE =
   'Plan usage runs `codex login status` and reads the limits in Codex session logs. Kleron never reads the login.'
+const ANTIGRAVITY_DISCLOSURE =
+  'Plan usage runs `agy usage --json` on its own Google sign-in, which starts no agent turn. Kleron never reads the login.'
 
 const NOTE: Partial<Record<AgentBrand, string>> = {
   cursor:
@@ -453,7 +463,7 @@ async function check(): Promise<void> {
   checking.value = true
   try {
     if (props.brand === 'antigravity') {
-      await antigravityModels.listModels(true)
+      await Promise.all([antigravityModels.listModels(true), recheck('antigravity')])
       return
     }
     // A CLI installed since launch only shows up after a fresh probe.
@@ -488,6 +498,7 @@ const codexSandbox = settingModel('chat.codexSandbox')
 // ── Antigravity ─────────────────────────────────────────────────────────────
 
 const antigravityEnabled = settingModel('antigravity.enabled')
+const readLoginAntigravity = settingModel('usage.readLogin.antigravity')
 const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
 const antigravityApiAuth = settingModel('antigravity.apiAuth')
 

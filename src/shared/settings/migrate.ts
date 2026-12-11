@@ -305,7 +305,11 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   // user who turned it off keeps every brand off, so nothing starts reading.
   if (raw['usage.readCliLogins'] !== undefined) {
     if (raw['usage.readCliLogins'] === false) {
-      for (const key of ['usage.readLogin.claude', 'usage.readLogin.codex']) {
+      for (const key of [
+        'usage.readLogin.claude',
+        'usage.readLogin.codex',
+        'usage.readLogin.antigravity'
+      ]) {
         if (raw[key] === undefined) raw[key] = false
       }
     }
