@@ -47,16 +47,6 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('kanban.triageAutoOpen')"
-          :label="label('kanban.triageAutoOpen')"
-          :description="desc('kanban.triageAutoOpen')"
-        >
-          <USwitch
-            v-model="kanbanTriageAutoOpen"
-            :disabled="!kanbanEnabled || !kanbanShowTriageSection"
-          />
-        </UFormField>
-        <UFormField
           v-show="vis('kanban.confirmCardDelete')"
           :label="label('kanban.confirmCardDelete')"
           :description="desc('kanban.confirmCardDelete')"
@@ -214,7 +204,7 @@
                         :class="cardProperties[item.key] ? 'text-primary' : 'text-dimmed'"
                       />
                       <div class="min-w-0">
-                        <p class="text-sm font-medium text-highlighted leading-snug">
+                        <p class="type-item-title text-highlighted leading-snug">
                           {{ item.label }}
                         </p>
                         <p class="text-xs text-muted leading-relaxed">
@@ -650,7 +640,6 @@ const kanbanEnabled = settingModel('kanban.enabled')
 const kanbanAutoInitBoard = settingModel('kanban.autoInitBoard')
 const kanbanDefaultBoardStorage = settingModel('kanban.defaultBoardStorage')
 const kanbanShowTriageSection = settingModel('kanban.showTriageSection')
-const kanbanTriageAutoOpen = settingModel('kanban.triageAutoOpen')
 const archiveKanban = settingModel('archive.kanban')
 const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')

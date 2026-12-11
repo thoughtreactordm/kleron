@@ -1718,16 +1718,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'kanban.triageAutoOpen',
-    label: 'Auto-open Triage',
-    valueType: 'boolean',
-    default: false,
-    description:
-      'Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session.',
-    group: 'kanban',
-    tier: 'ungated' // sub-setting of kanban.showTriageSection
-  },
-  {
     key: 'kanban.confirmCardDelete',
     label: 'Confirm Card Delete',
     valueType: 'boolean',
@@ -3026,44 +3016,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.catalogRefresh.enabled',
-    label: 'Model Catalog Refresh',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Each Monday, re-read the model catalogs and note retired models or big price moves in the brief.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.linkPreviews.enabled',
-    label: 'Link Previews',
-    valueType: 'boolean',
-    default: false,
-    description: 'Fetch the title and thumbnail of links on Familiar cards, once per link.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.events.dailyCap',
-    label: 'Event Requests Per Day',
-    valueType: 'number',
-    default: 10,
-    min: 1,
-    max: 100,
-    step: 1,
-    description:
-      'Requests one event source may open per project per day. The rest fold into one "N more" request.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
   {
     key: 'familiar.connector.enabled',

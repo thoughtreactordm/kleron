@@ -566,8 +566,6 @@ export interface SettingsSchema {
   'kanban.autoInitBoard': boolean
   /** Show the triage section in the Kanban panel (cards with status=triage) */
   'kanban.showTriageSection': boolean
-  /** Expand the triage section when the board opens (off → starts collapsed; a manual toggle sticks for the session) */
-  'kanban.triageAutoOpen': boolean
   /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
   /** Move a card's bound worktree merge → its card to `done` automatically */
@@ -876,10 +874,6 @@ export interface SettingsSchema {
   'familiar.startAtLogin': boolean
   /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
   'familiar.keepAwake': boolean
-  'familiar.catalogRefresh.enabled': boolean
-  'familiar.linkPreviews.enabled': boolean
-  /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
-  'familiar.events.dailyCap': number
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */
