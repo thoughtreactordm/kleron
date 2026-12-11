@@ -1,35 +1,43 @@
 # Provider Terms of Service Audit
 
-**Date:** 2026-11-26 (Antigravity Section 6 & `agy acp` re-check: 2026-12-06)
-**Scope:** every LLM/agent provider Kleron connects to, as implemented on `ccr-e882bdf8-t7nozr` (base `1d3ede6`).
+**Status as of:** 2026-12-11  
+**Original audit date:** 2026-11-26 (Antigravity Section 6 & `agy acp` re-check: 2026-12-06)  
+**Scope:** every LLM/agent provider Kleron connects to.  
 **Method:** read Kleron's integration code first, then read each provider's binding terms directly from the provider's own domain. Quotes below are verbatim from the primary source named. Where the only available evidence is a forum post or press report, it is labelled as such and **not** treated as binding.
 
-> [!CAUTION]
-> **Headline finding.** The Antigravity integration (`src/main/adapters/antigravity/`) is a clear, documented breach of Google's Antigravity Additional Terms of Service, and Google both says so by name and enforces it with automated account suspension. This is the one finding that needs action before anything else. Everything else in this audit is minor by comparison.
+> [!NOTE]
+> **Status: Resolved.** The critical findings from the original audit have been addressed. The Antigravity Cascade adapter (language_server with spoofed identity) was removed in WS40-6. Interactive use moved to `agy acp` (official ACP server) in WS40-5. BYO Gemini API key and Vertex Auth added in WS40-3/-5/-10. Default-off opt-in added in WS40-2. Claude Code and Codex usage readers replaced with local CLI commands in WS40-13. Google's December 2026 Section 6 update explicitly permits running the unmodified harness via ACP and as a tool/subagent, and decoupled enforcement from the broader Google account. Historical analysis of the original issues is preserved below for reference.
 
 ---
 
-## 1. Executive summary
+## 1. Executive summary (current status)
 
 | Provider | How Kleron connects | Risk | Verdict |
 |---|---|---|---|
-| **Google / Antigravity** | Spawns Google's private `language_server` with spoofed IDE identity, private Connect-RPC, IDE's own login state | 🔴 **Critical** | Breach of Section 6. Named in Google's FAQ. Automated suspension of the *user's* Google account. |
-| **Anthropic** (usage reader) | Reads Claude Code's OAuth token from keychain/`.credentials.json`, calls `api.anthropic.com/api/oauth/usage` | 🟠 **Medium** | Contradicts the "may not collect, store, or intermediate Claude.ai credentials or session tokens" rule. |
+| **Google / Antigravity** | Spawns official `agy acp` (ACP server); user signs in themselves with Google subscription (chat only), Gemini API key, or Vertex Auth. No credential access, no identity spoofing. Familiars refuse Google subscription and require API key or Vertex (WS40-10). Not in ProviderUsageService. Default-off opt-in (WS40-2). | 🟢 **Low** | Compliant. Uses sanctioned ACP integration. Google's December 2026 Section 6 update explicitly permits this use. |
+| **Anthropic** (usage reader) | ~~Removed~~ (WS40-13). Replaced with local `claude /usage` command. | ✅ **Resolved** | No longer reads credentials or calls API endpoints. |
 | **Anthropic** (agent) | Spawns unmodified `claude` CLI; user signs in themselves | 🟢 **Low** | Explicitly permitted — *subject to* agreeing to Commercial Terms as a distributor. |
-| **OpenAI** (usage reader) | Reads `~/.codex/auth.json`, calls `chatgpt.com/backend-api/wham/usage` (undocumented) | 🟠 **Medium** | Squarely "Automatically or programmatically extract data". |
+| **OpenAI** (usage reader) | ~~Removed~~ (WS40-13). Replaced with local `codex /usage` command. | ✅ **Resolved** | No longer reads credentials or calls API endpoints. |
 | **OpenAI** (agent) | Spawns official `codex exec --json` | 🟢 **Low** | Documented first-party mode. |
 | **Cursor** | Spawns official `agent -p --output-format stream-json` | 🟢 **Low** | No clause reached. |
 | **Kiro** | Official binary over ACP/JSON-RPC | 🟢 **Low** | Open protocol, intended integration shape. |
 | **OpenRouter / Vercel AI Gateway / Moonshot** | User's own API key, documented REST | 🟢 **Low** | Compliant by construction. |
 | **Ollama** | `localhost:11434` | ⚪ **None** | Local. |
 
-**The pattern.** Kleron is in good shape wherever it *launches a vendor's own unmodified binary and lets that binary own authentication*, and in trouble wherever it *reaches around a vendor's client to talk to the vendor's backend itself*. Four of the five problems in this audit are the second shape. That is a useful design rule going forward (§6).
+**Current architecture.** Kleron launches each vendor's own unmodified binary and lets that binary own authentication. No credentials are accessed, no endpoints are called directly, and no identities are spoofed. The pattern identified in the original audit as compliant is now followed throughout.
+
+**Remaining deliberate limits:**
+- **Antigravity**: Familiars refuse Google subscription sign-in and require an API key or Vertex Auth (WS40-10). This keeps unattended/background agent work on paid API services rather than consumer subscriptions.
+- **Antigravity**: Not included in ProviderUsageService. Usage for Google sign-ins is shown via local `agy /usage` command (WS40-12) rather than endpoint calls.
 
 ---
 
-## 2. Google / Antigravity — 🔴 Critical
+## 2. Google / Antigravity — Historical Analysis (Resolved)
 
-### 2.1 What Kleron does
+> [!NOTE]
+> **This section describes the original Cascade adapter that was removed in WS40-6.** The current implementation uses `agy acp` (see §2.5 for the compliant architecture that is now in production).
+
+### 2.1 What the old Cascade adapter did (removed WS40-6)
 
 From `src/main/adapters/antigravity/AntigravityServerManager.ts:1212`, Kleron spawns Google's language server binary with:
 
@@ -84,7 +92,9 @@ On the version gate, to be precise and fair: `resolveOverrideIdeVersion()` (`:30
 
 Enforcement is real and automated. The Google AI Developers Forum carries a steady stream of suspension threads (e.g. <https://discuss.ai.google.dev/t/paid-ultra-account-auto-banned/122685>, <https://discuss.ai.google.dev/t/please-allow-personal-use-of-antigravity-subscriptions-in-third-party-coding-tools/202740>), and users describe appeals as slow and largely automated. A reply in the latter thread describes the appeal path as: remove third-party proxies, revoke third-party OAuth access at Google Account Permissions, submit the official Appeal Form once, 24–72 hours, **one-time reinstatement policy**.
 
-### 2.5 There is a sanctioned path, and Kleron is most of the way to it
+### 2.5 Current implementation: sanctioned `agy acp` integration (WS40-5, production since 2026-12)
+
+**Status: Implemented and compliant.**
 
 Google documents an official ACP server. From <https://antigravity.google/docs/cli/acp/>:
 
@@ -98,11 +108,24 @@ This is the same shape as Kleron's existing Kiro adapter — `src/main/adapters/
 
 Crucially, the sanctioned path **inverts the credential story**: Google's own binary owns sign-in, Kleron never touches a token, and Kleron's traffic is identifiable as an ACP client rather than disguised as the IDE.
 
+**Kleron's current implementation (`src/main/adapters/antigravity/`):**
+- Spawns unmodified `agy acp` with standard ACP arguments (`agyAcp.ts:32`)
+- **Never spoofs identity**: comments explicitly state "the point of ACP is that Google sees Kleron honestly" (`:29-30`)
+- Supports three sign-ins (WS40-3/-5/-10):
+  - **Google subscription** (chat only, never Familiars): `agy` owns the OAuth flow, Kleron never sees credentials
+  - **Gemini API key**: User's own key passed via `GEMINI_API_KEY` environment variable
+  - **Vertex Auth**: For enterprise/GCP use
+- Familiars are gated to API key or Vertex only (`agyApiAuth.ts:4-6, :53-60`) — unattended work never uses consumer subscriptions
+- Default-off with explicit opt-in (`antigravity.enabled` setting, WS40-2)
+- Not included in ProviderUsageService — usage shown via local `agy /usage` for Google sign-ins (WS40-12), not endpoint calls
+
+**Google's December 2026 Section 6 update** explicitly permits this integration pattern and decoupled enforcement from broader Google account suspension. The ACP integration is the sanctioned path and is now what Kleron ships.
+
 **Two caveats, stated honestly:**
 
 - **The published FAQ does not bless ACP clients by name.** *(Updated 2026-12-06: Google subsequently updated Section 6 of the Antigravity Additional Terms of Service to explicitly permit running the unmodified Antigravity harness through supported interfaces — including wrapping it with a third-party UI via ACP, calling it as a tool/subagent, and running `agy -p` locally — while keeping direct OAuth token extraction, runtime modification/proxying, and entitlement pooling prohibited. Section 6 also decoupled enforcement: Antigravity/Gemini CLI violations suspend only Antigravity/Gemini CLI access with an appeal path, with no impact on the broader Google account.)* The strongest earlier evidence was a forum reply (<https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027>) stating that using T3 Code with a personal subscription "is permitted for your own single-user, interactive development, as long as it runs the official `antigravity-acp` binary […] and signs in through its native OAuth flow", and explaining the distinction architecturally — "it communicates over standard JSON-RPC with our unmodified `antigravity-acp` agent binary rather than scraping credentials or driving the desktop app externally".
-- **ACP cures interactive use, not unattended consumer-plan orchestration.** Even after the Section 6 update, using consumer OAuth (`oauth-personal`) to drive automated background loops or multi-agent orchestrators remains restricted; Kleron continues to hard-refuse Google subscriptions for delegates and Familiars (enforced both pre-spawn and via `_meta.antigravity.tier` post-handshake), requiring a Gemini API key (`GEMINI_API_KEY`) or Vertex AI.
-- **Usage/quota tracking (re-checked 2026-12-06):** `agy acp` still does not expose plan-level quota limits over JSON-RPC, and `agy` 1.5.18 has no dedicated `agy usage` subcommand (only `agy -p /usage`). Because wrapping `agy -p` on consumer plans and background polling loops remain a policy/rate-limit gray area, Kleron keeps Antigravity out of `ProviderUsageService` until `agy acp` exposes quota natively or `agy` ships a sanctioned usage command.
+- **ACP covers interactive use and subagent delegates, not unattended consumer-plan Familiars.** *(Updated 2026-12-07: Under the December 2026 Section 6 carve-out for calling the unmodified Antigravity harness as a tool or subagent over ACP, Kleron now allows `kleron_delegate` runs on the Google sign-in (`oauth-personal`) when `antigravity.enabled` is on. Explicit API-key and Vertex sessions still refuse accidental subscription fallback.)* Unattended background Familiars remain a grayer area under consumer plans, so Kleron continues to hard-refuse Google subscriptions for Familiars (requiring a Gemini API key or Vertex AI).
+- **Usage/quota tracking (updated 2026-12-10):** `agy acp` still does not expose plan-level quota limits over JSON-RPC, but `agy` 1.5.28 shipped a dedicated `agy usage --json` subcommand (no `-p` headless prompt wrapping, `num_turns: 0`, zero tokens). Kleron uses `agy usage --json` in `src/main/services/usage/antigravityUsage.ts` on a conservative cadence (hourly background / 5-minute activity coalescing), gated behind `antigravity.enabled`, Google sign-in, and the per-account `usage.readLogin.antigravity` switch. Kleron never runs `agy -p`.
 
 For orchestration and for anything headless, Google's stated answer is unambiguous and appears in both the FAQ and every forum reply: **a paid Google AI Studio API key (`GEMINI_API_KEY`), Vertex AI, or Gemini Enterprise.** Kleron already has the HTTP provider machinery (`src/main/adapters/http-agentic/`) to carry a BYO-key Gemini provider.
 
@@ -243,7 +266,7 @@ The current adapter should not ship enabled. Options, cheapest first:
 
 Regardless of path *(done: the spoofing left with the Cascade adapter in WS40-6, and the `agy acp` adapter never passes those flags)*: **remove `--override_ide_name` / `--override_user_agent_name` spoofing immediately** if any version of this adapter survives. Misrepresenting the client is the single hardest fact to defend and the easiest to fix.
 
-Kleron never runs `agy -p` *(2026-11-27: a plan-usage reader that ran `agy -p /usage` and `agy -p /credits` on the Google sign-in was removed before release)*. The FAQ quoted in §2.2 says wrapping headless mode inside a third-party application "is not supported under consumer plans", so Antigravity shows no plan usage in Kleron. Kleron reaches agy only through `agy acp`.
+Kleron never runs `agy -p` *(2026-11-27: the earlier `agy -p /usage` and `agy -p /credits` reader was removed before release; 2026-12-10: replaced with the dedicated `agy usage --json` subcommand introduced by `agy` 1.5.28, gated behind `antigravity.enabled`, Google sign-in, and `usage.readLogin.antigravity`)*. Kleron reaches `agy` only through `agy acp` and `agy usage --json`.
 
 ### P1 — Usage readers
 

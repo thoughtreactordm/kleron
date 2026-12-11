@@ -1,4 +1,4 @@
-import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, type Ref, type ComputedRef } from 'vue'
 import { useOverlayObserver } from './useOverlayObserver'
 import { storeToRefs } from 'pinia'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -33,10 +33,16 @@ export function useWebviewScreenSwap(
      */
     extraSwap?: Ref<boolean>
     /**
-     * The view's grid is veiled: not the shown space's, or fading to or from
-     * the Hub (`SpaceGrid.veiled`).
+     * The view's grid is veiled: fading to or from the Hub, or under the
+     * cold-return veil.
      */
     veiled?: Ref<boolean>
+    /**
+     * This warm space's grid is hidden (`!grid.shown`). Hidden grids use
+     * `content-visibility: hidden` immediately with no fade, so capturing a
+     * CDP screenshot during warm-space switches only races `setVisible(false)`.
+     */
+    gridHidden?: Ref<boolean>
   } = {}
 ): {
   screenshotUri: Ref<string | null>
@@ -49,20 +55,35 @@ export function useWebviewScreenSwap(
   const { overlayActive } = useOverlayObserver()
   const { isPanelDragging } = storeToRefs(useLayoutStore())
 
-  // veiled: the grid is fading to or from the Hub, so the still frame moves
-  // with it; behind the Hub or in a hidden grid, nothing shows.
-  const shouldSwap = computed(
-    () =>
+  // Hidden warm grids never need a still-frame capture: they hide immediately.
+  // Only an on-screen veil (Hub fade / cold veil) or DOM overlay/drag captures.
+  const shouldSwap = computed(() => {
+    if (options.gridHidden?.value) return false
+    return (
       overlayActive.value ||
       isPanelDragging.value ||
       (options.veiled?.value ?? false) ||
       (options.extraSwap?.value ?? false)
-  )
+    )
+  })
   const isSwapped = computed(() => screenshotUri.value !== null)
 
   // Bumped on every transition so a capture that resolves after the overlay has
-  // already closed can tell it is stale.
+  // already closed or the space switched away can tell it is stale.
   let swapToken = 0
+
+  if (options.gridHidden) {
+    // Cancel any in-flight capture synchronously when leaving a warm space.
+    watch(
+      options.gridHidden,
+      (hidden) => {
+        if (!hidden) return
+        swapToken++
+        screenshotUri.value = null
+      },
+      { flush: 'sync' }
+    )
+  }
 
   watch(shouldSwap, async (swap) => {
     const id = sessionId.value
@@ -70,15 +91,17 @@ export function useWebviewScreenSwap(
 
     if (!swap) {
       screenshotUri.value = null
-      if (manageVisibility && id) window.api.previewSetVisible(id, true)
+      if (manageVisibility && id && !options.gridHidden?.value) {
+        window.api.previewSetVisible(id, true)
+      }
       return
     }
     if (!id) return
 
-    const uri = await window.api.previewCapturePage(id)
-    // A quick open-and-dismiss can land the restore before this resolves —
-    // applying the frame then would hide a view nothing is going to show again.
-    if (token !== swapToken) return
+    const uri = await window.api.previewCapturePage(id).catch(() => null)
+    // A quick open-and-dismiss or rapid warm-space switch can land before this
+    // resolves — applying the frame then would hide a view nothing will show.
+    if (token !== swapToken || options.gridHidden?.value || sessionId.value !== id) return
     // No frame: leave the live view up rather than trading it for nothing.
     if (!uri) return
     screenshotUri.value = uri
@@ -88,6 +111,11 @@ export function useWebviewScreenSwap(
   // A session that goes away mid-swap leaves the frame stranded on screen over
   // whatever replaces it.
   watch(sessionId, () => {
+    swapToken++
+    screenshotUri.value = null
+  })
+
+  onBeforeUnmount(() => {
     swapToken++
     screenshotUri.value = null
   })

@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { parsePanelId, panelKind, chatPanelId, isChatPanelId, renameLegacyPanels } from '../panelId'
+import {
+  parsePanelId,
+  panelKind,
+  chatPanelId,
+  isChatPanelId,
+  kanbanCardPanelId,
+  isKanbanCardPanelId,
+  renameLegacyPanels
+} from '../panelId'
+import { PANEL_METADATA } from '../panels'
 
 describe('parsePanelId', () => {
   it('parses a bare singleton id as its own kind', () => {
@@ -30,6 +39,28 @@ describe('parsePanelId', () => {
 
   it('treats a bare legacy chat id as chat kind with no conversation id', () => {
     expect(parsePanelId('chat')).toEqual({ kind: 'chat', instanceId: 'chat' })
+  })
+
+  it('parses kanbanCard:<taskId> and carries the taskId', () => {
+    expect(parsePanelId('kanbanCard:01M94-2')).toEqual({
+      kind: 'kanbanCard',
+      instanceId: 'kanbanCard:01M94-2',
+      taskId: '01M94-2'
+    })
+  })
+})
+
+describe('kanbanCardPanelId / isKanbanCardPanelId', () => {
+  it('round-trips kanbanCard panel ids and resolves metadata as internal multi-instance', () => {
+    const id = kanbanCardPanelId('task-123')
+    expect(id).toBe('kanbanCard:task-123')
+    expect(isKanbanCardPanelId(id)).toBe(true)
+    expect(isKanbanCardPanelId('kanban')).toBe(false)
+    expect(panelKind(id)).toBe('kanbanCard')
+    expect(PANEL_METADATA.kanbanCard).toBeDefined()
+    expect(PANEL_METADATA.kanbanCard.internal).toBe(true)
+    expect(PANEL_METADATA.kanbanCard.multiInstance).toBe(true)
+    expect(PANEL_METADATA.kanbanCard.featureKey).toBe('kanban.enabled')
   })
 })
 

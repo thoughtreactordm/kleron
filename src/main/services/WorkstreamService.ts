@@ -23,9 +23,11 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
+import { parse as parseFrontmatter } from '../util/frontmatter'
 import { getPmRoot } from './projectState'
 import {
   DEFAULT_WORKSTREAM_CONFIG,
+  KANBAN_CARDS_DIR,
   KLERON_DIR,
   WORKSTREAMS_FILE,
   WORKSTREAM_STORE_VERSION,
@@ -38,11 +40,15 @@ import {
   type WorkstreamUpdate
 } from '../../shared/kanban'
 import {
+  computeNextWorkstreamOrdinal,
+  deriveWorkstreamPrefix,
+  generateWorkstreamTag,
   hasProjectWorkstreamOverride,
   mergeWorkstreamConfig,
   normalizePartialWorkstreamConfig,
   stripMatchingGlobalWorkstreamConfig
 } from '../../shared/workstreamConfig'
+import { isTrackerProvider, type WorkstreamTicketBinding } from '../../shared/trackers'
 
 /**
  * The narrow slice of {@link WorkstreamService} that KanbanService depends on to
@@ -62,7 +68,8 @@ export class WorkstreamService {
     private readonly resolveRoot: () => string | null = getPmRoot,
     private resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
       ...DEFAULT_WORKSTREAM_CONFIG
-    })
+    }),
+    private resolveProjectName: (root: string) => string | null = () => null
   ) {}
 
   /**
@@ -75,11 +82,21 @@ export class WorkstreamService {
     this.resolveGlobalConfig = resolver
   }
 
-  /** A sibling bound to `root` that shares this instance's live global config. */
+  /**
+   * Replace the project/space display-name resolver used when global
+   * `workstreams.typeInitial` is blank (auto-derived). Falls back to the PM
+   * root folder basename, then `'W'`.
+   */
+  setProjectNameResolver(resolver: (root: string) => string | null): void {
+    this.resolveProjectName = resolver
+  }
+
+  /** A sibling bound to `root` that shares this instance's live global config and name resolver. */
   forRoot(root: string): WorkstreamService {
     return new WorkstreamService(
       () => root,
-      () => this.resolveGlobalConfig()
+      () => this.resolveGlobalConfig(),
+      (r) => this.resolveProjectName(r)
     )
   }
 
@@ -132,20 +149,38 @@ export class WorkstreamService {
           : {}),
         ...(typeof w.integrationBranch === 'string' && w.integrationBranch.trim()
           ? { integrationBranch: w.integrationBranch.trim() }
-          : {})
+          : {}),
+        ...(typeof w.spec === 'string' && w.spec.trim() ? { spec: w.spec.trim() } : {}),
+        ...(typeof w.ticketKey === 'string' && w.ticketKey.trim()
+          ? { ticketKey: w.ticketKey.trim() }
+          : {}),
+        ...(() => {
+          const ticket = normalizeTicketBinding(w.ticket)
+          return ticket ? { ticket } : {}
+        })()
       }))
       .sort((a, b) => a.order - b.order)
     const rawVersion = typeof obj.version === 'number' ? obj.version : 1
     const rawConfig = normalizePartialWorkstreamConfig(obj.config)
+    const nextOrdinal =
+      typeof obj.nextOrdinal === 'number' &&
+      Number.isInteger(obj.nextOrdinal) &&
+      obj.nextOrdinal >= 1
+        ? obj.nextOrdinal
+        : undefined
     const store: WorkstreamStore = {
       version: rawVersion,
+      ...(nextOrdinal !== undefined ? { nextOrdinal } : {}),
       workstreams: normalized
     }
 
     // Migrate legacy v1 files that carried a full `config` block by dropping any
     // field equal to the current global value (spec-settings-overrides Storage).
     if (rawVersion < WORKSTREAM_STORE_VERSION && obj.config !== undefined) {
-      const reduced = stripMatchingGlobalWorkstreamConfig(rawConfig, this.resolveGlobalConfig())
+      const reduced = stripMatchingGlobalWorkstreamConfig(
+        rawConfig,
+        this.resolveEffectiveGlobalConfig()
+      )
       store.version = WORKSTREAM_STORE_VERSION
       if (reduced) store.config = reduced
       this.persistMigration(store)
@@ -178,6 +213,23 @@ export class WorkstreamService {
   // ── Config resolution ────────────────────────────────────────────────────
 
   /**
+   * Resolve the global config with auto-derived `typeInitial` filled in when
+   * the global setting is blank: space display name → PM root folder basename → `'W'`.
+   */
+  private resolveEffectiveGlobalConfig(): GlobalWorkstreamConfig {
+    const global = this.resolveGlobalConfig()
+    const explicit = global.typeInitial.trim()
+    if (explicit) return { ...global, typeInitial: explicit }
+    const root = this.resolveRoot()
+    const spaceName = root ? (this.resolveProjectName(root)?.trim() ?? '') : ''
+    const sourceName = spaceName || (root ? path.basename(root) : '')
+    return {
+      ...global,
+      typeInitial: deriveWorkstreamPrefix(sourceName)
+    }
+  }
+
+  /**
    * The effective config: global defaults overlaid with any fields set in the
    * project's partial `config` when `allowProjectOverride` is true.
    */
@@ -186,7 +238,7 @@ export class WorkstreamService {
   }
 
   private resolveConfigFor(store: WorkstreamStore): WorkstreamConfig {
-    const { allowProjectOverride, ...globalConfig } = this.resolveGlobalConfig()
+    const { allowProjectOverride, ...globalConfig } = this.resolveEffectiveGlobalConfig()
     if (allowProjectOverride && hasProjectWorkstreamOverride(store.config)) {
       return mergeWorkstreamConfig(globalConfig, store.config)
     }
@@ -195,8 +247,50 @@ export class WorkstreamService {
 
   private projectOverrideActive(store: WorkstreamStore): boolean {
     return (
-      this.resolveGlobalConfig().allowProjectOverride && hasProjectWorkstreamOverride(store.config)
+      this.resolveEffectiveGlobalConfig().allowProjectOverride &&
+      hasProjectWorkstreamOverride(store.config)
     )
+  }
+
+  /**
+   * Scan active board cards in `.kleron/board/*.md` (dot-entries like `.arch/`
+   * are naturally skipped) and return a map of referenced workstream tag → card count.
+   */
+  collectBoardCardWorkstreamTags(): Map<string, number> {
+    const counts = new Map<string, number>()
+    const root = this.resolveRoot()
+    if (!root) return counts
+    const dir = path.join(root, KLERON_DIR, KANBAN_CARDS_DIR)
+    let files: string[]
+    try {
+      files = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f.endsWith('.md'))
+    } catch {
+      // Board directory not initialized yet: no card references to scan.
+      return counts
+    }
+    for (const file of files) {
+      let raw: string
+      try {
+        raw = fs.readFileSync(path.join(dir, file), 'utf8')
+      } catch {
+        // Card vanished mid-scan: skip it.
+        continue
+      }
+      let data: Record<string, unknown>
+      try {
+        data = parseFrontmatter(raw).data
+      } catch {
+        // Malformed card frontmatter: skip rather than blocking registry reads.
+        continue
+      }
+      let tag = typeof data.workstream === 'string' ? data.workstream.trim() : ''
+      if (!tag && typeof data.workstreamId === 'string') {
+        const match = /^(.+)-\d+$/.exec(data.workstreamId.trim())
+        if (match) tag = match[1].trim()
+      }
+      if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return counts
   }
 
   // ── Snapshot / queries ─────────────────────────────────────────────────────
@@ -204,10 +298,18 @@ export class WorkstreamService {
   /** The effective registry: resolved config, raw project overrides, and workstreams. */
   getSnapshot(): WorkstreamSnapshot {
     const store = this.readStore()
+    const config = this.resolveConfigFor(store)
+    const boardTags = this.collectBoardCardWorkstreamTags()
+    const nextOrdinal = computeNextWorkstreamOrdinal(
+      [...store.workstreams.map((w) => w.tag), ...boardTags.keys()],
+      config,
+      store.nextOrdinal
+    )
     return {
       version: store.version,
-      config: this.resolveConfigFor(store),
+      config,
       ...(hasProjectWorkstreamOverride(store.config) ? { projectConfig: store.config } : {}),
+      nextOrdinal,
       workstreams: store.workstreams,
       projectOverrideActive: this.projectOverrideActive(store)
     }
@@ -229,39 +331,50 @@ export class WorkstreamService {
 
   /** Tag = `typeInitial` + a suffix derived from the 1-based ordinal. */
   generateTag(ordinal: number, config: WorkstreamConfig): string {
-    const suffix = config.numberingModel === 'alpha' ? toBijectiveBase26(ordinal) : String(ordinal)
-    return `${config.typeInitial}${suffix}`
+    return generateWorkstreamTag(ordinal, config)
   }
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
-  /** Create a workstream; auto-generates the tag unless one is supplied. */
+  /** Create a workstream; auto-generates a strictly monotonic tag unless one is supplied. */
   createWorkstream(input: WorkstreamCreate): Workstream {
     const name = input.name?.trim()
     if (!name) throw new Error('A workstream name is required.')
 
     const store = this.readStore()
     const config = this.resolveConfigFor(store)
-    const taken = new Set(store.workstreams.map((w) => w.tag))
+    const activeTags = new Set(store.workstreams.map((w) => w.tag))
+    const boardTagCounts = this.collectBoardCardWorkstreamTags()
+    const allTags = new Set([...activeTags, ...boardTagCounts.keys()])
 
     let tag: string
     if (input.tag?.trim()) {
       tag = input.tag.trim()
-      if (taken.has(tag)) throw new Error(`A workstream with tag "${tag}" already exists.`)
+      if (activeTags.has(tag)) throw new Error(`A workstream with tag "${tag}" already exists.`)
+      const orphanedCount = boardTagCounts.get(tag) ?? 0
+      if (orphanedCount > 0) {
+        throw new Error(
+          `Tag "${tag}" is still referenced by ${orphanedCount} existing board ${orphanedCount === 1 ? 'card' : 'cards'}. Reassign, unassign, or archive those cards first.`
+        )
+      }
+      store.nextOrdinal = computeNextWorkstreamOrdinal([...allTags, tag], config, store.nextOrdinal)
     } else {
-      // Walk ordinals from the current count up until we land on a free tag —
-      // sequential in the common case, gap-filling after a delete.
-      let ordinal = store.workstreams.length + 1
+      // Strictly monotonic: advance past the highest active tag, any tag still
+      // referenced by board cards, and the persisted high-water mark.
+      let ordinal = computeNextWorkstreamOrdinal(allTags, config, store.nextOrdinal)
       tag = this.generateTag(ordinal, config)
-      while (taken.has(tag)) {
+      while (allTags.has(tag)) {
         ordinal += 1
         tag = this.generateTag(ordinal, config)
       }
+      store.nextOrdinal = ordinal + 1
     }
 
     const order =
       store.workstreams.length === 0 ? 0 : Math.max(...store.workstreams.map((w) => w.order)) + 1
     const dependsOn = normalizeTags(input.dependsOn)
+    const ticket = input.ticket !== undefined ? requireValidTicketBinding(input.ticket) : undefined
+    const ticketKey = input.ticketKey?.trim() || ticket?.key
     const workstream: Workstream = {
       tag,
       name,
@@ -272,7 +385,10 @@ export class WorkstreamService {
       ...(dependsOn ? { dependsOn } : {}),
       ...(input.integrationBranch?.trim()
         ? { integrationBranch: input.integrationBranch.trim() }
-        : {})
+        : {}),
+      ...(input.spec?.trim() ? { spec: input.spec.trim() } : {}),
+      ...(ticketKey ? { ticketKey } : {}),
+      ...(ticket ? { ticket } : {})
     }
     store.workstreams.push(workstream)
     this.writeStore(store)
@@ -311,19 +427,88 @@ export class WorkstreamService {
       if (branch) ws.integrationBranch = branch
       else delete ws.integrationBranch
     }
+    if (Object.prototype.hasOwnProperty.call(patch, 'spec')) {
+      const spec = patch.spec?.trim()
+      if (spec) ws.spec = spec
+      else delete ws.spec
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'ticket')) {
+      const previousTicketKey = ws.ticket?.key
+      const hasExplicitTicketKey = Object.prototype.hasOwnProperty.call(patch, 'ticketKey')
+      if (patch.ticket === null || patch.ticket === undefined) {
+        delete ws.ticket
+        if (!hasExplicitTicketKey && previousTicketKey && ws.ticketKey === previousTicketKey) {
+          delete ws.ticketKey
+        }
+      } else {
+        const ticket = requireValidTicketBinding(patch.ticket)
+        ws.ticket = ticket
+        if (!hasExplicitTicketKey && (previousTicketKey !== ticket.key || !ws.ticketKey)) {
+          ws.ticketKey = ticket.key
+        }
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'ticketKey')) {
+      const ticketKey = patch.ticketKey?.trim()
+      if (ticketKey) ws.ticketKey = ticketKey
+      else delete ws.ticketKey
+    }
 
     this.writeStore(store)
     return ws
   }
 
-  /** Delete a workstream. Returns false if no such workstream exists. */
-  deleteWorkstream(tag: string): boolean {
+  /**
+   * Remove a workstream from the registry, preserving the monotonic high-water
+   * mark and scrubbing `tag` from remaining workstreams' `dependsOn[]`.
+   * Refuses if any board card still references `tag` so callers can never
+   * silently orphan cards (WS53-16).
+   */
+  removeWorkstream(tag: string): { removed: boolean; scrubbedWorkstreams: number } {
     const store = this.readStore()
-    const next = store.workstreams.filter((w) => w.tag !== tag)
-    if (next.length === store.workstreams.length) return false
-    store.workstreams = next
+    if (!store.workstreams.some((w) => w.tag === tag)) {
+      return { removed: false, scrubbedWorkstreams: 0 }
+    }
+
+    const boardTagCounts = this.collectBoardCardWorkstreamTags()
+    const attached = boardTagCounts.get(tag) ?? 0
+    if (attached > 0) {
+      throw new Error(
+        `Cannot delete workstream "${tag}" while ${attached} ${attached === 1 ? 'card is' : 'cards are'} still assigned to it. Specify how to handle attached cards (unassign, reassign, archive, or delete).`
+      )
+    }
+
+    const config = this.resolveConfigFor(store)
+    store.nextOrdinal = computeNextWorkstreamOrdinal(
+      [...store.workstreams.map((w) => w.tag), ...boardTagCounts.keys()],
+      config,
+      store.nextOrdinal
+    )
+
+    let scrubbedWorkstreams = 0
+    store.workstreams = store.workstreams
+      .filter((w) => w.tag !== tag)
+      .map((w) => {
+        if (!w.dependsOn?.includes(tag)) return w
+        scrubbedWorkstreams += 1
+        const nextDeps = w.dependsOn.filter((d) => d !== tag)
+        const updated: Workstream = { ...w }
+        if (nextDeps.length > 0) updated.dependsOn = nextDeps
+        else delete updated.dependsOn
+        return updated
+      })
+
     this.writeStore(store)
-    return true
+    return { removed: true, scrubbedWorkstreams }
+  }
+
+  /**
+   * Delete an empty workstream. Returns false if no such workstream exists.
+   * Throws when board cards are still assigned to `tag`; callers with attached
+   * cards must go through `WorkstreamLifecycleService.deleteWorkstream`.
+   */
+  deleteWorkstream(tag: string): boolean {
+    return this.removeWorkstream(tag).removed
   }
 
   /**
@@ -337,7 +522,7 @@ export class WorkstreamService {
     let reduced: Partial<WorkstreamConfig> | undefined
     if (config !== null) {
       const normalized = normalizePartialWorkstreamConfig(config, { strict: true })
-      reduced = stripMatchingGlobalWorkstreamConfig(normalized, this.resolveGlobalConfig())
+      reduced = stripMatchingGlobalWorkstreamConfig(normalized, this.resolveEffectiveGlobalConfig())
     }
 
     // Avoid creating `.kleron/workstreams.json` lazily when clearing an override that isn't set.
@@ -371,22 +556,6 @@ export class WorkstreamService {
 
 // ── Module-level helpers ─────────────────────────────────────────────────────
 
-/**
- * Bijective base-26 (a.k.a. spreadsheet-column) encoding of a 1-based ordinal:
- * 1→A, 26→Z, 27→AA, 28→AB. Unlike plain base-26 there is no zero digit, so
- * every positive integer maps to a unique non-empty string.
- */
-function toBijectiveBase26(ordinal: number): string {
-  let n = Math.max(1, Math.floor(ordinal))
-  let out = ''
-  while (n > 0) {
-    const rem = (n - 1) % 26
-    out = String.fromCharCode(65 + rem) + out
-    n = Math.floor((n - 1) / 26)
-  }
-  return out
-}
-
 /** Trim, drop empties, and de-dupe a tag list; returns undefined when empty. */
 function normalizeTags(tags?: string[]): string[] | undefined {
   if (!Array.isArray(tags)) return undefined
@@ -399,6 +568,39 @@ function normalizeTags(tags?: string[]): string[] | undefined {
     )
   ]
   return cleaned.length > 0 ? cleaned : undefined
+}
+
+/**
+ * Normalize a persisted or incoming `WorkstreamTicketBinding` to its 5 allowed
+ * fields only so full ticket snapshots never leak into `.kleron/workstreams.json`.
+ */
+function normalizeTicketBinding(raw: unknown): WorkstreamTicketBinding | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  if (!isTrackerProvider(obj.provider)) return undefined
+  const key = typeof obj.key === 'string' ? obj.key.trim() : ''
+  const url = typeof obj.url === 'string' ? obj.url.trim() : ''
+  if (!key || !url) return undefined
+  const lastFetchedAt =
+    typeof obj.lastFetchedAt === 'string' && obj.lastFetchedAt.trim()
+      ? obj.lastFetchedAt.trim()
+      : undefined
+  const hasDrift = obj.hasDrift === true ? true : undefined
+  return {
+    provider: obj.provider,
+    key,
+    url,
+    ...(lastFetchedAt ? { lastFetchedAt } : {}),
+    ...(hasDrift ? { hasDrift } : {})
+  }
+}
+
+function requireValidTicketBinding(raw: unknown): WorkstreamTicketBinding {
+  const normalized = normalizeTicketBinding(raw)
+  if (!normalized) {
+    throw new Error('Invalid workstream ticket binding: provider, key, and url are required.')
+  }
+  return normalized
 }
 
 /** Write `content` to `filePath` atomically via a same-directory temp + rename. */

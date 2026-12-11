@@ -93,7 +93,7 @@ import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatVerbosityMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import ToolResultBody from './ToolResultBody.vue'
@@ -109,7 +109,9 @@ defineProps<{
 }>()
 
 const settingsStore = useSettingsStore()
-const quiet = computed(() => (settingsStore.get('chat.densityMode') as ChatDensityMode) === 'quiet')
+const quiet = computed(
+  () => (settingsStore.get('chat.verbosityMode') as ChatVerbosityMode) === 'quiet'
+)
 
 const { openChatFile } = useFileOpen()
 const wikiPanel = useWikiPanel()

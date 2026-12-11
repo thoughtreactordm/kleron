@@ -21,7 +21,12 @@ export const VERCEL_GATEWAY_ADAPTER: KleronAgentAdapter = {
     // Auto (silent); 'plan' joins when the probe finds native tools.
     permissionModes: ['default', 'auto'],
     taskSource: 'none',
-    usesMarkerFallback: true
+    usesMarkerFallback: true,
+    // Same HttpAgenticSession runtime as Ollama and OpenRouter: a reply resumes
+    // the kept history, and a steer lands between tool calls.
+    sessionResume: true,
+    liveSteer: true,
+    steerBetweenTools: true
   },
   mcpInjection: NO_MCP_INJECTION,
   shellGate: IN_PROCESS_SHELL_GATE,

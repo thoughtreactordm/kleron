@@ -14,12 +14,19 @@
  *
  * The board, workstream and wiki are written through the app's own services
  * (KanbanService, WorkstreamService, WikiService), so the files always match
- * the current on-disk format.
- * Run under vite-node, which loads the TS sources.
+ * the current on-disk format. Run under vite-node, which loads the TS sources.
  *
  * What's in it:
- *   - a git repo with a little code and passing `typecheck`/`lint`/`test` scripts
- *   - a board with a workstream and cards in every column, and two wiki docs
+ *   - a git repo with a little code and passing `typecheck`/`lint`/`test`
+ *     scripts, plus `.kleron/checks.json` (the Verify column, WS43-3)
+ *   - `spec-demo`: a spec with a decision table, headings with and without
+ *     block ids, and a paragraph block id (anchors, WS43-2; chips, WS43-4)
+ *   - workstream WS1 bound to that spec, and cards in every column whose
+ *     specRefs cover each case: several cards on one decision, a case variant,
+ *     a heading block, a paragraph block, an anchor written by ensureAnchor,
+ *     a stale anchor (Missing anchors footer), a planning card citing its plan
+ *     section (the plan excerpt in a planned card's agent context, WS43-5)
+ *   - `notes`: a second doc linking into the spec (backlinks)
  *   - the card-status example widget (docs/widgets/examples) as a project
  *     widget, reading the board through the built-in `kleron.card` type
  */
@@ -31,6 +38,7 @@ import { execFileSync } from 'node:child_process'
 import { KanbanService } from '../src/main/services/KanbanService'
 import { WorkstreamService } from '../src/main/services/WorkstreamService'
 import { WikiService } from '../src/main/services/WikiService'
+import { CHECKS_FILE, serializeChecksFile, suggestChecksFile } from '../src/shared/checks'
 
 const MARKER = '.kleron-test-project'
 const target = path.resolve(process.argv[2] ?? path.join(os.homedir(), 'kleron-test-project'))
@@ -54,7 +62,6 @@ const write = (rel, content) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, content)
 }
-const json = (value) => `${JSON.stringify(value, null, 2)}\n`
 
 // ── Code ─────────────────────────────────────────────────────────────────────
 write(MARKER, 'Created by `npm run test-project` in the Kleron repo. Safe to delete.\n')
@@ -75,7 +82,11 @@ const scripts = {
   lint: 'node scripts/lint.js',
   test: 'node --test'
 }
-write('package.json', json({ name: 'kleron-test-project', private: true, type: 'module', scripts }))
+write(
+  'package.json',
+  JSON.stringify({ name: 'kleron-test-project', private: true, type: 'module', scripts }, null, 2) +
+    '\n'
+)
 write(
   'src/csv.js',
   `/** Quote one CSV field per RFC 4180. */
@@ -148,57 +159,117 @@ for (const file of fs.readdirSync(example)) {
   write(`.kleron/widgets/card-status/${file}`, fs.readFileSync(path.join(example, file)))
 }
 
-// ── .kleron: board, wiki, workstream ─────────────────────────────────────────
+// ── .kleron ──────────────────────────────────────────────────────────────────
 const root = () => target
 const workstreams = new WorkstreamService(root)
 const kanban = new KanbanService(root, workstreams)
 const wiki = new WikiService(root)
 
-kanban.init()
+await kanban.init()
 
-wiki.create({
+// What the setup banner would suggest for these scripts (WS43-3).
+write(
+  `.kleron/${CHECKS_FILE}`,
+  serializeChecksFile(suggestChecksFile({ scripts, files: ['package.json'] }))
+)
+
+await wiki.create({
+  name: 'spec-demo',
+  title: 'Spec demo',
+  body: `# Spec demo
+
+A small spec for trying the spec-to-ship features: decision ids, block ids and
+section chips.
+
+## Decisions
+
+| Id | Decision |
+| --- | --- |
+| D1 | Exports stream rows to disk instead of building the file in memory. |
+| D2 | A failed write retries three times before the export fails. |
+| D3 | Nobody cites this decision, so it shows no chip. |
+
+## CSV writer ^csv-writer
+
+Writes rows as they arrive, quoting fields per RFC 4180.
+
+### Quoting
+
+Fields with commas, quotes or newlines are wrapped in double quotes.
+
+## Retries
+
+A retry waits a fixed delay. Backoff is out of scope for v1. ^retry-rule
+
+## Progress
+
+The export reports progress as rows written, not as a percentage.
+
+## Plan ^plan
+
+Cut into cards: stream rows (D1), a full disk (D1), quoting, retries (D2), the
+fixed retry delay and progress reporting.
+
+## Out of scope
+
+Excel output, compression.
+`
+})
+
+await wiki.create({
   name: 'notes',
   title: 'Notes',
   body: `# Notes
 
-Scratch notes. Order exports are tracked on the board under WS1.
+Scratch notes. The export design lives in [[spec-demo]], and the retry rule in
+[[spec-demo#Retries]].
 `
 })
 
 const { tag } = workstreams.createWorkstream({
   tag: 'WS1', // explicit: the bare default numbering would mint `WA`
-  name: 'Storefront',
-  description: 'Catalogue, order export and gift cards for the shop.'
+  name: 'CSV export',
+  description: 'Stream CSV exports to disk with retries and progress.',
+  spec: 'spec-demo'
 })
 
 const card = (input) => kanban.createCard({ workstream: tag, priority: 'medium', ...input })
 
-const exportCard = card({
-  title: 'Export orders as CSV',
+const stream = await card({
+  title: 'Stream export rows to disk',
   status: 'in-review',
-  labels: ['orders'],
-  body: 'Stream order rows to disk through src/csv.js.'
+  body: 'Write each row as it is produced.'
 })
-card({
+await card({
   title: 'Handle a full disk mid-export',
   status: 'todo',
-  dependsOn: [exportCard.taskId]
+  dependsOn: [stream.taskId]
 })
-card({ title: 'Product reviews', status: 'backlog', labels: ['catalogue'] })
-const retries = card({ title: 'Retry failed order syncs', status: 'in-progress' })
-card({
+await card({
+  title: 'Quote CSV fields',
+  status: 'done'
+})
+const retries = await card({
+  title: 'Retry failed writes',
+  status: 'in-progress'
+})
+await card({
   title: 'Fixed retry delay',
   status: 'agent-todo',
   dependsOn: [retries.taskId]
 })
-card({ title: 'Gift card balances', status: 'done', labels: ['gifts'], priority: 'high' })
-card({
-  title: 'Restock alerts',
-  status: 'blocked',
-  body: 'Waiting on the supplier feed.',
-  priority: 'urgent'
+await card({
+  title: 'Progress reporting',
+  status: 'backlog'
 })
-card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })
+await card({
+  title: 'Gzip exports',
+  status: 'in-progress',
+  blocked: true,
+  blockedReason: 'Waiting on streaming compression decision',
+  body: 'Its section was cut from the spec.'
+})
+await card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })
 
 // ── Git ──────────────────────────────────────────────────────────────────────
 const git = (...args) => execFileSync('git', args, { cwd: target, stdio: 'pipe' })

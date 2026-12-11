@@ -32,14 +32,14 @@ function openDb(): DatabaseSync {
 }
 
 const MINUTE = 60_000
-// Monday 23 Nov 2026, 08:59 UTC: Cid's `weekdays 09:00` is a minute out.
+// Monday 23 Nov 2026, 08:59 UTC: Orin's `weekdays 09:00` is a minute out.
 const START = Date.parse('2026-11-23T08:59:00Z')
 const SLOT = Date.parse('2026-11-23T09:00:00Z')
 
-function cid(over: Partial<Familiar> = {}): Familiar {
+function orin(over: Partial<Familiar> = {}): Familiar {
   return {
-    id: 'cid',
-    name: 'Cid',
+    id: 'orin',
+    name: 'Orin',
     avatar: { species: 'owl', color: 'slate' },
     outcome: 'Keeps the board honest.',
     on: true,
@@ -58,6 +58,7 @@ let liveSpaces: string[]
 /** The spaces with a git repo; null for all of them. */
 let gitSpaces: Set<string> | null
 let started: StartJobInput[]
+let isPaused: ((familiar: string) => boolean) | undefined
 
 function make(): SquadSchedules {
   const s = new SquadSchedules({
@@ -65,10 +66,11 @@ function make(): SquadSchedules {
     squad: () => squad,
     spaces: () => liveSpaces,
     canRunJobs: async (id) => gitSpaces === null || gitSpaces.has(id),
-    startJob: (input) => {
+    startJob: async (input) => {
       started.push(input)
       return { id: `job-${started.length}` } as Job
     },
+    isPaused: (familiar) => isPaused?.(familiar) ?? false,
     timezone: () => 'UTC',
     now: () => clock
   })
@@ -79,10 +81,11 @@ function make(): SquadSchedules {
 beforeEach(() => {
   clock = START
   store = new SquadStore(openDb() as unknown as FamiliarDb)
-  squad = { familiars: [cid()], broken: [], removedBuiltIns: [] }
+  squad = { familiars: [orin()], broken: [], removedBuiltIns: [] }
   liveSpaces = ['space-a', 'space-b']
   gitSpaces = null
   started = []
+  isPaused = undefined
 })
 
 describe('schedule triggers', () => {
@@ -96,7 +99,7 @@ describe('schedule triggers', () => {
     await s.tick()
     expect(started).toEqual([
       {
-        familiar: 'cid',
+        familiar: 'orin',
         spaceId: 'space-a',
         schedule: { trigger: { schedule: 'weekdays 09:00', section: 'Board sweep' }, slot: SLOT }
       },
@@ -152,15 +155,15 @@ describe('schedule triggers', () => {
   it('skips the slots a switched-off Familiar misses, and drops a removed schedule', async () => {
     const s = make()
     await s.tick()
-    squad = { ...squad, familiars: [cid({ on: false })] }
+    squad = { ...squad, familiars: [orin({ on: false })] }
     clock = SLOT + 10_000
     await s.tick()
-    squad = { ...squad, familiars: [cid()] }
+    squad = { ...squad, familiars: [orin()] }
     clock = SLOT + 5 * MINUTE
     await s.tick()
     expect(started).toHaveLength(0)
 
-    squad = { ...squad, familiars: [cid({ triggers: ['agent-todo'] })] }
+    squad = { ...squad, familiars: [orin({ triggers: ['agent-todo'] })] }
     s.sync()
     clock = Date.parse('2026-11-24T09:00:30Z')
     await s.tick()
@@ -173,7 +176,7 @@ describe('schedule triggers', () => {
     await s.tick()
     clock = SLOT + 10_000
     await s.tick()
-    const state = store.schedules.getScheduleState(scheduleSourceId('cid', 'Weekdays  09:00'))
+    const state = store.schedules.getScheduleState(scheduleSourceId('orin', 'Weekdays  09:00'))
     expect(state).toMatchObject({ lastSlotAt: SLOT, lastResult: 'ok' })
     s.dispose('quit')
   })
@@ -185,7 +188,7 @@ describe('schedule triggers', () => {
     clock = SLOT + 10_000
     await s.tick()
     expect(
-      store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
+      store.schedules.getScheduleState(scheduleSourceId('orin', 'weekdays 09:00'))
     ).toMatchObject({ lastResult: expect.stringContaining('No space is open') })
     s.dispose('quit')
   })
@@ -208,7 +211,7 @@ describe('schedule triggers', () => {
     await s.tick()
     expect(started).toHaveLength(0)
     expect(
-      store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
+      store.schedules.getScheduleState(scheduleSourceId('orin', 'weekdays 09:00'))
     ).toMatchObject({ lastResult: expect.stringContaining('no git repo') })
     s.dispose('quit')
   })
@@ -230,14 +233,14 @@ describe('schedule triggers', () => {
     await s.tick()
     clock = SLOT + 10_000
     await s.tick()
-    expect(next).toEqual({ familiar: 'cid', at: started[0].schedule?.slot })
+    expect(next).toEqual({ familiar: 'orin', at: started[0].schedule?.slot })
     s.dispose('quit')
   })
 
-  describe("Cid's morning pass: the cross-space brief (U34)", () => {
+  describe("Orin's morning pass: the cross-space brief (U34)", () => {
     const brief = { schedule: 'weekdays 09:00', section: 'Morning pass' }
     beforeEach(() => {
-      squad = { ...squad, familiars: [cid({ triggers: ['agent-todo', brief] })] }
+      squad = { ...squad, familiars: [orin({ triggers: ['agent-todo', brief] })] }
     })
 
     it('queues one Hub job for the slot, not one per space', async () => {
@@ -246,7 +249,7 @@ describe('schedule triggers', () => {
       clock = SLOT + 10_000
       await s.tick()
       expect(started).toEqual([
-        { familiar: 'cid', spaceId: HUB_JOB_SPACE, schedule: { trigger: brief, slot: SLOT } }
+        { familiar: 'orin', spaceId: HUB_JOB_SPACE, schedule: { trigger: brief, slot: SLOT } }
       ])
       s.dispose('quit')
     })
@@ -259,7 +262,7 @@ describe('schedule triggers', () => {
       await s.tick()
       expect(started).toHaveLength(1)
       expect(
-        store.schedules.getScheduleState(scheduleSourceId('cid', 'weekdays 09:00'))
+        store.schedules.getScheduleState(scheduleSourceId('orin', 'weekdays 09:00'))
       ).toMatchObject({ lastResult: 'ok' })
       s.dispose('quit')
     })
@@ -267,13 +270,47 @@ describe('schedule triggers', () => {
     it("leaves another Familiar's section of the same name per space", async () => {
       squad = {
         ...squad,
-        familiars: [cid({ id: 'eiko', name: 'Eiko', triggers: [brief] })]
+        familiars: [orin({ id: 'nora', name: 'Nora', triggers: [brief] })]
       }
       const s = make()
       await s.tick()
       clock = SLOT + 10_000
       await s.tick()
       expect(started.map((j) => j.spaceId)).toEqual(['space-a', 'space-b'])
+      s.dispose('quit')
+    })
+  })
+
+  describe('queueWhilePaused pause guard (SH3)', () => {
+    it('skips missed slots while paused when isPaused returns true', async () => {
+      let paused = true
+      isPaused = () => paused
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toHaveLength(0)
+
+      // Unpausing later skips the missed slot rather than flooding parked jobs.
+      paused = false
+      clock = SLOT + 5 * MINUTE
+      await s.tick()
+      expect(started).toHaveLength(0)
+
+      // The next day's slot fires normally.
+      clock = Date.parse('2026-11-24T09:00:10Z')
+      await s.tick()
+      expect(started).toHaveLength(2)
+      s.dispose('quit')
+    })
+
+    it('fires normally when isPaused returns false (queueWhilePaused on)', async () => {
+      isPaused = () => false
+      const s = make()
+      await s.tick()
+      clock = SLOT + 10_000
+      await s.tick()
+      expect(started).toHaveLength(2)
       s.dispose('quit')
     })
   })

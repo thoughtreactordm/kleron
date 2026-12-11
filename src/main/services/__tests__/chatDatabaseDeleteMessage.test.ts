@@ -144,7 +144,7 @@ describe('compactConversationMessages', () => {
       .run(CONV)
     add('u1', 'user', 'first ask', 0)
     add('a1', 'agent', 'first answer', 1)
-    add('j1', 'system', 'Vivi started: X', 2)
+    add('j1', 'system', 'Pip started: X', 2)
     add('u2', 'user', 'second ask', 3)
     add('a2', 'agent', 'second answer', 4)
   })

@@ -1017,3 +1017,53 @@ describe('tcp transport', () => {
     expect(stub.killed).toBe(false)
   }, 15_000)
 })
+
+describe('appliesToRoot and optional servers', () => {
+  it('skips a server whose appliesToRoot returns false without announcing failure', () => {
+    const gated = new LanguageServerManager({
+      registry: [
+        {
+          id: 'framework-gated',
+          command: 'missing-bin',
+          args: [],
+          languageIds: ['stub-lang'],
+          rootMarkers: [ROOT_MARKER],
+          appliesToRoot: () => false,
+          unavailableReason: 'missing-bin was not found'
+        }
+      ],
+      resolveProjectRoot: () => root
+    })
+    const seen: LspServerStatus[] = []
+    gated.onStatus((status) => seen.push(status))
+
+    gated.notify({ kind: 'didOpen', document: document('alpha\n', 1) })
+    expect(seen).toHaveLength(1)
+    expect(seen[0].state).toBe('unavailable')
+    expect(seen[0].serverId).toBe('none')
+    gated.shutdownAll()
+  })
+
+  it('does not announce failed for an uninstalled optional companion server', () => {
+    const companion = new LanguageServerManager({
+      registry: [
+        {
+          id: 'optional-companion',
+          command: 'missing-companion',
+          args: [],
+          languageIds: ['stub-lang'],
+          rootMarkers: [ROOT_MARKER],
+          optional: true,
+          unavailableReason: 'missing-companion was not found'
+        }
+      ],
+      resolveProjectRoot: () => root
+    })
+    const seen: LspServerStatus[] = []
+    companion.onStatus((status) => seen.push(status))
+
+    companion.notify({ kind: 'didOpen', document: document('alpha\n', 1) })
+    expect(seen).toEqual([])
+    companion.shutdownAll()
+  })
+})

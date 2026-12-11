@@ -73,6 +73,23 @@
       </div>
     </UFormField>
     <UFormField
+      label="Ticket key"
+      description="External Story or issue key (optional)"
+    >
+      <UInput
+        v-model="form.ticketKey"
+        icon="i-lucide-ticket"
+        placeholder="e.g. PROJ-123"
+        class="w-full"
+      />
+    </UFormField>
+    <UFormField
+      label="Spec"
+      description="The wiki doc this work implements. Its cards cite sections of it."
+    >
+      <SpecDocInput v-model="form.spec" />
+    </UFormField>
+    <UFormField
       label="Depends on"
       :description="dependsOnHint"
     >
@@ -80,9 +97,11 @@
         v-model="form.dependsOn"
         :items="dependsOnItems"
         value-key="value"
+        :filter-fields="['label', 'description', 'value']"
         multiple
         :disabled="dependsOnItems.length === 0"
-        :search-input="dependsOnItems.length > 6 ? { placeholder: 'Search…' } : false"
+        :search-input="{ placeholder: 'Search…' }"
+        :ui="{ viewport: 'max-h-60' }"
         placeholder="None"
         class="w-full"
       >
@@ -135,6 +154,7 @@ import {
   reportWorkstreamError,
   workstreamColorName
 } from '@renderer/utils/workstreamLabel'
+import SpecDocInput from './SpecDocInput.vue'
 
 const props = defineProps<{
   mode: 'create' | 'edit'
@@ -156,7 +176,18 @@ const form = reactive<{
   color: string
   dependsOn: string[]
   integrationBranch: string
-}>({ name: '', tag: '', description: '', color: '', dependsOn: [], integrationBranch: '' })
+  spec: string
+  ticketKey: string
+}>({
+  name: '',
+  tag: '',
+  description: '',
+  color: '',
+  dependsOn: [],
+  integrationBranch: '',
+  spec: '',
+  ticketKey: ''
+})
 
 const typeName = computed(() => kanban.workstreamConfig.typeName || 'Workstream')
 const pluralLower = computed(() => pluralizeTypeName(typeName.value).toLowerCase())
@@ -165,14 +196,25 @@ const nextTagPreview = computed(() =>
   previewNextWorkstreamTag(
     kanban.workstreamConfig.typeInitial,
     kanban.workstreamConfig.numberingModel,
-    kanban.workstreams.length
+    kanban.workstreams.map((w) => w.tag),
+    kanban.workstreamSnapshot?.nextOrdinal
   )
 )
 
 const dependsOnItems = computed(() =>
   kanban.workstreams
     .filter((ws) => ws.tag !== props.workstream?.tag)
-    .map((ws) => ({ label: `${ws.tag} · ${ws.name}`, value: ws.tag, color: ws.color }))
+    .map((ws) => {
+      const meta: string[] = []
+      if (ws.integrationBranch) meta.push(ws.integrationBranch)
+      if (ws.description) meta.push(ws.description)
+      return {
+        label: `${ws.tag} · ${ws.name}`,
+        description: meta.join(' · ') || undefined,
+        value: ws.tag,
+        color: ws.color
+      }
+    })
 )
 
 const dependsOnHint = computed(() =>
@@ -189,6 +231,8 @@ function fill(ws: Workstream | null): void {
     form.color = ws.color ?? ''
     form.dependsOn = [...(ws.dependsOn ?? [])]
     form.integrationBranch = ws.integrationBranch ?? ''
+    form.spec = ws.spec ?? ''
+    form.ticketKey = ws.ticketKey ?? ''
     return
   }
   form.name = ''
@@ -197,6 +241,8 @@ function fill(ws: Workstream | null): void {
   form.color = ''
   form.dependsOn = []
   form.integrationBranch = ''
+  form.spec = ''
+  form.ticketKey = ''
 }
 
 watch(
@@ -219,7 +265,9 @@ async function submitForm(): Promise<void> {
             description: form.description.trim() || undefined,
             color: form.color || undefined,
             dependsOn,
-            integrationBranch: form.integrationBranch.trim() || undefined
+            integrationBranch: form.integrationBranch.trim() || undefined,
+            spec: form.spec.trim() || undefined,
+            ticketKey: form.ticketKey.trim() || undefined
           })
         : props.workstream
           ? await window.api.workstreamUpdate(props.workstream.tag, {
@@ -227,7 +275,9 @@ async function submitForm(): Promise<void> {
               description: form.description.trim(),
               color: form.color,
               dependsOn,
-              integrationBranch: form.integrationBranch.trim()
+              integrationBranch: form.integrationBranch.trim(),
+              spec: form.spec.trim(),
+              ticketKey: form.ticketKey.trim()
             })
           : null
     if (!saved) return

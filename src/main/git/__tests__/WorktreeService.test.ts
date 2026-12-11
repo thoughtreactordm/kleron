@@ -338,3 +338,60 @@ describe('initProjectRepo (WS24-12)', () => {
     expect(fs.existsSync(path.join(wt.path, 'a.txt'))).toBe(true)
   })
 })
+
+describe('createWorktree custom branchName & folderPath (WS50-4)', () => {
+  it('creates a named worktree recognized by listWorktrees and deduplicates collisions', async () => {
+    const first = await createWorktree({
+      projectPath: repo,
+      agentLabel: 'claude',
+      terminalId: 't1',
+      branchName: 'feat/PROJ-123-add-pagination'
+    })
+    expect(first.branch).toBe('feat/PROJ-123-add-pagination')
+    expect(first.id).toBe('feat-PROJ-123-add-pagination')
+    expect(first.path).toBe(path.join(repo, '.claude', 'worktrees', 'feat-PROJ-123-add-pagination'))
+
+    const second = await createWorktree({
+      projectPath: repo,
+      agentLabel: 'claude',
+      terminalId: 't2',
+      branchName: 'feat/PROJ-123-add-pagination'
+    })
+    expect(second.branch).toBe('feat/PROJ-123-add-pagination-2')
+    expect(second.id).toBe('feat-PROJ-123-add-pagination-2')
+
+    const listed = await listWorktrees(repo)
+    expect(listed.map((w) => w.branch)).toEqual(
+      expect.arrayContaining(['feat/PROJ-123-add-pagination', 'feat/PROJ-123-add-pagination-2'])
+    )
+  })
+
+  it('creates the worktree inside folderPath rather than the active repo (multi-repo)', async () => {
+    const secondRepo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wt-2-')))
+    try {
+      git(secondRepo, 'init', '-q', '-b', 'main')
+      git(secondRepo, 'config', 'user.email', 'test@example.com')
+      git(secondRepo, 'config', 'user.name', 'Test')
+      write(secondRepo, 'api.ts', 'export const ok = true\n')
+      write(secondRepo, '.gitignore', '.claude/worktrees/\n')
+      git(secondRepo, 'add', '-A')
+      git(secondRepo, 'commit', '-qm', 'init api')
+
+      const wt = await createWorktree({
+        projectPath: repo,
+        folderPath: secondRepo,
+        agentLabel: 'claude',
+        terminalId: 't3',
+        branchName: 'feat/API-9-health'
+      })
+
+      expect(wt.branch).toBe('feat/API-9-health')
+      expect(wt.path).toBe(path.join(secondRepo, '.claude', 'worktrees', 'feat-API-9-health'))
+      expect(fs.existsSync(path.join(wt.path, 'api.ts'))).toBe(true)
+      expect((await listWorktrees(secondRepo)).map((w) => w.branch)).toContain('feat/API-9-health')
+      expect((await listWorktrees(repo)).map((w) => w.branch)).not.toContain('feat/API-9-health')
+    } finally {
+      fs.rmSync(secondRepo, { recursive: true, force: true })
+    }
+  })
+})

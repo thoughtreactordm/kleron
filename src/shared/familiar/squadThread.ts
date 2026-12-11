@@ -7,14 +7,17 @@
 // in the thread steers that job (U15). The thread is compacted past a token
 // budget, and job lines keep their links (R25).
 
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { FamiliarId, Job, JobState, SquadAsk, SquadBrief, SquadFamiliarRef } from './squad'
 
 /** A Familiar as the Hub's threads need it. */
 export interface SquadRosterEntry extends SquadFamiliarRef {
   outcome: string
   on: boolean
-  /** The brand its thread and jobs run on; null for the default agent. */
+  /** The agent/model its thread and jobs run on; null for the Squad default. */
   agent: string | null
+  /** The reasoning effort override for its thread and jobs; null/undefined for the Squad default. */
+  effort?: ReasoningEffort | null
 }
 
 // ── Strip tiles and peeks (§7: R24, U1, U6) ──────────────────────────────────
@@ -106,15 +109,16 @@ export interface SquadAskView {
 /**
  * What a job line reports:
  * - `started`: the job's chat is up;
- * - `in-review`: it opened a PR;
+ * - `in-review`: it opened a PR or moved to review;
  * - `done`: it ended (or its PR merged);
  * - `stuck`: it ran out of tries and waits for you;
  * - `asked`: it handed something back (Needs you);
  * - `steered`: you sent it a message from the thread;
- * - `taken-over`: you took the job over (U14), and its chat is yours.
+ * - `taken-over`: you took the job over (U14), and its chat is yours;
+ * - `checks-failed`: local checks or GitHub Actions CI failed and the job is retrying (SH10, SH11).
  */
 export type SquadJobLineEvent =
-  'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered' | 'taken-over'
+  'started' | 'in-review' | 'done' | 'stuck' | 'asked' | 'steered' | 'taken-over' | 'checks-failed'
 
 /** One job line, as stored in the thread's `squad-job-line` message part. */
 export interface SquadJobLine {
@@ -127,11 +131,16 @@ export interface SquadJobLine {
   chatId?: string
   branch?: string
   prUrl?: string
+  /** Resolved model/agent id or human-readable label that ran the job (CF2, CF3). */
+  model?: string
   /**
    * `asked`: what it handed back; `stuck`: why; `steered`: what you said;
-   * `done`, for a job with no card: its result (R30).
+   * `done`, for a job with no card: its result (R30);
+   * `checks-failed`: retry status line (e.g. "Checks failed — retrying (attempt 2/3)").
    */
   note?: string
+  /** Optional expandable detail (e.g. check-failure headline/digest on `checks-failed`). */
+  detail?: string
   at: number
 }
 
@@ -147,6 +156,9 @@ export function jobLineEvent(
     // held before it ever ran (a schedule slot) is starting.
     case 'running':
       return firstStart ? 'started' : null
+    case 'queued':
+      // Checks or CI failed on an in-review/done job and bounced it back to retry (SH10, SH11).
+      return from === 'in-review' || from === 'done' ? 'checks-failed' : null
     case 'in-review':
       return 'in-review'
     case 'done':
@@ -162,10 +174,14 @@ export function jobLineEvent(
 
 /** A job's line for `event`. */
 export function jobLine(
-  job: Pick<Job, 'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl'>,
+  job: Pick<
+    Job,
+    'id' | 'familiar' | 'title' | 'spaceId' | 'chatId' | 'branch' | 'prUrl' | 'agentId' | 'agent'
+  >,
   event: SquadJobLineEvent,
-  opts: { note?: string; at?: number } = {}
+  opts: { note?: string; detail?: string; model?: string; at?: number } = {}
 ): SquadJobLine {
+  const model = (opts.model ?? job.agentId ?? job.agent)?.trim()
   return {
     jobId: job.id,
     familiar: job.familiar,
@@ -175,8 +191,27 @@ export function jobLine(
     ...(job.chatId ? { chatId: job.chatId } : {}),
     ...(job.branch ? { branch: job.branch } : {}),
     ...(job.prUrl ? { prUrl: job.prUrl } : {}),
+    ...(model ? { model } : {}),
     ...(opts.note ? { note: opts.note } : {}),
+    ...(opts.detail ? { detail: opts.detail } : {}),
     at: opts.at ?? Date.now()
+  }
+}
+
+/** What an ask's job line says it handed back; null for one the thread already hears about. */
+export function askNote(ask: SquadAsk): string | null {
+  switch (ask.kind) {
+    case 'post':
+      return `Wants to post on ${ask.target}`
+    case 'delete':
+      return `Wants to delete: ${ask.what}`
+    case 'spend':
+      return `Wants to spend: ${ask.why}`
+    case 'handoff':
+      return `Wants to file "${ask.title}" for another Familiar`
+    // The stuck line says it; routes, domains and memory aren't a job's.
+    default:
+      return null
   }
 }
 

@@ -3,15 +3,42 @@
     v-for="(seg, idx) in segments"
     :key="idx"
   >
-    <!-- Text (markdown) -->
+    <!-- Text (markdown) — stable per-block chunks so tables/fences/blockquotes fade in once -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
     <div
       v-if="seg.kind === 'text'"
       class="chat-markdown chat-entrance text-base leading-relaxed"
       :class="textSpacingClass(idx)"
       @click="onMarkdownClick"
-      v-html="renderedTextHtml.get(seg.part)"
-    />
+    >
+      <template
+        v-for="chunk in renderedTextChunks.get(seg.part)"
+        :key="chunk.key"
+      >
+        <div
+          v-if="chunk.pending"
+          class="my-3 flex items-center gap-2 rounded-md border border-default/60 bg-elevated/40 px-3 py-2 text-sm text-muted"
+          aria-hidden="true"
+        >
+          <UIcon
+            :name="chunk.pending.icon"
+            class="size-4 shrink-0 animate-pulse text-primary motion-reduce:animate-none"
+          />
+          <span class="truncate">{{ chunk.pending.label }}</span>
+          <template v-if="chunk.pending.detail">
+            <span class="shrink-0 text-dimmed">·</span>
+            <span class="shrink-0 tabular-nums text-dimmed">{{ chunk.pending.detail }}</span>
+          </template>
+        </div>
+        <!-- eslint-disable-next-line vue/no-v-html -- markdown-it output with html:false -->
+        <div
+          v-else
+          class="chat-markdown-chunk"
+          :class="{ 'chat-block-reveal': chunk.reveal }"
+          v-html="chunk.html"
+        />
+      </template>
+    </div>
 
     <!-- Multiple choice -->
     <div
@@ -167,8 +194,8 @@
 
     <!-- Round: reasoning + tool activity between text chunks.
          Quiet suppresses rounds. Compact auto-collapses finished rounds.
-         default/spacious/verbose stay expanded with tool cards. -->
-    <template v-else-if="seg.kind === 'round' && densityMode !== 'quiet'">
+         default/verbose stay expanded with tool cards. -->
+    <template v-else-if="seg.kind === 'round' && verbosityMode !== 'quiet'">
       <Transition
         name="chat-round"
         mode="out-in"
@@ -215,7 +242,6 @@
               :parts="seg.parts"
               :await-results="seg.awaitResults"
               :streaming="streaming"
-              :keep-expanded="keepToolCardsExpanded"
             />
           </template>
           <template v-else>
@@ -237,7 +263,7 @@ import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensity, ChatVerbosityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
 import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
@@ -246,6 +272,7 @@ import ChatArtifactCard from './ChatArtifactCard.vue'
 import type {
   Segment,
   TextPart,
+  RenderedTextChunk,
   ChoicePart,
   BinaryChoicePart,
   PlanPart,
@@ -254,7 +281,7 @@ import type {
 
 const props = defineProps<{
   segments: Segment[]
-  renderedTextHtml: Map<TextPart, string>
+  renderedTextChunks: Map<TextPart, RenderedTextChunk[]>
   isRoundCollapsed: boolean
   /** Whether the parent message is still streaming (controls round rendering). */
   streaming: boolean
@@ -280,42 +307,40 @@ const settingsStore = useSettingsStore()
 const { conversationId } = useChatConversation()
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
-const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
+const verbosityMode = computed(
+  () => (settingsStore.get('chat.verbosityMode') as ChatVerbosityMode) ?? 'default'
+)
+const density = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
 
 /**
- * Card-style tool calls for default + spacious + verbose. Compact keeps the
- * laid-back chip row; quiet suppresses rounds entirely. Thinking never reaches
- * here outside verbose: useMessageSegments filters it out of the rounds.
+ * Card-style tool calls for standard (`default`) + `verbose`. `compact` keeps
+ * the laid-back chip row; `quiet` suppresses rounds entirely. Thinking never
+ * reaches here outside `verbose`: `useMessageSegments` filters it out.
  */
 const useToolCards = computed(
-  () =>
-    densityMode.value === 'default' ||
-    densityMode.value === 'spacious' ||
-    densityMode.value === 'verbose'
+  () => verbosityMode.value === 'default' || verbosityMode.value === 'verbose'
 )
 
-/** Spacious keeps tool-card bodies open so airy layout isn't empty shells. */
-const keepToolCardsExpanded = computed(() => densityMode.value === 'spacious')
-
 /** Only compact auto-collapses finished rounds into a summary chip. */
-const autoCollapseRounds = computed(() => densityMode.value === 'compact' && props.isRoundCollapsed)
+const autoCollapseRounds = computed(
+  () => verbosityMode.value === 'compact' && props.isRoundCollapsed
+)
 
-/** Spacious: modest clearance after an open round box (box itself separates). */
+/** Clearance before a text segment that follows a round or card. */
 function textSpacingClass(idx: number): string {
-  if (densityMode.value !== 'spacious') return ''
-  const prev = props.segments[idx - 1]
-  if (prev?.kind === 'round') return 'mt-5'
-  if (idx > 0) return 'mt-5'
+  if (idx === 0) return ''
+  if (density.value === 'spacious') return 'mt-4'
+  if (density.value === 'cozy') return 'mt-2'
   return ''
 }
 
-/** Vertical breathing room around a round so tool activity separates from prose. */
+/** Vertical breathing room around a round (Tight 1×, Cozy 1.5×, Spacious 2×). */
 const roundPaddingClass = computed(() => {
-  switch (densityMode.value) {
+  switch (density.value) {
     case 'spacious':
+      return 'py-4'
+    case 'cozy':
       return 'py-3'
-    case 'compact':
-      return 'py-1.5'
     default:
       return 'py-2'
   }
@@ -323,12 +348,11 @@ const roundPaddingClass = computed(() => {
 
 /** Gap between thinking / tool rows inside a round. */
 const roundPartsGapClass = computed(() => {
-  switch (densityMode.value) {
+  switch (density.value) {
     case 'spacious':
-      return 'space-y-2'
-    case 'compact':
-    case 'quiet':
-      return 'space-y-1'
+      return 'space-y-3'
+    case 'cozy':
+      return 'space-y-2.5'
     default:
       return 'space-y-1.5'
   }

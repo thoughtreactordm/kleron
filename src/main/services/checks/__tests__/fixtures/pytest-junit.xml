@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="3" time="0.017" timestamp="2026-12-03T19:12:58.671465-05:00" hostname="build-host"><testcase classname="test_calc" name="test_add" time="0.000"><failure message="assert 2 == 3&#10; +  where 2 = add(1, 1)">def test_add():
+&gt;       assert add(1, 1) == 3
+E       assert 2 == 3
+E        +  where 2 = add(1, 1)
+
+test_calc.py:5: AssertionError</failure></testcase><testcase classname="test_calc" name="test_div" time="0.000"><failure message="KeyError: 'b'">def test_div():
+        numbers = {"a": 1}
+&gt;       assert numbers["b"] == 1
+               ^^^^^^^^^^^^
+E       KeyError: 'b'
+
+test_calc.py:9: KeyError</failure></testcase><testcase classname="test_calc" name="test_ok" time="0.000" /></testsuite></testsuites>

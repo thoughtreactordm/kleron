@@ -1,3 +1,4 @@
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, shell } from 'electron'
 import path from 'path'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
@@ -7,6 +8,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { decideWindowNavigation } from './permissionPolicy'
 import { handleIpc } from '../ipc/typedIpc'
 
 interface PopoutEntry {
@@ -34,19 +36,6 @@ function saveBounds(panelId: string, bounds: PopoutBounds): void {
     (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
   all[panelId] = bounds
   settingsService.set('layout.popoutBounds' as never, all as never)
-}
-
-function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
-  try {
-    const target = new URL(targetUrl)
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
-
-    const current = currentUrl ? new URL(currentUrl) : null
-    return !current || target.origin !== current.origin
-  } catch {
-    // unparseable URL: not an external http(s) navigation, so leave it to Electron
-    return false
-  }
 }
 
 export function createPopoutWindow(
@@ -100,18 +89,24 @@ export function createPopoutWindow(
   })
 
   win.webContents.on('will-navigate', (event, url) => {
-    if (!isHttpExternalNavigation(url, win.webContents.getURL())) return
+    const decision = decideWindowNavigation(url, win.webContents.getURL())
+    if (decision === 'allow') return
     event.preventDefault()
-    void shell.openExternal(url)
+    if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
-  // F12 for dev tools, Ctrl+W to dock back
+  // F12 for dev tools, Ctrl+W / Cmd+W to dock back
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (input.key === 'F12') {
       win.webContents.toggleDevTools()
     }
-    if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+    const hasOnlyPrimary =
+      isPrimaryModifier(input) &&
+      !(isMac() ? input.control : input.meta) &&
+      !input.alt &&
+      !input.shift
+    if (input.key.toLowerCase() === 'w' && hasOnlyPrimary) {
       event.preventDefault()
       dockBackPopout(panelId)
     }
@@ -221,7 +216,11 @@ export function registerPopoutHandlers(): void {
     const main = getMainWindow()
     if (!main || main.isDestroyed()) return
     main.webContents.send('popout:dispatch', payload)
-    if (main.isMinimized()) main.restore()
-    main.focus()
+    // Pinning context from a pop-out shouldn't yank focus away from the window
+    // the user is picking items in (e.g. pinning several cards or files).
+    if (payload.kind !== 'pin-context-card' && payload.kind !== 'patch-context-card-metadata') {
+      if (main.isMinimized()) main.restore()
+      main.focus()
+    }
   })
 }

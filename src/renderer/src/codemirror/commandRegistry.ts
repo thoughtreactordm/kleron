@@ -28,6 +28,7 @@
  */
 
 import { isMac } from '@shared/platform'
+import { SHORTCUT_DEFAULTS, parseShortcutSegment, type ShortcutAction } from '@shared/shortcuts'
 import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language'
 import {
   copyLineDown,
@@ -41,12 +42,13 @@ import {
 import {
   findNext,
   findPrevious,
+  gotoLine,
+  openSearchPanel,
   selectNextOccurrence,
   selectSelectionMatches
 } from '@codemirror/search'
-import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge'
 import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
-import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
+import { EditorView, keymap, type Command, type KeyBinding } from '@codemirror/view'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { diffActions, type DiffActions } from './diffActions'
 import { goToDefinition, goToReferences, goToSymbol } from './lsp/navigation'
@@ -487,7 +489,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Diff',
     keybinding: 'F7',
     icon: 'i-lucide-chevron-down',
-    run: (view) => goToNextChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+    run: runDiffAction('goToNext')
   },
   {
     id: 'editor.previousChange',
@@ -495,7 +497,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Diff',
     keybinding: 'Shift-F7',
     icon: 'i-lucide-chevron-up',
-    run: (view) => goToPreviousChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+    run: runDiffAction('goToPrev')
   },
   {
     id: 'editor.acceptChange',
@@ -570,8 +572,91 @@ export function runEditorCommandOn(view: EditorView, id: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Consumer 1 — the keymap
+// Consumer 1 — the keymap (override-aware via SHORTCUT_DEFAULTS + settings)
 // ---------------------------------------------------------------------------
+
+/**
+ * Editor commands dispatched by `useAppShortcuts` (capture phase) rather than
+ * by CodeMirror's own keymap. Excluded from `editorKeyBindings()` so a single
+ * dispatcher owns each shortcut.
+ */
+const APP_DISPATCHED_EDITOR_COMMANDS = new Set<string>([
+  'editor.goToDefinition',
+  'editor.goToReferences'
+])
+
+/**
+ * Stock CodeMirror command handlers already owned by `EDITOR_COMMANDS` (plus
+ * the stock `@codemirror/search` handlers our custom overlays wrap). Filtering
+ * these out of `defaultKeymap` / `searchKeymap` / `foldKeymap` ensures that
+ * rebinding or unbinding an editor shortcut genuinely frees the old key.
+ */
+const MANAGED_STOCK_RUNNERS = new Set<Command>([
+  ...EDITOR_COMMANDS.map((command) => command.run),
+  openSearchPanel,
+  findNext,
+  findPrevious,
+  gotoLine
+])
+
+/** Drop stock CodeMirror bindings whose handler is owned by `EDITOR_COMMANDS`. */
+export function filterUnmanagedStockKeymap(bindings: readonly KeyBinding[]): KeyBinding[] {
+  return bindings.filter((binding) => !binding.run || !MANAGED_STOCK_RUNNERS.has(binding.run))
+}
+
+const CM_KEY_NAMES: Record<string, string> = {
+  arrowup: 'ArrowUp',
+  arrowdown: 'ArrowDown',
+  arrowleft: 'ArrowLeft',
+  arrowright: 'ArrowRight',
+  backspace: 'Backspace',
+  delete: 'Delete',
+  enter: 'Enter',
+  return: 'Enter',
+  escape: 'Escape',
+  esc: 'Escape',
+  tab: 'Tab',
+  space: 'Space',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  home: 'Home',
+  end: 'End',
+  insert: 'Insert'
+}
+
+/**
+ * Kleron underscore shortcut grammar (`ctrl_shift_o`, `raw_ctrl_alt_[`,
+ * `ctrl_k ctrl_f`) → CodeMirror key notation (`Mod-Shift-o`, `Ctrl-Alt-[`,
+ * `Mod-k Mod-f`). Returns `undefined` when empty or unparseable.
+ */
+export function bindingToCmKey(binding: string): string | undefined {
+  const trimmed = binding.trim()
+  if (!trimmed) return undefined
+  const segments = trimmed.split(/\s+/).map((segment) => {
+    const parsed = parseShortcutSegment(segment)
+    if (!parsed) return ''
+    const parts: string[] = []
+    if (parsed.mods.has('ctrl')) parts.push('Mod')
+    if (parsed.mods.has('raw_ctrl')) parts.push('Ctrl')
+    if (parsed.mods.has('alt')) parts.push('Alt')
+    if (parsed.mods.has('shift')) parts.push('Shift')
+    const k = parsed.key
+    const keyPart = CM_KEY_NAMES[k] ?? (/^f\d{1,2}$/.test(k) ? k.toUpperCase() : k)
+    parts.push(keyPart)
+    return parts.join('-')
+  })
+  if (segments.some((s) => !s)) return undefined
+  return segments.join(' ')
+}
+
+/** Stable cache key for only the `editor.*` entries in `settings.shortcuts`. */
+export function editorShortcutOverridesKey(overrides: Record<string, string>): string {
+  return Object.entries(overrides)
+    .filter(([action]) => action.startsWith('editor.'))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([action, binding]) => `${action}=${binding}`)
+    .join('\n')
+}
 
 /**
  * `Prec.high` so registry bindings resolve before `defaultKeymap`, which is
@@ -579,17 +664,31 @@ export function runEditorCommandOn(view: EditorView, id: string): boolean {
  * restate it. Behaviour bound by `settingsExtensions` sits at `Prec.highest`
  * and still wins — Tab handling stays the user's setting, not ours.
  */
-export function editorCommandKeymap(): Extension {
-  return Prec.high(keymap.of(editorKeyBindings()))
+export function editorCommandKeymap(overrides?: Record<string, string>): Extension {
+  return Prec.high(keymap.of(editorKeyBindings(overrides)))
 }
 
-/** The `KeyBinding[]` behind `editorCommandKeymap`, exposed for tests. */
-export function editorKeyBindings(): KeyBinding[] {
-  return EDITOR_COMMANDS.flatMap((command) =>
-    command.keybinding && !command.unavailable
-      ? [{ key: command.keybinding, mac: command.mac, run: command.run }]
-      : []
-  )
+/** The `KeyBinding[]` behind `editorCommandKeymap`, resolved against optional user overrides. */
+export function editorKeyBindings(overrides?: Record<string, string>): KeyBinding[] {
+  return EDITOR_COMMANDS.flatMap((command): KeyBinding[] => {
+    if (command.unavailable || APP_DISPATCHED_EDITOR_COMMANDS.has(command.id)) return []
+    const action = command.id as ShortcutAction
+    const hasOverride = overrides != null && Object.prototype.hasOwnProperty.call(overrides, action)
+    if (hasOverride) {
+      const cmKey = bindingToCmKey(overrides[action])
+      return cmKey ? [{ key: cmKey, run: command.run }] : []
+    }
+    const def = SHORTCUT_DEFAULTS[action]
+    if (!def) {
+      return command.keybinding
+        ? [{ key: command.keybinding, mac: command.mac, run: command.run }]
+        : []
+    }
+    const cmDefault = bindingToCmKey(def.default)
+    const cmMac = def.mac ? bindingToCmKey(def.mac) : undefined
+    if (!cmDefault && !cmMac) return []
+    return [{ key: cmDefault ?? cmMac, ...(cmMac ? { mac: cmMac } : {}), run: command.run }]
+  })
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,61 @@
        thread in the Hub. Below it is the thread itself: the same Chat the Hub
        shows, so its messages, job lines and composer (steering included) are
        the thread's own. -->
-  <div class="flex h-[34rem] w-[26rem] flex-col overflow-hidden">
+  <div
+    class="relative flex max-h-[calc(100vh-4rem)] max-w-[calc(100vw-6rem)] flex-col overflow-hidden"
+    :class="resizing && 'select-none'"
+    :style="panelStyle"
+  >
+    <!-- Resize handles on the free edges (top, free horizontal side, and their corner). -->
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize familiar thread height"
+      title="Drag to resize · double-click to reset"
+      class="group/resize absolute inset-x-3 top-0 z-20 h-1.5 cursor-ns-resize"
+      @pointerdown="startResize('top', $event)"
+      @dblclick="resetSize"
+    >
+      <div
+        class="mx-auto mt-0.5 h-0.5 w-10 rounded-full bg-primary/0 transition-colors group-hover/resize:bg-primary/50"
+      />
+    </div>
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize familiar thread width"
+      title="Drag to resize · double-click to reset"
+      class="group/resize absolute inset-y-3 z-20 flex w-1.5 cursor-ew-resize items-center"
+      :class="horizontalEdge === 'left' ? 'left-0' : 'right-0'"
+      @pointerdown="startResize(horizontalEdge, $event)"
+      @dblclick="resetSize"
+    >
+      <div
+        class="h-10 w-0.5 rounded-full bg-primary/0 transition-colors group-hover/resize:bg-primary/50"
+        :class="horizontalEdge === 'left' ? 'ms-0.5' : 'me-0.5 ms-auto'"
+      />
+    </div>
+    <div
+      role="separator"
+      aria-label="Resize familiar thread"
+      title="Drag to resize · double-click to reset"
+      class="group/resize absolute top-0 z-20 size-3"
+      :class="
+        horizontalEdge === 'left' ? 'left-0 cursor-nwse-resize' : 'right-0 cursor-nesw-resize'
+      "
+      @pointerdown="startResize(cornerEdge, $event)"
+      @dblclick="resetSize"
+    >
+      <div
+        class="size-2 rounded-sm border-t-2 border-primary/0 transition-colors group-hover/resize:border-primary/60"
+        :class="
+          horizontalEdge === 'left'
+            ? 'mt-0.5 ms-0.5 border-l-2'
+            : 'mt-0.5 me-0.5 ms-auto border-r-2'
+        "
+      />
+    </div>
+
     <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
       <FamiliarAvatar
         :look="squadLook(familiar)"
@@ -56,6 +110,7 @@ import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/Familiar
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useFamiliarControls, type FamiliarAction } from '@renderer/composables/useFamiliarControls'
+import { usePopoverResize, type PopoverResizeEdge } from '@renderer/composables/usePopoverResize'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 
@@ -66,8 +121,26 @@ const props = defineProps<{
   /** Its latest job just finished (the tile's happy face). */
   done: boolean
   threadId: string
+  /** Which side of the trigger the popover opened on, so free edges resize cleanly. */
+  side?: 'top' | 'right' | 'left'
 }>()
 const emit = defineEmits<{ close: [] }>()
+
+const {
+  resizing,
+  style: panelStyle,
+  startResize,
+  resetSize
+} = usePopoverResize({
+  storageKey: 'kleron:familiar-thread-popover-size',
+  defaultSize: { width: 560, height: 680 },
+  minSize: { width: 360, height: 360 }
+})
+
+const horizontalEdge = computed<'left' | 'right'>(() => (props.side === 'left' ? 'left' : 'right'))
+const cornerEdge = computed<PopoverResizeEdge>(() =>
+  horizontalEdge.value === 'left' ? 'top-left' : 'top-right'
+)
 
 // The Hub's streamlined chat chrome, with this header in place of the thread's.
 provideChatEmbed({ embedded: true, popover: true })

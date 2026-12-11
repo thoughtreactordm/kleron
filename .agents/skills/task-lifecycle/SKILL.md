@@ -52,9 +52,10 @@ description: Run the Notion card task lifecycle used in this repo. Use when Code
 1. Fetch the current card and extract every discrete requirement and acceptance criterion.
 2. Cross-reference each requirement against the codebase and cite specific file paths and line numbers.
 3. Run `git status --short` and flag any task-scope uncommitted changes.
-4. Run `npm run lint` if the script exists.
-5. Run `npm run typecheck` if the script exists.
-6. Run `npm run build` or `npm run compile` if either script exists.
+4. When working inside Kleron on a project with `.kleron/checks.json`, defer full lint, typecheck, and test runs to Kleron's automatic `In Review` Checks. Outside Kleron or when `.kleron/checks.json` is absent:
+   - Run `npm run lint` if the script exists.
+   - Run `npm run typecheck` if the script exists.
+   - Run `npm run build` or `npm run compile` if either script exists.
 7. Only return `PASS` when:
    - requirements are covered,
    - the working tree is clean or remaining changes are explicitly out of scope,

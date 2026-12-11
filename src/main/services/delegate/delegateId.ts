@@ -17,12 +17,12 @@
  * one-shot CLI runners; `antigravity` is the `agy acp` runner. Kimi joins once
  * its provider is wired.
  *
- * Antigravity runs only on a Gemini API key or Vertex sign-in (WS40-3): a
- * delegate is an agent loop, and Antigravity's terms (Section 6) bar that on a
- * Google subscription whatever the transport. See
- * `docs/provider-terms-audit.md` §2.5. Without one, its ids are `excluded`
- * (`setAntigravityDelegateGate`), and the runner refuses a session that comes
- * back on a subscription anyway.
+ * Antigravity runs on any configured `agy acp` sign-in (Google subscription,
+ * Gemini API key, or Vertex) while `antigravity.enabled` is on: the Dec 2026
+ * Section 6 update permits calling the unmodified Antigravity harness as a
+ * subagent over ACP (`docs/provider-terms-audit.md` §2.5). When Antigravity is
+ * off — or `api-key` is selected with no key saved — its ids are `excluded`
+ * (`setAntigravityDelegateGate`).
  */
 export const DELEGATE_BRANDS = [
   'ollama',
@@ -62,23 +62,22 @@ export class DelegateIdError extends Error {
 }
 
 /** Short form of the Antigravity refusal, for a ladder row badge or a route trail. */
-export const ANTIGRAVITY_DELEGATE_NOTE =
-  'delegates need Antigravity on and a Gemini API key or Vertex'
+export const ANTIGRAVITY_DELEGATE_NOTE = 'delegates need Antigravity on and a configured sign-in'
 
 function antigravityExcluded(id: string): DelegateIdError {
   return new DelegateIdError(
     'excluded',
-    `"${id}" can't run as a delegate. Gemini delegates need Antigravity turned on and a ` +
-      "Gemini API key or Vertex sign-in (Antigravity's terms don't allow an agent to drive a " +
-      'Google subscription): set both up in Settings → Providers → Antigravity, pick a ' +
-      'model from another brand, or remove this one from the routing profile in Settings → Routing.',
+    `"${id}" can't run as a delegate. Antigravity delegates need Antigravity turned on and ` +
+      'signed in (Google account, Gemini API key, or Vertex): configure it in ' +
+      'Settings → Providers → Antigravity, pick a model from another brand, or remove this ' +
+      'one from the routing profile in Settings → Routing.',
     ANTIGRAVITY_DELEGATE_NOTE
   )
 }
 
 /**
- * Whether a Gemini API key or Vertex sign-in is configured. Closed until main
- * wires the real check (`delegate/index.ts`), so nothing runs Gemini
+ * Whether Antigravity is enabled with a runnable sign-in. Closed until main
+ * wires the real check (`delegate/roster.ts`), so nothing runs Antigravity
  * delegates by default.
  */
 let antigravityDelegateGate: () => boolean = () => false

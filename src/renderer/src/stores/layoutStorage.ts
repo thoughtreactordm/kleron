@@ -4,7 +4,8 @@
  * Keys:
  *   layout-state-v3:chat[:projectPath]
  *   layout-state-v3:editor[:projectPath]
- *   layout-mode-v1
+ *   layout-mode-v2:<spaceKey>
+ *   layout-mode-v1 (global fallback)
  *   layout-preset-v1:chat | layout-preset-v1:editor
  *
  * Early WS17 drafts stored the second mode as `agent`. Reads still accept
@@ -21,6 +22,7 @@ import { renameLegacyPanels } from '@shared/panelId'
 
 export const LAYOUT_SNAPSHOT_PREFIX = 'layout-state-v3'
 export const LAYOUT_MODE_KEY = 'layout-mode-v1'
+export const LAYOUT_MODE_V2_PREFIX = 'layout-mode-v2'
 export const LAYOUT_PRESET_PREFIX = 'layout-preset-v1'
 export const LEGACY_V2_KEY = 'layout-state-v2'
 export const LEGACY_V1_KEY = 'layout-state-v1'
@@ -43,6 +45,10 @@ export function snapshotKey(mode: WorkspaceMode, projectPath?: string | null): s
 
 export function presetKey(mode: WorkspaceMode): string {
   return `${LAYOUT_PRESET_PREFIX}:${mode}`
+}
+
+export function modeKey(spaceKey?: string | null): string {
+  return spaceKey ? `${LAYOUT_MODE_V2_PREFIX}:${spaceKey}` : LAYOUT_MODE_KEY
 }
 
 function getItem(key: string): string | null {
@@ -116,12 +122,16 @@ export function parseSnapshot(raw: string): SerializedDockview | null {
   }
 }
 
-export function readStoredMode(): WorkspaceMode | null {
+export function readStoredMode(spaceKey?: string | null): WorkspaceMode | null {
+  if (spaceKey) {
+    const perSpace = parseWorkspaceMode(getItem(modeKey(spaceKey)))
+    if (perSpace) return perSpace
+  }
   return parseWorkspaceMode(getItem(LAYOUT_MODE_KEY))
 }
 
-export function writeStoredMode(mode: WorkspaceMode): boolean {
-  return setItem(LAYOUT_MODE_KEY, mode)
+export function writeStoredMode(mode: WorkspaceMode, spaceKey?: string | null): boolean {
+  return setItem(modeKey(spaceKey), mode)
 }
 
 export function readStoredPreset(mode: WorkspaceMode): string | null {

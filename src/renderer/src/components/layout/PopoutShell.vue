@@ -106,6 +106,7 @@ import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
+import KanbanCardPanel from '../panels/kanban/KanbanCardPanel.vue'
 import { adoptVisibleSpace, isShown } from '@renderer/composables/spaceScope'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
@@ -122,7 +123,8 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   insights: InsightsPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
-  kanban: KanbanPanel
+  kanban: KanbanPanel,
+  kanbanCard: KanbanCardPanel
 }
 
 const props = defineProps<{ panelId: string }>()

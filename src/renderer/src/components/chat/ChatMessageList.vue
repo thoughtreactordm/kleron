@@ -10,7 +10,7 @@
       :ui="{ label: 'text-xs font-medium text-muted' }"
     />
     <p
-      v-if="row.time.time"
+      v-if="row.time.time && !familiar"
       class="text-center text-xs tabular-nums text-dimmed"
       :title="row.time.full"
     >
@@ -19,6 +19,11 @@
     <ChatMessageItem
       :msg="row.msg"
       :stop-mark="row.mark"
+      :familiar="familiar"
+      :grouped="row.grouped"
+      :job-steps="row.jobSteps"
+      :user-context="row.userContext"
+      :memory-saved="row.memorySaved"
       @select-choice="(part, key) => emit('selectChoice', part, key)"
       @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
       @approve-plan="(part) => emit('approvePlan', part)"
@@ -46,9 +51,10 @@ import type {
   BinaryChoicePart,
   PlanPart
 } from '@renderer/composables/useMessageSegments'
-import { foldStopMarkers } from '@renderer/utils/conversationHistory'
+import { foldStopMarkers, type StopMarkKind } from '@renderer/utils/conversationHistory'
 import { timeMarks, type TimeMark } from '@renderer/utils/chatTimeMarks'
-import { isJobLineMessage } from '@shared/familiar/squadThread'
+import { foldSquadFeedRows, type SquadFeedRow } from '@shared/familiar/squadFeed'
+import { isJobLineMessage, type SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
 import ChatMessageItem from './ChatMessageItem.vue'
 
@@ -56,19 +62,25 @@ const props = defineProps<{
   messages: ChatMessage[]
   /** Show day dividers and time labels (a Familiar's thread spans days). */
   timestamps?: boolean
+  /** When set, renders this thread as a conversational Familiar feed. */
+  familiar?: SquadRosterEntry | null
 }>()
 
 // Stop markers are persisted rows of their own but render as a badge on the
-// message they follow, so they get no row here. Job lines show their own time.
+// message they follow, so they get no row here. In a Familiar thread, job
+// lifecycle lines fold per jobId and consecutive Familiar posts group by model.
 const rows = computed(() => {
   const folded = foldStopMarkers(props.messages)
+  const feedRows: SquadFeedRow<ChatMessage, StopMarkKind>[] = props.familiar
+    ? foldSquadFeedRows(folded)
+    : folded.map((r) => ({ ...r, grouped: false }))
   const marks: TimeMark[] = props.timestamps
     ? timeMarks(
-        folded.map((r) => r.msg),
+        feedRows.map((r) => r.msg),
         isJobLineMessage
       )
     : []
-  return folded.map((r, i) => ({ ...r, time: marks[i] ?? {} }))
+  return feedRows.map((r, i) => ({ ...r, time: marks[i] ?? {} }))
 })
 
 const { conversationId } = useChatConversation()

@@ -7,7 +7,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { PROSE_AI_ACTIONS } from '@shared/prose'
-import { proseAiEditor, startProseAi } from '../useProseAi'
 
 /**
  * Wire the palette-only Prose commands. The source-mode toggle also has a
@@ -78,22 +77,36 @@ export function useProseCommands(): void {
   })
 
   // Inline AI actions on the active doc's selection (WS27-14).
+  // `useProseAi` imports TipTap/ProseMirror (~650 KB); load it only when a
+  // Prose doc is actually open so it stays out of the app boot chunk.
   for (const action of PROSE_AI_ACTIONS) {
     registerAction(`prose:ai-${action}`, () => {
       if (!settingsStore.get('prose.ai.enabled')) return
       const tab = proseStore.activeTab
-      const editor = tab && proseAiEditor(tab.id)
-      if (!tab || !editor) {
+      if (!tab) {
         notifyError({
           title: 'No Prose doc to work on',
-          description: tab
-            ? 'AI actions work in the visual editor. Switch this doc out of source mode, then try again.'
-            : 'Open a doc in Prose and select some text, then try again.'
+          description: 'Open a doc in Prose and select some text, then try again.'
         })
         return
       }
-      ensureVisible()
-      startProseAi(tab.id, editor, action, { docName: tab.filename || tab.title || undefined })
+      void import('../useProseAi')
+        .then(({ proseAiEditor, startProseAi }) => {
+          const editor = proseAiEditor(tab.id)
+          if (!editor) {
+            notifyError({
+              title: 'No Prose doc to work on',
+              description:
+                'AI actions work in the visual editor. Switch this doc out of source mode, then try again.'
+            })
+            return
+          }
+          ensureVisible()
+          startProseAi(tab.id, editor, action, { docName: tab.filename || tab.title || undefined })
+        })
+        .catch((err) => {
+          notifyError({ title: 'Could not run Prose AI action', error: err })
+        })
     })
   }
 }

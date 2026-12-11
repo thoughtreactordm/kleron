@@ -96,4 +96,64 @@ describe('widget approval at discovery (W5)', () => {
     )
     expect(widgetRegistry.has('demo')).toBe(false)
   })
+
+  it('confines v3 backend.entry and backend.mcp.entry at discovery and re-approves on backend changes', () => {
+    const dir = path.join(h.home, '.kleron', 'widgets', 'demo')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'index.js'), '')
+
+    // Missing backend.entry fails closed
+    fs.writeFileSync(
+      path.join(dir, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 3,
+        id: 'demo',
+        name: 'Demo',
+        author: 'Test',
+        type: 'thin',
+        icon: 'i-lucide-box',
+        trigger: {},
+        backend: { entry: 'server.js' },
+        permissions: { 'backend.process': true }
+      })
+    )
+    expect(scanWidgets()[0].ok).toBe(false)
+    expect(scanWidgets()[0].error).toMatch(/backend\.entry.*not found/)
+
+    // Symlinked backend.entry escaping the folder fails closed
+    const outside = path.join(h.home, 'outside.js')
+    fs.writeFileSync(outside, 'console.log("escape")')
+    fs.symlinkSync(outside, path.join(dir, 'server.js'))
+    expect(scanWidgets()[0].ok).toBe(false)
+    expect(scanWidgets()[0].error).toMatch(/escapes/)
+
+    // Real file inside folder succeeds and requires approval of the backend grant
+    fs.unlinkSync(path.join(dir, 'server.js'))
+    fs.writeFileSync(path.join(dir, 'server.js'), 'console.log("ok")')
+    const [okResult] = scanWidgets()
+    expect(okResult.ok).toBe(true)
+    expect(okResult.approval?.state).toBe('new')
+
+    approveWidget('demo', ['contextCards', 'backend.process:server.js:node'])
+    expect(widgetRegistry.has('demo')).toBe(true)
+
+    // Enabling MCP triggers re-approval
+    fs.writeFileSync(
+      path.join(dir, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 3,
+        id: 'demo',
+        name: 'Demo',
+        author: 'Test',
+        type: 'thin',
+        icon: 'i-lucide-box',
+        trigger: {},
+        backend: { entry: 'server.js', mcp: true },
+        permissions: { 'backend.process': true }
+      })
+    )
+    const [expanded] = scanWidgets()
+    expect(expanded.approval?.state).toBe('expanded')
+    expect(widgetRegistry.has('demo')).toBe(false)
+  })
 })

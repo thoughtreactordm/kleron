@@ -12,6 +12,7 @@ import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -19,18 +20,24 @@ import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import {
+  extractVisiblePanelComponents,
+  preloadPanelComponents
+} from '@renderer/components/layout/panelLoaders'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
+import { useBugReportStore } from '@renderer/stores/bugReport'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { registerBuiltinWidgets } from '@renderer/widgets/builtins'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
-import { notifyError } from '@renderer/utils/notifyError'
+import { notifyError, registerBugReportHandler } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useSignInAlerts } from './useProviderAccounts'
 import { useWikiPanel } from './useWikiPanel'
@@ -45,6 +52,7 @@ import { useAgentConfig } from './useAgentConfig'
 import { useThemeSync } from './useThemeSync'
 import { useQueueDrain } from './useChatSend'
 import { useHubDispatch } from './useHubDispatch'
+import { useVerifyChat } from './useVerifyChat'
 import { useSquadThreads } from './useSquadThreads'
 import { useSpacesStrip } from './useSpacesStrip'
 import { confirmLeaveAllChats } from './useLeaveChatGate'
@@ -79,6 +87,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
 
   const store = useAppStore()
   const chatStore = useChatStore()
+  const contextCardsStore = useContextCardsStore()
   const gitStore = useGitStore()
   const workspaceStore = useWorkspaceStore()
   const terminalStore = useTerminalStore()
@@ -163,7 +172,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
         cwd: workspaceStore.activeRepoPath ?? projectPath ?? '',
         command: payload.command
       })
-      layoutStore.ensurePanel('terminal')
+      layoutStore.ensurePanel(terminalStore.activeGroupId ?? 'terminal')
       return
     }
     if (payload.kind === 'chat') {
@@ -196,6 +205,20 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     }
     if (payload.kind === 'artifact') {
       void openArtifact({ id: payload.id, title: payload.title })
+      return
+    }
+    if (payload.kind === 'pin-context-card') {
+      contextCardsStore.add(payload.card)
+      toast.add({
+        title: 'Pinned to chat',
+        description: payload.card.title,
+        icon: 'i-lucide-pin',
+        color: 'success'
+      })
+      return
+    }
+    if (payload.kind === 'patch-context-card-metadata') {
+      contextCardsStore.patchMetadata(payload.id, payload.metadata)
     }
   }
 
@@ -309,6 +332,24 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     initStdoutParser()
     await wellbeingStore.hydrate()
     await layoutStore.hydrate()
+
+    // Pre-warm chunks (and Kanban board data when Kanban is visible) for panels
+    // that will mount immediately in the restored space so they render on the
+    // first frame after splash dismissal instead of flashing blank → spinner.
+    // Bounded so a slow/broken chunk never holds the splash screen up.
+    if (store.currentProject) {
+      const visibleComponents = extractVisiblePanelComponents(layoutStore.savedState)
+      if (visibleComponents.size > 0) {
+        const tasks: Promise<unknown>[] = [preloadPanelComponents(visibleComponents)]
+        if (visibleComponents.has('kanbanPanel') || visibleComponents.has('kanbanCardPanel')) {
+          tasks.push(useKanbanStore().init())
+        }
+        await Promise.race([
+          Promise.all(tasks),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2500))
+        ])
+      }
+    }
     // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
     // Consumers read availability reactively and settle once the map resolves.
     useCapabilitiesStore().hydrate()
@@ -320,12 +361,20 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
       useHubDispatch()
+      // Verify's failed checks go back into the card's chat (WS43-9).
+      useVerifyChat()
       // Familiar threads: job lines, routed messages, compaction (WS37-8).
       squadThreads.install()
       useAgentRunsStore().init()
       useBackgroundTasksStore().init()
       useUsageStore().init()
       useSignInAlerts()
+      unsubscribers.push(
+        registerBugReportHandler(
+          (errorContext) => useBugReportStore().open(errorContext),
+          () => settingsStore.get('bugReport.showToastAction') !== false
+        )
+      )
       registerBuiltinWidgets()
       useWidgetStore().loadExternalWidgets()
       registerAppCommands()

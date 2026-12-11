@@ -61,7 +61,8 @@ describe('migrateStoredSettings', () => {
     // An explicit per-brand choice already saved wins over the migrated off.
     expect(raw).toEqual({
       'usage.readLogin.claude': false,
-      'usage.readLogin.codex': true
+      'usage.readLogin.codex': true,
+      'usage.readLogin.antigravity': false
     })
   })
 
@@ -688,8 +689,114 @@ describe('legacyBriefSchedule', () => {
 
   it("is null when there's nothing to move", () => {
     expect(legacyBriefSchedule({})).toBeNull()
-    // The old default is what Cid ships with.
+    // The old default is what Orin ships with.
     expect(legacyBriefSchedule({ 'familiar.brief.time': '08:00' })).toBeNull()
     expect(legacyBriefSchedule({ 'familiar.brief.weekdays': [] })).toBeNull()
+  })
+})
+
+describe('migrateStoredSettings — Kanban overhaul (WS51-1)', () => {
+  it('migrates legacy kanban.cardDensity presets into kanban.cardProperties', () => {
+    const compact: Record<string, unknown> = { 'kanban.cardDensity': 'compact' }
+    expect(migrateStoredSettings(compact)).toBe(true)
+    expect(compact['kanban.cardDensity']).toBeUndefined()
+    expect(compact['kanban.cardProperties']).toMatchObject({
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      excerpt: false
+    })
+
+    const comfortable: Record<string, unknown> = { 'kanban.cardDensity': 'comfortable' }
+    expect(migrateStoredSettings(comfortable)).toBe(true)
+    expect(comfortable['kanban.cardProperties']).toMatchObject({
+      id: true,
+      workstream: true,
+      labels: true,
+      excerpt: false
+    })
+
+    const detailed: Record<string, unknown> = { 'kanban.cardDensity': 'detailed' }
+    expect(migrateStoredSettings(detailed)).toBe(true)
+    expect(detailed['kanban.cardProperties']).toMatchObject({
+      id: true,
+      wave: true,
+      ticket: true,
+      excerpt: true
+    })
+  })
+
+  it('preserves existing kanban.cardProperties when legacy cardDensity is also present', () => {
+    const custom = {
+      id: true,
+      workstream: false,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      pr: false,
+      wave: false,
+      ticket: false,
+      agent: false,
+      excerpt: true
+    }
+    const raw: Record<string, unknown> = {
+      'kanban.cardDensity': 'compact',
+      'kanban.cardProperties': custom
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['kanban.cardDensity']).toBeUndefined()
+    expect(raw['kanban.cardProperties']).toEqual(custom)
+  })
+
+  it('migrates kanban.viewMode streams to list, drops sidePanelWidth and obsolete streams table keys, and renames shortcut', () => {
+    const raw: Record<string, unknown> = {
+      'kanban.viewMode': 'streams',
+      'kanban.sidePanelWidth': 420,
+      'workstreams.streamsColumns': { repo: true },
+      'workstreams.streamsSort': { id: 'priority', desc: true },
+      'workstreams.streamsPinning': { left: ['title'], right: [] },
+      shortcuts: { 'kanban.toggleStreamsView': 'ctrl_alt_l' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['kanban.viewMode']).toBe('list')
+    expect(raw['kanban.sidePanelWidth']).toBeUndefined()
+    expect(raw['workstreams.streamsColumns']).toBeUndefined()
+    expect(raw['workstreams.streamsSort']).toBeUndefined()
+    expect(raw['workstreams.streamsPinning']).toBeUndefined()
+    expect(raw['shortcuts']).toEqual({ 'kanban.toggleViewMode': 'ctrl_alt_l' })
+    // Idempotent on second run.
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+
+  it.each([
+    ['quiet', 'quiet', 'tight'],
+    ['compact', 'compact', 'tight'],
+    ['default', 'default', 'cozy'],
+    ['verbose', 'verbose', 'cozy'],
+    ['spacious', 'default', 'spacious']
+  ])(
+    'splits legacy chat.densityMode=%s into verbosity=%s and density=%s',
+    (legacy, expectedVerbosity, expectedDensity) => {
+      const raw: Record<string, unknown> = { 'chat.densityMode': legacy }
+      expect(migrateStoredSettings(raw)).toBe(true)
+      expect(raw['chat.densityMode']).toBeUndefined()
+      expect(raw['chat.verbosityMode']).toBe(expectedVerbosity)
+      expect(raw['chat.density']).toBe(expectedDensity)
+      expect(migrateStoredSettings(raw)).toBe(false)
+    }
+  )
+
+  it('does not overwrite already-set chat.verbosityMode or chat.density when dropping legacy chat.densityMode', () => {
+    const raw: Record<string, unknown> = {
+      'chat.densityMode': 'compact',
+      'chat.verbosityMode': 'verbose',
+      'chat.density': 'spacious'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['chat.densityMode']).toBeUndefined()
+    expect(raw['chat.verbosityMode']).toBe('verbose')
+    expect(raw['chat.density']).toBe('spacious')
   })
 })

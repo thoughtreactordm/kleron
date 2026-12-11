@@ -6,12 +6,12 @@ import { jobBrief } from '../jobBrief'
 import { readOnlyVerdict } from '../squadThreads'
 
 // ---------------------------------------------------------------------------
-// R35: a Familiar whose file says `code: false` (Rydia, the Professor) reads,
+// R35: a Familiar whose file says `code: false` (Sage, the Professor) reads,
 // writes wiki docs, and never changes code.
 // ---------------------------------------------------------------------------
 
-const rydia = (() => {
-  const parsed = parseFamiliarFile('rydia', builtInFile('rydia')!)
+const sage = (() => {
+  const parsed = parseFamiliarFile('sage', builtInFile('sage')!)
   if (!parsed.ok) throw new Error(parsed.error)
   return parsed.familiar
 })()
@@ -20,14 +20,14 @@ const call = (tool: string, input: unknown): { tool: string; input: unknown } =>
 const refuse = (what: string): ToolGateVerdict => ({ allow: false, reason: what })
 
 describe('code: false', () => {
-  it('ships on Rydia, an emerald fox, off, on schedules only (R35, R36)', () => {
-    expect(rydia).toMatchObject({
-      name: 'Rydia',
+  it('ships on Sage, an emerald fox, off, on schedules only (R35, R36)', () => {
+    expect(sage).toMatchObject({
+      name: 'Sage',
       avatar: { species: 'fox', color: 'emerald' },
       on: false,
       code: false
     })
-    expect(rydia.triggers.every((t) => typeof t === 'object')).toBe(true)
+    expect(sage.triggers.every((t) => typeof t === 'object')).toBe(true)
   })
 
   it('reads only `code: false`, and refuses anything but a boolean', () => {
@@ -45,8 +45,8 @@ describe('code: false', () => {
     for (const c of [
       call('Read', { file_path: '/repo/a.ts' }),
       call('Bash', { command: 'git log --since=1.week --merges' }),
-      call('mcp__kleron__kleron_wiki_create', { title: 'rydia-digest-2026-11-27' }),
-      call('mcp__kleron__kleron_wiki_update', { name: 'personal/rydia-quiz-log' })
+      call('mcp__kleron__kleron_wiki_create', { title: 'sage-digest-2026-11-27' }),
+      call('mcp__kleron__kleron_wiki_update', { name: 'personal/sage-quiz-log' })
     ]) {
       expect(readOnlyVerdict(c, refuse).allow, c.tool).toBe(true)
     }
@@ -62,7 +62,7 @@ describe('code: false', () => {
   })
 
   it('tells its jobs they only read, and that the last message is the result', () => {
-    const brief = jobBrief(rydia, {
+    const brief = jobBrief(sage, {
       kind: 'schedule',
       schedule: 'weekdays 12:30',
       section: 'Daily questions',

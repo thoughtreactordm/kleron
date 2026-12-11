@@ -22,16 +22,26 @@ import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { app } from 'electron'
+import { Server as LowLevelMcpServer } from '@modelcontextprotocol/sdk/server/index.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  type CallToolResult
+} from '@modelcontextprotocol/sdk/types.js'
+import type { AgentBrand, KleronMcpEndpoint, WidgetMcpEndpoint } from '../../shared/adapters/types'
 import { getAdapter } from '../../shared/adapters'
-import type { StreamEvent } from '../../shared/streamEvents'
+import type { SpaceId } from '../../shared/spaces'
+import { clipToolResult, type StreamEvent } from '../../shared/streamEvents'
+import { widgetMcpAttribution, widgetMcpServerName } from '../../shared/widgets'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import { requestKleronDecision } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
+import { getVisibleSpaceId, spaceIdForPmRoot } from './projectState'
+import { widgetBackendManager } from './widgets/WidgetBackendManager'
+import { isValidWidgetId } from './widgets/widgetPaths'
 import {
   KLERON_TOOLS,
   chatToolScope,
@@ -40,9 +50,11 @@ import {
   exposesKleronTool,
   nudgeBlocks,
   toolDescription,
+  toolRoot,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
+import { declined, gateOr } from '../kleron-tools/core'
 import type { ToolResult } from '../kleron-tools/toolResult'
 
 const MCP_PATH_PREFIX = '/mcp/'
@@ -51,6 +63,10 @@ const MCP_PATH_PREFIX = '/mcp/'
  * so a brand that sends the header (Codex) keeps the token off its argv.
  */
 const MCP_HEADER_AUTH_PATH = '/mcp'
+/** Path-token route for a Kleron-managed widget companion MCP server: `/mcp/<token>/widget/<widgetId>`. */
+const WIDGET_MCP_PATH_RE = /^\/mcp\/([^/]+)\/widget\/([^/]+)$/
+/** Header-auth route for a Kleron-managed widget companion MCP server: `/mcp/widget/<widgetId>`. */
+const WIDGET_MCP_HEADER_PATH_RE = /^\/mcp\/widget\/([^/]+)$/
 /** Per-session `--mcp-config` files are `<userData>/mcp/kleron-<token>.json`. */
 const CONFIG_FILE_PREFIX = 'kleron-'
 const CONFIG_FILE_SUFFIX = '.json'
@@ -128,6 +144,19 @@ export interface McpSessionBinding {
   spaceRoot?: string
   /** A Hub-scope chat (spec-hub H30), decided at issue with `spaceRoot`. */
   hub: boolean
+  /**
+   * Owning space id for scoping project-local widget MCP servers (WS55-7).
+   * `null` for Hub chats (only global/dev widget MCP servers allowed).
+   */
+  spaceId: SpaceId | null
+  /**
+   * True for ephemeral delegate widget-only sessions: exposes ONLY scoped
+   * widget companion MCP servers (never Kleron's chat tools) and requires
+   * explicit `widgetDecision` approval on every tool call.
+   */
+  widgetOnly?: boolean
+  /** Custom approval gate for delegate widget MCP tool calls. */
+  widgetDecision?: KleronToolContext['requestDecision']
   /** The session's working directory (its worktree when bound). */
   cwd?: string
   /**
@@ -188,6 +217,46 @@ function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolRe
   return { content: blocks, ...(result.isError ? { isError: true } : {}) }
 }
 
+/** One Kleron MCP tool result stashed for ACP agents that omit MCP output (`agy acp`). */
+export interface RecentMcpToolResult {
+  content: string
+  truncated?: true
+  isError: boolean
+}
+
+interface RecordedMcpResult extends RecentMcpToolResult {
+  tool: string
+  argsKey: string
+}
+
+/** Upper bound on unconsumed MCP tool results kept per conversation. */
+const MAX_RECENT_RESULTS = 32
+
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue)
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key]
+      if (v !== undefined) out[key] = canonicalValue(v)
+    }
+    return out
+  }
+  return value
+}
+
+/** Deterministic key for correlating an MCP call's args with an ACP `tool_call_update`. */
+export function canonicalMcpArgs(args: Record<string, unknown>): string {
+  const cleaned: Record<string, unknown> = {}
+  for (const key of Object.keys(args).sort()) {
+    // agy injects `toolSummary` into its tool schema and echoes it in rawInput; Zod strips it.
+    if (key === 'toolSummary') continue
+    const v = args[key]
+    if (v !== undefined) cleaned[key] = canonicalValue(v)
+  }
+  return JSON.stringify(cleaned)
+}
+
 export class KleronMcpService {
   private server: Server | null = null
   private port = 0
@@ -195,6 +264,8 @@ export class KleronMcpService {
   private bindings = new Map<string, McpSessionBinding>()
 
   private gates = new Map<string, GateHandler>()
+  /** Recent clipped Kleron tool results per conversation, for ACP agents that omit MCP outputs. */
+  private recentResults = new Map<string, RecordedMcpResult[]>()
   /** The once-per-process sweep of crash-leftover config files. */
   private sweep: Promise<void> | null = null
 
@@ -250,6 +321,12 @@ export class KleronMcpService {
   async issueSession(opts: IssueSessionOpts): Promise<KleronMcpEndpoint> {
     const port = await this.ensureServer()
     const sessionToken = randomUUID()
+    const scope = chatToolScope({
+      conversationId: opts.conversationId,
+      projectRoot: opts.projectRoot
+    })
+    const root = toolRoot({ projectRoot: opts.projectRoot, ...scope })
+    const spaceId = scope.hub ? null : root ? spaceIdForPmRoot(root) : getVisibleSpaceId()
     const binding: McpSessionBinding = {
       sessionToken,
       conversationId: opts.conversationId,
@@ -259,7 +336,8 @@ export class KleronMcpService {
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
       // Every brand's chat session comes through here, so this is the one pin.
-      ...chatToolScope({ conversationId: opts.conversationId, projectRoot: opts.projectRoot }),
+      ...scope,
+      spaceId,
       cwd: opts.cwd,
       buffer: [],
       createdAt: Date.now()
@@ -267,12 +345,23 @@ export class KleronMcpService {
     this.bindings.set(sessionToken, binding)
 
     const url = `http://127.0.0.1:${port}${MCP_PATH_PREFIX}${sessionToken}`
+    const widgetServers = this.widgetEndpointsFor(port, sessionToken, spaceId)
     const endpoint: KleronMcpEndpoint = {
       url,
       port,
       sessionToken,
       bearerToken: sessionToken,
-      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}`
+      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}`,
+      ...(widgetServers.length > 0 ? { widgetServers } : {})
+    }
+
+    if (widgetServers.length > 0) {
+      console.info('[widget-backend] attached companion MCP servers to session', {
+        conversationId: opts.conversationId,
+        brand: opts.brand,
+        spaceId: spaceId ?? null,
+        widgetIds: widgetServers.map((w) => w.widgetId)
+      })
     }
 
     // Claude always reads its server from a file: inline `--mcp-config` JSON
@@ -283,8 +372,14 @@ export class KleronMcpService {
       const dir = mcpConfigDir()
       await mkdir(dir, { recursive: true, mode: 0o700 })
       const filePath = join(dir, `${CONFIG_FILE_PREFIX}${sessionToken}${CONFIG_FILE_SUFFIX}`)
+      const mcpServers: Record<string, { type: 'http'; url: string }> = {
+        kleron: { type: 'http', url }
+      }
+      for (const ws of widgetServers) {
+        mcpServers[ws.serverName] = { type: 'http', url: ws.url }
+      }
       // Owner-only, and `wx` refuses to follow anything already at the path.
-      await writeFile(filePath, JSON.stringify({ mcpServers: { kleron: { type: 'http', url } } }), {
+      await writeFile(filePath, JSON.stringify({ mcpServers }), {
         encoding: 'utf-8',
         mode: 0o600,
         flag: 'wx'
@@ -299,6 +394,107 @@ export class KleronMcpService {
       terminalId: opts.terminalId
     })
     return endpoint
+  }
+
+  /**
+   * Issue an ephemeral widget-only MCP bridge session for an eligible delegate
+   * run (WS55-7). Exposes ONLY the active widget companion MCP servers visible
+   * to `spaceId` (never Kleron's chat tools), and enforces explicit approval on
+   * every tool invocation via `requestDecision`. Returns null when no widget
+   * companion MCP servers are active for `spaceId`.
+   */
+  async issueWidgetDelegateSession(opts: {
+    conversationId: string
+    brand: AgentBrand
+    spaceId: SpaceId | null
+    requestDecision: KleronToolContext['requestDecision']
+    wantsConfigFile?: boolean
+  }): Promise<{
+    endpoint: KleronMcpEndpoint
+    widgetServers: WidgetMcpEndpoint[]
+    revoke(): void
+  } | null> {
+    const specs = widgetBackendManager.listMcpLaunchSpecs(opts.spaceId)
+    if (specs.length === 0) return null
+
+    const port = await this.ensureServer()
+    const sessionToken = randomUUID()
+    const binding: McpSessionBinding = {
+      sessionToken,
+      conversationId: opts.conversationId,
+      brand: opts.brand,
+      agentLabel: opts.brand,
+      transport: 'one-shot',
+      hub: false,
+      spaceId: opts.spaceId,
+      widgetOnly: true,
+      widgetDecision: opts.requestDecision,
+      buffer: [],
+      createdAt: Date.now()
+    }
+    this.bindings.set(sessionToken, binding)
+
+    const widgetServers: WidgetMcpEndpoint[] = specs.map((spec) => ({
+      widgetId: spec.widgetId,
+      serverName: spec.serverName,
+      attribution: spec.attribution,
+      url: `http://127.0.0.1:${port}${MCP_PATH_PREFIX}${sessionToken}/widget/${spec.widgetId}`,
+      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}/widget/${spec.widgetId}`
+    }))
+
+    const endpoint: KleronMcpEndpoint = {
+      url: `http://127.0.0.1:${port}${MCP_PATH_PREFIX}${sessionToken}`,
+      port,
+      sessionToken,
+      bearerToken: sessionToken,
+      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}`,
+      widgetServers
+    }
+
+    if (opts.wantsConfigFile) {
+      await this.sweepStaleConfigFiles()
+      const dir = mcpConfigDir()
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      const filePath = join(dir, `${CONFIG_FILE_PREFIX}${sessionToken}${CONFIG_FILE_SUFFIX}`)
+      const mcpServers: Record<string, { type: 'http'; url: string }> = {}
+      for (const ws of widgetServers) {
+        mcpServers[ws.serverName] = { type: 'http', url: ws.url }
+      }
+      await writeFile(filePath, JSON.stringify({ mcpServers }), {
+        encoding: 'utf-8',
+        mode: 0o600,
+        flag: 'wx'
+      })
+      binding.configFilePath = filePath
+      endpoint.configFilePath = filePath
+    }
+
+    console.info('[widget-backend] attached companion MCP servers to delegate', {
+      conversationId: opts.conversationId,
+      brand: opts.brand,
+      spaceId: opts.spaceId ?? null,
+      widgetIds: widgetServers.map((w) => w.widgetId)
+    })
+
+    return {
+      endpoint,
+      widgetServers,
+      revoke: () => this.revoke(sessionToken)
+    }
+  }
+
+  private widgetEndpointsFor(
+    port: number,
+    sessionToken: string,
+    spaceId: SpaceId | null
+  ): WidgetMcpEndpoint[] {
+    return widgetBackendManager.listMcpLaunchSpecs(spaceId).map((spec) => ({
+      widgetId: spec.widgetId,
+      serverName: spec.serverName,
+      attribution: spec.attribution,
+      url: `http://127.0.0.1:${port}${MCP_PATH_PREFIX}${sessionToken}/widget/${spec.widgetId}`,
+      headerAuthUrl: `http://127.0.0.1:${port}${MCP_HEADER_AUTH_PATH}/widget/${spec.widgetId}`
+    }))
   }
 
   /** Bind a late-arriving terminal id (one-shot tabs) and flush buffered events. */
@@ -328,7 +524,63 @@ export class KleronMcpService {
     for (const [token, binding] of this.bindings) {
       if (binding.conversationId === conversationId) this.revoke(token)
     }
+    this.recentResults.delete(conversationId)
     clearKleronToolConversation(conversationId)
+  }
+
+  /**
+   * Stash a clipped Kleron MCP tool result for a conversation so an ACP
+   * session whose agent omits MCP outputs (`agy acp`) can backfill its
+   * `agent:tool-result` event and render rich Kleron tool cards.
+   */
+  recordRecentToolResult(
+    conversationId: string,
+    tool: string,
+    args: Record<string, unknown>,
+    result: { content: string; isError?: boolean }
+  ): void {
+    const queue = this.recentResults.get(conversationId) ?? []
+    const clipped = clipToolResult(result.content)
+    queue.push({
+      tool,
+      argsKey: canonicalMcpArgs(args),
+      ...clipped,
+      isError: result.isError === true
+    })
+    if (queue.length > MAX_RECENT_RESULTS) queue.splice(0, queue.length - MAX_RECENT_RESULTS)
+    this.recentResults.set(conversationId, queue)
+  }
+
+  /**
+   * Consume the stashed Kleron MCP result for `(conversationId, tool, args)`.
+   * Prefers an exact `(tool, args)` match (FIFO) so parallel calls to the same
+   * tool with different arguments never swap; falls back to a tool-only match
+   * only when a single pending entry exists for that tool.
+   */
+  takeRecentToolResult(
+    conversationId: string,
+    tool: string,
+    args: Record<string, unknown>
+  ): RecentMcpToolResult | null {
+    const queue = this.recentResults.get(conversationId)
+    if (!queue?.length) return null
+    const key = canonicalMcpArgs(args)
+    let idx = queue.findIndex((entry) => entry.tool === tool && entry.argsKey === key)
+    if (idx === -1) {
+      const byTool: number[] = []
+      for (let i = 0; i < queue.length; i++) {
+        if (queue[i].tool === tool) byTool.push(i)
+      }
+      if (byTool.length === 1) idx = byTool[0]
+    }
+    if (idx === -1) return null
+    const [hit] = queue.splice(idx, 1)
+    if (queue.length === 0) this.recentResults.delete(conversationId)
+    return {
+      content: hit.content,
+      ...(hit.truncated ? { truncated: true as const } : {}),
+      isError: hit.isError
+    }
   }
 
   /** Revoke sessions bound to a terminal — called when its process exits (one-shot spawns). */
@@ -357,6 +609,7 @@ export class KleronMcpService {
   async stopAll(): Promise<void> {
     for (const token of [...this.bindings.keys()]) this.revoke(token)
     this.gates.clear()
+    this.recentResults.clear()
     kleronMcpInteractionBroker.cancelAll()
     const server = this.server
     this.server = null
@@ -433,8 +686,19 @@ export class KleronMcpService {
         return
       }
       const auth = req.headers.authorization
-      let token: string
-      if (url.pathname === MCP_HEADER_AUTH_PATH) {
+      let token = ''
+      let widgetId: string | null = null
+
+      const widgetPathMatch = WIDGET_MCP_PATH_RE.exec(url.pathname)
+      const widgetHeaderMatch = WIDGET_MCP_HEADER_PATH_RE.exec(url.pathname)
+
+      if (widgetHeaderMatch) {
+        token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
+        widgetId = widgetHeaderMatch[1]
+      } else if (widgetPathMatch) {
+        token = widgetPathMatch[1]
+        widgetId = widgetPathMatch[2]
+      } else if (url.pathname === MCP_HEADER_AUTH_PATH) {
         // Token-free route: the bearer header is the only credential.
         token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
       } else if (url.pathname.startsWith(MCP_PATH_PREFIX)) {
@@ -457,6 +721,19 @@ export class KleronMcpService {
       if (req.method !== 'POST') {
         // Stateless mode: no standalone SSE stream / session teardown.
         res.writeHead(405, { Allow: 'POST' }).end()
+        return
+      }
+
+      if (widgetId !== null) {
+        await this.handleWidgetMcpRequest(req, res, binding, widgetId)
+        return
+      }
+
+      if (binding.widgetOnly) {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(
+          JSON.stringify({ error: 'Delegate widget MCP session may not access core Kleron tools' })
+        )
         return
       }
 
@@ -585,7 +862,8 @@ export class KleronMcpService {
       taskSource: adapter.capabilities.taskSource,
       hub: binding.hub,
       cwd: binding.cwd,
-      conversationId: binding.conversationId
+      conversationId: binding.conversationId,
+      root: toolRoot(binding)
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
@@ -600,11 +878,183 @@ export class KleronMcpService {
       tool.name,
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
-        const result = await tool.handler(args ?? {}, ctx)
-        const nudges = result.isError ? [] : nudgeBlocks(tool, ctx)
+        const safeArgs = args ?? {}
+        const result = await tool.handler(safeArgs, ctx)
+        if (ctx.brand === 'antigravity') {
+          this.recordRecentToolResult(ctx.conversationId, tool.name, safeArgs, result)
+        }
+        const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
         return toCallToolResult(result, nudges)
       }
     )
+  }
+
+  /**
+   * Serve a Kleron-managed widget companion MCP server over Streamable HTTP
+   * (WS55-7). Re-verifies trust, kill switch, enabled state, and space scoping
+   * on every request, and enforces Kleron's standard approval gate for brands
+   * whose CLI does not interactively prompt (Codex, Cursor) and for delegate
+   * widget sessions.
+   */
+  private async handleWidgetMcpRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+    binding: McpSessionBinding,
+    widgetId: string
+  ): Promise<void> {
+    if (!isValidWidgetId(widgetId)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Unknown widget MCP server' }))
+      return
+    }
+    const spec = widgetBackendManager.verifyMcpAccess(widgetId, binding.spaceId)
+    if (!spec) {
+      console.warn('[widget-backend] refused companion MCP request', {
+        widgetId,
+        spaceId: binding.spaceId ?? null,
+        conversationId: binding.conversationId
+      })
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message: `Widget MCP server ${widgetMcpAttribution(widgetId)} is unavailable or revoked`
+          },
+          id: null
+        })
+      )
+      return
+    }
+
+    const body = await this.readJsonBody(req)
+    const mcp = this.buildWidgetProxyServer(binding, widgetId, spec.widgetName)
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true
+    })
+    res.on('close', () => {
+      void transport.close()
+      void mcp.close()
+    })
+    await mcp.connect(transport)
+    await transport.handleRequest(req, res, body)
+  }
+
+  private buildWidgetProxyServer(
+    binding: McpSessionBinding,
+    widgetId: string,
+    widgetName: string
+  ): LowLevelMcpServer {
+    const serverName = widgetMcpServerName(widgetId)
+    const attribution = widgetMcpAttribution(widgetId)
+    const server = new LowLevelMcpServer(
+      { name: serverName, version: app.getVersion() },
+      { capabilities: { tools: {} } }
+    )
+
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      const tools = await widgetBackendManager.listMcpTools(widgetId, binding.spaceId)
+      return { tools }
+    })
+
+    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const toolName = request.params.name
+      const safeArgs = (request.params.arguments ?? {}) as Record<string, unknown>
+
+      if (!widgetBackendManager.verifyMcpAccess(widgetId, binding.spaceId)) {
+        return {
+          content: [
+            { type: 'text', text: `Widget MCP server ${attribution} was withdrawn or revoked.` }
+          ],
+          isError: true
+        }
+      }
+
+      // Brands that prompt natively before calling external MCP servers (Claude
+      // `can_use_tool`, Kiro/Antigravity ACP `session/request_permission`) already
+      // gated this call. Codex, Cursor, and delegate widget sessions must go
+      // through Kleron's standard approval gate here — never silently auto-approved.
+      const needsBridgeApproval =
+        binding.widgetOnly === true || binding.brand === 'openai' || binding.brand === 'cursor'
+
+      if (needsBridgeApproval) {
+        const decisionFn = binding.widgetOnly
+          ? binding.widgetDecision
+          : this.toolContext(binding).requestDecision
+        if (!decisionFn) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Refused ${attribution} tool "${toolName}": no approval gate available.`
+              }
+            ],
+            isError: true
+          }
+        }
+        const gateCtx: KleronToolContext = {
+          ...this.toolContext(binding),
+          requestDecision: decisionFn
+        }
+        const mcpToolName = `mcp__${serverName}__${toolName}`
+        const gate = await gateOr(
+          gateCtx,
+          mcpToolName,
+          safeArgs,
+          `Allow widget "${widgetName}" (${attribution}) to run ${toolName}?`
+        )
+        if ('error' in gate) return toCallToolResult(gate.error)
+        if (!gate.allowed) {
+          return toCallToolResult(declined(`run ${attribution} tool "${toolName}"`, gate.message))
+        }
+        // Re-check trust/enabled state after waiting on the user's decision.
+        if (!widgetBackendManager.verifyMcpAccess(widgetId, binding.spaceId)) {
+          return {
+            content: [
+              { type: 'text', text: `Widget MCP server ${attribution} was withdrawn or revoked.` }
+            ],
+            isError: true
+          }
+        }
+      }
+
+      try {
+        const result = await widgetBackendManager.callMcpTool(
+          widgetId,
+          toolName,
+          safeArgs,
+          binding.spaceId
+        )
+        if (binding.brand === 'antigravity') {
+          const text = (result.content ?? [])
+            .map((c) => (c.type === 'text' ? c.text : ''))
+            .filter(Boolean)
+            .join('\n')
+          this.recordRecentToolResult(binding.conversationId, toolName, safeArgs, {
+            content: text,
+            isError: result.isError === true
+          })
+        }
+        return result
+      } catch (err) {
+        // surfaced: returned to the caller as an MCP tool error
+        const msg = err instanceof Error ? err.message : String(err)
+        console.warn('[widget-backend] companion MCP tool call failed', {
+          widgetId,
+          spaceId: binding.spaceId ?? null,
+          toolName,
+          error: msg
+        })
+        return {
+          content: [{ type: 'text', text: `${attribution} tool "${toolName}" failed: ${msg}` }],
+          isError: true
+        }
+      }
+    })
+
+    return server
   }
 
   /** The per-binding context the shared registry handlers run against. */

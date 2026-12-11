@@ -29,6 +29,8 @@ export const previewPanelApi = {
       method,
       params
     }),
+  previewGoBack: (sessionId: string) => invokeIpc('preview:go-back', sessionId),
+  previewGoForward: (sessionId: string) => invokeIpc('preview:go-forward', sessionId),
   previewCapturePage: (sessionId: string) => invokeIpc('preview:capturePage', sessionId),
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on

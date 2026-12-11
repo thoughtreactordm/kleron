@@ -11,16 +11,27 @@
 import fs from 'fs/promises'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type {
   BrokenFamiliar,
   Familiar,
   FamiliarId,
   SquadAvatar,
+  SquadEventTrigger,
   SquadList,
   SquadSnapshot
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
-import { parseFamiliarFile, withAvatar, withOn, withSectionSchedule } from './familiarFile'
+import { migrateBuiltInFamiliars } from './migrateBuiltIns'
+import {
+  parseFamiliarFile,
+  withAgent,
+  withAvatar,
+  withEffort,
+  withEventTrigger,
+  withOn,
+  withSectionSchedule
+} from './familiarFile'
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
@@ -81,6 +92,7 @@ export class SquadRoster {
   async prepare(): Promise<SquadSnapshot> {
     try {
       await fs.mkdir(this.dir, { recursive: true })
+      await migrateBuiltInFamiliars(this.dir)
       await this.seed()
     } catch (err) {
       console.warn(`[squad] couldn't set up ${this.dir}:`, err)
@@ -171,6 +183,15 @@ export class SquadRoster {
     return this.rewrite(id, (raw) => withOn(raw, on))
   }
 
+  /** Hold an event trigger or drop it (Squad tab: "Takes planning cards"). */
+  setEventTrigger(
+    id: FamiliarId,
+    trigger: SquadEventTrigger,
+    held: boolean
+  ): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withEventTrigger(raw, trigger, held))
+  }
+
   /** Set when the schedule trigger that works playbook `section` fires. */
   setSectionSchedule(id: FamiliarId, section: string, schedule: string): Promise<SquadSnapshot> {
     return this.rewrite(id, (raw) => withSectionSchedule(raw, section, schedule))
@@ -179,6 +200,16 @@ export class SquadRoster {
   /** Change a Familiar's look by rewriting its frontmatter's `avatar:`. */
   setAvatar(id: FamiliarId, look: SquadAvatar): Promise<SquadSnapshot> {
     return this.rewrite(id, (raw) => withAvatar(raw, look))
+  }
+
+  /** Set or clear a Familiar's agent override (`null` inherits Squad default). */
+  setAgent(id: FamiliarId, agent: string | null): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withAgent(raw, agent))
+  }
+
+  /** Set or clear a Familiar's effort override (`null` inherits Squad default). */
+  setEffort(id: FamiliarId, effort: ReasoningEffort | null): Promise<SquadSnapshot> {
+    return this.rewrite(id, (raw) => withEffort(raw, effort))
   }
 
   /** The squad list's view (U7, U9): each Familiar marked built-in or not, and what can be restored. */
@@ -246,7 +277,10 @@ export class SquadRoster {
     }
     const target = path.join(this.dir, SEEDED_FILE)
     const tmp = `${target}.tmp`
-    await fs.writeFile(tmp, `${JSON.stringify({ seeded: [...seeded] }, null, 2)}\n`)
+    await fs.writeFile(
+      tmp,
+      `${JSON.stringify({ seeded: [...seeded], builtInsRenamed: true }, null, 2)}\n`
+    )
     await fs.rename(tmp, target)
   }
 

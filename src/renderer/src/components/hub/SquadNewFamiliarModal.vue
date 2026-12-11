@@ -42,6 +42,8 @@
             expression="idle"
             :size="40"
             :badge="false"
+            :gaze="200"
+            :seed="preview.id"
           />
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex items-center gap-2">

@@ -1,39 +1,46 @@
 import { computed, ref, type Ref, type ComputedRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { spaceSlots } from './spaceScope'
+import { useProjectLifecycle } from './useProjectLifecycle'
 
-export type SidePanelKind = 'card' | 'workstreams' | null
+export type SidePanelKind = 'card' | null
 
 export interface UseKanbanSidePanelResult {
   activePanel: Ref<SidePanelKind>
   editingCard: ComputedRef<KanbanCard | null>
-  width: ComputedRef<number>
-  workstreamCreateOnOpen: Ref<boolean>
   confirmDiscardOpen: Ref<boolean>
   openCard: (taskId: string) => void
-  openWorkstreams: (opts?: { create?: boolean }) => void
   close: () => void
   /**
-   * Run `action` now when the open editor has no unsaved changes; otherwise
+   * Run `action` now when the open inspector has no unsaved changes; otherwise
    * confirm discard first. Used for close, card switches, and leaving Edit.
    */
   guardDirty: (action: () => void) => void
   resolveDiscard: (confirmed: boolean) => void
-  setWidth: (px: number) => void
   registerDirty: (isDirty: Ref<boolean>) => void
 }
 
-export const MIN_WIDTH = 360
-export const MAX_WIDTH_ABS = 1200
-export const MIN_BOARD_WIDTH = 480
+const slots = spaceSlots(() => ({
+  activePanel: null as SidePanelKind,
+  cardId: null as string | null
+}))
 
-const activePanel = ref<SidePanelKind>(null)
-const cardId = ref<string | null>(null)
-const workstreamCreateOnOpen = ref(false)
+const activePanel = slots.field('activePanel')
+const cardId = slots.field('cardId')
 const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
 let _pendingAction: (() => void) | null = null
+
+const lifecycle = useProjectLifecycle()
+lifecycle.onSpaceLeave(() => {
+  confirmDiscardOpen.value = false
+  _pendingAction = null
+  _dirtyRef = null
+})
+lifecycle.onSpaceClose((spaceId) => {
+  slots.drop(spaceId)
+})
 
 // Runs `action` immediately when the open panel has no unsaved changes;
 // otherwise stashes it and opens the discard-confirm modal, replaying it only
@@ -60,13 +67,7 @@ function resolveDiscard(confirmed: boolean): void {
 }
 
 export function useKanbanSidePanel(): UseKanbanSidePanelResult {
-  const settingsStore = useSettingsStore()
   const kanban = useKanbanStore()
-
-  const width = computed<number>({
-    get: () => settingsStore.get('kanban.sidePanelWidth'),
-    set: (v: number) => settingsStore.set('kanban.sidePanelWidth', v)
-  })
 
   const editingCard = computed<KanbanCard | null>(() => {
     if (activePanel.value !== 'card' || !cardId.value) return null
@@ -81,29 +82,12 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     })
   }
 
-  function openWorkstreams(opts?: { create?: boolean }): void {
-    if (activePanel.value === 'workstreams') {
-      if (opts?.create) workstreamCreateOnOpen.value = true
-      return
-    }
-    guardDirty(() => {
-      workstreamCreateOnOpen.value = !!opts?.create
-      activePanel.value = 'workstreams'
-      cardId.value = null
-    })
-  }
-
   function close(): void {
     if (activePanel.value === null) return
     guardDirty(() => {
       activePanel.value = null
       cardId.value = null
     })
-  }
-
-  function setWidth(px: number): void {
-    const maxW = Math.min(MAX_WIDTH_ABS, window.innerWidth - MIN_BOARD_WIDTH)
-    width.value = Math.min(maxW, Math.max(MIN_WIDTH, px))
   }
 
   function registerDirty(isDirty: Ref<boolean>): void {
@@ -113,15 +97,11 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
   return {
     activePanel,
     editingCard,
-    width,
-    workstreamCreateOnOpen,
     confirmDiscardOpen,
     openCard,
-    openWorkstreams,
     close,
     guardDirty,
     resolveDiscard,
-    setWidth,
     registerDirty
   }
 }

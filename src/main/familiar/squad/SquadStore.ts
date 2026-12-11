@@ -4,6 +4,7 @@
 // be deleted without touching it (R16).
 // Electron-free: tests run it on node:sqlite.
 
+import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type {
   CardHandoff,
   CardRoute,
@@ -14,12 +15,14 @@ import type {
   JobParkedBy,
   JobPrState,
   JobState,
+  JobVerifyFailure,
   SquadAsk,
   SquadAskRecord,
   SquadAskState,
   SquadBrief,
   SquadTrigger
 } from '../../../shared/familiar/squad'
+import { isSquadColumn } from '../../../shared/familiar/squad'
 import {
   connectorTables,
   connectorWebhookTable,
@@ -63,11 +66,18 @@ interface JobRow {
   pr_url: string | null
   pr_state: string | null
   brand: string | null
+  agent: string | null
+  agent_id: string | null
+  effort: string | null
+  route_reason: string | null
   cost_usd: number
   cost_base_usd: number
   paid: number
   spend_allowed: number
   tries: number
+  verify_tries: number
+  verify_failure: string | null
+  last_ci_failed_sha: string | null
   created_at: number
   started_at: number | null
   ended_at: number | null
@@ -124,11 +134,18 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
   prUrl: 'pr_url',
   prState: 'pr_state',
   brand: 'brand',
+  agent: 'agent',
+  agentId: 'agent_id',
+  effort: 'effort',
+  routeReason: 'route_reason',
   costUsd: 'cost_usd',
   costBaseUsd: 'cost_base_usd',
   paid: 'paid',
   spendAllowed: 'spend_allowed',
   tries: 'tries',
+  verifyTries: 'verify_tries',
+  verifyFailure: 'verify_failure',
+  lastCiFailedSha: 'last_ci_failed_sha',
   createdAt: 'created_at',
   startedAt: 'started_at',
   endedAt: 'ended_at'
@@ -138,8 +155,11 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
 function toColumn(key: keyof Omit<Job, 'id'>, value: unknown): unknown {
   // Optional, and stored NOT NULL.
   if (key === 'spendAllowed') return value ? 1 : 0
+  if (key === 'verifyTries') return typeof value === 'number' ? value : 0
   if (value === undefined || value === null) return null
-  if (key === 'trigger' || key === 'checkpoint') return JSON.stringify(value)
+  if (key === 'trigger' || key === 'checkpoint' || key === 'verifyFailure') {
+    return JSON.stringify(value)
+  }
   if (typeof value === 'boolean') return value ? 1 : 0
   return value
 }
@@ -170,6 +190,7 @@ function rowToJob(row: JobRow): Job {
     costBaseUsd: row.cost_base_usd,
     paid: row.paid === 1,
     tries: row.tries,
+    verifyTries: row.verify_tries ?? 0,
     createdAt: row.created_at
   }
   if (row.card_id) job.cardId = row.card_id
@@ -177,12 +198,19 @@ function rowToJob(row: JobRow): Job {
   if (row.parked_by) job.parkedBy = row.parked_by as JobParkedBy
   const checkpoint = parseJson<Job['checkpoint']>(row.checkpoint)
   if (checkpoint) job.checkpoint = checkpoint
+  const verifyFailure = parseJson<JobVerifyFailure>(row.verify_failure)
+  if (verifyFailure) job.verifyFailure = verifyFailure
+  if (row.last_ci_failed_sha) job.lastCiFailedSha = row.last_ci_failed_sha
   if (row.base) job.base = row.base
   if (row.landed_on) job.landedOn = row.landed_on
   if (row.hint) job.hint = row.hint
   if (row.pr_url) job.prUrl = row.pr_url
   if (row.pr_state) job.prState = row.pr_state as JobPrState
   if (row.brand) job.brand = row.brand
+  if (row.agent) job.agent = row.agent
+  if (row.agent_id) job.agentId = row.agent_id
+  if (row.effort) job.effort = row.effort as ReasoningEffort
+  if (row.route_reason) job.routeReason = row.route_reason
   if (row.spend_allowed === 1) job.spendAllowed = true
   if (row.started_at !== null) job.startedAt = row.started_at
   if (row.ended_at !== null) job.endedAt = row.ended_at
@@ -216,6 +244,7 @@ interface RouteRow {
   title: string
   labels: string | null
   workstream: string | null
+  column_id: string | null
   state: string
   familiar: string | null
   by: string | null
@@ -236,6 +265,7 @@ const ROUTE_COLUMNS: Record<keyof RouteFields, keyof RouteRow> = {
   title: 'title',
   labels: 'labels',
   workstream: 'workstream',
+  column: 'column_id',
   state: 'state',
   familiar: 'familiar',
   by: 'by',
@@ -266,6 +296,8 @@ function rowToRoute(row: RouteRow): CardRoute {
   const labels = parseJson<string[]>(row.labels)
   if (labels?.length) route.labels = labels
   if (row.workstream) route.workstream = row.workstream
+  const column = row.column_id ?? undefined
+  if (isSquadColumn(column)) route.column = column
   if (row.familiar) route.familiar = row.familiar
   if (row.by) route.by = row.by as CardRouteBy
   if (row.confidence !== null) route.confidence = row.confidence
@@ -325,6 +357,8 @@ export class SquadStore {
       loadConnectorWebhooks(): Promise<number>
       /** Asks posted to the chat app whose message doesn't yet say who answered. */
       unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
+      /** Every ask ref sharing one chat-app message (for batched asks, SH8). */
+      askRefsForMessage(provider: ConnectorProvider, messageId: string): ConnectorRef[]
       /** Every message for an ask now says who answered it. */
       settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
     }
@@ -348,6 +382,22 @@ export class SquadStore {
             `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND settled_at IS NULL
                ORDER BY created_at, id`
           ).all(provider) as Record<string, unknown>[]
+        ).map((r) => ({
+          provider: String(r.provider) as ConnectorProvider,
+          kind: 'ask' as const,
+          itemId: String(r.item_id),
+          channelId: String(r.channel_id),
+          messageId: String(r.message_id),
+          threadId: r.thread_id == null ? null : String(r.thread_id),
+          createdAt: Number(r.created_at)
+        })),
+      askRefsForMessage: (provider, messageId) =>
+        (
+          stmt(
+            db,
+            `SELECT * FROM connector_refs WHERE provider = ? AND kind = 'ask' AND message_id = ?
+               ORDER BY created_at, id`
+          ).all(provider, messageId) as Record<string, unknown>[]
         ).map((r) => ({
           provider: String(r.provider) as ConnectorProvider,
           kind: 'ask' as const,
@@ -577,7 +627,7 @@ export class SquadStore {
   prune(before: number): number {
     const steps = [
       `DELETE FROM squad_jobs
-       WHERE state IN ('done', 'taken-over')
+       WHERE state IN ('done', 'taken-over', 'cancelled')
          AND COALESCE(ended_at, created_at) < @before
          AND (pr_state IS NULL OR pr_state <> 'open')`,
       `DELETE FROM squad_asks WHERE state <> 'open' AND COALESCE(resolved_at, created_at) < @before`,

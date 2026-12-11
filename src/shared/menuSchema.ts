@@ -24,7 +24,8 @@ export const PALETTE_COMMAND_ACTIONS = [
   'agents:bridge-status',
   'onboarding:feature-tour',
   'onboarding:start',
-  'settings:open-shortcuts'
+  'settings:open-shortcuts',
+  'bugReport.open'
 ] as const
 
 export type PaletteCommandAction = (typeof PALETTE_COMMAND_ACTIONS)[number]
@@ -246,10 +247,10 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Go to Line…', action: 'go:line', kbds: ['ctrl', 'g'] }
       ],
       [
-        { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'PageDown'] },
-        { label: 'Previous Tab', action: 'panel:previousTab', kbds: ['ctrl', 'PageUp'] },
-        { label: 'Next Group', action: 'panel:nextGroup', kbds: ['alt', 'PageDown'] },
-        { label: 'Previous Group', action: 'panel:previousGroup', kbds: ['alt', 'PageUp'] }
+        { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'shift', ']'] },
+        { label: 'Previous Tab', action: 'panel:previousTab', kbds: ['ctrl', 'shift', '['] },
+        { label: 'Next Group', action: 'panel:nextGroup', kbds: ['ctrl', 'alt', ']'] },
+        { label: 'Previous Group', action: 'panel:previousGroup', kbds: ['ctrl', 'alt', '['] }
       ]
     ]
   },
@@ -302,6 +303,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Setup Wizard…', action: 'onboarding:start' },
         { label: 'Keyboard Shortcuts', action: 'settings:open-shortcuts' }
       ],
+      [{ label: 'Report a Bug…', action: 'bugReport.open' }],
       [
         { label: 'About…', action: 'help:about' },
         { label: 'Open Source', action: 'help:openSource' }

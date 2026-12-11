@@ -348,8 +348,9 @@ export async function openAgyApiSession(opts: AgySessionOptions): Promise<AgyApi
 }
 
 /**
- * Open a session on any sign-in, a Google subscription included: the model
- * catalog's read. Never for a delegate (use {@link openAgyApiSession}).
+ * Open a session on any sign-in, a Google subscription included: used for the
+ * model catalog and Google-subscription delegates. Key and Vertex callers use
+ * {@link openAgyApiSession} so an unexpected subscription fallback is refused.
  */
 export function openAgySession(
   opts: Omit<AgySessionOptions, 'signIn'> & { signIn: AgySignIn }

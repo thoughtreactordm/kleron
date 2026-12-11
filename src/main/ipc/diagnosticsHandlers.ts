@@ -1,6 +1,9 @@
-import { ipcMain } from 'electron'
+import { app } from 'electron'
 import { DIAG_CHANNELS, sanitizeReport, truncateText } from '@shared/diagnostics'
+import { buildBugReportBundle } from '../diagnostics/bugReportBundle'
 import { getDiagnosticsLog, rawConsole } from '../diagnostics/mainDiagnostics'
+import { settingsService } from '../services/SettingsService'
+import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /** Tags that are worth a terminal line even at info level — they are the reload timeline. */
 const ECHO_INFO_TAG = /^(hmr:|page:|dock:health)/
@@ -20,18 +23,33 @@ function recordReport(webContentsId: number, payload: unknown): void {
 }
 
 export function registerDiagnosticsHandlers(): void {
-  ipcMain.on(DIAG_CHANNELS.REPORT, (event, payload: unknown) => {
+  onIpcMessage(DIAG_CHANNELS.REPORT, (event, payload) => {
     recordReport(event.sender.id, payload)
   })
 
-  ipcMain.on(DIAG_CHANNELS.REPORT_SYNC, (event, payload: unknown) => {
+  handleSyncIpc(DIAG_CHANNELS.REPORT_SYNC, (event, payload) => {
     recordReport(event.sender.id, payload)
-    event.returnValue = true
+    return true
   })
 
-  ipcMain.handle(DIAG_CHANNELS.DUMP, (_event, limit: unknown) =>
+  handleIpc(DIAG_CHANNELS.DUMP, (_event, limit) =>
     getDiagnosticsLog().dump(typeof limit === 'number' ? limit : undefined)
   )
 
-  ipcMain.handle(DIAG_CHANNELS.LOG_PATH, () => getDiagnosticsLog().filePath)
+  handleIpc(DIAG_CHANNELS.LOG_PATH, () => getDiagnosticsLog().filePath)
+
+  handleIpc(DIAG_CHANNELS.CAPTURE_BUG_REPORT, (_event, input) =>
+    buildBugReportBundle({
+      log: getDiagnosticsLog(),
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron,
+      platform: process.platform,
+      arch: process.arch,
+      experienceMode: settingsService.get('experience.mode'),
+      activePanel: input?.activePanel,
+      workspacePaths: input?.workspacePaths,
+      error: input?.error,
+      tailLines: input?.tailLines
+    })
+  )
 }

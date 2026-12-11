@@ -18,6 +18,8 @@ export const gitApi = {
   gitStatus: () => invokeIpc('git:status'),
   gitGetFileAtRef: (ref: string, filepath: string) =>
     invokeIpc('git:getFileAtRef', { ref, filepath }),
+  gitGetFileAtRefCapped: (ref: string, filepath: string) =>
+    invokeIpc('git:getFileAtRefCapped', { ref, filepath }),
   gitHeadSha: () => invokeIpc('git:headSha'),
   gitDiffNames: (ref: string) => invokeIpc('git:diffNames', { ref }),
   gitStage: (filepath: string) => invokeIpc('git:stage', { filepath }),
@@ -35,8 +37,8 @@ export const gitApi = {
     invokeIpc('git:graphLog', opts ?? {}),
   gitRemoteUrl: () => invokeIpc('git:remoteUrl'),
   gitBranches: () => invokeIpc('git:branches'),
-  gitCreateBranch: (name: string, checkout?: boolean) =>
-    invokeIpc('git:createBranch', { name, checkout }),
+  gitCreateBranch: (name: string, checkout?: boolean, folderPath?: string) =>
+    invokeIpc('git:createBranch', { name, checkout, folderPath }),
   gitCheckoutBranch: (name: string) => invokeIpc('git:checkoutBranch', { name }),
   gitFileStatuses: () => invokeIpc('git:fileStatuses'),
   gitStatusesForRoots: (roots: string[]) => invokeIpc('git:statusesForRoots', roots),
@@ -51,8 +53,13 @@ export const gitApi = {
   gitDiscardFile: (filepath: string) => invokeIpc('git:discardFile', { filepath }),
 
   // Worktree IPC (Phase 2 — WS-B)
-  worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
-    invokeIpc('worktree:create', opts),
+  worktreeCreate: (opts: {
+    projectPath: string
+    agentLabel: string
+    terminalId: string
+    branchName?: string
+    folderPath?: string
+  }) => invokeIpc('worktree:create', opts),
   worktreeList: (folderPath?: string) => invokeIpc('worktree:list', folderPath),
   worktreeMerge: (branchName: string, worktreePath?: string) =>
     invokeIpc('worktree:merge', { branchName, worktreePath }),

@@ -133,7 +133,11 @@ function stateText(s: SquadFamiliarStatus): string {
 }
 
 /** One switched-on Familiar: what it's doing, and its thread, asks and pause. */
-function familiarItem(f: Familiar, s: SquadFamiliarStatus | undefined): MenuItemConstructorOptions {
+function familiarItem(
+  f: Familiar,
+  s: SquadFamiliarStatus | undefined,
+  parkedCount: number
+): MenuItemConstructorOptions {
   const submenu: MenuItemConstructorOptions[] = [
     {
       label: `Open ${menuText(f.name)}'s thread`,
@@ -149,18 +153,35 @@ function familiarItem(f: Familiar, s: SquadFamiliarStatus | undefined): MenuItem
   if (s && s.tally.nextUp > 0) {
     submenu.push({ label: `${s.tally.nextUp} up next`, enabled: false })
   }
-  submenu.push(
-    { type: 'separator' },
-    s?.paused
-      ? {
-          label: `Resume ${menuText(f.name)}`,
+  submenu.push({ type: 'separator' })
+  if (s?.paused) {
+    if (parkedCount > 0) {
+      submenu.push(
+        {
+          label: `Resume ${menuText(f.name)} (run ${parkedCount} parked)`,
           click: () => trayAction(`resume ${f.name}`, (h) => h.resume(f.id))
+        },
+        {
+          label: `Clear ${parkedCount} parked & resume`,
+          click: () =>
+            trayAction(`clear parked jobs and resume ${f.name}`, (h) => {
+              h.clearParkedJobs({ familiar: f.id, reasons: ['pause'] })
+              h.resume(f.id)
+            })
         }
-      : {
-          label: `Pause ${menuText(f.name)}`,
-          click: () => trayAction(`pause ${f.name}`, (h) => h.pause(f.id))
-        }
-  )
+      )
+    } else {
+      submenu.push({
+        label: `Resume ${menuText(f.name)}`,
+        click: () => trayAction(`resume ${f.name}`, (h) => h.resume(f.id))
+      })
+    }
+  } else {
+    submenu.push({
+      label: `Pause ${menuText(f.name)}`,
+      click: () => trayAction(`pause ${f.name}`, (h) => h.pause(f.id))
+    })
+  }
   const doing = s ? stateText(s) : 'idle'
   return { label: menuText(`${f.name}: ${doing}`, 56), submenu }
 }
@@ -190,25 +211,52 @@ function trayItems(): MenuItemConstructorOptions[] | null {
   }
   if (items.length) items.push({ type: 'separator' })
 
+  const pauseParked = host.listParkedJobs().filter((j) => j.parkedBy === 'pause')
+  const parkedByFamiliar = new Map<string, number>()
+  for (const job of pauseParked) {
+    parkedByFamiliar.set(job.familiar, (parkedByFamiliar.get(job.familiar) ?? 0) + 1)
+  }
+
   if (familiars.length) {
-    items.push(...familiars.map((f) => familiarItem(f, statuses.get(f.id))))
+    items.push(
+      ...familiars.map((f) => familiarItem(f, statuses.get(f.id), parkedByFamiliar.get(f.id) ?? 0))
+    )
   } else {
     items.push({ label: 'No Familiars switched on', enabled: false })
   }
   items.push(
     { type: 'separator' },
-    { label: 'Open the Hub', click: () => openInHub({ kind: 'familiar' }) },
-    squadPaused
-      ? {
-          label: 'Resume the squad',
-          click: () => trayAction('resume the squad', (h) => h.resume())
-        }
-      : {
-          label: 'Pause the squad',
-          enabled: familiars.length > 0,
-          click: () => trayAction('pause the squad', (h) => h.pause())
-        }
+    { label: 'Open the Hub', click: () => openInHub({ kind: 'familiar' }) }
   )
+  if (squadPaused) {
+    if (pauseParked.length > 0) {
+      items.push(
+        {
+          label: `Resume squad (run ${pauseParked.length} parked)`,
+          click: () => trayAction('resume the squad', (h) => h.resume())
+        },
+        {
+          label: `Clear ${pauseParked.length} parked & resume`,
+          click: () =>
+            trayAction('clear parked jobs and resume the squad', (h) => {
+              h.clearParkedJobs({ reasons: ['pause'] })
+              h.resume()
+            })
+        }
+      )
+    } else {
+      items.push({
+        label: 'Resume the squad',
+        click: () => trayAction('resume the squad', (h) => h.resume())
+      })
+    }
+  } else {
+    items.push({
+      label: 'Pause the squad',
+      enabled: familiars.length > 0,
+      click: () => trayAction('pause the squad', (h) => h.pause())
+    })
+  }
   return items
 }
 

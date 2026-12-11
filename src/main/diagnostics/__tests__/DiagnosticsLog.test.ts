@@ -153,20 +153,25 @@ describe('DiagnosticsLog', () => {
     expect(log.dump().entries).toHaveLength(1)
   })
 
-  it('when disabled, never touches disk and record() is a no-op', () => {
+  it('when disabled, never touches disk but still populates the in-memory ring for dump()', () => {
     const file = path.join(dir, 'nested', 'diagnostics.jsonl')
-    const log = new DiagnosticsLog({ filePath: file, enabled: false })
+    const log = new DiagnosticsLog({ filePath: file, enabled: false, ringSize: 2 })
 
     expect(fs.existsSync(path.dirname(file))).toBe(false)
     expect(log.writable).toBe(false)
 
-    const entry = log.record({ src: 'main', level: 'info', tag: 'startup', msg: 'hello' })
-    expect(entry.msg).toBe('hello') // record() still returns a well-formed entry
+    const e1 = log.record({ src: 'main', level: 'info', tag: 'startup', msg: 'one' })
+    const e2 = log.record({ src: 'main', level: 'warn', tag: 'test', msg: 'two' })
+    const e3 = log.record({ src: 'main', level: 'error', tag: 'test', msg: 'three' })
+    expect(e1.msg).toBe('one')
+    expect(e2.msg).toBe('two')
+    expect(e3.msg).toBe('three')
+    expect(fs.existsSync(path.dirname(file))).toBe(false)
     expect(fs.existsSync(file)).toBe(false)
 
     const dump = log.dump()
-    expect(dump.entries).toEqual([])
-    expect(dump.dropped).toBe(0)
+    expect(dump.entries.map((e) => e.msg)).toEqual(['two', 'three'])
+    expect(dump.dropped).toBe(1)
     expect(dump.filePath).toBe(file)
   })
 })

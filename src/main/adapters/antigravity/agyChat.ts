@@ -50,7 +50,7 @@ import type {
   AcpStartOpts,
   AcpWanted
 } from '../acp/chatProfile'
-import type { AcpEventDialect, AcpToolCall } from '../acp/events'
+import type { AcpEventContext, AcpEventDialect, AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
 import {
   AGY_ACP_ARGV,
@@ -91,13 +91,39 @@ export interface AgyEditHook {
 
 // ── Dialect ─────────────────────────────────────────────────────────────────
 
-/** agy's argument names → the ones the shared normalizer reads. */
+/** agy's built-in tool names → Kleron's canonical tool names (matches toolPartUi.ts). */
+const AGY_CANONICAL_TOOLS: Record<string, string> = {
+  read_file: 'Read',
+  view_file: 'Read',
+  write_file: 'Write',
+  edit_file: 'Edit',
+  replace_file_content: 'Edit',
+  multi_replace_file_content: 'Edit',
+  run_command: 'Bash',
+  grep_search: 'Grep',
+  find_by_name: 'Glob',
+  list_dir: 'LS',
+  search_web: 'WebSearch',
+  read_url_content: 'WebFetch',
+  invoke_subagent: 'Agent',
+  update_steps: 'TodoWrite'
+}
+
+/** agy's argument names → the ones the shared normalizer and renderer read. */
 const INPUT_KEYS: Record<string, string> = {
   Path: 'path',
   AbsolutePath: 'path',
   TargetFile: 'targetFile',
+  StartLine: 'offset',
+  EndLine: 'limit',
   CommandLine: 'command',
-  Cwd: 'cwd'
+  Cwd: 'cwd',
+  Query: 'pattern',
+  SearchPath: 'path',
+  Pattern: 'pattern',
+  SearchDirectory: 'path',
+  DirectoryPath: 'path',
+  Url: 'url'
 }
 
 /** The timestamp lines agy opens every tool result with, on both sign-ins. */
@@ -109,24 +135,49 @@ export function stripAgyTimestamps(text: string): string {
   return out
 }
 
-const AGY_EVENT_DIALECT: AcpEventDialect = {
+export const AGY_EVENT_DIALECT: AcpEventDialect = {
   agentName: 'Antigravity',
   usageSource: 'antigravity',
-  patchToolCall(call: AcpToolCall, update: ToolCallUpdate): void {
-    // Non-standard: agy repeats its own tool name (`run_command`, `mcp_kleron_x`).
-    const name = (update as { name?: unknown }).name
-    if (typeof name !== 'string') return
-    const mcp = agyMcpTool(name)
+  patchToolCall(call: AcpToolCall, update: ToolCallUpdate, ctx: AcpEventContext): void {
+    const asObj = (v: unknown): Record<string, unknown> | undefined =>
+      v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
+    const rawInput =
+      asObj(update.rawInput) ?? asObj((update as { args?: unknown }).args) ?? asObj(call.rawInput)
+    const summary = typeof rawInput?.toolSummary === 'string' ? rawInput.toolSummary.trim() : ''
+    if (summary) call.summary = summary
+
+    // Non-standard: agy repeats its own tool name (`run_command`, `grep_search`,
+    // eager `mcp_kleron_x`, or lazy `call_mcp_tool`). Fall back to the previously
+    // merged name when a follow-up patch supplies rawInput without repeating `name`.
+    const updateName = (update as { name?: unknown }).name
+    const name = typeof updateName === 'string' && updateName ? updateName : call.rawName
+    if (!name) return
+    call.rawName = name
+    const mcp = agyMcpTool(name, ctx.mcpServers, rawInput)
     if (mcp) {
       call.serverName = mcp.server
       call.mcpTool = mcp.tool
+      return
     }
+    const canonical = AGY_CANONICAL_TOOLS[name]
+    if (canonical) call.canonicalName = canonical
   },
   toolInput(input, call) {
+    if (call.rawName === 'call_mcp_tool') {
+      const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
+      if (unwrapped) {
+        const out: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(unwrapped)) {
+          if (key === 'toolSummary' || key === 'WaitMsBeforeAsync') continue
+          out[key] = value
+        }
+        return out
+      }
+    }
     const out: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(input)) {
       if (key === 'toolSummary') {
-        // agy's own one-line summary: the shell chip's description, noise elsewhere.
+        // agy's own one-line summary: kept on call.summary for headers, and as description on shell chips.
         if (call.kind === 'execute') out.description = value
         continue
       }
@@ -136,6 +187,13 @@ const AGY_EVENT_DIALECT: AcpEventDialect = {
         continue
       }
       out[INPUT_KEYS[key] ?? key] = value
+    }
+    if (call.canonicalName === 'Agent' && typeof out.description !== 'string') {
+      if (typeof out.Role === 'string' && out.Role.trim()) {
+        out.description = out.Role.trim()
+      } else if (typeof out.Prompt === 'string' && out.Prompt.trim()) {
+        out.description = out.Prompt.trim()
+      }
     }
     return out
   },

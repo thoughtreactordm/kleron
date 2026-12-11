@@ -1,5 +1,5 @@
 import { useProseFiles } from './useProseFiles'
-import { useProseStore } from '@renderer/stores/prose'
+import { ensureProseFidelityLoaded, useProseStore } from '@renderer/stores/prose'
 import { useLayoutStore } from '@renderer/stores/layout'
 
 export function useProsePanel(): {
@@ -28,14 +28,15 @@ export function useProsePanel(): {
    * untitled and holds `content`.
    */
   async function openPlan(content: string, filePath?: string): Promise<void> {
-    let text: string | null = null
-    if (filePath) {
-      try {
-        text = await window.api.fsReadFile(filePath)
-      } catch {
-        // Deleted, or outside the workspace: fall back to the plan as sent.
-      }
-    }
+    const [, text] = await Promise.all([
+      ensureProseFidelityLoaded(),
+      filePath
+        ? window.api.fsReadFile(filePath).catch(() => {
+            // Deleted, or outside the workspace: fall back to the plan as sent.
+            return null
+          })
+        : Promise.resolve(null)
+    ])
     proseStore.openTab({
       id: crypto.randomUUID(),
       filename: text !== null ? (filePath!.split(/[\\/]/).pop() ?? 'plan.md') : '',

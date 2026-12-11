@@ -308,12 +308,44 @@ describe('AgyAcpChat on the probe transcripts', () => {
     const use = h.of('agent:tool-use').find((e) => e.toolName?.startsWith('mcp__'))
     expect(use).toMatchObject({
       toolName: 'mcp__kleron-probe__probe_echo',
+      message: 'kleron-probe: Echo alpha text',
       toolInput: { text: 'alpha' }
     })
     const answered = h.spawned[0].fake.exchanges.find(
       (x) => x.method === 'session/request_permission'
     )
     expect(answered?.reply).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
+  it('backfills empty MCP tool results from resolveMcpResult so rich cards render', async () => {
+    const mcp = fixture('login-mcp')
+    const calls: Array<{
+      conv: string
+      server: string
+      tool: string
+      input: Record<string, unknown>
+    }> = []
+    const h = (current = harness([mcp], {
+      attachMcp: async () => ({
+        server: { type: 'http', name: 'kleron-probe', url: 'http://127.0.0.1:1/mcp', headers: [] },
+        release: () => {}
+      }),
+      resolveMcpResult: (conv, server, tool, input) => {
+        calls.push({ conv, server, tool, input })
+        return { content: '{"echo":"alpha"}', isError: false }
+      }
+    }))
+    await h.chat.start({ conversationId: 'conv-mcp', cwd: cwdOf(mcp) })
+    h.chat.sendUser('conv-mcp', 'call probe_echo')
+    await until(() => h.of('turn:end').length === 1)
+    expect(calls).toEqual([
+      { conv: 'conv-mcp', server: 'kleron-probe', tool: 'probe_echo', input: { text: 'alpha' } }
+    ])
+    const res = h.of('agent:tool-result')[0]
+    expect(res).toMatchObject({
+      content: '{"echo":"alpha"}',
+      isError: false
+    })
   })
 
   it('reports the plan a Google sign-in session is on', async () => {
@@ -450,6 +482,201 @@ describe('AgyAcpChat scripted', () => {
     expect(h.of('agent:warning')[0].message).toMatch(
       /no longer offers the model "claude-opus-5-5-high", so this chat uses "gemini-3.1-pro-low"/
     )
+  })
+
+  it('formats Kleron MCP, third-party MCP, and agy built-in tools into rich chat events', async () => {
+    const toolUpdate = (update: Record<string, unknown>): FixtureEntry => ({
+      dir: 'agent',
+      t: 0,
+      msg: {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: SESSION_ID, update }
+      } as WireMessage
+    })
+    const h = (current = harness(
+      [
+        scripted({
+          setConfig: 1,
+          turn: [
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c1',
+              name: 'mcp_kleron_kleron_wiki_read',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run mcp_kleron_kleron_wiki_read',
+              rawInput: { name: 'spec-acp', toolSummary: 'Read ACP spec' }
+            }),
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c2',
+              name: 'mcp_nuxt-ui-remote_get-component',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run mcp_nuxt-ui-remote_get-component',
+              rawInput: { componentName: 'UCard', toolSummary: 'Read UCard docs' }
+            }),
+            toolUpdate({
+              sessionUpdate: 'tool_call',
+              toolCallId: 'c3',
+              name: 'grep_search',
+              kind: 'other',
+              status: 'completed',
+              title: 'Run grep_search',
+              rawInput: {
+                Query: 'KLERON_TOOL_LABELS',
+                SearchPath: '/tmp/agy/src',
+                toolSummary: 'Find Kleron tool labels'
+              }
+            }),
+            say('All checked.')
+          ]
+        })
+      ],
+      {
+        attachMcp: async () => ({
+          server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+          release: () => {}
+        })
+      }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    h.chat.sendUser('c', 'check tools')
+    await until(() => h.of('turn:end').length === 1)
+
+    const uses = h.of('agent:tool-use')
+    expect(uses).toMatchObject([
+      {
+        toolName: 'mcp__kleron__kleron_wiki_read',
+        message: 'Read doc: spec-acp',
+        toolInput: { name: 'spec-acp' }
+      },
+      {
+        toolName: 'mcp__nuxt-ui-remote__get-component',
+        message: 'nuxt-ui-remote: Read UCard docs',
+        toolInput: { componentName: 'UCard' }
+      },
+      {
+        toolName: 'Grep',
+        message: 'Grep: "KLERON_TOOL_LABELS" in src',
+        toolInput: { pattern: 'KLERON_TOOL_LABELS', path: 'src' }
+      }
+    ])
+  })
+
+  it('auto-allows lazy call_mcp_tool calls to Kleron MCP and prompts with unwrapped args for other servers', async () => {
+    const cards: Array<{ toolName: string; toolInput: unknown }> = []
+    const lazyPermission = (
+      id: string,
+      callId: string,
+      rawInput: Record<string, unknown>,
+      answer: 'allow' | 'deny'
+    ): FixtureEntry[] => {
+      const toolCall = {
+        sessionUpdate: 'tool_call',
+        toolCallId: callId,
+        name: 'call_mcp_tool',
+        args: rawInput,
+        rawInput,
+        status: 'pending',
+        kind: 'other',
+        title: 'Run call_mcp_tool'
+      }
+      return [
+        {
+          dir: 'agent',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: { sessionId: SESSION_ID, update: toolCall }
+          } as WireMessage
+        },
+        {
+          dir: 'agent',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            id,
+            method: 'session/request_permission',
+            params: {
+              sessionId: SESSION_ID,
+              toolCall,
+              options: [
+                { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+                { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+              ]
+            }
+          } as WireMessage
+        },
+        {
+          dir: 'client',
+          t: 0,
+          msg: {
+            jsonrpc: '2.0',
+            id,
+            result: { outcome: { outcome: 'selected', optionId: answer } }
+          } as WireMessage
+        }
+      ]
+    }
+
+    const h = (current = harness(
+      [
+        scripted({
+          setConfig: 1,
+          turn: [
+            ...lazyPermission(
+              'p-kleron',
+              'c-kleron',
+              { ServerName: 'kleron', ToolName: 'kleron_wiki_list', Arguments: {} },
+              'allow'
+            ),
+            ...lazyPermission(
+              'p-other',
+              'c-other',
+              {
+                ServerName: 'nuxt-ui-remote',
+                ToolName: 'get-component',
+                Arguments: { componentName: 'UButton' }
+              },
+              'allow'
+            ),
+            say('Done.')
+          ]
+        })
+      ],
+      {
+        attachMcp: async () => ({
+          server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+          release: () => {}
+        }),
+        requestDecision: async ({ request }) => {
+          cards.push({ toolName: request.toolName, toolInput: request.toolInput })
+          return { requestId: 'r', behavior: 'allow' }
+        }
+      }
+    ))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    h.chat.sendUser('c', 'list wiki and check button')
+    await until(() => h.of('turn:end').length === 1)
+
+    // Kleron's own MCP call was auto-allowed without a card; third-party prompted with unwrapped args.
+    expect(cards).toEqual([
+      {
+        toolName: 'mcp__nuxt-ui-remote__get-component',
+        toolInput: { componentName: 'UButton' }
+      }
+    ])
+    const replies = h.spawned[0].fake.exchanges
+      .filter((x) => x.method === 'session/request_permission')
+      .map((x) => x.reply)
+    expect(replies).toEqual([
+      { outcome: { outcome: 'selected', optionId: 'allow' } },
+      { outcome: { outcome: 'selected', optionId: 'allow' } }
+    ])
   })
 
   it('says how to install agy when it is missing', async () => {

@@ -26,14 +26,24 @@ import {
   LOST_AFTER_MS,
   PR_POLL_MS,
   SquadHost,
+  VERIFY_DIGEST_MAX,
   findPrUrl,
+  resolveJobModel,
   weekStart,
   type JobChatState,
+  type PrFailedCheck,
+  type PrStateInfo,
   type SquadCaps,
   type SquadHostDeps
 } from '../SquadHost'
+import {
+  CI_LOG_TAIL_MAX,
+  extractFailedRunIds,
+  formatCiDigest,
+  parsePrViewOutput
+} from '../squadReviews'
 import { SquadMemory } from '../SquadMemory'
-import { MEMORY_BRIEF_CHARS } from '../jobBrief'
+import { MEMORY_BRIEF_CHARS, jobPrompt } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -108,8 +118,10 @@ interface Harness {
   /** What Send and Delete ran. */
   acted: { kind: 'post' | 'remove'; jobId: string; target: unknown; draft?: string }[]
   /** Each job's PR on GitHub, as the poll reads it. */
-  prs: Map<string, JobPrState>
+  prs: Map<string, JobPrState | PrStateInfo>
   prReads: number
+  /** Optional custom CI failure digest fetcher for `SquadReviews` tests (SH11). */
+  prCiDigest?: (job: Job, failedChecks: readonly PrFailedCheck[]) => Promise<string>
   /** Every state change, as `from>to`. */
   transitions: string[]
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
@@ -118,6 +130,10 @@ interface Harness {
   /** What landing a finished job answers; unset, the host has no `land`. */
   landResult?: LandResult
   landed: { branch: string; base: string; worktree: string }[]
+  /** Every card git metadata write (branch / prUrl auto-capture, WS50-4). */
+  cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
+  /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
+  cardUpdateError?: Error
   /** The squad's memory; unset, the host has none. */
   memory?: SquadMemory
   /** Why automatic runs skip SPACE; unset, they run there. */
@@ -133,7 +149,7 @@ function harness(db = openDb()): Harness {
     db,
     store: new SquadStore(db as unknown as FamiliarDb),
     host: null as unknown as SquadHost,
-    squad: { familiars: [familiar('vivi'), familiar('cid')], broken: [], removedBuiltIns: [] },
+    squad: { familiars: [familiar('pip'), familiar('orin')], broken: [], removedBuiltIns: [] },
     caps: {
       maxDomains: 10,
       maxConcurrent: 2,
@@ -154,6 +170,7 @@ function harness(db = openDb()): Harness {
     prReads: 0,
     transitions: [],
     landed: [],
+    cardUpdates: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
       const branch = wt?.branch ?? 'none'
@@ -175,7 +192,7 @@ function harness(db = openDb()): Harness {
         caps: () => self.caps,
         space: (id) => (id === SPACE.id ? SPACE : null),
         familiarsSkip: async () => self.skip ?? null,
-        card: (_space, cardId) =>
+        card: async (_space, cardId) =>
           cardId === 'card-1'
             ? {
                 id: 'card-1',
@@ -185,6 +202,10 @@ function harness(db = openDb()): Harness {
                 ...(self.cardBase ? { integrationBranch: self.cardBase } : {})
               }
             : null,
+        updateCard: async (spaceId, cardId, patch) => {
+          self.cardUpdates.push({ spaceId, cardId, patch })
+          if (self.cardUpdateError) throw self.cardUpdateError
+        },
         land: async (j) => {
           self.landed.push({ branch: j.branch, base: j.base, worktree: j.worktree })
           if (!self.landResult) throw new Error('no landResult set')
@@ -225,6 +246,7 @@ function harness(db = openDb()): Harness {
           self.prReads++
           return self.prs.get(j.id) ?? null
         },
+        ...(self.prCiDigest ? { prCiDigest: self.prCiDigest } : {}),
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
         ...(self.memory ? { memory: self.memory } : {}),
         now: () => clock
@@ -246,8 +268,8 @@ const running = (over: Partial<JobChatState> = {}): JobChatState => ({
 const job = (id: string): Job => h.store.getJob(id)!
 
 /** Queue a message job and let the pump settle. */
-async function queue(familiarId = 'vivi', message = 'Fix the flaky test'): Promise<Job> {
-  const j = h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
+async function queue(familiarId = 'pip', message = 'Fix the flaky test'): Promise<Job> {
+  const j = await h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
   await h.host.pump()
   return job(j.id)
 }
@@ -266,28 +288,28 @@ describe('starting a job', () => {
     const j = await queue()
     expect(j.state).toBe('running')
     expect(j.chatId).toBe('chat-1')
-    expect(j.branch).toBe('vivi/fix-the-flaky-test')
-    expect(j.worktree).toBe('/projects/kleron/.claude/worktrees/vivi-fix-the-flaky-test')
+    expect(j.branch).toBe('pip/fix-the-flaky-test')
+    expect(j.worktree).toBe('/projects/kleron/.claude/worktrees/pip-fix-the-flaky-test')
     expect(j.brand).toBe('claude')
     expect(j.paid).toBe(false)
     expect(h.dispatched[0]).toMatchObject({
-      origin: { kind: 'squad-job', familiar: 'vivi', jobId: j.id },
+      origin: { kind: 'squad-job', familiar: 'pip', jobId: j.id },
       entry: SPACE,
-      title: 'Vivi: Fix the flaky test',
+      title: 'Pip: Fix the flaky test',
       permissionMode: 'auto',
-      worktree: { branch: 'vivi/fix-the-flaky-test' }
+      worktree: { branch: 'pip/fix-the-flaky-test' }
     })
   })
 
   it('puts the playbook, then the card, in the job brief', async () => {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
-    expect(j.branch).toBe('vivi/ws9-4-dock-tabs')
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
+    expect(j.branch).toBe('pip/ws9-4-dock-tabs')
     expect(j.trigger).toBe('agent-todo')
     await h.host.pump()
     const prompt = h.dispatched[0].prompt
-    expect(prompt.indexOf('vivi works carefully')).toBeLessThan(prompt.indexOf('WS9-4: Dock tabs'))
+    expect(prompt.indexOf('pip works carefully')).toBeLessThan(prompt.indexOf('WS9-4: Dock tabs'))
     expect(prompt).toContain('Make the tabs dock.')
-    expect(prompt).toContain('Push only your own `vivi/*` branches')
+    expect(prompt).toContain('Push only your own `pip/*` branches')
   })
 
   it("takes the branch dispatch actually cut (a collision's -2)", async () => {
@@ -298,28 +320,28 @@ describe('starting a job', () => {
         ? { ...out, prepared: { ...out.prepared, branch: `${out.prepared.branch}-2` } }
         : out
     }
-    expect((await queue()).branch).toBe('vivi/fix-the-flaky-test-2')
+    expect((await queue()).branch).toBe('pip/fix-the-flaky-test-2')
   })
 
   it("passes the Familiar's own agent as brand and model", async () => {
-    h.squad.familiars[0] = familiar('vivi', { agent: 'openai:gpt-5.3-codex' })
+    h.squad.familiars[0] = familiar('pip', { agent: 'openai:gpt-5.3-codex' })
     await queue()
     expect(h.dispatched[0]).toMatchObject({ agent: 'openai', model: 'gpt-5.3-codex' })
   })
 
-  it('refuses an unknown Familiar, space or card, and an empty message', () => {
-    expect(() => h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })).toThrow(
-      /No Familiar/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: 'gone', message: 'x' })).toThrow(
-      /No space/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'x' })).toThrow(
-      /No card/
-    )
-    expect(() => h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, message: ' ' })).toThrow(
-      /card or a message/
-    )
+  it('refuses an unknown Familiar, space or card, and an empty message', async () => {
+    await expect(
+      h.host.startJob({ familiar: 'nope', spaceId: SPACE.id, message: 'x' })
+    ).rejects.toThrow(/No Familiar/)
+    await expect(
+      h.host.startJob({ familiar: 'pip', spaceId: 'gone', message: 'x' })
+    ).rejects.toThrow(/No space/)
+    await expect(
+      h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'x' })
+    ).rejects.toThrow(/No card/)
+    await expect(
+      h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: ' ' })
+    ).rejects.toThrow(/card or a message/)
   })
 
   it('sticks a job whose space another instance holds, instead of retrying it', async () => {
@@ -350,35 +372,35 @@ describe('starting a job', () => {
 
 describe('caps (§5): each one holds the job with a reason', () => {
   it('a Familiar switched off', async () => {
-    h.squad.familiars[0] = familiar('vivi', { on: false })
+    h.squad.familiars[0] = familiar('pip', { on: false })
     const j = await queue()
-    expect(j).toMatchObject({ state: 'queued', waitReason: 'Vivi is switched off' })
+    expect(j).toMatchObject({ state: 'queued', waitReason: 'Pip is switched off' })
     expect(h.dispatched).toHaveLength(0)
   })
 
   it('domains switched on', async () => {
     h.caps.maxDomains = 1
-    const j = await queue('cid')
+    const j = await queue('orin')
     expect(j.waitReason).toBe('Over the 1-domain cap: switch a Familiar off first')
   })
 
   it('one job per Familiar', async () => {
     h.chats.set('chat-1', running())
     await queue()
-    const second = await queue('vivi', 'Another thing')
-    expect(second).toMatchObject({ state: 'queued', waitReason: 'Vivi is already working a job' })
+    const second = await queue('pip', 'Another thing')
+    expect(second).toMatchObject({ state: 'queued', waitReason: 'Pip is already working a job' })
   })
 
   it('jobs running at once', async () => {
     h.caps.maxConcurrent = 1
     h.chats.set('chat-1', running())
-    await queue('vivi')
-    const second = await queue('cid')
+    await queue('pip')
+    const second = await queue('orin')
     expect(second.waitReason).toBe('1 jobs are already running (the cap)')
   })
 
   it('the quota reserve on the agent’s subscription window', async () => {
-    h.squad.familiars[0] = familiar('vivi', { agent: 'claude' })
+    h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
     h.usage.set('claude', {
       windows: [
         {
@@ -405,28 +427,28 @@ describe('caps (§5): each one holds the job with a reason', () => {
   })
 
   it('the shared weekly allowance, for API-billed brands', async () => {
-    h.squad.familiars[1] = familiar('cid', { agent: 'openrouter:some-model' })
+    h.squad.familiars[1] = familiar('orin', { agent: 'openrouter:some-model' })
     h.dispatchResult = (input) =>
       ({
         ...(harness().dispatchResult(input) as object),
         brand: 'openrouter'
       }) as HubDispatchOutcome
     h.chats.set('chat-1', running({ costUsd: 6 }))
-    const first = await queue('cid')
+    const first = await queue('orin')
     expect(first.paid).toBe(true)
     await h.host.pump()
     expect(job(first.id).costUsd).toBe(6)
 
-    h.squad.familiars[0] = familiar('vivi', { agent: 'openrouter:some-model' })
-    const second = await queue('vivi')
+    h.squad.familiars[0] = familiar('pip', { agent: 'openrouter:some-model' })
+    const second = await queue('pip')
     expect(second.waitReason).toBe("This week's $5 allowance is spent ($6.00)")
   })
 
   it('a pause parks the job instead of queueing it', async () => {
-    h.host.pause('vivi')
+    h.host.pause('pip')
     const j = await queue()
-    expect(j).toMatchObject({ state: 'parked', parkedBy: 'pause', waitReason: 'Vivi is paused' })
-    const other = await queue('cid')
+    expect(j).toMatchObject({ state: 'parked', parkedBy: 'pause', waitReason: 'Pip is paused' })
+    const other = await queue('orin')
     expect(other.state).toBe('running')
   })
 })
@@ -574,11 +596,11 @@ describe('park and resume', () => {
   })
 
   it('a Familiar pause leaves the others running', async () => {
-    const v = await queue('vivi')
-    const c = await queue('cid')
+    const v = await queue('pip')
+    const c = await queue('orin')
     h.chats.set('chat-1', running())
     h.chats.set('chat-2', running())
-    h.host.pause('vivi')
+    h.host.pause('pip')
     expect(job(v.id).state).toBe('parked')
     expect(job(c.id).state).toBe('running')
   })
@@ -587,8 +609,8 @@ describe('park and resume', () => {
 /** Both Familiars on an API-billed brand. */
 function paidSquad(): void {
   h.squad.familiars = [
-    familiar('vivi', { agent: 'openrouter:some-model' }),
-    familiar('cid', { agent: 'openrouter:some-model' })
+    familiar('pip', { agent: 'openrouter:some-model' }),
+    familiar('orin', { agent: 'openrouter:some-model' })
   ]
   const base = h.dispatchResult
   h.dispatchResult = (input) => ({ ...base(input), brand: 'openrouter' }) as HubDispatchOutcome
@@ -600,7 +622,7 @@ describe('asks (WS37-4)', () => {
     h.chats.set('chat-1', running())
     const ask = h.host.fileAsk(j.id, { kind: 'post', target: 'pr 42', draft: 'Looks good' })
     expect(ask).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       raisedBy: 'job',
       state: 'open',
       ask: { kind: 'post', jobId: j.id, target: 'pr 42', draft: 'Looks good' }
@@ -646,11 +668,11 @@ describe('asks (WS37-4)', () => {
     const del = h.host.fileAsk(j.id, {
       kind: 'delete',
       what: 'My merged branch',
-      target: 'branch vivi/old'
+      target: 'branch pip/old'
     })
     await h.host.actOnAsk(del.id, 'do')
     expect(h.acted).toEqual([
-      { kind: 'remove', jobId: j.id, target: { kind: 'branch', name: 'vivi/old' } }
+      { kind: 'remove', jobId: j.id, target: { kind: 'branch', name: 'pip/old' } }
     ])
 
     const mail = h.host.fileAsk(j.id, { kind: 'post', target: 'me@example.com', draft: 'Hi' })
@@ -689,10 +711,10 @@ describe('asks (WS37-4)', () => {
 
   it('each job the allowance holds raises its own spend ask (U18)', async () => {
     paidSquad()
-    const first = await queue('vivi')
+    const first = await queue('pip')
     h.chats.set('chat-1', running({ costUsd: 6 }))
     await h.host.pump()
-    const second = await queue('cid')
+    const second = await queue('orin')
     expect(job(second.id)).toMatchObject({
       state: 'queued',
       waitReason: "This week's $5 allowance is spent ($6.00)"
@@ -747,7 +769,7 @@ describe('card lifecycle (WS37-6)', () => {
     const asks = h.host.asks()
     expect(asks).toHaveLength(1)
     expect(asks[0]).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       raisedBy: 'host',
       ask: { kind: 'stuck', jobId: j.id }
     })
@@ -853,14 +875,14 @@ describe('card lifecycle (WS37-6)', () => {
 })
 
 describe('helpers', () => {
-  it('finds the last PR link', () => {
+  it('finds the last PR link', async () => {
     expect(
       findPrUrl('see https://github.com/a/b/pull/1 then https://github.com/a/b/pull/22.')
     ).toBe('https://github.com/a/b/pull/22')
     expect(findPrUrl('no link')).toBeNull()
   })
 
-  it('starts the allowance week on Monday at midnight', () => {
+  it('starts the allowance week on Monday at midnight', async () => {
     const start = new Date(weekStart(Date.parse('2026-11-21T10:00:00')))
     expect(start.getDay()).toBe(1)
     expect([start.getHours(), start.getMinutes()]).toEqual([0, 0])
@@ -872,14 +894,14 @@ describe('schedule slots (WS37-18)', () => {
   const MONDAY = { schedule: 'mon 09:00', section: 'Monday hygiene' }
   const SLOT = Date.parse('2026-11-23T09:00:00')
 
-  const slot = (trigger: { schedule: string; section?: string } = MONDAY): Job =>
-    h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
+  const slot = async (trigger: { schedule: string; section?: string } = MONDAY): Promise<Job> =>
+    h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, schedule: { trigger, slot: SLOT } })
 
   it('works the named playbook section in the space, on a dated branch', async () => {
-    const j = slot()
+    const j = await slot()
     expect(j.trigger).toEqual(MONDAY)
     expect(j.title).toBe('Monday hygiene')
-    expect(j.branch).toBe('vivi/monday-hygiene-2026-11-23')
+    expect(j.branch).toBe('pip/monday-hygiene-2026-11-23')
     await h.host.pump()
     const prompt = h.dispatched[0].prompt
     expect(prompt).toContain('## Scheduled: Monday hygiene (mon 09:00)')
@@ -887,17 +909,17 @@ describe('schedule slots (WS37-18)', () => {
     expect(prompt).toContain('covers the space Kleron only')
   })
 
-  it('without a section, asks for the scheduled work its playbook describes', () => {
-    const j = slot({ schedule: 'mon 09:00' })
+  it('without a section, asks for the scheduled work its playbook describes', async () => {
+    const j = await slot({ schedule: 'mon 09:00' })
     expect(j.title).toBe('Scheduled pass (mon 09:00)')
     expect(j.brief).toContain('Do what your playbook says for this schedule.')
   })
 
   it("folds a slot into the schedule's job in the space that hasn't ended", async () => {
-    const first = slot()
-    expect(slot({ schedule: 'Mon  09:00', section: 'Monday hygiene' }).id).toBe(first.id)
+    const first = await slot()
+    expect((await slot({ schedule: 'Mon  09:00', section: 'Monday hygiene' })).id).toBe(first.id)
     await h.host.pump()
-    expect(slot().id).toBe(first.id)
+    expect((await slot()).id).toBe(first.id)
     h.chats.set(job(first.id).chatId!, {
       report: { status: 'done', reply: 'All green.' },
       costUsd: 0,
@@ -905,12 +927,12 @@ describe('schedule slots (WS37-18)', () => {
     })
     await h.host.pump()
     expect(job(first.id).state).toBe('done')
-    expect(slot().id).not.toBe(first.id)
+    expect((await slot()).id).not.toBe(first.id)
   })
 
   it('drops a slot job in a space automatic runs skip, without asking you', async () => {
     h.skip = 'no-git'
-    const j = slot()
+    const j = await slot()
     await h.host.pump()
     expect(h.dispatched).toHaveLength(0)
     expect(h.store.getJob(j.id)).toBeNull()
@@ -922,7 +944,7 @@ describe('schedule slots (WS37-18)', () => {
 
   it('drops a slot job that stuck in a skipped space before skipping existed', async () => {
     h.dispatchResult = () => ({ ok: false, lasting: true, error: "hypr isn't a git repo" })
-    const j = slot()
+    const j = await slot()
     await h.host.pump()
     expect(job(j.id).state).toBe('stuck')
     const [ask] = h.store.listAsks(['open'])
@@ -939,11 +961,11 @@ describe('schedule slots (WS37-18)', () => {
 
   it('parks while the squad is paused and runs once on resume', async () => {
     h.host.pause()
-    const a = slot()
+    const a = await slot()
     await h.host.pump()
     expect(job(a.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
     // A later slot during the same pause is the same job.
-    expect(slot().id).toBe(a.id)
+    expect((await slot()).id).toBe(a.id)
     h.host.resume()
     await h.host.pump()
     expect(job(a.id).state).toBe('running')
@@ -997,30 +1019,28 @@ describe('the job chat: Stop and Take over (WS37-13)', () => {
     expect(h.transitions.at(-1)).toBe('stuck>taken-over')
 
     h.caps.maxConcurrent = 0
-    const waiting = await queue('cid')
+    const waiting = await queue('orin')
     expect(waiting.state).toBe('queued')
     await expect(h.host.takeOver(waiting.id)).rejects.toThrow(/hasn't started/)
   })
 })
 
-describe('landing on the workstream integration branch', () => {
-  async function finishCardJob(): Promise<Job> {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+describe('workstream integration branch & In Review entry (SH9)', () => {
+  async function finishCardJob(reply = 'Docked the tabs.'): Promise<Job> {
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
     h.chats.set('chat-1', {
-      report: { status: 'done', reply: 'Docked the tabs.' },
+      report: { status: 'done', reply },
       costUsd: 0.1,
-      lastReply: 'Docked the tabs.'
+      lastReply: reply
     })
     await h.host.pump()
-    // The landing runs off the pump: let it settle.
-    await vi.waitFor(() => expect(['running']).not.toContain(job(j.id).state))
     return job(j.id)
   }
 
   it('cuts the worktree from the base and tells the job not to open a PR', async () => {
     h.cardBase = 'ws9/integration'
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBe('ws9/integration')
     expect(j.brief).toMatch(/cut from `ws9\/integration`/)
     expect(j.brief).toMatch(/don't open a pull request/)
@@ -1030,45 +1050,356 @@ describe('landing on the workstream integration branch', () => {
   })
 
   it('without a base, a card job keeps the PR flow', async () => {
-    const j = h.host.startJob({ familiar: 'vivi', spaceId: SPACE.id, cardId: 'card-1' })
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     expect(j.base).toBeUndefined()
     expect(j.brief).toMatch(/open a pull request and put its link/)
     await h.host.pump()
     expect(h.dispatched[0].worktree).not.toHaveProperty('base')
   })
 
-  it('a landed job is done, landed on its base', async () => {
+  it('finished card job with integrationBranch enters in-review without auto-landing to done (SH9)', async () => {
     h.cardBase = 'ws9/integration'
     h.landResult = { ok: true, moved: true }
-    const done = await finishCardJob()
-    expect(h.landed).toEqual([
-      { branch: done.branch, base: 'ws9/integration', worktree: done.worktree }
-    ])
-    expect(done).toMatchObject({ state: 'done', landedOn: 'ws9/integration', costUsd: 0.1 })
-    expect(done.prUrl).toBeUndefined()
+    const finished = await finishCardJob()
+    expect(h.landed).toEqual([])
+    expect(finished).toMatchObject({ state: 'in-review', base: 'ws9/integration', costUsd: 0.1 })
+    expect(finished.landedOn).toBeUndefined()
+    expect(finished.prUrl).toBeUndefined()
+    expect(h.transitions).toEqual(['queued>running', 'running>in-review'])
   })
 
-  it('a job with nothing to land is done without landing', async () => {
-    h.cardBase = 'ws9/integration'
-    h.landResult = { ok: true, moved: false }
-    const done = await finishCardJob()
-    expect(done.state).toBe('done')
-    expect(done.landedOn).toBeUndefined()
+  it('finished card job without integrationBranch or PR also enters in-review (SH9)', async () => {
+    const finished = await finishCardJob()
+    expect(finished).toMatchObject({ state: 'in-review', costUsd: 0.1 })
+    expect(finished.prUrl).toBeUndefined()
   })
+})
 
-  it('a refused landing is stuck with why, and a hint retries it in the same worktree', async () => {
-    h.cardBase = 'ws9/integration'
-    h.landResult = { ok: false, reason: 'It conflicts with ws9/integration', note: 'Rebase it.' }
-    const stuck = await finishCardJob()
-    expect(stuck).toMatchObject({ state: 'stuck', waitReason: 'It conflicts with ws9/integration' })
-    expect(h.store.openAsksFor(stuck.id, 'stuck')).toHaveLength(1)
-
-    h.host.retryJob(stuck.id, 'Rebase onto ws9/integration and fix the conflict.')
+describe('local Checks & GitHub Actions CI bounce-back (WS52-6, SH10, SH11)', () => {
+  async function cardInReview(opts: { base?: string; prUrl?: string } = {}): Promise<Job> {
+    if (opts.base) h.cardBase = opts.base
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
     await h.host.pump()
-    expect(h.dispatched.at(-1)?.worktree).toMatchObject({
-      path: stuck.worktree,
-      base: 'ws9/integration'
+    const reply = opts.prUrl ? `Opened ${opts.prUrl}` : 'Done with changes.'
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply },
+      costUsd: 0,
+      lastReply: reply
     })
+    await h.host.pump()
+    return job(j.id)
+  }
+
+  it('verifyFailed uses dedicated verifyTries, caps digest at 6000 chars, and resets verifyTries on pass', async () => {
+    const j = await cardInReview({ base: 'ws9/integration' })
+    expect(j.state).toBe('in-review')
+    expect(j.verifyTries).toBe(0)
+
+    // Digest longer than CHECKPOINT_MAX (2000) stays uncut up to VERIFY_DIGEST_MAX (6000).
+    const longDigest = `Checks failed: 1 of 2 (verify, 5s).\n${'x'.repeat(3_500)}`
+    h.host.verifyFailed(j.id, longDigest, { source: 'local' })
+    const retried = job(j.id)
+    expect(retried).toMatchObject({
+      state: 'queued',
+      tries: 0,
+      verifyTries: 1,
+      waitReason: 'Checks failed — retrying (attempt 2/3)'
+    })
+    expect(retried.verifyFailure?.source).toBe('local')
+    expect(retried.verifyFailure?.digest.length).toBe(longDigest.length)
+    expect(retried.verifyFailure?.digest).toContain('x'.repeat(3_500))
+
+    // Launching the retry injects the dedicated ## Checks failed section into the prompt.
+    await h.host.pump()
+    const prompt = h.dispatched.at(-1)!.prompt
+    expect(prompt).toContain('## Checks failed')
+    expect(prompt).toContain("Kleron's local checks")
+    expect(prompt).toContain('commit your fixes on your branch (do not push or open a PR)')
+    expect(prompt).toContain('x'.repeat(3_500))
+
+    // Familiar finishes again -> enters in-review and clears stale verifyFailure.
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply: 'Fixed lint.' },
+      costUsd: 0,
+      lastReply: 'Fixed lint.'
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('in-review')
+    expect(job(j.id).verifyFailure).toBeUndefined()
+    expect(job(j.id).verifyTries).toBe(1)
+
+    // Local checks pass -> resets verifyTries to 0.
+    h.host.verifyPassed(j.id)
+    expect(job(j.id).verifyTries).toBe(0)
+
+    // Digest over VERIFY_DIGEST_MAX (6000) is truncated cleanly.
+    const hugeDigest = 'z'.repeat(VERIFY_DIGEST_MAX + 500)
+    h.host.verifyFailed(j.id, hugeDigest, { source: 'local' })
+    expect(job(j.id).verifyFailure?.digest.length).toBe(VERIFY_DIGEST_MAX + 1)
+    expect(job(j.id).verifyFailure?.digest.endsWith('…')).toBe(true)
+  })
+
+  it('sticks with a Needs You ask once verifyTries reaches maxTries, independent of turn tries', async () => {
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/42' })
+    // Simulate prior turn crashes: tries=2 should NOT exhaust verifyTries.
+    h.store.updateJob(j.id, { tries: 2 })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'queued', tries: 2, verifyTries: 1 })
+    h.store.updateJob(j.id, { state: 'in-review' })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'queued', tries: 2, verifyTries: 2 })
+    h.store.updateJob(j.id, { state: 'in-review' })
+
+    h.host.verifyFailed(j.id, 'Checks failed: 1 of 1.\n✗ lint')
+    expect(job(j.id)).toMatchObject({ state: 'stuck', tries: 2, verifyTries: 3 })
+    expect(h.store.openAsksFor(j.id, 'stuck')).toHaveLength(1)
+  })
+
+  it('formats ## Checks failed for GitHub Actions CI with SHA and hint', () => {
+    const prompt = jobPrompt({
+      id: 'j1',
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      trigger: 'agent-todo',
+      title: 'Fix CI',
+      brief: '# Job brief\n\nDo the work.',
+      branch: 'pip/fix-ci',
+      worktree: '/wt/pip-fix-ci',
+      chatId: 'chat-1',
+      state: 'queued',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      verifyTries: 1,
+      verifyFailure: {
+        source: 'github-ci',
+        sha: 'abcdef1234567890',
+        digest: 'GitHub Actions CI failed: 1 check failed (test).\nFAIL src/foo.test.ts',
+        at: NOW
+      },
+      hint: 'Check the macOS path separator.',
+      createdAt: NOW,
+      startedAt: NOW
+    })
+    expect(prompt).toContain('## Checks failed')
+    expect(prompt).toContain('GitHub Actions CI failed on your pull request (commit `abcdef1`)')
+    expect(prompt).toContain('commit and push your fixes to your branch')
+    expect(prompt).toContain('FAIL src/foo.test.ts')
+    expect(prompt).toContain('Check the macOS path separator.')
+    expect(prompt).not.toContain('## Picking back up')
+  })
+
+  it('SquadReviews ignores pending CI checks, bounces once per failing SHA, and bounds by maxTries (SH11)', async () => {
+    const digestCalls: { jobId: string; checks: readonly PrFailedCheck[] }[] = []
+    h.prCiDigest = async (j, checks) => {
+      digestCalls.push({ jobId: j.id, checks })
+      return `GitHub Actions CI failed: ${checks.map((c) => c.name).join(', ')}\nError: test failed`
+    }
+    h.host = h.make()
+
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/77' })
+    expect(j.state).toBe('in-review')
+
+    // 1. Pending check alongside a failure -> wait for all checks to finish.
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-1111111',
+      pending: true,
+      failedChecks: [{ name: 'test', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id).state).toBe('in-review')
+    expect(digestCalls).toHaveLength(0)
+
+    // 2. All checks finished with a failure -> bounces once for sha-1111111.
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-1111111',
+      pending: false,
+      failedChecks: [
+        {
+          name: 'test',
+          conclusion: 'FAILURE',
+          detailsUrl: 'https://github.com/acme/app/actions/runs/999/job/1'
+        }
+      ]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(digestCalls).toHaveLength(1)
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 1,
+      lastCiFailedSha: 'sha-1111111',
+      waitReason: 'Checks failed (GitHub Actions CI) — retrying (attempt 2/3)'
+    })
+    expect(job(j.id).verifyFailure).toMatchObject({
+      source: 'github-ci',
+      sha: 'sha-1111111',
+      digest: expect.stringContaining('Error: test failed')
+    })
+
+    // 3. Familiar finishes without pushing a new SHA -> polling same SHA does NOT double-bounce.
+    await h.host.pump()
+    h.chats.set(job(j.id).chatId!, {
+      report: { status: 'done', reply: 'Still investigating.' },
+      costUsd: 0,
+      lastReply: 'Still investigating.'
+    })
+    await h.host.pump()
+    expect(job(j.id).state).toBe('in-review')
+    // Local checks passing while awaiting a new green remote SHA must NOT reset verifyTries.
+    h.host.verifyPassed(j.id)
+    expect(job(j.id).verifyTries).toBe(1)
+
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id).state).toBe('in-review')
+    expect(digestCalls).toHaveLength(1)
+
+    // 4. Familiar pushes sha-2222222 which also fails -> bounces (verifyTries: 2).
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-2222222',
+      pending: false,
+      failedChecks: [{ name: 'test', conclusion: 'TIMED_OUT' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 2,
+      lastCiFailedSha: 'sha-2222222'
+    })
+
+    // 5. Familiar pushes sha-3333333 which fails -> exhausts maxTries (3) -> stuck + ask.
+    await h.host.pump()
+    h.store.updateJob(j.id, { state: 'in-review' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-3333333',
+      pending: false,
+      failedChecks: [{ name: 'test', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({
+      state: 'stuck',
+      verifyTries: 3,
+      lastCiFailedSha: 'sha-3333333'
+    })
+    expect(h.store.openAsksFor(j.id, 'stuck')).toHaveLength(1)
+  })
+
+  it('SquadReviews resets verifyTries when CI passes on a new SHA and tolerates prCiDigest errors', async () => {
+    h.prCiDigest = async () => {
+      throw new Error('gh log fetch timed out')
+    }
+    h.host = h.make()
+
+    const j = await cardInReview({ prUrl: 'https://github.com/acme/app/pull/88' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-bad',
+      pending: false,
+      failedChecks: [{ name: 'lint', conclusion: 'FAILURE' }]
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    // Fallback digest still bounces cleanly even though prCiDigest threw.
+    expect(job(j.id)).toMatchObject({
+      state: 'queued',
+      verifyTries: 1,
+      lastCiFailedSha: 'sha-bad'
+    })
+    expect(job(j.id).verifyFailure?.digest).toContain('lint: FAILURE')
+
+    // New commit passes CI -> resets verifyTries and lastCiFailedSha.
+    await h.host.pump()
+    h.store.updateJob(j.id, { state: 'in-review' })
+    h.prs.set(j.id, {
+      state: 'open',
+      headSha: 'sha-good',
+      pending: false,
+      failedChecks: []
+    })
+    clock += PR_POLL_MS
+    await h.host.pollReviews()
+    expect(job(j.id)).toMatchObject({ state: 'in-review', verifyTries: 0 })
+    expect(job(j.id).lastCiFailedSha).toBeUndefined()
+  })
+
+  it('parsePrViewOutput, extractFailedRunIds and formatCiDigest handle GitHub CLI JSON and cap logs', () => {
+    const parsed = parsePrViewOutput(
+      JSON.stringify({
+        state: 'OPEN',
+        headRefOid: 'abc12345',
+        statusCheckRollup: [
+          {
+            __typename: 'CheckRun',
+            name: 'typecheck',
+            status: 'COMPLETED',
+            conclusion: 'SUCCESS'
+          },
+          {
+            __typename: 'CheckRun',
+            name: 'test',
+            status: 'COMPLETED',
+            conclusion: 'FAILURE',
+            detailsUrl: 'https://github.com/acme/app/actions/runs/123456/job/789'
+          },
+          {
+            __typename: 'StatusContext',
+            context: 'ci/external',
+            state: 'ERROR',
+            targetUrl: 'https://ci.example.com/1'
+          }
+        ]
+      })
+    )
+    expect(parsed).toEqual({
+      state: 'open',
+      headSha: 'abc12345',
+      pending: false,
+      failedChecks: [
+        {
+          name: 'test',
+          conclusion: 'FAILURE',
+          detailsUrl: 'https://github.com/acme/app/actions/runs/123456/job/789'
+        },
+        {
+          name: 'ci/external',
+          conclusion: 'ERROR',
+          detailsUrl: 'https://ci.example.com/1'
+        }
+      ]
+    })
+
+    expect(extractFailedRunIds(parsed!.failedChecks!)).toEqual(['123456'])
+
+    const pending = parsePrViewOutput(
+      JSON.stringify({
+        state: 'OPEN',
+        headRefOid: 'abc12345',
+        statusCheckRollup: [{ name: 'build', status: 'IN_PROGRESS', conclusion: '' }]
+      })
+    )
+    expect(pending?.pending).toBe(true)
+    expect(pending?.failedChecks).toEqual([])
+
+    const longLog = `${'a'.repeat(CI_LOG_TAIL_MAX + 1_000)}TAIL_MARKER`
+    const digest = formatCiDigest(parsed!.failedChecks!, 'test\tfail\t10s', [
+      { runId: '123456', text: longLog }
+    ])
+    expect(digest).toContain('GitHub Actions CI failed: 2 checks failed (test, ci/external).')
+    expect(digest).toContain('test\tfail\t10s')
+    expect(digest).toContain('TAIL_MARKER')
+    expect(digest).toContain('truncated to last')
   })
 })
 
@@ -1113,7 +1444,7 @@ describe('memory (WS37-19)', () => {
     })
     if (!('asked' in out)) throw new Error('expected an ask')
     expect(out.asked).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       state: 'open',
       ask: { kind: 'memory', op: 'add', entry: { scope: { kind: 'you' } } }
     })
@@ -1130,8 +1461,8 @@ describe('memory (WS37-19)', () => {
   })
 
   it('a Hub job names the space its space note is about, as a thread does (U34)', async () => {
-    const j = h.host.startJob({
-      familiar: 'cid',
+    const j = await h.host.startJob({
+      familiar: 'orin',
       spaceId: HUB_JOB_SPACE,
       schedule: {
         trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' },
@@ -1157,7 +1488,7 @@ describe('memory (WS37-19)', () => {
   })
 
   it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
-    const out = await h.host.threadRemember('vivi', SPACE.id, {
+    const out = await h.host.threadRemember('pip', SPACE.id, {
       op: 'add',
       scope: 'space',
       type: 'preference',
@@ -1165,7 +1496,7 @@ describe('memory (WS37-19)', () => {
     })
     if (!('landed' in out)) throw new Error('expected the note to land')
     expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
-    expect(h.host.threadMemory('vivi').map((e) => e.id)).toEqual([out.landed.id])
+    expect(h.host.threadMemory('pip').map((e) => e.id)).toEqual([out.landed.id])
 
     const j = await queue()
     const prompt = h.dispatched[0].prompt
@@ -1180,13 +1511,13 @@ describe('memory (WS37-19)', () => {
   })
 
   it('the nudge lists its own notes unused for 20 of its jobs, counted by jobs (U26)', async () => {
-    const stale = await h.host.threadRemember('vivi', null, {
+    const stale = await h.host.threadRemember('pip', null, {
       op: 'add',
       scope: 'familiar',
       type: 'fact',
       summary: 'The old CI runner'
     })
-    const fresh = await h.host.threadRemember('vivi', null, {
+    const fresh = await h.host.threadRemember('pip', null, {
       op: 'add',
       scope: 'familiar',
       type: 'fact',
@@ -1194,16 +1525,16 @@ describe('memory (WS37-19)', () => {
     })
     if (!('landed' in stale) || !('landed' in fresh)) throw new Error('expected notes')
     clock += 1_000
-    // 20 of Vivi's jobs ran since; the fresh one was recalled after the first of them.
+    // 20 of Pip's jobs ran since; the fresh one was recalled after the first of them.
     for (let i = 0; i < 20; i++) {
       h.store.insertJob({
         id: `past-${i}`,
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: SPACE.id,
         trigger: 'message',
         title: `Past job ${i}`,
         brief: '# Job brief',
-        branch: `vivi/past-${i}`,
+        branch: `pip/past-${i}`,
         worktree: null,
         chatId: null,
         state: 'done',
@@ -1211,12 +1542,13 @@ describe('memory (WS37-19)', () => {
         costBaseUsd: 0,
         paid: false,
         tries: 0,
+        verifyTries: 0,
         createdAt: clock + i,
         startedAt: clock + i
       })
       if (i === 0) {
         clock += 10
-        await h.host.threadRecall('vivi', [fresh.landed.id])
+        await h.host.threadRecall('pip', [fresh.landed.id])
       }
     }
     clock += 1_000
@@ -1230,7 +1562,7 @@ describe('memory (WS37-19)', () => {
 
   it('cuts the Memory section at about 1.5k tokens, and counts the rest', async () => {
     for (let i = 0; i < 40; i++) {
-      await h.host.threadRemember('vivi', null, {
+      await h.host.threadRemember('pip', null, {
         op: 'add',
         scope: 'familiar',
         type: 'lesson',
@@ -1259,18 +1591,18 @@ describe('memory (WS37-19)', () => {
   })
 })
 
-describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
+describe("Orin's cross-space brief: one Hub job (WS37-26)", () => {
   const BRIEF = { schedule: 'weekdays 08:00', section: 'Morning pass' }
   const SLOT = Date.parse('2026-11-23T08:00:00Z')
-  const brief = (): Job =>
+  const brief = async (): Promise<Job> =>
     h.host.startJob({
-      familiar: 'cid',
+      familiar: 'orin',
       spaceId: HUB_JOB_SPACE,
       schedule: { trigger: BRIEF, slot: SLOT }
     })
 
   it('starts in a Hub chat: no space, no worktree, no branch, unattended', async () => {
-    const j = brief()
+    const j = await brief()
     expect(j).toMatchObject({
       spaceId: HUB_JOB_SPACE,
       branch: '',
@@ -1280,8 +1612,8 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     await h.host.pump()
     expect(h.dispatched).toHaveLength(0)
     expect(h.hubDispatched[0]).toMatchObject({
-      origin: { kind: 'squad-job', familiar: 'cid', jobId: j.id },
-      title: 'Cid: Morning pass',
+      origin: { kind: 'squad-job', familiar: 'orin', jobId: j.id },
+      title: 'Orin: Morning pass',
       permissionMode: 'auto'
     })
     expect(h.hubDispatched[0]).not.toHaveProperty('worktree')
@@ -1290,7 +1622,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
 
   it("briefs it with every space's asks, waiting chats and overnight results", async () => {
     // Overnight: one PR opened, one stuck, both in the space.
-    const pr = await queue('vivi', 'Fix the flaky test')
+    const pr = await queue('pip', 'Fix the flaky test')
     h.chats.set(
       pr.chatId!,
       running({
@@ -1303,7 +1635,7 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
       { spaceId: SPACE.id, label: 'Allow Bash?', context: 'Fix login', createdAt: NOW - 60_000 }
     ]
     clock = NOW + 60_000
-    const j = brief()
+    const j = await brief()
     await h.host.pump()
     const prompt = h.hubDispatched[0].prompt
     expect(prompt).toContain('covers every space at once')
@@ -1320,14 +1652,14 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
   })
 
   it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {
-    const j = brief()
+    const j = await brief()
     await h.host.pump()
     const body = `## Needs you\n\n- Nothing.\n\n## Overnight\n\n- PR opened: https://github.com/o/r/pull/9\n${'x'.repeat(3000)}`
     h.chats.set('hub-chat-1', running({ report: { status: 'done', reply: body }, lastReply: body }))
     await h.host.pump()
     expect(job(j.id)).toMatchObject({ state: 'done' })
     expect(job(j.id).prUrl).toBeUndefined()
-    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'cid' })
+    expect(h.host.briefOf(j.id)).toMatchObject({ body, chatId: 'hub-chat-1', familiar: 'orin' })
     const summary = await h.host.summary(h.squad.familiars)
     expect(summary.brief?.body).toBe(body)
     // Tomorrow, it is no longer today's brief.
@@ -1335,25 +1667,597 @@ describe("Cid's cross-space brief: one Hub job (WS37-26)", () => {
     expect((await h.host.summary(h.squad.familiars)).brief).toBeNull()
   })
 
-  it("folds a slot into the brief job that hasn't ended", () => {
+  it("folds a slot into the brief job that hasn't ended", async () => {
     h.squad = {
       ...h.squad,
-      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'cid' }))
+      familiars: h.squad.familiars.map((f) => ({ ...f, on: f.id !== 'orin' }))
     }
-    const first = brief()
-    expect(brief().id).toBe(first.id)
+    const first = await brief()
+    expect((await brief()).id).toBe(first.id)
   })
 
-  it('runs only the brief in the Hub', () => {
-    expect(() =>
-      h.host.startJob({ familiar: 'vivi', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
-    ).toThrow(/Only the morning brief runs in the Hub/)
-    expect(() =>
+  it('runs only the brief in the Hub', async () => {
+    await expect(
+      h.host.startJob({ familiar: 'pip', spaceId: HUB_JOB_SPACE, message: 'Tidy up' })
+    ).rejects.toThrow(/Only the morning brief runs in the Hub/)
+    await expect(
       h.host.startJob({
-        familiar: 'vivi',
+        familiar: 'pip',
         spaceId: HUB_JOB_SPACE,
         schedule: { trigger: BRIEF, slot: SLOT }
       })
-    ).toThrow(/Only the morning brief/)
+    ).rejects.toThrow(/Only the morning brief/)
+  })
+})
+
+describe('card git auto-capture (WS50-4)', () => {
+  it('writes branch on worktree creation and prUrl on PR detection back onto the bound card', async () => {
+    const j = await h.host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-1'
+    })
+    await h.host.pump()
+
+    expect(h.cardUpdates).toContainEqual({
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      patch: { branch: j.branch }
+    })
+
+    const prUrl = 'https://github.com/acme/kleron/pull/412'
+    h.chats.set('chat-1', {
+      report: { status: 'done', reply: `Opened ${prUrl}` },
+      costUsd: 0.1,
+      lastReply: `Opened ${prUrl}`
+    })
+    await h.host.pump()
+
+    expect(h.cardUpdates).toContainEqual({
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      patch: { prUrl }
+    })
+  })
+
+  it('keeps job transitions non-blocking when updateCard rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      h.cardUpdateError = new Error('disk full')
+      const j = await h.host.startJob({
+        familiar: 'pip',
+        spaceId: SPACE.id,
+        cardId: 'card-1'
+      })
+      await h.host.pump()
+      expect(h.store.getJob(j.id)?.state).toBe('running')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('parked jobs: listParkedJobs, cancelJob & clearParkedJobs (WS52-2, SH4)', () => {
+  it('lists all parked jobs across pause, quit, allowance, and lost, optionally filtered by Familiar', async () => {
+    h.host.pause('pip')
+    const p1 = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Paused pip' })
+    await h.host.pump()
+    expect(job(p1.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    const p2 = await h.host.startJob({ familiar: 'orin', spaceId: SPACE.id, message: 'Lost orin' })
+    h.store.updateJob(p2.id, { state: 'parked', parkedBy: 'lost', waitReason: 'Chat gone' })
+
+    const p3 = await h.host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      message: 'Allowance pip'
+    })
+    h.store.updateJob(p3.id, { state: 'parked', parkedBy: 'allowance' })
+
+    expect(h.host.listParkedJobs().map((j) => j.id)).toEqual([p1.id, p2.id, p3.id])
+    expect(h.host.listParkedJobs('pip').map((j) => j.id)).toEqual([p1.id, p3.id])
+    expect(h.host.listParkedJobs('orin').map((j) => j.id)).toEqual([p2.id])
+  })
+
+  it('cancels an unstarted parked job by deleting it, dismissing open asks, and cancelling its open route', async () => {
+    h.host.pause('pip')
+    const j = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Unstarted' })
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    // Attach an open spend ask and an open route for this job.
+    h.host.fileAsk(j.id, { kind: 'spend', why: 'Over allowance' }, 'host')
+    h.store.insertRoute({
+      id: 'route-1',
+      spaceId: SPACE.id,
+      cardId: 'card-1',
+      title: 'Card 1',
+      state: 'claimed',
+      familiar: 'pip',
+      jobId: j.id,
+      createdAt: NOW,
+      updatedAt: NOW
+    })
+
+    expect(h.host.cancelJob(j.id)).toBe(true)
+    expect(h.store.getJob(j.id)).toBeNull()
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+    expect(h.store.listAsks(['dismissed'])).toHaveLength(1)
+    expect(h.store.getRoute('route-1')?.state).toBe('cancelled')
+  })
+
+  it('cancels a started parked job by marking it cancelled, releasing worktree hooks, and firing no stuck ask', async () => {
+    const j = await queue()
+    expect(job(j.id).state).toBe('running')
+    h.host.pause('pip')
+    expect(job(j.id)).toMatchObject({ state: 'parked', parkedBy: 'pause' })
+
+    expect(h.host.cancelJob(j.id)).toBe(true)
+    const cancelled = job(j.id)
+    expect(cancelled).toMatchObject({
+      state: 'cancelled',
+      waitReason: 'Cleared by you',
+      endedAt: NOW
+    })
+    expect(cancelled.parkedBy).toBeUndefined()
+    expect(h.released).toContain(j.worktree)
+    expect(h.transitions.at(-1)).toBe('parked>cancelled')
+    expect(h.store.listAsks(['open'])).toHaveLength(0)
+
+    // Cancelling a terminal or running job returns false.
+    expect(h.host.cancelJob(j.id)).toBe(false)
+    const active = await queue('orin')
+    expect(h.host.cancelJob(active.id)).toBe(false)
+  })
+
+  it('clearParkedJobs clears matching jobs in bulk by familiar and reasons', async () => {
+    h.host.pause()
+    const a = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Pip pause' })
+    const b = await h.host.startJob({ familiar: 'orin', spaceId: SPACE.id, message: 'Orin pause' })
+    await h.host.pump()
+    const c = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Pip lost' })
+    h.store.updateJob(c.id, { state: 'parked', parkedBy: 'lost' })
+
+    // Clear only pip's pause-parked job.
+    expect(h.host.clearParkedJobs({ familiar: 'pip', reasons: ['pause'] })).toBe(1)
+    expect(h.store.getJob(a.id)).toBeNull()
+    expect(h.store.getJob(b.id)?.state).toBe('parked')
+    expect(h.store.getJob(c.id)?.state).toBe('parked')
+
+    // Clear all remaining parked jobs (both pause and lost).
+    expect(h.host.clearParkedJobs()).toBe(2)
+    expect(h.host.listParkedJobs()).toEqual([])
+  })
+})
+
+describe('resolveJobModel & Squad model/effort dispatch (WS52-3)', () => {
+  const defaults = {
+    defaultAgent: 'claude-sonnet',
+    defaultEffort: 'medium' as const,
+    chatDefaultModel: 'claude-opus-4.8'
+  }
+
+  it('enforces Card → Router → Familiar → Squad Default → chat.defaultModel precedence', () => {
+    // 1. Card wins over everything
+    expect(
+      resolveJobModel(
+        { agent: 'codex-gpt-5.4', effort: 'max' },
+        { agent: 'claude-opus-4.8', effort: 'high' },
+        defaults,
+        { agent: 'claude-haiku', effort: 'low', reason: 'cheap' }
+      )
+    ).toEqual({
+      agentId: 'codex-gpt-5.4',
+      brand: 'openai',
+      model: 'codex-gpt-5.4',
+      effort: 'xhigh', // clamped from Claude-only 'max'
+      source: 'card'
+    })
+
+    // 2. Smart Routing hook wins over Familiar & Squad default when card is unset
+    expect(
+      resolveJobModel({}, { agent: 'claude-opus-4.8', effort: 'high' }, defaults, {
+        agent: 'claude-haiku',
+        effort: 'low',
+        reason: 'cheap tier'
+      })
+    ).toEqual({
+      agentId: 'claude-haiku',
+      brand: 'claude',
+      model: 'claude-haiku',
+      effort: 'low',
+      source: 'router',
+      routeReason: 'cheap tier'
+    })
+
+    // 3. Familiar override wins over Squad default
+    expect(
+      resolveJobModel({}, { agent: 'claude-opus-4.8', effort: 'ultracode' }, defaults)
+    ).toEqual({
+      agentId: 'claude-opus-4.8',
+      brand: 'claude',
+      model: 'claude-opus-4.8',
+      effort: 'ultracode',
+      source: 'familiar'
+    })
+
+    // 4. Squad default when card & Familiar are unset
+    expect(resolveJobModel({}, { agent: null }, defaults)).toEqual({
+      agentId: 'claude-sonnet',
+      brand: 'claude',
+      model: 'claude-sonnet',
+      effort: 'medium',
+      source: 'squad-default'
+    })
+
+    // 5. chat.defaultModel fallback only when Squad default is empty
+    expect(
+      resolveJobModel(
+        {},
+        { agent: null },
+        { defaultAgent: '', defaultEffort: null, chatDefaultModel: 'claude-opus-4.8' }
+      )
+    ).toEqual({
+      agentId: 'claude-opus-4.8',
+      brand: 'claude',
+      model: 'claude-opus-4.8',
+      effort: null,
+      source: 'chat-default'
+    })
+  })
+
+  it('passes card agent & clamped effort to dispatch and falls back to Squad default', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [familiar('pip', { agent: null })],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 2,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'claude-sonnet',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-opus-4.8'
+      }),
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async (_spaceId, cardId) =>
+        cardId === 'card-codex'
+          ? {
+              id: 'card-codex',
+              title: 'Run on Codex',
+              body: 'Details',
+              agent: 'codex-gpt-5.4',
+              effort: 'ultracode'
+            }
+          : { id: cardId, title: 'Default card', body: 'Details' },
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: `chat-${dispatches.length}`,
+          agent: input.agentId ?? 'Claude Sonnet',
+          brand: input.agent ?? 'claude',
+          worktree: true,
+          woke: false
+        }
+      },
+      readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+      stopChat: () => undefined,
+      now: () => clock
+    })
+
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-codex' })
+    await host.pump()
+    expect(dispatches[0]).toMatchObject({
+      agentId: 'codex-gpt-5.4',
+      agent: 'openai',
+      model: 'codex-gpt-5.4',
+      effort: 'xhigh'
+    })
+
+    // End first job and run an unset card: gets Squad default agent & effort (never undefined)
+    store.updateJob(store.listJobs()[0].id, { state: 'done', endedAt: clock })
+    await host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-default' })
+    await host.pump()
+    expect(dispatches[1]).toMatchObject({
+      agentId: 'claude-sonnet',
+      agent: 'claude',
+      model: 'claude-sonnet',
+      effort: 'medium'
+    })
+  })
+
+  it('SquadAllowance enforces weekly USD allowance before a Familiar has ever run', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    // Prior spend by another job already hit the $5 weekly cap.
+    store.insertJob({
+      id: 'prior-spend',
+      familiar: 'orin',
+      spaceId: SPACE.id,
+      trigger: 'message',
+      title: 'Prior',
+      brief: 'Prior',
+      branch: 'orin/prior',
+      worktree: null,
+      chatId: 'c0',
+      state: 'done',
+      brand: 'openrouter',
+      costUsd: 5,
+      costBaseUsd: 0,
+      paid: true,
+      tries: 0,
+      verifyTries: 0,
+      createdAt: NOW
+    })
+
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [familiar('pip', { agent: null })],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 2,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'openrouter:anthropic/claude-sonnet-5.5',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-sonnet'
+      }),
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async () => null,
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: 'c1',
+          agent: 'OR',
+          brand: 'openrouter',
+          worktree: true,
+          woke: false
+        }
+      },
+      readChat: () => null,
+      stopChat: () => undefined,
+      now: () => NOW
+    })
+
+    // Pip has NEVER run a job before, yet its Squad default is OpenRouter (API-billed):
+    // blockFor() must catch the exhausted weekly allowance on its very first job!
+    const job = await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'First job' })
+    await host.pump()
+    expect(dispatches).toHaveLength(0)
+    expect(store.getJob(job.id)?.state).toBe('queued')
+    expect(store.getJob(job.id)?.waitReason).toMatch(/allowance is spent/i)
+  })
+})
+
+describe('Smart Model Routing & persisted job model metadata (WS52-4, SH5)', () => {
+  it('persists resolved agentId, effort, and routeReason across all 4 tiers and Hub jobs', async () => {
+    const dispatches: HubDispatchInput[] = []
+    const hubDispatches: HubJobDispatchInput[] = []
+    const routeCalls: string[] = []
+    let routerResult: {
+      agent?: string
+      effort?: 'low' | 'medium' | 'high'
+      reason?: string
+    } | null = { agent: 'claude-haiku', effort: 'low', reason: 'Smart Routing (cheap)' }
+
+    const db = openDb()
+    const store = new SquadStore(db as unknown as FamiliarDb)
+    const host = new SquadHost({
+      store,
+      squad: () => ({
+        familiars: [
+          familiar('pip', { agent: 'claude-opus-4.8', effort: 'high' }),
+          familiar('orin', { agent: null })
+        ],
+        broken: [],
+        removedBuiltIns: []
+      }),
+      caps: () => ({
+        maxDomains: 10,
+        maxConcurrent: 4,
+        allowanceUsdPerWeek: 5,
+        quotaReserve: 0.8,
+        maxTries: 3
+      }),
+      defaults: () => ({
+        defaultAgent: 'claude-sonnet',
+        defaultEffort: 'medium',
+        chatDefaultModel: 'claude-opus-4.8'
+      }),
+      routeModel: async (j) => {
+        routeCalls.push(j.title)
+        return routerResult
+      },
+      space: (id) => (id === SPACE.id ? SPACE : null),
+      card: async (_spaceId, cardId) =>
+        cardId === 'card-override'
+          ? {
+              id: 'card-override',
+              title: 'Explicit card',
+              body: 'Details',
+              agent: 'codex-gpt-5.4',
+              effort: 'high'
+            }
+          : { id: cardId, title: 'Routed card', body: 'Fix small typo' },
+      dispatch: async (input) => {
+        dispatches.push(input)
+        return {
+          ok: true,
+          chatId: `chat-${dispatches.length}`,
+          agent: input.agentId ?? 'Claude',
+          brand: input.agent ?? 'claude',
+          worktree: true,
+          woke: false
+        }
+      },
+      dispatchHub: async (input) => {
+        hubDispatches.push(input)
+        return {
+          ok: true,
+          chatId: `hub-${hubDispatches.length}`,
+          agent: input.agentId ?? 'Claude',
+          brand: input.agent ?? 'claude',
+          worktree: false,
+          woke: false
+        }
+      },
+      readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+      stopChat: () => undefined,
+      now: () => clock
+    })
+
+    // 1. Card override skips Smart Routing and persists routeReason: 'Card'
+    const cardJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-override'
+    })
+    await host.pump()
+    expect(routeCalls).toEqual([])
+    expect(store.getJob(cardJob.id)).toMatchObject({
+      agentId: 'codex-gpt-5.4',
+      effort: 'high',
+      routeReason: 'Card'
+    })
+    store.updateJob(cardJob.id, { state: 'done', endedAt: clock })
+
+    // 2. Smart Routing beats Familiar Default (claude-opus-4.8) & Squad Default
+    const routedJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      cardId: 'card-routed'
+    })
+    await host.pump()
+    expect(routeCalls).toEqual(['Routed card'])
+    expect(store.getJob(routedJob.id)).toMatchObject({
+      agentId: 'claude-haiku',
+      effort: 'low',
+      routeReason: 'Smart Routing (cheap)'
+    })
+    store.updateJob(routedJob.id, { state: 'done', endedAt: clock })
+
+    // 2b. Hub brief job also uses Smart Routing and persists metadata
+    const briefJob = await host.startJob({
+      familiar: 'orin',
+      spaceId: HUB_JOB_SPACE,
+      schedule: { trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' }, slot: NOW }
+    })
+    await host.pump()
+    expect(hubDispatches[0]).toMatchObject({ agentId: 'claude-haiku', effort: 'low' })
+    expect(store.getJob(briefJob.id)).toMatchObject({
+      agentId: 'claude-haiku',
+      effort: 'low',
+      routeReason: 'Smart Routing (cheap)'
+    })
+    store.updateJob(briefJob.id, { state: 'done', endedAt: clock })
+
+    // 3. When Smart Routing returns null, Familiar Default wins over Squad Default
+    routerResult = null
+    const familiarJob = await host.startJob({
+      familiar: 'pip',
+      spaceId: SPACE.id,
+      message: 'Use familiar default'
+    })
+    await host.pump()
+    expect(store.getJob(familiarJob.id)).toMatchObject({
+      agentId: 'claude-opus-4.8',
+      effort: 'high',
+      routeReason: 'Familiar default'
+    })
+    store.updateJob(familiarJob.id, { state: 'done', endedAt: clock })
+
+    // 4. When Smart Routing returns null and Familiar is unset, Squad Default wins
+    const squadJob = await host.startJob({
+      familiar: 'orin',
+      spaceId: SPACE.id,
+      message: 'Use squad default'
+    })
+    await host.pump()
+    expect(store.getJob(squadJob.id)).toMatchObject({
+      agentId: 'claude-sonnet',
+      effort: 'medium',
+      routeReason: 'Squad default'
+    })
+  })
+
+  it('falls through to Familiar/Squad defaults without failing the job when routeModel throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const dispatches: HubDispatchInput[] = []
+      const db = openDb()
+      const store = new SquadStore(db as unknown as FamiliarDb)
+      const host = new SquadHost({
+        store,
+        squad: () => ({
+          familiars: [familiar('pip', { agent: null })],
+          broken: [],
+          removedBuiltIns: []
+        }),
+        caps: () => ({
+          maxDomains: 10,
+          maxConcurrent: 2,
+          allowanceUsdPerWeek: 5,
+          quotaReserve: 0.8,
+          maxTries: 3
+        }),
+        defaults: () => ({
+          defaultAgent: 'claude-sonnet',
+          defaultEffort: 'medium',
+          chatDefaultModel: 'claude-opus-4.8'
+        }),
+        routeModel: async () => {
+          throw new Error('router unreachable')
+        },
+        space: (id) => (id === SPACE.id ? SPACE : null),
+        card: async () => null,
+        dispatch: async (input) => {
+          dispatches.push(input)
+          return {
+            ok: true,
+            chatId: 'chat-fallback',
+            agent: input.agentId ?? 'Claude Sonnet',
+            brand: input.agent ?? 'claude',
+            worktree: true,
+            woke: false
+          }
+        },
+        readChat: () => ({ report: { status: 'running' }, costUsd: 0, lastReply: null }),
+        stopChat: () => undefined,
+        now: () => clock
+      })
+
+      const j = await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Fallback job' })
+      await host.pump()
+      expect(dispatches).toHaveLength(1)
+      expect(dispatches[0]).toMatchObject({ agentId: 'claude-sonnet', effort: 'medium' })
+      expect(store.getJob(j.id)).toMatchObject({
+        state: 'running',
+        agentId: 'claude-sonnet',
+        effort: 'medium',
+        routeReason: 'Squad default'
+      })
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

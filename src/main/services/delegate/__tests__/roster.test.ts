@@ -44,7 +44,13 @@ vi.mock('../../../adapters/antigravity/agyCatalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../adapters/antigravity/agyCatalog')>()),
   loadAgyCatalog
 }))
-import { delegateAvailability, knownDelegateIds, ladderRoster } from '../roster'
+import {
+  cheapestDelegateModel,
+  delegateAvailability,
+  knownDelegateIds,
+  ladderRoster,
+  suggestRouterLadder
+} from '../roster'
 
 beforeEach(() => {
   detectCapabilities.mockResolvedValue({
@@ -92,7 +98,7 @@ describe('Antigravity without a Gemini API key or Vertex is excluded from delega
 
   it('an explicit id is refused with the full remedy', async () => {
     await expect(delegateAvailability('antigravity:gemini-4-argon-medium')).rejects.toThrow(
-      /Gemini API key or Vertex/
+      /Google account, Gemini API key, or Vertex/
     )
   })
 
@@ -261,15 +267,25 @@ describe('knownDelegateIds', () => {
     expect(openrouter?.ids.every((m) => m.id.startsWith('openrouter:'))).toBe(true)
   })
 
-  it('Claude lists its CLI aliases; Codex and Cursor have no list', () => {
+  it('Claude lists its CLI aliases; Codex and Cursor list concrete catalog models', () => {
     const known = knownDelegateIds()
     expect(known).toContainEqual({
       brand: 'claude',
       source: 'aliases',
       ids: [{ id: 'claude:haiku' }, { id: 'claude:sonnet' }, { id: 'claude:opus' }]
     })
-    expect(known).toContainEqual({ brand: 'codex', source: 'none', ids: [] })
-    expect(known).toContainEqual({ brand: 'cursor', source: 'none', ids: [] })
+    const codex = known.find((k) => k.brand === 'codex')
+    expect(codex?.source).toBe('known')
+    expect(codex?.ids.map((m) => m.id)).toEqual(
+      expect.arrayContaining(['codex:gpt-6-astra', 'codex:gpt-5.4', 'codex:gpt-5.4-mini'])
+    )
+    const cursor = known.find((k) => k.brand === 'cursor')
+    expect(cursor?.source).toBe('known')
+    expect(cursor?.ids.map((m) => m.id)).toEqual(
+      expect.arrayContaining(['cursor:composer-2.5', 'cursor:gpt-5.4-mini'])
+    )
+    expect(cheapestDelegateModel('codex')).toMatch(/^codex:/)
+    expect(cheapestDelegateModel('cursor')).toMatch(/^cursor:/)
   })
 
   it('omits a CLI brand once detection has found its CLI missing, without probing', () => {
@@ -283,5 +299,53 @@ describe('knownDelegateIds', () => {
     expect(brands).not.toContain('codex')
     expect(brands).not.toContain('cursor')
     expect(detectCapabilities).not.toHaveBeenCalled()
+  })
+})
+
+describe('suggestRouterLadder', () => {
+  it('includes installed Codex and Cursor CLIs without probing Antigravity on subscription', async () => {
+    detectCapabilities.mockResolvedValue({
+      'cli.claude': { available: false },
+      'cli.codex': { available: true },
+      'cli.cursor': { available: true }
+    })
+    const ladder = await suggestRouterLadder()
+    expect(ladder.local).toEqual(['ollama:qwen3:8b'])
+    expect(ladder.cheap).toEqual(['codex:gpt-6-luna', 'cursor:gpt-6-luna'])
+    expect(ladder.standard).toEqual(['codex:gpt-6.2-sol', 'cursor:composer-2.5'])
+    expect(ladder.strong).toEqual(['codex:gpt-6.3-astra', 'cursor:claude-opus-5-5'])
+    expect(loadAgyCatalog).not.toHaveBeenCalled()
+  })
+
+  it('includes non-subscription Antigravity models when a Gemini API key sign-in is configured', async () => {
+    const key: AgyApiSignIn = { kind: 'api-key', apiKey: 'AIza-test-key-0001' }
+    agyDelegateSignIn.mockReturnValue(key)
+    const { recordAgyCatalog } = await vi.importActual<
+      typeof import('../../../adapters/antigravity/agyCatalog')
+    >('../../../adapters/antigravity/agyCatalog')
+    loadAgyCatalog.mockImplementation(async (signIn: AgyApiSignIn) =>
+      recordAgyCatalog(
+        signIn,
+        {
+          sessionId: 's1',
+          models: {
+            availableModels: [
+              { modelId: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)' },
+              { modelId: 'gemini-3.1-pro-low', name: 'Gemini 3.1 Pro (Low)' }
+            ]
+          }
+        },
+        1_048_576
+      )
+    )
+    detectCapabilities.mockResolvedValue({
+      'cli.claude': { available: false },
+      'cli.codex': { available: true },
+      'cli.cursor': { available: false }
+    })
+    const ladder = await suggestRouterLadder()
+    expect(ladder.cheap).toContain('antigravity:gemini-3.8-flash-high')
+    expect(ladder.strong).toContain('antigravity:gemini-3.1-pro-low')
+    expect(ladder.standard).toContain('codex:gpt-6.2-sol')
   })
 })

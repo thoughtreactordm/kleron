@@ -16,7 +16,14 @@
 //   starts posts its reply back there as the Familiar (U33);
 // - past its token budget, a thread folds its older talk into a summary (R25).
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { HUB_JOB_SPACE, type FamiliarId, type Job } from '@shared/familiar/squad'
+import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
+import {
+  HUB_JOB_SPACE,
+  parseFamiliarAgent,
+  type FamiliarId,
+  type Job
+} from '@shared/familiar/squad'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import {
   SQUAD_THREAD_LINE_CHANNEL,
   THREAD_SUMMARY_HEADING,
@@ -36,11 +43,54 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { atHub } from './hubState'
+import { shownSpaceId } from './spaceScope'
 import { useAgentConfig } from './useAgentConfig'
 import { useChatSend } from './useChatSend'
 import { useCommandRegistry } from './useCommandRegistry'
 import { pickDispatchAgent } from './useHubDispatch'
 import { useSpacesStrip } from './useSpacesStrip'
+
+/**
+ * Resolve a Familiar's Hub thread model & effort (SH5, SH6, SH7):
+ * Familiar override → Squad default → `chat.defaultModel` (never `stickyComposerSelection`).
+ * Parses both catalog `AgentConfig.id` and legacy `brand:model` / `brand` strings.
+ */
+export function resolveFamiliarThreadModel(
+  available: readonly AgentConfig[],
+  forBrand: (brand: string) => AgentConfig | null,
+  familiar: Pick<SquadRosterEntry, 'agent' | 'effort'> | undefined,
+  defaults: {
+    defaultAgent: string
+    defaultEffort: ReasoningEffort | null
+    chatDefaultModel: string
+  }
+): { agentId?: string; effort: ReasoningEffort | null } {
+  const candidates = [familiar?.agent, defaults.defaultAgent, defaults.chatDefaultModel]
+  let resolvedAgent: AgentConfig | null = null
+  for (const raw of candidates) {
+    if (!raw?.trim()) continue
+    const parsed = parseFamiliarAgent(raw)
+    const picked = pickDispatchAgent(
+      available,
+      {
+        ...(parsed.agentId ? { agentId: parsed.agentId } : {}),
+        ...(parsed.brand ? { agent: parsed.brand } : {}),
+        ...(parsed.model ? { model: parsed.model } : {})
+      },
+      forBrand
+    )
+    if ('agent' in picked && picked.agent) {
+      resolvedAgent = picked.agent
+      break
+    }
+  }
+  const rawEffort =
+    familiar?.effort !== undefined && familiar.effort !== null
+      ? familiar.effort
+      : defaults.defaultEffort
+  const effort = resolvedAgent ? clampEffort(rawEffort, brandEfforts(resolvedAgent)) : rawEffort
+  return { ...(resolvedAgent ? { agentId: resolvedAgent.id } : {}), effort }
+}
 
 const roster = ref<SquadRosterEntry[]>([])
 /** Threads being created, so two lines at once don't make two threads. */
@@ -61,11 +111,15 @@ export function jobLineText(line: SquadJobLine, name: string): string {
     case 'started':
       return `${name} started: ${line.title}`
     case 'in-review':
-      return `${name} opened a PR: ${line.title}`
+      return line.prUrl
+        ? `${name} opened a PR: ${line.title}`
+        : `${name} moved to review: ${line.title}`
     case 'done':
       return `${name} finished: ${line.title}${line.note ? `\n\n${line.note}` : ''}`
     case 'stuck':
       return `${name} is stuck: ${line.title}${line.note ? ` (${line.note})` : ''}`
+    case 'checks-failed':
+      return `${name}: ${line.note ?? 'Checks failed'} — ${line.title}`
     case 'asked':
       return `${name} needs you: ${line.note ?? line.title}`
     case 'steered':
@@ -109,8 +163,9 @@ export function useSquadThreads(): SquadThreadsApi {
   const settings = useSettingsStore()
   const layout = useLayoutStore()
   const strip = useSpacesStrip()
-  const { sendMessage } = useChatSend()
-  const { availableAgents } = useAgentConfig()
+  // Send into a chat the way its own composer would (U15: "the same as typing in the job chat").
+  const { sendOrQueue: sendAsTyped } = useChatSend()
+  const { availableAgents, getAgentById, modelLabel } = useAgentConfig()
 
   /** Each Familiar's thread id, from the Hub's conversation list. */
   const threads = computed(() => {
@@ -150,17 +205,23 @@ export function useSquadThreads(): SquadThreadsApi {
     const inFlight = creating.get(familiar)
     if (inFlight) return inFlight
     const made = (async () => {
-      const brand = entry(familiar)?.agent ?? undefined
-      const picked = pickDispatchAgent(availableAgents.value, { agent: brand }, (b) =>
-        chat.agentForBrand(b as NonNullable<AgentConfig['brand']>)
+      const fam = entry(familiar)
+      const { agentId, effort } = resolveFamiliarThreadModel(
+        availableAgents.value,
+        (b) => chat.agentForBrand(b as NonNullable<AgentConfig['brand']>),
+        fam,
+        {
+          defaultAgent: settings.get('familiar.squad.defaultAgent'),
+          defaultEffort: settings.get('familiar.squad.defaultEffort'),
+          chatDefaultModel: settings.get('chat.defaultModel')
+        }
       )
-      // A Familiar whose brand isn't runnable here talks on the default agent.
-      const agentId = 'agent' in picked && picked.agent ? picked.agent.id : undefined
       return chat.createConversation(nameOf(familiar), {
         hub: true,
         origin: { kind: 'squad', familiar },
         fixedTitle: true,
-        ...(agentId ? { agentId } : {})
+        ...(agentId ? { agentId } : {}),
+        effort
       })
     })()
     creating.set(familiar, made)
@@ -178,14 +239,23 @@ export function useSquadThreads(): SquadThreadsApi {
     await chat.persistMessage(convId, msg)
   }
 
+  function resolveJobModelLabel(raw: string | undefined): string | undefined {
+    const trimmed = raw?.trim()
+    if (!trimmed) return undefined
+    return getAgentById(trimmed)?.label ?? modelLabel(trimmed) ?? trimmed
+  }
+
   async function postLine(line: SquadJobLine): Promise<void> {
-    const threadId = await ensureThread(line.familiar)
+    const resolvedModel = resolveJobModelLabel(line.model)
+    const persistedLine: SquadJobLine =
+      resolvedModel && resolvedModel !== line.model ? { ...line, model: resolvedModel } : line
+    const threadId = await ensureThread(persistedLine.familiar)
     await append(threadId, {
       id: crypto.randomUUID(),
       role: 'system',
-      content: jobLineText(line, nameOf(line.familiar)),
-      timestamp: new Date(line.at).toISOString(),
-      parts: [{ type: 'squad-job-line', line }]
+      content: jobLineText(persistedLine, nameOf(persistedLine.familiar)),
+      timestamp: new Date(persistedLine.at).toISOString(),
+      parts: [{ type: 'squad-job-line', line: persistedLine }]
     })
     void maybeCompact(threadId)
   }
@@ -197,35 +267,24 @@ export function useSquadThreads(): SquadThreadsApi {
     return jobs.find((j) => j.state === 'running' && j.chatId) ?? null
   }
 
-  /**
-   * Send into a chat the way its own composer would (U15: "the same as typing
-   * in the job chat"): mid-turn it joins the queue, else it goes now.
-   */
-  async function sendAsTyped(convId: string, queued: QueuedChatMessage): Promise<void> {
-    await chat.hydrateConversation(convId)
-    if (chat.isStreamingFor(convId) || !chat.beginQueueDispatch(convId)) {
-      chat.enqueueMessage(convId, queued)
-      return
-    }
-    try {
-      await sendMessage(convId, queued)
-    } finally {
-      chat.endQueueDispatch(convId)
-    }
-  }
-
-  /** What changed in the thread since the Familiar last spoke: its job lines, as context. */
+  /** What changed in the thread since the Familiar last spoke: its job lines and reactions, as context. */
   function linesSinceReply(threadId: string): string {
     const messages = chat.getMessagesFor(threadId)
     const lines: string[] = []
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]
+      const reaction = m.parts?.find((p) => p.type === 'squad-reaction')
+      if (reaction && reaction.type === 'squad-reaction') {
+        const label = reaction.reaction === 'up' ? 'thumbs-up' : 'thumbs-down'
+        const preview = m.content.trim().slice(0, 100)
+        lines.unshift(`- User reacted (${label}) to: "${preview}"`)
+      }
       if (m.role === 'agent') break
       if (m.role === 'system' && m.parts?.some((p) => p.type === 'squad-job-line')) {
         lines.unshift(`- ${m.content}`)
       }
     }
-    return lines.length ? `[Job lines since your last reply]\n${lines.join('\n')}\n\n` : ''
+    return lines.length ? `[Updates since your last reply]\n${lines.join('\n')}\n\n` : ''
   }
 
   /**
@@ -365,9 +424,11 @@ export function useSquadThreads(): SquadThreadsApi {
         await chat.switchConversation(chatId)
         return
       }
-      // enterSpace reports its own failures.
+      // enterSpace reports its own failures and guarantees the target space's
+      // layout grid is active and restored before resolving true.
       if (!(await strip.enterSpace(spaceId))) return
-      await layout.openConversationPanel(chatId)
+      if (shownSpaceId.value !== spaceId) return
+      await layout.openConversationPanel(chatId, { spaceId })
     } catch (err) {
       notifyError({ title: "Couldn't open the job chat", error: err })
     }

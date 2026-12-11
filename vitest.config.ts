@@ -14,8 +14,9 @@ import { nuxtUiOptions } from './scripts/nuxtUiOptions'
 //   friends resolve exactly as in the app. Helpers live in
 //   `src/renderer/src/__tests__/mount.ts`.
 //
-// The `packages/*` workspaces keep their own vitest configs and are not picked up here,
-// except `packages/widget-testing`'s tests, which the `unit` project includes.
+// The `packages/*` workspaces keep their own vitest configs, and the `unit`
+// project also includes `packages/widget-testing` and `packages/vite-plugin-source-map`
+// so root `npm run test:run` (and CI) covers them.
 // `@nuxt/ui/vite` is ESM-only and this config is bundled as CJS (the package has
 // no "type": "module"), so it is loaded with a dynamic import.
 export default defineConfig(async () => {
@@ -25,7 +26,8 @@ export default defineConfig(async () => {
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer/src'),
-        '@shared': resolve(__dirname, 'src/shared')
+        '@shared': resolve(__dirname, 'src/shared'),
+        '@kleron/widget-testing': resolve(__dirname, 'packages/widget-testing/src/index.ts')
       }
     },
     test: {
@@ -48,8 +50,13 @@ export default defineConfig(async () => {
           test: {
             name: 'unit',
             environment: 'node',
-            // The widget mock host (WS3-21) runs here too, so CI covers it.
-            include: ['src/**/*.{test,spec}.ts', 'packages/widget-testing/test/**/*.test.ts'],
+            // Workspace package tests run here too, so CI covers them.
+            include: [
+              'src/**/*.{test,spec}.ts',
+              'packages/widget-testing/test/**/*.test.ts',
+              'packages/vite-plugin-source-map/test/**/*.test.ts',
+              'docs/widgets/examples/*/test/**/*.test.ts'
+            ],
             exclude: ['src/**/*.dom.test.ts']
           }
         },

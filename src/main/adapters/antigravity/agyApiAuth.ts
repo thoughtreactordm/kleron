@@ -1,8 +1,9 @@
 /**
  * The sign-in the user configured for `agy acp` (`antigravity.apiAuth` + the
- * `antigravity.geminiApiKey` secret). Chat runs on any of them; delegates run
- * on Gemini only on a key or Vertex, never on the Google sign-in, because a
- * Google subscription's terms don't allow them (WS40-3).
+ * `antigravity.geminiApiKey` secret). Chat and delegates run on any configured
+ * sign-in (Google subscription, Gemini API key, or Vertex); Familiars stay on
+ * a key or Vertex because unattended work isn't allowed on a Google
+ * subscription (WS40-10).
  */
 import { resolveExecutable } from '../../platform/executable'
 import { settingsService } from '../../services/SettingsService'
@@ -49,12 +50,16 @@ export function agyApiSignIn(): AgyApiSignIn | null {
 }
 
 /**
- * The sign-in Gemini delegates run on: {@link agyApiSignIn}, but only while the
- * `antigravity.enabled` opt-in is on. Off means no Gemini through agy anywhere,
- * so delegates are refused and drop out of the roster like chat does.
+ * The sign-in Antigravity delegates run on: any configured sign-in (Google
+ * subscription, Gemini API key, or Vertex), only while `antigravity.enabled`
+ * is on. Off means no Antigravity through agy anywhere, so delegates are
+ * refused and drop out of the roster like chat does. Returns null when
+ * `api-key` is selected with no key saved yet.
  */
-export function agyDelegateSignIn(): AgyApiSignIn | null {
-  return readAntigravityEnabled() ? agyApiSignIn() : null
+export function agyDelegateSignIn(): AgySignIn | null {
+  if (!readAntigravityEnabled()) return null
+  if (readAgyAuthKind() === 'google') return { kind: 'google' }
+  return agyApiSignIn()
 }
 
 /** A chosen sign-in Kleron can't start `agy` with (a key sign-in with no key). */

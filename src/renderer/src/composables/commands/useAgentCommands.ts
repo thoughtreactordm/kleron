@@ -5,7 +5,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
 import { agentBrandLabel } from '@shared/agentBrands'
-import { CHAT_DENSITY_MODES, type ChatDensityMode } from '@shared/settings/schema'
+import {
+  CHAT_DENSITIES,
+  CHAT_VERBOSITY_MODES,
+  type ChatDensity,
+  type ChatVerbosityMode
+} from '@shared/settings/schema'
 import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSpeech, speakableText } from '../useSpeech'
 import { useKiroModels } from '../useKiroModels'
@@ -13,13 +18,19 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
 
-const DENSITY_CYCLE = CHAT_DENSITY_MODES
-const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {
-  default: { label: 'Chat density: Default / Cozy', icon: 'i-lucide-rows-3' },
-  spacious: { label: 'Chat density: Spacious', icon: 'i-lucide-unfold-vertical' },
-  compact: { label: 'Chat density: Compact', icon: 'i-lucide-fold-vertical' },
-  quiet: { label: 'Chat density: Quiet', icon: 'i-lucide-eye-off' },
-  verbose: { label: 'Chat density: Verbose', icon: 'i-lucide-brain' }
+const DENSITY_CYCLE = CHAT_DENSITIES
+const DENSITY_TOAST: Record<ChatDensity, { label: string; icon: string }> = {
+  tight: { label: 'Chat density: Tight (1x)', icon: 'i-lucide-fold-vertical' },
+  cozy: { label: 'Chat density: Cozy (1.5x)', icon: 'i-lucide-rows-3' },
+  spacious: { label: 'Chat density: Spacious (2x)', icon: 'i-lucide-unfold-vertical' }
+}
+
+const VERBOSITY_CYCLE = CHAT_VERBOSITY_MODES
+const VERBOSITY_TOAST: Record<ChatVerbosityMode, { label: string; icon: string }> = {
+  quiet: { label: 'Chat verbosity: Quiet', icon: 'i-lucide-eye-off' },
+  compact: { label: 'Chat verbosity: Compact', icon: 'i-lucide-minimize-2' },
+  default: { label: 'Chat verbosity: Standard', icon: 'i-lucide-list-tree' },
+  verbose: { label: 'Chat verbosity: Verbose', icon: 'i-lucide-brain' }
 }
 
 export function useAgentCommands(): void {
@@ -133,11 +144,19 @@ export function useAgentCommands(): void {
   })
 
   registerAction('chat:cycle-density', () => {
-    const current = settingsStore.get('chat.densityMode') as ChatDensityMode
+    const current = settingsStore.get('chat.density') as ChatDensity
     const idx = DENSITY_CYCLE.indexOf(current)
     const next = DENSITY_CYCLE[(idx + 1) % DENSITY_CYCLE.length]
-    void settingsStore.set('chat.densityMode', next)
+    void settingsStore.set('chat.density', next)
     toast.add({ title: DENSITY_TOAST[next].label, icon: DENSITY_TOAST[next].icon })
+  })
+
+  registerAction('chat:cycle-verbosity', () => {
+    const current = settingsStore.get('chat.verbosityMode') as ChatVerbosityMode
+    const idx = VERBOSITY_CYCLE.indexOf(current)
+    const next = VERBOSITY_CYCLE[(idx + 1) % VERBOSITY_CYCLE.length]
+    void settingsStore.set('chat.verbosityMode', next)
+    toast.add({ title: VERBOSITY_TOAST[next].label, icon: VERBOSITY_TOAST[next].icon })
   })
 
   // ── Subagent cards (expand/collapse all in the focused conversation) ────

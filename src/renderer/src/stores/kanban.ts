@@ -12,19 +12,23 @@
 // ---------------------------------------------------------------------------
 
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useAppStore } from './app'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { isShown } from '../composables/spaceScope'
+import { isShown, spaceSlots } from '../composables/spaceScope'
+import { fuzzyScoreLoose } from '../utils/fuzzyScore'
 import type {
   KanbanBoardSnapshot,
   KanbanCard,
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanInitOptions,
   KanbanBoardFilter,
   KanbanCardReadiness,
   KanbanCardRecency,
   KanbanColumnSort,
+  KanbanScope,
   KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
@@ -41,6 +45,13 @@ import {
   openDependencies
 } from '@shared/kanban'
 import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
+import { notifyError } from '../utils/notifyError'
+import type { TicketSnapshotView, TrackerRefreshResult } from '@shared/trackers'
+import { DEFAULT_TRACKER_REFRESH_TTL_MS } from '@shared/trackers'
+import { swallowTransient } from '@shared/errorStrategy'
+
+/** `checks.json` errors already reported, so each shows once (see reportChecksState). */
+const reportedChecksErrors = new Set<string>()
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
@@ -50,6 +61,21 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
+
+/** Built-in Scope Deck keys that are not workstream tags. */
+const BUILT_IN_SCOPE_KEYS = new Set<string>(['all', 'live', 'triage', 'workstreams'])
+
+/** Max recently opened workstreams remembered per project for the Scope Deck. */
+const MAX_RECENT_WORKSTREAMS = 5
+
+/** Visible cards inside a single board column clustered under one workstream. */
+export interface KanbanWorkstreamGroup {
+  /** Workstream tag, or {@link UNASSIGNED_WORKSTREAM} for cards without a workstream. */
+  key: string
+  /** Resolved workstream metadata, or null for the unassigned bucket. */
+  workstream: Workstream | null
+  cards: KanbanCard[]
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const STALE_DAYS = 30
@@ -64,6 +90,7 @@ function readinessOf(
   statusById: Map<string, string>
 ): KanbanCardReadiness | null {
   if (card.status === DONE_STATUS) return null
+  if (card.blocked) return 'blocked'
   const open = openDependencies(card.dependsOn, (id) => statusById.get(id)).length > 0
   return open ? 'blocked' : 'ready'
 }
@@ -111,19 +138,55 @@ const EXIT_INTENT_TTL_MS = 2000
 const EXIT_INTENT_REFRESH_GRACE_MS = 1500
 
 export const useKanbanStore = defineStore('kanban', () => {
+  const appStore = useAppStore()
+
   // ── state ──────────────────────────────────────────────────────────────────
   const snapshot = ref<KanbanBoardSnapshot | null>(null)
   const loading = ref(false)
+  /** True once at least one `load()` attempt has settled for the current space. */
+  const hasLoaded = ref(false)
   const refreshing = ref(false)
   const error = ref<string | null>(null)
 
+  // ── per-space view state ────────────────────────────────────────────────────
+  // Kept warm per live space across switches; dropped only when a space closes.
+  const viewSlots = spaceSlots(() => ({
+    /** taskIds of currently-selected cards. */
+    selectedCardIds: new Set<string>(),
+    /** The column with an active selection — drives the column highlight + Enter-to-add. */
+    selectedColumnId: null as string | null,
+    /** Anchor card for shift-range selection. */
+    selectionAnchor: null as string | null,
+    /** Mode of the most recent `selectCard` gesture (used to live-sync Bottom Split on plain single-click). */
+    lastSelectionMode: null as 'replace' | 'toggle' | 'range' | null,
+    /**
+     * Active Scope Deck selection: `'all'`, `'live'`, `'triage'`, `'workstreams'`,
+     * or a specific workstream tag (e.g. `'WS51'`). View-only state.
+     */
+    activeScope: 'all' as KanbanScope,
+    /**
+     * Board-wide filter shared by the board and list views. View-only state —
+     * never written back to a card, and not persisted across sessions.
+     */
+    boardFilter: { ...EMPTY_KANBAN_BOARD_FILTER } as KanbanBoardFilter,
+    /**
+     * Per-column display sorts, keyed by column id. A column absent from the map
+     * (or set back to manual `order`) sorts by drag order. View-only state — never
+     * written back to a card, and not persisted across sessions.
+     */
+    columnSort: {} as Record<string, KanbanColumnSort>,
+    /**
+     * Tag last assigned via create/edit, used to default the inline quick-add when
+     * `forceAssignment` is on. Resets to null when that stream is deleted.
+     */
+    lastUsedWorkstream: null as string | null
+  }))
+
   // ── selection (board-wide view state) ───────────────────────────────────────
-  /** taskIds of currently-selected cards. */
-  const selectedCardIds = ref<Set<string>>(new Set())
-  /** The column with an active selection — drives the column highlight + Enter-to-add. */
-  const selectedColumnId = ref<string | null>(null)
-  /** Anchor card for shift-range selection. */
-  const selectionAnchor = ref<string | null>(null)
+  const selectedCardIds = viewSlots.field('selectedCardIds')
+  const selectedColumnId = viewSlots.field('selectedColumnId')
+  const selectionAnchor = viewSlots.field('selectionAnchor')
+  const lastSelectionMode = viewSlots.field('lastSelectionMode')
   /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
   const addingInColumnId = ref<string | null>(null)
   /** Card whose title is being edited inline (F2 or the context menu's Rename). */
@@ -131,18 +194,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Text for the board's polite live region: the last keyboard move (see `announce`). */
   const announcement = ref('')
 
-  /**
-   * Board-wide filter shared by the board and streams views. View-only state —
-   * never written back to a card, and not persisted across sessions.
-   */
-  const boardFilter = ref<KanbanBoardFilter>({ ...EMPTY_KANBAN_BOARD_FILTER })
-
-  /**
-   * Per-column display sorts, keyed by column id. A column absent from the map
-   * (or set back to manual `order`) sorts by drag order. View-only state — never
-   * written back to a card, and not persisted across sessions.
-   */
-  const columnSort = ref<Record<string, KanbanColumnSort>>({})
+  const activeScope = viewSlots.field('activeScope')
+  const boardFilter = viewSlots.field('boardFilter')
+  const columnSort = viewSlots.field('columnSort')
 
   /**
    * Removal intent per taskId, set before the card drops out of a column.
@@ -165,17 +219,58 @@ export const useKanbanStore = defineStore('kanban', () => {
    */
   let retained = false
   let ensuring: Promise<void> | null = null
+  let initInFlight: Promise<void> | null = null
+  /** Incremented on space leave so in-flight IPC responses from the previous space are discarded. */
+  let spaceEpoch = 0
 
   // ── workstreams (W4) ────────────────────────────────────────────────────────
   /** The effective workstream registry snapshot (registry + resolved config). */
   const workstreamSnapshot = ref<WorkstreamSnapshot | null>(null)
-  /**
-   * Tag last assigned via create/edit, used to default the inline quick-add when
-   * `forceAssignment` is on. Resets to null when that stream is deleted.
-   */
-  const lastUsedWorkstream = ref<string | null>(null)
-  /** Stream the Streams view should scroll to once; it clears this when done. */
+  const lastUsedWorkstream = viewSlots.field('lastUsedWorkstream')
+  /** Stream the List view should scroll to once; it clears this when done. */
   const focusedStream = ref<string | null>(null)
+  /** Recently opened workstream tags (newest first), persisted per project in localStorage. */
+  const recentWorkstreams = ref<string[]>([])
+
+  function recentWorkstreamsKey(): string | null {
+    const path = appStore.currentProject?.path
+    return path ? `kleron-kanban-recent-workstreams:${path}` : null
+  }
+
+  function loadRecentWorkstreams(): void {
+    const key = recentWorkstreamsKey()
+    if (!key || typeof localStorage === 'undefined') {
+      recentWorkstreams.value = []
+      return
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      const parsed = raw ? JSON.parse(raw) : []
+      recentWorkstreams.value = Array.isArray(parsed)
+        ? parsed.filter((t): t is string => typeof t === 'string').slice(0, MAX_RECENT_WORKSTREAMS)
+        : []
+    } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
+      recentWorkstreams.value = []
+    }
+  }
+
+  function persistRecentWorkstreams(): void {
+    const key = recentWorkstreamsKey()
+    if (key && typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, JSON.stringify(recentWorkstreams.value))
+    }
+  }
+
+  function recordWorkstreamVisit(tag: string): void {
+    const clean = tag.trim()
+    if (!clean || BUILT_IN_SCOPE_KEYS.has(clean)) return
+    recentWorkstreams.value = [clean, ...recentWorkstreams.value.filter((t) => t !== clean)].slice(
+      0,
+      MAX_RECENT_WORKSTREAMS
+    )
+    persistRecentWorkstreams()
+  }
 
   let wsUnsubscribe: (() => void) | null = null
 
@@ -216,6 +311,15 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Off-board triage items (status === `triage`). */
   const triageCards = computed<KanbanCard[]>(() =>
     allCards.value.filter((c) => c.status === TRIAGE_STATUS)
+  )
+
+  /** Board cards that are currently live (bound/running/merge-ready worktree) or blocked. */
+  const liveCards = computed<KanbanCard[]>(() =>
+    allCards.value.filter(
+      (c) =>
+        c.status !== TRIAGE_STATUS &&
+        (Boolean(c.blocked) || cardWorktreeSnapshot(c.taskId).state !== 'unbound')
+    )
   )
 
   /** Triage cards grouped by kind, with empty buckets preserved for stable UIs. */
@@ -274,6 +378,29 @@ export const useKanbanStore = defineStore('kanban', () => {
     return map
   })
 
+  /**
+   * Recently opened workstream tags that still exist in the registry, newest first.
+   */
+  const recentWorkstreamTags = computed<string[]>(() => {
+    const valid = new Set(workstreams.value.map((w) => w.tag))
+    return recentWorkstreams.value.filter((tag) => valid.has(tag))
+  })
+
+  /**
+   * Workstream tags currently being worked: at least one non-triage card in
+   * `in-progress` or with an active worktree/chat binding. Ordered by registry order.
+   */
+  const activeWorkstreamTags = computed<string[]>(() => {
+    const active = new Set<string>()
+    for (const card of allCards.value) {
+      if (card.status === TRIAGE_STATUS || !card.workstream) continue
+      if (card.status === 'in-progress' || cardWorktreeSnapshot(card.taskId).state !== 'unbound') {
+        active.add(card.workstream)
+      }
+    }
+    return workstreams.value.filter((w) => active.has(w.tag)).map((w) => w.tag)
+  })
+
   /** Predicate getter: is this card selected? */
   const isCardSelected = computed(
     () =>
@@ -305,7 +432,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     if (at === -1) return
     const cards = [...cur.cards]
     cards[at] = next
-    snapshot.value = { board: cur.board, cards }
+    snapshot.value = { ...cur, cards }
   }
 
   /**
@@ -335,7 +462,7 @@ export const useKanbanStore = defineStore('kanban', () => {
         merged.push(localById.get(taskId) as KanbanCard)
       }
     }
-    snapshot.value = { board: next.board, cards: merged }
+    snapshot.value = { ...next, cards: merged }
   }
 
   function setExitIntent(taskId: string, kind: KanbanCardExitIntent): void {
@@ -391,41 +518,80 @@ export const useKanbanStore = defineStore('kanban', () => {
   // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
-    loading.value = true
+    const epoch = spaceEpoch
+    if (!snapshot.value) loading.value = true
     error.value = null
     try {
-      snapshot.value = await window.api.kanbanGetBoard()
+      const next = await window.api.kanbanGetBoard()
+      if (epoch !== spaceEpoch) return
+      snapshot.value = next
+      reportChecksState()
     } catch (e) {
+      if (epoch !== spaceEpoch) return
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
-      loading.value = false
-      pruneExitIntents()
+      if (epoch === spaceEpoch) {
+        loading.value = false
+        hasLoaded.value = true
+        pruneExitIntents()
+      }
     }
   }
 
   /** Watcher-triggered refetch — reconciles rather than replacing, stays silent. */
   async function refresh(): Promise<void> {
+    const epoch = spaceEpoch
     refreshing.value = true
     try {
-      reconcile(await window.api.kanbanGetBoard())
+      const next = await window.api.kanbanGetBoard()
+      if (epoch !== spaceEpoch) return
+      reconcile(next)
+      reportChecksState()
     } catch {
       // Silent — keep the current snapshot; the next watcher event will retry.
     } finally {
-      refreshing.value = false
-      pruneExitIntents()
+      if (epoch === spaceEpoch) {
+        refreshing.value = false
+        pruneExitIntents()
+      }
     }
   }
 
+  /**
+   * Report a malformed `checks.json` once per distinct error (WS43-3). A fixed
+   * file clears the record, so breaking it again reports again.
+   */
+  function reportChecksState(): void {
+    const checks = snapshot.value?.checks
+    if (checks?.status !== 'invalid') {
+      if (checks) reportedChecksErrors.clear()
+      return
+    }
+    if (reportedChecksErrors.has(checks.error)) return
+    reportedChecksErrors.add(checks.error)
+    notifyError({
+      title: '.kleron/checks.json is not valid',
+      description: `${checks.error}. Checks won't run until the file is fixed.`
+    })
+  }
+
+  /** Write the suggested `checks.json` (the board banner's accept), then show the new board. */
+  async function setUpChecks(): Promise<void> {
+    reconcile(await window.api.kanbanSetUpChecks())
+  }
+
   /** Create the board on disk, then load it. */
-  async function initBoard(): Promise<void> {
-    await window.api.kanbanInit()
+  async function initBoard(options?: KanbanInitOptions): Promise<void> {
+    await window.api.kanbanInit(options)
     await load()
   }
 
   /** Fetch the workstream registry snapshot (silent — workstreams are optional). */
   async function loadWorkstreams(): Promise<void> {
+    const epoch = spaceEpoch
     try {
       const snap = await window.api.workstreamGetSnapshot()
+      if (epoch !== spaceEpoch) return
       workstreamSnapshot.value = snap
       // Drop a stale last-used pointer if its stream no longer exists.
       if (
@@ -503,14 +669,40 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── selection actions ─────────────────────────────────────────────────────
+  /** Drop any selected card IDs or anchor no longer visible under the active scope/filter. */
+  function pruneHiddenSelection(): void {
+    // Don't wipe a space's saved selection while the board snapshot is unloaded
+    // (e.g. during a space switch before the incoming space's board has loaded).
+    if (!snapshot.value) return
+    const visible = visibleCardIds.value
+    if (selectedCardIds.value.size > 0) {
+      let pruned = false
+      const next = new Set<string>()
+      for (const id of selectedCardIds.value) {
+        if (visible.has(id)) next.add(id)
+        else pruned = true
+      }
+      if (pruned) selectedCardIds.value = next
+    }
+    if (selectionAnchor.value && !visible.has(selectionAnchor.value)) {
+      selectionAnchor.value = null
+    }
+  }
+
   /**
    * Select a card. `replace` (default) selects only it; `toggle` adds/removes it
-   * (Cmd/Ctrl-click); `range` selects from the anchor to it within the same
-   * column (Shift-click). Selecting a card also selects its parent column.
+   * (Cmd/Ctrl-click); `range` selects from the anchor to it within `orderedIds`
+   * when supplied (List view), or within the same column's **visible** cards
+   * (Board view). Selecting a card also selects its parent column. Hidden cards
+   * are never selected.
    */
-  function selectCard(taskId: string, mode: 'replace' | 'toggle' | 'range' = 'replace'): void {
+  function selectCard(
+    taskId: string,
+    mode: 'replace' | 'toggle' | 'range' = 'replace',
+    orderedIds?: readonly string[]
+  ): void {
     const card = cardByTaskId.value(taskId)
-    if (!card) return
+    if (!card || !visibleCardIds.value.has(taskId)) return
 
     if (mode === 'toggle') {
       const next = new Set(selectedCardIds.value)
@@ -519,11 +711,16 @@ export const useKanbanStore = defineStore('kanban', () => {
       selectedCardIds.value = next
       selectionAnchor.value = taskId
     } else if (mode === 'range' && selectionAnchor.value) {
-      const anchor = cardByTaskId.value(selectionAnchor.value)
-      const ids =
-        anchor && anchor.status === card.status
-          ? (cardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
-          : []
+      let ids: string[]
+      if (orderedIds) {
+        ids = orderedIds.filter((id) => visibleCardIds.value.has(id))
+      } else {
+        const anchor = cardByTaskId.value(selectionAnchor.value)
+        ids =
+          anchor && anchor.status === card.status
+            ? (visibleCardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
+            : []
+      }
       const a = ids.indexOf(selectionAnchor.value)
       const b = ids.indexOf(taskId)
       if (a !== -1 && b !== -1) {
@@ -537,6 +734,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       selectedCardIds.value = new Set([taskId])
       selectionAnchor.value = taskId
     }
+    lastSelectionMode.value = mode
     selectedColumnId.value = card.status
     addingInColumnId.value = null
   }
@@ -545,16 +743,41 @@ export const useKanbanStore = defineStore('kanban', () => {
   function selectColumn(columnId: string): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
+    lastSelectionMode.value = null
     selectedColumnId.value = columnId
   }
 
   /**
-   * Select every card in a column; if the column is already fully selected,
-   * clear instead (toggle). Also marks the column as the active selection.
+   * Select every **visible** card in a column; if all visible cards in the column
+   * are already selected, clear instead (toggle). Also marks the column active.
    */
   function selectAllInColumn(columnId: string): void {
-    const ids = cardsByColumn.value[columnId]?.map((c) => c.taskId) ?? []
+    const ids = visibleCardsByColumn.value[columnId]?.map((c) => c.taskId) ?? []
     const allSelected = ids.length > 0 && ids.every((id) => selectedCardIds.value.has(id))
+    if (allSelected) {
+      selectedCardIds.value = new Set()
+      selectionAnchor.value = null
+    } else {
+      selectedCardIds.value = new Set(ids)
+      selectionAnchor.value = ids[ids.length - 1] ?? null
+    }
+    selectedColumnId.value = columnId
+    addingInColumnId.value = null
+  }
+
+  /**
+   * Select every **visible** card belonging to `workstreamKey` (a tag or
+   * {@link UNASSIGNED_WORKSTREAM}) within a column; toggles off if that group is
+   * already fully selected.
+   */
+  function selectGroupInColumn(columnId: string, workstreamKey: string): void {
+    const ids = (visibleCardsByColumn.value[columnId] ?? [])
+      .filter((c) => (c.workstream ?? UNASSIGNED_WORKSTREAM) === workstreamKey)
+      .map((c) => c.taskId)
+    const allSelected =
+      ids.length > 0 &&
+      selectedCardIds.value.size === ids.length &&
+      ids.every((id) => selectedCardIds.value.has(id))
     if (allSelected) {
       selectedCardIds.value = new Set()
       selectionAnchor.value = null
@@ -570,6 +793,7 @@ export const useKanbanStore = defineStore('kanban', () => {
   function clearSelection(): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
+    lastSelectionMode.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
   }
@@ -599,19 +823,30 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   // ── board filter ─────────────────────────────────────────────────────────────
   /**
-   * Lowercased search text per card, built once per snapshot so a keystroke
-   * scans prepared strings instead of lowercasing every body again.
+   * Prepared per-card search fields, built once per snapshot so each keystroke
+   * scans structured fields with fuzzy matching and keeps long bodies/ULIDs
+   * substring-only (avoiding noisy subsequence false positives).
    */
   const searchIndex = computed(() => {
-    const index = new Map<string, string>()
+    const index = new Map<string, { fuzzyFields: string[]; substringFields: string[] }>()
     for (const c of allCards.value) {
-      index.set(
-        c.taskId,
-        [c.taskId, c.workstreamId, c.workstream, c.title, c.agent, ...c.labels, c.body]
-          .filter(Boolean)
-          .join('\n')
-          .toLowerCase()
-      )
+      const fuzzyFields = [
+        c.workstreamId,
+        c.workstream,
+        c.title,
+        c.agent,
+        c.wave,
+        c.repo,
+        c.branch,
+        c.ticketKey,
+        ...c.labels
+      ]
+        .filter((v): v is string => Boolean(v))
+        .map((v) => v.toLowerCase())
+      const substringFields = [c.taskId, c.body]
+        .filter((v): v is string => Boolean(v))
+        .map((v) => v.toLowerCase())
+      index.set(c.taskId, { fuzzyFields, substringFields })
     }
     return index
   })
@@ -655,6 +890,16 @@ export const useKanbanStore = defineStore('kanban', () => {
     // An empty facet passes everything; an unset field matches the "none" choice.
     const facet = (set: Set<string>, value: string | undefined): boolean =>
       !set.size || set.has(value || KANBAN_FILTER_UNSET)
+    const matchesTerms = (taskId: string): boolean => {
+      if (!terms.length) return true
+      const entry = index.get(taskId)
+      if (!entry) return false
+      return terms.every(
+        (t) =>
+          entry.fuzzyFields.some((field) => fuzzyScoreLoose(t, field) > 0) ||
+          entry.substringFields.some((field) => field.includes(t))
+      )
+    }
     return (c) =>
       facet(priorities, c.priority) &&
       facet(agents, c.agent) &&
@@ -664,7 +909,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       (!workStates.size || workStates.has(cardWorktreeSnapshot(c.taskId).state)) &&
       (!statusById || readinessMatches(readiness, readinessOf(c, statusById))) &&
       (!recency || recency(c.updated)) &&
-      (!terms.length || terms.every((t) => index.get(c.taskId)?.includes(t)))
+      matchesTerms(c.taskId)
   })
 
   /** Narrow a card list by the board filter; the input itself when nothing filters. */
@@ -673,6 +918,99 @@ export const useKanbanStore = defineStore('kanban', () => {
     return match ? cards.filter(match) : cards
   }
 
+  /** Whether a board card belongs to the currently active Scope Deck scope. */
+  function matchesScope(card: KanbanCard, scope: KanbanScope): boolean {
+    if (scope === 'all') return card.status !== TRIAGE_STATUS
+    if (scope === 'live') {
+      return (
+        card.status !== TRIAGE_STATUS &&
+        (Boolean(card.blocked) || cardWorktreeSnapshot(card.taskId).state !== 'unbound')
+      )
+    }
+    if (scope === 'triage') return card.status === TRIAGE_STATUS
+    if (scope === 'workstreams') return false
+    return card.status !== TRIAGE_STATUS && card.workstream === scope
+  }
+
+  /**
+   * Currently visible board cards per column: active scope + board filter +
+   * per-column display sort. Single source of truth for rendering and
+   * filter-safe selection (WS51-1).
+   */
+  const visibleCardsByColumn = computed<Record<string, KanbanCard[]>>(() => {
+    const scope = activeScope.value
+    const match = boardMatcher.value
+    const map: Record<string, KanbanCard[]> = {}
+    for (const col of columns.value) {
+      const base = cardsByColumn.value[col.id] ?? []
+      if (scope === 'triage' || scope === 'workstreams') {
+        map[col.id] = []
+        continue
+      }
+      const scoped = scope === 'all' ? base : base.filter((c) => matchesScope(c, scope))
+      const filtered = match ? scoped.filter(match) : scoped
+      map[col.id] = sortColumnCards(col.id, filtered)
+    }
+    return map
+  })
+
+  /** Flat list of currently visible cards in visual order (columns order, or triage). */
+  const visibleCards = computed<KanbanCard[]>(() => {
+    if (activeScope.value === 'triage') {
+      return filterBoardCards(triageCards.value)
+    }
+    if (activeScope.value === 'workstreams') return []
+    const out: KanbanCard[] = []
+    for (const col of columns.value) {
+      const list = visibleCardsByColumn.value[col.id]
+      if (list) out.push(...list)
+    }
+    return out
+  })
+
+  /** Fast membership lookup for currently visible cards. */
+  const visibleCardIds = computed<Set<string>>(
+    () => new Set(visibleCards.value.map((c) => c.taskId))
+  )
+
+  /**
+   * Each column's visible cards clustered by workstream (registry order, with
+   * unassigned last). Only non-empty groups are emitted.
+   */
+  const visibleGroupsByColumn = computed<Record<string, KanbanWorkstreamGroup[]>>(() => {
+    const wsOrder = new Map(workstreams.value.map((w, i) => [w.tag, i]))
+    const result: Record<string, KanbanWorkstreamGroup[]> = {}
+    for (const col of columns.value) {
+      const cards = visibleCardsByColumn.value[col.id] ?? []
+      const buckets = new Map<string, KanbanCard[]>()
+      for (const card of cards) {
+        const key = card.workstream ?? UNASSIGNED_WORKSTREAM
+        const list = buckets.get(key)
+        if (list) list.push(card)
+        else buckets.set(key, [card])
+      }
+      const keys = [...buckets.keys()].sort((a, b) => {
+        if (a === UNASSIGNED_WORKSTREAM) return 1
+        if (b === UNASSIGNED_WORKSTREAM) return -1
+        const oa = wsOrder.get(a) ?? Number.MAX_SAFE_INTEGER
+        const ob = wsOrder.get(b) ?? Number.MAX_SAFE_INTEGER
+        return oa !== ob ? oa - ob : a.localeCompare(b)
+      })
+      result[col.id] = keys.map((key) => ({
+        key,
+        workstream: key === UNASSIGNED_WORKSTREAM ? null : (workstreamByTag.value(key) ?? null),
+        cards: buckets.get(key) ?? []
+      }))
+    }
+    return result
+  })
+
+  // Keep selection strictly within visible cards even when external board updates
+  // or worktree state changes hide a previously selected card.
+  watch(visibleCardIds, () => {
+    pruneHiddenSelection()
+  })
+
   /** True when the card exists but the board filter hides it (not moved or deleted). */
   function isHiddenByFilter(taskId: string): boolean {
     const match = boardMatcher.value
@@ -680,12 +1018,45 @@ export const useKanbanStore = defineStore('kanban', () => {
     return !!card && !match!(card)
   }
 
+  function setActiveScope(scope: KanbanScope): void {
+    activeScope.value = scope
+    recordWorkstreamVisit(scope)
+    pruneHiddenSelection()
+  }
+
   function setBoardFilter(patch: Partial<KanbanBoardFilter>): void {
     boardFilter.value = { ...boardFilter.value, ...patch }
+    pruneHiddenSelection()
   }
 
   function clearBoardFilter(): void {
     boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
+    pruneHiddenSelection()
+  }
+
+  /**
+   * Set to ask the Scope Deck popover to open (G shortcut / palette command).
+   */
+  const scopeDeckOpenRequested = ref(false)
+  function requestScopeDeckOpen(): void {
+    scopeDeckOpenRequested.value = true
+  }
+
+  /**
+   * Requests the full-canvas Workstreams Manager to open in inline Create or
+   * Edit mode (from Scope Deck, Context Strip, or palette commands).
+   */
+  const workstreamCreateRequested = ref(false)
+  const workstreamEditRequestedTag = ref<string | null>(null)
+  function requestNewWorkstream(): void {
+    activeScope.value = 'workstreams'
+    workstreamEditRequestedTag.value = null
+    workstreamCreateRequested.value = true
+  }
+  function requestEditWorkstream(tag: string): void {
+    activeScope.value = 'workstreams'
+    workstreamCreateRequested.value = false
+    workstreamEditRequestedTag.value = tag
   }
 
   /**
@@ -695,6 +1066,192 @@ export const useKanbanStore = defineStore('kanban', () => {
   const filterFocusPending = ref(false)
   function requestFilterFocus(): void {
     filterFocusPending.value = true
+  }
+
+  /**
+   * Set to ask the local-board migration modal to open (palette command). A flag,
+   * not a counter, because the Kanban panel may mount only after the command opens it.
+   */
+  const localBoardModalPending = ref(false)
+  function requestLocalBoardModal(): void {
+    localBoardModalPending.value = true
+  }
+
+  /**
+   * Import / Bind external ticket modal state (WS50-8). Shared on the store so
+   * KanbanWorkstreamsManager, KanbanWorkstreamContextStrip, KanbanScopeDeck, and
+   * Command Palette can all open the same modal instance mounted in KanbanPanel.
+   */
+  const importTicketModalOpen = ref(false)
+  const importTicketTargetTag = ref<string | null>(null)
+  function requestImportTicketModal(workstreamTag?: string | null): void {
+    importTicketTargetTag.value = workstreamTag ?? null
+    importTicketModalOpen.value = true
+  }
+  function closeImportTicketModal(): void {
+    importTicketModalOpen.value = false
+    importTicketTargetTag.value = null
+  }
+
+  // ── external ticket snapshots & drift (WS50-9) ───────────────────────────────
+  /** Reactive cache of fetched `TicketSnapshotView` records, keyed by workstream tag. */
+  const ticketSnapshots = ref<Record<string, TicketSnapshotView>>({})
+  /** Tags currently undergoing a remote tracker refresh (for spinner UI). */
+  const refreshingTicketTags = ref<Record<string, boolean>>({})
+  /** Deduplicates concurrent refresh calls for the same workstream tag. */
+  const inFlightTicketRefreshes = new Map<string, Promise<TrackerRefreshResult | null>>()
+  /** Workstream tag whose drift diff modal is currently open (null when closed). */
+  const driftModalTag = ref<string | null>(null)
+
+  function ticketSnapshotFor(tag: string): TicketSnapshotView | undefined {
+    return ticketSnapshots.value[tag]
+  }
+
+  function isTicketRefreshing(tag: string): boolean {
+    return Boolean(refreshingTicketTags.value[tag])
+  }
+
+  function setTicketSnapshot(tag: string, view: TicketSnapshotView | null): void {
+    if (view) {
+      ticketSnapshots.value = { ...ticketSnapshots.value, [tag]: view }
+    } else if (tag in ticketSnapshots.value) {
+      const next = { ...ticketSnapshots.value }
+      delete next[tag]
+      ticketSnapshots.value = next
+    }
+  }
+
+  function openDriftModal(tag: string): void {
+    driftModalTag.value = tag
+    if (!ticketSnapshots.value[tag]) {
+      void loadTicketSnapshot(tag)
+    }
+  }
+
+  function closeDriftModal(): void {
+    driftModalTag.value = null
+  }
+
+  /** Load all cached SQLite ticket snapshots for the current project (quiet on transient error). */
+  async function loadTicketSnapshots(): Promise<void> {
+    if (typeof window.api.trackerListSnapshots !== 'function') return
+    const epoch = spaceEpoch
+    const list = await window.api
+      .trackerListSnapshots()
+      .catch(swallowTransient<TicketSnapshotView[]>([], 'tracker list snapshots'))
+    if (epoch !== spaceEpoch) return
+    const next: Record<string, TicketSnapshotView> = {}
+    for (const item of list) next[item.workstreamTag] = item
+    ticketSnapshots.value = next
+  }
+
+  /** Fetch a single workstream's cached ticket snapshot from SQLite. */
+  async function loadTicketSnapshot(tag: string): Promise<TicketSnapshotView | null> {
+    if (typeof window.api.trackerGetSnapshot !== 'function') return null
+    const view = await window.api
+      .trackerGetSnapshot(tag)
+      .catch(swallowTransient<TicketSnapshotView | null>(null, `tracker get snapshot (${tag})`))
+    setTicketSnapshot(tag, view)
+    return view
+  }
+
+  /**
+   * Refresh a bound workstream's external ticket.
+   * - Passive refreshes (`passive: true`) apply the ~5 min TTL and swallow
+   *   transient network failures quietly so offline work never spams toasts.
+   * - Manual refreshes (`passive: false`, default) bypass the TTL (`minTtlMs: 0`)
+   *   and rethrow errors so the caller can surface `notifyError`.
+   */
+  async function refreshWorkstreamTicket(
+    tag: string,
+    opts?: { passive?: boolean; minTtlMs?: number }
+  ): Promise<TrackerRefreshResult | null> {
+    const ws = workstreamByTag.value(tag)
+    if (!ws?.ticket || ws.ticket.provider === 'link') return null
+    if (typeof window.api.trackerRefreshWorkstream !== 'function') return null
+
+    const existing = inFlightTicketRefreshes.get(tag)
+    if (existing) return existing
+
+    const passive = opts?.passive ?? false
+    const minTtlMs = opts?.minTtlMs ?? (passive ? DEFAULT_TRACKER_REFRESH_TTL_MS : 0)
+
+    refreshingTicketTags.value = { ...refreshingTicketTags.value, [tag]: true }
+    const task = (async (): Promise<TrackerRefreshResult | null> => {
+      try {
+        const res = passive
+          ? await window.api
+              .trackerRefreshWorkstream(tag, { minTtlMs })
+              .catch(
+                swallowTransient<TrackerRefreshResult | null>(
+                  null,
+                  `tracker passive refresh (${tag})`
+                )
+              )
+          : await window.api.trackerRefreshWorkstream(tag, { minTtlMs })
+        if (res) {
+          setTicketSnapshot(tag, res.snapshot)
+        }
+        return res
+      } finally {
+        inFlightTicketRefreshes.delete(tag)
+        if (tag in refreshingTicketTags.value) {
+          const next = { ...refreshingTicketTags.value }
+          delete next[tag]
+          refreshingTicketTags.value = next
+        }
+      }
+    })()
+
+    inFlightTicketRefreshes.set(tag, task)
+    return task
+  }
+
+  /** Refresh every non-link bound workstream in the active project. */
+  async function refreshAllBoundWorkstreams(opts?: {
+    passive?: boolean
+    minTtlMs?: number
+  }): Promise<{
+    total: number
+    refreshed: number
+    driftCount: number
+    failed: Array<{ tag: string; error: unknown }>
+  }> {
+    const targets = workstreams.value.filter((ws) => ws.ticket && ws.ticket.provider !== 'link')
+    let refreshed = 0
+    let driftCount = 0
+    const failed: Array<{ tag: string; error: unknown }> = []
+
+    await Promise.all(
+      targets.map(async (ws) => {
+        try {
+          const res = await refreshWorkstreamTicket(ws.tag, opts)
+          if (res?.refreshed) refreshed++
+          if (res?.hasDrift) driftCount++
+        } catch (error) {
+          failed.push({ tag: ws.tag, error })
+        }
+      })
+    )
+
+    return { total: targets.length, refreshed, driftCount, failed }
+  }
+
+  /** Advance the reviewed baseline to current and clear `hasDrift`. Rethrows on failure. */
+  async function markTicketDriftReviewed(tag: string): Promise<TicketSnapshotView | null> {
+    const view = await window.api.trackerMarkDriftReviewed(tag)
+    if (view) setTicketSnapshot(tag, view)
+    await loadWorkstreams()
+    return view
+  }
+
+  /** Unbind an external ticket from a workstream and drop its cached snapshot. Rethrows on failure. */
+  async function unbindWorkstreamTicket(tag: string): Promise<boolean> {
+    const ok = await window.api.trackerUnbindWorkstream(tag)
+    setTicketSnapshot(tag, null)
+    if (driftModalTag.value === tag) driftModalTag.value = null
+    await loadWorkstreams()
+    return ok
   }
 
   // ── per-column display sort ──────────────────────────────────────────────────
@@ -755,6 +1312,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     const card = await window.api.kanbanUpdateCard(taskId, patch)
     // Status edits leave the old column on refresh, not via an optimistic write.
     if (leavesColumn) setExitIntent(taskId, 'move')
+    replaceCard(taskId, card)
     await refresh()
     return card
   }
@@ -775,24 +1333,38 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Load the board + workstreams and subscribe to both watchers (idempotent). */
   async function init(): Promise<void> {
-    await Promise.all([load(), loadWorkstreams()])
-    if (!unsubscribe) {
-      // A hidden space's board changes are dropped: showing it reloads.
-      unsubscribe = window.api.onKanbanChanged((tag) => {
-        if (!isShown(tag)) return
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null
-          void refresh()
-        }, REFRESH_DEBOUNCE_MS)
-      })
-    }
-    // The registry is small and changes rarely; refetch wholesale on each event.
-    if (!wsUnsubscribe) {
-      wsUnsubscribe = window.api.onWorkstreamsChanged((tag) => {
-        if (isShown(tag)) void loadWorkstreams()
-      })
-    }
+    if (initInFlight) return initInFlight
+    // Already hydrated and watched for the shown space (e.g. boot pre-warmed).
+    if (hasLoaded.value && !error.value && unsubscribe && wsUnsubscribe) return
+
+    initInFlight = (async () => {
+      loadRecentWorkstreams()
+      await Promise.all([
+        snapshot.value ? refresh() : load(),
+        loadWorkstreams(),
+        loadTicketSnapshots()
+      ])
+      if (!unsubscribe) {
+        // A hidden space's board changes are dropped: showing it reloads.
+        unsubscribe = window.api.onKanbanChanged((tag) => {
+          if (!isShown(tag)) return
+          if (debounceTimer) clearTimeout(debounceTimer)
+          debounceTimer = setTimeout(() => {
+            debounceTimer = null
+            void refresh()
+          }, REFRESH_DEBOUNCE_MS)
+        })
+      }
+      // The registry is small and changes rarely; refetch wholesale on each event.
+      if (!wsUnsubscribe) {
+        wsUnsubscribe = window.api.onWorkstreamsChanged((tag) => {
+          if (isShown(tag)) void loadWorkstreams()
+        })
+      }
+    })().finally(() => {
+      initInFlight = null
+    })
+    return initInFlight
   }
 
   /**
@@ -810,27 +1382,38 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── space lifecycle ───────────────────────────────────────────────────────
-  // SHOWN-SPACE CACHE: the board `snapshot`, workstream registry, selection,
-  // per-column view state and exit intents are all fetched for (or scoped to)
-  // the shown space over IPC, and the board lives on disk, so a hidden space
-  // keeps none of it (WS35-11). Nothing here re-fetches on its own when the
-  // shown space changes — the `kanban:changed` watcher only fires on on-disk
-  // edits, not on a switch — so reset everything on leave and re-fetch on show
-  // when the store is live.
-  /** Reset all board + view state to the cold-start baseline. */
+  // SHOWN-SPACE CACHE + PER-SPACE VIEW STATE: the board `snapshot`, workstream
+  // registry, ticket snapshots and exit intents are fetched for the shown space
+  // over IPC and re-fetched on show, so a hidden space drops its IPC cache on
+  // leave. View state (`activeScope`, `boardFilter`, `columnSort`, selection,
+  // `lastUsedWorkstream`) lives in `viewSlots` so switching spaces and coming
+  // back restores the exact view; only closing a space drops its slot.
+  /** Reset the shown-space IPC cache and transient UI triggers on leave. */
   function resetForProjectSwitch(): void {
+    spaceEpoch += 1
     snapshot.value = null
+    hasLoaded.value = false
+    loading.value = false
+    refreshing.value = false
+    initInFlight = null
     error.value = null
-    selectedCardIds.value = new Set()
-    selectionAnchor.value = null
-    selectedColumnId.value = null
     addingInColumnId.value = null
-    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
-    columnSort.value = {}
+    renamingCardId.value = null
+    focusedStream.value = null
+    scopeDeckOpenRequested.value = false
+    workstreamCreateRequested.value = false
+    workstreamEditRequestedTag.value = null
     exitIntent.value = {}
     pendingMoves.clear()
     workstreamSnapshot.value = null
-    lastUsedWorkstream.value = null
+    recentWorkstreams.value = []
+    localBoardModalPending.value = false
+    importTicketModalOpen.value = false
+    importTicketTargetTag.value = null
+    ticketSnapshots.value = {}
+    refreshingTicketTags.value = {}
+    inFlightTicketRefreshes.clear()
+    driftModalTag.value = null
   }
 
   const lifecycle = useProjectLifecycle()
@@ -841,7 +1424,13 @@ export const useKanbanStore = defineStore('kanban', () => {
     // Only re-fetch when the panel is actively subscribed (init() ran). An
     // un-instantiated board stays cold until something opens it, then loads B —
     // matching cold-start laziness.
-    if (next && unsubscribe) void Promise.all([load(), loadWorkstreams()])
+    if (next && unsubscribe) {
+      loadRecentWorkstreams()
+      void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
+    }
+  })
+  lifecycle.onSpaceClose((spaceId) => {
+    viewSlots.drop(spaceId)
   })
 
   /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */
@@ -861,15 +1450,19 @@ export const useKanbanStore = defineStore('kanban', () => {
     // state
     snapshot,
     loading,
+    hasLoaded,
     refreshing,
     error,
     // selection state
     selectedCardIds,
     selectedColumnId,
+    selectionAnchor,
+    lastSelectionMode,
     addingInColumnId,
     renamingCardId,
     announcement,
     // board + per-column view state
+    activeScope,
     boardFilter,
     columnSort,
     exitIntent,
@@ -883,7 +1476,12 @@ export const useKanbanStore = defineStore('kanban', () => {
     columnTitle,
     allCards,
     cardsByColumn,
+    visibleCardsByColumn,
+    visibleCards,
+    visibleCardIds,
+    visibleGroupsByColumn,
     triageCards,
+    liveCards,
     triageByKind,
     cardByTaskId,
     hasCardSelection,
@@ -895,10 +1493,13 @@ export const useKanbanStore = defineStore('kanban', () => {
     workstreamConfig,
     workstreamByTag,
     cardsByWorkstream,
+    recentWorkstreamTags,
+    activeWorkstreamTags,
     // actions
     load,
     refresh,
     initBoard,
+    setUpChecks,
     moveCard,
     moveCards,
     createCard,
@@ -907,6 +1508,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectCard,
     selectColumn,
     selectAllInColumn,
+    selectGroupInColumn,
     clearSelection,
     setAddingColumn,
     setRenamingCard,
@@ -915,10 +1517,36 @@ export const useKanbanStore = defineStore('kanban', () => {
     boardFilterActive,
     filterBoardCards,
     isHiddenByFilter,
+    setActiveScope,
     setBoardFilter,
     clearBoardFilter,
+    scopeDeckOpenRequested,
+    requestScopeDeckOpen,
+    workstreamCreateRequested,
+    workstreamEditRequestedTag,
+    requestNewWorkstream,
+    requestEditWorkstream,
     filterFocusPending,
     requestFilterFocus,
+    localBoardModalPending,
+    requestLocalBoardModal,
+    importTicketModalOpen,
+    importTicketTargetTag,
+    requestImportTicketModal,
+    closeImportTicketModal,
+    ticketSnapshots,
+    driftModalTag,
+    ticketSnapshotFor,
+    isTicketRefreshing,
+    setTicketSnapshot,
+    openDriftModal,
+    closeDriftModal,
+    loadTicketSnapshots,
+    loadTicketSnapshot,
+    refreshWorkstreamTicket,
+    refreshAllBoundWorkstreams,
+    markTicketDriftReviewed,
+    unbindWorkstreamTicket,
     columnSortFor,
     isColumnSorted,
     setColumnSort,

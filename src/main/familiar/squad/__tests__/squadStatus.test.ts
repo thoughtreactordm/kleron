@@ -27,7 +27,7 @@ const fam = (id: string, on = true): Familiar => ({
 let n = 0
 const job = (patch: Partial<Job>): Job => ({
   id: `j${++n}`,
-  familiar: 'vivi',
+  familiar: 'pip',
   spaceId: 's1',
   trigger: 'message',
   title: `Job ${n}`,
@@ -40,6 +40,7 @@ const job = (patch: Partial<Job>): Job => ({
   costBaseUsd: 0,
   paid: false,
   tries: 0,
+  verifyTries: 0,
   createdAt: NOW,
   ...patch
 })
@@ -47,7 +48,7 @@ const job = (patch: Partial<Job>): Job => ({
 const ask = (patch: Partial<SquadAskRecord>): SquadAskRecord => ({
   id: `a${++n}`,
   ask: { kind: 'stuck', jobId: 'j', note: 'tests fail' },
-  familiar: 'vivi',
+  familiar: 'pip',
   raisedBy: 'job',
   state: 'open',
   createdAt: NOW,
@@ -56,7 +57,7 @@ const ask = (patch: Partial<SquadAskRecord>): SquadAskRecord => ({
 
 const run = (patch: Partial<SquadStatusInput>): SquadFamiliarStatus[] =>
   familiarStatuses({
-    familiars: [fam('vivi'), fam('cid')],
+    familiars: [fam('pip'), fam('orin')],
     jobs: [],
     asks: [],
     pauses: { squad: false, familiars: new Set() },
@@ -66,42 +67,42 @@ const run = (patch: Partial<SquadStatusInput>): SquadFamiliarStatus[] =>
 
 describe('familiarStatuses', () => {
   it('is idle with nothing going on, and off when switched off', () => {
-    const [vivi, cid] = familiarStatuses({
-      familiars: [fam('vivi'), fam('cid', false)],
+    const [pip, orin] = familiarStatuses({
+      familiars: [fam('pip'), fam('orin', false)],
       jobs: [],
       asks: [],
       pauses: { squad: false, familiars: new Set() },
       now: NOW
     })
-    expect(vivi.state).toBe('idle')
-    expect(cid.state).toBe('off')
+    expect(pip.state).toBe('idle')
+    expect(orin.state).toBe('off')
   })
 
   it('works on its running job, and needs you over that', () => {
     const running = job({ state: 'running', chatId: 'c1', startedAt: NOW - 1000 })
-    const [vivi] = run({ jobs: [running] })
-    expect(vivi.state).toBe('working')
-    expect(vivi.job).toEqual({
+    const [pip] = run({ jobs: [running] })
+    expect(pip.state).toBe('working')
+    expect(pip.job).toEqual({
       id: running.id,
       title: running.title,
       spaceId: 's1',
       chatId: 'c1',
       startedAt: NOW - 1000
     })
-    const [asked, cid] = run({ jobs: [running], asks: [ask({})] })
+    const [asked, orin] = run({ jobs: [running], asks: [ask({})] })
     expect(asked.state).toBe('needs-you')
     expect(asked.asks.map((a) => a.label)).toEqual(['Stuck: tests fail'])
-    expect(cid.asks).toEqual([])
+    expect(orin.asks).toEqual([])
   })
 
   it('waits when its next job is held, with the reason', () => {
-    const [vivi] = run({ jobs: [job({ state: 'parked', waitReason: 'Over the quota reserve' })] })
-    expect(vivi.state).toBe('waiting')
-    expect(vivi.waitReason).toBe('Over the quota reserve')
+    const [pip] = run({ jobs: [job({ state: 'parked', waitReason: 'Over the quota reserve' })] })
+    expect(pip.state).toBe('waiting')
+    expect(pip.waitReason).toBe('Over the quota reserve')
   })
 
   it('is paused by its own pause or the squad', () => {
-    expect(run({ pauses: { squad: false, familiars: new Set(['vivi']) } })[0]).toMatchObject({
+    expect(run({ pauses: { squad: false, familiars: new Set(['pip']) } })[0]).toMatchObject({
       state: 'paused',
       paused: true,
       squadPaused: false
@@ -114,7 +115,7 @@ describe('familiarStatuses', () => {
   })
 
   it('tallies done today, in review and next up', () => {
-    const [vivi] = run({
+    const [pip] = run({
       jobs: [
         job({ state: 'done', endedAt: NOW - 60_000 }),
         job({ state: 'done', endedAt: YESTERDAY }),
@@ -122,12 +123,12 @@ describe('familiarStatuses', () => {
         job({ state: 'queued', title: 'First' }),
         job({ state: 'queued', title: 'Second' }),
         job({ state: 'parked', title: 'Third' }),
-        job({ familiar: 'cid', state: 'queued' })
+        job({ familiar: 'orin', state: 'queued' })
       ]
     })
-    expect(vivi.tally).toEqual({ doneToday: 1, inReview: 1, nextUp: 3 })
-    expect(vivi.nextUp).toEqual(['First', 'Second'])
-    expect(vivi.lastFinishedAt).toBe(NOW - 5_000)
+    expect(pip.tally).toEqual({ doneToday: 1, inReview: 1, nextUp: 3 })
+    expect(pip.nextUp).toEqual(['First', 'Second'])
+    expect(pip.lastFinishedAt).toBe(NOW - 5_000)
   })
 })
 
@@ -135,7 +136,7 @@ describe('askViews (WS37-11)', () => {
   it('credits a job ask to its job space and a route ask to its card space', () => {
     const j = job({ id: 'jv', spaceId: 'kleron', title: 'Dock tabs', chatId: 'c1', cardId: 'k1' })
     const views = askViews({
-      familiars: [fam('vivi'), fam('cid')],
+      familiars: [fam('pip'), fam('orin')],
       jobs: [j],
       asks: [
         ask({ id: 'a-post', ask: { kind: 'post', jobId: 'jv', target: 'pr 9', draft: 'Hi' } }),
@@ -148,13 +149,13 @@ describe('askViews (WS37-11)', () => {
             spaceId: 'oscine',
             cardId: 'k2',
             title: 'Rewrite onboarding',
-            options: ['cid', 'vivi']
+            options: ['orin', 'pip']
           }
         })
       ]
     })
     expect(views.map((v) => [v.id, v.spaceId, v.familiar?.id ?? null])).toEqual([
-      ['a-post', 'kleron', 'vivi'],
+      ['a-post', 'kleron', 'pip'],
       ['a-route', 'oscine', null]
     ])
     expect(views[0].job).toEqual({
@@ -165,16 +166,16 @@ describe('askViews (WS37-11)', () => {
       cardId: 'k1'
     })
     expect(views[0].label).toBe('Wants to post on pr 9')
-    expect(views[1].options.map((o) => o.id)).toEqual(['cid', 'vivi'])
+    expect(views[1].options.map((o) => o.id)).toEqual(['orin', 'pip'])
   })
 
   it('lists only open asks, the same ones the tiles count', () => {
     const asks = [
       ask({ id: 'open' }),
       ask({ id: 'gone', state: 'done' }),
-      ask({ id: 'cids', familiar: 'cid' })
+      ask({ id: 'cids', familiar: 'orin' })
     ]
-    const views = askViews({ familiars: [fam('vivi'), fam('cid')], jobs: [], asks })
+    const views = askViews({ familiars: [fam('pip'), fam('orin')], jobs: [], asks })
     const tiles = run({ asks })
     expect(views.map((v) => v.id)).toEqual(['open', 'cids'])
     for (const t of tiles) {
@@ -190,7 +191,7 @@ describe('askViews (WS37-11)', () => {
     })
     expect(view.spaceId).toBeNull()
     expect(view.job).toBeNull()
-    expect(view.familiar?.name).toBe('vivi')
+    expect(view.familiar?.name).toBe('pip')
     expect(view.error).toBe('gh failed')
   })
 })
@@ -210,7 +211,7 @@ describe('squadSummary', () => {
 
   const summarize = (patch: Partial<SquadSummaryInput>): SquadSummary =>
     squadSummary({
-      familiars: [fam('vivi'), fam('cid')],
+      familiars: [fam('pip'), fam('orin')],
       jobs: [],
       pauses: { squad: false, familiars: new Set() },
       pausedSince: null,
@@ -237,9 +238,9 @@ describe('squadSummary', () => {
   it('names who waits once the window passes the reserve', () => {
     const s = summarize({
       usage: new Map([['claude', usage(82)]]),
-      jobs: [job({ familiar: 'vivi', state: 'queued' })]
+      jobs: [job({ familiar: 'pip', state: 'queued' })]
     })
-    expect(s.quota?.waiting).toEqual(['vivi'])
+    expect(s.quota?.waiting).toEqual(['pip'])
   })
 
   it('a window past its reset holds no one', () => {
@@ -252,20 +253,20 @@ describe('squadSummary', () => {
     const s = summarize({
       brandOf: () => null,
       usage: new Map([['claude', usage(90)]]),
-      jobs: [job({ familiar: 'vivi', state: 'queued' })]
+      jobs: [job({ familiar: 'pip', state: 'queued' })]
     })
     expect(s.quota).toMatchObject({ brand: 'claude', percentUsed: 90, waiting: [] })
   })
 
   it('counts paid jobs the spent allowance holds', () => {
     const s = summarize({
-      brandOf: (f) => (f.id === 'cid' ? 'openrouter' : 'claude'),
+      brandOf: (f) => (f.id === 'orin' ? 'openrouter' : 'claude'),
       allowance: { spentUsd: 5, capUsd: 5, resetsAt: NOW + 1 },
       jobs: [
-        job({ familiar: 'cid', state: 'queued' }),
-        job({ familiar: 'cid', state: 'parked', parkedBy: 'allowance' }),
-        job({ familiar: 'cid', state: 'queued', spendAllowed: true }),
-        job({ familiar: 'vivi', state: 'queued' })
+        job({ familiar: 'orin', state: 'queued' }),
+        job({ familiar: 'orin', state: 'parked', parkedBy: 'allowance' }),
+        job({ familiar: 'orin', state: 'queued', spendAllowed: true }),
+        job({ familiar: 'pip', state: 'queued' })
       ]
     })
     expect(s.allowance.holding).toBe(2)
@@ -282,9 +283,9 @@ describe('squadSummary', () => {
   })
 
   it('finds the next schedule of a switched-on Familiar', () => {
-    const cid = { ...fam('cid'), triggers: [{ schedule: 'daily 09:00' }] }
+    const orin = { ...fam('orin'), triggers: [{ schedule: 'daily 09:00' }] }
     const off = { ...fam('off', false), triggers: [{ schedule: 'daily 16:00' }] }
-    const s = summarize({ familiars: [fam('vivi'), cid, off], now: Date.UTC(2026, 10, 22, 15) })
-    expect(s.next).toEqual({ familiar: 'cid', at: Date.UTC(2026, 10, 23, 9) })
+    const s = summarize({ familiars: [fam('pip'), orin, off], now: Date.UTC(2026, 10, 22, 15) })
+    expect(s.next).toEqual({ familiar: 'orin', at: Date.UTC(2026, 10, 23, 9) })
   })
 })

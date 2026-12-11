@@ -89,6 +89,9 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - process: `main:stall`, `process:uncaughtException`, `process:unhandledRejection`, `startup`, `console`
 - spaces: `space:open`, `space:show`, `space:hide`, `space:suspend`, `space:close`, `space:restore`
 - git and permissions: `git:repo-unreadable`, `git:repo-recovered`, `git:checkout-confirm`, `permission:denied`
+- trackers: `[trackers]` prefixed console lines (never log credentials, API tokens, or raw auth headers)
+- bug report diagnosis: `[bugReport:diagnosis]` prefixed console lines (workspace preparation and Draft PR creation metadata; carry `issueNumber`, `branch`, `workspacePath`, and `prUrl` in `data`)
+- widgets: `[widgets]`, `[widgets:call]`, and `[widget-backend]` prefixed console lines (carry `widgetId` in `data`; covers discovery, trust revocation, dev links, one-click installer, delegate quotas/cancellation, and companion RPC/MCP process lifecycle; crash-loop, transport, and restart-backoff warnings are budgeted via `createRepeatCollapser` / `createReportBudget`)
 - ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
 - renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`
 - renderer layout and perf: `dock:health`, `chat-zone`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`

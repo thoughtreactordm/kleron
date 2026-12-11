@@ -1,16 +1,26 @@
 import { defineStore } from 'pinia'
-import { ref, computed, markRaw, watch } from 'vue'
+import { ref, computed, markRaw, toRaw, watch, nextTick } from 'vue'
 import type { Component } from 'vue'
 import {
-  widgetOrigin,
+  widgetFrameOrigin,
+  widgetHasMcpBackend,
   type WidgetApprovalStatus,
+  type WidgetBackendEvent,
+  type WidgetBackendStatus,
+  type WidgetBackendStatusEvent,
   type WidgetCallResult,
+  type WidgetContextCardPayload,
+  type WidgetDevLink,
+  type WidgetDevLinkRequest,
   type WidgetDiscoveryResult,
   type WidgetManifest,
+  type WidgetMcpStatus,
+  type WidgetMcpStatusEvent,
   type WidgetPanelParams,
   type WidgetProjectInfo,
   type WidgetTheme
 } from '@shared/widgets'
+import { validateWidgetContextCardPayload } from '@shared/widgetPolicy'
 import type { ContextCard } from '@shared/contextCards'
 import type { ModelChangedEvent, ModelRecord } from '@shared/projectModel'
 import { isForSpace, type SpaceId } from '@shared/spaces'
@@ -22,6 +32,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 // A cycle (openSettingsAt → layout store → this store), but a safe one: none of
 // them touches the others at module load, only inside functions.
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { useAppStore } from './app'
+import { useChatStore } from './chat'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -50,6 +62,11 @@ export interface WidgetInstance {
    * another space shows.
    */
   project?: WidgetProjectInfo
+  /**
+   * A dev-linked widget (`widgets.devMode`, WS55-4): either a watched local
+   * build folder (`dist/`) or a local Vite dev server (HMR).
+   */
+  devLink?: WidgetDevLink
 }
 
 export interface WidgetApi {
@@ -64,6 +81,8 @@ export interface SkippedWidget {
   reason: string
   /** Set when the folder is a project widget's (W4). */
   project?: WidgetProjectInfo
+  /** Set when this skipped widget came from a dev link (WS55-4). */
+  devLink?: WidgetDevLink
 }
 
 export interface BuiltinWidgetOptions {
@@ -99,6 +118,8 @@ interface Frame {
   widgetId: string
   manifest: WidgetManifest
   iframe: HTMLIFrameElement
+  /** Exact origin this iframe loads from and exchanges postMessages with. */
+  origin: string
   /** The panel showing this frame; null for a shared frame with no panel. */
   panelId: string | null
   params: WidgetPanelParams
@@ -115,6 +136,8 @@ interface Frame {
   frozen: boolean
   /** A model change arrived while frozen: re-read on thaw. */
   missedChange: boolean
+  /** Commands invoked while the frame was still loading, flushed on `widget:ready`. */
+  pendingCommands: string[]
   ready: boolean
 }
 
@@ -124,13 +147,33 @@ const _frames = new Map<string, Frame>()
 const _sharedPanel = new Map<string, { panelId: string; params: WidgetPanelParams }>()
 
 function isV2(manifest: WidgetManifest): boolean {
-  return manifest.apiVersion === 2
+  return (manifest.apiVersion ?? 0) >= 2
+}
+
+function isV3(manifest: WidgetManifest): boolean {
+  return (manifest.apiVersion ?? 0) >= 3
+}
+
+// `postMessage` uses structured clone, which throws DataCloneError on Vue
+// reactive Proxies (e.g. `backendStatuses.value[id]` or reactive panel params).
+function stripProxies<T>(value: T): T {
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) return raw.map(stripProxies) as unknown as T
+  if (raw && typeof raw === 'object') {
+    const proto = Object.getPrototypeOf(raw)
+    if (proto === Object.prototype || proto === null) {
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(raw)) out[k] = stripProxies(v)
+      return out as T
+    }
+  }
+  return raw
 }
 
 function postToFrame(frame: Frame, msg: Record<string, unknown>): void {
   frame.iframe.contentWindow?.postMessage(
-    { ...msg, widgetId: frame.widgetId },
-    widgetOrigin(frame.widgetId)
+    stripProxies({ ...msg, widgetId: frame.widgetId }),
+    frame.origin
   )
 }
 
@@ -316,23 +359,86 @@ async function dispatchWidgetCall(
   } catch {
     result = { ok: false, error: 'error' }
   }
-  if (result.ok) result = afterCall(frame, name, args, space, result)
+  if (result.ok) result = await afterCall(frame, name, args, space, result)
   frame.iframe.contentWindow?.postMessage(
     { type: 'widget:response', requestId, ...result },
-    widgetOrigin(frame.widgetId)
+    frame.origin
   )
 }
 
+interface ChatDraftPayload {
+  prompt?: string
+  contextCards?: WidgetContextCardPayload[]
+  spaceId?: SpaceId | null
+}
+
+type OpenChatConversation = (
+  conversationId: string,
+  opts?: { spaceId?: SpaceId }
+) => Promise<string>
+
+let _openChatConversation: OpenChatConversation | null = null
+
+/**
+ * Register the layout callback used by `chat.draft` to open/focus the active
+ * chat panel. Injected from `useWidgetCommands` so `stores/widgets.ts` does not
+ * import `stores/layout.ts` (which already imports `stores/widgets.ts`).
+ */
+export function registerWidgetChatOpener(opener: OpenChatConversation | null): void {
+  _openChatConversation = opener
+}
+
+/**
+ * Hand a validated `chat.draft` payload to the active chat composer in the
+ * widget's space: open/focus chat, prefill the prompt, pin any context cards,
+ * and focus the textarea for the user to review and send. Never auto-submits.
+ */
+async function applyChatDraft(
+  frame: Frame,
+  data: ChatDraftPayload | undefined
+): Promise<WidgetCallResult> {
+  if (!data || typeof data.prompt !== 'string') return { ok: false, error: 'invalid payload' }
+  const targetSpaceId = data.spaceId ?? frame.space
+  if (targetSpaceId && shownSpaceId.value !== targetSpaceId) {
+    const shown = await useAppStore().showSpace(targetSpaceId)
+    if (!shown) return { ok: false, error: 'space unavailable' }
+  }
+
+  const chat = useChatStore()
+  const convId =
+    chat.spaceConversationId ?? chat.sortedConversations[0]?.id ?? (await chat.createConversation())
+
+  await _openChatConversation?.(convId, targetSpaceId ? { spaceId: targetSpaceId } : undefined)
+  chat.setDraftFor(convId, data.prompt)
+
+  if (Array.isArray(data.contextCards) && data.contextCards.length > 0) {
+    const contextCards = useContextCardsStore()
+    for (const raw of data.contextCards) {
+      const card = buildWidgetContextCard(frame.manifest, raw)
+      if (card) contextCards.add(card, convId)
+    }
+  }
+
+  await nextTick()
+  const textarea =
+    document.querySelector<HTMLTextAreaElement>(
+      '.dv-active-group textarea[aria-label="Message"]'
+    ) ?? document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
+  textarea?.focus()
+
+  return { ok: true }
+}
+
 // The renderer's half of a granted call: track subscriptions so they can be
-// released and forwarded, and pin a selected record as an `entity` card (W6),
-// built from the record main read, never from what the widget sent.
-function afterCall(
+// released and forwarded, pin a selected record as an `entity` card (W6), and
+// apply `chat.draft` to the active chat composer (WS55-2).
+async function afterCall(
   frame: Frame,
   name: string,
   args: Record<string, unknown>,
   space: SpaceId | null,
   result: Extract<WidgetCallResult, { ok: true }>
-): WidgetCallResult {
+): Promise<WidgetCallResult> {
   const typeId = typeof args.typeId === 'string' ? args.typeId : ''
   if (name === 'model.subscribe' && space === frame.space) frame.subscriptions.add(typeId)
   if (name === 'model.unsubscribe') frame.subscriptions.delete(typeId)
@@ -343,6 +449,9 @@ function afterCall(
       buildEntityCard(data.record, data.type, frame.panelId ?? frame.widgetId)
     )
     return { ok: true, data: data.record.ref }
+  }
+  if (name === 'chat.draft') {
+    return applyChatDraft(frame, result.data as ChatDraftPayload | undefined)
   }
   return result
 }
@@ -376,28 +485,15 @@ let _themeSnapshot: WidgetTheme | null = null
 
 // Push the painted theme into a widget. Sent on `widget:ready` (every load,
 // including a reload after a fallback move) and on every theme change.
-function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
+function postTheme(iframe: HTMLIFrameElement, widgetId: string, origin: string): void {
   _themeSnapshot ??= widgetThemeSnapshot(currentTheme.value, resolvedColorMode.value)
-  iframe.contentWindow?.postMessage(
-    { type: 'host:theme', widgetId, theme: _themeSnapshot },
-    widgetOrigin(widgetId)
-  )
+  iframe.contentWindow?.postMessage({ type: 'host:theme', widgetId, theme: _themeSnapshot }, origin)
 }
 
-// A context card from a widget, validated renderer-side (default granted).
-function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void {
-  if (manifest.permissions?.contextCards === false) return
-  if (!payload || typeof payload !== 'object') return
-  const p = payload as Record<string, unknown>
-  if (
-    typeof p.title !== 'string' ||
-    typeof p.summary !== 'string' ||
-    typeof p.content !== 'string'
-  ) {
-    return
-  }
-
-  const card: ContextCard = {
+function buildWidgetContextCard(manifest: WidgetManifest, payload: unknown): ContextCard | null {
+  const p = validateWidgetContextCardPayload(payload)
+  if (!p) return null
+  return {
     id: crypto.randomUUID(),
     type: 'widget-output',
     title: p.title,
@@ -408,14 +504,19 @@ function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void 
       metadata: {
         widgetId: manifest.id,
         widgetName: manifest.name,
-        ...(p.metadata && typeof p.metadata === 'object' ? p.metadata : {})
+        ...(p.metadata ?? {})
       }
     },
     pinned: true,
     createdAt: Date.now()
   }
+}
 
-  useContextCardsStore().add(card)
+// A context card from a widget, validated renderer-side (default granted).
+function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void {
+  if (manifest.permissions?.contextCards === false) return
+  const card = buildWidgetContextCard(manifest, payload)
+  if (card) useContextCardsStore().add(card)
 }
 
 // APP-SCOPED — no project-close reset. This store is the widget *registry*
@@ -428,6 +529,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   const settings = useSettingsStore()
   const widgets = ref<Record<string, WidgetInstance>>({})
   const skipped = ref<SkippedWidget[]>([])
+  const backendStatuses = ref<Record<string, WidgetBackendStatus>>({})
+  const mcpStatuses = ref<Record<string, WidgetMcpStatus>>({})
 
   const allWidgets = computed<WidgetInstance[]>(() => Object.values(widgets.value))
 
@@ -438,7 +541,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     currentTheme,
     () => {
       _themeSnapshot = null
-      for (const frame of _frames.values()) postTheme(frame.iframe, frame.widgetId)
+      for (const frame of _frames.values()) {
+        if (frame.ready) postTheme(frame.iframe, frame.widgetId, frame.origin)
+      }
     },
     { flush: 'post' }
   )
@@ -449,6 +554,37 @@ export const useWidgetStore = defineStore('widgets', () => {
   window.api.onModelChanged?.(forwardModelChange)
   // kleron_widget_reload (dev mode) saw a manifest change: register the new one.
   window.api.onWidgetsRediscover?.(() => void reloadExternalWidgets())
+
+  // WS55-6: relay companion backend JSON-RPC notifications & status updates to v3 frames.
+  function forwardBackendEvent(payload: WidgetBackendEvent): void {
+    for (const frame of _frames.values()) {
+      if (frame.widgetId !== payload.widgetId || !isV3(frame.manifest) || !frame.ready) continue
+      postToFrame(frame, {
+        type: 'host:backend-event',
+        event: payload.event,
+        payload: payload.payload
+      })
+    }
+  }
+
+  function forwardBackendStatus(payload: WidgetBackendStatusEvent): void {
+    backendStatuses.value[payload.widgetId] = payload.status
+    for (const frame of _frames.values()) {
+      if (frame.widgetId !== payload.widgetId || !isV3(frame.manifest) || !frame.ready) continue
+      postToFrame(frame, {
+        type: 'host:backend-status',
+        status: payload.status
+      })
+    }
+  }
+
+  function handleMcpStatus(payload: WidgetMcpStatusEvent): void {
+    mcpStatuses.value[payload.widgetId] = payload.status
+  }
+
+  window.api.onWidgetsBackendEvent?.(forwardBackendEvent)
+  window.api.onWidgetsBackendStatus?.(forwardBackendStatus)
+  window.api.onWidgetsMcpStatus?.(handleMcpStatus)
 
   // Turning a widget off stops it (timers, listeners, iframe); turning it on
   // starts it again.
@@ -492,7 +628,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   function registerExternal(
     manifest: WidgetManifest,
     approval?: WidgetApprovalStatus,
-    project?: WidgetProjectInfo
+    project?: WidgetProjectInfo,
+    devLink?: WidgetDevLink
   ): void {
     widgets.value[manifest.id] = {
       manifest,
@@ -500,7 +637,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       status: 'suspended',
       source: 'external',
       approval: approval && approval.state !== 'approved' ? approval : undefined,
-      project
+      project,
+      devLink
     }
     if (approval?.state === 'expanded') {
       console.warn(
@@ -561,6 +699,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       params: WidgetPanelParams
       /** A project widget's space (W4): the frame stays scoped to it. */
       spaceId?: SpaceId
+      /** A dev-linked widget's link info (WS55-4): Vite HMR uses its loopback origin. */
+      devLink?: WidgetDevLink
       onReady?: () => void
     }
   ): () => void {
@@ -568,12 +708,17 @@ export const useWidgetStore = defineStore('widgets', () => {
     // origin (bytes + injected SDK served by main), never `srcdoc`. The origin
     // is a real, per-id security origin, so `allow-same-origin` grants the widget
     // its OWN storage while it stays cross-origin to the shell.
+    // WS55-4: a dev-mode Vite HMR widget loads from its single linked loopback
+    // origin (`http://localhost:<port>` / `http://127.0.0.1:<port>`).
     const id = manifest.id
-    const origin = widgetOrigin(id)
+    const origin = widgetFrameOrigin(id, opts.devLink)
 
     const iframe = document.createElement('iframe')
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
+    // Allow JS `submit` handlers (Vue @submit.prevent, React onSubmit, Enter-to-submit);
+    // CSP `form-action 'none'` still blocks real network/navigation form submissions.
+    iframe.sandbox.add('allow-forms')
     iframe.src = `${origin}/`
     iframe.title = `${manifest.name} widget`
 
@@ -581,6 +726,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       widgetId: id,
       manifest,
       iframe,
+      origin,
       panelId: opts.panelId,
       params: opts.params,
       subscriptions: new Set(),
@@ -588,6 +734,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       pinned: !!opts.spaceId,
       frozen: !!opts.spaceId && opts.spaceId !== shownSpaceId.value,
       missedChange: false,
+      pendingCommands: [],
       ready: false
     }
 
@@ -602,9 +749,30 @@ export const useWidgetStore = defineStore('widgets', () => {
         case 'widget:ready': {
           frame.ready = true
           opts.onReady?.()
-          postTheme(iframe, id)
+          postTheme(iframe, id, origin)
           postParams(frame)
           void postSpace(frame)
+          if (isV3(manifest) && manifest.backend && manifest.permissions?.['backend.process']) {
+            const knownStatus = backendStatuses.value[id]
+            if (knownStatus) {
+              postToFrame(frame, { type: 'host:backend-status', status: knownStatus })
+            } else {
+              void refreshBackendStatus(id).then((status) => {
+                if (status && frame.ready) {
+                  postToFrame(frame, { type: 'host:backend-status', status })
+                }
+              })
+            }
+            if (widgetHasMcpBackend(manifest.backend) && !mcpStatuses.value[id]) {
+              void refreshMcpStatus(id)
+            }
+          }
+          if (frame.pendingCommands.length > 0) {
+            const queued = frame.pendingCommands.splice(0)
+            for (const cmd of queued) {
+              postToFrame(frame, { type: 'host:command', command: cmd, id: cmd })
+            }
+          }
           return
         }
         case 'widget:setData': {
@@ -679,6 +847,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       panelId: _sharedPanel.get(id)?.panelId ?? null,
       params: _sharedPanel.get(id)?.params ?? {},
       spaceId: w.project?.spaceId,
+      devLink: w.devLink,
       onReady: () => {
         window.clearTimeout(readyTimer)
         const current = widgets.value[id]
@@ -709,7 +878,8 @@ export const useWidgetStore = defineStore('widgets', () => {
         shared: false,
         panelId,
         params,
-        spaceId: w.project?.spaceId
+        spaceId: w.project?.spaceId,
+        devLink: w.devLink
       })
     )
   }
@@ -744,16 +914,20 @@ export const useWidgetStore = defineStore('widgets', () => {
   }
 
   /**
-   * Deliver a manifest command (trigger `action`, `menu` item) to a running
-   * external widget's `kleron.onCommand` handler (its shared frame).
+   * Deliver a manifest command (trigger `action`, `menu` item, or v3 palette
+   * command) to an external widget's `kleron.onCommand` handler (its shared
+   * frame). Starts the widget if it is enabled and not running yet, and queues
+   * the command if the iframe has not reported `widget:ready` yet.
    */
   function sendCommand(widgetId: string, command: string): void {
-    const iframe = _iframes.get(widgetId)
-    if (!iframe) return
-    iframe.contentWindow?.postMessage(
-      { type: 'host:command', widgetId, command },
-      widgetOrigin(widgetId)
-    )
+    if (!_frames.has(widgetId)) start(widgetId)
+    const frame = _frames.get(widgetId)
+    if (!frame) return
+    if (!frame.ready) {
+      frame.pendingCommands.push(command)
+      return
+    }
+    postToFrame(frame, { type: 'host:command', command, id: command })
   }
 
   /**
@@ -786,12 +960,13 @@ export const useWidgetStore = defineStore('widgets', () => {
           id: result.id,
           name: result.name ?? result.id,
           reason,
-          project: result.project
+          project: result.project,
+          devLink: result.devLink
         })
         continue
       }
       if (widgets.value[result.manifest.id]) continue
-      registerExternal(result.manifest, result.approval, result.project)
+      registerExternal(result.manifest, result.approval, result.project, result.devLink)
     }
     promptTrust(results)
   }
@@ -800,10 +975,11 @@ export const useWidgetStore = defineStore('widgets', () => {
   function discoveryKey(
     manifest: WidgetManifest,
     approval: WidgetApprovalStatus | undefined,
-    project: WidgetProjectInfo | undefined
+    project: WidgetProjectInfo | undefined,
+    devLink: WidgetDevLink | undefined
   ): string {
     const pending = approval && approval.state !== 'approved' ? approval : undefined
-    return JSON.stringify([manifest, pending ?? null, project?.hash ?? null])
+    return JSON.stringify([manifest, pending ?? null, project?.hash ?? null, devLink ?? null])
   }
 
   /**
@@ -830,8 +1006,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       const result = next.get(w.manifest.id)
       if (
         !result ||
-        discoveryKey(result.manifest!, result.approval, result.project) !==
-          discoveryKey(w.manifest, w.approval, w.project)
+        discoveryKey(result.manifest!, result.approval, result.project, result.devLink) !==
+          discoveryKey(w.manifest, w.approval, w.project, w.devLink)
       ) {
         unregister(w.manifest.id)
       }
@@ -911,6 +1087,63 @@ export const useWidgetStore = defineStore('widgets', () => {
   // Project widgets come and go with their spaces, and with their folders.
   window.api.onSpaceLiveChanged?.(() => void syncExternalWidgets())
   window.api.onWidgetsChanged?.(() => void syncExternalWidgets())
+  // WS55-4: a watched dev build folder rebuilt on disk — re-sync and reload its frame(s).
+  window.api.onWidgetsDevReload?.((widgetId) => void handleDevReload(widgetId))
+
+  async function handleDevReload(widgetId: string): Promise<void> {
+    const before = widgets.value[widgetId]
+    const prevKey = before
+      ? discoveryKey(before.manifest, before.approval, before.project, before.devLink)
+      : null
+    await syncExternalWidgets()
+    const after = widgets.value[widgetId]
+    if (!after || after.source !== 'external') return
+    const nextKey = discoveryKey(after.manifest, after.approval, after.project, after.devLink)
+    // If syncExternalWidgets already restarted the widget due to a manifest change, don't double-reload.
+    if (prevKey !== nextKey) return
+    // Restart the shared frame (and any multi-instance frames) so fresh assets load from disk.
+    const instances: Array<{ panelId: string; params: WidgetPanelParams }> = []
+    for (const [key, frame] of _frames) {
+      if (frame.widgetId === widgetId && key !== widgetId && frame.panelId) {
+        instances.push({ panelId: frame.panelId, params: frame.params })
+      }
+    }
+    for (const inst of instances) stopInstance(inst.panelId)
+    stop(widgetId)
+    start(widgetId)
+    for (const inst of instances) startInstance(inst.panelId, widgetId, inst.params)
+  }
+
+  /** Link a local watched `dist/` folder or Vite HMR dev server (WS55-4). */
+  async function linkDevWidget(req: WidgetDevLinkRequest): Promise<WidgetDevLink | null> {
+    try {
+      const link = await window.api.widgetsLinkDev(req)
+      await syncExternalWidgets()
+      toggleWidget(link.id, true)
+      return link
+    } catch (error) {
+      notifyError({
+        title: 'Could not link dev widget',
+        error
+      })
+      return null
+    }
+  }
+
+  /** Unlink a dev widget and stop its watcher (WS55-4). */
+  async function unlinkDevWidget(id: string): Promise<boolean> {
+    try {
+      const removed = await window.api.widgetsUnlinkDev(id)
+      await syncExternalWidgets()
+      return removed
+    } catch (error) {
+      notifyError({
+        title: 'Could not unlink dev widget',
+        error
+      })
+      return false
+    }
+  }
 
   /**
    * The consent step (W5): record the user's approval of `permissions` (the
@@ -938,7 +1171,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     const result = results.find((r) => r.id === widgetId)
     unregister(widgetId)
     if (result?.ok && result.manifest) {
-      registerExternal(result.manifest, result.approval, result.project)
+      registerExternal(result.manifest, result.approval, result.project, result.devLink)
     }
     toggleWidget(widgetId, true)
     return true
@@ -956,9 +1189,58 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
   }
 
+  /** Query a widget companion backend's current lifecycle state (WS55-6). */
+  async function refreshBackendStatus(widgetId: string): Promise<WidgetBackendStatus | null> {
+    if (!window.api.widgetsBackendStatus) return null
+    try {
+      const status = await window.api.widgetsBackendStatus(widgetId)
+      backendStatuses.value[widgetId] = status
+      return status
+    } catch {
+      // transient lookup error: keep existing cached status
+      return null
+    }
+  }
+
+  /** Query a widget companion MCP server's current lifecycle state (WS55-7). */
+  async function refreshMcpStatus(widgetId: string): Promise<WidgetMcpStatus | null> {
+    if (!window.api.widgetsMcpStatus) return null
+    try {
+      const status = await window.api.widgetsMcpStatus(widgetId)
+      mcpStatuses.value[widgetId] = status
+      return status
+    } catch {
+      // transient lookup error: keep existing cached status
+      return null
+    }
+  }
+
+  /** Restart a widget's companion backend process (WS55-6). Reports its own failure. */
+  async function restartWidgetBackend(widgetId: string): Promise<WidgetBackendStatus | null> {
+    const name = widgets.value[widgetId]?.manifest.name ?? widgetId
+    try {
+      const status = await window.api.widgetsRestartBackend(widgetId)
+      backendStatuses.value[widgetId] = status
+      useToast().add({
+        title: `Restarted "${name}" backend`,
+        icon: 'i-lucide-rotate-cw',
+        color: 'success'
+      })
+      return status
+    } catch (error) {
+      notifyError({
+        title: `Could not restart "${name}" backend`,
+        error
+      })
+      return null
+    }
+  }
+
   function unregister(widgetId: string): void {
     stop(widgetId)
     _builtinSetups.delete(widgetId)
+    delete backendStatuses.value[widgetId]
+    delete mcpStatuses.value[widgetId]
     delete widgets.value[widgetId]
   }
 
@@ -985,6 +1267,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   return {
     widgets,
     skipped,
+    backendStatuses,
+    mcpStatuses,
     openWidgetsFolder,
     allWidgets,
     activeWidgets,
@@ -1000,7 +1284,12 @@ export const useWidgetStore = defineStore('widgets', () => {
     loadExternalWidgets,
     reloadExternalWidgets,
     syncExternalWidgets,
+    linkDevWidget,
+    unlinkDevWidget,
     approveWidget,
+    refreshBackendStatus,
+    refreshMcpStatus,
+    restartWidgetBackend,
     unregister,
     setData,
     toggleWidget,

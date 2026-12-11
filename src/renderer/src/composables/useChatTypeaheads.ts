@@ -98,7 +98,7 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     filter: (item, q) => {
       const lower = q.toLowerCase()
       if (item.kind === 'file') return item.path.toLowerCase().includes(lower)
-      // A Familiar by the start of its id or name, so `!ci` finds Cid.
+      // A Familiar by the start of its id or name, so `!or` finds Orin.
       return (
         item.familiar.id.startsWith(lower) || item.familiar.name.toLowerCase().startsWith(lower)
       )

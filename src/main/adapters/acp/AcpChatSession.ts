@@ -279,6 +279,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           : this.deps.requestDecision,
       // Kleron's own MCP calls skip the card, but a handler sees every call.
       kleronMcpServer: () => (handler ? undefined : entry.link?.mcp?.server.name),
+      // All attached server names (including `widget-<id>` companions) so tool
+      // names parse accurately while only `kleron` is ever treated as own-MCP.
+      mcpServers: () => this.attachedMcpServerNames(entry.link?.mcp ?? null),
       toolGate,
       log: (event, meta) => this.log(event, conversationId, meta)
     })
@@ -649,7 +652,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     entry.roots = acpAllowedRoots(entry.cwd, extraDirs)
     const common: AcpSessionParams = {
       cwd: entry.cwd,
-      mcpServers: link.mcp ? [link.mcp.server] : [],
+      mcpServers: link.mcp ? [link.mcp.server, ...(link.mcp.extraServers ?? [])] : [],
       ...(extraDirs.length ? { additionalDirectories: extraDirs } : {})
     }
 
@@ -813,6 +816,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const mcp = link.mcp
     link.mcp = null
     mcp?.release()
+  }
+
+  private attachedMcpServerNames(mcp: AcpMcpAttachment | null): string[] | undefined {
+    if (!mcp) return undefined
+    return [mcp.server.name, ...(mcp.extraServers?.map((s) => s.name) ?? [])]
   }
 
   /**
@@ -1033,7 +1041,20 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return
     }
     if (entry.turn || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
-      const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
+      const resolveMcpResult = this.deps.resolveMcpResult
+      const mcpServers = this.attachedMcpServerNames(entry.link?.mcp ?? null)
+      const ctx = {
+        cwd: entry.cwd,
+        dialect: this.profile.dialect,
+        ...(mcpServers && { mcpServers }),
+        ...(resolveMcpResult && {
+          resolveMcpResult: (
+            serverName: string,
+            toolName: string,
+            input: Record<string, unknown>
+          ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
+        })
+      }
       for (const event of normalizeAcpUpdate(update, entry.events, ctx)) {
         this.emit(entry, event)
       }

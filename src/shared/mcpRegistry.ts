@@ -1,5 +1,6 @@
-export type McpLibraryClient = 'claude' | 'codex'
+export type McpLibraryClient = 'claude' | 'codex' | 'widget'
 export type McpLibraryScope = 'project' | 'user'
+export type McpManagedStatus = 'stopped' | 'starting' | 'running' | 'crashed' | 'revoked'
 
 export interface McpLibraryEntry {
   id: string
@@ -14,6 +15,16 @@ export interface McpLibraryEntry {
   enabled?: boolean
   /** The config file that defines it, `~`-relative for display (`.mcp.json`, `~/.claude.json`). */
   source: string
+  /** Unambiguous attribution for Kleron-managed widget MCP servers (`widget:<id>`). */
+  attribution?: string
+  /** Owning widget id when `client === 'widget'`. */
+  widgetId?: string
+  /** Owning widget display name when `client === 'widget'`. */
+  widgetName?: string
+  /** Live lifecycle status for Kleron-managed widget companion MCP servers. */
+  status?: McpManagedStatus
+  /** Error detail when `status === 'crashed'`. */
+  statusError?: string
 }
 
 export type McpLibraryResult =

@@ -12,6 +12,8 @@
 //    bound to another space takes `new WikiService(() => root)`. Worktree
 //    agents never write the vault into their worktrees.
 //  - Writes are atomic (tmp in the same dir, then rename).
+//  - I/O is async (fs.promises). Writes queue per PM root (`serialByKey`), so
+//    two edits to one doc can't interleave and lose one; reads don't queue.
 //  - A wiki doc's filename (`name`) is its stable link identity and is NEVER
 //    renamed on a title edit — unlike a card, whose file is owned by Kanban.
 //  - Unknown frontmatter keys round-trip verbatim (`doc.extra`).
@@ -28,14 +30,16 @@
 // the instance and is dropped when that instance resolves another root.
 // =============================================================================
 
-import fs from 'fs'
+import fs from 'fs/promises'
+import type { Dirent } from 'fs'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
-import { ulid } from 'ulid'
 import { getPmRoot } from './projectState'
 import { KanbanService } from './KanbanService'
 import { archiveFile } from './archiveFile'
-import { KLERON_DIR, KANBAN_CARDS_DIR } from '../../shared/kanban'
+import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
+import { createKeyedSerial } from '../util/serialByKey'
+import { KLERON_DIR, KANBAN_CARDS_DIR, type KanbanCard } from '../../shared/kanban'
 import {
   WIKI_DIR,
   PERSONAL_WIKI_FOLDER,
@@ -74,6 +78,15 @@ type LinkCache = Map<string, CacheEntry>
  */
 const sharedCaches = new Map<string, LinkCache | null>()
 
+/**
+ * Bumped per root whenever its index is dropped, so a rebuild that started
+ * before the drop doesn't store what it read (it may have missed the change).
+ */
+const cacheGenerations = new Map<string, number>()
+
+/** Vault writes, queued per PM root across every instance bound to it. */
+const serialByRoot = createKeyedSerial()
+
 /** A WikiWatcher now keeps `root` fresh: share its link cache (pmWatchers.ts). */
 export function shareLinkCache(root: string): void {
   if (!sharedCaches.has(root)) sharedCaches.set(root, null)
@@ -104,8 +117,18 @@ export class WikiService {
 
   private storeIndex(cache: LinkCache | null): void {
     const root = this.root()
+    if (!cache) cacheGenerations.set(root, this.generation() + 1)
     if (sharedCaches.has(root)) sharedCaches.set(root, cache)
     else this.own = cache ? { root, cache } : null
+  }
+
+  private generation(): number {
+    return cacheGenerations.get(this.root()) ?? 0
+  }
+
+  /** Run a write after every earlier one on this root has finished. */
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    return serialByRoot(this.root(), task)
   }
 
   // ── Path helpers ───────────────────────────────────────────────────────────
@@ -149,78 +172,93 @@ export class WikiService {
   // ── Initialization ─────────────────────────────────────────────────────────
 
   /** True when the vault directory exists. */
-  isInitialized(): boolean {
+  async isInitialized(): Promise<boolean> {
+    let dir: string
     try {
-      return fs.existsSync(this.vaultDir())
+      dir = this.vaultDir()
     } catch {
-      // existsSync only throws on a bad path argument: not initialized
+      // no project open: not initialized
       return false
     }
+    return (await statOrNull(dir)) !== null
   }
 
   /** Lazily create the vault on first write (never on read), like the board. */
-  private ensureVault(): void {
-    fs.mkdirSync(this.vaultDir(), { recursive: true })
+  private async ensureVault(): Promise<void> {
+    await fs.mkdir(this.vaultDir(), { recursive: true })
   }
 
   /**
    * Before a write under `personal/`, give that folder a `*` ignore file, so
    * the owner's own docs never reach git. An ignore file already there is kept.
    */
-  private ensurePersonalIgnored(abs: string): void {
+  private async ensurePersonalIgnored(abs: string): Promise<void> {
     if (this.nameForPath(abs).split('/')[0] !== PERSONAL_WIKI_FOLDER) return
     const dir = path.join(this.vaultDir(), PERSONAL_WIKI_FOLDER)
-    fs.mkdirSync(dir, { recursive: true })
-    const ignore = path.join(dir, '.gitignore')
-    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
+    await fs.mkdir(dir, { recursive: true })
+    try {
+      // 'wx' leaves an ignore file that's already there untouched
+      await fs.writeFile(path.join(dir, '.gitignore'), '*\n', { flag: 'wx' })
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
   }
 
   /** Create the vault up front (Settings → Wiki → Auto-Create Vault). Idempotent. */
-  init(): void {
-    this.ensureVault()
+  async init(): Promise<void> {
+    return this.ensureVault()
   }
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
 
   /** All wiki docs, sorted by title (case-insensitive). Empty before the vault exists. */
-  list(): WikiDoc[] {
-    if (!this.isInitialized()) return []
-    const docs: WikiDoc[] = []
-    for (const abs of walkMarkdown(this.vaultDir())) {
-      try {
-        docs.push(this.parseDocFile(abs))
-      } catch {
-        // Skip unparseable files rather than failing the whole listing.
-      }
-    }
+  async list(): Promise<WikiDoc[]> {
+    if (!(await this.isInitialized())) return []
+    const parsed = await Promise.all(
+      (await walkMarkdown(this.vaultDir())).map((abs) =>
+        this.parseDocFile(abs).catch(() => {
+          // Skip unparseable files rather than failing the whole listing.
+          return null
+        })
+      )
+    )
+    const docs = parsed.filter((doc): doc is WikiDoc => doc !== null)
     return docs.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
   }
 
   /** A single doc by vault-relative name, or null if it does not exist. */
-  read(name: string): WikiDoc | null {
+  async read(name: string): Promise<WikiDoc | null> {
     const abs = this.vaultPathFor(name)
-    if (!fs.existsSync(abs)) return null
     try {
-      return this.parseDocFile(abs)
+      return await this.parseDocFile(abs)
     } catch {
-      // unparseable doc reads as missing, same as list() skipping it
+      // missing, or unparseable: reads as missing, same as list() skipping it
       return null
     }
   }
 
   /** Create a doc; auto-creates the vault on first write. Throws if it already exists. */
-  create(input: WikiDocCreate): WikiDoc {
+  async create(input: WikiDocCreate): Promise<WikiDoc> {
     const title = input.title?.trim()
     if (!title) throw new Error('A wiki document title is required.')
 
     const name = input.name?.trim() ? this.normalizeName(input.name) : slugify(title)
     const abs = this.vaultPathFor(name)
-    if (fs.existsSync(abs)) {
+    return this.serial(() => this.createNow(input, title, name, abs))
+  }
+
+  private async createNow(
+    input: WikiDocCreate,
+    title: string,
+    name: string,
+    abs: string
+  ): Promise<WikiDoc> {
+    if (await statOrNull(abs)) {
       throw new Error(`A wiki document named "${name}" already exists.`)
     }
 
-    this.ensureVault()
-    this.ensurePersonalIgnored(abs)
+    await this.ensureVault()
+    await this.ensurePersonalIgnored(abs)
     const now = new Date().toISOString()
     const doc: WikiDoc = {
       name,
@@ -230,16 +268,20 @@ export class WikiService {
       updated: now,
       extra: { ...input.extra }
     }
-    atomicWrite(abs, serializeDoc(doc))
-    this.indexFile(abs)
+    await atomicWrite(abs, serializeDoc(doc))
+    await this.indexFile(abs)
     return doc
   }
 
   /** Patch a doc's title/body. The filename (`name`) is immutable so links stay valid. */
-  update(name: string, patch: WikiDocUpdate): WikiDoc {
+  async update(name: string, patch: WikiDocUpdate): Promise<WikiDoc> {
     const abs = this.vaultPathFor(name)
-    if (!fs.existsSync(abs)) throw new Error(`No wiki document named "${name}".`)
-    const doc = this.parseDocFile(abs)
+    return this.serial(() => this.updateNow(name, abs, patch))
+  }
+
+  private async updateNow(name: string, abs: string, patch: WikiDocUpdate): Promise<WikiDoc> {
+    if (!(await statOrNull(abs))) throw new Error(`No wiki document named "${name}".`)
+    const doc = await this.parseDocFile(abs)
     const beforeSignature = docContentSignature(doc)
 
     if (patch.title !== undefined) {
@@ -257,9 +299,9 @@ export class WikiService {
     }
     doc.updated = new Date().toISOString()
 
-    this.ensurePersonalIgnored(abs)
-    atomicWrite(abs, serializeDoc(doc))
-    this.indexFile(abs)
+    await this.ensurePersonalIgnored(abs)
+    await atomicWrite(abs, serializeDoc(doc))
+    await this.indexFile(abs)
     return doc
   }
 
@@ -268,34 +310,42 @@ export class WikiService {
    * is set, the file is soft-deleted into `.kleron/wiki/.arch/` instead of being
    * unlinked; the doc is dropped from the link index either way.
    */
-  delete(name: string, opts?: { archive?: boolean }): boolean {
+  async delete(name: string, opts?: { archive?: boolean }): Promise<boolean> {
     const abs = this.vaultPathFor(name)
-    if (!fs.existsSync(abs)) return false
-    try {
-      if (opts?.archive) archiveFile(abs)
-      else fs.unlinkSync(abs)
-      this.removeFile(abs)
-      return true
-    } catch (err) {
-      console.error('[wiki:delete] could not delete or archive doc', { path: abs }, err)
-      return false
-    }
+    return this.serial(async () => {
+      if (!(await statOrNull(abs))) return false
+      try {
+        if (opts?.archive) await archiveFile(abs)
+        else await fs.unlink(abs)
+        this.removeFile(abs)
+        return true
+      } catch (err) {
+        console.error('[wiki:delete] could not delete or archive doc', { path: abs }, err)
+        return false
+      }
+    })
   }
 
   // ── Link index ───────────────────────────────────────────────────────────────
 
   /** Build (or return) the node/body cache spanning wiki docs + board cards. */
-  private ensureCache(): LinkCache {
+  private async ensureCache(): Promise<LinkCache> {
     const cached = this.cachedIndex()
     if (cached) return cached
+    const generation = this.generation()
+    const [docs, cards] = await Promise.all([this.list(), this.cardEntries()])
+    // Another caller's build finished first: share it.
+    const raced = this.cachedIndex()
+    if (raced) return raced
     const cache: LinkCache = new Map()
-    for (const doc of this.list()) {
+    for (const doc of docs) {
       cache.set(`wiki:${doc.name}`, { node: this.wikiNode(doc), body: doc.body })
     }
-    for (const entry of this.cardEntries()) {
+    for (const entry of cards) {
       cache.set(entry.node.id, entry)
     }
-    this.storeIndex(cache)
+    // Dropped mid-build: use what was read for this call, but don't keep it.
+    if (this.generation() === generation) this.storeIndex(cache)
     return cache
   }
 
@@ -309,15 +359,12 @@ export class WikiService {
    * watcher calls this on every add/change so the index never needs a full
    * rescan. A vanished file is removed.
    */
-  indexFile(absPath: string): void {
-    const cache = this.ensureCache()
+  async indexFile(absPath: string): Promise<void> {
     const id = this.idForPath(absPath)
     if (!id) return
-    if (!fs.existsSync(absPath)) {
-      cache.delete(id)
-      return
-    }
-    const entry = this.entryForPath(absPath)
+    const cache = await this.ensureCache()
+    // A vanished or unreadable file has no entry, so it leaves the index.
+    const entry = await this.entryForPath(absPath)
     if (entry) cache.set(id, entry)
     else cache.delete(id)
   }
@@ -325,33 +372,38 @@ export class WikiService {
   /** Drop a deleted file's node from the index. */
   removeFile(absPath: string): void {
     const cache = this.cachedIndex()
-    if (!cache) return
+    if (!cache) {
+      // A build in flight may already have read this file: don't let it be kept.
+      if (this.idForPath(absPath)) cacheGenerations.set(this.root(), this.generation() + 1)
+      return
+    }
     const id = this.idForPath(absPath)
     if (id) cache.delete(id)
   }
 
   /** Re-index every board card (the WikiWatcher hook for `kanban:changed`). */
-  reindexCards(): void {
-    const cache = this.ensureCache()
+  async reindexCards(): Promise<void> {
+    const cache = await this.ensureCache()
+    const entries = await this.cardEntries()
     for (const id of [...cache.keys()]) {
       if (id.startsWith('card:')) cache.delete(id)
     }
-    for (const entry of this.cardEntries()) cache.set(entry.node.id, entry)
+    for (const entry of entries) cache.set(entry.node.id, entry)
   }
 
   /** Condensed node list for autocomplete: `{ name, title, kind }`. */
-  getIndex(): WikiIndexEntry[] {
-    return this.nodes().map((n) => ({ name: n.name, title: n.title, kind: n.kind }))
+  async getIndex(): Promise<WikiIndexEntry[]> {
+    return (await this.nodes()).map((n) => ({ name: n.name, title: n.title, kind: n.kind }))
   }
 
   /** Resolve a single link target through the precedence tiers. */
-  resolveLink(target: string): WikiResolveResult {
-    return this.resolveTarget(target, this.nodes())
+  async resolveLink(target: string): Promise<WikiResolveResult> {
+    return this.resolveTarget(target, await this.nodes())
   }
 
   /** Source nodes (with their link occurrences) that link to `target`. */
-  getBacklinks(target: string): WikiBacklink[] {
-    const cache = this.ensureCache()
+  async getBacklinks(target: string): Promise<WikiBacklink[]> {
+    const cache = await this.ensureCache()
     const nodes = [...cache.values()].map((e) => e.node)
     const targetNode = this.findNode(target, nodes)
     if (!targetNode) return []
@@ -368,8 +420,8 @@ export class WikiService {
   }
 
   /** Full forward/reverse/broken link maps across the whole graph. */
-  buildLinkIndex(): WikiLinkIndex {
-    const cache = this.ensureCache()
+  async buildLinkIndex(): Promise<WikiLinkIndex> {
+    const cache = await this.ensureCache()
     const nodes = [...cache.values()].map((e) => e.node)
     const outlinks: Record<string, string[]> = {}
     const backlinks: Record<string, string[]> = {}
@@ -396,12 +448,12 @@ export class WikiService {
   // ── Search ───────────────────────────────────────────────────────────────────
 
   /** Scored title + content search over the vault (no external dependency). */
-  search(query: string): WikiSearchResult[] {
+  async search(query: string): Promise<WikiSearchResult[]> {
     const terms = searchTerms(query)
     if (!terms.length) return []
 
     const results: WikiSearchResult[] = []
-    for (const doc of this.list()) {
+    for (const doc of await this.list()) {
       const { score, excerpt } = scoreTextMatch(doc, terms)
       if (score > 0) results.push({ name: doc.name, title: doc.title, score, excerpt })
     }
@@ -410,8 +462,8 @@ export class WikiService {
 
   // ── Internals: nodes ─────────────────────────────────────────────────────────
 
-  private nodes(): WikiIndexNode[] {
-    return [...this.ensureCache().values()].map((e) => e.node)
+  private async nodes(): Promise<WikiIndexNode[]> {
+    return [...(await this.ensureCache()).values()].map((e) => e.node)
   }
 
   private wikiNode(doc: WikiDoc): WikiIndexNode {
@@ -426,17 +478,17 @@ export class WikiService {
   }
 
   /** Build a {node, body} entry for every board card via the Kanban parser. */
-  private cardEntries(): CacheEntry[] {
-    let cards: ReturnType<KanbanService['listCards']>
+  private async cardEntries(): Promise<CacheEntry[]> {
+    let cards: KanbanCard[]
     try {
-      cards = this.kanban.listCards()
+      cards = await this.kanban.listCards()
     } catch (err) {
       console.warn('[wiki:board-cards] could not list kanban cards for the index', err)
       return []
     }
     const entries: CacheEntry[] = []
     for (const card of cards) {
-      const abs = this.kanban.getCardPath(card.taskId)
+      const abs = await this.kanban.getCardPath(card.taskId)
       const base = abs ? path.basename(abs, '.md') : card.taskId
       entries.push({
         node: {
@@ -471,12 +523,12 @@ export class WikiService {
   }
 
   /** Read a single file into a {node, body} cache entry. */
-  private entryForPath(absPath: string): CacheEntry | null {
+  private async entryForPath(absPath: string): Promise<CacheEntry | null> {
     const abs = path.resolve(absPath)
     const vault = path.resolve(this.vaultDir())
     if (abs.startsWith(vault + path.sep)) {
       try {
-        const doc = this.parseDocFile(abs)
+        const doc = await this.parseDocFile(abs)
         return { node: this.wikiNode(doc), body: doc.body }
       } catch {
         // doc deleted or mid-write while being indexed: skip it (called per changed file)
@@ -485,8 +537,8 @@ export class WikiService {
     }
     const board = path.resolve(this.boardDir())
     if (abs.startsWith(board + path.sep)) {
-      const taskId = this.taskIdForCardPath(abs)
-      const card = this.kanban.getCard(taskId)
+      const taskId = await this.taskIdForCardPath(abs)
+      const card = await this.kanban.getCard(taskId)
       if (!card) return null
       return {
         node: {
@@ -505,9 +557,9 @@ export class WikiService {
   }
 
   /** A card's taskId — frontmatter first, falling back to the filename prefix. */
-  private taskIdForCardPath(absPath: string): string {
+  private async taskIdForCardPath(absPath: string): Promise<string> {
     try {
-      const { data } = parseFrontmatter(fs.readFileSync(absPath, 'utf8'))
+      const { data } = parseFrontmatter(await fs.readFile(absPath, 'utf8'))
       if (typeof data.taskId === 'string') return data.taskId
     } catch {
       // Fall back to the filename prefix below.
@@ -557,8 +609,8 @@ export class WikiService {
 
   // ── Internals: parsing ───────────────────────────────────────────────────────
 
-  private parseDocFile(absPath: string): WikiDoc {
-    const raw = fs.readFileSync(absPath, 'utf8')
+  private async parseDocFile(absPath: string): Promise<WikiDoc> {
+    const raw = await fs.readFile(absPath, 'utf8')
     const { data, content } = parseFrontmatter(raw)
     const fm = data as Record<string, unknown>
 
@@ -569,14 +621,9 @@ export class WikiService {
 
     const name = this.nameForPath(absPath)
     const body = content.replace(/^\n+/, '').replace(/\s+$/, '')
-    const fallbackTime = (() => {
-      try {
-        return fs.statSync(absPath).mtime.toISOString()
-      } catch {
-        // file vanished between read and stat: fall back to the current time
-        return new Date().toISOString()
-      }
-    })()
+    // the file vanished between read and stat: fall back to the current time
+    const fallbackTime =
+      (await statOrNull(absPath))?.mtime.toISOString() ?? new Date().toISOString()
 
     return {
       name,
@@ -640,11 +687,11 @@ function hasDotSegment(base: string, abs: string): boolean {
 }
 
 /** Recursively collect absolute paths of every `.md` file under `dir`. */
-function walkMarkdown(dir: string): string[] {
+async function walkMarkdown(dir: string): Promise<string[]> {
   const out: string[] = []
-  let entries: fs.Dirent[]
+  let entries: Dirent[]
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
+    entries = await fs.readdir(dir, { withFileTypes: true })
   } catch {
     // directory missing or unreadable (e.g. vault removed mid-walk): nothing to collect
     return out
@@ -652,7 +699,7 @@ function walkMarkdown(dir: string): string[] {
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue
     const abs = path.join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...walkMarkdown(abs))
+    if (entry.isDirectory()) out.push(...(await walkMarkdown(abs)))
     else if (entry.isFile() && entry.name.endsWith('.md')) out.push(abs)
   }
   return out
@@ -673,15 +720,6 @@ function slugify(title: string): string {
 function firstHeading(body: string): string | null {
   const m = body.match(/^#{1,2}\s+(.+?)\s*$/m)
   return m ? m[1].trim() : null
-}
-
-/** Write `content` to `filePath` atomically via a same-directory temp + rename. */
-function atomicWrite(filePath: string, content: string): void {
-  const dir = path.dirname(filePath)
-  fs.mkdirSync(dir, { recursive: true })
-  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${ulid()}.tmp`)
-  fs.writeFileSync(tmp, content, 'utf8')
-  fs.renameSync(tmp, filePath)
 }
 
 /** Shared singleton bound to the visible space. Background work binds its own root. */

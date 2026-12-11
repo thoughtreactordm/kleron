@@ -1,5 +1,8 @@
 <template>
-  <div class="flex flex-col gap-1.5">
+  <div
+    class="flex flex-col"
+    :class="listGapClass"
+  >
     <!-- Capped: earlier calls fold behind the toggle; recent and Kleron calls stay -->
     <div
       v-if="hiddenCount > 0"
@@ -42,6 +45,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatDensity } from '@shared/settings/schema'
 import {
   capRoundGroups,
   groupRoundParts,
@@ -61,6 +65,12 @@ const props = defineProps<{
 
 const settingsStore = useSettingsStore()
 const showAll = ref(false)
+const listGapClass = computed(() => {
+  const density = (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy'
+  if (density === 'spacious') return 'gap-3'
+  if (density === 'cozy') return 'gap-2.5'
+  return 'gap-1.5'
+})
 
 // Shared with the previous grouping so settled cards keep their props while
 // the round grows.

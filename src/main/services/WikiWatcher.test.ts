@@ -29,10 +29,10 @@ function createService(): Pick<
   'getIndex' | 'indexFile' | 'invalidate' | 'reindexCards' | 'removeFile'
 > {
   return {
-    getIndex: vi.fn(() => []),
-    indexFile: vi.fn(),
+    getIndex: vi.fn(async () => []),
+    indexFile: vi.fn(async () => {}),
     invalidate: vi.fn(),
-    reindexCards: vi.fn(),
+    reindexCards: vi.fn(async () => {}),
     removeFile: vi.fn()
   }
 }
@@ -41,7 +41,7 @@ describe('WikiWatcher', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('coalesces vault writes and removes into incremental index updates', () => {
+  it('coalesces vault writes and removes into incremental index updates', async () => {
     const fsWatcher = new FakeWatcher()
     const service = createService()
     const notifyChanged = vi.fn()
@@ -64,21 +64,21 @@ describe('WikiWatcher', () => {
     fsWatcher.emit('add', docPath)
     fsWatcher.emit('change', docPath)
     fsWatcher.emit('add', path.join(projectPath, WIKI_DIR, 'ignored.txt'))
-    vi.advanceTimersByTime(149)
+    await vi.advanceTimersByTimeAsync(149)
     expect(service.indexFile).not.toHaveBeenCalled()
 
-    vi.advanceTimersByTime(1)
+    await vi.advanceTimersByTimeAsync(1)
     expect(service.indexFile).toHaveBeenCalledOnce()
     expect(service.indexFile).toHaveBeenCalledWith(docPath)
     expect(notifyChanged).toHaveBeenCalledOnce()
 
     fsWatcher.emit('unlink', docPath)
-    vi.advanceTimersByTime(150)
+    await vi.advanceTimersByTimeAsync(150)
     expect(service.removeFile).toHaveBeenCalledWith(docPath)
     expect(notifyChanged).toHaveBeenCalledTimes(2)
   })
 
-  it('reindexes cards after a debounced kanban change', () => {
+  it('reindexes cards after a debounced kanban change', async () => {
     const fsWatcher = new FakeWatcher()
     const service = createService()
     const notifyChanged = vi.fn()
@@ -99,13 +99,13 @@ describe('WikiWatcher', () => {
     watcher.start('/tmp/wiki-watcher-project')
     onKanbanChanged()
     onKanbanChanged()
-    vi.advanceTimersByTime(150)
+    await vi.advanceTimersByTimeAsync(150)
 
     expect(service.reindexCards).toHaveBeenCalledOnce()
     expect(notifyChanged).toHaveBeenCalledOnce()
   })
 
-  it('discards pending work and unsubscribes when stopped', () => {
+  it('discards pending work and unsubscribes when stopped', async () => {
     const fsWatcher = new FakeWatcher()
     const service = createService()
     const notifyChanged = vi.fn()
@@ -121,7 +121,7 @@ describe('WikiWatcher', () => {
     watcher.start('/tmp/wiki-watcher-project')
     fsWatcher.emit('change', '/tmp/wiki-watcher-project/.kleron/wiki/design.md')
     watcher.stop()
-    vi.advanceTimersByTime(150)
+    await vi.advanceTimersByTimeAsync(150)
 
     expect(fsWatcher.close).toHaveBeenCalledOnce()
     expect(unsubscribe).toHaveBeenCalledOnce()

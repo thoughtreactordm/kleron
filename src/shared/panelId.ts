@@ -10,6 +10,8 @@
  *  - `widget:<widgetId>`    — an external/builtin widget docked as a panel. The
  *    kind is `widget` (one generic `PANEL_METADATA.widget` host) and the widget
  *    id is carried through so restore can re-open the right widget (WS3-4).
+ *  - `kanbanCard:<taskId>`  — a kanban card opened in its own native Dockview
+ *    tab. The kind is `kanbanCard` and the task id is carried through (WS51-4).
  *  - `widget:<widgetId>:<n>` — a further instance of a `singleton: false`
  *    widget (WS3-18, W7). Widget ids never contain a colon.
  *  - `<kind>-<n>`            — a numeric multi-instance panel (`editor-2`).
@@ -37,6 +39,11 @@ export interface ParsedPanelId {
    * non-widget panel.
    */
   widgetId?: string
+  /**
+   * The kanban card taskId, for `kanbanCard:<taskId>` ids only. Absent for
+   * every non-card panel.
+   */
+  taskId?: string
 }
 
 /** Parse a Dockview panel id into its kind, instance id, and optional sub-id. */
@@ -49,6 +56,9 @@ export function parsePanelId(id: string): ParsedPanelId {
     }
     if (prefix === 'widget') {
       return { kind: 'widget', instanceId: id, widgetId: id.slice(colon + 1).split(':')[0] }
+    }
+    if (prefix === 'kanbanCard') {
+      return { kind: 'kanbanCard', instanceId: id, taskId: id.slice(colon + 1) }
     }
   }
   return { kind: id.replace(/-\d+$/, ''), instanceId: id }
@@ -87,6 +97,16 @@ export function isWidgetInstancePanelId(id: string): boolean {
 /** True when `id` names a widget panel (`widget:<widgetId>`). */
 export function isWidgetPanelId(id: string): boolean {
   return parsePanelId(id).kind === 'widget'
+}
+
+/** The canonical Dockview panel id for a kanban card docked as a tab (WS51-4). */
+export function kanbanCardPanelId(taskId: string): string {
+  return `kanbanCard:${taskId}`
+}
+
+/** True when `id` names a docked kanban card panel (`kanbanCard:<taskId>`). */
+export function isKanbanCardPanelId(id: string): boolean {
+  return parsePanelId(id).kind === 'kanbanCard'
 }
 
 /**

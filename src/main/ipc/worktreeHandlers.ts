@@ -12,8 +12,16 @@ import { handleIpc } from './typedIpc'
 export function registerWorktreeHandlers(): void {
   handleIpc(
     'worktree:create',
-    async (_e, opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
-      WorktreeService.createWorktree(opts)
+    async (
+      _e,
+      opts: {
+        projectPath: string
+        agentLabel: string
+        terminalId: string
+        branchName?: string
+        folderPath?: string
+      }
+    ) => WorktreeService.createWorktree(opts)
   )
 
   // `null` when git can't read the repo (reported once through repo health,
@@ -41,13 +49,13 @@ export function registerWorktreeHandlers(): void {
       const result = await WorktreeService.mergeWorktree(
         branchName,
         worktreePath,
-        mergeCommitMessageFor(getCurrentProjectPath(), branchName)
+        await mergeCommitMessageFor(getCurrentProjectPath(), branchName)
       )
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        handleWorktreeMerged(getCurrentProjectPath(), branchName)
+        await handleWorktreeMerged(getCurrentProjectPath(), branchName)
       }
       return result
     }

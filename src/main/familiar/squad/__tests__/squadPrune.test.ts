@@ -46,7 +46,7 @@ beforeEach(() => {
 function job(id: string, state: string, endedAt: number, prState: string | null = null): void {
   db.prepare(
     `INSERT INTO squad_jobs (id, familiar, space_id, trigger, title, brief, branch, state, pr_state, created_at, ended_at)
-     VALUES (?, 'vivi', 's1', '"message"', 't', 'b', 'br', ?, ?, ?, ?)`
+     VALUES (?, 'pip', 's1', '"message"', 't', 'b', 'br', ?, ?, ?, ?)`
   ).run(id, state, prState, endedAt, endedAt)
 }
 
@@ -80,6 +80,7 @@ describe('SquadStore.prune', () => {
   it('drops finished jobs past the window, keeping waiting ones and open PRs', () => {
     job('done-old', 'done', OLD)
     job('taken-old', 'taken-over', OLD)
+    job('cancelled-old', 'cancelled', OLD)
     job('done-recent', 'done', RECENT)
     job('done-open-pr', 'done', OLD, 'open')
     job('stuck-old', 'stuck', OLD)
@@ -129,14 +130,14 @@ describe('SquadStore.prune', () => {
 
   it('keeps the newest brief however old, and a hand-off whose filing job is kept', () => {
     const brief = db.prepare(
-      `INSERT INTO squad_briefs (job_id, familiar, body, at) VALUES (?, 'vivi', 'b', ?)`
+      `INSERT INTO squad_briefs (job_id, familiar, body, at) VALUES (?, 'pip', 'b', ?)`
     )
     brief.run('b1', OLD - 10)
     brief.run('b2', OLD)
     job('filer', 'stuck', OLD)
     const handoff = db.prepare(
       `INSERT INTO squad_handoffs (id, space_id, card_id, familiar, from_job_id, from_label, depth, created_at)
-       VALUES (?, 's1', ?, 'vivi', ?, 'l', 1, ?)`
+       VALUES (?, 's1', ?, 'pip', ?, 'l', 1, ?)`
     )
     handoff.run('h-gone', 'c1', 'gone', OLD)
     handoff.run('h-kept', 'c2', 'filer', OLD)

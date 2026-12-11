@@ -4,6 +4,8 @@
 // path a queued message takes (`useChatSend`), so the turn runs as any chat in
 // that space would: its agent, its cwd, its permission mode. Main hears back as
 // soon as the chat exists; the turn keeps going without it.
+import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -18,9 +20,14 @@ import { useChatSend } from './useChatSend'
  */
 export function pickDispatchAgent(
   available: readonly AgentConfig[],
-  want: { agent?: string; model?: string },
+  want: { agentId?: string; agent?: string; model?: string },
   forBrand: (brand: string) => AgentConfig | null
 ): { agent: AgentConfig | null } | { error: string } {
+  const exactId = want.agentId?.trim()
+  if (exactId) {
+    const direct = available.find((a) => a.id === exactId)
+    if (direct) return { agent: direct }
+  }
   const brandOf = (a: AgentConfig): string => a.brand ?? 'claude'
   const brand = want.agent?.trim().toLowerCase()
   const model = want.model?.trim()
@@ -73,12 +80,19 @@ export function useHubDispatch(): void {
       { kind: space.kind, path: space.path },
       { path: space.pmRoot, name: space.name }
     )
+    const resolvedEffort: ReasoningEffort | null | undefined =
+      request.effort !== undefined
+        ? picked.agent
+          ? clampEffort(request.effort, brandEfforts(picked.agent))
+          : request.effort
+        : undefined
     const id = await chat.createConversation(request.title ?? request.prompt.split('\n')[0], {
       cwd: request.cwd,
       ...(picked.agent ? { agentId: picked.agent.id } : {}),
+      ...(resolvedEffort !== undefined ? { effort: resolvedEffort } : {}),
       spaceId,
       origin: request.origin,
-      // A title the dispatcher chose (a squad job's `Vivi: …`) isn't auto-renamed.
+      // A title the dispatcher chose (a squad job's `Pip: …`) isn't auto-renamed.
       ...(request.title ? { fixedTitle: true } : {})
     })
     // A mode that forces isolation runs it in a worktree whatever was asked.
@@ -109,10 +123,17 @@ export function useHubDispatch(): void {
       chat.agentForBrand(brand as NonNullable<AgentConfig['brand']>)
     )
     if ('error' in picked) return { requestId, ok: false, error: picked.error }
+    const resolvedEffort: ReasoningEffort | null | undefined =
+      request.effort !== undefined
+        ? picked.agent
+          ? clampEffort(request.effort, brandEfforts(picked.agent))
+          : request.effort
+        : undefined
     const id = await chat.createConversation(request.title ?? request.prompt.split('\n')[0], {
       hub: true,
       origin: request.origin,
       ...(picked.agent ? { agentId: picked.agent.id } : {}),
+      ...(resolvedEffort !== undefined ? { effort: resolvedEffort } : {}),
       ...(request.title ? { fixedTitle: true } : {})
     })
     if (request.permissionMode) {

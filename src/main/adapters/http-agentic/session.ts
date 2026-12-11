@@ -27,6 +27,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
+import type { AgentImageBlock } from '../../../shared/agentImages'
 import { FAMILIAR_MIN_CONTEXT_TOKENS } from '../../../shared/familiar/helpers'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
@@ -56,6 +57,7 @@ import {
   getKleronTool,
   isKleronTool,
   kleronToolGateInput,
+  toolRoot,
   type KleronToolContext,
   type KleronToolGateInput
 } from '../../kleron-tools'
@@ -196,7 +198,13 @@ export class HttpAgenticSession {
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
     const scope = chatToolScope({ conversationId, projectRoot: opts.projectRoot })
-    const kleronGate = this.kleronGateFor(capabilities, scope.hub, cwd, conversationId)
+    const kleronGate = this.kleronGateFor(
+      capabilities,
+      scope.hub,
+      cwd,
+      conversationId,
+      toolRoot({ projectRoot: opts.projectRoot, ...scope })
+    )
     const numCtx = opts.toolGate
       ? this.gatedRunContext(brand, model, capabilities, contextLength)
       : undefined
@@ -281,7 +289,8 @@ export class HttpAgenticSession {
     capabilities: AdapterCapabilities,
     hub: boolean,
     cwd: string,
-    conversationId: string
+    conversationId: string,
+    root: string | null
   ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
@@ -291,7 +300,8 @@ export class HttpAgenticSession {
           taskSource: capabilities.taskSource,
           hub,
           cwd,
-          conversationId
+          conversationId,
+          root
         })
       : null
   }
@@ -467,7 +477,7 @@ export class HttpAgenticSession {
   }
 
   /** Append the user message to history and run one turn. */
-  sendUser(conversationId: string, text: string): boolean {
+  sendUser(conversationId: string, text: string, imageBlocks?: AgentImageBlock[]): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
@@ -488,7 +498,10 @@ export class HttpAgenticSession {
     // reached go ahead of this message.
     closeOpenToolCalls(entry.history)
     const content = [...entry.steers.splice(0), text].join('\n\n')
-    entry.history.push({ role: 'user', content })
+    const images = imageBlocks
+      ?.filter((b) => b.type === 'image' && b.source?.type === 'base64' && Boolean(b.source.data))
+      .map((b) => ({ mimeType: b.source.media_type, base64: b.source.data }))
+    entry.history.push({ role: 'user', content, ...(images?.length ? { images } : {}) })
     entry.turnTotals = { inputTokens: 0, outputTokens: 0 }
 
     const controller = new AbortController()
@@ -641,7 +654,8 @@ export class HttpAgenticSession {
       entry.capabilities,
       entry.hub,
       entry.cwd,
-      entry.conversationId
+      entry.conversationId,
+      toolRoot(entry)
     )
     const prompt = this.buildSystemPrompt(
       entry.kleronGate,

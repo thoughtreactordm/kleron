@@ -6,6 +6,8 @@ export function languageFromExt(filepath: string): string {
     js: 'javascript',
     jsx: 'javascript',
     vue: 'html',
+    svelte: 'html',
+    astro: 'html',
     json: 'json',
     md: 'markdown',
     css: 'css',

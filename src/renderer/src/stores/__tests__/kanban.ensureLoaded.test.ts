@@ -62,4 +62,16 @@ describe('kanban ensureLoaded', () => {
     await kanban.ensureLoaded()
     expect(kanban.cardByTaskId('01CARD')).toEqual(card)
   })
+
+  it('deduplicates init() after boot pre-warm without re-fetching or flashing loading', async () => {
+    const kanban = useKanbanStore()
+    await Promise.all([kanban.init(), kanban.init()])
+    expect(mock.api.kanbanGetBoard).toHaveBeenCalledTimes(1)
+    expect(kanban.hasLoaded).toBe(true)
+
+    // Subsequent init() from KanbanPanel.onMounted() reuses the hydrated snapshot.
+    await kanban.init()
+    expect(mock.api.kanbanGetBoard).toHaveBeenCalledTimes(1)
+    expect(kanban.loading).toBe(false)
+  })
 })

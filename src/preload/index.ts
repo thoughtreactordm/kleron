@@ -1,5 +1,4 @@
 import { contextBridge, webUtils } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import { sendSyncIpc } from './ipc'
 import { agentsApi } from './domains/agents'
@@ -89,15 +88,12 @@ const kleron = {
 
 if (process.contextIsolated) {
   try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
     contextBridge.exposeInMainWorld('api', api)
     contextBridge.exposeInMainWorld('kleron', kleron)
   } catch (error) {
     console.error('[preload:expose] contextBridge.exposeInMainWorld failed', error)
   }
 } else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
   // @ts-ignore (define in dts)
   window.api = api
   // @ts-ignore (define in dts)

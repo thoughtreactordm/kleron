@@ -11,8 +11,11 @@ import type { AgentConfig } from '@renderer/types'
 // A conversation whose session is still alive in main, sent to after the
 // composer moved to another model: the next turn has to run on the new one.
 
+const resolveStreamCwdMock = vi.fn(async (opts: { fafo?: boolean }) =>
+  opts.fafo ? '/proj' : '/proj/.claude/worktrees/wt-1'
+)
 vi.mock('@renderer/composables/useKickoff', () => ({
-  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: vi.fn(async () => '/proj') })
+  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: resolveStreamCwdMock })
 }))
 vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),
@@ -50,11 +53,13 @@ describe('useChatSend: sending after the composer model changed', () => {
   let selected: AgentConfig
 
   /** A session alive in main on `agent`, which dies (and says so) when ended. */
-  function liveSessionOn(agent: AgentConfig): void {
+  function liveSessionOn(agent: AgentConfig, fafo?: boolean): void {
     let alive = true
     h.api.claudeStreamIsAlive = vi.fn(async () => alive)
     h.api.claudeStreamGetAgent = vi.fn(async () =>
-      alive ? { brand: agent.brand, model: agent.model } : null
+      alive
+        ? { brand: agent.brand, model: agent.model, ...(fafo !== undefined ? { fafo } : {}) }
+        : null
     )
     h.api.claudeStreamEnd = vi.fn(async () => {
       alive = false
@@ -156,5 +161,67 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined)
+  })
+
+  it('restarts on the live branch when FAFO is toggled on mid-conversation', async () => {
+    selected = { ...OPUS, supportsResume: true }
+    chat.addMessageTo(CONV, {
+      id: 'u0',
+      role: 'user',
+      content: 'worktree question',
+      timestamp: '2026-11-14T00:00:00Z'
+    })
+    chat.addMessageTo(CONV, {
+      id: 'a0',
+      role: 'agent',
+      content: 'worktree answer',
+      timestamp: '2026-11-14T00:00:01Z'
+    })
+    chat.setClaudeSessionId('old-wt-session')
+    liveSessionOn(selected, false)
+    chat.setFafoFor(CONV, true)
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'work on the live branch now'))
+
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: CONV,
+        cwd: '/proj',
+        fafo: true,
+        resumeSessionId: undefined
+      })
+    )
+    const prompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
+    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('worktree answer')
+  })
+
+  it('restarts in a worktree when FAFO is toggled off mid-conversation', async () => {
+    selected = OPUS
+    liveSessionOn(OPUS, true)
+    chat.setFafoFor(CONV, false)
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'isolate this next edit'))
+
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: CONV,
+        cwd: '/proj/.claude/worktrees/wt-1',
+        fafo: false
+      })
+    )
+  })
+
+  it('reuses the live session when FAFO mode is unchanged', async () => {
+    selected = OPUS
+    liveSessionOn(OPUS, true)
+    chat.setFafoFor(CONV, true)
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'keep going'))
+
+    expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamStart).not.toHaveBeenCalled()
   })
 })

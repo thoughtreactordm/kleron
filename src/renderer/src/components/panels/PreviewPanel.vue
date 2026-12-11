@@ -12,7 +12,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            :disabled="!hasActiveSession"
+            :disabled="!hasActiveSession || !canGoBack"
             @click="goBack"
           />
           <IconButton
@@ -21,7 +21,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            :disabled="!hasActiveSession"
+            :disabled="!hasActiveSession || !canGoForward"
             @click="goForward"
           />
           <IconButton
@@ -50,14 +50,18 @@
           />
 
           <!-- Build config dropdown -->
-          <USelect
+          <USelectMenu
             v-model="selectedConfigId"
             aria-label="Run configuration"
             :items="configItems"
             value-key="value"
+            :filter-fields="['label', 'description']"
+            :search-input="{ placeholder: 'Search run configs…' }"
             size="sm"
             variant="outline"
             color="neutral"
+            :content="{ align: 'end' }"
+            :ui="{ content: 'min-w-72', viewport: 'max-h-60' }"
             class="w-40 shrink-0"
           />
 
@@ -321,8 +325,9 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { notifyError } from '@renderer/utils/notifyError'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import {
@@ -386,10 +391,27 @@ const hasActiveSession = computed(
   () => activeSession.value !== null && activeSession.value.status === 'ready'
 )
 
+const navState = computed(() =>
+  activeSession.value ? previewSessionsStore.navigationState(activeSession.value.id) : null
+)
+const canGoBack = computed(() => navState.value?.canGoBack ?? false)
+const canGoForward = computed(() => navState.value?.canGoForward ?? false)
+
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
 const configItems = computed(() =>
-  previewConfigStore.configs.map((c) => ({ label: c.name, value: c.id }))
+  previewConfigStore.configs.map((c) => {
+    const meta: string[] = []
+    if (c.command) meta.push(c.command)
+    if (c.cwd) meta.push(`cwd: ${c.cwd}`)
+    const envCount = c.env ? Object.keys(c.env).length : 0
+    if (envCount > 0) meta.push(`${envCount} env`)
+    return {
+      label: c.name,
+      description: meta.join(' · ') || undefined,
+      value: c.id
+    }
+  })
 )
 
 const projectSupport = computed(() => previewSessionsStore.currentProjectSupport)
@@ -421,7 +443,7 @@ const { resolve: resolveShortcut } = useShortcuts()
 /** Single (non-chord) binding → UDropdownMenu `kbds`, honoring user overrides. */
 function shortcutKbds(action: ShortcutAction): string[] | undefined {
   const binding = resolveShortcut(action)
-  return binding && !binding.includes(' ') ? binding.split('_') : undefined
+  return binding && !binding.includes(' ') ? bindingToKbds(binding) : undefined
 }
 
 const zoomFactor = computed(() => activeSession.value?.zoomFactor ?? 1)
@@ -722,12 +744,24 @@ async function sendPageCommand(what: string, method: string, params?: object): P
   }
 }
 
-function goBack(): Promise<void> {
-  return sendPageCommand('go back', 'Runtime.evaluate', { expression: 'history.back()' })
+async function goBack(): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await window.api.previewGoBack(session.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't go back", error: err })
+  }
 }
 
-function goForward(): Promise<void> {
-  return sendPageCommand('go forward', 'Runtime.evaluate', { expression: 'history.forward()' })
+async function goForward(): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await window.api.previewGoForward(session.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't go forward", error: err })
+  }
 }
 
 function reload(): Promise<void> {
@@ -796,13 +830,23 @@ watch(
   () => activeSession.value?.url,
   (url) => {
     if (url) urlInput.value = url
-  }
+  },
+  { immediate: true }
 )
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-// Classify the folder (web / native / none) for the empty state.
-watch(projectRoot, (root) => void previewSessionsStore.detectSupport(root), { immediate: true })
+// Classify the folder (web / native / none) for the empty state — only while
+// this panel's space is the shown one so a warm background space never
+// overwrites the shown space's detection result, and returning refreshes it.
+const spaceGrid = useSpaceGrid()
+watch(
+  [projectRoot, () => spaceGrid?.shown.value ?? true],
+  ([root, shown]) => {
+    if (shown) void previewSessionsStore.detectSupport(root)
+  },
+  { immediate: true }
+)
 
 // A session showing up (or the folder changing) supersedes a failed start.
 watch(

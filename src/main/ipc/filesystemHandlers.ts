@@ -4,8 +4,7 @@
 // screenshot:saveTempFile.
 // =============================================================================
 // Extracted from src/main/index.ts. Project-root containment goes through
-// checkWithinWorkspace (`gate`), which throws readable errors; the handlers that
-// intentionally bypass it (fs:readDirectory, fs:listAllFiles) still do.
+// checkWithinWorkspace (`gate`), which resolves symlinks and throws readable errors.
 // =============================================================================
 
 import { shell } from 'electron'
@@ -21,7 +20,13 @@ import {
   statOrNull,
   type FileOpsService
 } from '../services/fileOps'
-import type { FileTransferOptions, FsExistsResult } from '../../shared/fileOps'
+import {
+  BINARY_SNIFF_BYTES,
+  MAX_REVIEW_FILE_BYTES,
+  type CappedRead,
+  type FileTransferOptions,
+  type FsExistsResult
+} from '../../shared/fileOps'
 import { handleIpc } from './typedIpc'
 
 // ── Readable errors (WS26-4) ────────────────────────────────────────────────
@@ -76,10 +81,38 @@ async function readOrNull<T>(
 }
 
 /**
- * Every file in `rootDir` the user would consider part of the project, as paths
- * relative to it. Deliberately outside the workspace gate — the file explorer
- * and command palette both browse checkouts the app has not opened as a project.
+ * Read `abs` as utf-8 unless it is binary (a NUL in its first
+ * {@link BINARY_SNIFF_BYTES}, found before reading further) or over
+ * {@link MAX_REVIEW_FILE_BYTES}. The size is checked on the open handle and the read itself stops one byte past the
+ * limit, so a file that grows after the check cannot be read whole.
  */
+async function readCapped(abs: string): Promise<CappedRead> {
+  const handle = await fs.promises.open(abs, 'r')
+  try {
+    if ((await handle.stat()).size > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
+    const chunks: Buffer[] = []
+    let total = 0
+    for (;;) {
+      const buf = Buffer.allocUnsafe(Math.min(1024 * 1024, MAX_REVIEW_FILE_BYTES + 1 - total))
+      const { bytesRead } = await handle.read(buf, 0, buf.length, null)
+      if (bytesRead === 0) break
+      // Binary is judged on the file's first bytes, before reading any more.
+      if (
+        total < BINARY_SNIFF_BYTES &&
+        buf.subarray(0, Math.min(bytesRead, BINARY_SNIFF_BYTES - total)).includes(0)
+      ) {
+        return { status: 'binary' }
+      }
+      total += bytesRead
+      if (total > MAX_REVIEW_FILE_BYTES) return { status: 'too-large' }
+      chunks.push(buf.subarray(0, bytesRead))
+    }
+    return { status: 'ok', content: Buffer.concat(chunks).toString('utf-8') }
+  } finally {
+    await handle.close()
+  }
+}
+
 /** Write base64 `data` to a fresh `<uuid>.<ext>` under `os.tmpdir()/<folder>`; its path. */
 async function writeTempFile(folder: string, ext: string, data: string): Promise<string> {
   const dir = path.join(os.tmpdir(), folder)
@@ -155,11 +188,12 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
 
 export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   handleIpc('fs:readDirectory', async (_event, dirPath: string) => {
-    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
+    const resolved = gate(dirPath, 'read')
+    const entries = await fs.promises.readdir(resolved, { withFileTypes: true })
     return entries
       .map((e) => ({
         name: e.name,
-        path: path.join(dirPath, e.name),
+        path: path.join(resolved, e.name),
         type: (e.isDirectory() ? 'directory' : 'file') as 'directory' | 'file',
         ext: e.isFile() ? path.extname(e.name).slice(1) || undefined : undefined,
         children: undefined
@@ -170,7 +204,10 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
       })
   })
 
-  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
+  handleIpc('fs:listAllFiles', async (_e, rootDir: string) => {
+    const resolved = gate(rootDir, 'list')
+    return listProjectFiles(resolved)
+  })
 
   // Recently-modified project files (WS15 — editor empty state). Same listing as
   // fs:listAllFiles, stat'd and ordered newest-first. The cap is generous
@@ -178,7 +215,8 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   // slices; returning only a handful here would let a run of images or docs
   // starve the list.
   handleIpc('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
-    const files = await listProjectFiles(rootDir)
+    const resolved = gate(rootDir, 'list')
+    const files = await listProjectFiles(resolved)
     const stamped: { path: string; modified: number }[] = []
 
     // Sequential rather than a Promise.all over the whole repo — a large
@@ -186,7 +224,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     // stalls every other fs IPC behind it.
     for (const rel of files) {
       try {
-        const stat = await fs.promises.stat(path.join(rootDir, rel))
+        const stat = await fs.promises.stat(path.join(resolved, rel))
         stamped.push({ path: rel, modified: stat.mtimeMs })
       } catch {
         // Listed but unreadable — a stale index entry or a broken symlink.
@@ -204,6 +242,12 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   handleIpc('fs:readFile', (_event, filePath: string) =>
     readOrNull(filePath, (abs) => fs.promises.readFile(abs, 'utf-8'))
   )
+
+  // fs:readFile for reads nobody asked for (review loads): a file over
+  // MAX_REVIEW_FILE_BYTES comes back as `too-large`, and a binary one as `binary`, without content.
+  handleIpc('fs:readFileCapped', async (_event, filePath: string): Promise<CappedRead> => {
+    return (await readOrNull(filePath, readCapped)) ?? { status: 'missing' }
+  })
 
   // Binary read for media (images/audio/video) — returns the raw bytes as a
   // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses

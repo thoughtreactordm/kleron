@@ -53,8 +53,68 @@
             v-for="menu in menuBar"
             :key="menu.label"
           >
+            <UPopover
+              v-if="menu.label === 'Spaces'"
+              :open="openMenu === 'Spaces'"
+              :modal="false"
+              :content="menuContent"
+              :ui="{ content: 'w-80 p-0 overflow-hidden' }"
+              @update:open="setMenuOpen('Spaces', $event)"
+            >
+              <UButton
+                :ref="(el) => setMenuTrigger(menu.label, el)"
+                :label="menu.label"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :class="openMenu === menu.label ? menuTriggerClass : ''"
+                :ui="{ label: 'font-light text-xs' }"
+              >
+                <template
+                  v-if="menu.count"
+                  #trailing
+                >
+                  <UBadge
+                    :label="String(menu.count)"
+                    color="neutral"
+                    variant="solid"
+                    size="sm"
+                    class="min-w-4 justify-center rounded-full px-1 py-0 leading-4"
+                  />
+                </template>
+              </UButton>
+              <template #content>
+                <TabJoinSeam :join="openMenu === 'Spaces' ? menuJoin : null" />
+                <UCommandPalette
+                  v-model:search-term="spacesSearch"
+                  :groups="spacesPaletteGroups"
+                  placeholder="Search spaces & actions…"
+                  preserve-group-order
+                  :fuse="{
+                    fuseOptions: {
+                      ignoreLocation: true,
+                      threshold: 0.25,
+                      keys: ['label', 'description', 'suffix']
+                    },
+                    resultLimit: 80,
+                    matchAllWhenSearchEmpty: true
+                  }"
+                  :ui="{
+                    root: 'max-h-80',
+                    input: '[&>input]:text-xs',
+                    viewport: 'max-h-64',
+                    item: 'py-1.5'
+                  }"
+                  @update:model-value="onSpacesPaletteSelect"
+                >
+                  <template #empty>
+                    <div class="py-5 text-center text-xs text-muted">No matching spaces</div>
+                  </template>
+                </UCommandPalette>
+              </template>
+            </UPopover>
             <UDropdownMenu
-              v-if="menu.items"
+              v-else-if="menu.items"
               :items="menu.items"
               size="sm"
               :modal="false"
@@ -146,13 +206,12 @@
             @click="layoutStore.toggleWorkspaceMode()"
           />
         </UTooltip>
-        <UDropdownMenu
+        <UPopover
           v-if="inSpace"
-          :items="presetItems"
-          size="sm"
+          v-model:open="presetOpen"
           :modal="false"
-          :content="{ align: 'center' }"
-          :ui="{ content: 'w-48' }"
+          :content="{ align: 'center', sideOffset: 4 }"
+          :ui="{ content: 'w-64 p-0 overflow-hidden' }"
         >
           <UButton
             :label="layoutStore.activePreset"
@@ -164,7 +223,71 @@
             size="sm"
             trailing-icon="i-lucide-chevron-down"
           />
-        </UDropdownMenu>
+          <template #content>
+            <UCommandPalette
+              v-model:search-term="presetSearch"
+              :groups="presetPaletteGroups"
+              placeholder="Search layout presets…"
+              preserve-group-order
+              :fuse="{
+                fuseOptions: {
+                  ignoreLocation: true,
+                  threshold: 0.25,
+                  keys: ['label', 'description']
+                },
+                resultLimit: 50,
+                matchAllWhenSearchEmpty: true
+              }"
+              :ui="{
+                root: 'max-h-72',
+                input: '[&>input]:text-xs',
+                viewport: 'max-h-52',
+                item: 'py-1.5',
+                footer: 'p-1.5'
+              }"
+              @update:model-value="onPresetPaletteSelect"
+            >
+              <template #item-trailing="{ item }">
+                <div class="flex items-center gap-1 shrink-0">
+                  <UIcon
+                    v-if="item.active"
+                    name="i-lucide-check"
+                    class="size-3.5 text-primary"
+                  />
+                  <UButton
+                    v-if="item.custom"
+                    icon="i-lucide-trash-2"
+                    size="xs"
+                    variant="ghost"
+                    color="error"
+                    :aria-label="`Delete ${item.label}`"
+                    @click.stop="deletePresetFromMenu(String(item.presetName))"
+                  />
+                </div>
+              </template>
+              <template #empty>
+                <div class="py-5 text-center text-xs text-muted">No matching presets</div>
+              </template>
+              <template #footer>
+                <UButton
+                  label="Save current layout…"
+                  icon="i-lucide-plus"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  block
+                  :ui="{ base: 'justify-start' }"
+                  @click="
+                    () => {
+                      presetOpen = false
+                      promptSavePreset()
+                    }
+                  "
+                />
+              </template>
+            </UCommandPalette>
+          </template>
+        </UPopover>
         <UDropdownMenu
           :items="colorModeItems"
           size="sm"
@@ -180,7 +303,7 @@
           />
         </UDropdownMenu>
         <IconButton
-          label="Settings (Ctrl+,)"
+          :label="settingsButtonLabel"
           icon="i-lucide-settings"
           :variant="isSettingsOpen() ? 'soft' : 'ghost'"
           size="sm"
@@ -318,10 +441,32 @@
       />
     </template>
   </UModal>
+
+  <CommandPickerModal
+    v-model:open="recentModalOpen"
+    title="Open Recent"
+    description="Search recent workspaces and projects"
+    placeholder="Search recent workspaces & projects…"
+    :groups="recentPaletteGroups"
+    empty-text="No matching recent projects"
+    @select="onRecentPicked"
+  />
+
+  <CommandPickerModal
+    v-model:open="spacesModalOpen"
+    title="Spaces"
+    description="Switch spaces or run space actions"
+    placeholder="Search spaces & actions…"
+    :groups="spacesPaletteGroups"
+    empty-text="No matching spaces"
+    @select="onSpacesPaletteSelect"
+  />
 </template>
 
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
+import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
+import { timeAgo } from '@renderer/utils/timeAgo'
 import { isMac } from '@shared/platform'
 import Logo from './layout/Logo.vue'
 import HubLogoButton from './hub/HubLogoButton.vue'
@@ -333,8 +478,8 @@ import ProjectPicker from './ProjectPicker.vue'
 import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
-import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, markRaw, ref, shallowRef, watch } from 'vue'
+import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
+import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -368,6 +513,9 @@ import {
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
+import { formatShortcut } from '@shared/shortcuts'
+import { isTextInputTarget, matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import {
   EDITOR_EDIT_COMMANDS,
@@ -417,14 +565,67 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
 })
 const { openFolder } = useDialog()
 const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
-// File > Open Recent: the space registry's newest ten of each kind (WS35-1).
+// File > Open Recent: all local workspaces & projects from the space registry,
+// searchable in a CommandPickerModal instead of an overflowing submenu.
 const spaceRegistry = useSpaceRegistry()
-const recentProjects = computed(() =>
-  localSpaces(spaceRegistry.entries.value, 'project').slice(0, 10)
-)
-const recentWorkspaces = computed(() =>
-  localSpaces(spaceRegistry.entries.value, 'workspace').slice(0, 10)
-)
+const recentProjects = computed(() => localSpaces(spaceRegistry.entries.value, 'project'))
+const recentWorkspaces = computed(() => localSpaces(spaceRegistry.entries.value, 'workspace'))
+
+function shortenRecentPath(p: string): string {
+  const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/)
+  return parts.length <= 3 ? p : `…/${parts.slice(-3).join('/')}`
+}
+
+interface RecentPickerItem extends CommandPaletteItem {
+  path: string
+  kind: 'workspace' | 'project'
+}
+
+const recentModalOpen = ref(false)
+const recentPaletteGroups = computed<CommandPaletteGroup<RecentPickerItem>[]>(() => {
+  const offeredWorkspaces = workspacesEnabled() ? recentWorkspaces.value : []
+  const toDesc = (path: string, lastOpened?: string | number): string => {
+    const parts = [shortenRecentPath(path)]
+    const ago = lastOpened ? timeAgo(lastOpened) : ''
+    if (ago) parts.push(ago)
+    return parts.join(' · ')
+  }
+  const groups: CommandPaletteGroup<RecentPickerItem>[] = []
+  if (offeredWorkspaces.length > 0) {
+    groups.push({
+      id: 'workspaces',
+      label: 'Workspaces',
+      items: offeredWorkspaces.map((w) => ({
+        label: w.name,
+        description: toDesc(w.path, w.lastOpened),
+        icon: 'i-lucide-columns-2',
+        path: w.path,
+        kind: 'workspace' as const
+      }))
+    })
+  }
+  if (recentProjects.value.length > 0) {
+    groups.push({
+      id: 'projects',
+      label: 'Projects',
+      items: recentProjects.value.map((r) => ({
+        label: r.name,
+        description: toDesc(r.path, r.lastOpened),
+        icon: 'i-lucide-folder',
+        path: r.path,
+        kind: 'project' as const
+      }))
+    })
+  }
+  return groups
+})
+
+function onRecentPicked(item: CommandPaletteItem): void {
+  const picked = item as RecentPickerItem
+  if (!picked.path) return
+  if (picked.kind === 'workspace') void handleOpenRecentWorkspace(picked.path)
+  else void handleOpenRecent(picked.path)
+}
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
@@ -714,30 +915,16 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // any workspace exists both groups get a label header; the projects-only case
   // stays a flat, unlabeled list (the long-standing behavior).
   if (item.dynamic === 'recentProjects') {
-    // Recent workspaces are hidden while multi-folder workspaces are off (WS24-10).
     const offeredWorkspaces = workspacesEnabled() ? recentWorkspaces.value : []
-    const workspaceItems: DropdownMenuItem[] = offeredWorkspaces.map((w) => ({
-      label: w.name,
-      icon: 'i-lucide-columns-2',
-      ui: { itemLeadingIcon: 'text-primary' } as DropdownMenuItem['ui'],
-      onSelect: () => handleOpenRecentWorkspace(w.path)
-    }))
-    const projectItems: DropdownMenuItem[] = recentProjects.value.map((r) => ({
-      label: r.name,
-      icon: 'i-lucide-folder',
-      onSelect: () => handleOpenRecent(r.path)
-    }))
-    if (workspaceItems.length === 0 && projectItems.length === 0) {
-      return { label: item.label, icon: 'i-lucide-history', disabled: true }
+    const hasAny = offeredWorkspaces.length > 0 || recentProjects.value.length > 0
+    return {
+      label: item.label,
+      icon: 'i-lucide-history',
+      disabled: !hasAny,
+      onSelect: () => {
+        recentModalOpen.value = true
+      }
     }
-    const children: DropdownMenuItem[][] =
-      workspaceItems.length > 0
-        ? [
-            [{ label: 'Workspaces', type: 'label' as const }, ...workspaceItems],
-            [{ label: 'Projects', type: 'label' as const }, ...projectItems]
-          ].filter((section) => section.length > 1)
-        : [projectItems]
-    return { label: item.label, icon: 'i-lucide-history', children }
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
@@ -745,9 +932,19 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   const panelId = PANEL_TOGGLE_ACTIONS[item.action]
   if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
+  const shortcutAction = COMMAND_SHORTCUT_MAP[item.action]
+  const resolvedBinding = shortcutAction ? resolve(shortcutAction) : ''
+  const kbds = shortcutAction
+    ? resolvedBinding
+      ? bindingToKbds(resolvedBinding)
+      : undefined
+    : item.kbds
+      ? bindingToKbds(item.kbds.join('_'))
+      : undefined
+
   return {
     label: item.label,
-    kbds: item.kbds,
+    kbds,
     icon,
     disabled:
       item.disabled ||
@@ -801,6 +998,43 @@ const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = 
   close: 'i-lucide-power'
 }
 
+const spacesSearch = ref('')
+const spacesModalOpen = ref(false)
+watch(openMenu, (menu) => {
+  if (menu !== 'Spaces') spacesSearch.value = ''
+})
+
+interface SpacesPaletteItem extends CommandPaletteItem {
+  runAction: () => void
+}
+
+const spacesPaletteGroups = computed<CommandPaletteGroup[]>(() => {
+  const { sections } = spacesStrip.menu.value
+  return sections
+    .filter((s) => s.items.length > 0)
+    .map((section, idx) => ({
+      id: section.label ? `spaces-${section.label}` : `spaces-${idx}`,
+      label: section.label,
+      items: section.items.map((item): SpacesPaletteItem => ({
+        label: item.label,
+        suffix: item.suffix,
+        description: item.kind === 'needs-you' ? 'Needs attention' : undefined,
+        icon: SPACES_ITEM_ICONS[item.kind],
+        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
+        ui: item.kind === 'needs-you' ? { itemLeadingIcon: 'text-warning' } : undefined,
+        runAction: () => spacesStrip.runMenuAction(item.action)
+      }))
+    }))
+})
+
+function onSpacesPaletteSelect(item: unknown): void {
+  const picked = item as SpacesPaletteItem | undefined
+  if (!picked?.runAction) return
+  picked.runAction()
+  setMenuOpen('Spaces', false)
+  spacesModalOpen.value = false
+}
+
 const spacesMenu = computed<MenuBarItem>(() => {
   const { count, sections } = spacesStrip.menu.value
   return {
@@ -850,11 +1084,22 @@ const menuBar = computed<MenuBarItem[]>(() => {
 
 // Narrow widths collapse the menu bar into one dropdown: each top-level group
 // (File, Edit, View…) becomes a parent item whose children are that group's items.
+// Spaces opens its searchable picker modal instead of an overflowing submenu.
 const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
-  menuBar.value.map((menu) => ({
-    label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
-    children: menu.items
-  }))
+  menuBar.value.map((menu) =>
+    menu.label === 'Spaces'
+      ? {
+          label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
+          icon: 'i-lucide-layers',
+          onSelect: () => {
+            spacesModalOpen.value = true
+          }
+        }
+      : {
+          label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
+          children: menu.items
+        }
+  )
 ])
 
 /** A space's grid is on screen: a project is open and the Hub isn't over it. */
@@ -887,48 +1132,72 @@ async function confirmSavePreset(): Promise<void> {
   }
 }
 
-const presetItems = computed<DropdownMenuItem[][]>(() => {
-  const builtIn: DropdownMenuItem[] = presetsForMode(workspaceMode.value).map((name) => ({
-    label: name,
-    icon: layoutStore.activePreset === name ? 'i-lucide-check' : presetIcons[name],
-    onSelect: () => layoutStore.applyPreset(name)
-  }))
-
-  const customNames = layoutStore.customPresetNames
-  const custom: DropdownMenuItem[] = customNames.map((name) => ({
-    label: name,
-    icon: layoutStore.activePreset === name ? 'i-lucide-check' : 'i-lucide-layout-grid',
-    onSelect: () => layoutStore.applyCustomPreset(name)
-  }))
-
-  const actions: DropdownMenuItem[] = [
-    {
-      label: 'Save current layout…',
-      icon: 'i-lucide-plus',
-      onSelect: promptSavePreset
-    },
-    ...customNames.map((name) => ({
-      label: `Delete "${name}"`,
-      icon: 'i-lucide-trash-2',
-      color: 'error' as const,
-      onSelect: () => layoutStore.deleteCustomPreset(name)
-    }))
-  ]
-
-  if (custom.length > 0) {
-    return [builtIn, custom, actions]
-  }
-  return [builtIn, actions]
+const presetOpen = ref(false)
+const presetSearch = ref('')
+watch(presetOpen, (isOpen) => {
+  if (!isOpen) presetSearch.value = ''
 })
+
+interface PresetPaletteItem extends CommandPaletteItem {
+  presetName: string
+  custom: boolean
+  active: boolean
+}
+
+const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
+  const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
+    label: name,
+    description: 'Built-in layout',
+    icon: presetIcons[name],
+    presetName: name,
+    custom: false,
+    active: layoutStore.activePreset === name
+  }))
+
+  const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
+    label: name,
+    description: 'Custom saved layout',
+    icon: 'i-lucide-layout-grid',
+    presetName: name,
+    custom: true,
+    active: layoutStore.activePreset === name
+  }))
+
+  const groups: CommandPaletteGroup[] = [{ id: 'builtin', label: 'Built-in', items: builtIn }]
+  if (custom.length > 0) {
+    groups.push({ id: 'custom', label: 'Saved layouts', items: custom })
+  }
+  return groups
+})
+
+function onPresetPaletteSelect(item: unknown): void {
+  const picked = item as PresetPaletteItem | undefined
+  if (!picked?.presetName) return
+  if (picked.custom) layoutStore.applyCustomPreset(picked.presetName)
+  else layoutStore.applyPreset(picked.presetName as LayoutPresetName)
+  presetOpen.value = false
+}
+
+function deletePresetFromMenu(name: string): void {
+  layoutStore.deleteCustomPreset(name)
+}
 
 const { resolve } = useShortcuts()
 
-defineShortcuts(
-  computed(() => {
-    const shortcuts: Record<string, () => void> = {}
-    const key = resolve('settings.toggle')
-    if (key) shortcuts[key] = () => toggleSettings()
-    return shortcuts
-  })
-)
+const settingsButtonLabel = computed(() => {
+  const hint = formatShortcut(resolve('settings.toggle'))
+  return hint ? `Settings (${hint})` : 'Settings'
+})
+
+function onSettingsShortcutKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && isTextInputTarget(e.target)) return
+  const key = resolve('settings.toggle')
+  if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) return
+  e.preventDefault()
+  toggleSettings()
+}
+
+onMounted(() => document.addEventListener('keydown', onSettingsShortcutKeydown))
+onUnmounted(() => document.removeEventListener('keydown', onSettingsShortcutKeydown))
 </script>

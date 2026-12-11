@@ -258,6 +258,15 @@ describe('per-conversation composer selection', () => {
     expect(h.api.claudeStreamSetPermissionMode).not.toHaveBeenCalled()
   })
 
+  it('pushes permission-mode changes over IPC for a resume-exec brand with native planFlow (Cursor)', () => {
+    const cursor = catalogAgent('cursor-composer-2.5')
+    chat.setComposerAgent('conv-A', cursor)
+
+    chat.setPermissionModeFor('conv-A', 'plan')
+
+    expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
+  })
+
   // ── Unsent panels (the real "shared command bar" bug) ───────────────────
   // Every panel is born with a durable conversation id. Each must keep its
   // own composer selection, otherwise every unsent panel reads/writes the

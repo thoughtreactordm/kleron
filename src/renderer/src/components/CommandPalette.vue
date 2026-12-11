@@ -644,7 +644,21 @@ watch(
   async (open) => {
     if (!open) return
     resetTo(props.mode)
+    if (paletteStore.pendingGitCommand && git.handles(paletteStore.pendingGitCommand)) {
+      const cmdId = paletteStore.pendingGitCommand
+      paletteStore.pendingGitCommand = null
+      git.enter(cmdId)
+    }
     await files.load()
+  }
+)
+
+watch(
+  () => paletteStore.pendingGitCommand,
+  (cmdId) => {
+    if (!props.modelValue || !cmdId || !git.handles(cmdId)) return
+    paletteStore.pendingGitCommand = null
+    git.enter(cmdId)
   }
 )
 

@@ -27,11 +27,13 @@ import {
 } from '../../../shared/artifacts'
 import type { PreviewSession } from '../../../shared/preview/preview'
 import { settingsService } from '../SettingsService'
+import { getLivePmRoots, getPmRoot } from '../projectState'
 import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
 import { registerArtifactProtocolHandler } from './artifactProtocol'
 import { applyArtifactNetworkPolicy } from './artifactNetworkPolicy'
-import { artifactStoreService } from './ArtifactStoreService'
+import { ArtifactStoreService, artifactStoreService } from './ArtifactStoreService'
 import { artifactConsoleLog } from './artifactConsoleLog'
+import { parseExternalHttpUrl } from '../../util/urlSafety'
 
 /** Partition string for an artifact. Not `persist:` — storage is ephemeral. */
 export function artifactPartition(id: string): string {
@@ -51,9 +53,60 @@ export class ArtifactViewService {
   private readonly sessionOwners = new Map<Session, string>()
   /** artifactId → the artifact's own `meta.network` additions. */
   private readonly extraOrigins = new Map<string, string[]>()
+  /**
+   * artifactId → owning space's PM root. Warm spaces keep their artifact views
+   * alive while another space is visible, so protocol reads and recoveries must
+   * resolve against the artifact's own space rather than whichever space happens
+   * to be visible at that instant.
+   */
+  private readonly artifactRoots = new Map<string, string>()
+  /** Serializes open/close transitions per artifact so rapid switches never race. */
+  private readonly pendingOps = new Map<string, Promise<unknown>>()
 
   private onBlocked: ((blocked: ArtifactBlockedRequest) => void) | null = null
   private webContentsGuardsInstalled = false
+
+  /** Run an artifact lifecycle op sequentially per `artifactId`. */
+  private enqueue<T>(artifactId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.pendingOps.get(artifactId) ?? Promise.resolve()
+    const next = prev
+      .catch(() => {
+        // prior op's error already surfaced to its caller; keep the queue moving
+      })
+      .then(fn)
+    this.pendingOps.set(artifactId, next)
+    void next.finally(() => {
+      if (this.pendingOps.get(artifactId) === next) this.pendingOps.delete(artifactId)
+    })
+    return next
+  }
+
+  /**
+   * Resolve the store that owns `artifactId`: its remembered PM root first,
+   * then the visible space's PM root, then any other live space's PM root.
+   */
+  private resolveStoreFor(artifactId: string): {
+    store: ArtifactStoreService
+    root: string | null
+  } {
+    const candidates: Array<string | null> = []
+    const remembered = this.artifactRoots.get(artifactId)
+    if (remembered) candidates.push(remembered)
+    const visible = getPmRoot()
+    if (visible && !candidates.includes(visible)) candidates.push(visible)
+    for (const root of getLivePmRoots()) {
+      if (!candidates.includes(root)) candidates.push(root)
+    }
+    for (const root of candidates) {
+      if (!root) continue
+      const store = new ArtifactStoreService(() => root)
+      if (store.get(artifactId)) {
+        this.artifactRoots.set(artifactId, root)
+        return { store, root }
+      }
+    }
+    return { store: artifactStoreService, root: visible }
+  }
 
   /** Report cancelled requests to the panel so a broken CDN fetch is visible. */
   setBlockedListener(listener: (blocked: ArtifactBlockedRequest) => void): void {
@@ -74,60 +127,65 @@ export class ArtifactViewService {
    * already loaded reuses the live session, and revives it if it was stopped or
    * crashed.
    */
-  async open(artifactId: string, version: ArtifactVersionRef = 'latest'): Promise<PreviewSession> {
-    const meta = artifactStoreService.get(artifactId)
-    if (!meta) throw new Error(`Artifact "${artifactId}" no longer exists.`)
-    if (meta.type !== 'html') {
-      throw new Error(`Artifact "${artifactId}" is ${meta.type}; only html mounts a web view.`)
-    }
-
-    const resolved = artifactStoreService.resolveVersion(meta, version)
-    if (!resolved) throw new Error(`Artifact "${artifactId}" has no version ${String(version)}.`)
-
-    // Refreshed before the session is configured: a new version may widen the
-    // artifact's own network additions.
-    this.extraOrigins.set(artifactId, meta.network ?? [])
-
-    const url = artifactUrl(artifactId, resolved.version)
-    const manager = getPreviewSessionManager()
-
-    const existingId = this.mounted.get(artifactId)
-    if (existingId) {
-      const existing = manager.get(existingId)
-      if (existing && existing.staticUrl === url) {
-        if (existing.status === 'ready' || existing.status === 'starting') return existing
-        if (existing.status === 'sleeping') return manager.wake(existingId)
-        // A restart re-runs the page's scripts, so the retained console output
-        // describes a load that no longer exists.
-        artifactConsoleLog.clear(artifactId)
-        return manager.restart(existingId)
+  open(artifactId: string, version: ArtifactVersionRef = 'latest'): Promise<PreviewSession> {
+    return this.enqueue(artifactId, async () => {
+      const { store } = this.resolveStoreFor(artifactId)
+      const meta = store.get(artifactId)
+      if (!meta) throw new Error(`Artifact "${artifactId}" no longer exists.`)
+      if (meta.type !== 'html') {
+        throw new Error(`Artifact "${artifactId}" is ${meta.type}; only html mounts a web view.`)
       }
-      await manager.stop(existingId)
-      this.mounted.delete(artifactId)
-    }
 
-    // A different version is a different document; its predecessor's console
-    // output would only mislead the agent reading it back (WS14-9).
-    artifactConsoleLog.clear(artifactId)
+      const resolved = store.resolveVersion(meta, version)
+      if (!resolved) throw new Error(`Artifact "${artifactId}" has no version ${String(version)}.`)
 
-    // Protocol handler + egress policy must be live before the view loads.
-    this.ensureSession(artifactId)
+      // Refreshed before the session is configured: a new version may widen the
+      // artifact's own network additions.
+      this.extraOrigins.set(artifactId, meta.network ?? [])
 
-    const created = manager.create({
-      kind: 'static',
-      staticUrl: url,
-      partition: artifactPartition(artifactId)
+      const url = artifactUrl(artifactId, resolved.version)
+      const manager = getPreviewSessionManager()
+
+      const existingId = this.mounted.get(artifactId)
+      if (existingId) {
+        const existing = manager.get(existingId)
+        if (existing && existing.staticUrl === url) {
+          if (existing.status === 'ready' || existing.status === 'starting') return existing
+          if (existing.status === 'sleeping') return manager.wake(existingId)
+          // A restart re-runs the page's scripts, so the retained console output
+          // describes a load that no longer exists.
+          artifactConsoleLog.clear(artifactId)
+          return manager.restart(existingId)
+        }
+        await manager.stop(existingId)
+        this.mounted.delete(artifactId)
+      }
+
+      // A different version is a different document; its predecessor's console
+      // output would only mislead the agent reading it back (WS14-9).
+      artifactConsoleLog.clear(artifactId)
+
+      // Protocol handler + egress policy must be live before the view loads.
+      this.ensureSession(artifactId)
+
+      const created = manager.create({
+        kind: 'static',
+        staticUrl: url,
+        partition: artifactPartition(artifactId)
+      })
+      this.mounted.set(artifactId, created.id)
+      return manager.start(created.id)
     })
-    this.mounted.set(artifactId, created.id)
-    return manager.start(created.id)
   }
 
   /** Unmount the artifact's view. Idempotent; the partition itself persists. */
-  async close(artifactId: string): Promise<void> {
-    const sessionId = this.mounted.get(artifactId)
-    if (!sessionId) return
-    this.mounted.delete(artifactId)
-    await getPreviewSessionManager().stop(sessionId)
+  close(artifactId: string): Promise<void> {
+    return this.enqueue(artifactId, async () => {
+      const sessionId = this.mounted.get(artifactId)
+      if (!sessionId) return
+      this.mounted.delete(artifactId)
+      await getPreviewSessionManager().stop(sessionId)
+    })
   }
 
   /**
@@ -148,7 +206,10 @@ export class ArtifactViewService {
     if (cached) return cached
 
     const target = electronSession.fromPartition(partition)
-    registerArtifactProtocolHandler(target)
+    const pinnedStore = new ArtifactStoreService(
+      () => this.artifactRoots.get(artifactId) ?? getPmRoot()
+    )
+    registerArtifactProtocolHandler(target, pinnedStore)
     applyArtifactNetworkPolicy(
       target,
       artifactId,
@@ -192,7 +253,8 @@ export class ArtifactViewService {
       if (!artifactId) return
 
       contents.setWindowOpenHandler(({ url }) => {
-        if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+        const safeUrl = parseExternalHttpUrl(url)
+        if (safeUrl) void shell.openExternal(safeUrl)
         return { action: 'deny' }
       })
 

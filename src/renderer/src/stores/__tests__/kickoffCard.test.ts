@@ -7,8 +7,10 @@ import {
 } from '../../composables/useKickoff'
 import { useTaskBindingsStore } from '../taskBindings'
 import { useAppStore } from '../app'
+import { useKanbanStore } from '../kanban'
+import { useWorkspaceStore } from '../workspace'
 import type { AgentConfig, Project } from '../../types'
-import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
+import type { KanbanCard, TaskWorktreeBinding, Workstream } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
 // D3: card kickoff — payload assembler (with the no-op stub resolver) and the
@@ -76,6 +78,40 @@ describe('assembleCardPayload', () => {
     expect(payload).toContain('# Design\nThe plan.')
     expect(payload).not.toContain('[[design-doc]]')
   })
+
+  it('includes ticketKey, branch, repo, and PR title/footer hints in the preamble (WS50-4)', async () => {
+    const card = makeCard({
+      taskId: 'TASK-99',
+      title: 'Add pagination',
+      repo: 'api',
+      workstream: 'WS50'
+    })
+
+    const payload = await assembleCardPayload(card, undefined, {
+      workstream: { tag: 'WS50', ticketKey: 'PROJ-123' },
+      branch: 'feat/PROJ-123-add-pagination'
+    })
+
+    expect(payload).toContain('Ticket: PROJ-123')
+    expect(payload).toContain('Branch: feat/PROJ-123-add-pagination')
+    expect(payload).toContain('Repo: api')
+    expect(payload).toContain('Suggested PR title: `PROJ-123: Add pagination`')
+    expect(payload).toContain('Suggested PR footer: `Refs: PROJ-123`')
+  })
+
+  it('adds the Checks-first rule when hasChecks is true and omits it when absent (SH2)', async () => {
+    const card = makeCard({ taskId: 'TASK-52', title: 'Harden squad' })
+
+    const withChecks = await assembleCardPayload(card, undefined, { hasChecks: true })
+    expect(withChecks).toContain('`.kleron/checks.json`')
+    expect(withChecks).toContain('Do not run project-wide lint, typecheck, or test suites')
+
+    const withoutChecks = await assembleCardPayload(card, undefined, { hasChecks: false })
+    expect(withoutChecks).not.toContain('`.kleron/checks.json`')
+
+    const defaultPayload = await assembleCardPayload(card)
+    expect(defaultPayload).not.toContain('`.kleron/checks.json`')
+  })
 })
 
 describe('useKickoff.kickoffCard — orphan guard (D3)', () => {
@@ -134,5 +170,159 @@ describe('useKickoff.kickoffCard — orphan guard (D3)', () => {
 
     expect(h.api.worktreeCreate).toHaveBeenCalledOnce()
     expect(result.status).toBe('error')
+  })
+})
+
+describe('useKickoff.kickoffCard — branch auto-capture & multi-repo targeting (WS50-4)', () => {
+  let h: ApiMock
+
+  beforeEach(() => {
+    h = setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    useAppStore().currentProject = { path: '/ws/web', name: 'web' } as Project
+    h.api.kanbanUpdateCard = vi.fn(async (_taskId: string, patch: Partial<KanbanCard>) =>
+      makeCard(patch)
+    )
+    h.api.kanbanMoveCard = vi.fn(async () => makeCard({ status: 'in-progress' }))
+    h.api.taskBindWorktree = vi.fn(
+      async (input: {
+        taskId: string
+        worktreeId?: string | null
+        conversationId?: string | null
+      }) => ({
+        taskId: input.taskId,
+        worktreeId: input.worktreeId ?? null,
+        conversationId: input.conversationId ?? null,
+        createdAt: '2026-06-01T00:00:00Z'
+      })
+    )
+    h.api.workspaceGet = vi.fn(async () => ({
+      version: 1,
+      name: 'monorepo',
+      pmRootId: 'f-web',
+      activeRepo: { kind: 'folder', folderId: 'f-web' },
+      folders: [
+        { id: 'f-web', name: 'web', path: '/ws/web', available: true },
+        { id: 'f-api', name: 'api', path: '/ws/api', available: true }
+      ]
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pre-fills branch from workstream ticketKey, targets card.repo folder, and auto-captures card.branch', async () => {
+    const ws: Workstream = {
+      tag: 'WS50',
+      name: 'Kanban v2',
+      order: 0,
+      cardCounter: 4,
+      ticketKey: 'PROJ-123'
+    }
+    const card = makeCard({
+      taskId: 'TASK-50',
+      title: 'Add pagination',
+      workstream: 'WS50',
+      repo: 'api'
+    })
+    const kanbanStore = useKanbanStore()
+    kanbanStore.snapshot = {
+      board: { version: 5, columns: [] },
+      cards: [card],
+      checks: { status: 'missing' }
+    }
+    kanbanStore.workstreamSnapshot = {
+      version: 2,
+      config: {
+        typeName: 'Workstream',
+        typeInitial: 'W',
+        numberingModel: 'integer',
+        forceAssignment: false
+      },
+      workstreams: [ws],
+      projectOverrideActive: false
+    }
+    await useWorkspaceStore().refresh()
+
+    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'feat-PROJ-123-add-pagination',
+      branch: 'feat/PROJ-123-add-pagination',
+      path: '/ws/api/.claude/worktrees/feat-PROJ-123-add-pagination',
+      status: 'running',
+      agentLabel: 'Claude',
+      terminalId: 'stream:c1',
+      createdAt: '2026-06-01T00:00:00Z'
+    })
+
+    const { kickoffCard } = useKickoff()
+    const result = await kickoffCard({
+      card,
+      agent: {
+        id: 'claude',
+        label: 'Claude',
+        brand: 'claude',
+        supportsStreamInput: true
+      } as AgentConfig
+    })
+
+    expect(result.status).toBe('started')
+    expect(h.api.worktreeCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: '/ws/api',
+        folderPath: '/ws/api',
+        branchName: 'feat/PROJ-123-add-pagination'
+      })
+    )
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: '/ws/api/.claude/worktrees/feat-PROJ-123-add-pagination'
+      })
+    )
+    expect(h.api.kanbanUpdateCard).toHaveBeenCalledWith('TASK-50', {
+      branch: 'feat/PROJ-123-add-pagination'
+    })
+  })
+
+  it('preserves an existing card.branch instead of overwriting it', async () => {
+    const card = makeCard({
+      taskId: 'TASK-51',
+      title: 'Fix auth',
+      branch: 'fix/custom-auth'
+    })
+    const kanbanStore = useKanbanStore()
+    kanbanStore.snapshot = {
+      board: { version: 5, columns: [] },
+      cards: [card],
+      checks: { status: 'missing' }
+    }
+    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'fix-custom-auth-2',
+      branch: 'fix/custom-auth-2',
+      path: '/ws/web/.claude/worktrees/fix-custom-auth-2',
+      status: 'running',
+      agentLabel: 'Claude',
+      terminalId: 'stream:c2',
+      createdAt: '2026-06-01T00:00:00Z'
+    })
+
+    const { kickoffCard } = useKickoff()
+    const result = await kickoffCard({
+      card,
+      agent: {
+        id: 'claude',
+        label: 'Claude',
+        brand: 'claude',
+        supportsStreamInput: true
+      } as AgentConfig
+    })
+
+    expect(result.status).toBe('started')
+    expect(h.api.worktreeCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        branchName: 'fix/custom-auth'
+      })
+    )
+    expect(h.api.kanbanUpdateCard).not.toHaveBeenCalled()
   })
 })

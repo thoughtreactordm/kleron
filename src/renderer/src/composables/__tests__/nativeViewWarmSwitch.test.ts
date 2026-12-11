@@ -1,0 +1,307 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import {
+  computed,
+  createRenderer,
+  defineComponent,
+  h,
+  nextTick,
+  provide,
+  ref,
+  type RendererOptions
+} from 'vue'
+import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
+import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { SPACE_GRID, type SpaceGrid } from '../spaceGrids'
+import { usePreviewRoot } from '../usePreviewRoot'
+import { useNativeViewOverlay } from '../useNativeViewOverlay'
+import { useArtifactView } from '../useArtifactView'
+import { atHub } from '../hubState'
+import type { PreviewSession } from '@shared/preview/preview'
+import type { SpaceId } from '@shared/spaces'
+
+// Regression tests for WS53-3 (Bug 2: renderer warm-space switching guards for
+// PreviewPanel & ArtifactPanel native views).
+
+interface FakeNode {
+  tag: string
+  children: FakeNode[]
+  parent: FakeNode | null
+}
+const mkNode = (tag: string): FakeNode => ({ tag, children: [], parent: null })
+const ops: RendererOptions<FakeNode, FakeNode> = {
+  createElement: (tag) => mkNode(tag),
+  createText: () => mkNode('#text'),
+  createComment: () => mkNode('#comment'),
+  setText: () => {},
+  setElementText: () => {},
+  insert: (child, parent) => {
+    child.parent = parent
+    parent.children.push(child)
+  },
+  remove: (child) => {
+    const p = child.parent
+    if (!p) return
+    const i = p.children.indexOf(child)
+    if (i >= 0) p.children.splice(i, 1)
+    child.parent = null
+  },
+  patchProp: () => {},
+  parentNode: (n) => n.parent,
+  nextSibling: () => null
+}
+const { render: renderFake } = createRenderer(ops)
+
+const A = { path: '/projects/warm-a', name: 'warm-a' }
+const B = { path: '/projects/warm-b', name: 'warm-b' }
+const ID_A = `space:${A.path}`
+const ID_B = `space:${B.path}`
+
+function makeSession(
+  id: string,
+  projectRoot: string,
+  status: PreviewSession['status'] = 'ready'
+): PreviewSession {
+  return {
+    id,
+    kind: 'dev-server',
+    worktreeId: projectRoot,
+    projectRoot,
+    projectSupport: {
+      framework: 'unknown',
+      previewable: 'web',
+      reason: 'ok',
+      devCommand: 'npm run dev'
+    },
+    status,
+    devServerPtyId: null,
+    url: 'http://localhost:5173',
+    staticUrl: null,
+    debuggerAttached: true,
+    zoomFactor: 1,
+    lastErrorLog: null,
+    lastActiveAt: Date.now(),
+    createdAt: Date.now()
+  }
+}
+
+function fakeAreaEl(): HTMLElement {
+  return {
+    getBoundingClientRect: () =>
+      ({ left: 100, top: 50, right: 900, bottom: 650, width: 800, height: 600 }) as DOMRect
+  } as unknown as HTMLElement
+}
+
+describe('warm-space native view & preview/artifact switch guards (WS53-3)', () => {
+  let hMock: ApiMock
+  let rafQueue: Map<number, () => void>
+  let nextRafId: number
+
+  beforeEach(async () => {
+    rafQueue = new Map()
+    nextRafId = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+      const id = nextRafId++
+      rafQueue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue.delete(id)
+    })
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn()
+        disconnect = vi.fn()
+      }
+    )
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      body: {}
+    })
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe = vi.fn()
+        disconnect = vi.fn()
+      }
+    )
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {}
+    })
+
+    hMock = setupHarness()
+    Object.assign(window, {
+      location: { search: '' },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setInterval: (cb: () => void, ms: number) => setInterval(cb, ms),
+      clearInterval: (id: number) => clearInterval(id),
+      setTimeout: (cb: () => void, ms: number) => setTimeout(cb, ms),
+      clearTimeout: (id: number) => clearTimeout(id)
+    })
+    hMock.api.previewSetBounds = vi.fn()
+    hMock.api.previewSetVisible = vi.fn()
+    hMock.api.previewCapturePage = vi.fn(async () => 'data:image/png;base64,ZmFrZQ==')
+    hMock.api.artifactsOpenView = vi.fn()
+    hMock.api.artifactsCloseView = vi.fn(async () => undefined)
+    hMock.api.onPreviewEvent = vi.fn(() => () => {})
+    hMock.api.onArtifactBlockedRequest = vi.fn(() => () => {})
+    ;(hMock.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    await useSettingsStore().hydrate()
+    atHub.value = false
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pins usePreviewRoot to each warm grid and avoids CDP screenshot storms on warm-space switches', async () => {
+    const app = useAppStore()
+    await app.openProject(A)
+    await app.openProject(B)
+    await app.openProject(A)
+
+    const shownA = ref(true)
+    const shownB = ref(false)
+    const gridA: SpaceGrid = {
+      spaceId: ID_A,
+      shown: shownA,
+      veiled: computed(() => !shownA.value),
+      tearingDown: false
+    }
+    const gridB: SpaceGrid = {
+      spaceId: ID_B,
+      shown: shownB,
+      veiled: computed(() => !shownB.value),
+      tearingDown: false
+    }
+
+    const rootA = ref<string | null>(null)
+    const rootB = ref<string | null>(null)
+
+    const makeHost = (
+      grid: SpaceGrid,
+      sessionId: string,
+      outRoot: typeof rootA
+    ): ReturnType<typeof defineComponent> => {
+      const Child = defineComponent({
+        setup() {
+          const { previewRoot } = usePreviewRoot()
+          outRoot.value = previewRoot.value
+          const session = computed(() =>
+            previewRoot.value ? makeSession(sessionId, previewRoot.value) : null
+          )
+          useNativeViewOverlay({
+            session,
+            areaRef: ref(fakeAreaEl()),
+            panelVisible: ref(true)
+          })
+          return () => {
+            outRoot.value = previewRoot.value
+            return h('div')
+          }
+        }
+      })
+      return defineComponent({
+        setup() {
+          provide(SPACE_GRID, grid)
+          return () => h(Child)
+        }
+      })
+    }
+
+    const containerA = mkNode('rootA')
+    const containerB = mkNode('rootB')
+    renderFake(h(makeHost(gridA, 'sess-a', rootA)), containerA)
+    renderFake(h(makeHost(gridB, 'sess-b', rootB)), containerB)
+    await nextTick()
+
+    // Each warm panel is pinned to its own space's root.
+    expect(rootA.value).toBe(A.path)
+    expect(rootB.value).toBe(B.path)
+
+    // Rapidly bounce A -> B -> A -> B (3 hops ending on B).
+    ;(hMock.api.previewSetVisible as Mock).mockClear()
+    ;(hMock.api.previewCapturePage as Mock).mockClear()
+
+    for (let i = 0; i < 3; i++) {
+      const toB = i % 2 === 0
+      shownA.value = !toB
+      shownB.value = toB
+      await app.showSpace(toB ? ID_B : ID_A)
+      await nextTick()
+      // Roots must NEVER cross-bind during switches!
+      expect(rootA.value).toBe(A.path)
+      expect(rootB.value).toBe(B.path)
+    }
+
+    // Warm space switches must NOT fire CDP capturePage storms on hidden grids.
+    expect(hMock.api.previewCapturePage).not.toHaveBeenCalled()
+
+    // End state: A is hidden (visible=false) and B is shown (visible=true).
+    const calls = (hMock.api.previewSetVisible as Mock).mock.calls as Array<[string, boolean]>
+    const lastFor = (id: string): boolean | undefined =>
+      [...calls].reverse().find(([sid]) => sid === id)?.[1]
+    expect(lastFor('sess-a')).toBe(false)
+    expect(lastFor('sess-b')).toBe(true)
+
+    renderFake(null, containerA)
+    renderFake(null, containerB)
+  })
+
+  it('useArtifactView cancels stale mounts on unmount and defers dead-view recovery while veiled', async () => {
+    let resolveOpen!: (s: PreviewSession) => void
+    ;(hMock.api.artifactsOpenView as Mock).mockImplementation(
+      () => new Promise<PreviewSession>((r) => (resolveOpen = r))
+    )
+
+    const shown = ref(true)
+    const grid: SpaceGrid = {
+      spaceId: ID_A as SpaceId,
+      shown,
+      veiled: computed(() => !shown.value),
+      tearingDown: false
+    }
+
+    let ctrl!: ReturnType<typeof useArtifactView>
+    const Child = defineComponent({
+      setup() {
+        ctrl = useArtifactView({
+          artifactId: ref('01aaaaaaaaaaaaaaaaaaaaaaaa-arta'),
+          version: ref(1),
+          areaRef: ref(fakeAreaEl()),
+          panelVisible: ref(true)
+        })
+        return () => h('div')
+      }
+    })
+    const Host = defineComponent({
+      setup() {
+        provide(SPACE_GRID, grid)
+        return () => h(Child)
+      }
+    })
+
+    const container = mkNode('art')
+    renderFake(h(Host), container)
+    await nextTick()
+    expect(ctrl.mounting.value).toBe(true)
+
+    // Unmount while artifactsOpenView is still in flight.
+    renderFake(null, container)
+    await nextTick()
+
+    // Late resolution must close the orphaned view instead of binding it.
+    ;(hMock.api.artifactsCloseView as Mock).mockClear()
+    resolveOpen(makeSession('sess-art-1', A.path, 'ready'))
+    await nextTick()
+    await Promise.resolve()
+
+    expect(ctrl.session.value).toBeNull()
+    expect(hMock.api.artifactsCloseView).toHaveBeenCalledWith('01aaaaaaaaaaaaaaaaaaaaaaaa-arta')
+  })
+})

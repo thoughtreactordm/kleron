@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMAND_SEED, COMMAND_SHORTCUT_MAP } from '../commands'
-import { SHORTCUT_DEFAULTS } from '../shortcuts'
+import { getDefaultShortcut } from '../shortcuts'
 
 describe('appearance color mode commands', () => {
   it('exposes light, dark, system, and toggle in the command palette', () => {
@@ -38,6 +38,7 @@ describe('appearance color mode commands', () => {
 
   it('binds the toggle command to a rebindable shortcut action', () => {
     expect(COMMAND_SHORTCUT_MAP['appearance:toggle']).toBe('appearance.toggleColorMode')
-    expect(SHORTCUT_DEFAULTS['appearance.toggleColorMode']).toBe('')
+    expect(getDefaultShortcut('appearance.toggleColorMode', 'linux')).toBe('')
+    expect(getDefaultShortcut('appearance.toggleColorMode', 'darwin')).toBe('')
   })
 })

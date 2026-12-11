@@ -5,6 +5,7 @@ import { createToolGate } from '../toolGate'
 import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
+  pickFallbackBrand,
   resolveLocalAgent,
   type LocalAgentSession,
   type StreamEventListener
@@ -125,6 +126,21 @@ describe('resolveLocalAgent', () => {
       model: 'composer-2.5',
       label: 'cursor-composer-2.5'
     })
+    expect(resolveLocalAgent('cursor-opus-5.5')).toEqual({
+      brand: 'cursor',
+      model: 'claude-opus-5-5',
+      label: 'cursor-opus-5.5'
+    })
+    expect(resolveLocalAgent('cursor-sonnet')).toEqual({
+      brand: 'cursor',
+      model: 'claude-sonnet-4-6',
+      label: 'cursor-sonnet'
+    })
+    expect(resolveLocalAgent('cursor-fable-5.2')).toEqual({
+      brand: 'cursor',
+      model: 'claude-fable-5-2',
+      label: 'cursor-fable-5.2'
+    })
     expect(resolveLocalAgent(undefined, { brand: 'ollama', model: 'qwen3:8b' })).toEqual({
       brand: 'ollama',
       model: 'qwen3:8b',
@@ -135,6 +151,75 @@ describe('resolveLocalAgent', () => {
       model: 'anthropic/claude-sonnet-4',
       label: 'openrouter:anthropic/claude-sonnet-4'
     })
+  })
+
+  it('routes unknown and omitted ids to the provided fallback brand instead of assuming claude', () => {
+    expect(resolveLocalAgent('custom-model', undefined, 'openai')).toEqual({
+      brand: 'openai',
+      model: 'custom-model',
+      label: 'custom-model'
+    })
+    expect(resolveLocalAgent(undefined, undefined, 'cursor')).toEqual({
+      brand: 'cursor',
+      label: 'cursor'
+    })
+    expect(() => resolveLocalAgent('custom-model', undefined, null)).toThrow(
+      /Unknown agent "custom-model"/
+    )
+    expect(() => resolveLocalAgent(undefined, undefined, null)).toThrow(/No agent was specified/)
+  })
+})
+
+describe('pickFallbackBrand', () => {
+  it('prefers configured chat.defaultModel when its CLI is available or unprobed', () => {
+    expect(pickFallbackBrand({ defaultModel: 'codex-gpt-5.4', capabilities: null })).toBe('openai')
+    expect(
+      pickFallbackBrand({
+        defaultModel: 'cursor-composer-2.5',
+        capabilities: { 'cli.claude': { available: true }, 'cli.cursor': { available: true } }
+      })
+    ).toBe('cursor')
+  })
+
+  it('skips an unavailable configured default and picks an installed non-Claude CLI or Ollama', () => {
+    expect(
+      pickFallbackBrand({
+        defaultModel: 'claude-sonnet',
+        capabilities: {
+          'cli.claude': { available: false },
+          'cli.codex': { available: true },
+          'cli.cursor': { available: false },
+          'cli.kiro': { available: false }
+        }
+      })
+    ).toBe('openai')
+    expect(
+      pickFallbackBrand({
+        defaultModel: 'claude-sonnet',
+        capabilities: {
+          'cli.claude': { available: false },
+          'cli.codex': { available: false },
+          'cli.cursor': { available: false },
+          'cli.kiro': { available: false }
+        },
+        ollamaModels: ['qwen3:8b']
+      })
+    ).toBe('ollama')
+  })
+
+  it('returns null when detection ran and no provider is available', () => {
+    expect(
+      pickFallbackBrand({
+        defaultModel: 'claude-sonnet',
+        capabilities: {
+          'cli.claude': { available: false },
+          'cli.codex': { available: false },
+          'cli.cursor': { available: false },
+          'cli.kiro': { available: false }
+        },
+        ollamaModels: []
+      })
+    ).toBeNull()
   })
 })
 
@@ -358,7 +443,7 @@ describe('LocalAgentExecutor', () => {
     const done = executor.dispatch({
       runId: 'run-c',
       prompt: 'p',
-      agentId: 'openai:gpt-5.4',
+      agentId: 'kimi:kimi-k2',
       signal: controller.signal
     })
     await vi.waitFor(() => expect(session.starts).toHaveLength(1))

@@ -1,25 +1,13 @@
 import { useSettingsStore } from '@renderer/stores/settings'
-import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
+import { currentPlatform } from '@shared/platform'
+import { formatShortcutKeycaps, getDefaultShortcut, type ShortcutAction } from '@shared/shortcuts'
 
 /**
- * Provides a `resolve` function that merges the default shortcut registry with
- * user overrides stored in `settings.shortcuts.*`.
+ * Provides a `resolve` function that merges the platform-aware default shortcut
+ * registry with user overrides stored in `settings.shortcuts`.
  *
- * Returns the resolved key string (Nuxt UI format, e.g. `ctrl_b`) for a given
- * action ID, or an empty string if the shortcut has been explicitly unbound.
- *
- * Because `resolve` reads from the reactive settings store, passing it inside
- * a getter to `defineShortcuts` gives full runtime reactivity:
- *
- * ```ts
- * const { resolve } = useShortcuts()
- * defineShortcuts(() => {
- *   const map: Record<string, () => void> = {}
- *   const k = resolve('terminal.toggle')
- *   if (k) map[k] = handler
- *   return map
- * })
- * ```
+ * Returns the resolved key string (underscore grammar, e.g. `ctrl_b` or
+ * `raw_ctrl_\``) for a given action ID, or an empty string if explicitly unbound.
  */
 export function useShortcuts(): { resolve: (action: ShortcutAction) => string } {
   const settingsStore = useSettingsStore()
@@ -28,27 +16,26 @@ export function useShortcuts(): { resolve: (action: ShortcutAction) => string } 
     const overrides = settingsStore.get('shortcuts') as Record<string, string>
     const override = overrides[action]
     if (override === '') return '' // explicitly unbound
-    return override ?? SHORTCUT_DEFAULTS[action]
+    return override ?? getDefaultShortcut(action)
   }
 
   return { resolve }
 }
 
 /**
- * Binding → kbds array for `UKbd` / UCommandPalette items. Single bindings split
- * into individual key names (e.g. ['ctrl', 'shift', 'p']); chord bindings yield
- * one formatted string per segment (e.g. ['Ctrl+K', 'Ctrl+P']).
+ * Binding → kbds array for `UKbd` / UCommandPalette / UDropdownMenu items.
+ * Single bindings split into platform-appropriate keycaps (`['⌘', '⇧', 'P']` or
+ * `['⌃', '`']` on macOS; `['Ctrl', 'Shift', 'P']` elsewhere). Chord bindings
+ * yield one compact string per segment (`['⌘K', '⌘P']` on macOS,
+ * `['Ctrl+K', 'Ctrl+P']` elsewhere).
  */
-export function bindingToKbds(binding: string): string[] {
-  if (!binding) return []
-  const segments = binding.split(' ')
-  if (segments.length > 1) {
-    return segments.map((seg) =>
-      seg
-        .split('_')
-        .map((k) => k.charAt(0).toUpperCase() + k.slice(1))
-        .join('+')
-    )
-  }
-  return binding.split('_')
+export function bindingToKbds(
+  binding: string,
+  platform: NodeJS.Platform = currentPlatform()
+): string[] {
+  const groups = formatShortcutKeycaps(binding, platform)
+  if (!groups.length) return []
+  if (groups.length === 1) return groups[0]
+  const joiner = platform === 'darwin' ? '' : '+'
+  return groups.map((seg) => seg.join(joiner))
 }

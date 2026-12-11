@@ -91,14 +91,23 @@ export interface BackgroundTask {
 }
 
 /**
- * Task events whose `agentId` starts with this belong to no chat: a panel's
- * own delegate jobs (e.g. Prose AI actions). The Agents panel lists them on
- * their own, and they are never persisted.
+ * Task events whose `agentId` starts with these belong to no chat: a panel's
+ * own delegate jobs (e.g. Prose AI actions) or an external widget's bounded
+ * delegate jobs (`widget:<id>`). The Agents panel lists them on their own, and
+ * they are never persisted.
  */
 export const DETACHED_TASK_OWNER_PREFIX = 'detached:'
+export const WIDGET_TASK_OWNER_PREFIX = 'widget:'
+
+/** Canonical owner / conversationId for a widget's delegate jobs (`widget:<id>`). */
+export function widgetTaskOwner(widgetId: string): string {
+  return `${WIDGET_TASK_OWNER_PREFIX}${widgetId}`
+}
 
 export function isDetachedTaskOwner(agentId: string): boolean {
-  return agentId.startsWith(DETACHED_TASK_OWNER_PREFIX)
+  return (
+    agentId.startsWith(DETACHED_TASK_OWNER_PREFIX) || agentId.startsWith(WIDGET_TASK_OWNER_PREFIX)
+  )
 }
 
 /**

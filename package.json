@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.28.5",
+  "version": "0.29.0",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -20,7 +20,8 @@
     "lint": "eslint --cache . && npm run audit:colours && npm run audit:typography && npm run audit:cycles",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "typecheck:packages": "tsc --noEmit -p packages/vite-plugin-source-map/tsconfig.json && tsc --noEmit -p packages/widget-testing/tsconfig.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:packages",
     "test": "vitest",
     "test:run": "vitest run",
     "probe:claude": "vitest run --config vitest.live.config.ts src/main/services/__live__",
@@ -28,6 +29,7 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "mock": "node scripts/mocks/build.mjs",
+    "test-project": "vite-node --config vitest.config.ts scripts/test-project.mjs --",
     "dev:inspect": "electron-vite dev --inspect",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",
@@ -35,7 +37,6 @@
     "fetch:whisper": "node scripts/fetch-whisper.cjs",
     "smoke:lsp": "node scripts/smoke-language-servers.cjs",
     "seed:jumbo": "node scripts/seed-jumbo-chat.mjs",
-    "test-project": "vite-node --config vitest.config.ts scripts/test-project.mjs --",
     "build:unpack": "npm run build && npm run fetch:piper && npm run fetch:whisper && node scripts/stage-native-prebuilds.cjs && electron-builder --dir && npm run smoke:lsp",
     "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && node scripts/fetch-whisper.cjs --platform win32 --arch x64 && node scripts/stage-native-prebuilds.cjs --platform win32 --arch x64 && electron-builder --win && npm run smoke:lsp",
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && node scripts/stage-native-prebuilds.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
@@ -46,7 +47,6 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.9.0",
     "@biomejs/wasm-nodejs": "^2.6.8",
-    "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.75",
     "@modelcontextprotocol/sdk": "^1.32.2",

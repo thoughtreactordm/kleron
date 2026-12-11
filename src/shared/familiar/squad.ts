@@ -3,10 +3,72 @@
 // R21); jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
 
-/** A Familiar's id: its file stem, e.g. `vivi`. */
+/** Effort levels accepted on a Familiar's frontmatter or Squad settings (SH7). */
+export const FAMILIAR_EFFORTS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultracode'
+] as const satisfies readonly ReasoningEffort[]
+
+/** Parsed Familiar/Squad agent string (catalog `AgentConfig.id`, legacy `brand:model`, or bare `brand`). */
+export interface ParsedFamiliarAgent {
+  /** Exact catalog `AgentConfig.id` when the input is one (e.g. `claude-sonnet`, `codex-gpt-5.4`, `openrouter:...`). */
+  agentId?: string
+  /** Resolved brand (`claude`, `openai`, `cursor`, `openrouter`, `vercel-gateway`, `ollama`, `kimi`, `antigravity`, `kiro`, ...). */
+  brand?: string
+  /** Model id or catalog id to match within `brand` (for `pickDispatchAgent`). */
+  model?: string
+}
+
+/** Brands whose catalog `AgentConfig.id` uses `<brand>:<model>` syntax. */
+const COLON_CATALOG_BRANDS = new Set([
+  'openrouter',
+  'vercel-gateway',
+  'ollama',
+  'kimi',
+  'antigravity',
+  'kiro'
+])
+
+/**
+ * Parse a Familiar or Squad agent string into `{ agentId?, brand?, model? }` (SH6).
+ *
+ * Accepts:
+ * - Catalog `AgentConfig.id` (`claude-sonnet`, `codex-gpt-5.4`, `cursor-composer-2.5`, `openrouter:anthropic/claude-sonnet-5.5`, `ollama:gemma4:latest`)
+ * - Legacy `brand:model` (`claude:sonnet`, `openai:gpt-5.4`, `codex:gpt-5.4`)
+ * - Legacy bare `brand` (`claude`, `openai`, `cursor`, `codex`)
+ */
+export function parseFamiliarAgent(agent: string | null | undefined): ParsedFamiliarAgent {
+  const text = agent?.trim()
+  if (!text) return {}
+  const at = text.indexOf(':')
+  if (at !== -1) {
+    const rawBrand = text.slice(0, at).trim().toLowerCase()
+    const rest = text.slice(at + 1).trim()
+    const brand = rawBrand === 'codex' ? 'openai' : rawBrand
+    if (!brand) return {}
+    if (COLON_CATALOG_BRANDS.has(brand) && rest) {
+      return { agentId: text, brand, model: rest }
+    }
+    return { brand, ...(rest ? { model: rest } : {}) }
+  }
+  const lower = text.toLowerCase()
+  if (lower.startsWith('claude-')) return { agentId: text, brand: 'claude', model: text }
+  if (lower.startsWith('codex-')) return { agentId: text, brand: 'openai', model: text }
+  if (lower.startsWith('openai-')) return { agentId: text, brand: 'openai', model: text }
+  if (lower.startsWith('cursor-')) return { agentId: text, brand: 'cursor', model: text }
+  const brand = lower === 'codex' ? 'openai' : lower
+  return { brand }
+}
+
+/** A Familiar's id: its file stem, e.g. `pip`. */
 export type FamiliarId = string
 
 /** Lowercase letters, digits and dashes, starting with a letter or digit. */
@@ -20,7 +82,10 @@ export interface SquadAvatar {
   tone?: FamiliarTone
 }
 
-/** The event triggers (§2). P1 runs only `agent-todo` and `schedule`; the rest wait for P3. */
+/**
+ * The event triggers (§2). Only `agent-todo` and `schedule` run; the rest wait
+ * for P3.
+ */
 export const SQUAD_EVENT_TRIGGERS = [
   'agent-todo',
   'ci-failed',
@@ -30,6 +95,18 @@ export const SQUAD_EVENT_TRIGGERS = [
   'board-change'
 ] as const
 export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
+
+/**
+ * The board columns the squad routes from: a card in one goes to a Familiar
+ * holding the trigger of the same name.
+ */
+export const SQUAD_COLUMN_TRIGGERS = ['agent-todo'] as const satisfies readonly SquadEventTrigger[]
+export type SquadColumnTrigger = (typeof SQUAD_COLUMN_TRIGGERS)[number]
+
+/** Whether a card in column `status` is routed to the squad. */
+export function isSquadColumn(status: unknown): status is SquadColumnTrigger {
+  return typeof status === 'string' && (SQUAD_COLUMN_TRIGGERS as readonly string[]).includes(status)
+}
 
 /**
  * What the squad tells you about off-desk (spec-familiar-squad §8, §10.1): one
@@ -71,8 +148,10 @@ export interface Familiar {
   outcome: string
   on: boolean
   triggers: SquadTrigger[]
-  /** Brand/model id. Null uses the routing default. */
+  /** Agent/model id (`claude-sonnet`, `codex-gpt-5.4`, `openrouter:...`, or legacy `brand:model`). Null uses Squad default. */
   agent: string | null
+  /** Reasoning effort override for this Familiar, or null/undefined to inherit Squad default (SH7). */
+  effort?: ReasoningEffort | null
   /** The markdown body below the frontmatter. */
   playbook: string
   /**
@@ -122,11 +201,23 @@ export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settin
 /**
  * `taken-over`: you took the job over (U14). It ended there, and its chat,
  * worktree and branch are yours: the squad never touches them again.
+ * `cancelled`: you cleared a started parked job (SH4).
  */
 export type JobState =
-  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over'
+  'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over' | 'cancelled'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
+
+/** Where a check failure came from: local `.kleron/checks.json` or GitHub Actions CI (SH10, SH11). */
+export type JobVerifySource = 'local' | 'github-ci'
+
+/** Last check failure digest stored on a job for dedicated retry prompting (SH10, SH11). */
+export interface JobVerifyFailure {
+  digest: string
+  source: JobVerifySource
+  sha?: string
+  at: number
+}
 
 /** What parked a job, which decides what picks it back up. */
 export type JobParkedBy =
@@ -172,6 +263,14 @@ export interface Job {
   prState?: JobPrState
   /** The brand it ran on, once known. */
   brand?: string
+  /** Card/explicit agent override carried onto the job (SH5, SH6). */
+  agent?: string
+  /** Resolved runnable `AgentConfig.id` the job launched with (WS52-4, SH5). */
+  agentId?: string
+  /** Card/explicit or resolved reasoning effort carried onto the job (SH5, SH7). */
+  effort?: ReasoningEffort | null
+  /** Why that model was chosen (e.g. `Smart Routing (cheap)`, `Card`, `Squad default`). */
+  routeReason?: string
   costUsd: number
   /** What the job's earlier chats spent, before a resume opened a new one. */
   costBaseUsd: number
@@ -181,6 +280,12 @@ export interface Job {
   spendAllowed?: boolean
   /** Attempts whose turn failed. Past `familiar.squad.maxTries` the job is stuck. */
   tries: number
+  /** Consecutive check/CI failures (reset to 0 when checks pass, kept separate from turn crashes; SH10). */
+  verifyTries: number
+  /** Most recent local check or GitHub Actions CI failure digest for the next retry prompt (SH10, SH11). */
+  verifyFailure?: JobVerifyFailure
+  /** Last PR head commit SHA bounced for a GitHub Actions CI failure, for SHA deduplication (SH11). */
+  lastCiFailedSha?: string
   createdAt: number
   startedAt?: number
   endedAt?: number
@@ -195,6 +300,15 @@ export const HUB_JOB_SPACE = ''
 
 /** Whether a job runs in the Hub rather than in a space. */
 export const isHubJob = (job: Pick<Job, 'spaceId'>): boolean => job.spaceId === HUB_JOB_SPACE
+
+/** Format a job's resolved model, effort, and routing reason for headers and briefs (WS52-4). */
+export function formatJobModelLine(
+  job: Pick<Job, 'agentId' | 'effort' | 'routeReason'> | null | undefined
+): string | null {
+  if (!job?.agentId) return null
+  const model = job.effort ? `${job.agentId} (${job.effort})` : job.agentId
+  return job.routeReason ? `${model} · ${job.routeReason}` : model
+}
 
 /** The morning brief (R22, U34–U36): a brief job's last reply, kept whole. */
 export interface SquadBrief {
@@ -242,7 +356,7 @@ export function squadSlug(text: string, max = 40): string {
 
 /**
  * A job's branch: `<familiar>/<ws>-<n>-<slug>` for a card with a workstream id
- * (`vivi/ws9-4-dock-tabs`), else `<familiar>/<slug>`.
+ * (`pip/ws9-4-dock-tabs`), else `<familiar>/<slug>`.
  */
 export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: string): string {
   const ref = workstreamId ? squadSlug(workstreamId, 20) : ''
@@ -368,6 +482,12 @@ export const SQUAD_DELETE_TARGETS =
 
 export type SquadAskState = 'open' | 'done' | 'dismissed'
 
+/** Outcome of acting on multiple asks sequentially (`squad:act-asks`, SH8). */
+export interface SquadAskBulkResult {
+  succeeded: string[]
+  failed: { id: string; error: string }[]
+}
+
 /** An ask as stored: Needs you lists the open ones (R23, WS37-11). */
 export interface SquadAskRecord {
   id: string
@@ -424,6 +544,8 @@ export interface CardRoute {
   labels?: string[]
   /** The card's workstream id or tag when it was routed (routing memory, U29). */
   workstream?: string
+  /** The column it was routed from (K18). Absent means Agent To Do. */
+  column?: SquadColumnTrigger
   state: CardRouteState
   familiar?: FamiliarId
   by?: CardRouteBy
@@ -458,7 +580,7 @@ export interface CardHandoff {
   fromJobId: string
   /** The card that job worked, if any. */
   fromCardId?: string
-  /** What it came from, as "Filed by Vivi · from WS9-4" shows it: the card's id or title, or the job's. */
+  /** What it came from, as "Filed by Pip · from WS9-4" shows it: the card's id or title, or the job's. */
   from: string
   /** The filing job's chat, which the line links to. */
   chatId?: string
@@ -485,7 +607,7 @@ export interface SquadCardView {
   /** The two a route ask offers. */
   options?: [SquadFamiliarRef, SquadFamiliarRef]
   job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt' | 'branch'>
-  /** A hand-off's provenance (R32): "Filed by Vivi · from WS9-4", linking the job chat. */
+  /** A hand-off's provenance (R32): "Filed by Pip · from WS9-4", linking the job chat. */
   filedBy?: { familiar: SquadFamiliarRef; from: string; chatId?: string }
 }
 

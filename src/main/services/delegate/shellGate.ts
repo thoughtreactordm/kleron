@@ -292,6 +292,16 @@ function agyGateCall(
   args: unknown,
   cwd: string | undefined
 ): Pick<ToolGateCall, 'tool' | 'input' | 'mcp' | 'cwd'> {
+  const mcp = agyMcpTool(tool, undefined, args)
+  if (mcp) {
+    const source =
+      mcp.args ?? (args && typeof args === 'object' && !Array.isArray(args) ? args : {})
+    const input: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(source)) {
+      if (key !== 'toolSummary') input[AGY_ARG_KEYS[key] ?? key] = value
+    }
+    return { tool: mcp.tool, input, mcp: { server: mcp.server, tool: mcp.tool }, cwd }
+  }
   const input: Record<string, unknown> = {}
   if (args && typeof args === 'object') {
     for (const [key, value] of Object.entries(args)) {
@@ -299,8 +309,6 @@ function agyGateCall(
       if (key !== 'toolSummary') input[AGY_ARG_KEYS[key] ?? key] = value
     }
   }
-  const mcp = agyMcpTool(tool)
-  if (mcp) return { tool: mcp.tool, input, mcp, cwd }
   const path = typeof input.path === 'string' ? input.path : undefined
   if (AGY_WRITE_TOOLS.has(tool)) return { tool: 'fs_write', input: path ? { path } : input, cwd }
   if (AGY_READ_TOOLS.has(tool)) return { tool: 'read', input: path ? { path } : input, cwd }

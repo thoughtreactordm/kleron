@@ -191,11 +191,16 @@ const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
  * pre-approved and each command is instead gated by the `PreToolUse` hook from
  * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
  */
-export function claudeDelegatePermissionArgs(allowBash: boolean, writable = false): string[] {
+export function claudeDelegatePermissionArgs(
+  allowBash: boolean,
+  writable = false,
+  extraAllowedTools: readonly string[] = []
+): string[] {
   const allowed = [
     ...CLAUDE_READ_TOOLS,
     ...(writable ? CLAUDE_WRITE_TOOLS : []),
-    ...(allowBash ? SHELL_TOOLS_CLI : [])
+    ...(allowBash ? SHELL_TOOLS_CLI : []),
+    ...extraAllowedTools
   ]
   const denied = [...(writable ? [] : CLAUDE_WRITE_TOOLS), ...(allowBash ? [] : SHELL_TOOLS_CLI)]
   const args = ['--allowedTools', allowed.join(',')]
@@ -227,7 +232,8 @@ export function codexDelegateArgs(
   cwd?: string,
   hookArgs: readonly string[] = [],
   toolless = false,
-  writable = false
+  writable = false,
+  mcpArgs: readonly string[] = []
 ): string[] {
   const args = [
     'exec',
@@ -250,8 +256,8 @@ export function codexDelegateArgs(
     model
   ]
   if (!allowBash) args.push('--disable', 'shell_tool', '--disable', 'unified_exec')
-  // The shell-gate hook (`adapter.shellGate`), before the stdin `-` marker.
-  args.push(...hookArgs)
+  // The shell-gate hook (`adapter.shellGate`) and optional companion MCP config, before `-C` / `-`.
+  args.push(...hookArgs, ...mcpArgs)
   if (cwd) args.push('-C', cwd)
   args.push('-')
   return args

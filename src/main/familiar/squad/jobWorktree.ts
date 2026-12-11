@@ -1,6 +1,6 @@
 // familiar/squad/jobWorktree.ts — a job's worktree, named for its branch
-// (spec-familiar-squad R17): `vivi/ws9-4-dock-tabs` lives in
-// `<repo>/.claude/worktrees/vivi-ws9-4-dock-tabs`. A taken name takes `-2`,
+// (spec-familiar-squad R17): `pip/ws9-4-dock-tabs` lives in
+// `<repo>/.claude/worktrees/pip-ws9-4-dock-tabs`. A taken name takes `-2`,
 // `-3`… No UUIDs. Every worktree it hands out carries the squad's pre-push
 // hook (`squadHooks.ts`, R3). Electron-free.
 

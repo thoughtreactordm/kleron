@@ -8,6 +8,8 @@
 // =============================================================================
 
 import { isMac, isPrimaryModifier } from '@shared/platform'
+import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
+import { getDefaultShortcut, shortcutToAccelerator } from '@shared/shortcuts'
 import {
   app,
   shell,
@@ -31,6 +33,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { decideWindowNavigation } from './permissionPolicy'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
@@ -93,21 +96,6 @@ export function showAndRun(action: MenuActionId): void {
   showAndSend('menu:execute', action)
 }
 
-function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
-  try {
-    const target = new URL(targetUrl)
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
-
-    // In dev the renderer itself is served over http(s); keep same-origin
-    // navigations inside Electron and delegate everything else to the OS.
-    const current = currentUrl ? new URL(currentUrl) : null
-    return !current || target.origin !== current.origin
-  } catch {
-    // unparseable URL: not an external http(s) navigation, so leave it to Electron
-    return false
-  }
-}
-
 /** Physical-key match for the browser-conventional zoom keys (incl. numpad). */
 function appZoomActionFromCode(code: string): MenuActionId | null {
   switch (code) {
@@ -125,17 +113,8 @@ function appZoomActionFromCode(code: string): MenuActionId | null {
   }
 }
 
-function kbdsToAccelerator(kbds: string[]): string {
-  return kbds
-    .map((k) => {
-      if (k === 'ctrl') return 'CommandOrControl'
-      if (k === 'shift') return 'Shift'
-      if (k === 'alt') return 'Alt'
-      if (k === 'arrowup') return 'Up'
-      if (k === 'arrowdown') return 'Down'
-      return k.length === 1 ? k.toUpperCase() : k
-    })
-    .join('+')
+function kbdsToAccelerator(kbds: string[]): string | undefined {
+  return shortcutToAccelerator(kbds.join('_'))
 }
 
 /** The renderer's Spaces menu (spec-hub H20); null until it first reports one. */
@@ -165,8 +144,8 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
           label: item.suffix ? `${item.label} (${item.suffix})` : item.label,
           ...(item.kind === 'current' ? { type: 'checkbox' as const, checked: true } : {}),
           // A chord has no native accelerator; the renderer still handles it.
-          ...(item.shortcut && !item.shortcut.includes(' ')
-            ? { accelerator: kbdsToAccelerator(item.shortcut.split('_')) }
+          ...(item.shortcut && shortcutToAccelerator(item.shortcut)
+            ? { accelerator: shortcutToAccelerator(item.shortcut) }
             : {}),
           click: () => mainWindow?.webContents.send('menu:execute', item.action)
         }))
@@ -210,7 +189,13 @@ export function setupApplicationMenu(): void {
             ? { label: item.label, role: item.role }
             : {
                 label: item.label,
-                accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+                accelerator: (() => {
+                  const shortcutAction = COMMAND_SHORTCUT_MAP[item.action]
+                  if (shortcutAction) {
+                    return shortcutToAccelerator(getDefaultShortcut(shortcutAction, 'darwin'))
+                  }
+                  return item.kbds ? kbdsToAccelerator(item.kbds) : undefined
+                })(),
                 enabled: !item.disabled,
                 click: () => mainWindow?.webContents.send('menu:execute', item.action)
               }
@@ -327,7 +312,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
         parsed.protocol === 'https:' ||
         parsed.protocol === 'mailto:'
       ) {
-        shell.openExternal(details.url)
+        shell.openExternal(parsed.toString())
       }
     } catch {
       // Malformed URL — ignore
@@ -336,17 +321,23 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
   })
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isHttpExternalNavigation(url, mainWindow?.webContents.getURL() ?? '')) return
+    const decision = decideWindowNavigation(url, mainWindow?.webContents.getURL() ?? '')
+    if (decision === 'allow') return
     event.preventDefault()
-    void shell.openExternal(url)
+    if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
-  // Intercept Ctrl+W before Chromium's built-in "close window" behavior fires.
-  // Without this, pressing Ctrl+W hard-closes the BrowserWindow mid-PTY-session,
+  // Intercept Ctrl+W / Cmd+W before Chromium's built-in "close window" behavior fires.
+  // Without this, pressing it hard-closes the BrowserWindow mid-PTY-session,
   // causing a crash dialog. Instead we forward it to the renderer as a close-tab action.
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown') {
-      if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+      const hasOnlyPrimary =
+        isPrimaryModifier(input) &&
+        !(isMac() ? input.control : input.meta) &&
+        !input.alt &&
+        !input.shift
+      if (input.key.toLowerCase() === 'w' && hasOnlyPrimary) {
         event.preventDefault()
         mainWindow?.webContents.send('shortcut:close-tab')
       }

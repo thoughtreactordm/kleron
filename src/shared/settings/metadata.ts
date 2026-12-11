@@ -5,10 +5,17 @@
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
+import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
-import { CHAT_DENSITY_MODES, DELEGATE_STOP_POLICIES, type SettingMetadata } from './types'
+import {
+  CHAT_DENSITIES,
+  CHAT_VERBOSITY_MODES,
+  DELEGATE_STOP_POLICIES,
+  type SettingMetadata
+} from './types'
 
 // WS24 keys land here ahead of the cards that enforce them, `hidden` until
 // then: each card unhides its keys when it wires the behaviour and the control.
@@ -116,6 +123,36 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Copy console output into the diagnostics log. Needs diagnostics on. Restart to apply.',
     group: 'general'
+  },
+
+  // ── Bug Reporting ────────────────────────────────────────────────────────
+  {
+    key: 'bugReport.repo',
+    label: 'Bug Report Repository',
+    valueType: 'string',
+    default: 'thoughtreactordm/kleron',
+    description: 'GitHub repository (owner/repo) where bug reports are filed.',
+    group: 'general',
+    tier: 'ungated' // target repository slug for bug reports across all experience modes
+  },
+  {
+    key: 'bugReport.localRepoPath',
+    label: 'Local Kleron Repository Path',
+    valueType: 'string',
+    default: '',
+    description:
+      'Local Kleron git checkout for read-only bug diagnosis and isolated fix worktrees instead of cloning a fork.',
+    group: 'general',
+    tier: { values: { lite: '', nimble: '' } } // Advanced-only local checkout path; Lite/Nimble default to empty
+  },
+  {
+    key: 'bugReport.showToastAction',
+    label: 'Show Report Action on Error Toasts',
+    valueType: 'boolean',
+    default: true,
+    description: 'Attach a Report button to unexpected error notifications.',
+    group: 'general',
+    tier: { min: 'lite' }
   },
 
   // ── Editor ───────────────────────────────────────────────────────────────
@@ -1041,6 +1078,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // privacy control: every mode must be able to turn it off
   },
   {
+    key: 'usage.readLogin.antigravity',
+    label: 'Check Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'On a Google sign-in, let Kleron run `agy usage --json` to show your Antigravity plan limits.',
+    group: 'providers',
+    item: 'antigravity',
+    tier: 'ungated' // privacy control: every mode must be able to turn it off
+  },
+  {
     key: 'chat.maxConversations',
     label: 'Max Conversations',
     valueType: 'number',
@@ -1123,13 +1171,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
-    key: 'chat.densityMode',
-    label: 'Chat Density',
+    key: 'chat.verbosityMode',
+    label: 'Chat Verbosity',
     valueType: 'string',
     default: 'default',
-    description: 'How roomy the chat transcript is and how much tool activity it shows.',
+    description: 'How much tool activity and agent thinking appears in the chat transcript.',
     group: 'chat',
-    enum: [...CHAT_DENSITY_MODES]
+    enum: [...CHAT_VERBOSITY_MODES]
+  },
+  {
+    key: 'chat.density',
+    label: 'Chat Density',
+    valueType: 'string',
+    default: 'cozy',
+    description: 'Vertical spacing and breathing room between messages and transcript blocks.',
+    group: 'chat',
+    enum: [...CHAT_DENSITIES]
   },
   {
     key: 'chat.queue.autoSend',
@@ -1464,7 +1521,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Offer the kleron_delegate tools so an agent can hand bounded subtasks to a cheaper model.',
+      'Offer kleron_delegate tools so agents can delegate subtasks to any model or let Smart Routing pick one.',
     group: 'delegation',
     tier: { min: 'advanced' }
   },
@@ -1473,7 +1530,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Default Delegate Model',
     valueType: 'string',
     default: '',
-    description: 'Delegate model used when a kleron_delegate call omits one, e.g. claude:haiku.',
+    description:
+      'Fallback model used when a kleron_delegate call omits one and Smart Routing is off, e.g. claude:haiku.',
     group: 'delegation'
   },
   {
@@ -1704,16 +1762,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'kanban.triageAutoOpen',
-    label: 'Auto-open Triage',
-    valueType: 'boolean',
-    default: false,
-    description:
-      'Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session.',
-    group: 'kanban',
-    tier: 'ungated' // sub-setting of kanban.showTriageSection
-  },
-  {
     key: 'kanban.confirmCardDelete',
     label: 'Confirm Card Delete',
     valueType: 'boolean',
@@ -1740,13 +1788,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'kanban.cardDensity',
-    label: 'Card Density',
-    valueType: 'string',
-    default: 'comfortable',
-    description: 'How much each board card shows: compact, comfortable or detailed.',
+    key: 'kanban.cardProperties',
+    label: 'Card Properties',
+    valueType: 'record',
+    default: { ...DEFAULT_KANBAN_CARD_PROPERTIES },
+    description: 'Choose which metadata properties appear on each board card.',
     group: 'kanban',
-    enum: ['compact', 'comfortable', 'detailed']
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
     key: 'kanban.hiddenColumns',
@@ -1756,28 +1804,130 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here.',
     group: 'kanban',
-    hidden: true
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.collapsedColumns',
+    label: 'Collapsed Columns',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Column IDs collapsed to slim vertical rails on the board — toggled directly on each column.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.boardGroupBy',
+    label: 'Board Grouping',
+    valueType: 'string',
+    default: 'none',
+    description: 'Group cards inside each board column by workstream, or show a flat list.',
+    group: 'kanban',
+    enum: ['none', 'workstream'],
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.listGroupBy',
+    label: 'List Grouping',
+    valueType: 'string',
+    default: 'status',
+    description: 'Group cards in the Kanban List view by status or by workstream.',
+    group: 'kanban',
+    enum: ['status', 'workstream'],
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
     key: 'kanban.viewMode',
     label: 'View Mode',
     valueType: 'string',
     default: 'board',
-    description: 'The active Kanban layout, board or streams. Switched from the toolbar.',
+    description: 'The active Kanban layout, board or list. Switched from the Kanban header.',
     group: 'kanban',
     hidden: true,
-    enum: ['board', 'streams']
+    enum: ['board', 'list'],
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
-    key: 'kanban.sidePanelWidth',
-    label: 'Side Panel Width',
+    key: 'kanban.inspectorMode',
+    label: 'Card Inspector Layout',
+    valueType: 'string',
+    default: 'bottom',
+    description:
+      'Open the card inspector as a bottom split below the board or push it full-canvas.',
+    group: 'kanban',
+    enum: ['bottom', 'push'],
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.inspectorBottomSize',
+    label: 'Inspector Bottom Split Size',
     valueType: 'number',
-    default: 380,
-    description: 'Width in pixels of the Kanban side panel. Set by dragging its edge.',
+    default: 42,
+    description:
+      'Percentage height of the bottom card inspector pane. Set by dragging the splitter.',
     group: 'kanban',
     hidden: true,
-    min: 360,
-    max: 1200
+    min: 20,
+    max: 75,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.inspectorBodySplitSize',
+    label: 'Inspector Body Split Size',
+    valueType: 'number',
+    default: 66,
+    description:
+      'Percentage width of the editorial pane inside the card inspector. Set by dragging the splitter.',
+    group: 'kanban',
+    hidden: true,
+    min: 35,
+    max: 80,
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
+    key: 'kanban.suggestChecks',
+    label: 'Suggest Checks',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer to set up .kleron/checks.json on the board when the project has typecheck, lint or test tooling.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of kanban.enabled; checks stay opt-in through the banner (K31)
+  },
+  {
+    key: 'kanban.checksSuggestionDismissed',
+    label: 'Dismissed Checks Suggestions',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Projects whose "Set up checks" banner was dismissed. Set from the board banner, not edited here.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.suggestChecks
+  },
+  {
+    key: 'kanban.defaultBoardStorage',
+    label: 'Default Board Storage',
+    valueType: 'string',
+    default: 'exclude',
+    description:
+      'How new boards are handled in git: local via .git/info/exclude (zero repo diff), .gitignore, or tracked.',
+    group: 'kanban',
+    enum: ['exclude', 'gitignore', 'tracked'],
+    tier: 'ungated' // sub-setting of kanban.enabled; available in Lite+ (spec-kanban-v2 §9)
+  },
+  {
+    key: 'kanban.localBoardBannerDismissed',
+    label: 'Dismissed Local Board Banners',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Projects whose "Keep this board local?" banner was dismissed. Set from the board banner, not edited here.',
+    group: 'kanban',
+    hidden: true,
+    tier: 'ungated' // sub-setting of kanban.enabled
   },
 
   // ── Prose panel ───────────────────────────────────────────────────────────
@@ -1939,9 +2089,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'workstreams.typeInitial',
     label: 'Tag Prefix',
     valueType: 'string',
-    default: 'W',
+    default: '',
     description:
-      'Prefix for generated workstream tags, e.g. "W" gives WA, WB and "E" gives E1, E2.',
+      'Prefix for generated workstream tags. Leave blank to derive one from each project name.',
     group: 'kanban'
   },
   {
@@ -1972,42 +2122,89 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
-    key: 'workstreams.streamsColumns',
-    label: 'Streams Columns',
-    valueType: 'record',
-    default: {},
-    description: 'Which columns the Streams view table shows. Set from the Streams view toolbar.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
-    key: 'workstreams.streamsSort',
-    label: 'Streams Sort',
-    valueType: 'record',
-    default: {},
-    description:
-      'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
-    key: 'workstreams.streamsPinning',
-    label: 'Streams Pinned Columns',
-    valueType: 'record',
-    default: {},
-    description:
-      'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here.',
-    group: 'kanban',
-    hidden: true
-  },
-  {
     key: 'workstreams.streamsCollapsed',
-    label: 'Collapsed Streams',
+    label: 'Collapsed List Groups',
     valueType: 'string[]',
     default: [],
-    description: 'Collapsed workstream groups in the Streams view. Set from the stream headers.',
+    description: 'Collapsed group keys in the List view. Set from the group headers.',
     group: 'kanban',
     hidden: true
+  },
+
+  // ── Project Management — External Trackers ────────────────────────────────
+  {
+    key: 'trackers.enabled',
+    label: 'External Trackers',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pull Stories and issues from Jira, GitHub Issues, Linear, or URLs into Workstreams.',
+    group: 'kanban',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'trackers.jira.baseUrl',
+    label: 'Jira Base URL',
+    valueType: 'string',
+    default: '',
+    description:
+      'Your Jira site URL, e.g. https://company.atlassian.net or a Server/Data Center host.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.authMode',
+    label: 'Jira Auth Mode',
+    valueType: 'string',
+    default: 'cloud',
+    enum: ['cloud', 'pat'],
+    description:
+      'Jira Cloud uses email + API token (REST v3); Server and Data Center use a Personal Access Token.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.email',
+    label: 'Jira Email',
+    valueType: 'string',
+    default: '',
+    description:
+      'Account email paired with your Jira Cloud API token (not used for Server/DC PATs).',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.jira.token',
+    label: 'Jira API Token',
+    valueType: 'string',
+    default: '',
+    description:
+      'Jira Cloud API token or Server/DC Personal Access Token. Stored encrypted via the OS keyring.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.github.token',
+    label: 'GitHub Token (Fallback)',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional GitHub PAT used when the gh CLI is unavailable or signed out. Stored encrypted.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
+  },
+  {
+    key: 'trackers.linear.apiKey',
+    label: 'Linear API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Personal Linear API key for read-only GraphQL issue lookups. Stored encrypted via the OS keyring.',
+    group: 'kanban',
+    secret: true,
+    tier: 'ungated' // sub-setting of trackers.enabled
   },
 
   // ── Project Management — Archive (.arch/ soft-delete) ─────────────────────
@@ -2223,7 +2420,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'google',
     description:
-      'How agy signs in: a Google account (chat only), or a Gemini API key or Vertex, which also run Familiars and delegates.',
+      'How agy signs in: a Google account (chat and delegates), or a Gemini API key or Vertex, which also run Familiars.',
     group: 'providers',
     item: 'antigravity',
     enum: ['google', 'api-key', 'vertex'],
@@ -2628,6 +2825,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'widgets',
     tier: 'ungated' // off in every mode: an opt-in tool for widget authors
   },
+  {
+    key: 'widgets.allowBackends',
+    label: 'Allow Companion Backends',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let approved widgets run local companion processes. Off acts as a global kill switch; consent is still required.',
+    group: 'widgets',
+    tier: 'ungated' // sub-setting of panels.enabled.widget
+  },
+  {
+    key: 'widgets.delegateMaxTier',
+    label: 'Widget Delegate Max Tier',
+    valueType: 'string',
+    default: 'cheap',
+    description:
+      'Highest model tier a widget may use for read-only AI delegate tasks. Clamps higher manifest requests.',
+    group: 'widgets',
+    enum: [...WIDGET_DELEGATE_TIERS],
+    tier: 'ungated' // sub-setting of panels.enabled.widget
+  },
 
   // ── Familiar (WS31) ────────────────────────────────────────────────────────
   {
@@ -2724,6 +2942,56 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
   },
   {
+    key: 'familiar.squad.queueWhilePaused',
+    label: 'Queue Squad jobs while paused',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Queue scheduled triggers and Agent To Do cards as parked jobs while the squad or a Familiar is paused.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.avatarGaze',
+    label: 'Avatar cursor gaze',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Subtly turn and look toward your cursor when it approaches a Familiar avatar. Always off under Reduced Motion.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.defaultAgent',
+    label: 'Default agent',
+    valueType: 'string',
+    default: 'claude-sonnet',
+    description:
+      'Model Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.defaultEffort',
+    label: 'Default effort',
+    valueType: 'string',
+    default: 'medium',
+    description:
+      'Reasoning effort Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
+    key: 'familiar.squad.smartRouting',
+    label: 'Smart model routing',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Use Smart Routing to choose a model sized to each Squad job when the card does not specify one.',
+    group: 'squad',
+    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+  },
+  {
     key: 'familiar.notify.needsYou',
     label: 'Ping: Needs You',
     valueType: 'boolean',
@@ -2739,7 +3007,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      "When Cid's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
+      "When Orin's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2768,18 +3036,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Closing the window hides it to the tray so the squad keeps working. Quit from the tray menu.',
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
+      'Closing the window hides Kleron to the system tray so background work can keep running. Quit from the tray menu.',
+    group: 'general',
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.startAtLogin',
     label: 'Start at Login',
     valueType: 'boolean',
     default: false,
-    description: 'Start Kleron hidden when you log in, so the squad runs without you opening it.',
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    description: 'Launch Kleron hidden when you sign in so it stays ready in the background.',
+    group: 'general',
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.keepAwake',
@@ -2792,44 +3060,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     group: 'squad',
     tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.catalogRefresh.enabled',
-    label: 'Model Catalog Refresh',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Each Monday, re-read the model catalogs and note retired models or big price moves in the brief.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.linkPreviews.enabled',
-    label: 'Link Previews',
-    valueType: 'boolean',
-    default: false,
-    description: 'Fetch the title and thumbnail of links on Familiar cards, once per link.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled
-  },
-  {
-    key: 'familiar.events.dailyCap',
-    label: 'Event Requests Per Day',
-    valueType: 'number',
-    default: 10,
-    min: 1,
-    max: 100,
-    step: 1,
-    description:
-      'Requests one event source may open per project per day. The rest fold into one "N more" request.',
-    // Kept for the squad (spec-familiar-squad §10.1); nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
-    tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
   },
   {
     key: 'familiar.connector.enabled',

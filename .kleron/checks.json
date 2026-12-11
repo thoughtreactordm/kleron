@@ -21,8 +21,9 @@
     },
     {
       "name": "test",
-      "command": "npm test -- --reporter=json",
+      "command": "npm run test:run -- --reporter=default --reporter=json --outputFile.json={reportDir}/vitest.json",
       "parser": "vitest",
+      "report": "{reportDir}/vitest.json",
       "on": [
         "verify",
         "gate"

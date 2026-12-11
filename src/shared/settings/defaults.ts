@@ -5,6 +5,7 @@
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { DEFAULT_THEME_ID } from '../theme/themes'
 import type { SettingsSchema } from './types'
 
@@ -46,6 +47,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Diagnostics
   'diagnostics.mode': 'auto',
   'diagnostics.consoleTee': true,
+
+  // Bug reporting
+  'bugReport.repo': 'thoughtreactordm/kleron',
+  'bugReport.localRepoPath': '',
+  'bugReport.showToastAction': true,
 
   // Editor
   'editor.fontFamily': 'Menlo, Courier New, monospace',
@@ -172,7 +178,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Workspaces
   'workspaces.enabled': true,
 
-  // Chat
+  // Chat — fallback model when no composer selection is saved. If its CLI is
+  // absent on a machine, runtime fallbacks (`pickFallbackBrand` and the
+  // composer picker) select an available installed provider instead.
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
   'chat.freshMode': false,
@@ -181,6 +189,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.hud.bottomBarUsage': true,
   'usage.readLogin.claude': true,
   'usage.readLogin.codex': true,
+  'usage.readLogin.antigravity': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
@@ -189,7 +198,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.claudeSessionIdleTimeoutMinutes': 30,
   'chat.permissionMode': 'default',
   'chat.lastComposerSelection': { agentId: '', effort: '' },
-  'chat.densityMode': 'default',
+  'chat.verbosityMode': 'default',
+  'chat.density': 'cozy',
   'chat.queue.autoSend': true,
   'chat.subagents.expandByDefault': false,
   'chat.tools.autoExpandMode': 'active-only',
@@ -258,14 +268,22 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.enabled': true,
   'kanban.autoInitBoard': false,
   'kanban.showTriageSection': true,
-  'kanban.triageAutoOpen': false,
   'kanban.confirmCardDelete': true,
   'kanban.autoDoneOnMerge': true,
   'kanban.moveToInProgressOnKickoff': true,
-  'kanban.cardDensity': 'comfortable',
+  'kanban.cardProperties': { ...DEFAULT_KANBAN_CARD_PROPERTIES },
   'kanban.hiddenColumns': [],
+  'kanban.collapsedColumns': [],
+  'kanban.boardGroupBy': 'none',
+  'kanban.listGroupBy': 'status',
   'kanban.viewMode': 'board',
-  'kanban.sidePanelWidth': 380,
+  'kanban.inspectorMode': 'bottom',
+  'kanban.inspectorBottomSize': 42,
+  'kanban.inspectorBodySplitSize': 66,
+  'kanban.suggestChecks': true,
+  'kanban.checksSuggestionDismissed': [],
+  'kanban.defaultBoardStorage': 'exclude',
+  'kanban.localBoardBannerDismissed': [],
 
   // Prose panel
   'prose.rails.navigator': true,
@@ -288,14 +306,20 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Project Management — Workstreams
   'workstreams.enabled': false,
   'workstreams.typeName': 'Workstream',
-  'workstreams.typeInitial': 'W',
+  'workstreams.typeInitial': '',
   'workstreams.numberingModel': 'alpha',
   'workstreams.forceAssignment': false,
   'workstreams.allowProjectOverride': true,
-  'workstreams.streamsColumns': {},
-  'workstreams.streamsSort': {},
-  'workstreams.streamsPinning': {},
   'workstreams.streamsCollapsed': [],
+
+  // Project Management — External Trackers
+  'trackers.enabled': true,
+  'trackers.jira.baseUrl': '',
+  'trackers.jira.authMode': 'cloud',
+  'trackers.jira.email': '',
+  'trackers.jira.token': '',
+  'trackers.github.token': '',
+  'trackers.linear.apiKey': '',
 
   // Project Management — Archive (.arch/ soft-delete)
   'archive.wiki': true,
@@ -376,6 +400,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Widgets
   'widgets.enabled': {},
   'widgets.devMode': false,
+  'widgets.allowBackends': true,
+  'widgets.delegateMaxTier': 'cheap',
 
   // Familiar
   'familiar.enabled': false,
@@ -386,6 +412,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.maxTries': 3,
   'familiar.squad.routingConfidence': 0.67,
   'familiar.squad.threadTokenBudget': 30000,
+  'familiar.squad.queueWhilePaused': false,
+  'familiar.avatarGaze': true,
+  'familiar.squad.defaultAgent': 'claude-sonnet',
+  'familiar.squad.defaultEffort': 'medium',
+  'familiar.squad.smartRouting': true,
   // U32: only "needs you" pings unless you switch the rest on.
   'familiar.notify.needsYou': true,
   'familiar.notify.brief': false,
@@ -394,9 +425,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
   'familiar.keepAwake': true,
-  'familiar.catalogRefresh.enabled': true,
-  'familiar.linkPreviews.enabled': false,
-  'familiar.events.dailyCap': 10,
   'familiar.connector.enabled': false,
   'familiar.connector.provider': 'discord',
   'familiar.connector.answerAsks': true,

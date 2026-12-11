@@ -84,4 +84,32 @@ describe('conversation origin', () => {
     expect(getConversation(PROJECT, 'c2')?.origin).toBeNull()
     expect(getConversationSummaries(PROJECT)[0].origin).toBeNull()
   })
+
+  it('persists bug-report and bug-diagnosis origins on rows and summaries', () => {
+    const reportOrigin = {
+      kind: 'bug-report' as const,
+      repo: 'thoughtreactordm/kleron',
+      bundleId: 'bundle-1'
+    }
+    expect(
+      createConversation(PROJECT, { id: 'c3', title: 'Bug: crash', origin: reportOrigin }).origin
+    ).toEqual(reportOrigin)
+    expect(getConversation(PROJECT, 'c3')?.origin).toEqual(reportOrigin)
+
+    const diagOrigin = {
+      kind: 'bug-diagnosis' as const,
+      repo: 'thoughtreactordm/kleron',
+      issueNumber: 42,
+      workspacePath: '/tmp/diagnosis-workspaces/issue-42',
+      branch: 'fix/issue-42',
+      source: 'fork-clone' as const,
+      pushRemote: 'origin',
+      forkOwner: 'octocat'
+    }
+    expect(
+      createConversation(PROJECT, { id: 'c4', title: 'Fix #42', origin: diagOrigin }).origin
+    ).toEqual(diagOrigin)
+    expect(getConversation(PROJECT, 'c4')?.origin).toEqual(diagOrigin)
+    expect(getConversationSummaries(PROJECT).find((s) => s.id === 'c4')?.origin).toEqual(diagOrigin)
+  })
 })

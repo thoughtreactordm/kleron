@@ -8,6 +8,12 @@
          moved to the top-bar Project Picker in WS19-4.) -->
     <BottomBarPlanUsage />
     <div class="ml-auto" />
+    <!-- The active repo's newest check run (K27); opens its log. -->
+    <CheckRunChip
+      v-if="checks.activeRepoRun"
+      :run="checks.activeRepoRun"
+      size="xs"
+    />
     <!-- Global attention: background conversations awaiting a permission or
          question. Reuses the run-card focus path — a single indicator, not a
          second notification center (WS17-5). -->
@@ -91,6 +97,10 @@ import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import WidgetHost from './WidgetHost.vue'
 import BottomBarPlanUsage from './BottomBarPlanUsage.vue'
+import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
+import { useChecksStore } from '@renderer/stores/checks'
+
+const checks = useChecksStore()
 
 // Global attention indicator for background conversations needing input.
 const chatStore = useChatStore()

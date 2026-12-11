@@ -8,6 +8,8 @@
 // ---------------------------------------------------------------------------
 
 import type { ReasoningEffort } from './modelCapabilities'
+import type { ChecksState } from './checks'
+import type { WorkstreamTicketBinding } from './trackers'
 
 /** Reasoning-effort tokens accepted on a card's `effort` field (validation set). */
 export const KANBAN_AGENT_EFFORTS: ReasoningEffort[] = [
@@ -24,28 +26,240 @@ export type KanbanPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
 export type KanbanTriageKind = 'bug' | 'suggestion' | 'human-verify'
 
 /**
- * How much information a card surfaces on the board.
- * - `compact` — title + priority only (maximize cards visible)
- * - `comfortable` — title, labels, key meta (the default)
- * - `detailed` — adds a body excerpt and dependency/branch chips
+ * Individual metadata properties toggleable on board cards (WS51-1, replacing
+ * the legacy `compact` / `comfortable` / `detailed` density enum).
  */
-export type KanbanCardDensity = 'compact' | 'comfortable' | 'detailed'
+export type KanbanCardProperty =
+  | 'id'
+  | 'workstream'
+  | 'priority'
+  | 'signals'
+  | 'live'
+  | 'labels'
+  | 'pr'
+  | 'wave'
+  | 'ticket'
+  | 'agent'
+  | 'excerpt'
 
-/** Selectable densities, ordered least → most information. */
-export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortable', 'detailed']
+/** Ordered list of all configurable card properties. */
+export const KANBAN_CARD_PROPERTIES: readonly KanbanCardProperty[] = [
+  'id',
+  'workstream',
+  'priority',
+  'signals',
+  'live',
+  'labels',
+  'pr',
+  'wave',
+  'ticket',
+  'agent',
+  'excerpt'
+] as const
 
-/**
- * Kanban panel layout: the column board, or the per-workstream Streams tables.
- * Streams is only available when workstreams are enabled.
- */
-export type KanbanViewMode = 'board' | 'streams'
+/** Visibility map for board card properties, persisted in `kanban.cardProperties`. */
+export type KanbanCardProperties = Record<KanbanCardProperty, boolean>
+
+/** Logical grouping for card-property toggles in Settings. */
+export type KanbanCardPropertyGroup = 'identity' | 'workflow' | 'live'
+
+export interface KanbanCardPropertyMeta {
+  key: KanbanCardProperty
+  label: string
+  description: string
+  icon: string
+  group: KanbanCardPropertyGroup
+}
+
+export const KANBAN_CARD_PROPERTY_GROUPS: ReadonlyArray<{
+  id: KanbanCardPropertyGroup
+  label: string
+}> = [
+  { id: 'identity', label: 'Identity' },
+  { id: 'workflow', label: 'Workflow' },
+  { id: 'live', label: 'Live Signals' }
+]
+
+/** Metadata for rendering card-property toggles in Settings and the Properties popover. */
+export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<KanbanCardPropertyMeta> = [
+  {
+    key: 'id',
+    label: 'Card ID',
+    description: 'Workstream static ID (e.g. WS51-1)',
+    icon: 'i-lucide-hash',
+    group: 'identity'
+  },
+  {
+    key: 'workstream',
+    label: 'Workstream',
+    description: 'Workstream tag badge (auto-hidden when scoped or grouped)',
+    icon: 'i-lucide-layers',
+    group: 'identity'
+  },
+  {
+    key: 'priority',
+    label: 'Priority',
+    description: 'Priority indicator icon',
+    icon: 'i-lucide-signal',
+    group: 'workflow'
+  },
+  {
+    key: 'signals',
+    label: 'Attention signals',
+    description: 'Blocked state, check failures, and squad questions',
+    icon: 'i-lucide-alert-triangle',
+    group: 'live'
+  },
+  {
+    key: 'live',
+    label: 'Live status',
+    description: 'Running worktree, merge-ready state, and active Familiar',
+    icon: 'i-lucide-activity',
+    group: 'live'
+  },
+  {
+    key: 'labels',
+    label: 'Labels',
+    description: 'Freeform card labels',
+    icon: 'i-lucide-tag',
+    group: 'identity'
+  },
+  {
+    key: 'pr',
+    label: 'Pull request',
+    description: 'Linked pull request indicator',
+    icon: 'i-lucide-git-pull-request',
+    group: 'workflow'
+  },
+  {
+    key: 'wave',
+    label: 'Wave',
+    description: 'Optional wave or phase tag',
+    icon: 'i-lucide-milestone',
+    group: 'workflow'
+  },
+  {
+    key: 'ticket',
+    label: 'External ticket',
+    description: 'Linked external issue key',
+    icon: 'i-lucide-ticket',
+    group: 'workflow'
+  },
+  {
+    key: 'agent',
+    label: 'Agent',
+    description: 'Preferred kickoff agent badge',
+    icon: 'i-lucide-bot',
+    group: 'live'
+  },
+  {
+    key: 'excerpt',
+    label: 'Body excerpt',
+    description: 'Short preview of the card description',
+    icon: 'i-lucide-align-left',
+    group: 'identity'
+  }
+]
+
+/** One-click presets for `kanban.cardProperties`. */
+export type KanbanCardPropertyPreset = 'minimal' | 'default' | 'all'
+
+export const KANBAN_CARD_PROPERTY_PRESETS: Record<KanbanCardPropertyPreset, KanbanCardProperties> =
+  {
+    minimal: {
+      id: false,
+      workstream: false,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: false,
+      pr: false,
+      wave: false,
+      ticket: false,
+      agent: false,
+      excerpt: false
+    },
+    default: {
+      id: true,
+      workstream: true,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: true,
+      pr: true,
+      wave: false,
+      ticket: false,
+      agent: true,
+      excerpt: false
+    },
+    all: {
+      id: true,
+      workstream: true,
+      priority: true,
+      signals: true,
+      live: true,
+      labels: true,
+      pr: true,
+      wave: true,
+      ticket: true,
+      agent: true,
+      excerpt: true
+    }
+  }
+
+/** Default card properties for new profiles (matches the `default` preset). */
+export const DEFAULT_KANBAN_CARD_PROPERTIES: KanbanCardProperties = {
+  ...KANBAN_CARD_PROPERTY_PRESETS.default
+}
+
+/** Merge a partial/unknown stored record with defaults so every property key is boolean. */
+export function normalizeKanbanCardProperties(raw: unknown): KanbanCardProperties {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const result = { ...DEFAULT_KANBAN_CARD_PROPERTIES }
+  for (const key of KANBAN_CARD_PROPERTIES) {
+    if (typeof source[key] === 'boolean') result[key] = source[key]
+  }
+  return result
+}
+
+/** Map legacy `kanban.cardDensity` (`compact` | `comfortable` | `detailed`) to card properties. */
+export function migrateLegacyCardDensity(density: unknown): KanbanCardProperties | null {
+  switch (density) {
+    case 'compact':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.minimal }
+    case 'comfortable':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.default }
+    case 'detailed':
+      return { ...KANBAN_CARD_PROPERTY_PRESETS.all }
+    default:
+      return null
+  }
+}
+
+/** Kanban panel layout: the column board, or the fluid grouped list view. */
+export type KanbanViewMode = 'board' | 'list'
+
+/** Optional in-column clustering on the board. */
+export type KanbanBoardGroupBy = 'none' | 'workstream'
+
+/** Grouping mode for the fluid List view. */
+export type KanbanListGroupBy = 'status' | 'workstream'
+
+/** How the non-modal card inspector docks inside the Kanban panel. */
+export type KanbanInspectorMode = 'bottom' | 'push'
+
+/** Built-in navigation scopes in the Scope Deck. */
+export type KanbanBuiltInScope = 'all' | 'live' | 'triage' | 'workstreams'
+
+/** Active Kanban navigation scope: a built-in view or a specific workstream tag. */
+export type KanbanScope = KanbanBuiltInScope | (string & {})
 
 /**
  * Board-wide card filter (renderer view state — never persisted to a card).
  * Values within one facet OR together and facets AND, so "High or Urgent in
  * WS31" is two facets. An empty facet imposes no constraint. `text` is split on
  * whitespace and every term must appear in the card's id, workstream, title,
- * labels, agent or body.
+ * labels, agent, wave, repo, branch, ticketKey or body.
  */
 export interface KanbanBoardFilter {
   text: string
@@ -219,6 +433,20 @@ export interface KanbanCard {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with {@link agent}. */
   effort?: ReasoningEffort
+  /** Card is blocked in its current column (spec-kanban-v2 V4). */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. */
+  blockedReason?: string
+  /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  repo?: string
+  /** Git branch associated with this card. */
+  branch?: string
+  /** Pull request URL associated with this card. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). */
+  ticketKey?: string
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -234,6 +462,8 @@ export interface KanbanCard {
 export interface KanbanBoardSnapshot {
   board: KanbanBoard
   cards: KanbanCard[]
+  /** The project's `.kleron/checks.json` (WS43-3); a change to it refreshes the snapshot. */
+  checks: ChecksState
 }
 
 /** Fields accepted when creating a card. Only `title` is required. */
@@ -253,6 +483,20 @@ export interface KanbanCardCreate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
+  /** Mark the card blocked in its current column (spec-kanban-v2 V4). */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. */
+  blockedReason?: string
+  /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  repo?: string
+  /** Git branch associated with this card. */
+  branch?: string
+  /** Pull request URL associated with this card. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). */
+  ticketKey?: string
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -277,26 +521,39 @@ export interface KanbanCardUpdate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
+  /** Mark or clear the card's blocked flag (spec-kanban-v2 V4). Clearing also clears `blockedReason`. */
+  blocked?: boolean
+  /** Short explanation of what is blocking this card. An empty string clears it. */
+  blockedReason?: string
+  /** Optional wave / phase tag within a workstream. An empty string clears it. */
+  wave?: string
+  /** Workspace folder name/id this card targets in a multi-repo workspace. An empty string clears it. */
+  repo?: string
+  /** Git branch associated with this card. An empty string clears it. */
+  branch?: string
+  /** Pull request URL associated with this card. An empty string clears it. */
+  prUrl?: string
+  /** Optional external sub-task key (e.g. "PROJ-124"). An empty string clears it. */
+  ticketKey?: string
   body?: string
   order?: number
 }
 
-/** Default columns created on board init. */
+/** Default columns created on board init (spec-kanban-v2 V1, V3). */
 export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
-  { id: 'blocked', title: 'Blocked', order: 1 },
-  { id: 'todo', title: 'To Do', order: 2 },
-  { id: 'agent-todo', title: 'Agent To Do', order: 3 },
-  { id: 'in-progress', title: 'In Progress', order: 4 },
-  { id: 'in-review', title: 'In Review', order: 5 },
-  { id: 'done', title: 'Done', order: 6 }
+  { id: 'todo', title: 'To Do', order: 1 },
+  { id: 'agent-todo', title: 'Agent To Do', order: 2 },
+  { id: 'in-progress', title: 'In Progress', order: 3 },
+  { id: 'in-review', title: 'In Review', order: 4 },
+  { id: 'done', title: 'Done', order: 5 }
 ]
 
 /** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
 export const AGENT_TODO_STATUS = 'agent-todo'
 
-/** Current board schema version. v3 added Agent To Do. */
-export const KANBAN_BOARD_VERSION = 3
+/** Current board schema version. v5 retires Blocked, Agent Planning and Verify columns (spec-kanban-v2). */
+export const KANBAN_BOARD_VERSION = 5
 
 /** Special card status used for off-board triage items. */
 export const TRIAGE_STATUS = 'triage'
@@ -317,6 +574,70 @@ export const KLERON_DIR = '.kleron'
 export const KANBAN_BOARD_FILE = 'board.json'
 /** Card directory, relative to `KLERON_DIR`. */
 export const KANBAN_CARDS_DIR = 'board'
+
+/**
+ * Default git exclude entries for a local Kanban board (spec-kanban-v2 V6).
+ * Keeps `.kleron/checks.json` and `.kleron/wiki/` independent by default.
+ */
+export const KANBAN_LOCAL_GIT_ENTRIES = [
+  '.kleron/board.json',
+  '.kleron/board/',
+  '.kleron/workstreams.json'
+] as const
+
+/** Wholesale exclude entry for strict employer repos that must hide all `.kleron/` files. */
+export const KLERON_ALL_GIT_ENTRY = '.kleron/'
+
+/**
+ * How a project's Kanban board files are handled in git (spec-kanban-v2 V6):
+ * - `exclude`   — `.git/info/exclude` (default; zero repo diff)
+ * - `gitignore` — `.gitignore` (personal repos)
+ * - `tracked`   — committed alongside project files
+ */
+export type KanbanBoardStorage = 'exclude' | 'gitignore' | 'tracked'
+
+/** Target exclude file when keeping a board local (never `'tracked'`). */
+export type KanbanLocalExcludeTarget = 'exclude' | 'gitignore'
+
+/** Options accepted by `KanbanService.init()` and `kanban:init`. */
+export interface KanbanInitOptions {
+  storage?: KanbanBoardStorage
+}
+
+/** Git tracking / exclude status for the active project's Kanban board. */
+export interface KanbanLocalBoardStatus {
+  /** True when the PM root is inside a git repository. */
+  inGitRepo: boolean
+  /** Repo-relative board paths currently tracked by git (`git ls-files`). */
+  trackedFiles: string[]
+  /**
+   * Which ignore source currently covers the board files, if any:
+   * `'exclude'` (`.git/info/exclude`), `'gitignore'` (`.gitignore` / another ignore file),
+   * or `null` when not excluded.
+   */
+  excludedBy: KanbanLocalExcludeTarget | null
+  /**
+   * True when the board has tracked files in git and the user has not dismissed
+   * the one-time "Keep this board local?" banner for this project.
+   */
+  offerMigration: boolean
+}
+
+/** Input for opting an existing board into local-only git exclusion. */
+export interface KanbanMigrateToLocalInput {
+  target: KanbanLocalExcludeTarget
+  /** When true, exclude `.kleron/` wholesale instead of only board files. */
+  excludeAllKleron?: boolean
+}
+
+/** Result returned by `kanban:migrateToLocal`. */
+export interface KanbanMigrateToLocalResult {
+  /** Board files untracked via `git rm --cached` (still intact on disk). */
+  untrackedFiles: string[]
+  /** Ignore entries written to the chosen target file. */
+  excludedEntries: string[]
+  target: KanbanLocalExcludeTarget
+}
 
 /** Renderer ⇆ main broadcast channel fired when the on-disk store changes. */
 export const KANBAN_CHANGED_CHANNEL = 'kanban:changed'
@@ -360,6 +681,12 @@ export interface Workstream {
    * Squad jobs on its cards branch from it and fast-forward it when they finish.
    */
   integrationBranch?: string
+  /** The wiki doc name of this workstream's spec (e.g. `spec-spec-to-ship`). */
+  spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`; spec-kanban-v2 V5, V8). */
+  ticketKey?: string
+  /** Optional pull-only binding to an external Story/Issue (spec-kanban-v2 §5.1, V7). */
+  ticket?: WorkstreamTicketBinding
 }
 
 /**
@@ -385,6 +712,12 @@ export interface WorkstreamStore {
    * global settings are stored; omitted when no overrides are active.
    */
   config?: Partial<WorkstreamConfig>
+  /**
+   * Monotonic high-water mark for auto-generated workstream tags (1-based next
+   * ordinal). Deleting or retiring the highest workstream preserves this value
+   * so its tag is never silently reused (WS53-13, WS53-16).
+   */
+  nextOrdinal?: number
   workstreams: Workstream[]
 }
 
@@ -400,6 +733,12 @@ export interface WorkstreamCreate {
   color?: string
   dependsOn?: string[]
   integrationBranch?: string
+  /** Wiki doc name of the workstream's spec. */
+  spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`). */
+  ticketKey?: string
+  /** Optional pull-only binding to an external Story/Issue. */
+  ticket?: WorkstreamTicketBinding
 }
 
 /** Mutable fields on an existing workstream. All optional. The tag is immutable. */
@@ -411,6 +750,12 @@ export interface WorkstreamUpdate {
   dependsOn?: string[]
   /** An empty string clears it. */
   integrationBranch?: string
+  /** Wiki doc name of the workstream's spec. An empty string clears it. */
+  spec?: string
+  /** Optional external Story / ticket key (e.g. `PROJ-123`). An empty string clears it. */
+  ticketKey?: string
+  /** Bind or update the external Story/Issue; pass `null` to unbind. */
+  ticket?: WorkstreamTicketBinding | null
 }
 
 /**
@@ -422,9 +767,54 @@ export interface WorkstreamSnapshot {
   config: WorkstreamConfig
   /** Raw partial overrides stored in `.kleron/workstreams.json` (omitted when empty). */
   projectConfig?: Partial<WorkstreamConfig>
+  /** Next monotonic 1-based ordinal for auto-generated workstream tags. */
+  nextOrdinal?: number
   workstreams: Workstream[]
   /** True when `allowProjectOverride` is on and at least one project field is set. */
   projectOverrideActive: boolean
+}
+
+/** How to handle open (non-done) cards when retiring a workstream (WS53-16). */
+export type WorkstreamRetireOpenCardsStrategy = 'reassign' | 'unassign' | 'archive'
+
+/** Options for retiring a workstream (moves done cards to `.arch/`, handles open cards). */
+export interface WorkstreamRetireOptions {
+  /** Required when the workstream still has open (non-`done`) cards. */
+  openCards?: WorkstreamRetireOpenCardsStrategy
+  /** Required when `openCards === 'reassign'`: tag of an active target workstream. */
+  reassignTo?: string
+  /** When true, move the workstream's unshared linked spec doc into `.kleron/wiki/.arch/`. */
+  archiveSpec?: boolean
+}
+
+/** Summary returned by `workstream:retire`. */
+export interface WorkstreamRetireResult {
+  tag: string
+  /** Number of `done` cards moved to `.kleron/board/.arch/`. */
+  archivedDoneCards: number
+  /** Number of open (non-`done`) cards handled according to `openCards`. */
+  handledOpenCards: number
+  openCardsStrategy?: WorkstreamRetireOpenCardsStrategy
+  reassignedTo?: string
+  /** Whether the linked spec wiki doc was moved to `.kleron/wiki/.arch/`. */
+  specArchived: boolean
+  /** Why the spec was not archived when `archiveSpec` was requested. */
+  specSkippedReason?: 'shared' | 'missing' | 'none'
+  /** Number of remaining workstreams whose `dependsOn` had `tag` scrubbed. */
+  scrubbedWorkstreams: number
+  /** Number of remaining board cards whose `workstreamDependsOn` had `tag` scrubbed. */
+  scrubbedCards: number
+}
+
+/** How to handle attached cards when deleting a non-empty workstream (WS53-16). */
+export type WorkstreamDeleteCardsStrategy = 'unassign' | 'reassign' | 'archive' | 'delete'
+
+/** Options for deleting a workstream. Required when any board card is assigned to it. */
+export interface WorkstreamDeleteOptions {
+  /** Strategy for attached cards; required when the stream has >= 1 board card. */
+  cards?: WorkstreamDeleteCardsStrategy
+  /** Required when `cards === 'reassign'`: tag of an active target workstream. */
+  reassignTo?: string
 }
 
 /** The global config + override gate that drives effective-config resolution. */
@@ -436,7 +826,7 @@ export interface GlobalWorkstreamConfig extends WorkstreamConfig {
 /** Built-in fallback global config — mirrors the `workstreams.*` settings defaults. */
 export const DEFAULT_WORKSTREAM_CONFIG: GlobalWorkstreamConfig = {
   typeName: 'Workstream',
-  typeInitial: 'W',
+  typeInitial: '',
   numberingModel: 'alpha',
   forceAssignment: false,
   allowProjectOverride: true

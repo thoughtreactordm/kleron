@@ -83,21 +83,20 @@ export function createPermissions(c: PermissionsContext) {
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
-    // Codex/Cursor re-spawn a fresh process per turn (`multiTurn: 'resume-exec'`)
-    // instead of keeping one alive — there is no live control channel to push a
-    // mode change into, so the mode is store-only there (Codex prepends its plan
-    // prompt at send time instead). Skip the IPC to avoid a no-op round-trip.
-    // Claude and Antigravity are both `'stream-session'` (a persistent process
-    // the mode change can reach immediately) and always sync. This used
-    // to key off `nativeInteractionTools`, which meant "brand ships its own
-    // AskUserQuestion-equivalent" — true for Claude, but Antigravity flipped
-    // that to false (Step 1 of the orchestration plan, to unlock kleron_ask_user
-    // over MCP) even though its `setPermissionMode()` is fully live, so that
-    // check silently stopped reaching Antigravity too. `multiTurn` is what this
-    // gate actually means.
+    // Codex re-spawns a fresh process per turn (`multiTurn: 'resume-exec'`) with
+    // emulated plan flow — the renderer prepends the plan prompt at send time,
+    // so skip the IPC round-trip there. Cursor also uses `resume-exec`, but its
+    // plan flow is `'native'` (`--plan` on the next turn's spawn), so it needs
+    // the IPC update. Claude, Kiro, and Antigravity are `'stream-session'` (a
+    // persistent process the mode change can reach immediately) and always sync.
     const convAgent = agentConfigFor(convKey)
     const adapter = convAgent ? adapterOf(convAgent) : undefined
-    if (adapter && adapter.capabilities.multiTurn === 'resume-exec' && !isHttpAgenticConv(convKey))
+    if (
+      adapter &&
+      adapter.capabilities.multiTurn === 'resume-exec' &&
+      adapter.capabilities.planFlow !== 'native' &&
+      !isHttpAgenticConv(convKey)
+    )
       return
     const mode = CLI_MODE[getPermissionMode(convKey)]
     window.api.claudeStreamSetPermissionMode(convKey, mode).catch((error: unknown) => {
@@ -473,7 +472,8 @@ export function createPermissions(c: PermissionsContext) {
   async function isInteractionDetached(requestId: string): Promise<boolean> {
     try {
       return await window.api.kleronMcpIsInteractionDetached(requestId)
-    } catch {
+    } catch (err) {
+      console.warn('[chat:permissions] failed to check detached interaction', { requestId, err })
       return false
     }
   }

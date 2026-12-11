@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { defaultKeymap, historyKeymap } from '@codemirror/commands'
+import { foldKeymap } from '@codemirror/language'
+import { searchKeymap } from '@codemirror/search'
 import { EditorSelection, EditorState, type SelectionRange } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import {
   EDITOR_COMMANDS,
+  bindingToCmKey,
   cmKeyToBinding,
   editorKeyBindings,
+  editorShortcutOverridesKey,
+  filterUnmanagedStockKeymap,
   getEditorCommand,
   runEditorCommandOn
 } from './commandRegistry'
@@ -61,11 +67,10 @@ describe('registry integrity', () => {
 })
 
 describe('editorKeyBindings', () => {
-  it('emits one binding per bound, available command', () => {
+  it('emits one binding per bound, available command from SHORTCUT_DEFAULTS', () => {
     const bindings = editorKeyBindings()
     const expected = EDITOR_COMMANDS.filter((c) => c.keybinding && !c.unavailable)
     expect(bindings).toHaveLength(expected.length)
-    expect(bindings.map((b) => b.key)).toEqual(expected.map((c) => c.keybinding))
   })
 
   it('leaves unimplemented commands out of the keymap', () => {
@@ -75,9 +80,73 @@ describe('editorKeyBindings', () => {
     }
   })
 
-  it('carries the mac override through', () => {
-    const fold = editorKeyBindings().find((b) => b.key === 'Ctrl-Shift-[')
-    expect(fold?.mac).toBe('Cmd-Alt-[')
+  it('carries macOS overrides through from SHORTCUT_DEFAULTS', () => {
+    const fold = editorKeyBindings().find((b) => b.run === getEditorCommand('editor.fold')?.run)
+    expect(fold?.key).toBe('Mod-Shift-[')
+    expect(fold?.mac).toBe('Mod-Alt-[')
+
+    const foldAll = editorKeyBindings().find(
+      (b) => b.run === getEditorCommand('editor.foldAll')?.run
+    )
+    expect(foldAll?.key).toBe('Mod-Alt-[')
+    expect(foldAll?.mac).toBe('Ctrl-Alt-[')
+  })
+
+  it('applies user overrides, unbinds empty overrides, and binds previously unbound commands', () => {
+    const toggleCommentRun = getEditorCommand('editor.toggleComment')!.run
+    const uppercaseRun = getEditorCommand('editor.transformUppercase')!.run
+    const findRun = getEditorCommand('editor.find')!.run
+
+    const bindings = editorKeyBindings({
+      'editor.toggleComment': 'ctrl_shift_/',
+      'editor.find': '',
+      'editor.transformUppercase': 'ctrl_k ctrl_u'
+    })
+
+    const commentBinding = bindings.find((b) => b.run === toggleCommentRun)
+    expect(commentBinding?.key).toBe('Mod-Shift-/')
+    expect(commentBinding?.mac).toBeUndefined()
+
+    expect(bindings.find((b) => b.run === findRun)).toBeUndefined()
+
+    const upperBinding = bindings.find((b) => b.run === uppercaseRun)
+    expect(upperBinding?.key).toBe('Mod-k Mod-u')
+  })
+})
+
+describe('bindingToCmKey', () => {
+  it('converts underscore grammar, raw_ctrl, punctuation, special keys, and chords', () => {
+    expect(bindingToCmKey('ctrl_shift_o')).toBe('Mod-Shift-o')
+    expect(bindingToCmKey('raw_ctrl_alt_[')).toBe('Ctrl-Alt-[')
+    expect(bindingToCmKey('alt_shift_arrowup')).toBe('Alt-Shift-ArrowUp')
+    expect(bindingToCmKey('ctrl_-')).toBe('Mod--')
+    expect(bindingToCmKey('ctrl_space')).toBe('Mod-Space')
+    expect(bindingToCmKey('ctrl_k ctrl_u')).toBe('Mod-k Mod-u')
+    expect(bindingToCmKey('f3')).toBe('F3')
+    expect(bindingToCmKey('')).toBeUndefined()
+  })
+})
+
+describe('filterUnmanagedStockKeymap & editorShortcutOverridesKey', () => {
+  it('strips stock bindings owned by EDITOR_COMMANDS while keeping unmanaged editing keys', () => {
+    const stock = [...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]
+    const filtered = filterUnmanagedStockKeymap(stock)
+    expect(filtered.length).toBeLessThan(stock.length)
+    // Managed: toggleComment (Mod-/) and foldCode are owned by EDITOR_COMMANDS
+    expect(filtered.some((b) => b.run === getEditorCommand('editor.toggleComment')!.run)).toBe(
+      false
+    )
+    expect(filtered.some((b) => b.run === getEditorCommand('editor.fold')!.run)).toBe(false)
+    // Unmanaged: history undo/redo stay intact
+    expect(filtered.some((b) => b.key === 'Mod-z')).toBe(true)
+  })
+
+  it('keys editor override changes independently of non-editor shortcuts', () => {
+    const a = editorShortcutOverridesKey({ 'git.pull': 'ctrl_alt_u', 'editor.find': 'ctrl_k' })
+    const b = editorShortcutOverridesKey({ 'git.pull': 'ctrl_alt_z', 'editor.find': 'ctrl_k' })
+    const c = editorShortcutOverridesKey({ 'git.pull': 'ctrl_alt_z', 'editor.find': 'ctrl_j' })
+    expect(a).toBe(b)
+    expect(b).not.toBe(c)
   })
 })
 

@@ -42,7 +42,7 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
     git(repo, 'commit', '-q', '-m', 'init')
     git(repo, 'remote', 'add', 'origin', remote)
     git(repo, 'push', '-q', 'origin', 'main')
-    wt = (await prepareJobWorktree(repo, 'vivi/ws9-4-dock-tabs')).path
+    wt = (await prepareJobWorktree(repo, 'pip/ws9-4-dock-tabs')).path
     fs.writeFileSync(path.join(wt, 'work.txt'), 'job\n')
     git(wt, 'add', '.')
     git(wt, 'commit', '-q', '-m', 'job work')
@@ -53,42 +53,42 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
   })
 
   it("pushes the Familiar's own branch", () => {
-    expect(push(wt, 'origin', 'vivi/ws9-4-dock-tabs')).toMatchObject({ ok: true })
-    expect(push(wt, 'origin', 'HEAD:vivi/another')).toMatchObject({ ok: true })
-    expect(remoteHas(remote, 'refs/heads/vivi/ws9-4-dock-tabs')).toBe(true)
+    expect(push(wt, 'origin', 'pip/ws9-4-dock-tabs')).toMatchObject({ ok: true })
+    expect(push(wt, 'origin', 'HEAD:pip/another')).toMatchObject({ ok: true })
+    expect(remoteHas(remote, 'refs/heads/pip/ws9-4-dock-tabs')).toBe(true)
   })
 
   it('refuses main, and says why', () => {
     const out = push(wt, 'origin', 'HEAD:main')
     expect(out.ok).toBe(false)
-    expect(out.stderr).toMatch(/refs\/heads\/main is outside refs\/heads\/vivi\//)
+    expect(out.stderr).toMatch(/refs\/heads\/main is outside refs\/heads\/pip\//)
     expect(out.stderr).toMatch(/say in your result/)
     expect(git(remote, 'log', '-1', '--format=%s', 'main')).toBe('init')
   })
 
   it("refuses another Familiar's prefix, tags and other ref namespaces", () => {
-    expect(push(wt, 'origin', 'HEAD:cid/notes').ok).toBe(false)
-    expect(push(wt, 'origin', 'HEAD:refs/heads/vivid/x').ok).toBe(false)
+    expect(push(wt, 'origin', 'HEAD:orin/notes').ok).toBe(false)
+    expect(push(wt, 'origin', 'HEAD:refs/heads/pippin/x').ok).toBe(false)
     git(wt, 'tag', 'v1')
     expect(push(wt, 'origin', 'v1').ok).toBe(false)
-    expect(remoteHas(remote, 'refs/heads/cid/notes')).toBe(false)
+    expect(remoteHas(remote, 'refs/heads/orin/notes')).toBe(false)
   })
 
   it('refuses a force push that rewrites its own branch', () => {
-    expect(push(wt, 'origin', 'vivi/ws9-4-dock-tabs').ok).toBe(true)
+    expect(push(wt, 'origin', 'pip/ws9-4-dock-tabs').ok).toBe(true)
     git(wt, 'commit', '-q', '--amend', '-m', 'rewritten')
-    const out = push(wt, '--force', 'origin', 'vivi/ws9-4-dock-tabs')
+    const out = push(wt, '--force', 'origin', 'pip/ws9-4-dock-tabs')
     expect(out.ok).toBe(false)
     expect(out.stderr).toMatch(/force push/)
-    expect(git(remote, 'log', '-1', '--format=%s', 'vivi/ws9-4-dock-tabs')).toBe('job work')
+    expect(git(remote, 'log', '-1', '--format=%s', 'pip/ws9-4-dock-tabs')).toBe('job work')
   })
 
   it('refuses --delete, even of its own branch', () => {
-    expect(push(wt, 'origin', 'vivi/ws9-4-dock-tabs').ok).toBe(true)
-    const out = push(wt, '--delete', 'origin', 'vivi/ws9-4-dock-tabs')
+    expect(push(wt, 'origin', 'pip/ws9-4-dock-tabs').ok).toBe(true)
+    const out = push(wt, '--delete', 'origin', 'pip/ws9-4-dock-tabs')
     expect(out.ok).toBe(false)
     expect(out.stderr).toMatch(/deletes/)
-    expect(remoteHas(remote, 'refs/heads/vivi/ws9-4-dock-tabs')).toBe(true)
+    expect(remoteHas(remote, 'refs/heads/pip/ws9-4-dock-tabs')).toBe(true)
   })
 
   it('leaves the main checkout alone', () => {
@@ -113,16 +113,16 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
     git(wt, 'commit', '-q', '-m', 'b')
     expect(push(wt, 'origin', 'HEAD:main').ok).toBe(false)
     expect(fs.readFileSync(log, 'utf8')).toBe('pre-commit\n')
-    expect(push(wt, 'origin', 'vivi/ws9-4-dock-tabs').ok).toBe(true)
+    expect(push(wt, 'origin', 'pip/ws9-4-dock-tabs').ok).toBe(true)
     // The project's pre-push got the same ref lines git gave the squad's.
     expect(fs.readFileSync(log, 'utf8')).toMatch(
-      /^pre-commit\npre-push\nrefs\/heads\/vivi\/ws9-4-dock-tabs [0-9a-f]+ refs\/heads\/vivi\/ws9-4-dock-tabs 0+\n$/
+      /^pre-commit\npre-push\nrefs\/heads\/pip\/ws9-4-dock-tabs [0-9a-f]+ refs\/heads\/pip\/ws9-4-dock-tabs 0+\n$/
     )
   })
 
   it('keeps chaining to the original hooks when installed again', async () => {
     const before = git(wt, 'rev-parse', '--git-path', 'hooks')
-    await installSquadHooks(wt, 'vivi')
+    await installSquadHooks(wt, 'pip')
     expect(git(wt, 'rev-parse', '--git-path', 'hooks')).toBe(before)
     expect(squadWorktreeOf(wt)?.chain).toBe(path.join(repo, '.git', 'hooks'))
   })
@@ -141,9 +141,9 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
   it('finds the squad worktree from any folder in it, and nothing in the main checkout', () => {
     fs.mkdirSync(path.join(wt, 'src', 'deep'), { recursive: true })
     expect(squadWorktreeOf(path.join(wt, 'src', 'deep'))).toMatchObject({
-      familiar: 'vivi',
+      familiar: 'pip',
       root: wt,
-      gitDir: path.join(repo, '.git', 'worktrees', 'vivi-ws9-4-dock-tabs'),
+      gitDir: path.join(repo, '.git', 'worktrees', 'pip-ws9-4-dock-tabs'),
       commonDir: path.join(repo, '.git')
     })
     expect(squadWorktreeOf(repo)).toBeNull()
@@ -151,7 +151,7 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
   })
 
   it('takes the Familiar from the branch, and refuses a branch without one', () => {
-    expect(familiarOfBranch('cid/notes')).toBe('cid')
+    expect(familiarOfBranch('orin/notes')).toBe('orin')
     expect(() => familiarOfBranch('main')).toThrow(/squad branch/)
     expect(() => familiarOfBranch('Bad Name/x')).toThrow(/squad branch/)
   })

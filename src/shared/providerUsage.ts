@@ -476,6 +476,7 @@ export type ProviderSignIn =
 export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
   claude: { kind: 'cli', command: 'claude auth login' },
   openai: { kind: 'cli', command: 'codex login' },
+  antigravity: { kind: 'cli', command: 'agy login' },
   kiro: { kind: 'cli', command: 'kiro-cli login' },
   openrouter: {
     kind: 'api-key',
@@ -491,13 +492,14 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
 
 /**
  * The switch for each brand whose plan usage runs its CLI on the CLI's own
- * login (`claude -p /usage`, `codex login status`) or reads
+ * login (`claude -p /usage`, `codex login status`, `agy usage --json`) or reads
  * what that CLI wrote. Off, the brand's fetcher never runs and its
  * snapshot is `readingOff`. Shown on the brand's page in Settings → Providers.
  */
 export const USAGE_LOGIN_SETTING = {
   claude: 'usage.readLogin.claude',
-  openai: 'usage.readLogin.codex'
+  openai: 'usage.readLogin.codex',
+  antigravity: 'usage.readLogin.antigravity'
 } as const satisfies Partial<Record<AgentBrand, keyof SettingsSchema>>
 
 /** The brand's login-reading switch, or undefined when its usage reads no CLI login. */

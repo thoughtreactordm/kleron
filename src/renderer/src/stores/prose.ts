@@ -10,18 +10,52 @@ import {
   type ProseRef,
   type ProseState
 } from '@shared/prose'
-import type { MarkdownDoc, ProseMode, ProseTab } from '../types'
-import { checkFidelity, normalizeMarkdown } from '../utils/proseFidelity'
-import { splitFrontmatter, writeFrontmatter, type FrontmatterEntry } from '../utils/frontmatter'
+import type { FidelityReport, MarkdownDoc, ProseMode, ProseTab } from '../types'
+import {
+  normalizeMarkdown,
+  splitFrontmatter,
+  writeFrontmatter,
+  type FrontmatterEntry
+} from '../utils/frontmatter'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { isShown, spaceSlots } from '../composables/spaceScope'
 import { notifyError } from '../utils/notifyError'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 
+type FidelityChecker = (raw: string) => FidelityReport
+
+// `proseFidelity` pulls in TipTap + ProseMirror (~650 KB). Keep it out of the
+// boot bundle: ProsePanel registers it on load, and async doc openers call
+// `ensureProseFidelityLoaded()` before `openTab()`.
+let fidelityChecker: FidelityChecker | null = null
+let loadingFidelity: Promise<void> | null = null
+
+export function registerProseFidelityChecker(checker: FidelityChecker): void {
+  fidelityChecker = checker
+}
+
+export function ensureProseFidelityLoaded(): Promise<void> {
+  if (fidelityChecker) return Promise.resolve()
+  loadingFidelity ??= import('../utils/proseFidelity')
+    .then((mod) => {
+      fidelityChecker = mod.checkFidelity
+    })
+    .catch((err) => {
+      loadingFidelity = null
+      console.warn('[prose] failed to load fidelity checker:', err)
+    })
+  return loadingFidelity
+}
+
+function runCheckFidelity(raw: string): FidelityReport {
+  if (fidelityChecker) return fidelityChecker(raw)
+  return { kind: 'identical', lost: [], serializedBody: splitFrontmatter(raw).body }
+}
+
 /** Run the fidelity guard over `content` and record the result on `tab`. */
 function guard(tab: ProseTab): void {
-  tab.fidelity = checkFidelity(tab.content)
+  tab.fidelity = runCheckFidelity(tab.content)
   tab.wysiwygFrom = tab.content
   tab.wysiwygBody = tab.fidelity.serializedBody
 }
@@ -39,7 +73,7 @@ function isPathWithin(path: string, base: string): boolean {
 
 /** A tab for `doc`, opening in source mode when WYSIWYG would lose content. */
 function toProseTab(doc: MarkdownDoc): ProseTab {
-  const fidelity = checkFidelity(doc.content)
+  const fidelity = runCheckFidelity(doc.content)
   return {
     ...doc,
     savedContent: doc.content,

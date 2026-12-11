@@ -201,13 +201,26 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
 /** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
 export const WIDGET_PANEL_COMMAND_PREFIX = 'panel:open-widget-'
 
+/** Id prefix of manifest-declared v3 widget palette commands (WS55-2). */
+export const WIDGET_COMMAND_PREFIX = 'widget:cmd:'
+
 /**
  * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`,
- * `panel:open-widget-<id>` → `widget`), or null for any other command. Lets the palette and menus hide commands for
- * panels that are turned off (WS24-2).
+ * `panel:open-widget-<id>` / `widget:cmd:<id>:<cmd>` → `widget`), or null for
+ * any other command. Lets the palette and menus hide commands for panels that
+ * are turned off (WS24-2).
  */
 export function commandPanelId(commandId: string): string | null {
-  if (commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX)) return 'widget'
+  if (
+    commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX) ||
+    commandId.startsWith(WIDGET_COMMAND_PREFIX) ||
+    commandId === 'widgets:install' ||
+    commandId === 'widgets:link-dev' ||
+    commandId === 'widgets:unlink-dev' ||
+    commandId === 'widgets:restart-backend'
+  ) {
+    return 'widget'
+  }
   const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
   return match && PANEL_METADATA[match[1]] ? match[1] : null
 }
@@ -622,9 +635,15 @@ const CHAT_SEEDS: CommandSeed[] = [
   },
   {
     id: 'chat:cycle-density',
-    label: 'Chat: Cycle Density Mode',
+    label: 'Chat: Cycle Density',
     category: 'Chat',
     icon: 'i-lucide-rows-3'
+  },
+  {
+    id: 'chat:cycle-verbosity',
+    label: 'Chat: Cycle Verbosity',
+    category: 'Chat',
+    icon: 'i-lucide-sliders-horizontal'
   },
   {
     id: 'chat:show-earlier',
@@ -780,6 +799,12 @@ const TERMINAL_SEEDS: CommandSeed[] = [
 
 const KANBAN_SEEDS: CommandSeed[] = [
   {
+    id: 'checks:run',
+    label: 'Run Checks',
+    category: 'Kanban',
+    icon: 'i-lucide-shield-check'
+  },
+  {
     id: 'kanban:open-board',
     label: 'Open Kanban Board',
     category: 'Kanban',
@@ -792,10 +817,22 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-kanban-square'
   },
   {
+    id: 'kanban:keep-board-local',
+    label: 'Keep board local (git-exclude)',
+    category: 'Kanban',
+    icon: 'i-lucide-eye-off'
+  },
+  {
     id: 'kanban:new-card',
     label: 'New Kanban Card',
     category: 'Kanban',
     icon: 'i-lucide-plus'
+  },
+  {
+    id: 'kanban:open-scope-deck',
+    label: 'Open Kanban Scope Deck',
+    category: 'Kanban',
+    icon: 'i-lucide-compass'
   },
   {
     id: 'kanban:filter',
@@ -804,16 +841,58 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-list-filter'
   },
   {
-    id: 'kanban:toggle-streams-view',
-    label: 'Toggle Streams View',
+    id: 'kanban:toggle-view-mode',
+    label: 'Toggle Kanban Board / List View',
     category: 'Kanban',
     icon: 'i-lucide-table-2'
+  },
+  {
+    id: 'kanban:toggle-group-by-workstream',
+    label: 'Toggle Kanban Group by Workstream',
+    category: 'Kanban',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'kanban:toggle-inspector-mode',
+    label: 'Toggle Kanban Inspector Layout (Bottom Split / Canvas Push)',
+    category: 'Kanban',
+    icon: 'i-lucide-panel-bottom'
+  },
+  {
+    id: 'kanban:prev-card',
+    label: 'Previous Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-chevron-left'
+  },
+  {
+    id: 'kanban:next-card',
+    label: 'Next Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-chevron-right'
   },
   {
     id: 'kanban:kickoff-card',
     label: 'Kick Off Pinned Kanban Card',
     category: 'Kanban',
     icon: 'i-lucide-rocket'
+  },
+  {
+    id: 'kanban:create-branch',
+    label: 'Create Branch for Card',
+    category: 'Kanban',
+    icon: 'i-lucide-git-branch-plus'
+  },
+  {
+    id: 'kanban:copy-branch-name',
+    label: 'Copy Card Branch Name',
+    category: 'Kanban',
+    icon: 'i-lucide-git-branch'
+  },
+  {
+    id: 'kanban:copy-pr-meta',
+    label: 'Copy Card PR Title & Footer',
+    category: 'Kanban',
+    icon: 'i-lucide-git-pull-request'
   },
   {
     id: 'kanban:manage-workstreams',
@@ -826,6 +905,24 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'New Workstream',
     category: 'Kanban',
     icon: 'i-lucide-plus'
+  },
+  {
+    id: 'kanban:import-ticket',
+    label: 'Import external ticket',
+    category: 'Kanban',
+    icon: 'i-lucide-ticket'
+  },
+  {
+    id: 'kanban:refresh-tickets',
+    label: 'Refresh linked tickets',
+    category: 'Kanban',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'kanban:copy-workstream-summary',
+    label: 'Kanban: Copy workstream status summary',
+    category: 'Kanban',
+    icon: 'i-lucide-clipboard-list'
   },
   {
     id: 'kanban:move-card-up',
@@ -1140,6 +1237,12 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
 
 const WIDGET_SEEDS: CommandSeed[] = [
   {
+    id: 'widgets:install',
+    label: 'Widgets: Install Widget…',
+    category: 'General',
+    icon: 'i-lucide-download'
+  },
+  {
     id: 'widgets:reload',
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
@@ -1156,6 +1259,12 @@ const WIDGET_SEEDS: CommandSeed[] = [
     label: 'Widgets: Toggle Widget Dev Mode',
     category: 'General',
     icon: 'i-lucide-bug-play'
+  },
+  {
+    id: 'widgets:restart-backend',
+    label: 'Widgets: Restart Widget Backend',
+    category: 'General',
+    icon: 'i-lucide-rotate-cw'
   }
 ]
 
@@ -1272,8 +1381,18 @@ const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
+const BUG_REPORT_SEEDS: CommandSeed[] = [
+  {
+    id: 'bugReport.open',
+    label: 'Report a Bug',
+    category: 'General',
+    icon: 'i-lucide-bug'
+  }
+]
+
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
+  ...BUG_REPORT_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,
@@ -1330,25 +1449,68 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:settings': 'settings.toggle',
   // Workspace
   'workspace:add-folder': 'workspace.addFolder',
-  // Editor code navigation (Go menu)
+  // Editor commands (Go / Edit menus + CodeMirror command registry)
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',
+  'go:line': 'editor.gotoLine',
+  'go:symbol': 'editor.goToSymbol',
+  'edit:find': 'editor.find',
+  'edit:replace': 'editor.replace',
+  'editor.findNext': 'editor.findNext',
+  'editor.findPrevious': 'editor.findPrevious',
+  'editor.selectNextOccurrence': 'editor.selectNextOccurrence',
+  'editor.selectAllOccurrences': 'editor.selectAllOccurrences',
+  'editor.addCursorAbove': 'editor.addCursorAbove',
+  'editor.addCursorBelow': 'editor.addCursorBelow',
+  'editor.moveLineUp': 'editor.moveLineUp',
+  'editor.moveLineDown': 'editor.moveLineDown',
+  'editor.copyLineUp': 'editor.copyLineUp',
+  'editor.copyLineDown': 'editor.copyLineDown',
+  'editor.toggleComment': 'editor.toggleComment',
+  'editor.indentMore': 'editor.indentMore',
+  'editor.indentLess': 'editor.indentLess',
+  'editor.transformUppercase': 'editor.transformUppercase',
+  'editor.transformLowercase': 'editor.transformLowercase',
+  'editor.transformTitleCase': 'editor.transformTitleCase',
+  'editor.fold': 'editor.fold',
+  'editor.unfold': 'editor.unfold',
+  'editor.foldAll': 'editor.foldAll',
+  'editor.unfoldAll': 'editor.unfoldAll',
+  'editor.formatDocument': 'editor.formatDocument',
+  'editor.nextChange': 'editor.nextChange',
+  'editor.previousChange': 'editor.previousChange',
+  'editor.acceptChange': 'editor.acceptChange',
+  'editor.revertChange': 'editor.revertChange',
+  'editor.acceptAllChanges': 'editor.acceptAllChanges',
+  'editor.revertAllChanges': 'editor.revertAllChanges',
+  'editor.toggleDiffLayout': 'editor.toggleDiffLayout',
+  'editor.toggleWordWrap': 'editor.toggleWordWrap',
+  'editor.toggleLanguageServer': 'editor.toggleLanguageServer',
   'settings:open-mcp': 'settings.openMcp',
+  'bugReport.open': 'bugReport.open',
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
+  'widgets:install': 'widgets.install',
   'widgets:reload': 'widgets.reload',
   'widgets:open-folder': 'widgets.openFolder',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
+  'widgets:restart-backend': 'widgets.restartBackend',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
+  'kanban:open-scope-deck': 'kanban.openScopeDeck',
   'kanban:filter': 'kanban.filter',
-  'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
+  'kanban:toggle-view-mode': 'kanban.toggleViewMode',
+  'kanban:toggle-group-by-workstream': 'kanban.toggleGroupByWorkstream',
+  'kanban:toggle-inspector-mode': 'kanban.toggleInspectorMode',
+  'kanban:prev-card': 'kanban.prevCard',
+  'kanban:next-card': 'kanban.nextCard',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   'kanban:move-card-up': 'kanban.moveCardUp',
   'kanban:move-card-down': 'kanban.moveCardDown',
   'kanban:move-card-left': 'kanban.moveCardLeft',
   'kanban:move-card-right': 'kanban.moveCardRight',
   'kanban:rename-card': 'kanban.renameCard',
+  'checks:run': 'checks.run',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
@@ -1420,3 +1582,12 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'git:stash-pop': 'git.stashPop',
   'git:discard-all': 'git.discardAll'
 }
+
+/**
+ * Inverse of `COMMAND_SHORTCUT_MAP` (`ShortcutAction` → palette command ID).
+ * Used by the generic command-registry fallback in `useAppShortcuts` so any
+ * shortcut action with a palette command executes when bound.
+ */
+export const SHORTCUT_COMMAND_MAP: Partial<Record<ShortcutAction, string>> = Object.fromEntries(
+  Object.entries(COMMAND_SHORTCUT_MAP).map(([commandId, action]) => [action, commandId])
+) as Partial<Record<ShortcutAction, string>>

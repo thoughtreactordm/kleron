@@ -26,7 +26,7 @@ describe('landOnBase (real repo)', () => {
     commit(repo, 'README.md', 'hi\n')
     git(repo, 'branch', 'ws9/integration')
     job = path.join(repo, '.wt', 'job')
-    git(repo, 'worktree', 'add', '-q', '-b', 'vivi/ws9-4-tabs', job, 'ws9/integration')
+    git(repo, 'worktree', 'add', '-q', '-b', 'pip/ws9-4-tabs', job, 'ws9/integration')
   })
 
   afterEach(() => {
@@ -37,18 +37,18 @@ describe('landOnBase (real repo)', () => {
 
   it('moves a base nobody has checked out with update-ref', async () => {
     commit(job, 'tabs.ts', 'dock\n')
-    expect(await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')).toEqual({
+    expect(await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')).toEqual({
       ok: true,
       moved: true
     })
-    expect(tip('ws9/integration')).toBe(tip('vivi/ws9-4-tabs'))
+    expect(tip('ws9/integration')).toBe(tip('pip/ws9-4-tabs'))
   })
 
   it('fast-forwards a base checked out in the main checkout, files and all', async () => {
     git(repo, 'switch', '-q', 'ws9/integration')
     commit(job, 'tabs.ts', 'dock\n')
-    expect((await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')).ok).toBe(true)
-    expect(tip('ws9/integration')).toBe(tip('vivi/ws9-4-tabs'))
+    expect((await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')).ok).toBe(true)
+    expect(tip('ws9/integration')).toBe(tip('pip/ws9-4-tabs'))
     expect(fs.readFileSync(path.join(repo, 'tabs.ts'), 'utf8')).toBe('dock\n')
   })
 
@@ -57,7 +57,7 @@ describe('landOnBase (real repo)', () => {
     commit(job, 'README.md', 'from the job\n')
     fs.writeFileSync(path.join(repo, 'README.md'), 'mine, uncommitted\n')
     const before = tip('ws9/integration')
-    const result = await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')
+    const result = await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')
     expect(result).toMatchObject({ ok: false })
     expect(tip('ws9/integration')).toBe(before)
     expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, uncommitted\n')
@@ -71,7 +71,7 @@ describe('landOnBase (real repo)', () => {
     commit(other, 'menu.ts', 'menu\n')
     git(repo, 'worktree', 'remove', other)
 
-    expect((await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')).ok).toBe(true)
+    expect((await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')).ok).toBe(true)
     const log = git(repo, 'log', '--format=%s', 'ws9/integration')
     expect(log.split('\n')).toEqual(['tabs.ts', 'menu.ts', 'README.md'])
     // No merge commits: a straight line.
@@ -85,12 +85,12 @@ describe('landOnBase (real repo)', () => {
     commit(other, 'README.md', 'other\n')
     git(repo, 'worktree', 'remove', other)
     const before = tip('ws9/integration')
-    const jobTip = tip('vivi/ws9-4-tabs')
+    const jobTip = tip('pip/ws9-4-tabs')
 
-    const result = await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')
+    const result = await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')
     expect(result).toMatchObject({ ok: false, reason: 'It conflicts with ws9/integration' })
     expect(tip('ws9/integration')).toBe(before)
-    expect(tip('vivi/ws9-4-tabs')).toBe(jobTip)
+    expect(tip('pip/ws9-4-tabs')).toBe(jobTip)
     expect(git(job, 'status', '--porcelain')).toBe('')
   })
 
@@ -98,7 +98,7 @@ describe('landOnBase (real repo)', () => {
     commit(job, 'tabs.ts', 'dock\n')
     fs.writeFileSync(path.join(job, 'tabs.ts'), 'dock, more\n')
     const before = tip('ws9/integration')
-    expect(await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')).toMatchObject({
+    expect(await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')).toMatchObject({
       ok: false,
       reason: 'It left uncommitted changes'
     })
@@ -106,7 +106,7 @@ describe('landOnBase (real repo)', () => {
   })
 
   it('has nothing to land when the job made no commits', async () => {
-    expect(await landOnBase(job, 'vivi/ws9-4-tabs', 'ws9/integration')).toEqual({
+    expect(await landOnBase(job, 'pip/ws9-4-tabs', 'ws9/integration')).toEqual({
       ok: true,
       moved: false
     })

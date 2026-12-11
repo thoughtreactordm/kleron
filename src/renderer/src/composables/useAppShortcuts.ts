@@ -1,6 +1,11 @@
-import { computed } from 'vue'
-import { isLinux, isPrimaryModifier } from '@shared/platform'
-import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
+import { isLinux } from '@shared/platform'
+import { SHORTCUT_COMMAND_MAP } from '@shared/commands'
+import {
+  SHORTCUT_DEFAULTS,
+  getShortcutScope,
+  normalizeShortcutSegment,
+  type ShortcutAction
+} from '@shared/shortcuts'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -12,11 +17,17 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
-import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+import { useChecksStore } from '@renderer/stores/checks'
+import {
+  isModifierOnlyEvent,
+  isTextInputTarget,
+  matchesNuxtShortcut
+} from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useShortcuts } from './useShortcuts'
-import { useCommandPaletteShortcuts } from './useCommandPaletteShortcuts'
+import { useCommandRegistry } from './useCommandRegistry'
+import { COMMAND_PALETTE_MODES, useCommandPaletteShortcuts } from './useCommandPaletteShortcuts'
 import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
@@ -46,15 +57,103 @@ const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string
 /** How long a chord leader waits for its second key. */
 const CHORD_TIMEOUT_MS = 1500
 
-function eventToBinding(e: KeyboardEvent): string {
-  const key = e.key.toLowerCase()
-  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
-  const parts: string[] = []
-  if (isPrimaryModifier(e)) parts.push('ctrl')
-  if (e.shiftKey) parts.push('shift')
-  if (e.altKey) parts.push('alt')
-  parts.push(key === ' ' ? 'space' : key)
-  return parts.join('_')
+const PALETTE_ACTIONS = new Set<ShortcutAction>(COMMAND_PALETTE_MODES.map(([action]) => action))
+
+/** Actions owned by dedicated global dispatchers outside the command-registry fallback. */
+export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new Set<ShortcutAction>([
+  ...PALETTE_ACTIONS,
+  'settings.toggle',
+  // Chord-family actions
+  'terminal.newPanel',
+  'panel.addToGroup',
+  'preview.togglePicker',
+  'preview.toggleCapture',
+  'settings.openMcp',
+  'explorer.toggleIgnoredFiles',
+  'widgets.toggleDevMode',
+  'explorer.newFile',
+  'explorer.newFolder',
+  'explorer.collapseAll',
+  'explorer.refresh',
+  'explorer.revealActive',
+  'projectPicker.open',
+  'workspace.addFolder',
+  'checks.run',
+  'spaces.goToHub',
+  'spaces.backToLast',
+  'spaces.toggleStrip',
+  'spaces.suspendSpace',
+  'spaces.closeSpace',
+  // Capture-phase single keys
+  'contextCards.clearAll',
+  'contextCards.pinSelection',
+  'editor.goToDefinition',
+  'editor.findReferences',
+  'chat.permission.allow',
+  'chat.permission.deny',
+  'chat.permission.allowAlways',
+  'chat.permissionMode.cycle',
+  'chat.agent.select',
+  'chat.effort.increase',
+  'chat.effort.decrease',
+  'chat.fafo.toggle',
+  'chat.freshMode.toggle',
+  'chat.queue.pushNext',
+  'chat.speech.speakMessage',
+  'chat.speech.stop',
+  'chat.speech.dictate',
+  'preview.reload',
+  'preview.zoomIn',
+  'preview.zoomOut',
+  'preview.zoomReset',
+  'panel.nextTab',
+  'panel.previousTab',
+  'panel.nextGroup',
+  'panel.previousGroup',
+  'terminal.toggle',
+  'fileExplorer.toggle',
+  'fileExplorer.toggleAlt',
+  'agents.toggle',
+  'git.toggle',
+  'history.toggle',
+  'prose.toggle',
+  'editor.toggle',
+  'preview.toggle',
+  'insights.toggle',
+  // Bubble-phase actions
+  'explorer.findInFiles',
+  'project.open',
+  'project.openAlt',
+  'preset.orchestration',
+  'preset.minimal',
+  'preset.writing',
+  'preset.designer',
+  'preset.agentic',
+  'layout.toggleMode',
+  'widgets.reload',
+  'widgets.openFolder',
+  'appearance.noctaliaSettings',
+  'appearance.toggleColorMode'
+])
+
+/**
+ * Global shortcut actions dispatched via the command registry (`SHORTCUT_COMMAND_MAP`)
+ * when bound — covers `git.*`, `kanban.*`, `widgets.*`, `artifacts.*`, and any
+ * future palette command action without adding a bespoke handler.
+ */
+export const COMMAND_FALLBACK_SHORTCUT_ACTIONS: readonly ShortcutAction[] = (
+  Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
+).filter(
+  (action) =>
+    getShortcutScope(action) === 'global' &&
+    !DIRECT_GLOBAL_SHORTCUT_ACTIONS.has(action) &&
+    Boolean(SHORTCUT_COMMAND_MAP[action])
+)
+
+interface ChordCandidate {
+  first: string
+  second: string
+  action: ShortcutAction
 }
 
 export interface AppShortcuts {
@@ -62,16 +161,15 @@ export interface AppShortcuts {
   handleCaptureKeydown: (e: KeyboardEvent) => void
   /** Document bubble-phase keydown: shortcuts a focused panel may claim first. */
   handleBubbleKeydown: (e: KeyboardEvent) => void
-  /** Ctrl+W, forwarded by main over IPC (it never reaches the DOM). */
+  /** Ctrl+W / Cmd+W, forwarded by main over IPC (it never reaches the DOM). */
   handleCloseTabShortcut: () => void
 }
 
 /**
- * The main window's keyboard layer. Nuxt UI's `defineShortcuts` listens in the
- * bubble phase, so embedded widgets (CodeMirror, xterm) consume keys before it
- * sees them; the capture-phase handler here intercepts first and also detects
- * chords ("ctrl_k ctrl_p"). Bindings are tried in table order, first match wins.
- * The bubble-phase `defineShortcuts` map is registered here too.
+ * The main window's keyboard layer. Every shortcut — capture, chord, bubble,
+ * and command-registry fallback — routes through `shortcutMatch.ts` so macOS
+ * primary modifier normalization, `raw_ctrl`, and Option dead keys (`e.code`
+ * fallback) behave uniformly everywhere.
  */
 export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
@@ -89,6 +187,7 @@ export function useAppShortcuts(): AppShortcuts {
   const toast = useToast()
   const { openFolder } = useDialog()
   const { resolve } = useShortcuts()
+  const { commands } = useCommandRegistry()
   const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
 
   async function handleOpenFolder(): Promise<void> {
@@ -134,6 +233,8 @@ export function useAppShortcuts(): AppShortcuts {
     'explorer.revealActive': () => void revealActiveInExplorer(),
     'projectPicker.open': () => useProjectPicker().toggleProjectPicker(),
     'workspace.addFolder': () => void addFolderToWorkspace(),
+    // WS43-11: reports its own failures.
+    'checks.run': () => void useChecksStore().runAndReport(),
     // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
     // Straight to the destination, in the Hub as in a space.
     'spaces.goToHub': () => spacesStrip.toggleHub(),
@@ -142,40 +243,6 @@ export function useAppShortcuts(): AppShortcuts {
     // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
     'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),
     'spaces.closeSpace': () => spacesStrip.runMenuAction('spaces:close')
-  }
-
-  let chordPending: { firstKey: string; timeout: ReturnType<typeof setTimeout> } | null = null
-
-  function getChordMap(): Map<string, Map<string, ShortcutAction>> {
-    const map = new Map<string, Map<string, ShortcutAction>>()
-    for (const action of Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]) {
-      const parts = resolve(action)?.split(' ') ?? []
-      if (parts.length !== 2) continue
-      const [first, second] = parts as [string, string]
-      if (!map.has(first)) map.set(first, new Map())
-      map.get(first)!.set(second, action)
-    }
-    return map
-  }
-
-  /** Consume the armed chord with `secondKey`; returns whether an action ran. */
-  function resolveChord(secondKey: string): boolean {
-    if (!chordPending) return false
-    clearTimeout(chordPending.timeout)
-    const secondMap = getChordMap().get(chordPending.firstKey)
-    chordPending = null
-    const handler = secondMap && chordActionHandlers[secondMap.get(secondKey) as ShortcutAction]
-    if (!handler) return false
-    handler()
-    return true
-  }
-
-  // Ctrl+W arrives as an IPC (main swallows the keydown to stop the window close),
-  // so the DOM chord path never sees it. If a chord leader is pending and its
-  // second key resolves to `ctrl_w`, fire that action; otherwise it's a bare
-  // Ctrl+W with no bound close-tab behavior today — a no-op.
-  function handleCloseTabShortcut(): void {
-    resolveChord('ctrl_w')
   }
 
   // ── Capture-phase single keys ────────────────────────────────────────────
@@ -382,65 +449,6 @@ export function useAppShortcuts(): AppShortcuts {
     ['insights.toggle', togglePanel('insights')]
   ]
 
-  /** Run the first matching binding; returns whether it took the key. */
-  function runFirstMatch(e: KeyboardEvent, bindings: Iterable<CaptureBinding>): boolean {
-    for (const [action, run] of bindings) {
-      const key = resolve(action)
-      if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) continue
-      if (run() === false) continue
-      e.preventDefault()
-      e.stopPropagation()
-      return true
-    }
-    return false
-  }
-
-  function handleCaptureKeydown(e: KeyboardEvent): void {
-    const binding = eventToBinding(e)
-    if (!binding) return
-
-    // A pending chord takes the next key, whatever it is.
-    if (chordPending) {
-      if (resolveChord(binding)) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-      return
-    }
-
-    // Palette open shortcuts first (shared with pop-outs, see the composable).
-    if (handlePaletteKeydown(e)) return
-    // Chord-family actions the user has rebound to a single key.
-    const chordFamily = Object.entries(chordActionHandlers) as [ShortcutAction, () => void][]
-    if (runFirstMatch(e, chordFamily)) return
-    if (runFirstMatch(e, CAPTURE_BINDINGS)) return
-
-    // Chord leader, checked after every single-key shortcut.
-    if (getChordMap().has(binding)) {
-      e.preventDefault()
-      e.stopPropagation()
-      chordPending = {
-        firstKey: binding,
-        timeout: setTimeout(() => {
-          chordPending = null
-        }, CHORD_TIMEOUT_MS)
-      }
-    }
-  }
-
-  // ── Bubble phase ─────────────────────────────────────────────────────────
-
-  // After panels: Ctrl+Shift+F means the Prose navigator's search inside Prose
-  // (which claims it with preventDefault), Find in Files elsewhere.
-  function handleBubbleKeydown(e: KeyboardEvent): void {
-    if (e.defaultPrevented) return
-    const findKey = resolve('explorer.findInFiles')
-    if (findKey && matchesNuxtShortcut(e, findKey)) {
-      e.preventDefault()
-      openFindInFiles()
-    }
-  }
-
   const BUBBLE_BINDINGS: readonly (readonly [ShortcutAction, () => void, (() => boolean)?])[] = [
     ['project.open', () => void handleOpenFolder()],
     ['project.openAlt', () => void handleOpenFolder()],
@@ -471,16 +479,165 @@ export function useAppShortcuts(): AppShortcuts {
     ]
   ]
 
-  defineShortcuts(
-    computed(() => {
-      const map: Record<string, () => void> = {}
-      for (const [action, run, when] of BUBBLE_BINDINGS) {
-        const key = resolve(action)
-        if (key && (!when || when())) map[key] = run
+  // ── Generic command-registry fallback ────────────────────────────────────
+
+  function runCommandFallback(action: ShortcutAction): boolean {
+    const commandId = SHORTCUT_COMMAND_MAP[action]
+    if (!commandId || !layoutStore.isCommandOffered(commandId)) return false
+    const cmd = commands.value.find((c) => c.id === commandId)
+    if (!cmd) return false
+    cmd.action()
+    return true
+  }
+
+  /** Run any chord-eligible action (chord-family, capture, bubble, or command fallback). */
+  function runChordAction(action: ShortcutAction): boolean {
+    const chordHandler = chordActionHandlers[action]
+    if (chordHandler) {
+      chordHandler()
+      return true
+    }
+    const capture = CAPTURE_BINDINGS.find(([a]) => a === action)
+    if (capture) return capture[1]() !== false
+    const bubble = BUBBLE_BINDINGS.find(([a]) => a === action)
+    if (bubble) {
+      if (bubble[2] && !bubble[2]()) return false
+      bubble[1]()
+      return true
+    }
+    if (action === 'explorer.findInFiles') {
+      openFindInFiles()
+      return true
+    }
+    if (COMMAND_FALLBACK_SHORTCUT_ACTIONS.includes(action)) {
+      return runCommandFallback(action)
+    }
+    return false
+  }
+
+  // ── Chord state & matching (unified through matchesNuxtShortcut) ─────────
+
+  let chordPending: {
+    candidates: ChordCandidate[]
+    timeout: ReturnType<typeof setTimeout>
+  } | null = null
+
+  function getChordEntries(): ChordCandidate[] {
+    const entries: ChordCandidate[] = []
+    for (const action of Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]) {
+      const binding = resolve(action)
+      if (!binding || !binding.includes(' ')) continue
+      const parts = binding.trim().split(/\s+/)
+      if (parts.length !== 2) continue
+      entries.push({ first: parts[0], second: parts[1], action })
+    }
+    return entries
+  }
+
+  function clearChord(): void {
+    if (!chordPending) return
+    clearTimeout(chordPending.timeout)
+    chordPending = null
+  }
+
+  // Ctrl+W / Cmd+W arrives as an IPC (main swallows the keydown to stop window
+  // close), so the DOM chord path never sees it. If a chord leader is pending
+  // and its second key resolves to `ctrl_w`, fire that action.
+  function handleCloseTabShortcut(): void {
+    if (!chordPending) return
+    const candidates = chordPending.candidates
+    clearChord()
+    const hit = candidates.find((c) => normalizeShortcutSegment(c.second) === 'ctrl_w')
+    if (hit) runChordAction(hit.action)
+  }
+
+  /** Run the first matching binding; returns whether it took the key. */
+  function runFirstMatch(e: KeyboardEvent, bindings: Iterable<CaptureBinding>): boolean {
+    for (const [action, run] of bindings) {
+      const key = resolve(action)
+      if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) continue
+      if (run() === false) continue
+      e.preventDefault()
+      e.stopPropagation()
+      return true
+    }
+    return false
+  }
+
+  function handleCaptureKeydown(e: KeyboardEvent): void {
+    if (isModifierOnlyEvent(e)) return
+
+    // A pending chord takes the next non-modifier key, whatever it is.
+    if (chordPending) {
+      const candidates = chordPending.candidates
+      clearChord()
+      const hit = candidates.find((c) => matchesNuxtShortcut(e, c.second))
+      if (hit && runChordAction(hit.action)) {
+        e.preventDefault()
+        e.stopPropagation()
       }
-      return map
-    })
-  )
+      return
+    }
+
+    // Palette open shortcuts first (shared with pop-outs, see the composable).
+    if (handlePaletteKeydown(e)) return
+    // Chord-family actions the user has rebound to a single key.
+    const chordFamily = Object.entries(chordActionHandlers) as [ShortcutAction, () => void][]
+    if (runFirstMatch(e, chordFamily)) return
+    if (runFirstMatch(e, CAPTURE_BINDINGS)) return
+
+    // Chord leader, checked after every single-key capture shortcut.
+    const matchingChords = getChordEntries().filter((c) => matchesNuxtShortcut(e, c.first))
+    if (matchingChords.length > 0) {
+      e.preventDefault()
+      e.stopPropagation()
+      chordPending = {
+        candidates: matchingChords,
+        timeout: setTimeout(() => {
+          chordPending = null
+        }, CHORD_TIMEOUT_MS)
+      }
+    }
+  }
+
+  // ── Bubble phase ─────────────────────────────────────────────────────────
+
+  // After panels: Ctrl+Shift+F means the Prose navigator's search inside Prose
+  // (which claims it with preventDefault), Find in Files elsewhere. Then
+  // bubble-phase actions and bound command-registry fallback actions run here
+  // (all through `matchesNuxtShortcut` so macOS Cmd/Option/raw_ctrl work).
+  function handleBubbleKeydown(e: KeyboardEvent): void {
+    if (e.defaultPrevented || isModifierOnlyEvent(e)) return
+
+    const findKey = resolve('explorer.findInFiles')
+    if (findKey && !findKey.includes(' ') && matchesNuxtShortcut(e, findKey)) {
+      e.preventDefault()
+      openFindInFiles()
+      return
+    }
+
+    // Unmodified or Shift-only shortcuts must not hijack typing in text inputs.
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey
+    if (!hasModifier && isTextInputTarget(e.target)) return
+
+    for (const [action, run, when] of BUBBLE_BINDINGS) {
+      const key = resolve(action)
+      if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) continue
+      if (when && !when()) continue
+      e.preventDefault()
+      run()
+      return
+    }
+
+    for (const action of COMMAND_FALLBACK_SHORTCUT_ACTIONS) {
+      const key = resolve(action)
+      if (!key || key.includes(' ') || !matchesNuxtShortcut(e, key)) continue
+      if (runCommandFallback(action)) {
+        e.preventDefault()
+        return
+      }
+    }
+  }
 
   return { handleCaptureKeydown, handleBubbleKeydown, handleCloseTabShortcut }
 }

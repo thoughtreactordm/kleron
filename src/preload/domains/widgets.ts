@@ -1,4 +1,11 @@
-import type { WidgetCallRequest } from '../../shared/widgets'
+import type {
+  WidgetBackendEvent,
+  WidgetBackendStatusEvent,
+  WidgetCallRequest,
+  WidgetDevLinkRequest,
+  WidgetInstallRequest,
+  WidgetMcpStatusEvent
+} from '../../shared/widgets'
 import type { WidgetScaffoldRequest } from '../../shared/widgetScaffold'
 import { invokeIpc, onIpc } from '../ipc'
 
@@ -24,5 +31,25 @@ export const widgetsApi = {
   // with the grants its consent step showed.
   widgetsDraft: (req: WidgetScaffoldRequest) => invokeIpc('widgets:draft', req),
   widgetsCreate: (req: WidgetScaffoldRequest, permissions: string[]) =>
-    invokeIpc('widgets:create', req, permissions)
+    invokeIpc('widgets:create', req, permissions),
+  // WS55-4: dev-mode-only live widget loader (watched dist/ + Vite HMR).
+  widgetsLinkDev: (req: WidgetDevLinkRequest) => invokeIpc('widgets:linkDev', req),
+  widgetsUnlinkDev: (id: string) => invokeIpc('widgets:unlinkDev', id),
+  widgetsListDevLinks: () => invokeIpc('widgets:listDevLinks'),
+  onWidgetsDevReload: (callback: (widgetId: string) => void): (() => void) =>
+    onIpc('widgets:devReload', callback),
+  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  widgetsInstall: (req: WidgetInstallRequest) => invokeIpc('widgets:install', req),
+  widgetsPickZip: () => invokeIpc('widgets:pickZip'),
+  // WS55-6: companion backend control, status, and push streams.
+  widgetsRestartBackend: (widgetId: string) => invokeIpc('widgets:restartBackend', widgetId),
+  widgetsBackendStatus: (widgetId: string) => invokeIpc('widgets:backendStatus', widgetId),
+  onWidgetsBackendEvent: (callback: (payload: WidgetBackendEvent) => void): (() => void) =>
+    onIpc('widgets:backendEvent', callback),
+  onWidgetsBackendStatus: (callback: (payload: WidgetBackendStatusEvent) => void): (() => void) =>
+    onIpc('widgets:backendStatus', callback),
+  // WS55-7: companion MCP server status query & push stream.
+  widgetsMcpStatus: (widgetId: string) => invokeIpc('widgets:mcpStatus', widgetId),
+  onWidgetsMcpStatus: (callback: (payload: WidgetMcpStatusEvent) => void): (() => void) =>
+    onIpc('widgets:mcpStatus', callback)
 }

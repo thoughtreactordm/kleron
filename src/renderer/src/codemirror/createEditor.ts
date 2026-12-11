@@ -43,7 +43,11 @@ import {
   rectangularSelection
 } from '@codemirror/view'
 import { computed, effectScope, watch } from 'vue'
-import { editorCommandKeymap } from './commandRegistry'
+import {
+  editorCommandKeymap,
+  editorShortcutOverridesKey,
+  filterUnmanagedStockKeymap
+} from './commandRegistry'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
 import {
   languageIdFromPath,
@@ -52,7 +56,7 @@ import {
   type LanguageId
 } from './languages'
 import { lspExtensions } from './lsp/client'
-import { settingsJsonExtensions } from './settingsJson'
+import { getSettingsFilePath, useSettingsStore } from '@renderer/stores/settings'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
 import {
   behaviorExtensions,
@@ -158,11 +162,15 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
   const displayCompartment = new Compartment()
   const behaviorCompartment = new Compartment()
   const wrapCompartment = new Compartment()
+  const keymapCompartment = new Compartment()
   const languageCompartment = new Compartment()
   const themeCompartment = new Compartment()
 
   const scope = effectScope(true)
   const settings = scope.run(() => computed(readEditorSettings))!
+  const shortcutOverrides = scope.run(() =>
+    computed(() => (useSettingsStore().get('shortcuts') as Record<string, string>) ?? {})
+  )!
   const initial = settings.value
 
   let languageId = options.languageId
@@ -192,10 +200,18 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
     indentOnInput(),
     highlightSelectionMatches(),
     EditorState.allowMultipleSelections.of(true),
-    keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, ...lintKeymap]),
-    // Above the stock keymaps (Prec.high) so a registry entry can override a
-    // CodeMirror default rather than merely restate it.
-    editorCommandKeymap(),
+    keymap.of(
+      filterUnmanagedStockKeymap([
+        ...defaultKeymap,
+        ...historyKeymap,
+        ...searchKeymap,
+        ...foldKeymap,
+        ...lintKeymap
+      ])
+    ),
+    // Above the stock keymaps (Prec.high) and reconfigurable when user shortcut
+    // overrides change in Settings → Keyboard Shortcuts.
+    keymapCompartment.of(editorCommandKeymap(shortcutOverrides.value)),
     EditorState.readOnly.of(options.readOnly ?? false),
     EditorView.editable.of(!options.readOnly),
     // `.cm-content` is a role="textbox"; without a name a screen reader
@@ -259,6 +275,13 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
           () =>
             target.dispatch({
               effects: wrapCompartment.reconfigure(wrapExtensions(settings.value))
+            })
+        )
+        watch(
+          () => editorShortcutOverridesKey(shortcutOverrides.value),
+          () =>
+            target.dispatch({
+              effects: keymapCompartment.reconfigure(editorCommandKeymap(shortcutOverrides.value))
             })
         )
       })
@@ -345,6 +368,13 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   // `Text` and `string` both report length in characters.
   const clamp = (offset: number): number => Math.min(Math.max(offset, 0), initialDoc.length)
 
+  // settings.json gets its own JSON5 schema service — loaded lazily into a
+  // compartment so yaml/json-schema-library/codemirror-json-schema (~550 KB)
+  // never rides along on every other editor surface.
+  const settingsPath = getSettingsFilePath()
+  const isSettings = !!path && !!settingsPath && path === settingsPath
+  const settingsJsonCompartment = new Compartment()
+
   const foundation = editorFoundation({
     languageId,
     readOnly: options.readOnly,
@@ -367,8 +397,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
             languageId: lspLanguageIdFromPath(entry?.path ?? path)
           })
         : [],
-      // settings.json gets its own schema service — no language server covers it.
-      settingsJsonExtensions(path ?? undefined),
+      settingsJsonCompartment.of([]),
       options.extensions ?? []
     ]
   })
@@ -385,6 +414,19 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   foundation.attach(view, options.parent)
 
   let destroyed = false
+
+  if (isSettings && path) {
+    void import('./settingsJson')
+      .then(({ settingsJsonExtensions }) => {
+        if (destroyed) return
+        view.dispatch({
+          effects: settingsJsonCompartment.reconfigure(settingsJsonExtensions(path))
+        })
+      })
+      .catch((err) => {
+        console.warn('[codemirror] failed to load settings.json schema extensions:', err)
+      })
+  }
 
   return {
     view,

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { describeSquadTrigger, parseSquadSchedule } from '../../../../shared/familiar/squad'
-import { BUILT_IN_FAMILIARS, builtInFile, CID_BRIEF_SECTION } from '../builtIns'
-import { parseFamiliarFile, withAvatar, withOn, withSectionSchedule } from '../familiarFile'
+import {
+  describeSquadTrigger,
+  parseFamiliarAgent,
+  parseSquadSchedule
+} from '../../../../shared/familiar/squad'
+import { BUILT_IN_FAMILIARS, builtInFile, ORIN_BRIEF_SECTION } from '../builtIns'
+import {
+  parseFamiliarFile,
+  withAgent,
+  withAvatar,
+  withEffort,
+  withEventTrigger,
+  withOn,
+  withSectionSchedule
+} from '../familiarFile'
 
 const file = (frontmatter: string, body = '# Playbook\n\nDo the work.\n'): string =>
   `---\n${frontmatter}\n---\n${body}`
@@ -80,8 +92,8 @@ describe('parseFamiliarFile', () => {
     }
   })
 
-  it('parses every built-in, Vivi and Cid on and the rest off, with P1 triggers only', () => {
-    const on = ['vivi', 'cid']
+  it('parses every built-in, Pip and Orin on and the rest off, with P1 triggers only', () => {
+    const on = ['pip', 'orin']
     for (const builtIn of BUILT_IN_FAMILIARS) {
       const result = parseFamiliarFile(builtIn.id, builtIn.file)
       if (!result.ok) throw new Error(`${builtIn.id}: ${result.error}`)
@@ -186,21 +198,21 @@ describe('describeSquadTrigger', () => {
 })
 
 describe('withSectionSchedule', () => {
-  const cid = builtInFile('cid')!
+  const orin = builtInFile('orin')!
 
   it('moves the trigger that works the section, and nothing else', () => {
-    const next = withSectionSchedule(cid, CID_BRIEF_SECTION, 'mon,wed 07:30')
-    const parsed = parseFamiliarFile('cid', next)
+    const next = withSectionSchedule(orin, ORIN_BRIEF_SECTION, 'mon,wed 07:30')
+    const parsed = parseFamiliarFile('orin', next)
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.familiar.triggers).toEqual([
       'agent-todo',
-      { schedule: 'mon,wed 07:30', section: CID_BRIEF_SECTION }
+      { schedule: 'mon,wed 07:30', section: ORIN_BRIEF_SECTION }
     ])
-    expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(cid)
+    expect(next.replace("'mon,wed 07:30'", "'weekdays 08:00'")).toBe(orin)
   })
 
   it('leaves a file with no such trigger as it was', () => {
-    expect(withSectionSchedule(cid, 'Monday hygiene', 'daily 06:00')).toBe(cid)
+    expect(withSectionSchedule(orin, 'Monday hygiene', 'daily 06:00')).toBe(orin)
   })
 })
 
@@ -221,5 +233,136 @@ describe('a look with a tone', () => {
     expect(withAvatar(raw, { species: 'fox', color: 'teal', tone: 'rich' })).toContain(
       'avatar: { species: fox, color: teal, tone: rich }'
     )
+  })
+})
+
+describe('withEventTrigger', () => {
+  const triggersOf = (raw: string): unknown => {
+    const parsed = parseFamiliarFile('pip', raw)
+    if (!parsed.ok) throw new Error(parsed.error)
+    return parsed.familiar.triggers
+  }
+
+  it('adds one line to a block list, and takes it out again', () => {
+    const raw = file(VALID)
+    const held = withEventTrigger(raw, 'ci-failed', true)
+    expect(triggersOf(held)).toEqual(['ci-failed', 'agent-todo', { schedule: 'fri 16:00' }])
+    expect(held).toBe(raw.replace('triggers:\n', 'triggers:\n  - ci-failed\n'))
+    expect(withEventTrigger(held, 'ci-failed', false)).toBe(raw)
+  })
+
+  it('leaves a file that already says so as it was', () => {
+    const raw = file(VALID)
+    expect(withEventTrigger(raw, 'agent-todo', true)).toBe(raw)
+    expect(withEventTrigger(raw, 'ci-failed', false)).toBe(raw)
+  })
+
+  it('drops a quoted trigger, and leaves the playbook alone', () => {
+    const raw = file(
+      VALID.replace('- agent-todo', "- 'agent-todo'"),
+      '# Playbook\n\n- agent-todo\n'
+    )
+    const next = withEventTrigger(raw, 'agent-todo', false)
+    expect(triggersOf(next)).toEqual([{ schedule: 'fri 16:00' }])
+    expect(next.endsWith('---\n# Playbook\n\n- agent-todo\n')).toBe(true)
+  })
+
+  it('writes a flow list, or no list, back whole', () => {
+    const flow = file(VALID.replace(/triggers:[\s\S]*?(?=agent:)/, 'triggers: [agent-todo]\n'))
+    expect(triggersOf(withEventTrigger(flow, 'ci-failed', true))).toEqual([
+      'agent-todo',
+      'ci-failed'
+    ])
+    const none = file('name: Pip\noutcome: Docs.\navatar: { species: cat, color: stone }')
+    expect(triggersOf(withEventTrigger(none, 'ci-failed', true))).toEqual(['ci-failed'])
+  })
+
+  it('gives Orin agent-todo back after you take it away', () => {
+    const orin = builtInFile('orin')!
+    const off = withEventTrigger(orin, 'agent-todo', false)
+    expect(off).not.toContain('agent-todo\n')
+    expect(withEventTrigger(off, 'agent-todo', true)).not.toBe(off)
+  })
+})
+
+describe('effort frontmatter & withAgent / withEffort round-trip', () => {
+  it('parses valid effort levels and rejects invalid ones', () => {
+    const withHigh = parseFamiliarFile('pip', file(`${VALID}\neffort: high`))
+    expect(withHigh.ok && withHigh.familiar.effort).toBe('high')
+
+    const withNull = parseFamiliarFile('pip', file(`${VALID}\neffort: null`))
+    expect(withNull.ok && withNull.familiar.effort).toBeUndefined()
+
+    expect(errorOf(file(`${VALID}\neffort: turbo`))).toMatch(/effort must be one of/)
+  })
+
+  it('round-trips agent and effort overrides including colon catalog ids and null', () => {
+    const raw = builtInFile('pip')!
+    const withSonnet = withAgent(raw, 'claude-sonnet')
+    expect(parseFamiliarFile('pip', withSonnet)).toMatchObject({
+      ok: true,
+      familiar: { agent: 'claude-sonnet' }
+    })
+
+    const withOpenRouter = withAgent(withSonnet, 'openrouter:anthropic/claude-sonnet-5.5')
+    expect(parseFamiliarFile('pip', withOpenRouter)).toMatchObject({
+      ok: true,
+      familiar: { agent: 'openrouter:anthropic/claude-sonnet-5.5' }
+    })
+
+    const clearedAgent = withAgent(withOpenRouter, null)
+    expect(parseFamiliarFile('pip', clearedAgent)).toMatchObject({
+      ok: true,
+      familiar: { agent: null }
+    })
+
+    const withEff = withEffort(clearedAgent, 'xhigh')
+    expect(parseFamiliarFile('pip', withEff)).toMatchObject({
+      ok: true,
+      familiar: { effort: 'xhigh' }
+    })
+
+    const clearedEff = withEffort(withEff, null)
+    const parsedCleared = parseFamiliarFile('pip', clearedEff)
+    expect(parsedCleared.ok && parsedCleared.familiar.effort).toBeUndefined()
+  })
+})
+
+describe('parseFamiliarAgent', () => {
+  it('parses catalog AgentConfig.id values across brands', () => {
+    expect(parseFamiliarAgent('claude-sonnet')).toEqual({
+      agentId: 'claude-sonnet',
+      brand: 'claude',
+      model: 'claude-sonnet'
+    })
+    expect(parseFamiliarAgent('codex-gpt-5.4')).toEqual({
+      agentId: 'codex-gpt-5.4',
+      brand: 'openai',
+      model: 'codex-gpt-5.4'
+    })
+    expect(parseFamiliarAgent('cursor-composer-2.5')).toEqual({
+      agentId: 'cursor-composer-2.5',
+      brand: 'cursor',
+      model: 'cursor-composer-2.5'
+    })
+    expect(parseFamiliarAgent('openrouter:anthropic/claude-sonnet-5.5')).toEqual({
+      agentId: 'openrouter:anthropic/claude-sonnet-5.5',
+      brand: 'openrouter',
+      model: 'anthropic/claude-sonnet-5.5'
+    })
+    expect(parseFamiliarAgent('ollama:gemma4:latest')).toEqual({
+      agentId: 'ollama:gemma4:latest',
+      brand: 'ollama',
+      model: 'gemma4:latest'
+    })
+  })
+
+  it('keeps legacy brand:model and bare brand strings working', () => {
+    expect(parseFamiliarAgent('claude:sonnet')).toEqual({ brand: 'claude', model: 'sonnet' })
+    expect(parseFamiliarAgent('codex:gpt-5.4')).toEqual({ brand: 'openai', model: 'gpt-5.4' })
+    expect(parseFamiliarAgent('claude')).toEqual({ brand: 'claude' })
+    expect(parseFamiliarAgent('codex')).toEqual({ brand: 'openai' })
+    expect(parseFamiliarAgent(null)).toEqual({})
+    expect(parseFamiliarAgent('  ')).toEqual({})
   })
 })

@@ -29,7 +29,7 @@ import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
 import { openGateHook, type OpenGateHook } from '../services/gateHook'
 import { answerToolHook } from '../services/delegate/shellGate'
-import type { StreamSessionStartOpts } from '../services/ClaudeStreamSession'
+import type { StreamSessionStartOpts, ClaudePermissionMode } from '../services/ClaudeStreamSession'
 
 export interface PerTurnSessionEntry extends SessionEntryBase {
   conversationId: string
@@ -38,6 +38,8 @@ export interface PerTurnSessionEntry extends SessionEntryBase {
   model: string | undefined
   effort: string | undefined
   agentLabel: string
+  /** Permission mode pushed from chat (applied on each turn's spawn by subclasses that support it). */
+  permissionMode: ClaudePermissionMode
   /** Resume anchor, captured from the CLI's output on the first turn. */
   resumeId: string | undefined
   /** Asked to resume a session the CLI doesn't have, so this one starts empty. */
@@ -150,6 +152,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       model,
       effort,
       agentLabel,
+      permissionMode: 'default',
       // Reattaching to a dead session (idle timeout / app restart): seed the
       // resume id so the first turn resumes the prior CLI conversation.
       resumeId: lostResume ? undefined : resumeSessionId,
@@ -369,10 +372,14 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   /**
-   * No live `set_permission_mode` channel. The renderer holds the mode and
-   * applies it at send time, so this is a no-op success for the facade.
+   * No live control channel to push mid-turn, so record the mode on the session
+   * entry for subclasses (e.g. Cursor's `--plan`) to apply on the next turn's spawn.
    */
-  setPermissionMode(): boolean {
+  setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead) return false
+    entry.permissionMode = mode
+    this.slog('permission-mode', conversationId, { mode })
     return true
   }
 

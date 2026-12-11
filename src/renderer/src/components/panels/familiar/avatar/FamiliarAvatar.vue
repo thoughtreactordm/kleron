@@ -1,19 +1,23 @@
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- SVG built from the avatar kit, no user input -->
+  <!-- eslint-disable vue/no-v-html -- SVG built from the avatar kit, no user input -->
   <span
-    class="inline-flex shrink-0"
+    ref="hostEl"
+    class="fam-host shrink-0"
     v-html="svg"
   />
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <script setup lang="ts">
 /**
  * Familiar's face (spec-familiar-avatar): a soft, flat witch's-familiar head
- * whose eyes, brows and mouth show what it's doing. Renders the prototype's
- * SVG through `renderAvatar`; a change of expression plays the kit's swap.
+ * whose eyes, brows and mouth show what it's doing. Renders the kit SVG through
+ * `renderAvatar`; a change of expression plays the kit's swap. Opt into 2.5D
+ * proximity cursor gaze via `gaze`.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { DEFAULT_FAMILIAR_AVATAR } from '@shared/familiar/avatar'
+import { useAvatarGaze } from '@renderer/composables/useAvatarGaze'
 import type { FamiliarLook } from './expression'
 import type { FamiliarExpression } from './kit'
 import { renderAvatar } from './renderAvatar'
@@ -27,9 +31,24 @@ const props = withDefaults(
     look?: FamiliarLook
     /** Crop to a circle at badge sizes (≤ 32px). */
     badge?: boolean
+    /** Enable 2.5D proximity cursor gaze (`true` picks a size-based radius, or pass px). */
+    gaze?: boolean | number
+    /** Optional deterministic seed for blink phase. */
+    seed?: string
   }>(),
-  { size: 32, look: undefined, badge: true }
+  { size: 32, look: undefined, badge: true, gaze: false, seed: undefined }
 )
+
+const hostEl = ref<HTMLElement | null>(null)
+
+useAvatarGaze(hostEl, {
+  radius: () => {
+    if (!props.gaze) return 0
+    if (typeof props.gaze === 'number') return props.gaze
+    return props.size >= 80 ? 320 : 180
+  },
+  expression: () => props.expression
+})
 
 /** The last expression drawn: a different one plays the swap. */
 let drawn: FamiliarExpression | null = null
@@ -42,7 +61,8 @@ const svg = computed(() => {
     expression: props.expression,
     size: props.size,
     badge: props.badge,
-    swap
+    swap,
+    seed: props.seed
   })
 })
 </script>

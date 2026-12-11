@@ -1,6 +1,13 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
-import type { FamiliarChange, SquadAvatar, SquadMemoryScope } from '@shared/familiar/squad'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
+import type {
+  FamiliarChange,
+  JobParkedBy,
+  SquadAvatar,
+  SquadEventTrigger,
+  SquadMemoryScope
+} from '@shared/familiar/squad'
 import type {
   SquadDeliverReply,
   SquadDeliverRequest,
@@ -30,12 +37,18 @@ export const squadApi = {
   squadAsks: () => invokeIpc('squad:asks'),
   squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
     invokeIpc('squad:act-ask', input),
+  squadActAsks: (input: { ids: string[]; action: 'do' | 'dismiss' }) =>
+    invokeIpc('squad:act-asks', input),
   squadRetryJob: (input: { jobId: string; hint: string }) => invokeIpc('squad:retry-job', input),
   squadStuckToTodo: (input: { jobId: string }) => invokeIpc('squad:stuck-to-todo', input),
   // The job chat (WS37-13): its header's job, Stop, and Take over (U14).
   squadJob: (jobId: string) => invokeIpc('squad:job', jobId),
   squadStopJob: (input: { jobId: string }) => invokeIpc('squad:stop-job', input),
   squadTakeOver: (input: { jobId: string }) => invokeIpc('squad:take-over', input),
+  squadListParked: (familiar?: string) => invokeIpc('squad:list-parked', familiar),
+  squadCancelJob: (input: { jobId: string }) => invokeIpc('squad:cancel-job', input),
+  squadClearParked: (input?: { familiar?: string; reasons?: JobParkedBy[] }) =>
+    invokeIpc('squad:clear-parked', input),
   squadSummary: () => invokeIpc('squad:summary'),
   squadPause: (input: { familiar?: string; paused: boolean }) => invokeIpc('squad:pause', input),
   // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
@@ -44,8 +57,14 @@ export const squadApi = {
   squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
     invokeIpc('squad:avatar-renders', renders),
   squadSetOn: (input: { familiar: string; on: boolean }) => invokeIpc('squad:set-on', input),
+  squadSetTrigger: (input: { familiar: string; trigger: SquadEventTrigger; held: boolean }) =>
+    invokeIpc('squad:set-trigger', input),
   squadSetLook: (input: { familiar: string; avatar: SquadAvatar }) =>
     invokeIpc('squad:set-look', input),
+  squadSetAgent: (input: { familiar: string; agent: string | null }) =>
+    invokeIpc('squad:set-agent', input),
+  squadSetEffort: (input: { familiar: string; effort: ReasoningEffort | null }) =>
+    invokeIpc('squad:set-effort', input),
   squadResetBuiltIn: (input: { familiar: string }) => invokeIpc('squad:reset-built-in', input),
   squadRemove: (input: { familiar: string }) => invokeIpc('squad:remove', input),
   squadRestoreBuiltIns: () => invokeIpc('squad:restore-built-ins'),

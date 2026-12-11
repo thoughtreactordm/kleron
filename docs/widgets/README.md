@@ -22,8 +22,9 @@ Building one, or asking an agent to? The short version is the wiki doc **`widget
    - [Theming](#theming)
    - [UI kit](#ui-kit)
    - [API version 2: project model, selection, panels, space](#api-version-2-project-model-selection-panels-space)
+   - [API version 3: usage, chat draft, delegates, commands & companion backends](#api-version-3-usage-chat-draft-delegates-commands--companion-backends)
    - [Typed SDK](#typed-sdk)
-   - [Dev mode and the dev loop](#dev-mode-and-the-dev-loop)
+   - [Dev mode and the live dev loop](#dev-mode-and-the-live-dev-loop)
    - [Testing with the mock host](#testing-with-the-mock-host)
 6. [Installing a Widget](#installing-a-widget)
 7. [Examples: Framework-Specific Guides](#examples-framework-specific-guides)
@@ -81,7 +82,7 @@ External widgets are folders under `~/.kleron/widgets/<id>/`. The folder name is
 
 Discovery runs at startup, from **Settings → Widgets → Reload**, and from the palette command **Widgets: Reload Custom Widgets** (you can bind that command to a shortcut). A folder that fails validation is listed under **Skipped** with the exact error. Discovery fails closed: any invalid field rejects the whole widget.
 
-> External code runs in a sandboxed iframe (`allow-scripts` and `allow-same-origin`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
+> External code runs in a sandboxed iframe (`allow-scripts`, `allow-same-origin`, and `allow-forms` with CSP `form-action 'none'`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
 
 #### Starting from something that works
 
@@ -97,11 +98,11 @@ The **build-kleron-thin-widget** and **build-kleron-rich-widget** agent skills (
 
 An external widget's `manifest.json` must match this shape. Built-in widgets are not installed from this file and do not declare `apiVersion`.
 
-`apiVersion` is `1` or `2`. Version 2 adds to version 1 and changes nothing in it: a `1` widget keeps working as it is. The `model.read` permission, `panel.singleton: false` and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2`.
+`apiVersion` is `1`, `2`, or `3`. Versions are strictly additive: `1` and `2` widgets keep working unchanged. The `model.read` permission, `panel.singleton: false`, and the [version 2 members](#api-version-2-project-model-selection-panels-space) need `2` or higher. Host agent capabilities (`usage.read`, `chat.draft`, `delegate.run`), manifest `commands`, and optional companion `backend` processes ([version 3](#api-version-3-usage-chat-draft-delegates-commands--companion-backends)) need `3`.
 
 ```ts
 interface WidgetManifest {
-  apiVersion: 1 | 2
+  apiVersion: 1 | 2 | 3
   id: string
   name: string
   author: string
@@ -111,12 +112,28 @@ interface WidgetManifest {
   entry?: string
   surfaces?: Array<'gadget' | 'panel'>
   panel?: WidgetPanelConfig
+  commands?: WidgetCommandConfig[] // apiVersion 3
+  backend?: WidgetBackendConfig // apiVersion 3
   trigger?: WidgetTriggerConfig
   action?: WidgetActionConfig
   menu?: WidgetMenuItem[]
   permissions?: WidgetPermissions
   refresh?: WidgetRefreshConfig
   flyout?: WidgetFlyoutConfig
+}
+
+interface WidgetCommandConfig {
+  id: string // ^[a-z][a-z0-9-]*$, unique within the widget
+  title: string // shown in the command palette as "<Widget Name>: <title>"
+  icon?: string
+}
+
+interface WidgetBackendConfig {
+  entry: string // relative path confined inside the widget folder
+  runtime?: 'node' | 'system-node' // default 'node' (Electron built-in Node)
+  mcp?: boolean | { entry?: string } // dual-channel stdio MCP server
+  env?: string[] // explicit env var allowlist requested from the user
+  restartPolicy?: 'never' | 'on-failure'
 }
 
 interface WidgetTriggerConfig {
@@ -157,7 +174,14 @@ interface WidgetPermissions {
   'settings.read'?: boolean
   'shell.openExternal'?: boolean
   contextCards?: boolean
-  'model.read'?: ('kleron.card' | 'kleron.doc')[] // apiVersion 2
+  'model.read'?: ('kleron.card' | 'kleron.doc')[] // apiVersion 2+
+  'usage.read'?: boolean // apiVersion 3
+  'chat.draft'?: boolean // apiVersion 3
+  'delegate.run'?: {
+    maxTier?: 'local' | 'cheap' | 'standard' // default 'cheap'; 'strong' rejected
+    readOnly?: true // strictly read-only in v3.0 (false rejected)
+  }
+  'backend.process'?: boolean // apiVersion 3 (required when `backend` is declared)
 }
 
 interface WidgetRefreshConfig {
@@ -175,7 +199,7 @@ interface WidgetFlyoutConfig {
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `apiVersion` | `1 \| 2` | Yes | `2` for new widgets; `1` still loads. A missing or other value is rejected. |
+| `apiVersion` | `1 \| 2 \| 3` | Yes | `3` for new widgets; `1` and `2` still load. A missing or other value is rejected. |
 | `id` | `string` | Yes | `^[a-z][a-z0-9-]*$`: a lowercase letter, then lowercase letters, digits, and hyphens. No dots. Must equal the folder name. `clock`, `todo`, and `pokemon` are reserved. |
 | `name` | `string` | Yes | Non-empty display name. |
 | `author` | `string` | Yes | Non-empty. |
@@ -185,6 +209,8 @@ interface WidgetFlyoutConfig {
 | `entry` | `string` | No | Path relative to the widget folder. No `..` and no absolute path. See [Entry document](#entry-document). |
 | `surfaces` | `('gadget' \| 'panel')[]` | No | Default `["gadget"]`, or `["gadget", "panel"]` when `panel` is set and `surfaces` is omitted. |
 | `panel` | `object` | No | Its presence opts into the panel surface. |
+| `commands` | `array` | No | **apiVersion 3.** Command-palette entries (`<Widget Name>: <title>`) dispatching `id` to `kleron.onCommand`. |
+| `backend` | `object` | No | **apiVersion 3.** Optional local companion process (requires `permissions["backend.process"]: true`). |
 | `trigger` | `object` | Unless panel-only | Required for a gadget. A panel-only widget (`"surfaces": ["panel"]`) may omit it. |
 | `action` | `object` | No | Thin widgets only. Rejected when `type` is `"rich"`. |
 | `menu` | `array` | No | Right-click menu on the trigger. |
@@ -367,7 +393,7 @@ The SDK is `window.kleron`, injected as `/__kleron.js`. These are its members:
 | `kleron.request(name, args)` | The generic form of the calls above. |
 | `kleron.log(...args)` | Write to the widget's dev log, which `kleron_widget_logs` reads. A no-op unless [dev mode](#dev-mode-and-the-dev-loop) is on. |
 
-Version 2 adds `kleron.model`, `kleron.select`, `kleron.panel` and `kleron.space` ([below](#api-version-2-project-model-selection-panels-space)). [`__kleron.d.ts`](#typed-sdk) types every member.
+Version 2 adds `kleron.model`, `kleron.select`, `kleron.panel` and `kleron.space` ([below](#api-version-2-project-model-selection-panels-space)). Version 3 adds `kleron.usage`, `kleron.chat.draft`, `kleron.delegate`, `kleron.backend`, and manifest palette commands ([below](#api-version-3-usage-chat-draft-delegates-commands--companion-backends)). [`__kleron.d.ts`](#typed-sdk) types every member.
 
 Each `on*` registration returns a function that removes that listener. You can register any number of listeners for an event. A listener that throws does not stop the others.
 
@@ -435,7 +461,7 @@ const stop = kleron.onRefresh(() => {
 
 ### `kleron.onCommand(command, cb)`
 
-Called when a thin `action` of type `bridge-command` uses that command name, or when a `menu` item with that `command` is chosen.
+Called when a thin `action` of type `bridge-command` uses that command name, when a `menu` item with that `command` is chosen, or when an `apiVersion: 3` manifest `commands` palette entry with that `id` is invoked.
 
 ```js
 kleron.onCommand('refresh', () => {
@@ -603,6 +629,95 @@ kleron.onSpace((space) => (title.textContent = space?.name ?? ''))
 - `select` needs `model.read` on the type, and `contextCards` not set to `false`.
 - Calls go to the project that is open. A record's `ref.spaceId` is filled in by Kleron, and a `spaceId` the widget passes is ignored.
 
+### API version 3: usage, chat draft, delegates, commands & companion backends
+
+A manifest with `"apiVersion": 3` unlocks host-mediated agent capabilities, command-palette actions, and optional local companion processes without weakening the iframe sandbox. Version 1 and 2 widgets never see these members.
+
+#### Provider usage (`usage.read`)
+
+Read Kleron's normalized account-level usage windows and credit balances without touching credentials:
+
+```js
+const claude = await kleron.usage.get('claude') // ProviderUsageSnapshot | null
+const all = await kleron.usage.getAll()        // Partial<Record<AgentBrand, ProviderUsageSnapshot>>
+```
+
+Supported brands: `'claude'`, `'cursor'`, `'ollama'`, `'openai'`, `'openrouter'`, `'vercel-gateway'`, `'kimi'`, `'antigravity'`, `'kiro'`.
+
+#### Interactive chat handoff (`chat.draft`)
+
+Open or focus the active chat composer in the widget's space, prefill a prompt (up to 100k chars), and pin up to 20 context cards for the user to review and send. Kleron never auto-submits the draft:
+
+```js
+await kleron.chat.draft({
+  prompt: 'Review these blocked cards and suggest a plan.',
+  contextCards: [
+    { title: 'Blocked Cards', summary: '2 blocked', content: '- WS55-6\n- WS55-7' }
+  ]
+})
+```
+
+#### Bounded read-only delegates (`delegate.run`)
+
+Invoke Kleron's delegator for bounded, strictly read-only AI tasks scoped to the widget's space:
+
+```js
+const { jobId } = await kleron.delegate.run({
+  prompt: 'Summarize the 5 most urgent open cards.',
+  taskClass: 'read-digest', // 'read-digest' | 'search' | 'writing' | 'reasoning' | 'review'
+  maxTier: 'cheap',         // clamped to min(requested, manifest grant, global widgets.delegateMaxTier)
+  timeoutSeconds: 45        // default 60, max 120
+})
+const result = await kleron.delegate.await(jobId)
+const jobs = await kleron.delegate.status(jobId) // or status() for all of this widget's jobs
+await kleron.delegate.cancel(jobId)
+```
+
+Guardrails enforced in `main`:
+- Strictly read-only (`readOnly: false` is rejected at manifest validation; shell/bash tools are disabled).
+- `'strong'` tier is never reachable; effective tier is clamped to `min(requested, manifest.maxTier ?? 'cheap', settings['widgets.delegateMaxTier'])`.
+- Per-widget quotas: max 2 concurrent jobs (`concurrency_limit`) and max 10 jobs per 60 seconds (`rate_limited`).
+- Jobs are attributed to `widget:<id>` in Kleron's Agents panel so users can inspect activity/cost, and all active jobs are cancelled immediately if the widget is disabled, unloaded, or revoked.
+
+#### Manifest palette commands (`commands`)
+
+Declare top-level `"commands"` in `manifest.json`:
+
+```json
+"commands": [
+  { "id": "refresh-pulse", "title": "Refresh Pulse", "icon": "i-lucide-refresh-cw" }
+]
+```
+
+While the widget is enabled, Kleron registers `<Widget Name>: <title>` in the command palette. Invoking it starts the widget if needed and dispatches `id` to `kleron.onCommand(id, cb)`.
+
+#### Companion backends & dual-channel MCP (`backend` + `backend.process`)
+
+An `apiVersion: 3` widget (global `~/.kleron/widgets/<id>/` or hash-pinned project-local `.kleron/widgets/<id>/`) can declare an optional local companion process:
+
+```json
+"backend": {
+  "entry": "backend.cjs",
+  "runtime": "node",
+  "mcp": true,
+  "env": ["MY_WIDGET_FLAG"],
+  "restartPolicy": "on-failure"
+},
+"permissions": {
+  "backend.process": true
+}
+```
+
+- **Built-in Node vs. `system-node`:** `"runtime": "node"` (default) runs the script with Electron's built-in Node (`ELECTRON_RUN_AS_NODE=1`) so users need no external Node installation. Opt into `"runtime": "system-node"` only when your companion depends on native addons or system Node ABI.
+- **Confinement & sanitized env:** `backend.entry` (and `backend.mcp.entry`) must be a relative path confined inside the widget folder (escaping symlinks are rejected). Companions never inherit Kleron's full `process.env` or secrets — only minimal OS vars (`PATH`, `HOME`, `TMPDIR`), Kleron-owned vars (`KLERON_WIDGET_ID`, `KLERON_WIDGET_DATA_DIR`, `KLERON_BACKEND_MODE`), and variables explicitly allowlisted in `backend.env`.
+- **Channel 1 — Widget UI JSON-RPC (`KLERON_BACKEND_MODE=rpc`):** Kleron spawns `backend.entry` over stdio using newline-delimited JSON-RPC 2.0:
+  - Widget calls `await kleron.backend.call('pulse.snapshot', { spaceName }, timeoutMs?)` → companion receives `{"jsonrpc":"2.0","id":1,"method":"pulse.snapshot","params":{"spaceName":"..."}}` on stdin and writes `{"jsonrpc":"2.0","id":1,"result":{...}}\n` (or `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"..."}}\n`) to stdout.
+  - Companion pushes server-initiated events as JSON-RPC notifications (no `id`): `{"jsonrpc":"2.0","method":"pulse:note-added","params":{...}}\n` → delivered to `kleron.backend.onEvent('pulse:note-added', cb)`.
+  - Lifecycle status: `await kleron.backend.status()` and `kleron.backend.onStatus(cb)` report `{ state: 'stopped' | 'starting' | 'running' | 'crashed', error? }` (`onStatus` replays the latest status).
+  - Non-JSON stdout lines and all stderr lines are captured into `kleron_widget_logs` with `source: 'backend'`.
+- **Channel 2 — Companion MCP server (`backend.mcp`):** Set `backend.mcp: true` (Kleron spawns `backend.entry --mcp` with `KLERON_BACKEND_MODE=mcp`) or `backend.mcp: { "entry": "mcp.cjs" }` (spawns the dedicated entry with `KLERON_BACKEND_MODE=mcp`). Kleron registers it as a managed stdio MCP server named `widget-<id>` (attributed as `widget:<id>` in Settings → MCP and tool approval prompts) and exposes its tools to CLI/ACP agents and delegates under standard approval gates. Project-local widget MCP servers are scoped strictly to their owning space and withdrawn immediately on hash mismatch, disable, or global kill switch (`widgets.allowBackends`).
+- **Crash recovery & restarts:** `restartPolicy: "on-failure"` applies exponential backoff (capped at 5 consecutive crashes). Users can restart any companion via **Widgets: Restart Widget Backend** or **Settings → Widgets**.
+
 ### Typed SDK
 
 `kleron-widget://<id>/__kleron.d.ts` holds the SDK's TypeScript types. The repo copy, [`packages/widget-testing/kleron-widget.d.ts`](../../packages/widget-testing/kleron-widget.d.ts), is the source of truth: Kleron's tests fail when the SDK and the types disagree. Save it next to your sources and reference it:
@@ -614,55 +729,79 @@ const page = await kleron.model.query<{ title: string; status: string }>({ typeI
 
 It is a global script, so `kleron` and `window.kleron` are typed everywhere it is included. Types live in the `KleronWidget` namespace (`KleronWidget.ModelRecord`, `KleronWidget.Theme`, ...).
 
-### Dev mode and the dev loop
+### Dev mode and the live dev loop
 
 **Settings → Widgets → Widget dev mode** (or **Widgets: Toggle Widget Dev Mode** in the palette) is off by default. While it is on:
 
-- Kleron records each custom widget's console output, uncaught errors and unhandled rejections, including a syntax error that stops the bundle loading. Objects passed to `console.*` print as JSON.
-- `kleron.log(...)` writes to the same log.
-- Agents get two tools:
+- **Link a dev widget in situ** (no copying into `~/.kleron/widgets/`): run **Widgets: Link Dev Widget…** (and remove with **Widgets: Unlink Dev Widget…**):
+  - **Watched build folder (`dist/`):** point at a local folder containing `manifest.json`. Kleron watches it and auto-reloads open widget frames whenever a rebuild finishes.
+  - **Vite dev server (HMR):** point at a local `manifest.json` plus a loopback URL (`http://localhost:<port>` or `http://127.0.0.1:<port>`). Kleron loads the iframe from Vite for instant HMR while redirecting `/__kleron.js`, `/__kleron.css`, and `/__kleron.d.ts` automatically and keeping origin-checked `postMessage` intact. Production `kleron-widget://` CSP is never relaxed.
+- **Unified dev logs (`ui` + `backend`):** Kleron records each custom widget's iframe console output, uncaught errors, and unhandled rejections (`source: "ui"`), plus companion process stdout, stderr, and lifecycle events (`source: "backend"`). Objects passed to `console.*` print as JSON, and `kleron.log(...)` writes to the same log.
+- **Agent tools:**
   - `kleron_widget_reload({ id })` reloads the widget (re-reading a changed manifest first) and reports what it logged while starting. It says when the manifest fails validation or the user has to approve new permissions.
-  - `kleron_widget_logs({ id, level?, limit?, clear? })` returns the log, oldest first. `level` is `"error"` or `"warning"`.
+  - `kleron_widget_logs({ id, level?, source?, limit?, clear? })` returns the unified log, oldest first. Filter by `level` (`"error"`, `"warning"`, `"all"`) and `source` (`"ui"`, `"backend"`, `"all"`).
 
 An agent's loop is: edit the files, `kleron_widget_reload`, read the errors, fix, reload. The log keeps the newest 300 entries per widget, for this run of Kleron.
 
 ### Testing with the mock host
 
-[`@kleron/widget-testing`](../../packages/widget-testing/) is a mock host for unit tests outside Kleron. `createMockHost(options)` returns a `kleron` object with the SDK's members, the dispatcher's permission checks and error messages, and the model's paging, backed by in-memory records, files and settings:
+[`@kleron/widget-testing`](../../packages/widget-testing/) is a mock host for unit tests outside Kleron (`apiVersion: 1 | 2 | 3`, default `3`). `createMockHost(options)` returns a `kleron` object with the SDK's members, the dispatcher's permission checks and error messages, model paging, delegate tier clamping, and companion backend stubs:
 
 ```ts
 import { createMockHost } from '@kleron/widget-testing'
 
 const host = createMockHost({
-  permissions: { 'model.read': ['kleron.card'] },
+  permissions: {
+    'model.read': ['kleron.card'],
+    'usage.read': true,
+    'chat.draft': true,
+    'delegate.run': { maxTier: 'cheap', readOnly: true },
+    'backend.process': true
+  },
   model: {
     types: [{ id: 'kleron.card', idField: 'taskId' }],
     records: { 'kleron.card': [{ taskId: 'card-1', title: 'Checkout', status: 'Todo' }] }
-  }
+  },
+  delegate: { handler: () => '1 open card: Checkout' },
+  backend: { handlers: { 'pulse.snapshot': () => ({ notes: [] }) } }
 })
-host.install() // globalThis.kleron = host.kleron
+const undo = host.install() // globalThis.kleron = host.kleron
 await myWidgetLogic()
+undo()
 expect(host.calls.filter((c) => !c.ok)).toEqual([])
 ```
 
-The host records what the widget did (`data`, `contextCards`, `selections`, `openedUrls`, `calls`, `logs`, `files`, `subscriptions`) and drives the host side (`refresh()`, `command()`, `setTheme()`, `setSpace()`, `setParams()`, `putRecord()`, `deleteRecord()`, `emitModelChange()`). `await host.flush()` settles pending calls. Kleron's own tests check that its members match the real SDK's.
+The host records what the widget did (`data`, `contextCards`, `selections`, `openedUrls`, `chatDrafts`, `delegateRuns`, `delegateCancelled`, `backendCalls`, `calls`, `logs`, `files`, `subscriptions`) and drives the host side (`refresh()`, `command()` / `triggerCommand()`, `setTheme()`, `setSpace()`, `setParams()`, `putRecord()`, `deleteRecord()`, `emitModelChange()`, `setUsage()`, `emitBackendEvent()`, `setBackendStatus()`). `await host.flush()` settles pending calls. Kleron's own tests check that its members match the real SDK's for v1, v2, and v3.
 
 ## Installing a Widget
 
-1. Create `~/.kleron/widgets/<id>/`. The folder name must equal `manifest.id`.
-2. Add `manifest.json` and the entry (`index.html`, or `index.js` / the `entry` path).
-3. Open **Settings → Widgets** and click **Reload**, or run **Widgets: Reload Custom Widgets** from the command palette. Discovery also runs at startup.
+### One-click install (recommended)
+
+Open **Settings → Widgets → Install Widget…** or run **Widgets: Install Widget…** from the command palette. Choose one of three sources:
+
+1. **Local folder:** pick any directory containing a valid `manifest.json`.
+2. **`.zip` archive:** select a packaged `.zip` (validated with zip-slip confinement, symlink rejection, and file/size caps).
+3. **Git repository URL:** paste an `https://`, `ssh://`, or `git@host:owner/repo` URL (shallow-cloned with `.git` stripped).
+
+Kleron stages the files into a temporary directory, runs fail-closed manifest and path-confinement validation, guards against overwriting an existing widget unless confirmed (preserving its `data/` folder on overwrite), copies it atomically into `~/.kleron/widgets/<id>/`, and opens the risk-tiered consent modal before enabling it.
+
+### Manual & project-local installation
+
+- **Global folder:** place the widget at `~/.kleron/widgets/<id>/` (the folder name must equal `manifest.id`), then click **Reload** in **Settings → Widgets** or run **Widgets: Reload Custom Widgets**.
+- **Project-local folder:** commit a widget under `<project>/.kleron/widgets/<folder>/`. Kleron hash-pins every file in the folder (including companion backend scripts) when you trust it; any subsequent file change revokes trust immediately and stops any running companion or delegate until you re-trust the new hash.
 
 ```
 ~/.kleron/widgets/
-└── status-check/
+└── workspace-pulse/
     ├── manifest.json
-    └── index.js
+    ├── index.html
+    ├── app.js
+    └── backend.cjs
 ```
 
 A rejected folder shows under **Skipped** with the validation error. An enabled widget that never connects shows **Failed to load** on its row, in its panel, and in a toast.
 
-Turn a widget off from the same settings page. It stays installed and stops running. Turn it on and it starts fresh.
+Turn a widget off from the same settings page. It stays installed and stops running (stopping its iframe, timers, companion backend, MCP registration, and any active delegates). Turn it on and it starts fresh.
 
 The widget folder may be a symlink. A symlink inside the folder that points outside it is refused.
 
@@ -681,15 +820,23 @@ Bundle every dependency into the folder. `permissions.network` does not allow a 
 - **[Vue 3](./guides/vue.md)**: Vite, IIFE bundle
 - **[React](./guides/react.md)**: Vite, IIFE bundle
 - **[Svelte](./guides/svelte.md)**: Vite, IIFE bundle
+- **[Workspace Pulse](./examples/workspace-pulse/)**: an `apiVersion: 3` reference panel exercising `commands`, `model.read`, `usage.read`, `chat.draft`, bounded read-only `delegate.run`, a zero-dependency dual-channel Node companion (`backend.cjs` speaking stdio JSON-RPC + `--mcp` MCP server), and Vitest unit tests against `@kleron/widget-testing`.
 - **[Card Status](./examples/card-status/)**: an `apiVersion: 2` panel that counts the board's cards per status, lists one status's cards, pins a card to chat on click and redraws when the board changes. Copy the folder to a project's `.kleron/widgets/card-status/` (`npm run test-project` does this for `~/kleron-test-project`).
 
 ---
 
 ## Permissions
 
-Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. `model.read` must be an array of built-in type ids. Every other key must be a boolean.
+Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings, `model.read` an array of built-in type ids, `delegate.run` an object `{ maxTier?, readOnly? }`, and every other key a boolean.
 
-A custom widget doesn't run until the user approves it. Turning it on in Settings → Widgets shows its permissions in plain language, and Kleron records the set the user approved. If a later version of `manifest.json` asks for more (a new `network` host, a new model type, or a flag turned on), the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
+A custom widget doesn't run until the user approves it. Turning it on in **Settings → Widgets** (or finishing one-click install) shows a **risk-tiered consent screen** grouping grants into four tiers:
+
+1. **Read & UI:** `model.read`, `usage.read`, `settings.read`, `chat.draft`, `contextCards`
+2. **Network & Storage:** `network`, `fs.widget`, `shell.openExternal`
+3. **AI / Spend:** `delegate.run` (shows the exact `maxTier` ceiling and read-only guarantee)
+4. **Local Process:** `backend.process` (distinct high-visibility warning naming the exact `entry`, `runtime`, `env` allowlist, and whether `mcp` is enabled)
+
+If a later version of `manifest.json` asks for more — a new `network` host, a new model type, a higher `delegate.run.maxTier`, a changed `backend.entry` / `runtime` / `mcp`, or a new flag — the widget is turned off and marked **Needs re-approval** until the user reviews the change. Asking for less applies without a prompt.
 
 ### `network`
 
@@ -725,6 +872,22 @@ Version 2 only. A list of the built-in types the widget reads: `"kleron.card"` (
 
 The consent screen lists each type on its own line ("Can read your kanban cards", "Can read your wiki docs"). Adding a type asks for approval again.
 
+### `usage.read`
+
+Version 3 only. `true` grants `kleron.usage.get` and `kleron.usage.getAll` for reading normalized provider quota windows and credits.
+
+### `chat.draft`
+
+Version 3 only. `true` grants `kleron.chat.draft` to open/focus chat and prefill a prompt + optional context cards for the user to review and send.
+
+### `delegate.run`
+
+Version 3 only. `{ "maxTier": "local" | "cheap" | "standard", "readOnly": true }`. `maxTier` defaults to `"cheap"` (`"strong"` is rejected); `readOnly: false` is rejected in v3.0. Effective tier is clamped by the global `widgets.delegateMaxTier` setting.
+
+### `backend.process`
+
+Version 3 only. `true` is required whenever `manifest.backend` is present (and rejected if `manifest.backend` is absent). Subject to the global `widgets.allowBackends` kill switch.
+
 ### Content Security Policy
 
 Every response from the widget origin sends a Content Security Policy:
@@ -735,6 +898,7 @@ Every response from the widget origin sends a Content Security Policy:
 - `img-src 'self' data:` plus `https://<host>` for each host in `permissions.network`
 - `connect-src 'self'` plus `https://<host>` and `wss://<host>` for each network host
 - `font-src 'self' data:`
+- `form-action 'none'`: JS `<form>` `submit` handlers with `event.preventDefault()` work, while browser form navigation/submission is blocked.
 
 A host in `permissions.network` does not allow a script from that host. Bundle dependencies into the widget folder.
 
@@ -783,13 +947,15 @@ Here a count above 10 is red, a count above 0 is orange, and everything else is 
 
 ## Settings Integration
 
-**Settings → Widgets** lists built-in and custom widgets:
+**Settings → Widgets** lists built-in and custom widgets alongside global v3 controls:
 
-- A toggle enables or disables each widget. A widget is enabled until you turn it off. Turning it off stops its iframe, timers, and listeners. Turning it on starts it fresh. The folder stays on disk.
-- **Source** opens `url` when that value is `http:` or `https:`.
-- A widget that fails to connect shows the reason on its row (**Failed to load**).
+- **Allow widget companion backends** (`widgets.allowBackends`, default `true`): global kill switch; turning it off immediately stops all running companion processes and withdraws companion MCP servers (per-widget consent is still required when on).
+- **Widget delegate max tier** (`widgets.delegateMaxTier`, `'local' | 'cheap' | 'standard'`, default `'cheap'`): global ceiling applied to every widget's `kleron.delegate.run` calls.
+- **Widget dev mode** (`widgets.devMode`, default `false`): enables live dev links (watched `dist/` + Vite HMR), unified UI + backend log capture, and `kleron_widget_reload` / `kleron_widget_logs`.
+- **Install Widget…**: launches the one-click installer (local folder, `.zip`, or git URL).
+- Each widget row offers an enable/disable toggle, **Restart backend** (for v3 companions), **Source** (`url` when `http:` or `https:`), backend/MCP status badges, and **Failed to load** diagnostics.
 - **Skipped** lists rejected folders with the exact validation error.
-- **Reload** scans `~/.kleron/widgets/` again. The same action is the palette command **Widgets: Reload Custom Widgets**.
+- **Reload** scans `~/.kleron/widgets/` again (same as **Widgets: Reload Custom Widgets**).
 
 ---
 
@@ -833,7 +999,7 @@ TURNED ON
 ### Widget doesn't appear after install
 
 - The folder name must equal `id`, and `id` must match `^[a-z][a-z0-9-]*$` (no dots). `clock`, `todo`, and `pokemon` are reserved.
-- `apiVersion` must be the number `1` or `2`. `name`, `author`, `type`, and `icon` are required. A gadget needs a `trigger` object.
+- `apiVersion` must be the number `1`, `2`, or `3`. `name`, `author`, `type`, and `icon` are required. A gadget needs a `trigger` object.
 - Open **Settings → Widgets → Skipped**. The row is the validation error. The same text is logged in the DevTools console with a `[widgets]` prefix.
 - Run **Reload** or **Widgets: Reload Custom Widgets**. Discovery also runs at the next launch.
 

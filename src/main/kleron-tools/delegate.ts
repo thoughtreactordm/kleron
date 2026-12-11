@@ -37,32 +37,34 @@ function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: st
   return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
 }
 
+const DELEGATE_DESCRIPTION =
+  'Run a bounded job on a separate CHEAPER model (a small local model or a cheap tier) and get ' +
+  'a jobId back immediately; collect the result with kleron_delegate_await. Prefer this over ' +
+  'spawning your own subagent for read-and-digest work: point it at large files or wiki docs ' +
+  'and ask for a summary or extraction — the cheaper model does the reading, so the raw content ' +
+  'never enters your context and it costs a fraction of reading it yourself or launching a ' +
+  'full-price subagent. By default it is read-only: read file, grep, list dir, and wiki ' +
+  'read/search, all confined to the project directory (paths outside it are rejected). ' +
+  "Pass needs: ['write'] when the delegate should author files — that adds write file and " +
+  'edit file, still confined to the project directory. Shell commands are refused unless the user enabled ' +
+  'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
+  'Give it a precise, self-contained brief — a cheap model will not infer intent — and, when ' +
+  'it should author a file, say which file to write. Start several jobs and await each to run ' +
+  'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
+  'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
+  'if it fails); steer it with taskClass, minTier/maxTier and needs instead, and pass ' +
+  '`profile` to route through a routing profile other than the default. For an Ollama model, ' +
+  "pass runtime to tune this one job over the model's saved profile: think ('off' | 'on' | " +
+  "'low' | 'medium' | 'high'), numPredict (output cap in tokens, reasoning included) and " +
+  'numCtx (context window). The values applied come back as runtime on the result; passing ' +
+  'runtime for any other brand fails the call.'
+
 export const delegate = defineTool({
   name: 'kleron_delegate',
   // Advertised with the MODEL IDS this install can run right now (cache-only:
   // no network, no server spawn), so the orchestrator copies a real id.
-  describe: () => delegate.description + describeDelegateIds(knownDelegateIds()),
-  description:
-    'Run a bounded job on a separate CHEAPER model (a small local model or a cheap tier) and get ' +
-    'a jobId back immediately; collect the result with kleron_delegate_await. Prefer this over ' +
-    'spawning your own subagent for read-and-digest work: point it at large files or wiki docs ' +
-    'and ask for a summary or extraction — the cheaper model does the reading, so the raw content ' +
-    'never enters your context and it costs a fraction of reading it yourself or launching a ' +
-    'full-price subagent. By default it is read-only: read file, grep, list dir, and wiki ' +
-    'read/search, all confined to the project directory (paths outside it are rejected). ' +
-    "Pass needs: ['write'] when the delegate should author files — that adds write file and " +
-    'edit file, still confined to the project directory. Shell commands are refused unless the user enabled ' +
-    'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
-    'Give it a precise, self-contained brief — a cheap model will not infer intent — and, when ' +
-    'it should author a file, say which file to write. Start several jobs and await each to run ' +
-    'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
-    'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
-    'if it fails); steer it with taskClass, minTier/maxTier and needs instead, and pass ' +
-    '`profile` to route through a routing profile other than the default. For an Ollama model, ' +
-    "pass runtime to tune this one job over the model's saved profile: think ('off' | 'on' | " +
-    "'low' | 'medium' | 'high'), numPredict (output cap in tokens, reasoning included) and " +
-    'numCtx (context window). The values applied come back as runtime on the result; passing ' +
-    'runtime for any other brand fails the call.',
+  describe: () => DELEGATE_DESCRIPTION + describeDelegateIds(knownDelegateIds()),
+  description: DELEGATE_DESCRIPTION,
   inputSchema: {
     prompt: z
       .string()
@@ -179,6 +181,7 @@ export const delegate = defineTool({
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
+      requestDecision: ctx.requestDecision,
       model,
       prompt: args.prompt,
       files: args.files,

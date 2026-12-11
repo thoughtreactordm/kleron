@@ -10,6 +10,8 @@
           :expression="preview"
           :size="96"
           :badge="false"
+          :gaze="320"
+          seed="picker-preview"
         />
         <USelect
           v-model="preview"
@@ -181,7 +183,7 @@ const props = withDefaults(
     /** The saved look. */
     look: FamiliarLook
     save: (look: FamiliarLook) => Promise<unknown>
-    /** For the error toast: `Couldn't save Vivi's look`. */
+    /** For the error toast: `Couldn't save Pip's look`. */
     name?: string
     disabled?: boolean
     /** Shown beside Save while disabled. */

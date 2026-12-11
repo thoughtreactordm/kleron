@@ -14,16 +14,25 @@
 import type { CapabilityId } from '../capabilities'
 import type { MarkerGrammarSpec } from './markerGrammar'
 
-export type AgentBrand =
-  | 'claude'
-  | 'cursor'
-  | 'ollama'
-  | 'openai'
-  | 'openrouter'
-  | 'vercel-gateway'
-  | 'kimi'
-  | 'antigravity'
-  | 'kiro'
+export const AGENT_BRANDS = [
+  'claude',
+  'cursor',
+  'ollama',
+  'openai',
+  'openrouter',
+  'vercel-gateway',
+  'kimi',
+  'antigravity',
+  'kiro'
+] as const
+
+export type AgentBrand = (typeof AGENT_BRANDS)[number]
+
+const AGENT_BRAND_SET: ReadonlySet<string> = new Set(AGENT_BRANDS)
+
+export function isAgentBrand(value: unknown): value is AgentBrand {
+  return typeof value === 'string' && AGENT_BRAND_SET.has(value)
+}
 
 /**
  * Parser dispatch key consumed by StreamParserService.attach().
@@ -108,6 +117,19 @@ export interface AdapterCapabilities {
   visionInput?: boolean
 }
 
+/** One Kleron-managed widget companion MCP endpoint attached to a session (WS55-7). */
+export interface WidgetMcpEndpoint {
+  widgetId: string
+  /** Managed MCP server name (`widget-<id>`). */
+  serverName: string
+  /** Unambiguous attribution string (`widget:<id>`). */
+  attribution: string
+  /** Path-token streamable-HTTP URL (`http://127.0.0.1:<port>/mcp/<sessionToken>/widget/<id>`). */
+  url: string
+  /** Header-auth streamable-HTTP URL (`http://127.0.0.1:<port>/mcp/widget/<id>`). */
+  headerAuthUrl: string
+}
+
 /** A live endpoint of the internal Kleron MCP server, scoped to one conversation. */
 export interface KleronMcpEndpoint {
   /** Full streamable-HTTP URL, e.g. `http://127.0.0.1:<port>/mcp/<sessionToken>`. */
@@ -128,6 +150,8 @@ export interface KleronMcpEndpoint {
    * Always set for Claude, so the token never rides on its argv (WS38-4).
    */
   configFilePath?: string
+  /** Active Kleron-managed widget companion MCP servers scoped to this session (WS55-7). */
+  widgetServers?: WidgetMcpEndpoint[]
 }
 
 export interface McpInjectionRecipe {

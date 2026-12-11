@@ -151,14 +151,22 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       ...(params.toolless
         ? ['--strict-mcp-config', '--tools', '']
         : [
-            ...claudeDelegatePermissionArgs(params.allowBash === true, params.writable === true),
-            ...(params.shellHook?.args ?? [])
+            ...claudeDelegatePermissionArgs(
+              params.allowBash === true,
+              params.writable === true,
+              params.mcpAllowedTools
+            ),
+            ...(params.shellHook?.args ?? []),
+            ...(params.mcpArgs ?? [])
           ])
     ],
     model: params.model,
     stdin: composeCliMessage(params),
     cwd: params.cwd,
-    env: params.shellHook?.env,
+    env:
+      params.shellHook?.env || params.mcpEnv
+        ? { ...params.shellHook?.env, ...params.mcpEnv }
+        : undefined,
     timeoutMs: params.timeoutMs,
     idleTimeoutMs: params.idleTimeoutMs,
     retainLine: retainResultLine,

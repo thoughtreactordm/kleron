@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The SDK must load before any widget code. -->
+    <script src="/__kleron.js"></script>
+    <!-- The UI kit: k- classes styled like Kleron's own controls, in its theme. -->
+    <link
+      rel="stylesheet"
+      href="/__kleron.css"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+      }
+      .section-head {
+        justify-content: space-between;
+        align-items: center;
+      }
+      .usage-list,
+      .note-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .usage-row {
+        justify-content: space-between;
+        align-items: center;
+      }
+      .digest-output {
+        white-space: pre-wrap;
+        font-size: var(--text-xs);
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="k-stack">
+      <header class="k-row section-head">
+        <div
+          class="k-stack"
+          style="gap: 2px"
+        >
+          <strong
+            id="space"
+            class="k-highlighted"
+            >Workspace Pulse</strong
+          >
+          <span
+            id="card-summary"
+            class="k-muted"
+            >Loading cards…</span
+          >
+        </div>
+        <span
+          id="backend-badge"
+          class="k-badge k-subtle k-neutral"
+          >stopped</span
+        >
+      </header>
+
+      <section class="k-card">
+        <div class="k-card-header k-row section-head">
+          <strong>Provider usage</strong>
+          <button
+            id="btn-refresh"
+            class="k-btn k-xs k-soft"
+            type="button"
+          >
+            Refresh
+          </button>
+        </div>
+        <div class="k-card-body">
+          <ul
+            id="usage-list"
+            class="usage-list"
+          ></ul>
+        </div>
+      </section>
+
+      <section class="k-card">
+        <div class="k-card-header k-row section-head">
+          <strong>Companion notes</strong>
+          <span
+            id="note-count"
+            class="k-muted"
+            >0 notes</span
+          >
+        </div>
+        <div class="k-card-body k-stack">
+          <form
+            id="note-form"
+            class="k-row"
+          >
+            <input
+              id="note-input"
+              class="k-input k-xs"
+              type="text"
+              placeholder="Save a workspace pulse note…"
+              style="flex: 1"
+            />
+            <button
+              class="k-btn k-xs"
+              type="submit"
+            >
+              Add
+            </button>
+          </form>
+          <ul
+            id="note-list"
+            class="note-list"
+          ></ul>
+        </div>
+      </section>
+
+      <section class="k-card">
+        <div class="k-card-header k-row section-head">
+          <strong>AI pulse digest</strong>
+          <div class="k-row">
+            <button
+              id="btn-digest"
+              class="k-btn k-xs k-soft"
+              type="button"
+            >
+              Summarize
+            </button>
+            <button
+              id="btn-draft"
+              class="k-btn k-xs"
+              type="button"
+            >
+              Draft in chat
+            </button>
+          </div>
+        </div>
+        <div class="k-card-body">
+          <p
+            id="digest-output"
+            class="digest-output k-muted"
+          >
+            Run Summarize to invoke a bounded read-only delegate.
+          </p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Inline scripts are blocked by the widget CSP: code lives in its own module. -->
+    <script
+      type="module"
+      src="app.js"
+    ></script>
+  </body>
+</html>

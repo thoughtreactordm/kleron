@@ -8,6 +8,7 @@ import {
   WIDGET_LOG_MESSAGE_MAX,
   clearWidgetLogs,
   readWidgetLogs,
+  recordWidgetBackendLog,
   recordWidgetLog,
   reloadWidgetFrames,
   sourceOf,
@@ -30,11 +31,17 @@ describe('widgetDevLog', () => {
     expect(widgetIdOfOrigin(undefined)).toBeNull()
   })
 
-  it('keeps each widget its own log, oldest first', () => {
+  it('keeps each widget its own log, oldest first, tagged by ui or backend source', () => {
     recordWidgetLog('demo', { level: 'info', message: 'one' })
     recordWidgetLog('other', { level: 'error', message: 'x' })
-    recordWidgetLog('demo', { level: 'error', message: 'two', source: '/app.js:3' })
-    expect(readWidgetLogs('demo').map((e) => e.message)).toEqual(['one', 'two'])
+    recordWidgetLog('demo', { level: 'error', message: 'two', location: '/app.js:3' })
+    recordWidgetBackendLog('demo', 'warning', 'three')
+    const demoLogs = readWidgetLogs('demo')
+    expect(demoLogs.map((e) => ({ source: e.source, message: e.message }))).toEqual([
+      { source: 'ui', message: 'one' },
+      { source: 'ui', message: 'two' },
+      { source: 'backend', message: 'three' }
+    ])
     expect(readWidgetLogs('other')).toHaveLength(1)
   })
 
@@ -59,15 +66,25 @@ describe('widgetDevLog', () => {
     expect(long.message.endsWith('… (+10 chars)')).toBe(true)
   })
 
-  it('formats an entry for the logs tool', () => {
-    const entry = recordWidgetLog('demo', {
+  it('formats ui and backend entries for the logs tool', () => {
+    const uiEntry = recordWidgetLog('demo', {
       level: 'error',
+      source: 'ui',
       message: 'Uncaught TypeError: x is undefined',
-      source: '/app.js:12',
+      location: '/app.js:12',
       ts: Date.UTC(2026, 11, 6, 12, 4, 31, 207)
     })
-    expect(formatLogEntry(entry)).toBe(
-      '12:04:31.207 error Uncaught TypeError: x is undefined (/app.js:12)'
+    expect(formatLogEntry(uiEntry)).toBe(
+      '12:04:31.207 [ui] error Uncaught TypeError: x is undefined (/app.js:12)'
+    )
+    const backendEntry = recordWidgetLog('demo', {
+      level: 'warning',
+      source: 'backend',
+      message: 'companion stderr line',
+      ts: Date.UTC(2026, 11, 6, 12, 4, 32, 100)
+    })
+    expect(formatLogEntry(backendEntry)).toBe(
+      '12:04:32.100 [backend] warning companion stderr line'
     )
   })
 

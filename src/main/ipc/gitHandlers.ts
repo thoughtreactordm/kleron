@@ -11,6 +11,9 @@ export function registerGitHandlers(): void {
   handleIpc('git:getFileAtRef', (_e, { ref, filepath }: { ref: string; filepath: string }) =>
     git.fileAtRef(ref, filepath)
   )
+  handleIpc('git:getFileAtRefCapped', (_e, { ref, filepath }: { ref: string; filepath: string }) =>
+    git.fileAtRefCapped(ref, filepath)
+  )
   handleIpc('git:headSha', () => git.headSha())
   handleIpc('git:diffNames', (_e, { ref }: { ref: string }) => git.diffNames(ref))
   handleIpc('git:stage', (_e, { filepath }: { filepath: string }) => git.stagePath(filepath))
@@ -33,8 +36,12 @@ export function registerGitHandlers(): void {
   handleIpc('git:statusesForRoots', (_e, roots: string[]) => git.statusesForRoots(roots))
   handleIpc('git:branchesForRoots', (_e, roots: string[]) => git.branchesForRoots(roots))
   handleIpc('git:branches', () => git.listBranches())
-  handleIpc('git:createBranch', (_e, { name, checkout }: { name: string; checkout?: boolean }) =>
-    git.createBranch(name, checkout)
+  handleIpc(
+    'git:createBranch',
+    (
+      _e,
+      { name, checkout, folderPath }: { name: string; checkout?: boolean; folderPath?: string }
+    ) => git.createBranch(name, checkout, folderPath)
   )
   handleIpc('git:checkoutBranch', (_e, { name }: { name: string }) => git.checkoutBranch(name))
   handleIpc('git:panelStatus', () => git.panelStatus())

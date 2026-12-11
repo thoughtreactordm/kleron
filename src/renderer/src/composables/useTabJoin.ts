@@ -21,6 +21,12 @@ export interface TabJoin {
    * the seam bridges so the tab still reaches the sheet.
    */
   reach: number
+  /**
+   * One rendered 1px border/ring stroke in CSS px (`1` at 100%/200%, `1 / dpr`
+   * below 100% where Chromium floors 1px strokes to one device pixel, and
+   * `floor(dpr) / dpr` on fractional >1x scales).
+   */
+  hairline?: number
 }
 
 /**
@@ -29,9 +35,21 @@ export interface TabJoin {
  */
 export const TAB_JOIN_GAP = 8
 
+const currentDpr = (): number =>
+  typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
+
+/** CSS-px width of a snapped 1px border/ring at `dpr` (Chromium floors >=1px borders to 1 device px). */
+export const hairlinePx = (dpr = currentDpr()): number => Math.max(1, Math.floor(dpr)) / dpr
+
+/** Snap a CSS-px coordinate to the nearest device pixel, matching Floating UI's `roundByDPR`. */
+const snapByDpr = (value: number, dpr: number): number => Math.round(value * dpr) / dpr
+
+const edgeTolerance = (j: TabJoin): number => Math.max(1, (j.hairline ?? 1) + 0.05)
+
 /** Whether the trigger meets the sheet flush at the joined edge's start, or its end. */
-export const joinsAtStart = (j: TabJoin): boolean => Math.abs(j.offset) < 1
-export const joinsAtEnd = (j: TabJoin): boolean => Math.abs(j.extent - j.offset - j.length) < 1
+export const joinsAtStart = (j: TabJoin): boolean => Math.abs(j.offset) < edgeTolerance(j)
+export const joinsAtEnd = (j: TabJoin): boolean =>
+  Math.abs(j.extent - j.offset - j.length) < edgeTolerance(j)
 
 const isHorizontal = (side: TabJoinSide): boolean => side === 'left' || side === 'right'
 
@@ -66,42 +84,90 @@ export function useTabJoin(
   const join = ref<TabJoin | null>(null)
   const isOpen = computed(() => !!active())
 
-  // Floating UI places the wrapper asynchronously, after mount and after each
-  // resize; until then it may sit elsewhere, so wait two frames before reading.
+  // Floating UI places the wrapper asynchronously after mount and after each
+  // resize. Before the first placement lands, wait two frames so an unplaced
+  // `translate(0, 0)` wrapper never flashes; once placed, measure on the very
+  // next frame (so trigger width changes track immediately) and again a frame
+  // later once any Floating UI reposition settles.
+  let raf1 = 0
+  let raf2 = 0
+  function cancelScheduled(): void {
+    if (raf1) cancelAnimationFrame(raf1)
+    if (raf2) cancelAnimationFrame(raf2)
+    raf1 = 0
+    raf2 = 0
+  }
   const afterPlacement = (): void => {
-    requestAnimationFrame(() => requestAnimationFrame(measure))
+    cancelScheduled()
+    raf1 = requestAnimationFrame(() => {
+      raf1 = 0
+      if (join.value) measure()
+      raf2 = requestAnimationFrame(() => {
+        raf2 = 0
+        measure()
+      })
+    })
   }
 
-  // The open sheet's content, watched for size changes: an end-aligned sheet
-  // that grows moves its start, which would leave the join stale. Its
-  // children are watched too, because the rounded `min-*` holds the content's
-  // own size still when they shrink.
-  let observed: HTMLElement | null = null
+  // Watch both the open trigger (a model name or effort/mode badge change
+  // widens the button while a fixed-size sheet stays put) and the sheet's
+  // content + children (an end-aligned sheet that grows moves its start, and
+  // rounded `min-*` holds content's own size when children shrink). Also watch
+  // the Floating UI wrapper's `style` for sibling/wrap shifts and `window`
+  // `resize` for live UI Scale (Chromium page zoom) steps.
+  let observedButton: HTMLElement | null = null
+  let observedContent: HTMLElement | null = null
+  let observedWrapper: HTMLElement | null = null
+  let listeningWindow = false
   const resized = new ResizeObserver(afterPlacement)
-  function observe(content: HTMLElement | null): void {
-    if (content === observed) return
-    resized.disconnect()
-    observed = content
-    if (!content) return
-    resized.observe(content)
-    for (const child of content.children) resized.observe(child)
+  const moved = new MutationObserver(afterPlacement)
+
+  function setWindowListener(listen: boolean): void {
+    if (listen === listeningWindow || typeof window === 'undefined') return
+    listeningWindow = listen
+    if (listen) window.addEventListener('resize', afterPlacement)
+    else window.removeEventListener('resize', afterPlacement)
+  }
+
+  function observe(
+    button: HTMLElement | null,
+    content: HTMLElement | null,
+    wrapper: HTMLElement | null
+  ): void {
+    if (button !== observedButton || content !== observedContent) {
+      resized.disconnect()
+      observedButton = button
+      observedContent = content
+      if (button) resized.observe(button, { box: 'border-box' })
+      if (content) {
+        resized.observe(content)
+        for (const child of content.children) resized.observe(child)
+      }
+    }
+    if (wrapper !== observedWrapper) {
+      moved.disconnect()
+      observedWrapper = wrapper
+      if (wrapper) moved.observe(wrapper, { attributes: true, attributeFilter: ['style'] })
+    }
+    setWindowListener(Boolean(button && content && wrapper))
   }
 
   /**
-   * Floating UI rounds the sheet's position but not its size, so an
-   * end-aligned sheet of fractional height (wrapped text) would end up to a
-   * pixel off its trigger. Round the joined edge's length up to a whole pixel
-   * instead of nudging the sheet off the pixel grid. Returns whether it
-   * changed, in which case the resize re-measures once Floating UI re-places.
+   * Floating UI rounds the sheet's position to device pixels (`roundByDPR`) but
+   * not its size, so an end-aligned sheet of fractional device-pixel size would
+   * land up to a pixel off its trigger. Round the joined edge's length up to a
+   * whole device pixel instead. Returns whether it changed, in which case the
+   * resize re-measures once Floating UI re-places.
    */
-  function roundExtent(content: HTMLElement, horizontal: boolean): boolean {
+  function roundExtent(content: HTMLElement, horizontal: boolean, dpr: number): boolean {
     const prop = horizontal ? 'minHeight' : 'minWidth'
     const before = content.style[prop]
     content.style[prop] = ''
     // The computed size ignores the scale-in transform, unlike the rect.
     const natural = parseFloat(getComputedStyle(content)[horizontal ? 'height' : 'width'])
-    const whole = Math.ceil(natural - 0.01)
-    content.style[prop] = whole > natural ? `${whole}px` : ''
+    if (!Number.isFinite(natural)) return false
+    const whole = Math.ceil(natural * dpr - 0.01) / dpr
+    content.style[prop] = whole > natural + 0.0005 ? `${whole}px` : ''
     return content.style[prop] !== before
   }
 
@@ -111,35 +177,67 @@ export function useTabJoin(
     const content = (id ? document.getElementById(id) : null) ?? sheet?.() ?? null
     // The wrapper is only translated; the content scales in, so its rect lies
     // mid-animation.
-    const wrapper = content?.parentElement
+    const wrapper = content?.parentElement ?? null
     if (!isOpen.value || !button || !content || !wrapper) return
-    observe(content)
+    observe(button, content, wrapper)
     const raw = content.dataset.side
     const side: TabJoinSide = raw === 'top' || raw === 'left' || raw === 'right' ? raw : 'bottom'
     const horizontal = isHorizontal(side)
-    if (roundExtent(content, horizontal)) return
-    const b = button.getBoundingClientRect()
-    const w = wrapper.getBoundingClientRect()
+    const dpr = currentDpr()
+    const hairline = hairlinePx(dpr)
+    if (roundExtent(content, horizontal, dpr)) return
+    const rawB = button.getBoundingClientRect()
+    const rawW = wrapper.getBoundingClientRect()
+    const b = {
+      top: snapByDpr(rawB.top, dpr),
+      right: snapByDpr(rawB.right, dpr),
+      bottom: snapByDpr(rawB.bottom, dpr),
+      left: snapByDpr(rawB.left, dpr)
+    }
+    const w = {
+      top: snapByDpr(rawW.top, dpr),
+      right: snapByDpr(rawW.right, dpr),
+      bottom: snapByDpr(rawW.bottom, dpr),
+      left: snapByDpr(rawW.left, dpr)
+    }
     const gap = {
       right: w.left - b.right,
       left: b.left - w.right,
       bottom: w.top - b.bottom,
       top: b.top - w.bottom
     }[side]
-    const reach = Math.max(0, Math.round(gap))
+    const reach = Math.max(0, gap)
     join.value = horizontal
-      ? { side, offset: b.top - w.top, length: b.height, extent: w.height, reach }
-      : { side, offset: b.left - w.left, length: b.width, extent: w.width, reach }
+      ? {
+          side,
+          offset: b.top - w.top,
+          length: b.bottom - b.top,
+          extent: w.bottom - w.top,
+          reach,
+          hairline
+        }
+      : {
+          side,
+          offset: b.left - w.left,
+          length: b.right - b.left,
+          extent: w.right - w.left,
+          reach,
+          hairline
+        }
   }
 
   watch(active, async (value) => {
+    cancelScheduled()
     join.value = null
-    observe(null)
+    observe(null, null, null)
     if (!value) return
     await nextTick()
     afterPlacement()
   })
-  onScopeDispose(() => resized.disconnect())
+  onScopeDispose(() => {
+    cancelScheduled()
+    observe(null, null, null)
+  })
 
   /**
    * The trigger's square corner only meets flush when it sits at the sheet's

@@ -4,7 +4,16 @@
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
-import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type {
+  KanbanBoardGroupBy,
+  KanbanBoardStorage,
+  KanbanCardProperties,
+  KanbanInspectorMode,
+  KanbanListGroupBy,
+  KanbanViewMode,
+  WorkstreamNumberingModel
+} from '../kanban'
+import type { JiraAuthMode } from '../trackers'
 import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
@@ -12,6 +21,7 @@ import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
+import type { WidgetDelegateMaxTier } from '../widgets'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -69,15 +79,23 @@ export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as
 export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
 
 /**
- * Global chat transcript density.
- * - `default` — Cozy: roomy spacing, tool rounds stay expanded (no thinking)
- * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
- * - `compact` — tight spacing, rounds auto-collapse when done
- * - `quiet` — tight spacing; tool activity suppressed (messages + rich UI only)
- * - `verbose` — default layout, plus the agent's thinking (the only mode that shows it)
+ * Global chat transcript verbosity — how much agent activity is shown.
+ * - `quiet` — messages and rich UI only (hides tool rounds and thinking)
+ * - `compact` — compact tool chips; finished rounds auto-collapse into a summary chip
+ * - `default` — tool-call cards (follows `chat.tools.autoExpandMode`), hides thinking
+ * - `verbose` — full tool-call cards plus the agent's thinking as it arrives
  */
-export const CHAT_DENSITY_MODES = ['default', 'spacious', 'compact', 'quiet', 'verbose'] as const
-export type ChatDensityMode = (typeof CHAT_DENSITY_MODES)[number]
+export const CHAT_VERBOSITY_MODES = ['quiet', 'compact', 'default', 'verbose'] as const
+export type ChatVerbosityMode = (typeof CHAT_VERBOSITY_MODES)[number]
+
+/**
+ * Global chat transcript spacing density.
+ * - `tight` — 1x baseline spacing
+ * - `cozy` — 1.5x vertical spacing (default)
+ * - `spacious` — 2x vertical spacing
+ */
+export const CHAT_DENSITIES = ['tight', 'cozy', 'spacious'] as const
+export type ChatDensity = (typeof CHAT_DENSITIES)[number]
 
 /**
  * Auto-expansion mode for individual tool call cards in the chat transcript.
@@ -152,6 +170,14 @@ export interface SettingsSchema {
    * enabled; takes effect the next time Kleron starts.
    */
   'diagnostics.consoleTee': boolean
+
+  // Bug reporting
+  /** GitHub repository (`owner/repo`) where bug reports are filed */
+  'bugReport.repo': string
+  /** Optional local Kleron git checkout path for read-only diagnosis and isolated fix worktrees */
+  'bugReport.localRepoPath': string
+  /** Attach a compact Report action to unexpected error toasts */
+  'bugReport.showToastAction': boolean
 
   // Editor
   /** Font stack for the code editor */
@@ -389,6 +415,11 @@ export interface SettingsSchema {
    * Off: neither happens.
    */
   'usage.readLogin.codex': boolean
+  /**
+   * Run `agy usage --json` (agy's own Google login) for Antigravity's plan usage.
+   * Off: agy is never run for usage.
+   */
+  'usage.readLogin.antigravity': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
@@ -414,8 +445,10 @@ export interface SettingsSchema {
    * it never survives a reload.
    */
   'chat.lastComposerSelection': LastComposerSelection
-  /** Global chat transcript density (spacing + thinking/tool visibility) */
-  'chat.densityMode': ChatDensityMode
+  /** Global chat transcript verbosity (tool/thinking visibility) */
+  'chat.verbosityMode': ChatVerbosityMode
+  /** Global chat transcript spacing density (tight = 1x, cozy = 1.5x, spacious = 2x) */
+  'chat.density': ChatDensity
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
   'chat.queue.autoSend': boolean
   /** Open subagent cards in the transcript expanded (prompt, activity, result) instead of collapsed */
@@ -496,7 +529,7 @@ export interface SettingsSchema {
   'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
-  /** Expose the Delegator tools (kleron_delegate*) so orchestrators offload bounded subtasks to cheaper models */
+  /** Expose the Delegator tools (kleron_delegate*) so orchestrators can delegate bounded subtasks to other or smart-routed models */
   'agents.delegator.enabled': boolean
   /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
   'agents.delegator.defaultDelegate': string
@@ -551,22 +584,36 @@ export interface SettingsSchema {
   'kanban.autoInitBoard': boolean
   /** Show the triage section in the Kanban panel (cards with status=triage) */
   'kanban.showTriageSection': boolean
-  /** Expand the triage section when the board opens (off → starts collapsed; a manual toggle sticks for the session) */
-  'kanban.triageAutoOpen': boolean
   /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
   /** Move a card's bound worktree merge → its card to `done` automatically */
   'kanban.autoDoneOnMerge': boolean
   /** Move a card to `in-progress` automatically when it is kicked off */
   'kanban.moveToInProgressOnKickoff': boolean
-  /** How much information each kanban card surfaces on the board */
-  'kanban.cardDensity': KanbanCardDensity
+  /** Which metadata properties each kanban card surfaces on the board */
+  'kanban.cardProperties': KanbanCardProperties
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
   'kanban.hiddenColumns': string[]
-  /** Active Kanban layout — board columns or per-workstream streams tables (toolbar toggle) */
-  'kanban.viewMode': 'board' | 'streams'
-  /** Persisted pixel width of the right-docked card detail side panel */
-  'kanban.sidePanelWidth': number
+  /** Column IDs collapsed to slim vertical rails on the board */
+  'kanban.collapsedColumns': string[]
+  /** Optional in-column grouping on the board */
+  'kanban.boardGroupBy': KanbanBoardGroupBy
+  /** Grouping mode for the fluid List view (`status` or `workstream`) */
+  'kanban.listGroupBy': KanbanListGroupBy
+  /** Active Kanban layout — board columns or fluid grouped list */
+  'kanban.viewMode': KanbanViewMode
+  /** How the card inspector docks inside the Kanban panel (`bottom` split or `push` full-canvas) */
+  'kanban.inspectorMode': KanbanInspectorMode
+  /** Persisted percentage height of the bottom inspector pane in vertical USplitter */
+  'kanban.inspectorBottomSize': number
+  /** Persisted percentage width of the editorial pane inside the horizontal inspector USplitter */
+  'kanban.inspectorBodySplitSize': number
+  'kanban.suggestChecks': boolean
+  'kanban.checksSuggestionDismissed': string[]
+  /** Default git storage mode for newly initialized boards (spec-kanban-v2 V6) */
+  'kanban.defaultBoardStorage': KanbanBoardStorage
+  /** Projects whose "Keep this board local?" migration banner was dismissed */
+  'kanban.localBoardBannerDismissed': string[]
 
   // Prose panel (WS27)
   /** Show the Prose navigator rail (left column) */
@@ -613,14 +660,24 @@ export interface SettingsSchema {
   'workstreams.forceAssignment': boolean
   /** Allow individual projects to override these global workstream defaults via .kleron/workstreams.json */
   'workstreams.allowProjectOverride': boolean
-  /** Per-column visibility for the Streams view table, keyed by column id (toolbar-managed, not edited here) */
-  'workstreams.streamsColumns': Record<string, boolean>
-  /** Active sort (column id + direction) for the Streams view tables (header-managed, not edited here) */
-  'workstreams.streamsSort': { id?: string; desc?: boolean }
-  /** Pinned columns (left/right) for the Streams view tables (header-managed, not edited here) */
-  'workstreams.streamsPinning': { left?: string[]; right?: string[] }
-  /** Collapsed workstream group keys in the Streams view (header/toolbar-managed, not edited here) */
+  /** Collapsed group keys in the List view (header/toolbar-managed, not edited here) */
   'workstreams.streamsCollapsed': string[]
+
+  // Project Management — External Trackers (spec-kanban-v2 §5, §9)
+  /** Enable pull-only external tracker intake (Jira, GitHub Issues, Linear, Link-only) */
+  'trackers.enabled': boolean
+  /** Jira site base URL (e.g. https://company.atlassian.net or a Server/DC host) */
+  'trackers.jira.baseUrl': string
+  /** Jira auth flavor: Cloud REST v3 (email + API token) or Server/DC PAT */
+  'trackers.jira.authMode': JiraAuthMode
+  /** Account email paired with Jira Cloud API token */
+  'trackers.jira.email': string
+  /** Jira Cloud API token or Server/DC Personal Access Token (encrypted at rest) */
+  'trackers.jira.token': string
+  /** Optional GitHub PAT fallback when gh CLI auth is unavailable (encrypted at rest) */
+  'trackers.github.token': string
+  /** Personal Linear API key for read-only GraphQL queries (encrypted at rest) */
+  'trackers.linear.apiKey': string
 
   // Project Management — Archive (.arch/ soft-delete)
   /** Soft-delete wiki docs into `.kleron/wiki/.arch/` instead of unlinking */
@@ -781,6 +838,16 @@ export interface SettingsSchema {
    * `kleron_widget_reload` and `kleron_widget_logs` tools.
    */
   'widgets.devMode': boolean
+  /**
+   * Global kill switch for widget companion backends (WS55). Per-widget consent
+   * is still required; turning this off stops and blocks all companion backends.
+   */
+  'widgets.allowBackends': boolean
+  /**
+   * Global ceiling on model tier for read-only widget delegate runs (WS55).
+   * Clamps any higher `maxTier` requested by a widget manifest.
+   */
+  'widgets.delegateMaxTier': WidgetDelegateMaxTier
 
   // Familiar (WS37) — the squad: each Familiar owns a domain
   /** Run the Familiar squad (WS37): its roster, jobs and schedules */
@@ -800,10 +867,20 @@ export interface SettingsSchema {
   'familiar.squad.routingConfidence': number
   /** A Familiar's Hub thread is compacted past this many tokens (R25) */
   'familiar.squad.threadTokenBudget': number
+  /** Queue scheduled triggers and Agent To Do cards while paused (SH3) */
+  'familiar.squad.queueWhilePaused': boolean
+  /** Let Familiar avatars subtly tilt and look toward your cursor when nearby */
+  'familiar.avatarGaze': boolean
+  /** Default agent/model id for Familiar Squad jobs & threads (SH5, SH6) */
+  'familiar.squad.defaultAgent': string
+  /** Default reasoning effort for Familiar Squad jobs & threads, or null for provider default (SH5, SH7) */
+  'familiar.squad.defaultEffort': ReasoningEffort | null
+  /** Route Familiar Squad jobs through Smart Routing between Card and Familiar Default (SH5) */
+  'familiar.squad.smartRouting': boolean
   // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
   /** A Familiar asks you something */
   'familiar.notify.needsYou': boolean
-  /** Cid's morning pass is ready */
+  /** Orin's morning pass is ready */
   'familiar.notify.brief': boolean
   /** A job finished */
   'familiar.notify.done': boolean
@@ -815,10 +892,6 @@ export interface SettingsSchema {
   'familiar.startAtLogin': boolean
   /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
   'familiar.keepAwake': boolean
-  'familiar.catalogRefresh.enabled': boolean
-  'familiar.linkPreviews.enabled': boolean
-  /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
-  'familiar.events.dailyCap': number
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean
   /** Which chat app the connector uses */

@@ -12,6 +12,7 @@
 // wherever the old value expressed one.
 
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
+import { migrateLegacyCardDensity } from '../kanban'
 import { renameLegacyPanels } from '../panelId'
 import { SETTINGS_METADATA } from './metadata'
 import { SECRET_PLAIN_PREFIX, isStoredSecretValue } from './secrets'
@@ -147,6 +148,10 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
     case 'layout.defaultMode':
       return value === 'agent' ? 'editor' : undefined
 
+    // WS51-1: Streams view became the fluid grouped List view.
+    case 'kanban.viewMode':
+      return value === 'streams' ? 'list' : undefined
+
     default:
       return undefined
   }
@@ -178,7 +183,7 @@ const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
  * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
  * chat app's Answer Asks into the squad's keys, in place. Only where the
  * squad's key is unset, so a value picked since is kept. The brief's schedule
- * moves into Cid's file instead, from main (`legacyBriefSchedule`).
+ * moves into Orin's file instead, from main (`legacyBriefSchedule`).
  *
  * The old event switches (`familiar.connector.approval/brief/finished/parked`,
  * and WS37-15's `familiar.connector.events`) aren't carried: WS37-25's
@@ -208,7 +213,7 @@ const BRIEF_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 /**
  * The old brief's schedule as a squad schedule trigger (`weekdays 08:00`,
  * `mon,wed 07:30`), when settings.json holds one that isn't the old default.
- * The default is what Cid's morning pass ships with, so it needs no rewrite.
+ * The default is what Orin's morning pass ships with, so it needs no rewrite.
  * Read before `migrateStoredSettings`, which drops the brief's keys.
  */
 export function legacyBriefSchedule(raw: Record<string, unknown>): string | null {
@@ -300,7 +305,11 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   // user who turned it off keeps every brand off, so nothing starts reading.
   if (raw['usage.readCliLogins'] !== undefined) {
     if (raw['usage.readCliLogins'] === false) {
-      for (const key of ['usage.readLogin.claude', 'usage.readLogin.codex']) {
+      for (const key of [
+        'usage.readLogin.claude',
+        'usage.readLogin.codex',
+        'usage.readLogin.antigravity'
+      ]) {
         if (raw[key] === undefined) raw[key] = false
       }
     }
@@ -420,6 +429,48 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // Split legacy `chat.densityMode` (which conflated spacing and tool/thinking
+  // visibility) into independent `chat.verbosityMode` and `chat.density` keys.
+  if (raw['chat.densityMode'] !== undefined) {
+    const legacy = raw['chat.densityMode']
+    const verbosityMap: Record<string, string> = {
+      quiet: 'quiet',
+      compact: 'compact',
+      default: 'default',
+      spacious: 'default',
+      verbose: 'verbose'
+    }
+    const densityMap: Record<string, string> = {
+      quiet: 'tight',
+      compact: 'tight',
+      default: 'cozy',
+      verbose: 'cozy',
+      spacious: 'spacious'
+    }
+    if (typeof legacy === 'string') {
+      if (raw['chat.verbosityMode'] === undefined && legacy in verbosityMap) {
+        raw['chat.verbosityMode'] = verbosityMap[legacy]
+      }
+      if (raw['chat.density'] === undefined && legacy in densityMap) {
+        raw['chat.density'] = densityMap[legacy]
+      }
+    }
+    delete raw['chat.densityMode']
+    changed = true
+  }
+
+  // WS51-1: Notion-style card properties replace the 3-step `kanban.cardDensity`
+  // enum. Preserve the user's density intent when `kanban.cardProperties` hasn't
+  // been customised yet, then drop the legacy key.
+  if (raw['kanban.cardDensity'] !== undefined) {
+    if (raw['kanban.cardProperties'] === undefined) {
+      const migrated = migrateLegacyCardDensity(raw['kanban.cardDensity'])
+      if (migrated) raw['kanban.cardProperties'] = migrated
+    }
+    delete raw['kanban.cardDensity']
+    changed = true
+  }
+
   // WS27: the Markdown panel became Prose. Custom presets name panels by id, and
   // shortcut overrides key off the panel's toggle action.
   for (const key of ['layout.customLayouts', 'layout.editorCustomLayouts']) {
@@ -435,6 +486,14 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   if (shortcuts && 'markdown.toggle' in shortcuts) {
     const { 'markdown.toggle': binding, ...rest } = shortcuts
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
+    changed = true
+  }
+  // WS51-1: `kanban.toggleStreamsView` became `kanban.toggleViewMode`.
+  const kanbanShortcuts = raw['shortcuts'] as Record<string, unknown> | undefined
+  if (kanbanShortcuts && 'kanban.toggleStreamsView' in kanbanShortcuts) {
+    const { 'kanban.toggleStreamsView': binding, ...rest } = kanbanShortcuts
+    raw['shortcuts'] =
+      'kanban.toggleViewMode' in rest ? rest : { 'kanban.toggleViewMode': binding, ...rest }
     changed = true
   }
   // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it (WS37-15).

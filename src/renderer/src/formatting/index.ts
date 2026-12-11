@@ -44,6 +44,11 @@ export async function formatCode(
   languageId: string,
   filePath?: string
 ): Promise<string> {
+  // Empty / whitespace-only JSON files are valid drafts (e.g. freshly created)
+  // and would otherwise make Biome/Prettier log a JSON parse error.
+  if ((languageId === 'json' || languageId === 'jsonc') && source.trim().length === 0) {
+    return source
+  }
   try {
     if (languageId === 'rust') {
       const rust = await import('./rustFormatter')

@@ -29,11 +29,11 @@ const ID_ARG = z
   .string()
   .describe('The widget id: its folder name under ~/.kleron/widgets/ and its manifest "id"')
 
-/** `12:04:31.207 error Uncaught TypeError: … (/app.js:12)` */
+/** `12:04:31.207 [ui] error Uncaught TypeError: … (/app.js:12)` */
 export function formatLogEntry(entry: WidgetLogEntry): string {
   const time = new Date(entry.ts).toISOString().slice(11, 23)
-  const where = entry.source ? ` (${entry.source})` : ''
-  return `${time} ${entry.level} ${entry.message}${where}`
+  const where = entry.location ? ` (${entry.location})` : ''
+  return `${time} [${entry.source}] ${entry.level} ${entry.message}${where}`
 }
 
 function sleep(ms: number): Promise<void> {
@@ -118,15 +118,21 @@ export const widgetReload = defineTool({
 export const widgetLogs = defineTool({
   name: 'kleron_widget_logs',
   description:
-    "Read a custom widget's dev log: its console output, uncaught errors and unhandled rejections, " +
-    'oldest first, including syntax errors that stopped it loading. Recorded only while widget dev ' +
-    'mode is on; reload the widget to capture its start-up.',
+    "Read a custom widget's unified dev log: iframe console output/errors (source: ui) and " +
+    'companion backend stderr/stdout/lifecycle events (source: backend), oldest first. ' +
+    'Recorded only while widget dev mode is on; reload the widget to capture its start-up.',
   inputSchema: {
     id: ID_ARG,
     level: z
       .enum(['all', 'warning', 'error'])
       .optional()
       .describe('"error" for errors only, "warning" for warnings and errors (default all)'),
+    source: z
+      .enum(['all', 'ui', 'backend'])
+      .optional()
+      .describe(
+        '"ui" for iframe logs only, "backend" for companion process logs only (default all)'
+      ),
     limit: z
       .number()
       .int()
@@ -137,7 +143,7 @@ export const widgetLogs = defineTool({
     clear: z.boolean().optional().describe('Empty the log after reading it')
   },
   gate: gateWidgetDev,
-  handler: async ({ id, level = 'all', limit = LOGS_DEFAULT, clear = false }) => {
+  handler: async ({ id, level = 'all', source = 'all', limit = LOGS_DEFAULT, clear = false }) => {
     if (typeof id !== 'string' || !WIDGET_ID_PATTERN.test(id)) {
       return textResult(
         `"${String(id)}" isn't a widget id: lowercase letters, digits and "-".`,
@@ -148,7 +154,8 @@ export const widgetLogs = defineTool({
     if (clear) clearWidgetLogs(id)
     const wanted = all.filter(
       (e) =>
-        level === 'all' || e.level === 'error' || (level === 'warning' && e.level === 'warning')
+        (source === 'all' || e.source === source) &&
+        (level === 'all' || e.level === 'error' || (level === 'warning' && e.level === 'warning'))
     )
     if (wanted.length === 0) {
       const what = level === 'all' ? 'log entries' : level === 'error' ? 'errors' : 'warnings'

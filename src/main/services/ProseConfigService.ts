@@ -54,6 +54,7 @@ import { store } from '../store'
 import { listProseDocs, proseDocTitle, searchProsePins, type ProseSearchPin } from './proseSearch'
 import { KNOWN_FRONTMATTER_KEYS, wikiService } from './WikiService'
 import { isRealPathWithinRoot } from '../util/pathConfinement'
+import { assertPublicHttpUrl } from '../util/urlSafety'
 import { assertMovable, describeFsError, renameEntry, statOrNull, trashPath } from './fileOps'
 import { getPmRoot, spacesWithPmRoot, workspaceForPmRoot } from './projectState'
 import { broadcast } from './windowBroadcast'
@@ -393,7 +394,7 @@ export class ProseConfigService {
    * `assets/` folder beside the wiki doc: moved, or copied when a sibling doc
    * links them too. The doc leaves `prose.json` and Recent.
    */
-  promote(ref: ProseRef, name: string): ProsePromoteResult {
+  async promote(ref: ProseRef, name: string): Promise<ProsePromoteResult> {
     this.assertConfigWritable()
     const doc = this.promoteSource(ref)
     const wikiName = validateProseWikiName(name)
@@ -439,7 +440,8 @@ export class ProseConfigService {
         fs.copyFileSync(asset.from, asset.to, fs.constants.COPYFILE_EXCL)
         copied.push(asset.to)
       }
-      wikiService.create({
+      // Awaited: the source is removed below only once the wiki doc is written.
+      await wikiService.create({
         title: doc.title,
         name: wikiName,
         body: rewriteProseLinks(doc.body, toPosix(doc.abs), toPosix(dest), {
@@ -756,14 +758,7 @@ async function readImageSource(source: ProseImageSource): Promise<{ bytes: Buffe
       bytes = Buffer.from(data[2], 'base64')
       ext = proseImageExt(data[1])
     } else if (/^https?:/i.test(source.url)) {
-      let res: Response
-      try {
-        res = await net.fetch(source.url, { signal: AbortSignal.timeout(20_000) })
-      } catch (err) {
-        throw new Error(
-          `Couldn't download the image: ${err instanceof Error ? err.message : String(err)}. Save it to disk and drop the file instead.`
-        )
-      }
+      const { res, finalUrl } = await fetchPublicImage(source.url)
       if (!res.ok) {
         throw new Error(
           `Couldn't download the image (HTTP ${res.status}). Save it to disk and drop the file instead.`
@@ -773,7 +768,7 @@ async function readImageSource(source: ProseImageSource): Promise<{ bytes: Buffe
         throw imageTooLarge()
       }
       bytes = Buffer.from(await res.arrayBuffer())
-      ext = proseImageExt(res.headers.get('content-type') ?? '', new URL(source.url).pathname)
+      ext = proseImageExt(res.headers.get('content-type') ?? '', finalUrl.pathname)
     } else {
       throw new Error(
         "That image's address can't be downloaded. Save it to disk and drop the file instead."
@@ -790,6 +785,42 @@ async function readImageSource(source: ProseImageSource): Promise<{ bytes: Buffe
   }
   if (bytes.length > PROSE_MAX_IMAGE_BYTES) throw imageTooLarge()
   return { bytes, ext }
+}
+
+const MAX_IMAGE_REDIRECTS = 5
+
+/** Fetch a web image while re-validating every hop against SSRF (private/loopback IPs). */
+async function fetchPublicImage(rawUrl: string): Promise<{ res: Response; finalUrl: URL }> {
+  let currentUrl = await assertPublicHttpUrl(rawUrl)
+  for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop++) {
+    let res: Response
+    try {
+      res = await net.fetch(currentUrl.toString(), {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20_000)
+      })
+    } catch (err) {
+      throw new Error(
+        `Couldn't download the image: ${err instanceof Error ? err.message : String(err)}. Save it to disk and drop the file instead.`
+      )
+    }
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) return { res, finalUrl: currentUrl }
+      if (hop === MAX_IMAGE_REDIRECTS) {
+        throw new Error(
+          "Couldn't download the image: too many redirects. Save it to disk and drop the file instead."
+        )
+      }
+      const nextRaw = new URL(location, currentUrl).toString()
+      currentUrl = await assertPublicHttpUrl(nextRaw)
+      continue
+    }
+    return { res, finalUrl: currentUrl }
+  }
+  throw new Error(
+    "Couldn't download the image: too many redirects. Save it to disk and drop the file instead."
+  )
 }
 
 function imageTooLarge(): Error {

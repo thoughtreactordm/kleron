@@ -99,17 +99,26 @@
           </template>
 
           <template v-else-if="mode === 'palette'">
-            <USelect
+            <USelectMenu
               :model-value="palette"
               value-key="value"
               :items="paletteItems"
+              :search-input="{ placeholder: 'Search palettes…' }"
+              :ui="{ viewport: 'max-h-60' }"
               :disabled="disabled"
               size="sm"
               class="w-full"
               placeholder="Choose a palette"
               :aria-label="`${descriptor.label} Tailwind palette`"
               @update:model-value="setPalette($event)"
-            />
+            >
+              <template #item-leading="{ item }">
+                <span
+                  class="size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-default"
+                  :style="{ backgroundColor: item.swatch }"
+                />
+              </template>
+            </USelectMenu>
             <p class="type-micro text-muted">Tailwind's own eleven steps, exactly as shipped.</p>
           </template>
 
@@ -149,6 +158,7 @@ import ColorField from './ColorField.vue'
 import {
   RAMP_STEPS,
   SEED_STEP,
+  TAILWIND_PALETTES,
   TAILWIND_PALETTE_NAMES,
   type RampSpec,
   type RampStep,
@@ -205,7 +215,8 @@ watch(
 const paletteItems = computed(() =>
   TAILWIND_PALETTE_NAMES.map((name) => ({
     label: `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}`,
-    value: name
+    value: name,
+    swatch: TAILWIND_PALETTES[name]?.['500']
   }))
 )
 

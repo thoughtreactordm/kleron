@@ -14,6 +14,23 @@
     >
       <template #toolbar>
         <UButton
+          icon="i-lucide-download"
+          label="Install widget"
+          variant="soft"
+          color="primary"
+          size="sm"
+          @click="openInstallModal"
+        />
+        <UButton
+          v-if="devMode"
+          icon="i-lucide-link"
+          label="Link dev widget"
+          variant="soft"
+          color="primary"
+          size="sm"
+          @click="openLinkDevModal"
+        />
+        <UButton
           icon="i-lucide-folder-open"
           label="Open folder"
           variant="ghost"
@@ -34,6 +51,13 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="truncate font-medium">{{ row.original.name }}</span>
+            <UBadge
+              v-if="row.original.devLink"
+              :label="row.original.devLink.mode === 'vite' ? 'HMR' : 'DEV'"
+              color="info"
+              variant="subtle"
+              size="sm"
+            />
             <UBadge
               v-if="row.original.kind === 'skipped'"
               label="Skipped"
@@ -66,6 +90,13 @@
               v-else-if="row.original.problem"
               label="Failed to load"
               color="error"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
+              v-if="row.original.mcp"
+              :label="mcpBadgeLabel(row.original.mcp.state)"
+              :color="mcpBadgeColor(row.original.mcp.state)"
               variant="subtle"
               size="sm"
             />
@@ -122,6 +153,38 @@
               }
             ]"
           />
+          <div
+            v-if="item.mcp"
+            class="flex flex-wrap items-center gap-2 text-xs text-muted"
+          >
+            <span class="font-medium text-default">Companion MCP</span>
+            <UBadge
+              :label="item.mcp.attribution"
+              color="primary"
+              variant="subtle"
+              size="sm"
+              class="font-mono"
+            />
+            <UBadge
+              :label="item.mcp.serverName"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="font-mono"
+            />
+            <UBadge
+              :label="mcpStatusLabel(item.mcp.state)"
+              :color="mcpBadgeColor(item.mcp.state)"
+              variant="subtle"
+              size="sm"
+            />
+            <span
+              v-if="item.mcp.error"
+              class="text-error truncate"
+            >
+              {{ item.mcp.error }}
+            </span>
+          </div>
           <WidgetPermissionList
             :grants="item.grants ?? []"
             :added="
@@ -132,6 +195,8 @@
                 ? item.approval.diff.removed
                 : undefined
             "
+            :backend="item.backend"
+            :allow-backends="allowBackends"
           />
         </div>
         <UAlert
@@ -149,20 +214,53 @@
               color: 'neutral',
               variant: 'outline',
               onClick: () => widgetStore.openWidgetsFolder(item.folder)
-            }
+            },
+            ...(item.devLink
+              ? [
+                  {
+                    label: 'Unlink',
+                    icon: 'i-lucide-unlink',
+                    color: 'neutral' as const,
+                    variant: 'outline' as const,
+                    onClick: () => void widgetStore.unlinkDevWidget(item.devLink!.id)
+                  }
+                ]
+              : [])
           ]"
         />
       </template>
     </InventoryList>
 
-    <UFormField
-      v-show="vis('widgets.devMode')"
-      :label="label('widgets.devMode')"
-      :description="desc('widgets.devMode')"
-      class="mt-6"
-    >
-      <USwitch v-model="devMode" />
-    </UFormField>
+    <div class="mt-6 space-y-4">
+      <UFormField
+        v-show="vis('widgets.allowBackends')"
+        :label="label('widgets.allowBackends')"
+        :description="desc('widgets.allowBackends')"
+      >
+        <USwitch v-model="allowBackends" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('widgets.delegateMaxTier')"
+        :label="label('widgets.delegateMaxTier')"
+        :description="desc('widgets.delegateMaxTier')"
+      >
+        <USelect
+          v-model="delegateMaxTier"
+          :items="DELEGATE_TIER_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('widgets.devMode')"
+        :label="label('widgets.devMode')"
+        :description="desc('widgets.devMode')"
+      >
+        <USwitch v-model="devMode" />
+      </UFormField>
+    </div>
 
     <WidgetConsentModal
       v-if="consent"
@@ -170,6 +268,8 @@
       :name="consent.name"
       :author="consent.author"
       :grants="consent.grants ?? []"
+      :backend="consent.backend"
+      :allow-backends="allowBackends"
       :expanded="consent.approval?.state === 'expanded'"
       :changed="consent.approval?.state === 'changed'"
       :trust-from="consent.project?.spaceName"
@@ -182,7 +282,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
@@ -190,11 +290,24 @@ import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useS
 import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { isAllowedExternalUrl, widgetPermissionList } from '@shared/widgetPolicy'
-import type { WidgetProjectInfo } from '@shared/widgets'
+import {
+  widgetHasMcpBackend,
+  widgetHasPanelSurface,
+  widgetMcpAttribution,
+  widgetMcpServerName,
+  type WidgetBackendConfig,
+  type WidgetDevLink,
+  type WidgetInstallSuccess,
+  type WidgetMcpStatusState,
+  type WidgetProjectInfo
+} from '@shared/widgets'
+import { useLayoutStore } from '@renderer/stores/layout'
 import SettingsSection from './SettingsSection.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
+import WidgetDevLinkModal from '@renderer/components/widgets/WidgetDevLinkModal.vue'
+import WidgetInstallModal from '@renderer/components/widgets/WidgetInstallModal.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -203,6 +316,14 @@ const props = defineProps<{
 const widgetStore = useWidgetStore()
 const { vis, label, desc } = useSettingsFields(props)
 const devMode = settingModel('widgets.devMode')
+const allowBackends = settingModel('widgets.allowBackends')
+const delegateMaxTier = settingModel('widgets.delegateMaxTier')
+
+const DELEGATE_TIER_ITEMS = [
+  { label: 'Local only', value: 'local' },
+  { label: 'Cheap', value: 'cheap' },
+  { label: 'Standard', value: 'standard' }
+]
 
 interface WidgetRow {
   /** The widget id, or `skipped:<folder>` (a skipped folder can share a builtin's id). */
@@ -219,15 +340,72 @@ interface WidgetRow {
   url?: string
   /** Custom widgets: the permission grants its manifest asks for (W5). */
   grants?: string[]
+  /** Custom v3 widgets: companion backend config for the Local Process alert (WS55). */
+  backend?: WidgetBackendConfig
+  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution & status (WS55-7). */
+  mcp?: {
+    serverName: string
+    attribution: string
+    state: WidgetMcpStatusState
+    error?: string
+  }
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
   /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
   project?: WidgetProjectInfo
+  /** A dev-linked widget (WS55-4): watched dist/ or Vite HMR server. */
+  devLink?: WidgetDevLink
+}
+
+function mcpStatusLabel(state: WidgetMcpStatusState): string {
+  switch (state) {
+    case 'running':
+      return 'Running'
+    case 'starting':
+      return 'Starting'
+    case 'crashed':
+      return 'Crashed'
+    case 'revoked':
+      return 'Revoked'
+    default:
+      return 'Stopped'
+  }
+}
+
+function mcpBadgeLabel(state: WidgetMcpStatusState): string {
+  return `MCP · ${mcpStatusLabel(state)}`
+}
+
+function mcpBadgeColor(
+  state: WidgetMcpStatusState
+): 'success' | 'info' | 'neutral' | 'error' | 'warning' {
+  switch (state) {
+    case 'running':
+      return 'success'
+    case 'starting':
+      return 'info'
+    case 'crashed':
+      return 'error'
+    case 'revoked':
+      return 'warning'
+    default:
+      return 'neutral'
+  }
 }
 
 function widgetRow(w: WidgetInstance): WidgetRow {
   const m = w.manifest
   const custom = w.source === 'external'
+  const hasMcp = custom && widgetHasMcpBackend(m.backend)
+  const liveMcp = hasMcp ? widgetStore.mcpStatuses[m.id] : undefined
+  const mcpState: WidgetMcpStatusState =
+    w.approval?.state === 'changed'
+      ? 'revoked'
+      : !allowBackends.value || !widgetStore.isWidgetEnabled(m.id) || !!w.approval
+        ? liveMcp?.state === 'revoked'
+          ? 'revoked'
+          : 'stopped'
+        : (liveMcp?.state ?? 'stopped')
   return {
     id: m.id,
     kind: custom ? 'custom' : 'builtin',
@@ -237,16 +415,41 @@ function widgetRow(w: WidgetInstance): WidgetRow {
     detail: [
       `by ${m.author}`,
       m.type === 'thin' ? 'Status' : 'Interactive',
-      ...(w.project ? [`from ${w.project.spaceName}`] : [])
+      ...(w.project ? [`from ${w.project.spaceName}`] : []),
+      ...(w.devLink
+        ? [
+            w.devLink.mode === 'vite'
+              ? `HMR: ${w.devLink.devServerUrl}`
+              : `Watched: ${w.devLink.dir}`
+          ]
+        : [])
     ].join(' · '),
     problem: w.status === 'error' ? (w.error ?? 'The widget failed to load.') : undefined,
     folder: custom ? m.id : undefined,
     url: m.url,
-    grants: custom ? widgetPermissionList(m.permissions) : undefined,
+    grants: custom ? widgetPermissionList(m.permissions, m.backend) : undefined,
+    backend: custom ? m.backend : undefined,
+    mcp: hasMcp
+      ? {
+          serverName: widgetMcpServerName(m.id),
+          attribution: widgetMcpAttribution(m.id),
+          state: mcpState,
+          ...(liveMcp?.error && mcpState === 'crashed' ? { error: liveMcp.error } : {})
+        }
+      : undefined,
     approval: w.approval,
-    project: w.project
+    project: w.project,
+    devLink: w.devLink
   }
 }
+
+onMounted(() => {
+  for (const w of widgetStore.allWidgets) {
+    if (w.source === 'external' && widgetHasMcpBackend(w.manifest.backend)) {
+      void widgetStore.refreshMcpStatus(w.manifest.id)
+    }
+  }
+})
 
 /** The alert over a custom widget's permissions that leads to its consent step. */
 function reviewAlert(row: WidgetRow): { title: string; description: string } | null {
@@ -290,11 +493,16 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       name: s.name,
       author: '',
       icon: 'i-lucide-puzzle',
-      detail: s.project
-        ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
-        : `~/.kleron/widgets/${s.id}`,
+      detail: s.devLink
+        ? s.devLink.mode === 'vite'
+          ? `HMR: ${s.devLink.devServerUrl}`
+          : `Watched: ${s.devLink.dir}`
+        : s.project
+          ? `${s.project.spaceName} · .kleron/widgets/${s.project.folder}`
+          : `~/.kleron/widgets/${s.id}`,
       problem: s.reason,
-      folder: s.id
+      folder: s.id,
+      devLink: s.devLink
     }))
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
@@ -313,6 +521,13 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
         description:
           'Drop a widget folder into ~/.kleron/widgets/, or ask an agent to build one with the build-kleron-thin-widget or build-kleron-rich-widget skill.',
         actions: [
+          {
+            label: 'Install widget',
+            icon: 'i-lucide-download',
+            color: 'primary',
+            variant: 'soft',
+            onClick: () => void openInstallModal()
+          },
           {
             label: 'Open folder',
             icon: 'i-lucide-folder-open',
@@ -344,6 +559,24 @@ useSettingsItemTarget('widgets', {
 
 function menuItems(row: WidgetRow): DropdownMenuItem[] {
   return [
+    ...(row.backend && !row.approval && widgetStore.isWidgetEnabled(row.id) && allowBackends.value
+      ? [
+          {
+            label: 'Restart backend',
+            icon: 'i-lucide-rotate-cw',
+            onSelect: () => void widgetStore.restartWidgetBackend(row.id)
+          }
+        ]
+      : []),
+    ...(row.devLink
+      ? [
+          {
+            label: 'Unlink dev widget',
+            icon: 'i-lucide-unlink',
+            onSelect: () => void widgetStore.unlinkDevWidget(row.devLink!.id)
+          }
+        ]
+      : []),
     ...(row.url
       ? [{ label: 'View source', icon: 'i-lucide-external-link', onSelect: () => openSource(row) }]
       : []),
@@ -353,6 +586,29 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
     }
   ]
+}
+
+const overlay = useOverlay()
+const layoutStore = useLayoutStore()
+
+async function openInstallModal(): Promise<void> {
+  const installed = (await overlay.create(WidgetInstallModal, { destroyOnClose: true }).open()) as
+    WidgetInstallSuccess | null | undefined
+  if (!installed) return
+  const inst = widgetStore.widgets[installed.id]
+  if (inst) {
+    askConsent(widgetRow(inst))
+  }
+}
+
+async function openLinkDevModal(): Promise<void> {
+  const link = (await overlay.create(WidgetDevLinkModal, { destroyOnClose: true }).open()) as
+    WidgetDevLink | null | undefined
+  if (!link) return
+  const inst = widgetStore.widgets[link.id]
+  if (inst && widgetHasPanelSurface(inst.manifest)) {
+    layoutStore.openWidgetPanel(link.id)
+  }
 }
 
 // Turning a custom widget on is a consent step (W5): its permissions show in a

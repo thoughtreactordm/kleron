@@ -53,7 +53,8 @@ describe('describeDelegateIds', () => {
     { brand: 'ollama', source: 'catalog', ids: [] },
     { brand: 'openrouter', source: 'featured', ids: [{ id: 'openrouter:qwen/qwen3-coder' }] },
     { brand: 'claude', source: 'aliases', ids: [{ id: 'claude:haiku' }] },
-    { brand: 'codex', source: 'none', ids: [] }
+    { brand: 'codex', source: 'known', ids: [{ id: 'codex:gpt-5.4' }] },
+    { brand: 'cursor', source: 'none', ids: [] }
   ]
 
   it('lists each brand by source, saying when a catalog is not loaded or absent', () => {
@@ -64,7 +65,10 @@ describe('describeDelegateIds', () => {
       'openrouter (featured; the full catalog has many more): openrouter:qwen/qwen3-coder'
     )
     expect(text).toContain('claude (CLI aliases; a full model id works too): claude:haiku')
-    expect(text).toContain('codex: any model id its CLI accepts')
+    expect(text).toContain(
+      'codex (known CLI models; other ids its CLI accepts work too): codex:gpt-5.4'
+    )
+    expect(text).toContain('cursor: any model id its CLI accepts')
     expect(text).toMatch(/Never guess or abbreviate an id/)
   })
 

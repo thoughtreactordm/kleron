@@ -6,7 +6,7 @@
          the sheet's, and the flares below paint over it where it meets the
          sheet. -->
     <span
-      v-if="join.reach >= 1"
+      v-if="hasBridge"
       aria-hidden="true"
       class="pointer-events-none absolute border-default bg-default"
       :class="bridgeClass"
@@ -17,7 +17,6 @@
     <span
       aria-hidden="true"
       class="pointer-events-none absolute bg-default"
-      :class="seamClass"
       :style="seamStyle"
     />
     <!-- The panel tabs' concave flare (PanelHost §9.4) on the trigger's
@@ -53,6 +52,13 @@ import { joinsAtEnd, joinsAtStart, type TabJoin } from '@renderer/composables/us
 /** Rendered inside a sheet positioned `relative` and not clipping its overflow. */
 const props = defineProps<{ join: TabJoin | null }>()
 
+const hairlineOf = (j: TabJoin): number => j.hairline ?? 1
+
+const hasBridge = computed(() => {
+  const j = props.join
+  return !!j && j.reach >= hairlineOf(j) * 0.5
+})
+
 const bridgeClass = computed(
   () =>
     ({
@@ -63,32 +69,38 @@ const bridgeClass = computed(
     })[props.join?.side ?? 'bottom']
 )
 
-/** Lined up with the trigger's ring, which sits a pixel outside it. */
+/**
+ * Lined up with the trigger's ring, which sits one device hairline outside it,
+ * and overlapped one hairline into the trigger's square-cornered `bg-default`
+ * box so fractional zoom rounding never exposes the trigger's joined-edge ring.
+ */
 const bridgeStyle = computed(() => {
   const j = props.join
   if (!j) return {}
-  const along = { start: `${j.offset - 1}px`, size: `${j.length + 2}px` }
+  const h = hairlineOf(j)
+  const along = { start: `${j.offset - h}px`, size: `${j.length + h * 2}px` }
+  const cross = `${j.reach + h}px`
   return j.side === 'left' || j.side === 'right'
-    ? { top: along.start, height: along.size, width: `${j.reach}px` }
-    : { left: along.start, width: along.size, height: `${j.reach}px` }
+    ? { top: along.start, height: along.size, width: cross }
+    : { left: along.start, width: along.size, height: cross }
 })
-
-const seamClass = computed(
-  () =>
-    ({
-      top: 'h-px -bottom-px',
-      bottom: 'h-px -top-px',
-      right: 'w-px -left-px',
-      left: 'w-px -right-px'
-    })[props.join?.side ?? 'bottom']
-)
 
 const seamStyle = computed(() => {
   const j = props.join
   if (!j) return {}
+  const h = hairlineOf(j)
+  // A bridged join already covers up to the sheet; a flush join (`reach` 0)
+  // spans two hairlines outward so both the sheet's and trigger's rings erase.
+  const span = hasBridge.value ? h : h * 2
+  const cross = {
+    top: { bottom: `-${span}px`, height: `${span}px` },
+    bottom: { top: `-${span}px`, height: `${span}px` },
+    right: { left: `-${span}px`, width: `${span}px` },
+    left: { right: `-${span}px`, width: `${span}px` }
+  }[j.side]
   return j.side === 'left' || j.side === 'right'
-    ? { top: `${j.offset}px`, height: `${j.length}px` }
-    : { left: `${j.offset}px`, width: `${j.length}px` }
+    ? { ...cross, top: `${j.offset}px`, height: `${j.length}px` }
+    : { ...cross, left: `${j.offset}px`, width: `${j.length}px` }
 })
 
 const flareClass = computed(

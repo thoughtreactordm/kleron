@@ -131,10 +131,14 @@ export function useChatSend() {
 
     // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
     // Git answers for the shown space, so a hidden space's chat (a Hub dispatch,
-    // a queued send) takes no baseline rather than another repo's.
+    // a queued send) or an isolated bug-diagnosis workspace takes no baseline
+    // rather than another repo's.
     const home = target ? chatStore.spaceOfConversation(target) : null
+    const isBugDiagnosis = target
+      ? chatStore.summaryOf(target)?.origin?.kind === 'bug-diagnosis'
+      : false
     const [msgBaselineSha, msgUntrackedBaseline] =
-      home && home !== shownSpaceId.value
+      isBugDiagnosis || (home && home !== shownSpaceId.value)
         ? [undefined, [] as string[]]
         : await Promise.all([
             window.api.gitHeadSha().catch(() => undefined as string | undefined),
@@ -215,17 +219,21 @@ export function useChatSend() {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
 
-    // A live session keeps answering on the brand and model it was started
-    // with, whatever the composer says now. Main knows what it runs (the store's
-    // own record of a live session can be missing after a reload), so ask it
-    // and end a session on another agent: the start below then runs this one.
+    // A live session keeps answering on the brand, model and isolation mode
+    // (worktree vs FAFO live branch) it was started with, whatever the composer
+    // says now. Main knows what it runs (the store's own record of a live
+    // session can be missing after a reload), so ask it and end a session on
+    // another agent or FAFO mode: the start below then runs the new one.
     // Before the placeholder, so the old session's closing event has no bubble
     // to close.
+    const fafo = chatStore.fafoFor(convId)
     const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
+    const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
     if (
       live &&
       (live.brand !== (agent.brand ?? 'claude') ||
-        live.model !== (agent.model?.trim() || undefined))
+        live.model !== (agent.model?.trim() || undefined) ||
+        fafoChanged)
     ) {
       await endStreamSession(convId)
       chatStore.clearPersistentStream(convId)
@@ -253,8 +261,11 @@ export function useChatSend() {
 
         // Capture resume eligibility BEFORE resolving the worktree — creating a
         // fresh worktree binds the agent id into chatSession, and we don't want
-        // that to retroactively change this turn's resume decision.
-        const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+        // that to retroactively change this turn's resume decision. When FAFO
+        // flipped mid-chat, skip resuming the session from the other cwd so the
+        // fresh process starts cleanly on the new branch/worktree with history.
+        const resumeSessionId =
+          !fafoChanged && agent.supportsResume ? resumeSessionFor(session, agent) : undefined
         const forkSession = !!resumeSessionId && forkSessionFor(session, agent)
 
         // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
@@ -263,7 +274,7 @@ export function useChatSend() {
           agent,
           conversationId: convId,
           terminalId,
-          fafo: chatStore.fafoFor(convId)
+          fafo
         })
 
         // Genuine PRIOR history only — the current turn's user message (appended
@@ -311,7 +322,8 @@ export function useChatSend() {
           resumeSessionId,
           forkSession,
           brand: agent.brand,
-          agentLabel: agent.label
+          agentLabel: agent.label,
+          fafo
         }
         await window.api.claudeStreamStart(startOpts)
 
@@ -449,7 +461,25 @@ export function useChatSend() {
     }
   }
 
-  return { sendMessage, streamSessionKickoff, drainQueue }
+  /**
+   * Send `queued` into `convId` as if typed there — focused or not. A chat
+   * that is mid-turn (or already draining its queue) gets it queued instead,
+   * so the owner can still interrupt.
+   */
+  async function sendOrQueue(convId: string, queued: QueuedChatMessage): Promise<void> {
+    await chatStore.hydrateConversation(convId)
+    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+      chatStore.enqueueMessage(convId, queued)
+      return
+    }
+    try {
+      await sendMessage(convId, queued)
+    } finally {
+      chatStore.endQueueDispatch(convId)
+    }
+  }
+
+  return { sendMessage, sendOrQueue, streamSessionKickoff, drainQueue }
 }
 
 /**

@@ -5,6 +5,8 @@
       :expression="job ? 'working' : familiar.on ? 'idle' : 'asleep'"
       :size="36"
       :badge="false"
+      :gaze="180"
+      :seed="familiar.id"
     />
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 items-center gap-2">

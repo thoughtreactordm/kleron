@@ -105,12 +105,12 @@ describe('assertWithinWorkspace — the fs write/delete/rename gate', () => {
     const dir = path.resolve('/home/u/.kleron/familiars')
     allowAppRoot(dir)
     showOnlyFolder(null)
-    expect(assertWithinWorkspace(path.join(dir, 'vivi.md'))).toBe(path.join(dir, 'vivi.md'))
+    expect(assertWithinWorkspace(path.join(dir, 'pip.md'))).toBe(path.join(dir, 'pip.md'))
     expect(() => assertWithinWorkspace(path.join(dir, '..', 'secrets.json'))).toThrow()
     expect(() => assertWithinWorkspace(`${dir}-evil/x.md`)).toThrow()
     expect(() => assertWithinWorkspace(dir)).toThrow()
     // Relative paths still resolve against a space, never an app root.
-    expect(() => assertWithinWorkspace('vivi.md')).toThrow(/No workspace is open/)
+    expect(() => assertWithinWorkspace('pip.md')).toThrow(/No workspace is open/)
   })
 
   it('accepts a path under any root once a second folder is added', () => {
@@ -145,10 +145,50 @@ describe('checkWithinWorkspace — the non-throwing boundary check (WS26-4)', ()
     const dir = path.resolve('/home/u/.kleron/familiars')
     allowAppRoot(dir)
     showOnlyFolder(null)
-    expect(checkWithinWorkspace(path.join(dir, 'vivi.md'))).toEqual({
+    expect(checkWithinWorkspace(path.join(dir, 'pip.md'))).toEqual({
       ok: true,
-      resolved: path.join(dir, 'vivi.md')
+      resolved: path.join(dir, 'pip.md')
     })
+  })
+
+  it('rejects symlinks pointing outside the workspace while allowing internal links and missing leaves', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-ps-sym-'))
+    const ws = path.join(tmp, 'ws')
+    const outside = path.join(tmp, 'outside')
+    fs.mkdirSync(ws, { recursive: true })
+    fs.mkdirSync(outside, { recursive: true })
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret')
+    fs.writeFileSync(path.join(ws, 'real.txt'), 'ok')
+    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(ws, 'leak.txt'))
+    fs.symlinkSync(outside, path.join(ws, 'escape-dir'))
+    fs.symlinkSync(path.join(outside, 'future.txt'), path.join(ws, 'dangle.txt'))
+    fs.symlinkSync(path.join(ws, 'real.txt'), path.join(ws, 'alias.txt'))
+
+    try {
+      showOnlyFolder(ws)
+      expect(checkWithinWorkspace(path.join(ws, 'leak.txt'))).toEqual({
+        ok: false,
+        reason: 'outside-workspace'
+      })
+      expect(checkWithinWorkspace(path.join(ws, 'escape-dir', 'new.txt'))).toEqual({
+        ok: false,
+        reason: 'outside-workspace'
+      })
+      expect(checkWithinWorkspace(path.join(ws, 'dangle.txt'))).toEqual({
+        ok: false,
+        reason: 'outside-workspace'
+      })
+      expect(checkWithinWorkspace(path.join(ws, 'alias.txt'))).toEqual({
+        ok: true,
+        resolved: path.join(ws, 'alias.txt')
+      })
+      expect(checkWithinWorkspace(path.join(ws, 'new-dir', 'leaf.ts'))).toEqual({
+        ok: true,
+        resolved: path.join(ws, 'new-dir', 'leaf.ts')
+      })
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })
 

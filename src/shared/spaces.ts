@@ -10,6 +10,7 @@
 
 import type { PermissionMode } from './adapters/types'
 import type { ConversationOrigin } from './chatDb'
+import type { ReasoningEffort } from './modelCapabilities'
 
 export type SpaceKind = 'project' | 'workspace'
 
@@ -205,10 +206,14 @@ export interface HubDispatchRequest {
   prompt: string
   /** The chat's title. Defaults to the prompt's first line. */
   title?: string
+  /** Exact catalog `AgentConfig.id` to use (SH6). */
+  agentId?: string
   /** A brand to use instead of the space's default agent. */
   agent?: string
   /** A model id (or the agent's id) to use instead of the default. */
   model?: string
+  /** Explicit reasoning effort (`null` = provider default; `undefined` = inherit sticky). */
+  effort?: ReasoningEffort | null
   /** This chat's permission mode, without changing the sticky default. Omitted, the space's own. */
   permissionMode?: PermissionMode
   /**
@@ -225,7 +230,15 @@ export interface HubDispatchRequest {
  */
 export type HubJobDispatchRequest = Pick<
   HubDispatchRequest,
-  'requestId' | 'origin' | 'prompt' | 'title' | 'agent' | 'model' | 'permissionMode'
+  | 'requestId'
+  | 'origin'
+  | 'prompt'
+  | 'title'
+  | 'agentId'
+  | 'agent'
+  | 'model'
+  | 'effort'
+  | 'permissionMode'
 >
 
 /** A worktree main cut for a dispatched chat. `id` is the folder name. */

@@ -45,7 +45,8 @@ export function widgetSdkSource(
   const PARENT = JSON.stringify(parentOrigin)
   const INBOUND = JSON.stringify(inboundOrigin(parentOrigin))
   const MODE = JSON.stringify(colorMode)
-  const v2 = apiVersion === 2 ? V2_MEMBERS : ''
+  const v2 = apiVersion >= 2 ? V2_MEMBERS : ''
+  const v3 = apiVersion >= 3 ? V3_MEMBERS : ''
   const dev = devMode ? DEV_MEMBERS : ''
   return `(function(){
   var ID = ${ID};
@@ -105,13 +106,14 @@ export function widgetSdkSource(
     },
     // Replays the current theme, so registering late never misses it.
     onTheme: function(cb){ var off = on(listeners.theme, cb); if (kleron.theme) cb(kleron.theme); return off; },
-    request: function(name, args){
+    request: function(name, args, timeoutMs){
       var requestId = ID + ':' + (++seq);
+      var ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : REQUEST_TIMEOUT_MS;
       return new Promise(function(resolve, reject){
         var timer = setTimeout(function(){
           delete pending[requestId];
           reject(new Error('timeout'));
-        }, REQUEST_TIMEOUT_MS);
+        }, ms);
         pending[requestId] = {
           resolve: function(v){ clearTimeout(timer); resolve(v); },
           reject: function(err){ clearTimeout(timer); reject(err); }
@@ -130,7 +132,7 @@ export function widgetSdkSource(
     openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); },
     log: function(){}
   };
-${v2}${dev}
+${v2}${v3}${dev}
 
   window.addEventListener('message', function(e){
     // The sender must be the parent window itself, not just share its origin:
@@ -154,7 +156,10 @@ ${v2}${dev}
     }
     if (msg.widgetId !== ID) return;
     if (msg.type === 'host:refresh') emit(listeners.refresh);
-    if (msg.type === 'host:command' && typeof msg.command === 'string') emit(listeners.command[msg.command] || [], msg.command);
+    if (msg.type === 'host:command'){
+      var cmd = typeof msg.command === 'string' ? msg.command : (typeof msg.id === 'string' ? msg.id : null);
+      if (cmd) emit(listeners.command[cmd] || [], cmd);
+    }
     if (msg.type === 'host:theme') applyTheme(msg.theme);
     if (onHostMessage) onHostMessage(msg);
   });
@@ -234,6 +239,91 @@ const V2_MEMBERS = `
         if (c && typeof c.typeId === 'string') (byType[c.typeId] = byType[c.typeId] || []).push(c);
       }
       for (var t in byType) emit(modelListeners[t] || [], byType[t]);
+    }
+  };
+`
+
+/**
+ * The apiVersion 3 members (WS55-2, WS55-3, WS55-6), spliced in after the v2
+ * `kleron` object. Usage snapshots, interactive chat drafts, bounded read-only
+ * delegate jobs, and companion backend JSON-RPC calls/events go through the
+ * main dispatcher and host bridge.
+ */
+const V3_MEMBERS = `
+  var DELEGATE_AWAIT_TIMEOUT_MS = 135000;
+  var BACKEND_CALL_TIMEOUT_MS = 65000;
+  var backendEventListeners = Object.create(null);
+  var backendStatusListeners = [];
+  var lastBackendStatus = null;
+  kleron.apiVersion = 3;
+  kleron.usage = {
+    get: function(brand){ return kleron.request('usage.get', { brand: brand }); },
+    getAll: function(){ return kleron.request('usage.getAll', {}); }
+  };
+  kleron.chat = {
+    draft: function(req){
+      var payload = req && typeof req === 'object' ? { prompt: req.prompt } : {};
+      if (req && typeof req === 'object' && req.contextCards !== undefined) payload.contextCards = req.contextCards;
+      return kleron.request('chat.draft', payload);
+    }
+  };
+  kleron.delegate = {
+    run: function(req){
+      var payload = req && typeof req === 'object' ? { prompt: req.prompt } : {};
+      if (req && typeof req === 'object'){
+        if (req.taskClass !== undefined) payload.taskClass = req.taskClass;
+        if (req.maxTier !== undefined) payload.maxTier = req.maxTier;
+        if (req.timeoutSeconds !== undefined) payload.timeoutSeconds = req.timeoutSeconds;
+      }
+      return kleron.request('delegate.run', payload);
+    },
+    await: function(jobId){
+      return kleron.request('delegate.await', { jobId: jobId }, DELEGATE_AWAIT_TIMEOUT_MS);
+    },
+    status: function(jobId){
+      var payload = jobId !== undefined ? { jobId: jobId } : {};
+      return kleron.request('delegate.status', payload);
+    },
+    cancel: function(jobId){
+      return kleron.request('delegate.cancel', { jobId: jobId });
+    }
+  };
+  kleron.backend = {
+    call: function(method, args, timeoutMs){
+      var payload = { method: method };
+      if (args !== undefined) payload.args = args;
+      if (typeof timeoutMs === 'number' && timeoutMs > 0) payload.timeoutMs = timeoutMs;
+      var reqTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs + 5000 : BACKEND_CALL_TIMEOUT_MS;
+      return kleron.request('backend.call', payload, reqTimeout);
+    },
+    onEvent: function(event, cb){
+      if (typeof event !== 'string' || !event || typeof cb !== 'function') return function(){};
+      var list = backendEventListeners[event] || (backendEventListeners[event] = []);
+      return on(list, cb);
+    },
+    status: function(){
+      return kleron.request('backend.status', {}).then(function(s){
+        if (s && typeof s === 'object') lastBackendStatus = s;
+        return s;
+      });
+    },
+    onStatus: function(cb){
+      if (typeof cb !== 'function') return function(){};
+      var off = on(backendStatusListeners, cb);
+      if (lastBackendStatus) { try { cb(lastBackendStatus); } catch (err) { console.error('[kleron]', err); } }
+      return off;
+    }
+  };
+  var prevV2HostMessage = onHostMessage;
+  onHostMessage = function(msg){
+    if (prevV2HostMessage) prevV2HostMessage(msg);
+    if (msg.type === 'host:backend-event' && typeof msg.event === 'string'){
+      emit(backendEventListeners[msg.event] || [], msg.payload);
+    }
+    if (msg.type === 'host:backend-status' && msg.status && typeof msg.status === 'object'){
+      lastBackendStatus = msg.status;
+      emit(backendStatusListeners, msg.status);
+      emit(backendEventListeners['backend:status'] || [], msg.status);
     }
   };
 `

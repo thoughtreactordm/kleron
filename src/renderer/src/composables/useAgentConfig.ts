@@ -138,8 +138,15 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Codex (via `codex` CLI) --
   ...(
     [
+      { id: 'codex-gpt-6.3-astra', label: 'GPT 6.3 Astra', model: 'gpt-6.3-astra' },
+      { id: 'codex-gpt-6.2-astra', label: 'GPT 6.2 Astra', model: 'gpt-6.2-astra' },
       { id: 'codex-gpt-6-astra', label: 'GPT 6 Astra', model: 'gpt-6-astra' },
       { id: 'codex-gpt-6-astra-pro', label: 'GPT 6 Astra Pro', model: 'gpt-6-astra-pro' },
+      { id: 'codex-gpt-6.2-sol', label: 'GPT 6.2 Sol', model: 'gpt-6.2-sol' },
+      { id: 'codex-gpt-6.1-sol', label: 'GPT 6.1 Sol', model: 'gpt-6.1-sol' },
+      { id: 'codex-gpt-6-sol', label: 'GPT 6 Sol', model: 'gpt-6-sol' },
+      { id: 'codex-gpt-6.1-terra', label: 'GPT 6.1 Terra', model: 'gpt-6.1-terra' },
+      { id: 'codex-gpt-6-luna', label: 'GPT 6 Luna', model: 'gpt-6-luna' },
       { id: 'codex-gpt-5.6-sol', label: 'GPT 5.6 Sol', model: 'gpt-5.6-sol' },
       { id: 'codex-gpt-5.6-terra', label: 'GPT 5.6 Terra', model: 'gpt-5.6-terra' },
       { id: 'codex-gpt-5.6-luna', label: 'GPT 5.6 Luna', model: 'gpt-5.6-luna' },
@@ -214,6 +221,18 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — OpenAI models --
   {
     ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6.3-astra',
+    label: 'GPT 6.3 Astra',
+    model: 'gpt-6.3-astra'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6.2-astra',
+    label: 'GPT 6.2 Astra',
+    model: 'gpt-6.2-astra'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
     id: 'cursor-gpt-6-astra',
     label: 'GPT 6 Astra',
     model: 'gpt-6-astra'
@@ -223,6 +242,36 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-gpt-6-astra-pro',
     label: 'GPT 6 Astra Pro',
     model: 'gpt-6-astra-pro'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6.2-sol',
+    label: 'GPT 6.2 Sol',
+    model: 'gpt-6.2-sol'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6.1-sol',
+    label: 'GPT 6.1 Sol',
+    model: 'gpt-6.1-sol'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6-sol',
+    label: 'GPT 6 Sol',
+    model: 'gpt-6-sol'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6.1-terra',
+    label: 'GPT 6.1 Terra',
+    model: 'gpt-6.1-terra'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6-luna',
+    label: 'GPT 6 Luna',
+    model: 'gpt-6-luna'
   },
   {
     ...CURSOR_AGENT_BASE,

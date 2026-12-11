@@ -1,6 +1,7 @@
 // Conversation create, load, rename, pin, delete and switch (WS47-6).
 
 import type { ChatScope, ConversationOrigin, ConversationSummary } from '@shared/chatDb'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { atHub } from '../../composables/hubState'
 import { computed, toRef } from 'vue'
 import { shownSpaceId } from '../../composables/spaceScope'
@@ -121,6 +122,8 @@ export function createConversations(c: ConversationsContext) {
       id?: string
       cwd?: string
       agentId?: string
+      /** Explicit reasoning effort (`null` = provider default; `undefined` = inherit sticky). */
+      effort?: ReasoningEffort | null
       /** Seed the brand-keyed resume slots, e.g. a session to fork (see `resumeSessionFor`). */
       sessionIds?: Record<string, string>
       /**
@@ -137,8 +140,10 @@ export function createConversations(c: ConversationsContext) {
     } = {}
   ): Promise<string> {
     const id = opts.id ?? crypto.randomUUID()
-    const sticky = stickyComposerSelection()
-    const agentId = opts.agentId ?? sticky.agentId
+    const sticky =
+      opts.agentId === undefined || opts.effort === undefined ? stickyComposerSelection() : null
+    const agentId = opts.agentId ?? sticky?.agentId ?? null
+    const effort = opts.effort !== undefined ? opts.effort : (sticky?.effort ?? null)
     const resolvedTitle = clampTitle(title ?? '') || DEFAULT_CHAT_TITLE
     const agentIcon = resolveAgent(agentId)?.icon ?? ''
     const pinnedCwd = opts.hub ? (opts.cwd ?? null) : (opts.cwd ?? resolveDefaultCwd())
@@ -150,7 +155,7 @@ export function createConversations(c: ConversationsContext) {
         id,
         title: resolvedTitle,
         agentIcon,
-        composerSelection: { agentId, effort: sticky.effort },
+        composerSelection: { agentId, effort },
         cwd: pinnedCwd,
         ...(opts.sessionIds && { sessionIds: opts.sessionIds }),
         ...(opts.origin && { origin: opts.origin }),
@@ -165,6 +170,7 @@ export function createConversations(c: ConversationsContext) {
     state.hydrated = true
     state.cwd = pinnedCwd
     if (opts.agentId) state.agentId = opts.agentId
+    if (opts.effort !== undefined) state.effort = opts.effort
     if (opts.sessionIds) state.chatSession.sessionIds = { ...opts.sessionIds }
     if (elsewhere) {
       // The list reload reads the shown space's db, so file it under its own

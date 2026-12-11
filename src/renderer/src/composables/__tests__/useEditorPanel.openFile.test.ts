@@ -20,7 +20,7 @@ vi.mock('@renderer/stores/code', () => ({
 
 vi.mock('@renderer/stores/layout', () => ({
   dockviewApi: { value: null },
-  useLayoutStore: () => ({ guardPanel: () => true, ensurePanel: vi.fn() })
+  useLayoutStore: () => ({ guardPanel: () => true, ensureInstancePanel: vi.fn() })
 }))
 
 vi.mock('@renderer/utils/notifyError', () => ({
@@ -238,4 +238,27 @@ describe('useEditorPanel.openFile', () => {
       }
     )
   })
+
+  it.each([
+    ['empty', ''],
+    ['whitespace-only', '  \n\t ']
+  ])(
+    'opens a %s .json file cleanly without throwing or notifying an error',
+    async (_label, content) => {
+      const resolvedPath = '/test/project/fresh.json'
+      vi.mocked(lookupProjectFile).mockResolvedValue({ path: resolvedPath })
+      fsReadFile.mockResolvedValue(content)
+      const { openFile } = useEditorPanel()
+
+      const result = await openFile('fresh.json')
+
+      expect(result).toBe(true)
+      expect(mockCodeStore.openFile).toHaveBeenCalledWith(resolvedPath, content, 'json', {
+        preview: true,
+        reveal: undefined,
+        focus: undefined
+      })
+      expect(notifyError).not.toHaveBeenCalled()
+    }
+  )
 })

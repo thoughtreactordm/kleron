@@ -45,7 +45,12 @@ import type { SquadHost } from './SquadHost'
 import type { SquadRoster } from './SquadRoster'
 import type { SquadConnector } from './squadConnector'
 import type { SquadRouting } from './SquadRouting'
-import { askNote, hubSquadSteer, setSquadThreadsBackend, threadSteer } from './squadThreads'
+import {
+  AskLineCoalescer,
+  hubSquadSteer,
+  setSquadThreadsBackend,
+  threadSteer
+} from './squadThreads'
 import { handleIpc, onIpcMessage } from '../../ipc/typedIpc'
 
 export interface ThreadDeps {
@@ -199,13 +204,15 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       return host.threadRecall(familiar.id, ids)
     }
   })
+  const askLines = new AskLineCoalescer((line) => broadcast(SQUAD_THREAD_LINE_CHANNEL, line))
   return {
     onJobState(job, from, before) {
+      if (from === 'running' && job.state !== 'running') askLines.flushJob(job.id)
       const firstStart = from === 'queued' || before.startedAt === undefined
       const event = jobLineEvent(job.state, from, firstStart)
       if (!event) return
       const note =
-        event === 'stuck'
+        event === 'stuck' || event === 'checks-failed'
           ? job.waitReason
           : // The brief, whole: the checkpoint is cut short (U36).
             event === 'done' && isHubJob(job)
@@ -216,13 +223,17 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
               : event === 'done' && job.landedOn
                 ? `Landed on ${job.landedOn}`
                 : undefined
-      broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note }))
+      const detail =
+        event === 'checks-failed' && job.verifyFailure?.digest
+          ? job.verifyFailure.digest.split('\n').slice(0, 12).join('\n').trim()
+          : undefined
+      broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, event, { note, detail }))
     },
     onAsk(rec, job) {
-      const note = askNote(rec.ask)
-      if (note) broadcast(SQUAD_THREAD_LINE_CHANNEL, jobLine(job, 'asked', { note }))
+      askLines.push(rec, job)
     },
     close() {
+      askLines.dispose()
       setSquadThreadsBackend(null)
       setSquadThreadToolsBackend(null)
       for (const resolve of pending.values()) resolve({ error: 'The squad stopped.' })
@@ -244,7 +255,8 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       avatar: f.avatar,
       outcome: f.outcome,
       on: f.on,
-      agent: f.agent ?? null
+      agent: f.agent ?? null,
+      ...(f.effort !== undefined ? { effort: f.effort } : {})
     }))
   )
   // The strip's tiles and peeks (R24, U1), and the peek's Pause.

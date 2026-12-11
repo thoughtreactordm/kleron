@@ -19,102 +19,184 @@
           <div
             ref="bodyRef"
             class="group/msg"
-            :class="contentSpacingClass"
+            :class="familiar ? 'flex items-start gap-3' : contentSpacingClass"
             @pointerenter="armed = true"
             @focusin="armed = true"
           >
-            <UBadge
-              v-if="msg.agentLabel"
-              :label="msg.agentLabel"
-              :icon="msg.agentIcon"
-              size="md"
-              variant="subtle"
-              color="secondary"
-              class="w-fit"
-            />
-
-            <!-- Structured parts grouped into segments (text | choice | round) -->
-            <MessageParts
-              v-if="showParts"
-              :segments="segments"
-              :rendered-text-html="renderedTextHtml"
-              :is-round-collapsed="isRoundCollapsed"
-              :streaming="msg.streaming === true"
-              :round-summary="roundSummary"
-              :on-markdown-click="onMarkdownClick"
-              @select-choice="(part, key) => emit('selectChoice', part, key)"
-              @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-              @approve-plan="(part) => emit('approvePlan', part)"
-              @reject-plan="(part) => emit('rejectPlan', part)"
-              @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-            />
-
-            <!-- Fallback: plain content -->
-            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
+            <!-- Familiar thread gutter: 40px avatar on group lead, hover timestamp on follow-ups -->
             <div
-              v-else-if="fallbackContentHtml"
-              class="chat-markdown text-base leading-relaxed"
-              @click="onMarkdownClick"
-              v-html="fallbackContentHtml"
-            />
-
-            <!-- The user cut this reply short. -->
-            <UBadge
-              v-if="stopped"
-              :label="STOP_MARKER_LABEL.stopped"
-              icon="i-lucide-square"
-              color="error"
-              variant="subtle"
-              size="md"
-              class="w-fit"
-            />
-
-            <!-- Streaming indicator — playful animated phrase -->
-            <Transition name="chat-fade">
-              <GeneratingIndicator
-                v-if="msg.streaming"
-                :rotation="rotationTick"
-                :progress="progressState"
-                class="pt-1"
-              />
-            </Transition>
-
-            <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
-            <div
-              v-if="!msg.streaming"
-              class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+              v-if="familiar"
+              class="flex w-10 shrink-0 justify-center"
             >
-              <IconButton
-                :label="isMsgCopied ? 'Copied!' : 'Copy'"
-                :tooltip="armed"
-                :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                @click="copyMessage"
+              <FamiliarAvatar
+                v-if="!grouped"
+                :look="squadLook(familiar)"
+                :expression="msg.streaming ? 'working' : 'done'"
+                :size="40"
+                :badge="false"
+                class="mt-0.5"
               />
-              <IconButton
-                v-if="speechEnabled"
-                :label="isThisSpeaking ? 'Stop' : 'Speak'"
-                :tooltip="armed"
-                :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
-                :loading="isThisBusy"
-                size="xs"
-                variant="ghost"
-                :color="isThisSpeaking ? 'primary' : 'neutral'"
-                @click="toggleSpeak"
+              <span
+                v-else
+                class="pt-1 type-micro tabular-nums text-dimmed opacity-0 transition-opacity group-hover/msg:opacity-100"
+                :title="fullDateTime(msg.timestamp)"
+              >
+                {{ shortClock }}
+              </span>
+            </div>
+
+            <div
+              class="min-w-0 flex-1"
+              :class="contentSpacingClass"
+            >
+              <!-- Familiar header: Name + timestamp + muted model (CF2, CF3) -->
+              <div
+                v-if="familiar && !grouped"
+                class="flex flex-wrap items-baseline gap-2"
+              >
+                <span class="type-item-title text-highlighted">{{ familiar.name }}</span>
+                <span
+                  class="text-xs tabular-nums text-dimmed"
+                  :title="fullDateTime(msg.timestamp)"
+                >
+                  {{ clockTime(msg.timestamp)
+                  }}<template v-if="msg.agentLabel"> · {{ msg.agentLabel }}</template>
+                </span>
+              </div>
+
+              <!-- Standard chat: brand avatar + agent label & timestamp header -->
+              <div
+                v-else-if="!familiar && (msg.agentLabel || msg.agentIcon)"
+                class="flex items-center gap-2.5"
+              >
+                <UAvatar
+                  :icon="standardAgentIcon"
+                  :alt="msg.agentLabel || 'Agent'"
+                  size="lg"
+                  color="secondary"
+                  :ui="{
+                    root: msg.streaming
+                      ? 'ring-1 ring-inset ring-secondary/40'
+                      : 'ring-1 ring-inset ring-secondary/20',
+                    icon: 'size-5'
+                  }"
+                />
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span
+                    v-if="msg.agentLabel"
+                    class="type-item-title text-highlighted"
+                    >{{ msg.agentLabel }}</span
+                  >
+                  <span
+                    v-if="msg.timestamp"
+                    class="text-xs tabular-nums text-dimmed"
+                    :title="fullDateTime(msg.timestamp)"
+                  >
+                    {{ clockTime(msg.timestamp) }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Structured parts grouped into segments (text | choice | round) -->
+              <MessageParts
+                v-if="showParts"
+                :segments="segments"
+                :rendered-text-chunks="renderedTextChunks"
+                :is-round-collapsed="isRoundCollapsed"
+                :streaming="msg.streaming === true"
+                :round-summary="roundSummary"
+                :on-markdown-click="onMarkdownClick"
+                @select-choice="(part, key) => emit('selectChoice', part, key)"
+                @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+                @approve-plan="(part) => emit('approvePlan', part)"
+                @reject-plan="(part) => emit('rejectPlan', part)"
+                @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
               />
-              <IconButton
-                v-if="isLastAssistantMessage"
-                label="Retry"
-                :tooltip="armed"
-                icon="i-lucide-rotate-ccw"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                :disabled="convIsStreaming"
-                @click="emit('retry')"
+
+              <!-- Fallback: plain content -->
+              <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
+              <div
+                v-else-if="fallbackContentHtml"
+                class="chat-markdown text-base leading-relaxed"
+                @click="onMarkdownClick"
+                v-html="fallbackContentHtml"
               />
+
+              <!-- Quiet inline confirmation when the Familiar compiled a memory (CF7) -->
+              <div
+                v-if="familiar && memorySaved && !msg.streaming"
+                class="flex items-center gap-1.5 text-xs text-muted"
+              >
+                <UIcon
+                  name="i-lucide-sparkles"
+                  class="size-3.5 text-primary"
+                />
+                <span>Saved to {{ familiar.name }}'s memory</span>
+              </div>
+
+              <!-- The user cut this reply short. -->
+              <UBadge
+                v-if="stopped"
+                :label="STOP_MARKER_LABEL.stopped"
+                icon="i-lucide-square"
+                color="error"
+                variant="subtle"
+                size="md"
+                class="w-fit"
+              />
+
+              <!-- Contextual live busy status strip -->
+              <Transition name="chat-fade">
+                <GeneratingIndicator
+                  v-if="showBusyIndicator && liveBusyStatus"
+                  :status="liveBusyStatus"
+                />
+              </Transition>
+
+              <!-- Familiar hover feedback + pinned reactions (CF7) -->
+              <SquadFeedbackBar
+                v-if="familiar && !msg.streaming"
+                :msg="msg"
+                :familiar="familiar"
+              />
+
+              <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
+              <div
+                v-if="!msg.streaming"
+                class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+              >
+                <IconButton
+                  :label="isMsgCopied ? 'Copied!' : 'Copy'"
+                  :tooltip="armed"
+                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="copyMessage"
+                />
+                <IconButton
+                  v-if="speechEnabled"
+                  :label="isThisSpeaking ? 'Stop' : 'Speak'"
+                  :tooltip="armed"
+                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                  :loading="isThisBusy"
+                  size="xs"
+                  variant="ghost"
+                  :color="isThisSpeaking ? 'primary' : 'neutral'"
+                  @click="toggleSpeak"
+                />
+                <IconButton
+                  v-if="isLastAssistantMessage"
+                  label="Retry"
+                  :tooltip="armed"
+                  icon="i-lucide-rotate-ccw"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  :disabled="convIsStreaming"
+                  @click="emit('retry')"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -127,10 +209,13 @@
 import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
+import { agentBrandIcon } from '@shared/agentBrands'
+import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensity } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import { copyToClipboard } from '@renderer/utils/clipboard'
@@ -143,15 +228,34 @@ import {
 import MessageParts from './MessageParts.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import SquadFeedbackBar from './squad/SquadFeedbackBar.vue'
+import { squadLook } from '@renderer/composables/useSquadCard'
+import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
+import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
   /** The user stopped this reply part-way. */
   stopped?: boolean
+  /** When inside a Familiar's thread, renders with the Familiar's avatar & voice. */
+  familiar?: SquadRosterEntry | null
+  /** True when this Familiar reply continues the previous Familiar item on the same model. */
+  grouped?: boolean
+  /** True when this Familiar reply compiled a memory via `kleron_squad_remember`. */
+  memorySaved?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
+
+const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
+const standardAgentIcon = computed(
+  () =>
+    props.msg.agentIcon ||
+    (props.msg.brand ? agentBrandIcon(props.msg.brand) : undefined) ||
+    'i-lucide-bot'
+)
 
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
@@ -163,6 +267,7 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const backgroundTasksStore = useBackgroundTasksStore()
 const settingsStore = useSettingsStore()
 const entranceClass = useMountEntrance()
 
@@ -171,24 +276,61 @@ const entranceClass = useMountEntrance()
 const { conversationId } = useChatConversation()
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
-/** Flex gap (not space-y) so MessageParts can add a larger reply top margin. */
+/** Flex gap (not space-y) scaled 1× / 1.5× / 2× with `chat.density`. */
 const contentSpacingClass = computed(() => {
-  const density = settingsStore.get('chat.densityMode') as ChatDensityMode
-  if (density === 'spacious') return 'flex flex-col gap-3'
-  if (density === 'compact' || density === 'quiet') return 'flex flex-col gap-1.5'
+  const density = (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy'
+  if (density === 'spacious') return 'flex flex-col gap-4'
+  if (density === 'cozy') return 'flex flex-col gap-3'
   return 'flex flex-col gap-2'
 })
 
 const {
   segments,
-  renderedTextHtml,
+  renderedTextChunks,
   showParts,
   fallbackContentHtml,
   isRoundCollapsed,
-  rotationTick,
-  progressState,
   roundSummary
 } = useMessageSegments(toRef(props, 'msg'))
+
+const mountedAt = Date.now()
+const turnStartedAt = computed(() => {
+  const parsed = Date.parse(props.msg.timestamp)
+  return Number.isFinite(parsed) ? parsed : mountedAt
+})
+
+// Gate reactive store reads behind `props.msg.streaming` so completed messages
+// in a long thread never subscribe to backgroundTasks / pendingPermissions.
+const liveBusyStatus = computed<LiveBusyStatus | null>(() => {
+  if (!props.msg.streaming) return null
+  const convId = conversationId.value
+  return deriveLiveBusyStatus({
+    parts: props.msg.parts,
+    content: props.msg.content,
+    runningTasks: backgroundTasksStore.tasksFor(convId),
+    hasPendingPermission: chatStore.getPermissionsFor(convId).length > 0,
+    startedAt: turnStartedAt.value
+  })
+})
+
+/**
+ * Suppress `waiting-permission` whenever ChatWaitingBar (running/parked tasks)
+ * or ChatPermissionPrompt (pending permission requests) is already rendering
+ * above the composer, so the two never double-render.
+ */
+const showBusyIndicator = computed(() => {
+  const status = liveBusyStatus.value
+  if (!status) return false
+  if (status.phase === 'waiting-permission') {
+    const convId = conversationId.value
+    const waitingBarVisible =
+      chatStore.getWaitingTasksFor(convId).length > 0 ||
+      backgroundTasksStore.tasksFor(convId).length > 0
+    const permissionPromptVisible = chatStore.getPermissionsFor(convId).length > 0
+    if (waitingBarVisible || permissionPromptVisible) return false
+  }
+  return true
+})
 
 /**
  * The action bar's tooltips mount on the first hover or focus, not with every

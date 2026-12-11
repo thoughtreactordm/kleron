@@ -10,6 +10,8 @@
         :grants="grants"
         :added="expanded || changed ? added : undefined"
         :removed="expanded || changed ? removed : undefined"
+        :backend="backend"
+        :allow-backends="allowBackends"
       />
     </template>
     <template #footer>
@@ -37,6 +39,7 @@
 // trusted rather than approved: trust pins its files, so a changed one asks
 // again with the diff against what was trusted.
 import { computed } from 'vue'
+import type { WidgetBackendConfig } from '@shared/widgets'
 import WidgetPermissionList from './WidgetPermissionList.vue'
 
 const props = defineProps<{
@@ -45,6 +48,10 @@ const props = defineProps<{
   author: string
   /** Every grant the manifest asks for now. */
   grants: readonly string[]
+  /** Companion backend details for the Local Process warning alert (WS55). */
+  backend?: WidgetBackendConfig
+  /** Whether global companion backends are enabled. */
+  allowBackends?: boolean
   /** Re-approval: the manifest asks for more than was approved. */
   expanded?: boolean
   /** A project widget whose files changed since it was trusted. */
@@ -70,13 +77,16 @@ const title = computed(() => {
 
 const description = computed(() => {
   const who = `${props.name} by ${props.author}`
+  const runtimeNote = props.backend
+    ? 'Its UI runs sandboxed, and it includes a local companion process.'
+    : 'It runs sandboxed.'
   if (props.trustFrom) {
     return props.changed
-      ? `${who}, from ${props.trustFrom}, changed since you trusted it. It runs sandboxed. Trusting it allows it to:`
-      : `${props.trustFrom} ships ${who}. It runs sandboxed. Trusting it allows it to:`
+      ? `${who}, from ${props.trustFrom}, changed since you trusted it. ${runtimeNote} Trusting it allows it to:`
+      : `${props.trustFrom} ships ${who}. ${runtimeNote} Trusting it allows it to:`
   }
   return props.expanded
     ? `${who} now asks for more than you approved.`
-    : `${who} runs sandboxed. Turning it on allows it to:`
+    : `${who}: ${runtimeNote} Turning it on allows it to:`
 })
 </script>

@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
-import { registerSpaceHandlers } from './ipc/spaceHandlers'
+import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
@@ -36,6 +36,7 @@ import {
   registerWidgetProtocolHandler
 } from './services/widgets/widgetProtocol'
 import { registerWidgetCapabilityHandlers } from './services/widgets/widgetCapabilities'
+import { widgetBackendManager } from './services/widgets/WidgetBackendManager'
 import { installProjectModelTap } from './services/projectModel/registry'
 import { installWidgetDevLog } from './services/widgets/widgetDevLog'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
@@ -46,9 +47,15 @@ import { kleronMcpService } from './services/KleronMcpService'
 import { agentSessionService } from './services/AgentSessionService'
 import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
-import { registerDelegateAgentLookup } from './services/delegate'
+import {
+  registerDelegateAgentLookup,
+  registerWidgetDelegateSessionOpener
+} from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
-import { registerReviewCheckoutRelease } from './services/KanbanService'
+import {
+  registerDefaultBoardStorageResolver,
+  registerReviewCheckoutRelease
+} from './services/KanbanService'
 import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
@@ -59,6 +66,7 @@ import {
   registerArtifactProtocolHandler
 } from './services/artifacts/artifactProtocol'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
+import { registerTrackerHandlers } from './ipc/trackerHandlers'
 import { stopPmWatchers } from './services/pmWatchers'
 import { workstreamService } from './services/WorkstreamService'
 import { FileOpsService } from './services/fileOps'
@@ -70,7 +78,7 @@ import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerLspHandlers } from './ipc/lspHandlers'
+import { disposeLspWatchers, registerLspHandlers } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
@@ -78,11 +86,12 @@ import { settingsService } from './services/SettingsService'
 import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
+import { checkRunner } from './services/checks'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
-import { getCurrentProjectPath, getWorkspaceRoots } from './services/projectState'
+import { getCurrentProjectPath, getWorkspaceRoots, spaceIdForPmRoot } from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerManager'
 import {
@@ -110,6 +119,7 @@ import {
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
+import { registerBugReportHandlers } from './ipc/bugReportHandlers'
 import { registerStorageHandlers } from './ipc/storageHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
@@ -173,8 +183,10 @@ registerBroadcastTarget(function* () {
   for (const [, entry] of getPopoutWindows()) yield entry.win
 })
 registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
+registerWidgetDelegateSessionOpener((opts) => kleronMcpService.issueWidgetDelegateSession(opts))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
+registerDefaultBoardStorageResolver(() => settingsService.get('kanban.defaultBoardStorage'))
 
 const fileWatcherService = new FileWatcherService({
   appFocused: () => BrowserWindow.getFocusedWindow() !== null
@@ -229,6 +241,7 @@ app.whenReady().then(() => {
 
   registerWindowHandlers()
   registerDiagnosticsHandlers()
+  registerBugReportHandlers()
 
   registerStoreHandlers()
   registerSpaceHandlers()
@@ -294,6 +307,7 @@ app.whenReady().then(() => {
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
+  registerTrackerHandlers()
   // Resolve the effective workstream config from the live `workstreams.*`
   // settings (WorkstreamService stays settings-free; main owns the wiring).
   workstreamService.setGlobalConfigResolver(() => ({
@@ -303,6 +317,14 @@ app.whenReady().then(() => {
     forceAssignment: settingsService.get('workstreams.forceAssignment'),
     allowProjectOverride: settingsService.get('workstreams.allowProjectOverride')
   }))
+  workstreamService.setProjectNameResolver((pmRoot) => {
+    const spaceId = spaceIdForPmRoot(pmRoot)
+    if (spaceId) {
+      const entry = getSpaceEntry(spaceId)
+      if (entry?.name?.trim()) return entry.name
+    }
+    return findSpaceNameByPath(pmRoot)
+  })
 
   registerProjectHandlers(fileWatcherService)
   // Hub chats dispatch into spaces through the main window (WS35-24).
@@ -396,6 +418,9 @@ app.on('before-quit', () => {
       // the app is quitting; sessions that fail to stop die with the process anyway
     })
 
+  // Before the databases close: kills running check trees (their own process
+  // groups would outlive the app) and stops run records being written.
+  checkRunner.shutdown()
   closeAllChatDatabases()
   closeRouteLogDatabase()
   fileWatcherService.stop()
@@ -406,7 +431,11 @@ app.on('before-quit', () => {
   void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
+  disposeLspWatchers()
   languageServerManager.shutdownAll()
+  widgetBackendManager.stopAll('app-quit').catch(() => {
+    // the app is quitting; companion processes die with the app anyway
+  })
   kleronMcpService.stopAll().catch(() => {
     // the app is quitting; MCP endpoints die with the process anyway
   })

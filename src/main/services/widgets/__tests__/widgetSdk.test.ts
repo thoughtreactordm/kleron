@@ -344,3 +344,184 @@ describe('widgetSdkSource v2 members (WS3-18)', () => {
     expect((kleron as unknown as V2).space).toBeNull()
   })
 })
+
+describe('widgetSdkSource v3 members (WS55-2)', () => {
+  type V3 = {
+    apiVersion?: number
+    usage?: { get: (brand: string) => Promise<unknown>; getAll: () => Promise<unknown> }
+    chat?: { draft: (req: unknown) => Promise<unknown> }
+    delegate?: {
+      run: (req: unknown) => Promise<unknown>
+      await: (jobId: string) => Promise<unknown>
+      status: (jobId?: string) => Promise<unknown>
+      cancel: (jobId: string) => Promise<unknown>
+    }
+    backend?: {
+      call: (method: string, args?: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>
+      onEvent: (event: string, cb: (payload: unknown) => void) => () => void
+      status: () => Promise<{ state: string; error?: string }>
+      onStatus: (cb: (status: { state: string; error?: string }) => void) => () => void
+    }
+    space?: { id: string; name: string } | null
+    onCommand?: (cmd: string, cb: (id: string) => void) => () => void
+  }
+  type Call = { name: string; args: Record<string, unknown>; requestId: string }
+  const calls = (posted: unknown[]): Call[] =>
+    posted.filter((m) => (m as { type: string }).type === 'widget:call') as Call[]
+
+  it('leaves v1 and v2 widgets without usage, chat, or delegate members', () => {
+    const v1 = bootSdk('dark', 1).kleron as unknown as V3
+    const v2 = bootSdk('dark', 2).kleron as unknown as V3
+    expect(v1.usage).toBeUndefined()
+    expect(v1.chat).toBeUndefined()
+    expect(v1.delegate).toBeUndefined()
+    expect(v1.backend).toBeUndefined()
+    expect(v2.usage).toBeUndefined()
+    expect(v2.chat).toBeUndefined()
+    expect(v2.delegate).toBeUndefined()
+    expect(v2.backend).toBeUndefined()
+  })
+
+  it('exposes apiVersion 3, usage.get/getAll, and chat.draft through widget:call', () => {
+    const { kleron, posted } = bootSdk('dark', 3)
+    const k = kleron as unknown as V3
+    expect(k.apiVersion).toBe(3)
+    void k.usage!.get('claude')
+    void k.usage!.getAll()
+    void k.chat!.draft({
+      prompt: 'Check quota',
+      contextCards: [{ title: 'Q', summary: 's', content: 'c' }]
+    })
+    expect(calls(posted).map((c) => [c.name, c.args])).toEqual([
+      ['usage.get', { brand: 'claude' }],
+      ['usage.getAll', {}],
+      [
+        'chat.draft',
+        {
+          prompt: 'Check quota',
+          contextCards: [{ title: 'Q', summary: 's', content: 'c' }]
+        }
+      ]
+    ])
+  })
+
+  it('delivers host:command with either command or id field', () => {
+    const { kleron, deliver } = bootSdk('dark', 3)
+    const k = kleron as unknown as V3
+    const seen: string[] = []
+    k.onCommand!('sync-now', (id) => seen.push(id))
+    deliver({ type: 'host:command', widgetId: 'todo', command: 'sync-now' })
+    deliver({ type: 'host:command', widgetId: 'todo', id: 'sync-now' })
+    expect(seen).toEqual(['sync-now', 'sync-now'])
+  })
+
+  it('exposes delegate.run/await/status/cancel on apiVersion 3 and strips unsupported fields', () => {
+    const { kleron, posted } = bootSdk('dark', 3)
+    const k = kleron as unknown as V3
+    void k.delegate!.run({
+      prompt: 'Summarize open cards',
+      taskClass: 'read-digest',
+      maxTier: 'cheap',
+      timeoutSeconds: 45,
+      needs: ['write'],
+      writable: true,
+      model: 'claude:opus'
+    })
+    void k.delegate!.await('dlg-1')
+    void k.delegate!.status()
+    void k.delegate!.status('dlg-1')
+    void k.delegate!.cancel('dlg-1')
+    expect(calls(posted).map((c) => [c.name, c.args])).toEqual([
+      [
+        'delegate.run',
+        {
+          prompt: 'Summarize open cards',
+          taskClass: 'read-digest',
+          maxTier: 'cheap',
+          timeoutSeconds: 45
+        }
+      ],
+      ['delegate.await', { jobId: 'dlg-1' }],
+      ['delegate.status', {}],
+      ['delegate.status', { jobId: 'dlg-1' }],
+      ['delegate.cancel', { jobId: 'dlg-1' }]
+    ])
+  })
+
+  it('allows delegate.await to outlive the default 30s request timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const { kleron, posted, deliver } = bootSdk('dark', 3)
+      const k = kleron as unknown as V3
+      const pending = k.delegate!.await('dlg-slow')
+      const [call] = calls(posted)
+      vi.advanceTimersByTime(60_000)
+      deliver({
+        type: 'widget:response',
+        requestId: call.requestId,
+        ok: true,
+        data: {
+          jobId: 'dlg-slow',
+          success: true,
+          result: 'done',
+          model: 'ollama:m',
+          durationMs: 60000
+        }
+      })
+      await expect(pending).resolves.toMatchObject({
+        jobId: 'dlg-slow',
+        success: true,
+        result: 'done'
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('exposes backend.call, backend.status, backend.onEvent, and backend.onStatus on apiVersion 3 without breaking v2 host messages', async () => {
+    const { kleron, posted, deliver } = bootSdk('dark', 3)
+    const k = kleron as unknown as V3
+
+    const callPromise = k.backend!.call('summarize', { count: 3 })
+    const statusPromise = k.backend!.status()
+    const [rpcCall, statusCall] = calls(posted)
+    expect(rpcCall.name).toBe('backend.call')
+    expect(rpcCall.args).toEqual({ method: 'summarize', args: { count: 3 } })
+    expect(statusCall.name).toBe('backend.status')
+    expect(statusCall.args).toEqual({})
+
+    deliver({ type: 'widget:response', requestId: rpcCall.requestId, ok: true, data: { ok: 3 } })
+    deliver({
+      type: 'widget:response',
+      requestId: statusCall.requestId,
+      ok: true,
+      data: { state: 'running' }
+    })
+    await expect(callPromise).resolves.toEqual({ ok: 3 })
+    await expect(statusPromise).resolves.toEqual({ state: 'running' })
+
+    // Server-initiated notification + unsubscribe
+    const received: unknown[] = []
+    const off = k.backend!.onEvent('tick', (payload) => received.push(payload))
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'tick', payload: { n: 1 } })
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'other', payload: { n: 9 } })
+    off()
+    deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'tick', payload: { n: 2 } })
+    expect(received).toEqual([{ n: 1 }])
+
+    // Status push replays last status to late onStatus subscribers and emits backend:status
+    const statusSeen: unknown[] = []
+    const offStatus = k.backend!.onStatus((s) => statusSeen.push(s))
+    deliver({
+      type: 'host:backend-status',
+      widgetId: 'todo',
+      status: { state: 'crashed', error: 'boom' }
+    })
+    offStatus()
+    expect(statusSeen).toEqual([{ state: 'running' }, { state: 'crashed', error: 'boom' }])
+
+    // v2 host:space still works alongside v3 host handlers
+    deliver({ type: 'host:space', widgetId: 'todo', space: { id: 's1', name: 'Main' } })
+    expect(k.space).toEqual({ id: 's1', name: 'Main' })
+  })
+})

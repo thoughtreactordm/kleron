@@ -125,7 +125,7 @@ Panel metadata (ids, titles, default slots, tiers) lives in `src/shared/panels.t
 ## Workflow
 
 - Commit after each logical unit using Conventional Commits (`type(scope): description`).
-- Run `npm run lint && npm run typecheck` before declaring any phase complete, and again after merging parallel work. CI runs both plus `npm run test:run` on every PR.
+- When working a card inside Kleron (where `.kleron/checks.json` is configured), defer end-of-turn lint, typecheck, and full test runs to Kleron's automatic `In Review` Checks (`kleron_task_in_review`); targeted single-file test runs while debugging remain fine. Outside Kleron, or after merging parallel work / before cutting a release, run `npm run lint && npm run typecheck` (CI runs both plus `npm run test:run` on every PR).
 - Frontload UI and TypeScript data shapes before dispatching agents on implementation tasks.
 - Prefer incremental, reviewable changes — no sweeping refactors outside of scope.
 - **Parallel agents**: before spawning them, rebase/pull the base branch in each worktree (the release's integration branch, or `main` when there is none) to avoid stale-base conflicts. When splitting cards across agents, check for file overlap in IPC handler registrations (`src/main/ipc/`), shared types (`src/shared/`), the settings files, and the preload bridge, and serialize cards that touch the same files.

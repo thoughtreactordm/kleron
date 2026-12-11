@@ -26,7 +26,9 @@ export const DIAG_CHANNELS = {
   /** renderer → main. Returns the in-memory tail of the log (DiagDump). */
   DUMP: 'diag:dump',
   /** renderer → main. Returns the on-disk log path. */
-  LOG_PATH: 'diag:logPath'
+  LOG_PATH: 'diag:logPath',
+  /** renderer → main. Captures and scrubs a BugReportBundle from the ring buffer. */
+  CAPTURE_BUG_REPORT: 'diag:captureBugReport'
 } as const
 
 export type DiagChannel = (typeof DIAG_CHANNELS)[keyof typeof DIAG_CHANNELS]

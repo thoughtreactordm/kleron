@@ -46,6 +46,7 @@ import {
   workstreamCreate,
   workstreamUpdate
 } from './kanban'
+import { runChecks } from './checks'
 import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from './wiki'
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
@@ -62,7 +63,13 @@ import {
 } from './squad'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 
-export { chatToolScope, toolDescription, type KleronTool, type KleronToolContext } from './core'
+export {
+  chatToolScope,
+  toolDescription,
+  toolRoot,
+  type KleronTool,
+  type KleronToolContext
+} from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 
@@ -115,6 +122,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   taskStatus,
   taskInReview,
   taskBlocked,
+  runChecks,
   workstreamList,
   workstreamCreate,
   workstreamUpdate,
@@ -196,7 +204,7 @@ export async function dispatchKleronTool(
   }
 
   if (!result.isError) {
-    const blocks = nudgeBlocks(tool, ctx)
+    const blocks = await nudgeBlocks(tool, ctx)
     if (blocks.length) return { ...result, content: [result.content, ...blocks].join('\n\n') }
   }
   return result

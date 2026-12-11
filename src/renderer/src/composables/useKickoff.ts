@@ -7,8 +7,9 @@ import { useWorktreesStore } from '../stores/worktrees'
 import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
+import { useWorkspaceStore } from '../stores/workspace'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
-import { adapterOf, forkSessionFor, resumeSessionFor } from './useAgentConfig'
+import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
 import {
   agentContentForHistory,
   historyBeforeCurrentTurn
@@ -16,7 +17,19 @@ import {
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
-import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
+import {
+  TRIAGE_STATUS,
+  type KanbanCard,
+  type TaskWorktreeBinding,
+  type Workstream
+} from '@shared/kanban'
+import { buildWorkstreamRefinementPrompt } from '@shared/kanbanRefinement'
+import {
+  effectiveTicketKey,
+  formatCardPrMeta,
+  resolveWorkspaceFolder,
+  suggestCardBranchName
+} from '@shared/kanbanGit'
 import { hasNoCliTransport } from '@shared/adapters'
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -90,23 +103,57 @@ async function expandWikilinks(
   })
 }
 
+/** Extra context passed to the card kickoff preamble (workstream ticket key, resolved branch, and checks). */
+export interface KickoffPreambleContext {
+  workstream?: Pick<Workstream, 'tag' | 'ticketKey'> | null
+  branch?: string
+  /** Whether the project has `.kleron/checks.json` verify checks (SH2). */
+  hasChecks?: boolean
+}
+
 /** The lifecycle preamble prepended to every card kickoff payload. */
-function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): string {
+function buildKickoffPreamble(
+  card: Pick<KanbanCard, 'taskId' | 'title' | 'ticketKey' | 'branch' | 'repo' | 'workstream'>,
+  ctx?: KickoffPreambleContext
+): string {
+  const ticketKey = effectiveTicketKey(card, ctx?.workstream)
+  const branch = ctx?.branch?.trim() || card.branch?.trim() || undefined
+  const prMeta = formatCardPrMeta(card, ctx?.workstream)
+
+  const taskLines = [`<task id="${card.taskId}">`, `Title: ${card.title}`]
+  if (ticketKey) taskLines.push(`Ticket: ${ticketKey}`)
+  if (branch) taskLines.push(`Branch: ${branch}`)
+  if (card.repo?.trim()) taskLines.push(`Repo: ${card.repo.trim()}`)
+  taskLines.push('</task>')
+
+  const gitLines: string[] = []
+  if (branch || ticketKey) {
+    gitLines.push('', '## Git & PR conventions')
+    if (branch) gitLines.push(`- Working branch: \`${branch}\``)
+    if (ticketKey) {
+      gitLines.push(`- Ticket key: \`${ticketKey}\``)
+      gitLines.push(`- Suggested PR title: \`${prMeta.title}\``)
+      gitLines.push(`- Suggested PR footer: \`${prMeta.footer}\``)
+    }
+  }
+
   return [
     'You are picking up a kanban task in Kleron. Work it to completion in this isolated worktree.',
     '',
-    `<task id="${card.taskId}">`,
-    `Title: ${card.title}`,
-    '</task>',
+    ...taskLines,
+    ...gitLines,
     '',
     '## Lifecycle & sign-off rules',
     '- This card is now **In Progress**. When you push your branch, call `kleron_task_in_review` to move it to **In Review** — do not mark it Done yourself.',
+    ...(ctx?.hasChecks
+      ? [
+          '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs `.kleron/checks.json` automatically when you call `kleron_task_in_review` and will return any failures to you to fix.'
+        ]
+      : []),
     '- If you get stuck or hit a blocker you cannot resolve, call `kleron_task_blocked` with a short reason.',
     '- **Done is gated**: only a human sign-off or a verified merge moves a card to Done. Never set a card to Done directly.',
     '- Surface follow-up work as triage cards (kind: `bug`, `suggestion`, or `human-verify`) rather than expanding this task’s scope.',
-    '- `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked` act on THIS card — no taskId needed.',
-    '',
-    '## Task details'
+    '- `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked` act on THIS card — no taskId needed.'
   ].join('\n')
 }
 
@@ -116,11 +163,15 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
  * tested with the no-op stub (preamble + body, no expansion).
  */
 export async function assembleCardPayload(
-  card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
-  resolve: WikilinkResolver = wikilinkResolver
+  card: Pick<
+    KanbanCard,
+    'taskId' | 'title' | 'body' | 'ticketKey' | 'branch' | 'repo' | 'workstream'
+  >,
+  resolve: WikilinkResolver = wikilinkResolver,
+  ctx?: KickoffPreambleContext
 ): Promise<string> {
   const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
-  return `${buildKickoffPreamble(card)}\n${body}`.trimEnd()
+  return [buildKickoffPreamble(card, ctx), `## Task details\n${body}`].join('\n\n').trimEnd()
 }
 
 /**
@@ -143,7 +194,8 @@ export function initWikiKickoffResolver(): void {
         return doc.body.slice(0, limit) + '\n\n[truncated — doc exceeds expansion limit]'
       }
       return doc.body
-    } catch {
+    } catch (err) {
+      console.warn('[kickoff:wiki] failed to expand wikilink', { target, err })
       return null
     }
   })
@@ -161,9 +213,24 @@ export interface KickoffCardOptions {
 
 /** Outcome of a card kickoff — the popover drives UI off the discriminant. */
 export type KickoffCardResult =
-  | { status: 'started'; conversationId: string; terminalId: string; worktreeId: string }
+  | { status: 'started'; conversationId: string; terminalId: string; worktreeId: string | null }
   | { status: 'orphan-confirm-needed'; existing: TaskWorktreeBinding }
   | { status: 'no-project' }
+  | { status: 'error'; message: string }
+
+/** Options for {@link useKickoff().refineWorkstreamInChat}. */
+export interface RefineWorkstreamOptions {
+  workstream: Workstream
+  agent?: AgentConfig | null
+  effort?: EffortLevel | null
+}
+
+/** Outcome of starting an interactive workstream refinement conversation (V16). */
+export type RefineWorkstreamResult =
+  | { status: 'started'; conversationId: string; terminalId: string }
+  | { status: 'no-project' }
+  | { status: 'chat-unavailable' }
+  | { status: 'no-agent' }
   | { status: 'error'; message: string }
 
 /**
@@ -332,6 +399,7 @@ export function useKickoff() {
   const kanbanStore = useKanbanStore()
   const taskBindingsStore = useTaskBindingsStore()
   const layoutStore = useLayoutStore()
+  const workspaceStore = useWorkspaceStore()
   const toast = useToast()
 
   /**
@@ -362,6 +430,12 @@ export function useKickoff() {
     // a queued send) isn't the shown one's.
     const home = chatStore.spaceOfConversation(opts.conversationId)
     const project = (home && appStore.projectFor(home)) || appStore.currentProject
+    // Bug-diagnosis sessions already run inside their own isolated worktree or
+    // fork clone prepared by DiagnosisWorkspaceService — never nest a second worktree.
+    if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
+      return chatStore.cwdFor(opts.conversationId) ?? ''
+    }
+
     // No project, or a Hub chat (spec-hub): no worktree, and only a cwd the user
     // picked, else main's '' → home.
     if (!project || chatStore.inHub(opts.conversationId)) {
@@ -522,8 +596,14 @@ export function useKickoff() {
     // Capture git baseline BEFORE spawn so the review bridge can correctly
     // attribute agent changes vs pre-existing state.
     const [baselineSha, untrackedBaseline] = await Promise.all([
-      window.api.gitHeadSha().catch(() => null),
-      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+      window.api.gitHeadSha().catch(() => {
+        // Expected in non-git folders or repos with an unborn HEAD.
+        return null
+      }),
+      window.api.gitDiffNames('HEAD').catch(() => {
+        // Expected in non-git folders or repos with an unborn HEAD.
+        return [] as string[]
+      })
     ])
 
     // Decide whether this chat turn can resume the prior CLI session.
@@ -721,15 +801,19 @@ export function useKickoff() {
   async function createCardWorktree(
     agent: AgentConfig,
     conversationId: string,
-    terminalId: string
-  ): Promise<{ worktreeId: string; path: string } | null> {
+    terminalId: string,
+    opts?: { branchName?: string; folderPath?: string }
+  ): Promise<{ worktreeId: string; path: string; branch: string } | null> {
     const project = appStore.currentProject
     if (!project) return null
+    const targetPath = opts?.folderPath || project.path
     try {
       const wtInfo = await window.api.worktreeCreate({
-        projectPath: project.path,
+        projectPath: targetPath,
         agentLabel: agent.label,
-        terminalId
+        terminalId,
+        ...(opts?.branchName ? { branchName: opts.branchName } : {}),
+        ...(opts?.folderPath ? { folderPath: opts.folderPath } : {})
       })
       worktreesStore.add({
         id: wtInfo.id,
@@ -742,7 +826,7 @@ export function useKickoff() {
         createdAt: wtInfo.createdAt
       })
       chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
-      return { worktreeId: wtInfo.id, path: wtInfo.path }
+      return { worktreeId: wtInfo.id, path: wtInfo.path, branch: wtInfo.branch }
     } catch (err: unknown) {
       notifyError({ title: 'Worktree creation failed', error: err })
       return null
@@ -778,7 +862,10 @@ export function useKickoff() {
       return { status: 'orphan-confirm-needed', existing }
     }
 
-    const payload = await assembleCardPayload(card)
+    const workstream = kanbanStore.workstreamByTag(card.workstream)
+    const suggestedBranch = card.branch?.trim() || suggestCardBranchName(card, workstream)
+    const matchedFolder = resolveWorkspaceFolder(card.repo, workspaceStore.folders)
+    const targetFolderPath = matchedFolder?.available !== false ? matchedFolder?.path : undefined
 
     // A card kickoff always starts a brand-new conversation (never reuses the
     // focused one) so its thread, worktree, and binding stay one-to-one.
@@ -787,8 +874,28 @@ export function useKickoff() {
     void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
-    const wt = await createCardWorktree(agent, conversationId, terminalId)
+    const wt = await createCardWorktree(agent, conversationId, terminalId, {
+      branchName: suggestedBranch,
+      folderPath: targetFolderPath
+    })
     if (!wt) return { status: 'error', message: 'Could not create worktree' }
+
+    // Auto-capture the created branch back onto the card when unset (V10).
+    if (!card.branch?.trim() && wt.branch) {
+      try {
+        await kanbanStore.updateCard(card.taskId, { branch: wt.branch })
+      } catch (err: unknown) {
+        console.warn('[kickoff-card] auto-capture branch failed:', err)
+      }
+    }
+
+    const checks = kanbanStore.snapshot?.checks
+    const hasChecks = checks?.status === 'ok' && checks.checks.some((c) => c.on.includes('verify'))
+    const payload = await assembleCardPayload(card, undefined, {
+      workstream,
+      branch: wt.branch,
+      hasChecks
+    })
 
     // hasNoCliTransport brands (Antigravity) must never fall through to the
     // one-shot terminal branch below — matches kickoff()'s own gate above.
@@ -853,11 +960,15 @@ export function useKickoff() {
     // Bind the card to its worktree (D1). Upserts by taskId, so a forced
     // re-kickoff repoints the binding and leaves the old worktree orphaned.
     try {
-      await taskBindingsStore.bind({
-        taskId: card.taskId,
-        worktreeId: wt.worktreeId,
-        conversationId
-      })
+      if (wt.worktreeId === null) {
+        await taskBindingsStore.assignToChat(card.taskId, conversationId)
+      } else {
+        await taskBindingsStore.bind({
+          taskId: card.taskId,
+          worktreeId: wt.worktreeId,
+          conversationId
+        })
+      }
     } catch (err: unknown) {
       console.error('[kickoff-card] bind failed:', err)
     }
@@ -879,5 +990,152 @@ export function useKickoff() {
     }
   }
 
-  return { kickoff, kickoffCard, resolveStreamCwd }
+  /**
+   * Open a normal chat seeded with a Workstream's ticket snapshot (if bound),
+   * existing local cards, and workspace repos so the user and agent can
+   * interactively refine business case / acceptance criteria and break down
+   * child cards before creating anything (spec-kanban-v2 §5.3.2, V16).
+   */
+  async function refineWorkstreamInChat(
+    opts: RefineWorkstreamOptions
+  ): Promise<RefineWorkstreamResult> {
+    const { workstream } = opts
+    const project = appStore.currentProject
+    if (!project) {
+      toast.add({
+        title: 'No project open',
+        description: 'Open a project folder first to refine a workstream in chat.',
+        color: 'warning',
+        icon: 'i-lucide-folder-open'
+      })
+      return { status: 'no-project' }
+    }
+
+    if (!layoutStore.isPanelAvailable('chat')) {
+      toast.add({
+        title: 'Chat is unavailable',
+        description: 'Chat is not available in the current workspace configuration.',
+        color: 'warning',
+        icon: 'i-lucide-message-square-off'
+      })
+      return { status: 'chat-unavailable' }
+    }
+
+    const agent = opts.agent ?? chatStore.selectedAgent
+    if (!agent) {
+      toast.add({
+        title: 'No agent configured',
+        description: 'Configure or select an agent in Settings to refine workstreams in chat.',
+        color: 'warning',
+        icon: 'i-lucide-bot',
+        actions: [
+          {
+            label: 'Open settings',
+            onClick: () => layoutStore.ensurePanel('settings')
+          }
+        ]
+      })
+      return { status: 'no-agent' }
+    }
+
+    const effort = chatStore.boundedEffort(
+      agent,
+      opts.effort ?? chatStore.effectiveEffortFor(chatStore.currentConversationId)
+    )
+
+    // Ensure the cached external ticket snapshot is loaded when the workstream is bound.
+    let ticket = kanbanStore.ticketSnapshotFor(workstream.tag)?.current ?? null
+    if (!ticket && workstream.ticket && workstream.ticket.provider !== 'link') {
+      const loaded = await kanbanStore.loadTicketSnapshot(workstream.tag).catch(() => null)
+      ticket = loaded?.current ?? null
+    }
+
+    const cards = kanbanStore.allCards.filter(
+      (c) => c.workstream === workstream.tag && c.status !== TRIAGE_STATUS
+    )
+    const repos = workspaceStore.isMultiRoot ? workspaceStore.folders.map((f) => f.name) : undefined
+
+    const prompt = buildWorkstreamRefinementPrompt({
+      workstream,
+      ticket,
+      cards,
+      repos
+    })
+
+    const title = `Refine ${workstream.tag}: ${workstream.name}`
+    chatStore.startNewChat()
+    const conversationId = await chatStore.ensureConversation(title)
+    void layoutStore.showConversationPanel(conversationId)
+
+    const userMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: prompt,
+      displayContent: title,
+      timestamp: new Date().toISOString()
+    }
+    chatStore.addMessage(userMsg)
+    const persisted = await chatStore
+      .persistMessage(conversationId, userMsg)
+      .catch((err: unknown) => {
+        chatStore.reportPersistFailure('saving refinement message')(err)
+        return false
+      })
+    if (persisted === false) {
+      return { status: 'error', message: 'Refinement message could not be saved' }
+    }
+
+    try {
+      if (usesStreamSession(agent, settingsStore)) {
+        const terminalId = `stream:${conversationId}`
+        const streamCwd = await resolveStreamCwd({
+          agent,
+          conversationId,
+          terminalId,
+          fafo: chatStore.fafoFor(conversationId)
+        })
+        await window.api.claudeStreamStart({
+          conversationId,
+          cwd: streamCwd,
+          model: agent.model,
+          effort: effort ?? undefined,
+          brand: agent.brand,
+          agentLabel: agent.label
+        })
+        const session = chatStore.getChatSessionFor(conversationId)
+        session.agentId = agent.id
+        session.brand = agent.brand
+        chatStore.markPersistentStream(conversationId)
+        chatStore.clearSessionEndState(conversationId)
+
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        const sent = await window.api.claudeStreamSendUser(conversationId, prompt)
+        if (!sent) {
+          chatStore.completeAgentMessage(terminalId, false, 'error')
+          notifyError({
+            title: 'Could not start refinement chat',
+            description: 'Agent session rejected the initial refinement prompt.'
+          })
+          return { status: 'error', message: 'Agent session rejected the refinement prompt' }
+        }
+        return { status: 'started', conversationId, terminalId }
+      }
+
+      const tid = await kickoff({
+        agent,
+        prompt,
+        effort,
+        fafo: chatStore.fafoFor(conversationId),
+        userMsgId: userMsg.id
+      })
+      if (!tid) return { status: 'error', message: 'Agent failed to start' }
+      return { status: 'started', conversationId, terminalId: tid }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
+      notifyError({ title: 'Could not start refinement chat', error: err })
+      return { status: 'error', message }
+    }
+  }
+
+  return { kickoff, kickoffCard, refineWorkstreamInChat, resolveStreamCwd }
 }

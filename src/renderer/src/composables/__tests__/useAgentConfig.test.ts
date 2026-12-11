@@ -35,15 +35,25 @@ describe('useAgentConfig', () => {
   })
 
   it('registers the GPT-6 family for both Codex and Cursor', () => {
-    const GPT6 = ['gpt-6-astra', 'gpt-6-astra-pro']
     setActivePinia(createPinia())
 
     const { agents } = useAgentConfig()
     const gpt6 = (prefix: string): (string | undefined)[] =>
       agents.value.filter((a) => a.id.startsWith(prefix)).map((a) => a.model)
 
-    expect(gpt6('codex-gpt-6')).toEqual(GPT6)
-    expect(gpt6('cursor-gpt-6')).toEqual(GPT6)
+    const family = [
+      'gpt-6.3-astra',
+      'gpt-6.2-astra',
+      'gpt-6-astra',
+      'gpt-6-astra-pro',
+      'gpt-6.2-sol',
+      'gpt-6.1-sol',
+      'gpt-6-sol',
+      'gpt-6.1-terra',
+      'gpt-6-luna'
+    ]
+    expect(gpt6('codex-gpt-6')).toEqual(family)
+    expect(gpt6('cursor-gpt-6')).toEqual(family)
   })
 
   it('defaultAgent resolves to chat.defaultModel and never defaults to a metered model', () => {

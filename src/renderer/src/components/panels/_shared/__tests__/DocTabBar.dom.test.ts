@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import DocTabBar from '@renderer/components/panels/_shared/DocTabBar.vue'
+import { PANEL_TABS_UI } from '@renderer/components/panels/_shared/panelTabs'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
 // The doc strip (Wiki, Markdown) is a tablist of tabs only: the close glyph is
@@ -59,5 +60,13 @@ describe('DocTabBar', () => {
     document.querySelector<HTMLElement>('[role="tab"] [title^="Close tab"]')!.click()
     expect(bar.emitted('close')).toEqual([['a']])
     expect(bar.emitted('select')).toBeUndefined()
+  })
+
+  it('scopes all ::before/::after utilities in PANEL_TABS_UI.trigger to active state', () => {
+    const tokens = PANEL_TABS_UI.trigger.split(/\s+/)
+    const unscopedPseudo = tokens.filter(
+      (t) => /(?:^|:)(?:before|after):/.test(t) && !t.startsWith('data-[state=active]:')
+    )
+    expect(unscopedPseudo).toEqual([])
   })
 })

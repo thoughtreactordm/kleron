@@ -14,6 +14,10 @@
 import { Facet } from '@codemirror/state'
 
 export interface DiffActions {
+  /** Move to the next diff chunk. */
+  goToNext(): boolean
+  /** Move to the previous diff chunk. */
+  goToPrev(): boolean
   /** Keep the modified side for the chunk at the cursor. */
   accept(): boolean
   /** Restore the original side for the chunk at the cursor. */

@@ -1,0 +1,42 @@
+{
+  "apiVersion": 3,
+  "id": "workspace-pulse",
+  "name": "Workspace Pulse",
+  "author": "Kleron",
+  "type": "thin",
+  "icon": "i-lucide-activity",
+  "surfaces": ["panel"],
+  "panel": {
+    "title": "Workspace Pulse",
+    "defaultSlot": "right",
+    "minWidth": 300
+  },
+  "commands": [
+    {
+      "id": "refresh-pulse",
+      "title": "Refresh Pulse",
+      "icon": "i-lucide-refresh-cw"
+    },
+    {
+      "id": "draft-standup",
+      "title": "Draft Standup in Chat",
+      "icon": "i-lucide-message-square-text"
+    }
+  ],
+  "backend": {
+    "entry": "backend.cjs",
+    "runtime": "node",
+    "mcp": true,
+    "restartPolicy": "on-failure"
+  },
+  "permissions": {
+    "model.read": ["kleron.card"],
+    "usage.read": true,
+    "chat.draft": true,
+    "delegate.run": {
+      "maxTier": "cheap",
+      "readOnly": true
+    },
+    "backend.process": true
+  }
+}

@@ -164,11 +164,15 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
     toolCalls: cursorToolCalls,
     toolResults: cursorToolResults,
     command: 'agent',
-    args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
+    args: [
+      ...cursorDelegateArgs(params.model, params.cwd),
+      ...(params.shellHook?.args ?? []),
+      ...(params.toolless ? [] : (params.mcpArgs ?? []))
+    ],
     model: params.model,
     stdin: composeCliMessage(params),
     cwd: params.cwd,
-    env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
+    env: { ...params.shellHook?.env, ...params.mcpEnv, CURSOR_CONFIG_DIR: configDir },
     timeoutMs: params.timeoutMs,
     idleTimeoutMs: params.idleTimeoutMs,
     retainLine: retainResultLine,

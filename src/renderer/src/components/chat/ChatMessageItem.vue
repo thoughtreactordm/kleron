@@ -3,11 +3,16 @@
   <div
     v-if="msg.role === 'system' && squadPart"
     :data-message-id="msg.id"
-    class="chat-msg-root py-1"
+    class="chat-msg-root"
+    :class="grouped ? 'pt-0.5 pb-1' : 'py-1'"
   >
     <SquadJobLine
       v-if="squadPart.type === 'squad-job-line'"
       :line="squadPart.line"
+      :familiar="familiar"
+      :grouped="grouped"
+      :steps="jobSteps"
+      :msg="msg"
     />
     <SquadRouteCard
       v-else
@@ -15,6 +20,13 @@
       :outcome="squadPart.outcome"
     />
   </div>
+
+  <!-- A chat card stuck in Verify (WS43-9, K49) -->
+  <VerifyStuckRow
+    v-else-if="msg.role === 'system' && verifyStuckPart"
+    :data-message-id="msg.id"
+    :event="verifyStuckPart.event"
+  />
 
   <!-- System: centered muted -->
   <div
@@ -39,6 +51,7 @@
     :msg="msg"
     :cancelled="stopMark === 'cancelled'"
     :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
+    :user-context="userContext"
     :on-markdown-click="onMarkdownClick"
   />
 
@@ -50,6 +63,9 @@
     :data-message-id="msg.id"
     :msg="msg"
     :stopped="stopMark === 'stopped'"
+    :familiar="familiar"
+    :grouped="grouped"
+    :memory-saved="memorySaved"
     :on-markdown-click="onMarkdownClick"
     @select-choice="(part, key) => emit('selectChoice', part, key)"
     @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
@@ -86,6 +102,10 @@ import type {
   PlanPart
 } from '@renderer/composables/useMessageSegments'
 import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
+import type {
+  SquadJobLine as SquadJobLineData,
+  SquadRosterEntry
+} from '@shared/familiar/squadThread'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import UserMessage from './UserMessage.vue'
 import AgentMessage from './AgentMessage.vue'
@@ -93,12 +113,23 @@ import ChatFileReference from './ChatFileReference.vue'
 import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
 import SquadJobBrief from './squad/SquadJobBrief.vue'
+import VerifyStuckRow from './VerifyStuckRow.vue'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
 const props = defineProps<{
   msg: ChatMessage
   /** A user Stop marker folded onto this message (see `foldStopMarkers`). */
   stopMark?: StopMarkKind
+  /** When inside a Familiar's thread, renders with the Familiar's voice & avatar. */
+  familiar?: SquadRosterEntry | null
+  /** True when this Familiar item continues the previous Familiar item on the same model. */
+  grouped?: boolean
+  /** Chronological steps folded into a single living job row. */
+  jobSteps?: SquadJobLineData[]
+  /** Quiet context label on a user message (e.g. `Steered WS43-12`). */
+  userContext?: string
+  /** True when this Familiar reply compiled a memory via `kleron_squad_remember`. */
+  memorySaved?: boolean
 }>()
 
 type SquadPart = Extract<ChatMessagePart, { type: 'squad-job-line' | 'squad-route' }>
@@ -107,6 +138,12 @@ const squadPart = computed(
   () =>
     props.msg.parts?.find(
       (p): p is SquadPart => p.type === 'squad-job-line' || p.type === 'squad-route'
+    ) ?? null
+)
+const verifyStuckPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'verify-stuck' }> => p.type === 'verify-stuck'
     ) ?? null
 )
 const emit = defineEmits<{

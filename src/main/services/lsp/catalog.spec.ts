@@ -2,8 +2,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { catalogLanguageServers } from './catalog'
-import type { LanguageServerConfig, RegistryOptions } from './serverRegistry'
+import { catalogLanguageServers, hasTailwindInRoot } from './catalog'
+import {
+  resolveArgs,
+  resolveInitializationOptions,
+  type LanguageServerConfig,
+  type RegistryOptions
+} from './serverRegistry'
 
 let root: string
 
@@ -218,7 +223,7 @@ describe('php: intelephense / phpactor', () => {
     makeExecutable(bin, 'phpactor')
 
     const servers = catalogWith()
-    const php = servers.filter((s) => s.languageIds.includes('php'))
+    const php = servers.filter((s) => s.languageIds.includes('php') && !s.optional)
 
     expect(php.length).toBe(1)
     expect(php[0].id).toBe('intelephense')
@@ -229,7 +234,7 @@ describe('php: intelephense / phpactor', () => {
     makeExecutable(bin, 'phpactor')
 
     const servers = catalogWith()
-    const php = servers.filter((s) => s.languageIds.includes('php'))
+    const php = servers.filter((s) => s.languageIds.includes('php') && !s.optional)
 
     expect(php.length).toBe(1)
     expect(php[0].id).toBe('phpactor')
@@ -238,7 +243,7 @@ describe('php: intelephense / phpactor', () => {
 
   it('shows an unavailable reason when neither is found', () => {
     const servers = catalogWith()
-    const php = servers.filter((s) => s.languageIds.includes('php'))
+    const php = servers.filter((s) => s.languageIds.includes('php') && !s.optional)
 
     expect(php.length).toBe(1)
     expect(php[0].unavailableReason).toMatch(/not found/)
@@ -284,6 +289,85 @@ describe('yaml-language-server', () => {
     const yaml = findById(catalogWith(), 'yaml-language-server')
     expect(yaml!.languageIds).toContain('yaml')
     expect(yaml!.args).toEqual(['--stdio'])
+  })
+})
+
+describe('svelteserver', () => {
+  it('serves svelte with --stdio', () => {
+    const svelte = findById(catalogWith(), 'svelteserver')
+    expect(svelte!.languageIds).toEqual(['svelte'])
+    expect(svelte!.args).toEqual(['--stdio'])
+    expect(svelte!.installHint).toBe('npm i -g svelte-language-server')
+  })
+})
+
+describe('astro-ls', () => {
+  it('serves astro with --stdio and resolves typescript.tsdk per root', () => {
+    const astro = findById(catalogWith(), 'astro-ls')
+    expect(astro!.languageIds).toEqual(['astro'])
+    expect(astro!.args).toEqual(['--stdio'])
+
+    const wsRoot = path.join(root, 'astro-app')
+    const tsLib = path.join(wsRoot, 'node_modules', 'typescript', 'lib')
+    fs.mkdirSync(tsLib, { recursive: true })
+    fs.writeFileSync(path.join(tsLib, 'typescript.js'), '')
+
+    expect(resolveInitializationOptions(astro!, wsRoot)).toEqual({
+      typescript: { tsdk: tsLib }
+    })
+  })
+})
+
+describe('tailwindcss-language-server', () => {
+  it('is an optional companion gated on Tailwind presence in the workspace root', () => {
+    const tw = findById(catalogWith(), 'tailwindcss-language-server')
+    expect(tw!.optional).toBe(true)
+    expect(tw!.languageIds).toContain('astro')
+    expect(tw!.languageIds).toContain('svelte')
+    expect(tw!.languageIds).toContain('tsx')
+    expect(tw!.serverLanguageIds).toEqual({ jsx: 'javascriptreact', tsx: 'typescriptreact' })
+
+    const plainDir = path.join(root, 'plain')
+    fs.mkdirSync(plainDir, { recursive: true })
+    expect(tw!.appliesToRoot!(plainDir)).toBe(false)
+
+    const v3Dir = path.join(root, 'tw-v3')
+    fs.mkdirSync(v3Dir, { recursive: true })
+    fs.writeFileSync(path.join(v3Dir, 'tailwind.config.ts'), '')
+    expect(hasTailwindInRoot(v3Dir)).toBe(true)
+
+    const v4Dir = path.join(root, 'tw-v4')
+    fs.mkdirSync(v4Dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(v4Dir, 'package.json'),
+      JSON.stringify({ devDependencies: { '@tailwindcss/vite': '^4.0.0' } })
+    )
+    expect(tw!.appliesToRoot!(v4Dir)).toBe(true)
+  })
+})
+
+describe('ngserver', () => {
+  it('gates on angular.json and passes workspace probe locations', () => {
+    const ng = findById(catalogWith(), 'ngserver')
+    expect(ng!.languageIds).toEqual(['typescript', 'html'])
+
+    const plainDir = path.join(root, 'not-angular')
+    fs.mkdirSync(plainDir, { recursive: true })
+    expect(ng!.appliesToRoot!(plainDir)).toBe(false)
+
+    const ngDir = path.join(root, 'angular-app')
+    fs.mkdirSync(ngDir, { recursive: true })
+    fs.writeFileSync(path.join(ngDir, 'angular.json'), '{}')
+    expect(ng!.appliesToRoot!(ngDir)).toBe(true)
+
+    const probe = path.join(ngDir, 'node_modules')
+    expect(resolveArgs(ng!, ngDir)).toEqual([
+      '--stdio',
+      '--tsProbeLocations',
+      probe,
+      '--ngProbeLocations',
+      probe
+    ])
   })
 })
 

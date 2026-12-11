@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
-import { useKanbanStore } from '../kanban'
+import { UNASSIGNED_WORKSTREAM, useKanbanStore } from '../kanban'
 import { KANBAN_FILTER_UNSET, type KanbanBoardSnapshot, type KanbanCard } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
@@ -79,6 +79,74 @@ describe('kanban board filter', () => {
     expect(ids(kanban.filterBoardCards(cards))).toEqual(['01C'])
   })
 
+  it('matches free-text terms across wave, repo, branch, and ticketKey', async () => {
+    const kanban = await loaded()
+    const phase1Cards = [
+      card('P1', {
+        title: 'API pagination',
+        wave: 'Wave Alpha',
+        repo: 'backend-api',
+        branch: 'feat/PROJ-124-pagination',
+        ticketKey: 'PROJ-124'
+      }),
+      card('P2', {
+        title: 'Web table',
+        wave: 'Wave Beta',
+        repo: 'frontend-web',
+        branch: 'feat/PROJ-125-table',
+        ticketKey: 'PROJ-125'
+      })
+    ]
+    kanban.snapshot = { ...snapshot, cards: phase1Cards }
+
+    kanban.setBoardFilter({ text: 'alpha' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'wave beta' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'frontend-web' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'pagination' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'proj-125' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P2'])
+
+    kanban.setBoardFilter({ text: 'backend-api proj-124' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual(['P1'])
+
+    kanban.setBoardFilter({ text: 'backend-api proj-125' })
+    expect(ids(kanban.filterBoardCards(phase1Cards))).toEqual([])
+  })
+
+  it('fuzzy-matches shorthand and separator-variant queries like w52 and w5/2 without matching unrelated ULIDs', async () => {
+    const kanban = await loaded()
+    const fuzzyCards = [
+      card('01ZZZZZZZZZZZZZZZZZZZZZZZZ', {
+        title: 'Polish scope deck',
+        workstream: 'WS52',
+        workstreamId: 'WS52-3'
+      }),
+      card('01WAAA5AAA2AAAAAAAAAAAAAAA', {
+        title: 'Unrelated billing card',
+        workstream: 'WS10',
+        workstreamId: 'WS10-1'
+      })
+    ]
+    kanban.snapshot = { ...snapshot, cards: fuzzyCards }
+
+    kanban.setBoardFilter({ text: 'w52' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+
+    kanban.setBoardFilter({ text: 'w5/2' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+
+    kanban.setBoardFilter({ text: 'ws52' })
+    expect(ids(kanban.filterBoardCards(fuzzyCards))).toEqual(['01ZZZZZZZZZZZZZZZZZZZZZZZZ'])
+  })
+
   it('ORs values within a facet and ANDs facets together', async () => {
     const kanban = await loaded()
     kanban.setBoardFilter({ priorities: ['high', 'urgent'] })
@@ -143,5 +211,95 @@ describe('kanban board filter', () => {
     expect(kanban.isHiddenByFilter('gone')).toBe(false)
     kanban.clearBoardFilter()
     expect(kanban.isHiddenByFilter('01A')).toBe(false)
+  })
+})
+
+describe('kanban filter-safe selection & scope helpers (WS51-1)', () => {
+  const orderedCards = [
+    card('C1', { title: 'Alpha auth', order: 0, priority: 'high', workstream: 'WS1' }),
+    card('C2', { title: 'Hidden middle', order: 1, priority: 'low', workstream: 'WS2' }),
+    card('C3', { title: 'Beta auth', order: 2, priority: 'high', workstream: 'WS1' }),
+    card('C4', { title: 'Gamma unassigned', order: 3, priority: 'high' })
+  ]
+
+  async function loadedOrdered(): Promise<ReturnType<typeof useKanbanStore>> {
+    const kanban = await loaded()
+    kanban.snapshot = {
+      board: { version: 5, columns: [{ id: 'todo', title: 'To Do', order: 0 }] },
+      cards: orderedCards,
+      checks: { status: 'missing' }
+    }
+    return kanban
+  }
+
+  it('Shift-range select only includes visible cards when a board filter is active', async () => {
+    const kanban = await loadedOrdered()
+    kanban.setBoardFilter({ priorities: ['high'] })
+
+    kanban.selectCard('C1', 'replace')
+    kanban.selectCard('C3', 'range')
+
+    expect([...kanban.selectedCardIds]).toEqual(['C1', 'C3'])
+    expect(kanban.selectedCardIds.has('C2')).toBe(false)
+  })
+
+  it('selectAllInColumn only selects visible cards under active filter and scope', async () => {
+    const kanban = await loadedOrdered()
+    kanban.setBoardFilter({ priorities: ['high'] })
+
+    kanban.selectAllInColumn('todo')
+    expect([...kanban.selectedCardIds]).toEqual(['C1', 'C3', 'C4'])
+    expect(kanban.selectedCardIds.has('C2')).toBe(false)
+
+    // Scoping to WS1 further narrows Select All to visible WS1 cards only.
+    kanban.setActiveScope('WS1')
+    kanban.selectAllInColumn('todo')
+    // Already all selected (C1, C3 were kept after prune) → toggles off, then selects [C1, C3].
+    expect([...kanban.selectedCardIds]).toEqual([])
+    kanban.selectAllInColumn('todo')
+    expect([...kanban.selectedCardIds]).toEqual(['C1', 'C3'])
+  })
+
+  it('prunes newly hidden cards and clears stale anchor when filter or scope changes', async () => {
+    const kanban = await loadedOrdered()
+    kanban.selectAllInColumn('todo')
+    expect([...kanban.selectedCardIds]).toEqual(['C1', 'C2', 'C3', 'C4'])
+    expect(kanban.selectionAnchor).toBe('C4')
+
+    // Narrow filter to low priority: only C2 survives; anchor C4 is hidden and cleared.
+    kanban.setBoardFilter({ priorities: ['low'] })
+    expect([...kanban.selectedCardIds]).toEqual(['C2'])
+    expect(kanban.selectionAnchor).toBeNull()
+
+    // Switch scope to WS1: C2 (in WS2) is pruned too.
+    kanban.clearBoardFilter()
+    kanban.selectCard('C2', 'replace')
+    expect(kanban.selectionAnchor).toBe('C2')
+    kanban.setActiveScope('WS1')
+    expect([...kanban.selectedCardIds]).toEqual([])
+    expect(kanban.selectionAnchor).toBeNull()
+  })
+
+  it('ignores direct selection attempts on hidden cards', async () => {
+    const kanban = await loadedOrdered()
+    kanban.setBoardFilter({ priorities: ['high'] })
+    kanban.selectCard('C2', 'replace')
+    expect(kanban.selectedCardIds.size).toBe(0)
+  })
+
+  it('groups visible cards by workstream and selects only visible cards in a group', async () => {
+    const kanban = await loadedOrdered()
+    kanban.setBoardFilter({ priorities: ['high'] })
+
+    const groups = kanban.visibleGroupsByColumn['todo']
+    expect(groups.map((g) => g.key)).toEqual(['WS1', UNASSIGNED_WORKSTREAM])
+    expect(ids(groups[0].cards)).toEqual(['C1', 'C3'])
+    expect(ids(groups[1].cards)).toEqual(['C4'])
+
+    kanban.selectGroupInColumn('todo', 'WS1')
+    expect([...kanban.selectedCardIds]).toEqual(['C1', 'C3'])
+    // Calling again toggles the group selection off.
+    kanban.selectGroupInColumn('todo', 'WS1')
+    expect([...kanban.selectedCardIds]).toEqual([])
   })
 })

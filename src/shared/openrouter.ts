@@ -15,8 +15,8 @@ export const OPENROUTER_FEATURED_MODELS: readonly string[] = [
   'anthropic/claude-opus-5.5',
   'anthropic/claude-sonnet-5.5',
   // OpenAI
-  'openai/gpt-6-astra',
-  'openai/gpt-6.1-sol',
+  'openai/gpt-6.3-astra',
+  'openai/gpt-6.2-sol',
   'openai/gpt-5.3-codex',
   // Google
   'google/gemini-3.1-pro-preview',

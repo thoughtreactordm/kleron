@@ -14,7 +14,8 @@ interface FakeProc extends EventEmitter {
   env: Record<string, string | undefined>
   stdout: EventEmitter
   stderr: EventEmitter
-  stdin: { write: () => boolean; end: () => void }
+  stdin: { write: (chunk: string) => boolean; end: () => void }
+  stdinText: string
   kill: () => boolean
   exit(): void
 }
@@ -24,14 +25,24 @@ vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   spawn: (_command: string, args: string[], opts?: { env?: FakeProc['env'] }) => {
     const proc = new EventEmitter() as FakeProc
+    const chunks: string[] = []
     Object.assign(proc, {
       args: [...args],
       env: opts?.env ?? {},
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
-      stdin: { write: () => true, end: () => {} },
+      stdin: {
+        write: (chunk: string) => {
+          chunks.push(chunk)
+          return true
+        },
+        end: () => {}
+      },
       kill: () => true,
       exit: () => proc.emit('close', 0, null)
+    })
+    Object.defineProperty(proc, 'stdinText', {
+      get: () => chunks.join('')
     })
     procs.push(proc)
     return proc
@@ -139,7 +150,29 @@ describe('CursorExecSession (WS31-82)', () => {
     procs[0].exit()
     expect(procs).toHaveLength(2)
     expect(procs[1].args.slice(0, 2)).toEqual(['--resume', 'chat-1'])
-    expect(procs[1].args.at(-1)).toBe('Also run the tests.')
+    expect(procs[1].args).not.toContain('Also run the tests.')
+    expect(procs[1].stdinText).toBe('Also run the tests.')
+  })
+
+  it('enforces native Plan mode (--plan without --force) and switches back cleanly', async () => {
+    const session = newSession()
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    await session.start({ conversationId: 'plan-1', cwd })
+
+    expect(session.setPermissionMode('plan-1', 'plan')).toBe(true)
+    session.sendUser('plan-1', 'design the refactor')
+    expect(procs[0].args).toContain('--plan')
+    expect(procs[0].args).toContain('--trust')
+    expect(procs[0].args).not.toContain('--force')
+    expect(procs[0].stdinText).toBe('design the refactor')
+
+    procs[0].exit()
+    expect(session.setPermissionMode('plan-1', 'bypassPermissions')).toBe(true)
+    session.sendUser('plan-1', 'now implement it')
+    expect(procs[1].args).toContain('--force')
+    expect(procs[1].args).not.toContain('--plan')
+
+    expect(session.setPermissionMode('missing-session', 'plan')).toBe(false)
   })
 
   it("starts fresh when Cursor's chat store has no chat for the resume id", async () => {

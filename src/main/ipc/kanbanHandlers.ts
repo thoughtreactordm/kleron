@@ -1,7 +1,23 @@
 import { kanbanService, kanbanServiceFor, releaseCheckoutOnReview } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
-import { getCurrentProjectPath } from '../services/projectState'
-import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
+import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
+import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { checkRunner, checkoutDirOf } from '../services/checks'
+import { broadcast } from '../services/windowBroadcast'
+import { migrateBoardToLocal, probeKanbanGitStatus } from '../util/workspaceFiles'
+import type {
+  KanbanCardCreate,
+  KanbanCardUpdate,
+  KanbanInitOptions,
+  KanbanMigrateToLocalInput
+} from '../../shared/kanban'
+import {
+  summarizeRun,
+  type CheckRunStart,
+  type CheckRunsSnapshot,
+  type VerifyStuckInput
+} from '../../shared/checks'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -13,10 +29,16 @@ import { handleIpc } from './typedIpc'
 export function maybeAutoInitKanban(root: string): void {
   try {
     if (settingsService.get('kanban.enabled') && settingsService.get('kanban.autoInitBoard')) {
-      kanbanServiceFor(root).init()
+      const storage = settingsService.get('kanban.defaultBoardStorage')
+      kanbanServiceFor(root)
+        .init({ storage })
+        .catch((err: unknown) => {
+          // Opening the space goes on; the board is made on its first write instead.
+          console.warn('[kanban:auto-init] could not create the board', { root }, err)
+        })
     }
   } catch {
-    // No project open, unreadable settings, or a write failure — ignore.
+    // Unreadable settings — ignore.
   }
 }
 
@@ -28,7 +50,7 @@ export function maybeAutoInitKanban(root: string): void {
 export function registerKanbanHandlers(): void {
   handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
 
-  handleIpc('kanban:init', () => kanbanService.init())
+  handleIpc('kanban:init', (_event, options?: KanbanInitOptions) => kanbanService.init(options))
 
   // A root reads that project's board (Familiar's directive form, for its access's project).
   handleIpc('kanban:getBoard', (_event, root?: string) =>
@@ -45,13 +67,79 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  handleIpc('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) =>
-    releaseCheckoutOnReview(kanbanService.updateCard(taskId, patch), getCurrentProjectPath())
+  // Moving a card into In Review runs checks in-place when checks.json exists (V11);
+  // without checks, the chat checkout releases immediately.
+  handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
+    const root = getCurrentProjectPath()
+    const previousStatus = (await kanbanService.getCard(taskId))?.status
+    const card = await kanbanService.updateCard(taskId, patch)
+    if (
+      card.status === 'in-review' &&
+      previousStatus !== 'in-review' &&
+      verifyFlow.verifies(root)
+    ) {
+      return startVerifyOnEntry(card, previousStatus, root)
+    }
+    return releaseCheckoutOnReview(card, root)
+  })
+
+  handleIpc('kanban:moveCard', async (_event, taskId: string, status: string, order?: number) => {
+    const root = getCurrentProjectPath()
+    const previousStatus = (await kanbanService.getCard(taskId))?.status
+    const card = await kanbanService.moveCard(taskId, status, order)
+    if (
+      card.status === 'in-review' &&
+      previousStatus !== 'in-review' &&
+      verifyFlow.verifies(root)
+    ) {
+      return startVerifyOnEntry(card, previousStatus, root)
+    }
+    return releaseCheckoutOnReview(card, root)
+  })
+
+  // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
+  handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
+    verifyFlow.resolveStuck(input)
   )
 
-  handleIpc('kanban:moveCard', (_event, taskId: string, status: string, order?: number) =>
-    releaseCheckoutOnReview(kanbanService.moveCard(taskId, status, order), getCurrentProjectPath())
-  )
+  // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
+  checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
+
+  handleIpc('checks:run', async (_event, start: CheckRunStart) => {
+    const pmRoot = start.pmRoot ?? getPmRoot()
+    if (!pmRoot) throw new Error('Open a project first.')
+    if (start.cardId && !start.checks?.length && verifyFlow.verifies(pmRoot)) {
+      const card = await kanbanServiceFor(pmRoot).getCard(start.cardId)
+      if (card?.status === 'in-review') {
+        const settled = verifyFlow.start(pmRoot, start.cardId)
+        if (settled) await settled
+        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
+        if (latest) return summarizeRun(latest)
+        if (verifyFlow.isDeferred(pmRoot, start.cardId)) {
+          throw new Error('Checks will run automatically when the Familiar finishes its turn.')
+        }
+      }
+    }
+    const run = await checkRunner.run({
+      pmRoot,
+      dir: start.dir ?? checkoutDirOf(pmRoot),
+      ...(start.cardId ? { cardId: start.cardId } : {}),
+      only: start.checks
+    })
+    return summarizeRun(run)
+  })
+
+  handleIpc('checks:latest', (_event, pmRoot: string, dir: string | null): CheckRunsSnapshot => {
+    const latest = checkRunner.latest(pmRoot, dir)
+    return {
+      pmRoot,
+      hasChecks: hasChecksFile(pmRoot),
+      cards: latest.cards.map(summarizeRun),
+      dir: latest.dir ? summarizeRun(latest.dir) : null
+    }
+  })
+
+  handleIpc('checks:log', (_event, pmRoot: string, runId: string) => checkRunner.log(pmRoot, runId))
 
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
@@ -59,4 +147,57 @@ export function registerKanbanHandlers(): void {
 
   // Return the absolute path to a card file so the renderer can open it externally.
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
+
+  // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
+  handleIpc('kanban:getChecksSuggestion', () => {
+    const root = getPmRoot()
+    if (!root || !settingsService.get('kanban.suggestChecks')) return null
+    if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    return suggestChecks(root)
+  })
+
+  handleIpc('kanban:setUpChecks', () => {
+    const root = getPmRoot()
+    if (!root) throw new Error('No project is open in Kleron.')
+    writeSuggestedChecks(root)
+    return kanbanService.getBoard()
+  })
+
+  handleIpc('kanban:dismissChecksSuggestion', () => {
+    const root = getPmRoot()
+    if (!root) return
+    const dismissed = settingsService.get('kanban.checksSuggestionDismissed')
+    if (!dismissed.includes(root)) {
+      settingsService.set('kanban.checksSuggestionDismissed', [...dismissed, root])
+    }
+  })
+
+  // Local / gitignored board (WS50-2, spec-kanban-v2 V6): status probe, opt-in migration, dismiss.
+  handleIpc('kanban:getStorageStatus', async () => {
+    const root = getPmRoot()
+    if (!root) {
+      return { inGitRepo: false, trackedFiles: [], excludedBy: null, offerMigration: false }
+    }
+    const status = await probeKanbanGitStatus(root)
+    const dismissed = settingsService.get('kanban.localBoardBannerDismissed').includes(root)
+    return {
+      ...status,
+      offerMigration: status.inGitRepo && status.trackedFiles.length > 0 && !dismissed
+    }
+  })
+
+  handleIpc('kanban:migrateToLocal', async (_event, input: KanbanMigrateToLocalInput) => {
+    const root = getPmRoot()
+    if (!root) throw new Error('No project is open in Kleron.')
+    return migrateBoardToLocal(root, input)
+  })
+
+  handleIpc('kanban:dismissLocalBoardBanner', () => {
+    const root = getPmRoot()
+    if (!root) return
+    const dismissed = settingsService.get('kanban.localBoardBannerDismissed')
+    if (!dismissed.includes(root)) {
+      settingsService.set('kanban.localBoardBannerDismissed', [...dismissed, root])
+    }
+  })
 }

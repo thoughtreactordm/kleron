@@ -169,7 +169,7 @@ export class SettingsService extends EventEmitter {
   /** Read settings.json from disk and merge with defaults. */
   load(): void {
     const raw = readJsonFile(this.filePath)
-    // Read before the migration drops the old brief's keys; the squad moves it into Cid's file.
+    // Read before the migration drops the old brief's keys; the squad moves it into Orin's file.
     // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
     this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
     const migrated = migrateStoredSettings(raw)
@@ -193,7 +193,7 @@ export class SettingsService extends EventEmitter {
 
   /**
    * The old Familiar's brief schedule found on load (WS37-15), once: the squad
-   * writes it into Cid's file, and settings.json no longer holds it.
+   * writes it into Orin's file, and settings.json no longer holds it.
    */
   takeLegacyBriefSchedule(): string | null {
     const schedule = this.legacyBrief

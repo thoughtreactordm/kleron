@@ -60,43 +60,43 @@ describe('WikiService', () => {
   // ── CRUD ─────────────────────────────────────────────────────────────────────
 
   describe('create', () => {
-    it('lazily creates the vault on first write (not on read)', () => {
-      expect(svc.isInitialized()).toBe(false)
-      expect(svc.list()).toEqual([])
-      expect(svc.read('anything')).toBeNull()
-      expect(svc.isInitialized()).toBe(false)
+    it('lazily creates the vault on first write (not on read)', async () => {
+      expect(await svc.isInitialized()).toBe(false)
+      expect(await svc.list()).toEqual([])
+      expect(await svc.read('anything')).toBeNull()
+      expect(await svc.isInitialized()).toBe(false)
 
-      const doc = svc.create({ title: 'Architecture' })
-      expect(svc.isInitialized()).toBe(true)
+      const doc = await svc.create({ title: 'Architecture' })
+      expect(await svc.isInitialized()).toBe(true)
       expect(doc.name).toBe('architecture')
       expect(docFiles()).toEqual(['architecture.md'])
     })
 
-    it('slugifies the title into the filename', () => {
-      const doc = svc.create({ title: 'Hello World! Notes' })
+    it('slugifies the title into the filename', async () => {
+      const doc = await svc.create({ title: 'Hello World! Notes' })
       expect(doc.name).toBe('hello-world-notes')
     })
 
-    it('round-trips title + body + timestamps', () => {
-      const created = svc.create({ title: 'Spec', body: 'Some **markdown** here.' })
-      const fetched = svc.read('spec')
+    it('round-trips title + body + timestamps', async () => {
+      const created = await svc.create({ title: 'Spec', body: 'Some **markdown** here.' })
+      const fetched = await svc.read('spec')
       expect(fetched).not.toBeNull()
       expect(fetched!.title).toBe('Spec')
       expect(fetched!.body).toBe('Some **markdown** here.')
       expect(fetched!.created).toBe(created.created)
     })
 
-    it('rejects an empty title', () => {
-      expect(() => svc.create({ title: '   ' })).toThrow(/title is required/)
+    it('rejects an empty title', async () => {
+      await expect(svc.create({ title: '   ' })).rejects.toThrow(/title is required/)
     })
 
-    it('rejects a duplicate name', () => {
-      svc.create({ title: 'Notes' })
-      expect(() => svc.create({ title: 'Notes' })).toThrow(/already exists/)
+    it('rejects a duplicate name', async () => {
+      await svc.create({ title: 'Notes' })
+      await expect(svc.create({ title: 'Notes' })).rejects.toThrow(/already exists/)
     })
 
-    it('keeps a given created time and foreign keys, never overriding its own', () => {
-      svc.create({
+    it('keeps a given created time and foreign keys, never overriding its own', async () => {
+      await svc.create({
         title: 'Promoted',
         created: '2026-01-02T03:04:05.000Z',
         extra: { tags: ['a', 'b'], status: 'draft', title: 'ignored' }
@@ -106,15 +106,15 @@ describe('WikiService', () => {
       expect(data.created).toBe('2026-01-02T03:04:05.000Z')
       expect(data.tags).toEqual(['a', 'b'])
       expect(data.status).toBe('draft')
-      expect(svc.read('promoted')?.extra).toEqual({ tags: ['a', 'b'], status: 'draft' })
+      expect((await svc.read('promoted'))?.extra).toEqual({ tags: ['a', 'b'], status: 'draft' })
     })
   })
 
   describe('update', () => {
     it('patches title/body and bumps updated without renaming the file', async () => {
-      const doc = svc.create({ title: 'Original', body: 'keep' })
+      const doc = await svc.create({ title: 'Original', body: 'keep' })
       await wait()
-      const updated = svc.update('original', { title: 'Renamed Title' })
+      const updated = await svc.update('original', { title: 'Renamed Title' })
       expect(updated.name).toBe('original') // filename is immutable
       expect(updated.title).toBe('Renamed Title')
       expect(updated.body).toBe('keep')
@@ -122,86 +122,86 @@ describe('WikiService', () => {
       expect(docFiles()).toEqual(['original.md'])
     })
 
-    it('throws on a missing doc', () => {
-      expect(() => svc.update('ghost', { body: 'x' })).toThrow(/No wiki document/)
+    it('throws on a missing doc', async () => {
+      await expect(svc.update('ghost', { body: 'x' })).rejects.toThrow(/No wiki document/)
     })
   })
 
   describe('personal folder', () => {
     const ignoreFile = (): string => path.join(vaultDir(), 'personal', '.gitignore')
 
-    it('ignores itself in git on the first doc written there', () => {
-      svc.create({ title: 'Quiz log', name: 'personal/rydia-quiz-log' })
+    it('ignores itself in git on the first doc written there', async () => {
+      await svc.create({ title: 'Quiz log', name: 'personal/sage-quiz-log' })
       expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*\n')
-      expect(svc.read('personal/rydia-quiz-log')?.title).toBe('Quiz log')
-      expect(svc.list().map((d) => d.name)).toEqual(['personal/rydia-quiz-log'])
+      expect((await svc.read('personal/sage-quiz-log'))?.title).toBe('Quiz log')
+      expect((await svc.list()).map((d) => d.name)).toEqual(['personal/sage-quiz-log'])
     })
 
-    it('puts the ignore file back on an update and keeps an edited one', () => {
-      svc.create({ title: 'Quiz log', name: 'personal/log' })
+    it('puts the ignore file back on an update and keeps an edited one', async () => {
+      await svc.create({ title: 'Quiz log', name: 'personal/log' })
       fs.rmSync(ignoreFile())
-      svc.update('personal/log', { body: 'one' })
+      await svc.update('personal/log', { body: 'one' })
       expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*\n')
       fs.writeFileSync(ignoreFile(), '*.md\n')
-      svc.update('personal/log', { body: 'two' })
+      await svc.update('personal/log', { body: 'two' })
       expect(fs.readFileSync(ignoreFile(), 'utf8')).toBe('*.md\n')
     })
 
-    it('leaves other folders alone', () => {
-      svc.create({ title: 'Setup', name: 'notes/setup' })
+    it('leaves other folders alone', async () => {
+      await svc.create({ title: 'Setup', name: 'notes/setup' })
       expect(fs.existsSync(path.join(vaultDir(), 'notes', '.gitignore'))).toBe(false)
       expect(fs.existsSync(ignoreFile())).toBe(false)
     })
   })
 
   describe('delete', () => {
-    it('removes the file and returns true', () => {
-      svc.create({ title: 'Doomed' })
-      expect(svc.delete('doomed')).toBe(true)
+    it('removes the file and returns true', async () => {
+      await svc.create({ title: 'Doomed' })
+      expect(await svc.delete('doomed')).toBe(true)
       expect(docFiles()).toHaveLength(0)
-      expect(svc.read('doomed')).toBeNull()
+      expect(await svc.read('doomed')).toBeNull()
     })
 
-    it('returns false for a missing doc', () => {
-      svc.create({ title: 'Exists' })
-      expect(svc.delete('missing')).toBe(false)
+    it('returns false for a missing doc', async () => {
+      await svc.create({ title: 'Exists' })
+      expect(await svc.delete('missing')).toBe(false)
     })
 
-    it('soft-deletes into .arch/ when archive is enabled', () => {
-      svc.create({ title: 'Keeper' })
+    it('soft-deletes into .arch/ when archive is enabled', async () => {
+      await svc.create({ title: 'Keeper' })
       const archDir = path.join(vaultDir(), '.arch')
 
-      expect(svc.delete('keeper', { archive: true })).toBe(true)
+      expect(await svc.delete('keeper', { archive: true })).toBe(true)
       // Gone from the vault + index…
       expect(docFiles()).toHaveLength(0)
-      expect(svc.read('keeper')).toBeNull()
-      expect(svc.list()).toHaveLength(0)
+      expect(await svc.read('keeper')).toBeNull()
+      expect(await svc.list()).toHaveLength(0)
       // …but preserved under .arch/.
       expect(fs.readdirSync(archDir)).toEqual(['keeper.md'])
     })
   })
 
   describe('foreign frontmatter preservation', () => {
-    it('preserves unknown frontmatter keys across an update', () => {
-      svc.create({ title: 'Obsidian doc' })
+    it('preserves unknown frontmatter keys across an update', async () => {
+      await svc.create({ title: 'Obsidian doc' })
       const file = docPath('obsidian-doc')
       const parsed = parseFrontmatter(fs.readFileSync(file, 'utf8'))
       parsed.data.tags = ['wiki', 'note']
       parsed.data.cssclass = 'pretty'
       fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
 
-      svc.update('obsidian-doc', { body: 'new body' })
+      await svc.update('obsidian-doc', { body: 'new body' })
       const after = parseFrontmatter(fs.readFileSync(file, 'utf8')).data
       expect(after.tags).toEqual(['wiki', 'note'])
       expect(after.cssclass).toBe('pretty')
-      expect(svc.read('obsidian-doc')!.extra.tags).toEqual(['wiki', 'note'])
+      expect((await svc.read('obsidian-doc'))!.extra.tags).toEqual(['wiki', 'note'])
     })
   })
 
   describe('atomic writes', () => {
-    it('leaves no temp files behind', () => {
-      svc.create({ title: 'A' })
-      svc.create({ title: 'B' })
+    it('leaves no temp files behind', async () => {
+      await svc.create({ title: 'A' })
+      await svc.create({ title: 'B' })
       expect(fs.readdirSync(vaultDir()).every((f) => f.endsWith('.md'))).toBe(true)
     })
   })
@@ -209,15 +209,17 @@ describe('WikiService', () => {
   // ── Path-traversal guard ──────────────────────────────────────────────────────
 
   describe('path-traversal rejection', () => {
-    it('rejects names that escape the vault on read/create/update', () => {
-      expect(() => svc.read('../../etc/passwd')).toThrow(/escapes the vault/)
-      expect(() => svc.create({ title: 'Evil', name: '../escape' })).toThrow(/escapes the vault/)
-      svc.create({ title: 'Safe' })
-      expect(() => svc.update('../../outside', { body: 'x' })).toThrow(/escapes the vault/)
+    it('rejects names that escape the vault on read/create/update', async () => {
+      await expect(svc.read('../../etc/passwd')).rejects.toThrow(/escapes the vault/)
+      await expect(svc.create({ title: 'Evil', name: '../escape' })).rejects.toThrow(
+        /escapes the vault/
+      )
+      await svc.create({ title: 'Safe' })
+      await expect(svc.update('../../outside', { body: 'x' })).rejects.toThrow(/escapes the vault/)
     })
 
-    it('does not write outside the vault', () => {
-      expect(() => svc.create({ title: 'Evil', name: '../../pwned' })).toThrow()
+    it('does not write outside the vault', async () => {
+      await expect(svc.create({ title: 'Evil', name: '../../pwned' })).rejects.toThrow()
       expect(fs.existsSync(path.join(tmp, 'pwned.md'))).toBe(false)
     })
   })
@@ -225,13 +227,13 @@ describe('WikiService', () => {
   // ── Link extraction ───────────────────────────────────────────────────────────
 
   describe('link index — extraction', () => {
-    it('extracts alias and heading link forms from a doc body', () => {
-      svc.create({ title: 'Target' })
-      svc.create({
+    it('extracts alias and heading link forms from a doc body', async () => {
+      await svc.create({ title: 'Target' })
+      await svc.create({
         title: 'Source',
         body: 'Links to [[target|the target]] and [[target#section]].'
       })
-      const backlinks = svc.getBacklinks('target')
+      const backlinks = await svc.getBacklinks('target')
       expect(backlinks).toHaveLength(1)
       expect(backlinks[0].source.name).toBe('source')
       expect(backlinks[0].links.map((l) => l.alias)).toEqual(['the target', undefined])
@@ -242,82 +244,82 @@ describe('WikiService', () => {
   // ── Resolution precedence ─────────────────────────────────────────────────────
 
   describe('link resolution — precedence tiers', () => {
-    it('tier 1: resolves a wiki filename', () => {
-      svc.create({ title: 'Architecture' })
-      const res = svc.resolveLink('architecture')
+    it('tier 1: resolves a wiki filename', async () => {
+      await svc.create({ title: 'Architecture' })
+      const res = await svc.resolveLink('architecture')
       expect(res.status).toBe('wiki')
       expect(res.via).toBe('wiki-filename')
       expect(res.target!.name).toBe('architecture')
     })
 
-    it('tier 1: resolves a wiki doc by its title form (caps + spaces → filename)', () => {
+    it('tier 1: resolves a wiki doc by its title form (caps + spaces → filename)', async () => {
       // `[[Kleron Overview]]` must resolve to the doc whose filename base is
       // `kleron-overview`: the link target and the name normalize to one key.
       // This is the shared normalization the renderer's styling mirror also uses
       // (regression: title-form links rendered red/"Create" when the two drifted).
-      svc.create({ title: 'Kleron Overview' })
-      const res = svc.resolveLink('Kleron Overview')
+      await svc.create({ title: 'Kleron Overview' })
+      const res = await svc.resolveLink('Kleron Overview')
       expect(res.status).toBe('wiki')
       expect(res.via).toBe('wiki-filename')
       expect(res.target!.name).toBe('kleron-overview')
     })
 
-    it('tier 2: resolves a card filename', () => {
-      const card = kanban.createCard({ title: 'Build the engine' })
-      const file = path.basename(kanban.getCardPath(card.taskId)!, '.md')
+    it('tier 2: resolves a card filename', async () => {
+      const card = await kanban.createCard({ title: 'Build the engine' })
+      const file = path.basename((await kanban.getCardPath(card.taskId))!, '.md')
       svc.invalidate()
-      const res = svc.resolveLink(file)
+      const res = await svc.resolveLink(file)
       expect(res.status).toBe('card')
       expect(res.via).toBe('card-filename')
       expect(res.target!.taskId).toBe(card.taskId)
     })
 
-    it('tier 3: resolves a card title', () => {
-      const card = kanban.createCard({ title: 'Wire up search' })
+    it('tier 3: resolves a card title', async () => {
+      const card = await kanban.createCard({ title: 'Wire up search' })
       svc.invalidate()
-      const res = svc.resolveLink('Wire up search')
+      const res = await svc.resolveLink('Wire up search')
       expect(res.status).toBe('card')
       expect(res.via).toBe('card-title')
       expect(res.target!.taskId).toBe(card.taskId)
     })
 
-    it('tier 4: ULID-prefix fallback survives a title rename', () => {
-      const card = kanban.createCard({ title: 'First Title' })
-      kanban.updateCard(card.taskId, { title: 'Completely Different' })
+    it('tier 4: ULID-prefix fallback survives a title rename', async () => {
+      const card = await kanban.createCard({ title: 'First Title' })
+      await kanban.updateCard(card.taskId, { title: 'Completely Different' })
       svc.invalidate()
       // The old title no longer resolves...
-      expect(svc.resolveLink('First Title').status).toBe('broken')
+      expect((await svc.resolveLink('First Title')).status).toBe('broken')
       // ...but the ULID still does.
-      const res = svc.resolveLink(card.taskId)
+      const res = await svc.resolveLink(card.taskId)
       expect(res.status).toBe('card')
       expect(res.via).toBe('ulid-prefix')
       expect(res.target!.taskId).toBe(card.taskId)
     })
 
-    it('returns broken for an unknown target', () => {
-      svc.create({ title: 'Lonely' })
-      const res = svc.resolveLink('does-not-exist')
+    it('returns broken for an unknown target', async () => {
+      await svc.create({ title: 'Lonely' })
+      const res = await svc.resolveLink('does-not-exist')
       expect(res.status).toBe('broken')
       expect(res.target).toBeNull()
     })
   })
 
   describe('link resolution — collisions', () => {
-    it('prefers a wiki doc over a board card (wiki > board)', () => {
-      kanban.createCard({ title: 'Glossary' })
-      svc.create({ title: 'Glossary' })
+    it('prefers a wiki doc over a board card (wiki > board)', async () => {
+      await kanban.createCard({ title: 'Glossary' })
+      await svc.create({ title: 'Glossary' })
       svc.invalidate()
-      const res = svc.resolveLink('glossary')
+      const res = await svc.resolveLink('glossary')
       expect(res.status).toBe('wiki')
       expect(res.via).toBe('wiki-filename')
     })
 
     it('prefers the newest card when two share a title, surfacing ambiguity', async () => {
-      const older = kanban.createCard({ title: 'Duplicate' })
+      const older = await kanban.createCard({ title: 'Duplicate' })
       await wait()
-      const newer = kanban.createCard({ title: 'Duplicate' })
+      const newer = await kanban.createCard({ title: 'Duplicate' })
       svc.invalidate()
-      const res = svc.resolveLink('Duplicate')
+      const res = await svc.resolveLink('Duplicate')
       expect(res.target!.taskId).toBe(newer.taskId)
       expect(res.ambiguous).toHaveLength(1)
       expect(res.ambiguous![0].taskId).toBe(older.taskId)
@@ -327,31 +329,31 @@ describe('WikiService', () => {
   // ── Backlinks across wiki + board ──────────────────────────────────────────────
 
   describe('backlinks', () => {
-    it('collects backlinks from both wiki docs and board cards', () => {
-      const target = svc.create({ title: 'Hub' })
-      svc.create({ title: 'Doc Link', body: 'See [[hub]].' })
-      kanban.createCard({ title: 'Card Link', body: 'Depends on [[hub]].' })
+    it('collects backlinks from both wiki docs and board cards', async () => {
+      const target = await svc.create({ title: 'Hub' })
+      await svc.create({ title: 'Doc Link', body: 'See [[hub]].' })
+      await kanban.createCard({ title: 'Card Link', body: 'Depends on [[hub]].' })
       svc.invalidate()
 
-      const backlinks = svc.getBacklinks(target.name)
+      const backlinks = await svc.getBacklinks(target.name)
       const kinds = backlinks.map((b) => b.source.kind).sort()
       expect(kinds).toEqual(['card', 'wiki'])
     })
 
-    it('returns no backlinks for an unlinked doc', () => {
-      svc.create({ title: 'Island' })
-      expect(svc.getBacklinks('island')).toEqual([])
+    it('returns no backlinks for an unlinked doc', async () => {
+      await svc.create({ title: 'Island' })
+      expect(await svc.getBacklinks('island')).toEqual([])
     })
   })
 
   // ── Full link map ───────────────────────────────────────────────────────────────
 
   describe('buildLinkIndex', () => {
-    it('produces forward, reverse and broken maps', () => {
-      const a = svc.create({ title: 'A', body: 'go to [[b]] and [[ghost]]' })
-      const b = svc.create({ title: 'B' })
+    it('produces forward, reverse and broken maps', async () => {
+      const a = await svc.create({ title: 'A', body: 'go to [[b]] and [[ghost]]' })
+      const b = await svc.create({ title: 'B' })
       svc.invalidate()
-      const index = svc.buildLinkIndex()
+      const index = await svc.buildLinkIndex()
 
       const aId = `wiki:${a.name}`
       const bId = `wiki:${b.name}`
@@ -364,11 +366,11 @@ describe('WikiService', () => {
   // ── Incremental index update ───────────────────────────────────────────────────
 
   describe('incremental index update', () => {
-    it('reflects a single new file via indexFile without a full rebuild', () => {
-      svc.create({ title: 'Source', body: 'points at [[late]]' })
+    it('reflects a single new file via indexFile without a full rebuild', async () => {
+      await svc.create({ title: 'Source', body: 'points at [[late]]' })
       // Build the index while the target is still missing → broken.
-      expect(svc.resolveLink('late').status).toBe('broken')
-      expect(svc.getBacklinks('late')).toEqual([])
+      expect((await svc.resolveLink('late')).status).toBe('broken')
+      expect(await svc.getBacklinks('late')).toEqual([])
 
       // Simulate an external (agent/Obsidian) write the watcher observes.
       const file = docPath('late')
@@ -376,53 +378,53 @@ describe('WikiService', () => {
         file,
         stringifyFrontmatter('\n', { title: 'Late', created: 'x', updated: 'x' })
       )
-      svc.indexFile(file)
+      await svc.indexFile(file)
 
       // The single-file update is reflected without invalidating the whole cache.
-      const res = svc.resolveLink('late')
+      const res = await svc.resolveLink('late')
       expect(res.status).toBe('wiki')
-      expect(svc.getBacklinks('late').map((bl) => bl.source.name)).toEqual(['source'])
+      expect((await svc.getBacklinks('late')).map((bl) => bl.source.name)).toEqual(['source'])
     })
 
-    it('drops a node from the index when its file is removed', () => {
-      svc.create({ title: 'Temp' })
-      expect(svc.resolveLink('temp').status).toBe('wiki')
+    it('drops a node from the index when its file is removed', async () => {
+      await svc.create({ title: 'Temp' })
+      expect((await svc.resolveLink('temp')).status).toBe('wiki')
       const file = docPath('temp')
       fs.unlinkSync(file)
-      svc.indexFile(file)
-      expect(svc.resolveLink('temp').status).toBe('broken')
+      await svc.indexFile(file)
+      expect((await svc.resolveLink('temp')).status).toBe('broken')
     })
   })
 
   // ── Search ───────────────────────────────────────────────────────────────────────
 
   describe('search', () => {
-    it('scores title matches above body matches and returns excerpts', () => {
-      svc.create({ title: 'Caching Strategy', body: 'A note about nothing in particular.' })
-      svc.create({
+    it('scores title matches above body matches and returns excerpts', async () => {
+      await svc.create({ title: 'Caching Strategy', body: 'A note about nothing in particular.' })
+      await svc.create({
         title: 'Random Notes',
         body: 'We discuss caching at length here, caching twice.'
       })
 
-      const results = svc.search('caching')
+      const results = await svc.search('caching')
       expect(results.map((r) => r.title)).toEqual(['Caching Strategy', 'Random Notes'])
       expect(results[1].excerpt).toContain('caching')
     })
 
-    it('returns nothing for an empty query', () => {
-      svc.create({ title: 'Anything' })
-      expect(svc.search('   ')).toEqual([])
+    it('returns nothing for an empty query', async () => {
+      await svc.create({ title: 'Anything' })
+      expect(await svc.search('   ')).toEqual([])
     })
   })
 
   // ── Autocomplete index ─────────────────────────────────────────────────────────
 
   describe('getIndex', () => {
-    it('lists both wiki docs and board cards as { name, title, kind }', () => {
-      svc.create({ title: 'Doc One' })
-      kanban.createCard({ title: 'Card One' })
+    it('lists both wiki docs and board cards as { name, title, kind }', async () => {
+      await svc.create({ title: 'Doc One' })
+      await kanban.createCard({ title: 'Card One' })
       svc.invalidate()
-      const index = svc.getIndex()
+      const index = await svc.getIndex()
       const kinds = new Set(index.map((e) => e.kind))
       expect(kinds).toEqual(new Set(['wiki', 'card']))
       expect(index.some((e) => e.kind === 'wiki' && e.name === 'doc-one')).toBe(true)
@@ -452,28 +454,29 @@ describe('WikiService link caches keyed by root (WS35-10)', () => {
     fs.writeFileSync(file, `---\ntitle: ${name}\n---\nbody\n`)
     return file
   }
-  const names = (svc: WikiService): string[] => svc.getIndex().map((n) => n.name)
+  const names = async (svc: WikiService): Promise<string[]> =>
+    (await svc.getIndex()).map((n) => n.name)
 
-  it('shares a watched root cache across instances bound to it', () => {
+  it('shares a watched root cache across instances bound to it', async () => {
     shareLinkCache(a)
     writeDoc(a, 'one')
     const singleton = new WikiService(() => a)
     const bound = new WikiService(() => a)
-    expect(names(singleton)).toEqual(['one'])
+    expect(await names(singleton)).toEqual(['one'])
 
     // The watcher's incremental update on one instance reaches the other.
     const two = writeDoc(a, 'two')
-    bound.indexFile(two)
-    expect(names(singleton).sort()).toEqual(['one', 'two'])
+    await bound.indexFile(two)
+    expect((await names(singleton)).sort()).toEqual(['one', 'two'])
   })
 
-  it('never serves one root index for another root', () => {
+  it('never serves one root index for another root', async () => {
     writeDoc(a, 'in-a')
     writeDoc(b, 'in-b')
     let root = a
     const visible = new WikiService(() => root)
-    expect(names(visible)).toEqual(['in-a'])
+    expect(await names(visible)).toEqual(['in-a'])
     root = b
-    expect(names(visible)).toEqual(['in-b'])
+    expect(await names(visible)).toEqual(['in-b'])
   })
 })

@@ -10,6 +10,8 @@
           :expression="expression"
           :size="28"
           :badge="false"
+          :gaze="170"
+          :seed="familiar.id"
         />
         <div class="min-w-0">
           <div class="type-item-title truncate">{{ familiar.name }}</div>
@@ -36,21 +38,48 @@
       <span class="type-supporting min-w-0 flex-1 text-default">{{ banner.text }}</span>
     </div>
 
+    <div
+      v-if="parkedCount > 0"
+      class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
+    >
+      <UIcon
+        name="i-lucide-circle-pause"
+        class="size-3.5 shrink-0 text-warning"
+      />
+      <span class="type-supporting min-w-0 flex-1 text-default">
+        {{ parkedCount === 1 ? '1 job parked' : `${parkedCount} jobs parked` }}
+      </span>
+      <UButton
+        label="Clear"
+        size="xs"
+        color="warning"
+        variant="soft"
+        :loading="clearingParked"
+        @click="clearParked"
+      />
+    </div>
+
     <ul
-      v-if="status?.asks.length"
+      v-if="visibleAskRows.length"
       class="flex flex-col gap-1"
       aria-label="Needs you"
     >
       <li
-        v-for="ask in status.asks"
-        :key="ask.id"
+        v-for="row in visibleAskRows"
+        :key="row.key"
         class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
       >
         <UIcon
           name="i-lucide-circle-alert"
           class="mt-0.5 size-3.5 shrink-0 text-warning"
         />
-        <span class="type-supporting min-w-0 flex-1">{{ ask.label }}</span>
+        <span class="type-supporting min-w-0 flex-1">{{ row.label }}</span>
+      </li>
+      <li
+        v-if="overflowAskCount > 0"
+        class="type-micro px-2 text-muted"
+      >
+        +{{ overflowAskCount }} more in Needs you
       </li>
     </ul>
 
@@ -115,13 +144,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { batchSummary, groupAsks } from '@shared/familiar/squadAskBatch'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   familiar: SquadRosterEntry
@@ -132,6 +164,47 @@ const props = defineProps<{
 }>()
 
 const chat = useChatStore()
+const squad = useSquadStatusStore()
+const parkedCount = computed(() => squad.parkedFor(props.familiar.id).length)
+const clearingParked = ref(false)
+
+/** Max ask summary rows shown in the hover peek before "+N more in Needs you" (SH8). */
+const MAX_PEEK_ASKS = 3
+
+const groupedAskRows = computed((): { key: string; label: string }[] => {
+  const views = squad.asks.filter((a) => a.familiar?.id === props.familiar.id)
+  if (views.length) {
+    return groupAsks(views, (a) => ({
+      familiar: a.familiar?.id ?? null,
+      ask: a.ask,
+      jobState: a.job?.state ?? null
+    })).map((entry) =>
+      entry.kind === 'batch'
+        ? {
+            key: entry.key,
+            label: batchSummary(entry.askKind, entry.subKind, entry.items.length)
+          }
+        : { key: entry.item.id, label: entry.item.label }
+    )
+  }
+  return (props.status?.asks ?? []).map((a) => ({ key: a.id, label: a.label }))
+})
+
+const visibleAskRows = computed(() => groupedAskRows.value.slice(0, MAX_PEEK_ASKS))
+const overflowAskCount = computed(() =>
+  Math.max(0, groupedAskRows.value.length - visibleAskRows.value.length)
+)
+
+async function clearParked(): Promise<void> {
+  clearingParked.value = true
+  try {
+    await squad.clearParked({ familiar: props.familiar.id })
+  } catch (error) {
+    notifyError({ title: `Couldn't clear ${props.familiar.name}'s parked jobs`, error })
+  } finally {
+    clearingParked.value = false
+  }
+}
 const controls = useFamiliarControls(
   () => props.familiar,
   () => props.status,

@@ -54,18 +54,36 @@
       label="Tag initial"
       :description="`Tags here look like ${tagExample}.`"
       source="Global"
+      :source-hint="typeInitialSourceHint"
       :inherited="globalConfig.typeInitial"
       :overridden="projectOverrides.typeInitial !== undefined"
       :error="fieldErrors.typeInitial"
       @revert="revertField('typeInitial')"
     >
-      <UInput
-        :model-value="textInputs.typeInitial"
-        :placeholder="globalConfig.typeInitial"
-        class="w-24"
-        @update:model-value="onTextInput('typeInitial', String($event))"
-        @blur="onTextBlur('typeInitial')"
-      />
+      <div class="space-y-2">
+        <UInput
+          :model-value="textInputs.typeInitial"
+          :placeholder="typeInitialPlaceholder"
+          class="w-36"
+          @update:model-value="onTextInput('typeInitial', String($event))"
+          @blur="onTextBlur('typeInitial')"
+        />
+        <div
+          v-if="prefixSuggestions.length > 0"
+          class="flex flex-wrap items-center gap-1.5"
+        >
+          <span class="type-micro text-dimmed">Suggestions:</span>
+          <UButton
+            v-for="chip in prefixSuggestions"
+            :key="chip"
+            size="xs"
+            :label="chip"
+            :variant="effectiveInitial === chip ? 'soft' : 'outline'"
+            :color="effectiveInitial === chip ? 'primary' : 'neutral'"
+            @click="selectSuggestedInitial(chip)"
+          />
+        </div>
+      </div>
     </OverrideField>
 
     <OverrideField
@@ -142,6 +160,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { WorkstreamConfig, WorkstreamNumberingModel } from '@shared/kanban'
 import {
+  deriveWorkstreamPrefix,
+  suggestWorkstreamPrefixes,
   validateWorkstreamTextOverride,
   type WorkstreamTextOverrideField
 } from '@shared/workstreamConfig'
@@ -159,13 +179,31 @@ const app = useAppStore()
 const toast = useToast()
 
 const projectName = computed(() => app.currentProject?.name ?? '')
+const rawGlobalTypeInitial = computed(() =>
+  (settingsStore.get('workstreams.typeInitial') as string).trim()
+)
+const isGlobalAutoTypeInitial = computed(() => rawGlobalTypeInitial.value === '')
+const derivedPrefix = computed(() => deriveWorkstreamPrefix(projectName.value))
+const prefixSuggestions = computed(() => suggestWorkstreamPrefixes(projectName.value))
 
 const globalConfig = computed<WorkstreamConfig>(() => ({
   typeName: settingsStore.get('workstreams.typeName') as string,
-  typeInitial: settingsStore.get('workstreams.typeInitial') as string,
+  typeInitial: rawGlobalTypeInitial.value || derivedPrefix.value,
   numberingModel: settingsStore.get('workstreams.numberingModel') as WorkstreamNumberingModel,
   forceAssignment: settingsStore.get('workstreams.forceAssignment') as boolean
 }))
+
+const typeInitialPlaceholder = computed(() =>
+  isGlobalAutoTypeInitial.value
+    ? `Auto (${globalConfig.value.typeInitial})`
+    : globalConfig.value.typeInitial
+)
+
+const typeInitialSourceHint = computed(() =>
+  isGlobalAutoTypeInitial.value
+    ? `Auto-derived from ${projectName.value || 'this project'} (${globalConfig.value.typeInitial}). Type a prefix or pick a suggestion to override.`
+    : undefined
+)
 
 const projectOverrides = ref<Partial<WorkstreamConfig>>({})
 const textInputs = reactive<Record<WorkstreamTextOverrideField, string>>({
@@ -354,6 +392,15 @@ function onTextBlur(field: WorkstreamTextOverrideField): void {
   if (hadTimer || projectOverrides.value[field] !== res.value) {
     updateOverrideField(field, res.value, true)
   }
+}
+
+function selectSuggestedInitial(chip: string): void {
+  clearTimer('typeInitial')
+  const res = validateWorkstreamTextOverride('typeInitial', chip, globalConfig.value.typeInitial)
+  fieldErrors.typeInitial = res.error
+  if (res.error) return
+  textInputs.typeInitial = res.value ?? ''
+  updateOverrideField('typeInitial', res.value, true)
 }
 
 function onSelectNumbering(value: WorkstreamNumberingModel): void {

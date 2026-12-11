@@ -10,10 +10,11 @@ import { TIERS, type Tier, type TierLadder } from '../../../../shared/delegate/r
  * `opus`, gateway ids like `openai/gpt-5-mini`).
  */
 const KNOWN_ORCHESTRATORS: ReadonlyArray<[RegExp, Tier]> = [
-  // `-mini`, not `mini`: "gemini" ends in it.
-  [/haiku|nano|flash|-mini\b/i, 'cheap'],
-  [/sonnet|gpt-4/i, 'standard'],
-  [/opus|fable|gpt-5|codex|\bo3\b|gemini-[\d.]+-pro/i, 'strong']
+  // `-mini`, not `mini`: "gemini" ends in it. `-luna` is OpenAI's cost-sensitive
+  // tier and `-terra` its mid tier (both would otherwise hit `gpt-[56]` below).
+  [/haiku|nano|flash|-mini\b|-luna\b/i, 'cheap'],
+  [/sonnet|gpt-4|-terra\b/i, 'standard'],
+  [/opus|fable|gpt-[56]|codex|\bo3\b|gemini-[\d.]+-pro/i, 'strong']
 ]
 
 /**

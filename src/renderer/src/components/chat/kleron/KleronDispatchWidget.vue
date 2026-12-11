@@ -142,7 +142,7 @@ async function open(): Promise<void> {
   try {
     // enterSpace reports its own failures.
     if (!(await strip.enterSpace(id))) return
-    await layoutStore.openConversationPanel(props.spec.chatId)
+    await layoutStore.openConversationPanel(props.spec.chatId, { spaceId: id })
   } catch (err) {
     notifyError({ title: "Couldn't open the dispatched chat", error: err })
   } finally {

@@ -72,6 +72,20 @@
         :key="jobChat.jobId"
         :job-chat="jobChat"
       />
+      <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
+      <BugDiagnosisSessionHeader
+        v-else-if="bugDiagnosisOrigin"
+        :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
+        :origin="bugDiagnosisOrigin"
+        :streaming="convIsStreaming"
+      />
+      <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
+      <BugReportDiagnosisBar
+        v-else-if="bugReportHeader && effectiveConvId"
+        :conversation-id="effectiveConvId"
+        :repo="bugReportHeader.repo"
+        :streaming="convIsStreaming"
+      />
 
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
@@ -111,10 +125,10 @@
             :should-scroll-to-bottom="false"
             :should-auto-scroll="false"
             :auto-scroll="false"
-            :compact="densityCompact"
+            :compact="false"
             :spacing-offset="densitySpacingOffset"
             :ui="{ root: densityMessagesRootClass }"
-            :data-chat-density="densityMode"
+            :data-chat-density="chatDensity"
           >
             <template
               v-if="convMessages.length === 0"
@@ -202,6 +216,7 @@
                 ref="messageListRef"
                 :messages="convMessages"
                 :timestamps="!!threadFamiliar"
+                :familiar="threadFamiliar"
                 @select-choice="submitChoice"
                 @select-binary-choice="submitBinaryChoice"
                 @approve-plan="approvePlan"
@@ -605,10 +620,13 @@ import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
 import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
+import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReportDiagnosisBar.vue'
+import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
-import { usePromptHistory } from '@renderer/composables/usePromptHistory'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
+import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
@@ -645,7 +663,7 @@ import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensity } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const props = defineProps<{
@@ -663,18 +681,14 @@ const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
 const { embedded, popover = false } = useChatEmbed()
 
-/** Global chat density — drives message spacing and (via children) collapse/quiet. */
-const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
-const densityCompact = computed(
-  () => densityMode.value === 'compact' || densityMode.value === 'quiet'
-)
+/** Global chat spacing density (tight = 1×, cozy = 1.5×, spacious = 2×). */
+const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
 const densitySpacingOffset = computed(() => {
-  switch (densityMode.value) {
+  switch (chatDensity.value) {
     case 'spacious':
-      return 56
-    case 'compact':
-    case 'quiet':
-      return 8
+      return 32
+    case 'cozy':
+      return 24
     default:
       return 16
   }
@@ -682,15 +696,13 @@ const densitySpacingOffset = computed(() => {
 const densityMessagesRootClass = computed(() => {
   // A popover's narrow column keeps the density's gaps but not its side air.
   const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
-  switch (densityMode.value) {
+  switch (chatDensity.value) {
     case 'spacious':
-      // Wider gap between messages; intra-message air lives in MessageParts CSS.
-      return `${pad('px-8 pt-12')} gap-6 chat-density-spacious`
-    case 'compact':
-    case 'quiet':
-      return `${pad('px-6 pt-4')} gap-1 chat-density-compact`
+      return `${pad('px-8 pt-12')} gap-7 chat-density-spacious`
+    case 'cozy':
+      return `${pad('px-8 pt-10')} gap-4 chat-density-cozy`
     default:
-      return `${pad('px-8 pt-8')} gap-2 chat-density-default`
+      return `${pad('px-8 pt-8')} gap-2 chat-density-tight`
   }
 })
 
@@ -743,6 +755,18 @@ const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvI
 const hydratingSummary = computed(() =>
   effectiveConvId.value ? (chatStore.summaryOf(effectiveConvId.value) ?? null) : null
 )
+const bugDiagnosisOrigin = computed(() => {
+  const origin = hydratingSummary.value?.origin
+  return origin?.kind === 'bug-diagnosis' ? origin : null
+})
+const bugReportHeader = computed<{ repo?: string } | null>(() => {
+  const origin = hydratingSummary.value?.origin
+  if (origin?.kind === 'bug-report') return { repo: origin.repo }
+  const hasBugReportCard = convMessages.value.some((m) =>
+    m.parts?.some((p) => p.type === 'context-card' && p.cardType === 'bug-report')
+  )
+  return hasBugReportCard ? {} : null
+})
 /** Shimmer bubbles with alternating user (end) / agent (start) alignment. */
 const hydrationSkeletonRows = [
   { align: 'end', size: 'h-9 w-2/5' },
@@ -999,8 +1023,9 @@ function onPromptKeydown(e: KeyboardEvent): void {
     return
   }
 
-  if (e.key === 'ArrowUp' && !e.shiftKey) {
-    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+  const plainArrow = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing
+  if (e.key === 'ArrowUp' && plainArrow) {
+    if (canCyclePromptHistory('up', e.target, input.value)) {
       const entry = promptHistory.navigateUp(input.value)
       if (entry !== null) {
         e.preventDefault()
@@ -1009,8 +1034,8 @@ function onPromptKeydown(e: KeyboardEvent): void {
       }
     }
   }
-  if (e.key === 'ArrowDown' && !e.shiftKey) {
-    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+  if (e.key === 'ArrowDown' && plainArrow) {
+    if (canCyclePromptHistory('down', e.target, input.value)) {
       const entry = promptHistory.navigateDown()
       if (entry !== null) {
         e.preventDefault()
@@ -1026,6 +1051,7 @@ function onPromptKeydown(e: KeyboardEvent): void {
 }
 
 // ── Thread scrolling ────────────────────────────────────────────────────
+const spaceGrid = useSpaceGrid()
 const {
   showJumpToLatest,
   scrolledFromTop,
@@ -1038,7 +1064,8 @@ const {
   content: scrollContentRef,
   messageList: messageListRef,
   convId: effectiveConvId,
-  hasMessages: computed(() => convMessages.value.length > 0)
+  hasMessages: computed(() => convMessages.value.length > 0),
+  visible: computed(() => !(spaceGrid?.veiled.value ?? false))
 })
 
 onMounted(() => {
@@ -1463,7 +1490,14 @@ function retryReported(): void {
  */
 async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   if (composerFresh.value && !props.conversationId && chatStore.currentConversationId) {
+    const agent = composerAgent.value
+    const effort = composerEffort.value
+    const fafo = composerFafo.value
     chatStore.startNewChat()
+    if (agent) chatStore.setComposerAgent(null, agent)
+    chatStore.setComposerEffort(null, effort)
+    chatStore.setFafoFor(null, fafo)
+    chatStore.setFreshFor(null, true)
   }
 
   let target: string | null = effectiveConvId.value

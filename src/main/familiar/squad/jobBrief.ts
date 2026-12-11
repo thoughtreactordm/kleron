@@ -29,14 +29,17 @@ export type JobSubject =
       origin?: JobOrigin
       /** The workstream's integration branch: the job is cut from it and lands on it. */
       base?: string
+      /** Whether the space has `.kleron/checks.json` verify checks (SH2). */
+      hasChecks?: boolean
     }
   | { kind: 'message'; text: string }
   | { kind: 'schedule'; schedule: string; section?: string; space: string }
-  /** Cid's morning pass as the cross-space brief (U34): one Hub job for every space. */
+  /** Orin's morning pass as the cross-space brief (U34): one Hub job for every space. */
   | { kind: 'brief'; schedule: string; section: string }
 
 /** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
 export const CARD_SECTION = 'Agent To Do cards'
+
 /** The playbook section every job keeps: when to stop and hand back. */
 export const HAND_BACK_SECTION = 'Hand back when'
 
@@ -146,20 +149,26 @@ function originSection(origin: JobOrigin): string[] {
   ]
 }
 
-function codeRules(familiar: Familiar, base?: string): string[] {
+const CHECKS_FIRST_RULE =
+  '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs .kleron/checks.json automatically when your card enters In Review and will return any failures to you to fix.'
+
+function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): string[] {
   const unattended =
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.'
+  const checks = hasChecks ? [CHECKS_FIRST_RULE] : []
   if (base) {
     return [
       unattended,
-      `- Your branch was cut from \`${base}\`, this workstream's integration branch, and your work lands there. Commit it on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron fast-forwards \`${base}\` to your branch.`,
-      '- Leave nothing uncommitted: work left out of a commit is left behind.'
+      `- Your branch was cut from \`${base}\`, this workstream's integration branch. Commit your work on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron moves the card to In Review and runs checks on your branch.`,
+      '- Leave nothing uncommitted: work left out of a commit is left behind.',
+      ...checks
     ]
   }
   return [
     unattended,
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
-    '- When the work changes code, open a pull request and put its link in your last message.'
+    '- When the work changes code, open a pull request and put its link in your last message.',
+    ...checks
   ]
 }
 
@@ -180,6 +189,7 @@ const HUB_JOB_RULES = [
 /** The job brief, stored on the job and sent as its first prompt. */
 export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   const base = subject.kind === 'card' ? subject.base : undefined
+  const hasChecks = subject.kind === 'card' ? subject.hasChecks : undefined
   const merging = base
     ? `Merging anywhere but \`${base}\` is theirs too.`
     : 'Merging is theirs too, and your pull request already asks for it.'
@@ -201,7 +211,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
     ? HUB_JOB_RULES
     : familiar.code === false
       ? READ_ONLY_RULES
-      : codeRules(familiar, base)
+      : codeRules(familiar, base, hasChecks)
   return [
     `# Job brief`,
     '',
@@ -347,10 +357,37 @@ export function withSection(brief: string, section: readonly string[]): string {
 }
 
 /**
- * The prompt for a job's next attempt. One that ran before (cut off by a quit,
- * a pause or a failed turn) picks up in the same worktree, told where it got to.
+ * The prompt for a job's next attempt. Check/CI failures get a dedicated
+ * `## Checks failed` section with the full digest (SH10, SH11); other resumed
+ * attempts (cut off by a quit, a pause or a failed turn) pick up in the same
+ * worktree, told where they got to.
  */
 export function jobPrompt(job: Job): string {
+  if (job.verifyFailure) {
+    const { digest, source, sha } = job.verifyFailure
+    const isCi = source === 'github-ci'
+    const what = isCi
+      ? `GitHub Actions CI failed on your pull request${sha ? ` (commit \`${sha.slice(0, 7)}\`)` : ''}.`
+      : "Kleron's local checks (`.kleron/checks.json`) failed when this card entered In Review."
+    const finishAction = job.base
+      ? 'commit your fixes on your branch (do not push or open a PR)'
+      : 'commit and push your fixes to your branch'
+    const hint = job.hint?.trim()
+    return [
+      job.brief,
+      '',
+      '## Checks failed',
+      '',
+      what,
+      '',
+      job.worktree
+        ? `Your worktree and branch are as you left them. Inspect the errors below, fix them in your worktree, ${finishAction}, and finish your reply so Kleron moves the card back to In Review and re-runs checks.`
+        : `Inspect the errors below, fix them, ${finishAction}, and finish your reply so Kleron moves the card back to In Review and re-runs checks.`,
+      '',
+      digest.trim(),
+      ...(hint ? ['', "It got stuck, and the user's hint for this attempt is:", '', hint] : [])
+    ].join('\n')
+  }
   if (!job.startedAt) return job.brief
   const where = job.checkpoint?.summary.trim()
   return [

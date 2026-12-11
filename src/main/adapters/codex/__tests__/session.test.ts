@@ -85,7 +85,7 @@ describe('codexGitWritableRoots (WS11-10: git commit under workspace-write)', ()
   })
 
   it('opens nothing in a squad worktree, whose git dir holds the pre-push hook', async () => {
-    await installSquadHooks(wt, 'vivi')
+    await installSquadHooks(wt, 'pip')
     expect(codexGitWritableRoots(wt)).toEqual([])
     expect(codexChatSandboxArgs(true, wt)).toEqual(codexChatSandboxArgs(true))
   })

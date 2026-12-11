@@ -20,7 +20,12 @@ import { createHash, randomUUID } from 'crypto'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { app } from 'electron'
-import { CURSOR_MCP_PLUGIN_DIR, CURSOR_MCP_PLUGIN_FILES } from '../../../shared/adapters/cursor'
+import {
+  CURSOR_MCP_PLUGIN_DIR,
+  CURSOR_MCP_PLUGIN_FILES,
+  CURSOR_MCP_URL_ENV
+} from '../../../shared/adapters/cursor'
+import type { KleronMcpEndpoint, WidgetMcpEndpoint } from '../../../shared/adapters/types'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
@@ -40,6 +45,34 @@ function cursorConfigDir(): string {
 /** Kleron's Cursor MCP plugin: one directory, shared by every session. */
 function mcpPluginDir(): string {
   return join(app.getPath('userData'), 'cursor-plugins', CURSOR_MCP_PLUGIN_DIR)
+}
+
+/** Per-session Cursor widget companion MCP plugin directory (removed on stop). */
+function widgetMcpPluginDir(sessionToken: string): string {
+  return join(app.getPath('userData'), 'cursor-plugins', `kleron-widgets-${sessionToken}`)
+}
+
+function writeWidgetMcpPlugin(dir: string, servers: readonly WidgetMcpEndpoint[]): void {
+  const mcpServers: Record<string, { url: string }> = {}
+  for (const ws of servers) {
+    // Expand from KLERON_MCP_URL in the spawn env so no token ever lands on disk.
+    mcpServers[ws.serverName] = { url: `\${env:${CURSOR_MCP_URL_ENV}}/widget/${ws.widgetId}` }
+  }
+  const files: Record<string, string> = {
+    '.cursor-plugin/plugin.json': JSON.stringify({
+      name: 'kleron-widget-mcp',
+      version: '1.0.0',
+      description: 'Attaches approved Kleron widget companion MCP servers to the chat.'
+    }),
+    'mcp.json': JSON.stringify({ mcpServers })
+  }
+  for (const [rel, content] of Object.entries(files)) {
+    const file = join(dir, rel)
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.${randomUUID()}.tmp`
+    writeFileSync(tmp, content, 'utf-8')
+    renameSync(tmp, file)
+  }
 }
 
 /**
@@ -104,6 +137,9 @@ export async function sweepLegacyKleronEntry(cwd: string): Promise<boolean> {
 interface CursorSessionEntry extends PerTurnSessionEntry {
   /** The MCP plugin dir this session passes, re-checked before each spawn. */
   mcpPluginDir?: string
+  /** Optional per-session plugin dir carrying approved widget MCP servers. */
+  widgetMcpPluginDir?: string
+  widgetMcpServers?: WidgetMcpEndpoint[]
 }
 
 export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
@@ -112,7 +148,9 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   protected readonly defaultLabel = 'Cursor'
   // Windows installs `agent.cmd`, which resolveSpawnTarget handles.
   protected readonly command = 'agent'
-  protected readonly promptViaStdin = false
+  // Deliver the prompt on stdin (matching cursorDelegateArgs) to avoid OS argv
+  // length limits on large prompts/pins.
+  protected readonly promptViaStdin = true
   protected readonly resumeIdProbe = '"session_id"'
 
   override async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
@@ -127,19 +165,23 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   }
 
   /**
-   * Plan mode is native in the agent CLI (`--plan`), but there's no live
-   * control channel to switch modes mid-session; the renderer holds the mode.
+   * Plan mode is native in the agent CLI (`--plan`, read-only without `--force`).
+   * Mode changes apply on the next turn's spawn via `PerTurnCliSession.setPermissionMode`.
    */
-  protected buildTurnArgs(entry: CursorSessionEntry, prompt: string): string[] {
+  protected buildTurnArgs(entry: CursorSessionEntry): string[] {
     const args: string[] = []
     if (entry.resumeId) args.push('--resume', entry.resumeId)
-    // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
-    // silently, and without `--force` print mode rejects every MCP tool call,
-    // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
-    args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
+    if (entry.permissionMode === 'plan') {
+      // Native Plan mode: read-only planning — never pass `--force`.
+      args.push('-p', '--plan', '--trust', '--output-format', 'stream-json')
+    } else {
+      // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
+      // silently, and without `--force` print mode rejects every MCP tool call,
+      // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
+      args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
+    }
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
-    args.push(prompt)
     return args
   }
 
@@ -159,21 +201,50 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     return obj.type === 'system' && typeof obj.session_id === 'string' ? obj.session_id : undefined
   }
 
-  /** Attach the MCP plugin. The endpoint's URL already rides in `mcpEnv`. */
-  protected async onMcpIssued(entry: CursorSessionEntry): Promise<void> {
+  /** Attach the MCP plugin (plus any active widget companion MCP servers). */
+  protected async onMcpIssued(
+    entry: CursorSessionEntry,
+    endpoint: KleronMcpEndpoint
+  ): Promise<void> {
     const dir = mcpPluginDir()
     ensureMcpPlugin(dir)
     entry.mcpPluginDir = dir
     entry.mcpArgs = [...entry.mcpArgs, '--plugin-dir', dir]
+
+    if (endpoint.widgetServers?.length) {
+      const widgetDir = widgetMcpPluginDir(endpoint.sessionToken)
+      writeWidgetMcpPlugin(widgetDir, endpoint.widgetServers)
+      entry.widgetMcpPluginDir = widgetDir
+      entry.widgetMcpServers = endpoint.widgetServers
+      entry.mcpArgs = [...entry.mcpArgs, '--plugin-dir', widgetDir]
+    }
   }
 
   /** Put the plugin back if something cleared Kleron's data dir mid-session. */
   protected beforeSpawn(entry: CursorSessionEntry): void {
-    if (!entry.mcpPluginDir) return
-    try {
-      ensureMcpPlugin(entry.mcpPluginDir)
-    } catch (err) {
-      this.slog('mcp-plugin-rewrite-failed', entry.conversationId, { error: String(err) })
+    if (entry.mcpPluginDir) {
+      try {
+        ensureMcpPlugin(entry.mcpPluginDir)
+      } catch (err) {
+        this.slog('mcp-plugin-rewrite-failed', entry.conversationId, { error: String(err) })
+      }
+    }
+    if (entry.widgetMcpPluginDir && entry.widgetMcpServers?.length) {
+      try {
+        writeWidgetMcpPlugin(entry.widgetMcpPluginDir, entry.widgetMcpServers)
+      } catch (err) {
+        this.slog('widget-mcp-plugin-rewrite-failed', entry.conversationId, { error: String(err) })
+      }
+    }
+  }
+
+  protected onStop(entry: CursorSessionEntry): void {
+    if (entry.widgetMcpPluginDir) {
+      const dir = entry.widgetMcpPluginDir
+      entry.widgetMcpPluginDir = undefined
+      void rm(dir, { recursive: true, force: true }).catch(() => {
+        // best-effort cleanup of per-session widget plugin directory
+      })
     }
   }
 }

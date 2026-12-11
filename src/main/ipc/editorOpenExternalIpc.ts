@@ -1,6 +1,11 @@
 import { shell } from 'electron'
 import { spawn } from 'child_process'
+import path from 'path'
+import { foldPathCase } from '@shared/platform'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { checkWithinWorkspace } from '../services/projectState'
 import { settingsService } from '../services/SettingsService'
+import { realpathOrAncestor } from '../util/pathConfinement'
 import { handleIpc } from './typedIpc'
 
 /**
@@ -45,12 +50,38 @@ export function registerEditorOpenExternalHandlers(): void {
         return { ok: false, error: 'filePath is required' }
       }
 
+      const check = checkWithinWorkspace(filePath)
+      let resolvedPath: string
+      if (check.ok) {
+        resolvedPath = check.resolved
+      } else {
+        // Allow opening the diagnostics log (see renderer/src/diagnostics/install.ts)
+        // even when no workspace is open or the log lives in userData/logs/.
+        const diagReal = realpathOrAncestor(getDiagnosticsLog().filePath)
+        const targetReal = realpathOrAncestor(filePath)
+        if (
+          diagReal !== null &&
+          targetReal !== null &&
+          foldPathCase(targetReal) === foldPathCase(diagReal)
+        ) {
+          resolvedPath = path.resolve(filePath)
+        } else {
+          return {
+            ok: false,
+            error:
+              check.reason === 'no-workspace'
+                ? 'No workspace is open'
+                : 'Path is outside the workspace'
+          }
+        }
+      }
+
       const command = settingsService.get('editor.externalCommand').trim()
 
       // ── OS default ────────────────────────────────────────────────────────
       if (!command) {
         try {
-          const result = await shell.openPath(filePath)
+          const result = await shell.openPath(resolvedPath)
           // shell.openPath returns an empty string on success, error message on failure
           if (result) {
             return { ok: false, error: result }
@@ -64,7 +95,7 @@ export function registerEditorOpenExternalHandlers(): void {
 
       // ── Custom editor command ─────────────────────────────────────────────
       const argsTemplate = settingsService.get('editor.externalArgs')
-      const args = resolveArgs(argsTemplate, filePath, line)
+      const args = resolveArgs(argsTemplate, resolvedPath, line)
 
       return new Promise((resolve) => {
         let proc: ReturnType<typeof spawn>

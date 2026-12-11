@@ -4,7 +4,7 @@
 // explicit `kleron_delegate` model — built from the lists Kleron already
 // keeps: CLI detection, installed Ollama models, the (cached) keyed HTTP
 // catalogs, and the models a Gemini API key or Vertex `agy acp` session lists
-// (WS40-3). "Suggest from catalog" gathers from the first three. Gemini ids
+// (WS40-3). "Suggest from catalog" gathers from all four. Gemini ids
 // are runnable only with that sign-in, never on a Google subscription.
 
 import { tmpdir } from 'os'
@@ -23,6 +23,7 @@ import {
   type LadderStatus,
   type TierLadder
 } from '../../../shared/delegate/route'
+import { builtinCliModelsForDelegateBrand } from '../../../shared/delegate/agentId'
 import { cachedCapabilities, detectCapabilities } from '../CapabilityService'
 import { getDecisionService } from '../decision'
 import { secretsReady } from '../secretsHost'
@@ -89,7 +90,7 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
   return provider.listModels().catch(() => null)
 }
 
-// Gemini ids parse only while Antigravity is on with a Gemini API key or Vertex sign-in.
+// Antigravity ids parse while Antigravity is on and has a runnable sign-in.
 setAntigravityDelegateGate(() => agyDelegateSignIn() !== null)
 
 /** How long a roster pass waits for a key session's model list (one takes ~0.1 s). */
@@ -107,9 +108,7 @@ async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { err
   const signIn = agyDelegateSignIn()
   if (!signIn) {
     return {
-      error: readAntigravityEnabled()
-        ? 'no Gemini API key or Vertex sign-in'
-        : 'Antigravity is turned off'
+      error: readAntigravityEnabled() ? 'no Gemini API key saved' : 'Antigravity is turned off'
     }
   }
   const cached = cachedAgyCatalog(signIn)
@@ -361,6 +360,13 @@ export function knownDelegateIds(): KnownDelegateIds[] {
       })
     } else if (brand === 'claude') {
       out.push({ brand, source: 'aliases', ids: CLAUDE_CLI_ALIASES.map((a) => qualify(brand, a)) })
+    } else if (brand === 'codex' || brand === 'cursor') {
+      const models = builtinCliModelsForDelegateBrand(brand)
+      out.push({
+        brand,
+        source: models.length > 0 ? 'known' : 'none',
+        ids: models.map((m) => qualify(brand, m))
+      })
     } else {
       out.push({ brand, source: 'none', ids: [] })
     }
@@ -368,9 +374,17 @@ export function knownDelegateIds(): KnownDelegateIds[] {
   return out
 }
 
+/** Non-subscription Antigravity models for ladder suggestion; never probes without a key/Vertex sign-in. */
+async function agySuggestModels(): Promise<Array<{ id: string; name?: string }>> {
+  await secretsReady()
+  if (!agyDelegateSignIn()) return []
+  const catalog = await agyCatalog()
+  return catalog && typeof catalog === 'object' && 'models' in catalog ? catalog.models : []
+}
+
 /** "Suggest from catalog": a starting ladder from what is runnable here. */
 export async function suggestRouterLadder(): Promise<TierLadder> {
-  const [ollama, capabilities, catalogs] = await Promise.all([
+  const [ollama, capabilities, catalogs, antigravity] = await Promise.all([
     installedOllama(),
     detectCapabilities(false),
     Promise.all(
@@ -382,11 +396,15 @@ export async function suggestRouterLadder(): Promise<TierLadder> {
           featured: CATALOG_BRANDS[brand]?.featured ?? []
         }
       })
-    )
+    ),
+    agySuggestModels()
   ])
   return suggestLadder({
     ollama: ollama ?? [],
     catalogs,
-    claudeCli: capabilities['cli.claude']?.available === true
+    claudeCli: capabilities['cli.claude']?.available === true,
+    codexCli: capabilities['cli.codex']?.available === true,
+    cursorCli: capabilities['cli.cursor']?.available === true,
+    antigravity
   })
 }

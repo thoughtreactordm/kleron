@@ -23,9 +23,11 @@
 // Node only — no `electron` import — so it stays unit-testable.
 // =============================================================================
 
+import fs from 'fs'
 import os from 'os'
+import path from 'path'
 import type { LanguageServerConfig, RegistryOptions } from './serverRegistry'
-import { findExecutable } from './serverPaths'
+import { findExecutable, findTypescriptLib } from './serverPaths'
 
 // ---------------------------------------------------------------------------
 // Ecosystem search directories
@@ -45,14 +47,48 @@ function commonSearchDirs(home: string = os.homedir()): string[] {
   return [`${home}/.local/bin`]
 }
 
+const TAILWIND_CONFIG_FILES = [
+  'tailwind.config.js',
+  'tailwind.config.ts',
+  'tailwind.config.mjs',
+  'tailwind.config.cjs'
+] as const
+
+const TAILWIND_PACKAGES = [
+  'tailwindcss',
+  '@tailwindcss/vite',
+  '@tailwindcss/postcss',
+  '@tailwindcss/cli'
+] as const
+
+/** True when `root` has a Tailwind v3 config file or a Tailwind v3/v4 package.json dep. */
+export function hasTailwindInRoot(root: string): boolean {
+  if (TAILWIND_CONFIG_FILES.some((file) => fs.existsSync(path.join(root, file)))) return true
+  const pkgPath = path.join(root, 'package.json')
+  if (!fs.existsSync(pkgPath)) return false
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+    return TAILWIND_PACKAGES.some((name) =>
+      Boolean(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name])
+    )
+  } catch {
+    // Malformed or unreadable user package.json: treat as non-Tailwind rather than throwing.
+    return false
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Catalog builder
 // ---------------------------------------------------------------------------
 
 export function catalogLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
-  const { home = os.homedir(), env = process.env, platform = process.platform } = options
+  const { appDir, home = os.homedir(), env = process.env, platform = process.platform } = options
   const servers: LanguageServerConfig[] = []
   const common = commonSearchDirs(home)
+  const bundledTsLib = findTypescriptLib(appDir)
 
   // ── gopls ────────────────────────────────────────────────────────────────
   {
@@ -250,6 +286,128 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
         ? undefined
         : 'yaml-language-server was not found on PATH or in ~/.local/bin',
       installHint: 'npm i -g yaml-language-server'
+    })
+  }
+
+  // ── Svelte (svelte-language-server) ──────────────────────────────────────
+  {
+    const found = findExecutable('svelteserver', common, env, platform)
+    servers.push({
+      id: 'svelteserver',
+      source: 'catalog',
+      displayName: 'Svelte',
+      command: found ?? 'svelteserver',
+      args: ['--stdio'],
+      languageIds: ['svelte'],
+      rootMarkers: [
+        'svelte.config.js',
+        'svelte.config.ts',
+        'svelte.config.mjs',
+        'svelte.config.cjs',
+        'package.json',
+        '.git'
+      ],
+      unavailableReason: found
+        ? undefined
+        : 'svelteserver was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g svelte-language-server'
+    })
+  }
+
+  // ── Astro (@astrojs/language-server) ─────────────────────────────────────
+  // Built on Volar: requires `initializationOptions.typescript.tsdk` to point
+  // at a TypeScript lib directory (workspace first, Kleron's bundled copy as
+  // fallback).
+  {
+    const found = findExecutable('astro-ls', common, env, platform)
+    servers.push({
+      id: 'astro-ls',
+      source: 'catalog',
+      displayName: 'Astro',
+      command: found ?? 'astro-ls',
+      args: ['--stdio'],
+      languageIds: ['astro'],
+      rootMarkers: [
+        'astro.config.mjs',
+        'astro.config.ts',
+        'astro.config.js',
+        'astro.config.cjs',
+        'tsconfig.json',
+        'jsconfig.json',
+        'package.json',
+        '.git'
+      ],
+      initializationOptions: (root: string) => ({
+        typescript: { tsdk: findTypescriptLib(root) ?? bundledTsLib ?? '' }
+      }),
+      unavailableReason: found ? undefined : 'astro-ls was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g @astrojs/language-server'
+    })
+  }
+
+  // ── Tailwind CSS (@tailwindcss/language-server) ──────────────────────────
+  // Companion server: only activates in workspaces with a Tailwind config or
+  // dependency, and stays quiet when not installed so it never masks a healthy
+  // primary server.
+  {
+    const found = findExecutable('tailwindcss-language-server', common, env, platform)
+    servers.push({
+      id: 'tailwindcss-language-server',
+      source: 'catalog',
+      displayName: 'Tailwind CSS',
+      command: found ?? 'tailwindcss-language-server',
+      args: ['--stdio'],
+      languageIds: [
+        'html',
+        'css',
+        'scss',
+        'sass',
+        'javascript',
+        'jsx',
+        'typescript',
+        'tsx',
+        'vue',
+        'svelte',
+        'astro',
+        'php'
+      ],
+      serverLanguageIds: { jsx: 'javascriptreact', tsx: 'typescriptreact' },
+      rootMarkers: [
+        'tailwind.config.js',
+        'tailwind.config.ts',
+        'tailwind.config.mjs',
+        'tailwind.config.cjs',
+        'package.json',
+        '.git'
+      ],
+      appliesToRoot: hasTailwindInRoot,
+      optional: true,
+      unavailableReason: found
+        ? undefined
+        : 'tailwindcss-language-server was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g @tailwindcss/language-server'
+    })
+  }
+
+  // ── Angular (@angular/language-server) ───────────────────────────────────
+  // Shares `typescript` and `html` with non-Angular projects, so gated on an
+  // `angular.json` workspace root.
+  {
+    const found = findExecutable('ngserver', common, env, platform)
+    servers.push({
+      id: 'ngserver',
+      source: 'catalog',
+      displayName: 'Angular',
+      command: found ?? 'ngserver',
+      args: (root: string) => {
+        const probe = path.join(root, 'node_modules')
+        return ['--stdio', '--tsProbeLocations', probe, '--ngProbeLocations', probe]
+      },
+      languageIds: ['typescript', 'html'],
+      rootMarkers: ['angular.json', 'project.json', '.git'],
+      appliesToRoot: (root: string) => fs.existsSync(path.join(root, 'angular.json')),
+      unavailableReason: found ? undefined : 'ngserver was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g @angular/language-server'
     })
   }
 

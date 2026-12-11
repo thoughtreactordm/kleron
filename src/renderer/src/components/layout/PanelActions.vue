@@ -4,6 +4,11 @@
       v-if="!isChatGroup"
       class="flex items-center h-full gap-0.5 px-1"
     >
+      <PanelTabsOverflow
+        :container-api="params.containerApi"
+        :group="params.group"
+        :active-panel="params.activePanel"
+      />
       <template v-if="!isEdgeGroup">
         <IconButton
           :label="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
@@ -33,6 +38,11 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useLayoutStore } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'
+import PanelTabsOverflow, {
+  type OverflowContainerApiLike,
+  type OverflowGroupLike,
+  type OverflowPanelLike
+} from './PanelTabsOverflow.vue'
 
 // Minimal structural view of the Dockview container API surface this
 // component touches. Dockview types it loosely through the action-component
@@ -43,8 +53,8 @@ interface ContainerGroupApi {
   width: number
   height: number
 }
-interface ContainerApi {
-  groups?: Array<{ id: string; api: ContainerGroupApi }>
+interface ContainerApi extends OverflowContainerApiLike {
+  groups?: Array<OverflowGroupLike & { api: ContainerGroupApi }>
   getPanel?: (id: string) => { id: string; group?: { id: string } } | undefined
   hasMaximizedGroup?: () => boolean
   onDidMaximizedGroupChange?: (cb: () => void) => { dispose(): void }
@@ -55,8 +65,8 @@ interface ContainerApi {
 const props = defineProps<{
   params: {
     containerApi: ContainerApi
-    group: { id: string }
-    activePanel?: { id: string; group: { id: string } }
+    group: OverflowGroupLike
+    activePanel?: OverflowPanelLike & { group: { id: string } }
   }
 }>()
 

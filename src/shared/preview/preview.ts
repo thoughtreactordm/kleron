@@ -36,25 +36,6 @@ export type PreviewStatus =
   | 'crashed' // dev server exited unexpectedly; last screenshot retained
   | 'stopped' // cleanly torn down by the user
 
-/**
- * Capability descriptor for a project — drives which Preview Mode features
- * light up. Resolved 2026-04-09 (OQ#2): capability-based, not gate-based.
- * Run is never blocked by mode; mode controls feature exposure.
- */
-export type ProjectMode =
-  | 'full' // Vite + supported framework adapter — full Preview Mode
-  | 'beta' // Vite + adapter that exists but isn't validated end-to-end
-  | 'preview-only' // Runnable dev server but no source-mapping support
-
-export interface ProjectCapabilities {
-  picker: boolean
-  liveEdit: boolean
-  insights: boolean
-  playwrightSuite: boolean
-  playwrightLiveAssertion: boolean
-  detachedDevtools: boolean
-}
-
 export type ProjectFramework =
   | 'vue-vite'
   | 'astro'
@@ -65,8 +46,6 @@ export type ProjectFramework =
   | 'static-html'
   | 'node-server'
   | 'unknown'
-
-export type ProjectBundler = 'vite' | 'webpack' | 'rspack' | 'turbopack' | 'none' | 'unknown'
 
 /**
  * Whether a folder has anything the preview can render (WS18-6, spec D1).
@@ -80,17 +59,12 @@ export type ProjectBundler = 'vite' | 'webpack' | 'rspack' | 'turbopack' | 'none
 export type PreviewableKind = 'web' | 'unknown' | 'native' | 'none'
 
 export interface ProjectSupport {
-  mode: ProjectMode
   framework: ProjectFramework
-  bundler: ProjectBundler
   previewable: PreviewableKind
-  /** Human-readable explanation, e.g. "Vite + Vue 3 detected". Explains `previewable` when it is not `web`. */
+  /** Human-readable explanation, e.g. "Vite + Vue detected". Explains `previewable` when it is not `web`. */
   reason: string
   /** Auto-detected dev command, or null if user must paste a URL. */
   devCommand: string | null
-  capabilities: ProjectCapabilities
-  /** Detected via tailwind.config.*, package.json deps, or @tailwind directives. */
-  tailwindPresent: boolean
 }
 
 /**

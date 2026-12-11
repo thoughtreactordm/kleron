@@ -4,7 +4,7 @@
 // slot once, across restarts and sleep. A slot queues one job per live space
 // that takes them (not one switched off, nor a plain folder with no git repo)
 // through `SquadHost.startJob`, which then goes through the usual caps, pause,
-// quota and allowance. Cid's morning pass is the exception (WS37-26, U34): it
+// quota and allowance. Orin's morning pass is the exception (WS37-26, U34): it
 // queues one Hub job, the cross-space brief. Electron-free: the OS wake events
 // come in from squadMain.
 
@@ -33,7 +33,9 @@ export interface SquadSchedulesDeps {
    * off there, and not without a git repo, since every job cuts a worktree.
    */
   canRunJobs?(spaceId: string): Promise<boolean>
-  startJob(input: StartJobInput): Job
+  startJob(input: StartJobInput): Promise<Job>
+  /** Whether the squad or `familiar` is paused and should not fire schedules (SH3). */
+  isPaused?(familiar: FamiliarId): boolean
   /** The zone slots are read in: the system's, as the Squad box's "Next" reads them. */
   timezone?: () => string
   now?: () => number
@@ -130,14 +132,15 @@ export class SquadSchedules {
       },
       active: () => {
         const f = this.familiar(familiarId)
-        return !!f?.on && this.trigger(f, key) !== null
+        if (!f?.on || this.trigger(f, key) === null) return false
+        return !this.deps.isPaused?.(familiarId)
       },
       fire: async (slot) => {
         const trigger = this.trigger(this.familiar(familiarId), key)
         if (!trigger) return
         // The brief covers every space from the Hub, cold ones too, so it needs none open.
         if (isBriefSlot(familiarId, trigger)) {
-          this.deps.startJob({
+          await this.deps.startJob({
             familiar: familiarId,
             spaceId: HUB_JOB_SPACE,
             schedule: { trigger, slot: slot.getTime() }
@@ -160,7 +163,7 @@ export class SquadSchedules {
         const failed: string[] = []
         for (const spaceId of spaces) {
           try {
-            this.deps.startJob({
+            await this.deps.startJob({
               familiar: familiarId,
               spaceId,
               schedule: { trigger, slot: slot.getTime() }

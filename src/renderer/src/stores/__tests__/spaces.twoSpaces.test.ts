@@ -278,7 +278,7 @@ describe('two live spaces side by side', () => {
     const squadAsk = (id: string, spaceId: string | null): SquadAskView => ({
       id,
       ask: { kind: 'stuck', jobId: `job-${id}`, note: 'tests fail' },
-      familiar: { id: 'vivi', name: 'Vivi', avatar: { species: 'cat', color: 'violet' } },
+      familiar: { id: 'pip', name: 'Pip', avatar: { species: 'cat', color: 'violet' } },
       spaceId,
       label: 'Stuck: tests fail',
       job: null,
@@ -572,7 +572,12 @@ describe('two live spaces side by side', () => {
       let changed: (tag?: { spaceIds: string[] }) => void = () => {}
       Object.assign(h.api, {
         kanbanGetBoard: vi.fn(
-          async () => ({ board: { version: 1, columns: [] }, cards }) as KanbanBoardSnapshot
+          async () =>
+            ({
+              board: { version: 1, columns: [] },
+              cards,
+              checks: { status: 'missing' }
+            }) as KanbanBoardSnapshot
         ),
         onKanbanChanged: vi.fn((cb: typeof changed) => {
           changed = cb

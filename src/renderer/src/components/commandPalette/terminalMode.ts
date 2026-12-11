@@ -31,7 +31,7 @@ export function useTerminalMode(ctx: PaletteContext): TerminalMode {
 
     // New terminals default to the active repo (WS19-13).
     terminalStore.openTab({ cwd: workspaceStore.activeRepoPath ?? projectPath, command })
-    layoutStore.ensurePanel('terminal')
+    layoutStore.ensurePanel(terminalStore.activeGroupId ?? 'terminal')
 
     ctx.close()
   }

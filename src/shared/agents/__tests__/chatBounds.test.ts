@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   brandEfforts,
+  clampEffort,
+  clampEffortForBrand,
   resolveEffectiveEffort,
   resolvePermissionMode,
   type EffortAgent
@@ -28,6 +30,23 @@ describe('brandEfforts', () => {
   it('honours an explicit validEfforts list and agents without effort', () => {
     expect(brandEfforts(lowOnly)).toEqual(['low'])
     expect(brandEfforts(noEffort)).toEqual([])
+  })
+})
+
+describe('clampEffort & clampEffortForBrand', () => {
+  it('clamps Claude-only max/ultracode down to xhigh on non-Claude brands', () => {
+    expect(clampEffortForBrand('max', 'claude')).toBe('max')
+    expect(clampEffortForBrand('ultracode', 'claude')).toBe('ultracode')
+    expect(clampEffortForBrand('max', 'openai')).toBe('xhigh')
+    expect(clampEffortForBrand('ultracode', 'openai')).toBe('xhigh')
+    expect(clampEffortForBrand('medium', 'openai')).toBe('medium')
+    expect(clampEffortForBrand(null, 'claude')).toBeNull()
+  })
+
+  it('clamps against an explicit allowed list and returns null when unsupported', () => {
+    expect(clampEffort('high', ['low', 'medium'])).toBe('medium')
+    expect(clampEffort('none', ['low', 'medium'])).toBe('low')
+    expect(clampEffort('medium', [])).toBeNull()
   })
 })
 

@@ -23,6 +23,7 @@ components.d.ts
 # Was project-scoped Claude Code commands/skills/settings, an AI-generated
 # planning-doc dump, and VS Code workspace settings.
 .claude/
+.cursor/mcp.json
 .planning/
 .vscode/
 

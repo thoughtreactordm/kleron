@@ -212,6 +212,7 @@ import {
   stagedDelete,
   transfer
 } from '@renderer/composables/useExplorerFileOps'
+import { isMac, isPrimaryModifier } from '@shared/platform'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -552,7 +553,7 @@ function onTreeKeydown(e: KeyboardEvent): void {
     return
   }
   // The file clipboard (WS29-10): Ctrl/Cmd+X, C, V, as in every file manager.
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+  if (!isPrimaryModifier(e) || (isMac() ? e.ctrlKey : e.metaKey) || e.shiftKey || e.altKey) return
   const key = e.key.toLowerCase()
   if (key === 'x' || key === 'c') {
     const paths = targetsFor(focused)

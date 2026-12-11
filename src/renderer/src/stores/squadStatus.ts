@@ -8,7 +8,16 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import type { FamiliarId, SquadAvatar, SquadList } from '@shared/familiar/squad'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
+import type {
+  FamiliarId,
+  Job,
+  JobParkedBy,
+  SquadAskBulkResult,
+  SquadAvatar,
+  SquadEventTrigger,
+  SquadList
+} from '@shared/familiar/squad'
 import type { SquadAskView, SquadFamiliarStatus, SquadSummary } from '@shared/familiar/squadThread'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import { rasterizeAvatar } from '@renderer/components/panels/familiar/avatar/rasterizeAvatar'
@@ -54,6 +63,10 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const asks = ref<SquadAskView[]>([])
   /** The Squad box's pause, meters and next schedule; null while the squad is off. */
   const summary = ref<SquadSummary | null>(null)
+  /** All parked jobs (pause, quit, allowance, lost), oldest first (SH4). */
+  const parkedJobs = ref<Job[]>([])
+  /** Pending resume confirmation when resuming with >= 1 pause-parked job (SH4). */
+  const pendingResume = ref<{ familiar?: FamiliarId } | null>(null)
   /** The squad list: every domain file, on or off; null until first read. */
   const list = ref<SquadList | null>(null)
   /**
@@ -67,10 +80,13 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
 
   async function refresh(): Promise<void> {
     const n = ++seq
-    const [all, open, sum, squadList] = await Promise.all([
+    const [all, open, sum, parked, squadList] = await Promise.all([
       window.api.squadStatus().catch(swallowTransient([] as SquadFamiliarStatus[], 'squad status')),
       window.api.squadAsks().catch(swallowTransient([] as SquadAskView[], 'squad asks')),
       window.api.squadSummary().catch(swallowTransient(null, 'squad summary')),
+      (window.api.squadListParked?.() ?? Promise.resolve([])).catch(
+        swallowTransient([] as Job[], 'squad parked jobs')
+      ),
       window.api.squadList().then(
         (read): SquadList | null => {
           listError.value = null
@@ -86,6 +102,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     statuses.value = new Map(all.map((s) => [s.familiar, s]))
     asks.value = open
     summary.value = sum
+    parkedJobs.value = parked
     list.value = squadList
   }
 
@@ -115,7 +132,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     watch(
       () => [
         settings.get('familiar.squad.allowanceUsdPerWeek'),
-        settings.get('familiar.squad.quotaReserve')
+        settings.get('familiar.squad.quotaReserve'),
+        settings.get('familiar.squad.defaultAgent')
       ],
       refreshSoon
     )
@@ -138,6 +156,55 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     await refresh()
   }
 
+  /** All parked jobs for `familiar` (or the whole squad when omitted). */
+  function parkedFor(familiar?: FamiliarId): Job[] {
+    return familiar ? parkedJobs.value.filter((j) => j.familiar === familiar) : parkedJobs.value
+  }
+
+  /** Jobs parked by a pause for `familiar` (or the whole squad when omitted). */
+  function pauseParkedFor(familiar?: FamiliarId): Job[] {
+    return parkedFor(familiar).filter((j) => j.parkedBy === 'pause')
+  }
+
+  /** Cancel a single queued or parked job cleanly (SH4). Throws with why. */
+  async function cancelJob(jobId: string): Promise<boolean> {
+    try {
+      return await window.api.squadCancelJob({ jobId })
+    } finally {
+      await refresh()
+    }
+  }
+
+  /** Clear all matching parked jobs in one pass (SH4). Throws with why. */
+  async function clearParked(opts?: {
+    familiar?: FamiliarId
+    reasons?: JobParkedBy[]
+  }): Promise<number> {
+    try {
+      return await window.api.squadClearParked(opts)
+    } finally {
+      await refresh()
+    }
+  }
+
+  /**
+   * Resume the squad (no `familiar`) or one Familiar (SH4):
+   * - If `>= 1` pause-parked job exists, opens the confirmation modal.
+   * - If 0 parked jobs exist, resumes immediately in one click.
+   */
+  async function requestResume(familiar?: FamiliarId): Promise<void> {
+    if (pauseParkedFor(familiar).length > 0) {
+      pendingResume.value = familiar ? { familiar } : {}
+      return
+    }
+    if (familiar) await setPaused(familiar, false)
+    else await setSquadPaused(false)
+  }
+
+  function cancelPendingResume(): void {
+    pendingResume.value = null
+  }
+
   /** Switch a Familiar on or off (R11). Refused past the domain cap (R7). Throws with why. */
   function setOn(familiar: FamiliarId, on: boolean): Promise<void> {
     return afterListWrite(window.api.squadSetOn({ familiar, on }))
@@ -146,6 +213,25 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   /** Change a Familiar's look (its domain file's `avatar:`). Throws with why. */
   function setLook(familiar: FamiliarId, avatar: SquadAvatar): Promise<void> {
     return afterListWrite(window.api.squadSetLook({ familiar, avatar }))
+  }
+
+  /** Set or clear a Familiar's agent override (`null` inherits Squad default). Throws with why. */
+  function setAgent(familiar: FamiliarId, agent: string | null): Promise<void> {
+    return afterListWrite(window.api.squadSetAgent({ familiar, agent }))
+  }
+
+  /** Set or clear a Familiar's effort override (`null` inherits Squad default). Throws with why. */
+  function setEffort(familiar: FamiliarId, effort: ReasoningEffort | null): Promise<void> {
+    return afterListWrite(window.api.squadSetEffort({ familiar, effort }))
+  }
+
+  /** Hold an event trigger in a Familiar's domain file, or drop it. Throws with why. */
+  function setTrigger(
+    familiar: FamiliarId,
+    trigger: SquadEventTrigger,
+    held: boolean
+  ): Promise<void> {
+    return afterListWrite(window.api.squadSetTrigger({ familiar, trigger, held }))
   }
 
   /** Put a built-in's shipped file back (U9). Throws with why. */
@@ -179,6 +265,15 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
       await window.api.squadActAsk({ id, action, ...(draft !== undefined ? { draft } : {}) })
     } finally {
       // A failed action leaves the ask open with its error on it.
+      await refresh()
+    }
+  }
+
+  /** Answer multiple asks sequentially (SH8). Returns `{ succeeded, failed }`. */
+  async function actOnAsks(ids: string[], action: 'do' | 'dismiss'): Promise<SquadAskBulkResult> {
+    try {
+      return await window.api.squadActAsks({ ids, action })
+    } finally {
       await refresh()
     }
   }
@@ -226,20 +321,32 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     statuses,
     asks,
     summary,
+    parkedJobs,
+    pendingResume,
     list,
     listError,
     ensureLoaded,
     statusFor,
+    parkedFor,
+    pauseParkedFor,
     setPaused,
     setSquadPaused,
+    cancelJob,
+    clearParked,
+    requestResume,
+    cancelPendingResume,
     setOn,
     setLook,
+    setAgent,
+    setEffort,
+    setTrigger,
     resetBuiltIn,
     remove,
     addFamiliar,
     restoreBuiltIns,
     domainFile,
     actOnAsk,
+    actOnAsks,
     retryJob,
     moveStuckToTodo,
     stopJob,

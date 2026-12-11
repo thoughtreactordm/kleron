@@ -69,6 +69,14 @@
           :class="banner.warning ? 'text-warning' : 'text-muted'"
         />
         <span class="type-supporting min-w-0 flex-1 text-default">{{ banner.text }}</span>
+        <ParkedJobsPopover v-if="banner.parked && parkedCount > 0">
+          <UButton
+            :label="`${plural(parkedCount, 'job')} parked`"
+            size="xs"
+            color="warning"
+            variant="soft"
+          />
+        </ParkedJobsPopover>
         <RaiseAllowancePopover v-if="banner.raise">
           <UButton
             label="Raise"
@@ -77,6 +85,28 @@
             variant="soft"
           />
         </RaiseAllowancePopover>
+      </div>
+
+      <!-- Stranded parked jobs (lost, allowance, quit) when the squad itself isn't paused (SH4). -->
+      <div
+        v-if="!paused && parkedCount > 0"
+        class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
+      >
+        <UIcon
+          name="i-lucide-circle-pause"
+          class="size-3.5 shrink-0 text-warning"
+        />
+        <span class="type-supporting min-w-0 flex-1 text-default">
+          {{ plural(parkedCount, 'job') }} parked
+        </span>
+        <ParkedJobsPopover>
+          <UButton
+            :label="`Parked (${parkedCount})`"
+            size="xs"
+            color="warning"
+            variant="soft"
+          />
+        </ParkedJobsPopover>
       </div>
 
       <!-- Today's brief (R22, U36): the same text as the thread's line and Discord. -->
@@ -204,6 +234,7 @@ import { HUB_JOB_SPACE } from '@shared/familiar/squad'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import HubSquadRow from './HubSquadRow.vue'
+import ParkedJobsPopover from './ParkedJobsPopover.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
 import SquadActivateModal from './SquadActivateModal.vue'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -231,6 +262,7 @@ watch(
 
 const summary = computed(() => squad.summary)
 const paused = computed(() => !!summary.value?.paused)
+const parkedCount = computed(() => squad.parkedJobs.length)
 
 const nameOf = (id: string): string => threads.roster.value.find((f) => f.id === id)?.name ?? id
 const brandName = (brand: string): string => AGENT_BRAND_LABELS[brand as AgentBrand] ?? brand
@@ -262,15 +294,21 @@ const next = computed(() => {
 
 /** The one reason that matters most: your pause, then the allowance, then the quota. */
 const banner = computed(
-  (): { icon: string; text: string; warning: boolean; raise?: boolean } | null => {
+  (): {
+    icon: string
+    text: string
+    warning: boolean
+    raise?: boolean
+    parked?: boolean
+  } | null => {
     const s = summary.value
     if (!s) return null
     if (s.paused) {
-      const parked = s.paused.parked ? ` · ${plural(s.paused.parked, 'job')} parked` : ''
       return {
         icon: 'i-lucide-pause',
-        text: `Paused since ${clock(s.paused.since)}${parked}`,
-        warning: true
+        text: `Paused since ${clock(s.paused.since)}`,
+        warning: true,
+        parked: true
       }
     }
     if (s.allowance.holding) {
@@ -331,7 +369,8 @@ async function togglePause(): Promise<void> {
   const to = !paused.value
   pausing.value = true
   try {
-    await squad.setSquadPaused(to)
+    if (to) await squad.setSquadPaused(true)
+    else await squad.requestResume()
   } catch (error) {
     notifyError({ title: `Couldn't ${to ? 'pause' : 'resume'} the squad`, error })
   } finally {

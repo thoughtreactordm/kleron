@@ -23,23 +23,39 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'resume-exec',
     permissionModes: ['auto', 'plan'],
     taskSource: 'todo-list',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
+    sessionResume: true,
+    liveSteer: true
   },
   mcpInjection: {
     kind: 'codex-config-overrides',
     // The URL carries no token: Codex sends `Authorization: Bearer` from the
     // env var (verified on 0.168.0), and `/proc/<pid>/environ` is owner-only
     // where argv is world-readable (WS38-4).
-    buildArgs: (endpoint: KleronMcpEndpoint): string[] => [
-      '-c',
-      `mcp_servers.kleron.url="${endpoint.headerAuthUrl}"`,
-      '-c',
-      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
-      // Blocking parity tools hold their MCP call open while the user responds
-      // — raise the per-tool timeout well past the app-side interaction timeout.
-      '-c',
-      'mcp_servers.kleron.tool_timeout_sec=14400'
-    ],
+    buildArgs: (endpoint: KleronMcpEndpoint): string[] => {
+      const args = [
+        '-c',
+        `mcp_servers.kleron.url="${endpoint.headerAuthUrl}"`,
+        '-c',
+        'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
+        // Blocking parity tools hold their MCP call open while the user responds
+        // — raise the per-tool timeout well past the app-side interaction timeout.
+        '-c',
+        'mcp_servers.kleron.tool_timeout_sec=14400'
+      ]
+      for (const ws of endpoint.widgetServers ?? []) {
+        args.push(
+          '-c',
+          `mcp_servers.${ws.serverName}.url="${ws.headerAuthUrl}"`,
+          '-c',
+          `mcp_servers.${ws.serverName}.bearer_token_env_var="KLERON_MCP_TOKEN"`,
+          '-c',
+          `mcp_servers.${ws.serverName}.tool_timeout_sec=14400`
+        )
+      }
+      return args
+    },
     buildEnv: (endpoint: KleronMcpEndpoint): Record<string, string> => ({
       KLERON_MCP_TOKEN: endpoint.bearerToken
     })

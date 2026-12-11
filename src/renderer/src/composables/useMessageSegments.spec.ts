@@ -37,7 +37,7 @@ describe('useMessageSegments — segment grouping', () => {
 
   it('collapses consecutive thinking/tool parts into a single round (Verbose)', () => {
     ;(window as unknown as { api: Record<string, unknown> }).api.settingsSet = async () => {}
-    void useSettingsStore().set('chat.densityMode', 'verbose')
+    void useSettingsStore().set('chat.verbosityMode', 'verbose')
     const parts = [
       { type: 'thinking', text: 'hmm' },
       { type: 'tool-use', toolName: 'Read', callId: '1' },
@@ -217,19 +217,6 @@ describe('useMessageSegments — isRoundCollapsed', () => {
     ] as unknown as ChatMessagePart[]
     const { isRoundCollapsed } = useMessageSegments(msgRef(parts, { streaming: false }))
     expect(isRoundCollapsed.value).toBe(false)
-  })
-})
-
-describe('useMessageSegments — rotationTick', () => {
-  it('counts distinct tool-name transitions, not repeats', () => {
-    const parts = [
-      { type: 'tool-use', toolName: 'Read', callId: '1' },
-      { type: 'tool-use', toolName: 'Read', callId: '2' },
-      { type: 'tool-use', toolName: 'Write', callId: '3' },
-      { type: 'tool-use', toolName: 'Read', callId: '4' }
-    ] as unknown as ChatMessagePart[]
-    const { rotationTick } = useMessageSegments(msgRef(parts))
-    expect(rotationTick.value).toBe(3)
   })
 })
 

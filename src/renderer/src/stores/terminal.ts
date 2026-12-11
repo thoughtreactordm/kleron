@@ -318,6 +318,45 @@ export const useTerminalStore = defineStore('terminal', () => {
     return id
   }
 
+  /**
+   * Show a check run's log in a read-only tab (WS43-11, K27), or focus the one
+   * already showing it. No PTY: the tab reads the log from main.
+   */
+  function openLogTab(opts: { title: string; cwd: string; pmRoot: string; runId: string }): string {
+    const open = allTabs.value.find((t) => t.log?.runId === opts.runId)
+    if (open) {
+      setActive(open.id)
+      pendingFocusTabId.value = open.id
+      return open.id
+    }
+    const group = ensureGroup(activeGroupId.value ?? PRIMARY_TERMINAL_GROUP_ID)
+    activeGroupId.value = group.id
+    if (group.panes.length === 0) {
+      const paneId = generateId()
+      group.panes.push({ id: paneId, tabs: [], activeTabId: null })
+      group.activePaneId = paneId
+    }
+    const shellInfo = resolveShellInfo()
+    const id = generateId()
+    const pane = group.panes.find((p) => p.id === group.activePaneId) ?? group.panes[0]
+    pane.tabs.push({
+      id,
+      title: opts.title,
+      manualTitle: opts.title,
+      shell: shellInfo.id,
+      shellLabel: shellInfo.label,
+      shellPath: shellInfo.path,
+      shellDialect: shellInfo.dialect,
+      cwd: opts.cwd,
+      status: 'exited',
+      log: { pmRoot: opts.pmRoot, runId: opts.runId }
+    })
+    pane.activeTabId = id
+    group.activePaneId = pane.id
+    pendingFocusTabId.value = id
+    return id
+  }
+
   type SpawnRequest = Parameters<typeof window.api.terminalSpawn>[0]
 
   /**
@@ -422,8 +461,10 @@ export const useTerminalStore = defineStore('terminal', () => {
     const idx = pane.tabs.findIndex((t) => t.id === id)
     if (idx === -1) return
 
-    // A pending tab never spawned a PTY — nothing to kill.
-    if (pane.tabs[idx].status !== 'pending') window.api.terminalKill({ id })
+    // A pending tab never spawned a PTY, and a log tab has none — nothing to kill.
+    if (pane.tabs[idx].status !== 'pending' && !pane.tabs[idx].log) {
+      window.api.terminalKill({ id })
+    }
     pane.tabs.splice(idx, 1)
 
     if (pane.activeTabId === id) {
@@ -687,6 +728,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     findTab,
     runningAgentCount,
     openTab,
+    openLogTab,
     startTab,
     setTabCwd,
     resolveNewTerminalCwd,

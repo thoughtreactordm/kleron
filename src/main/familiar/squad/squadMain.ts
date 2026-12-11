@@ -4,58 +4,36 @@
 // Turning Familiar on for the first time is when the built-ins appear.
 
 import { app, powerMonitor } from 'electron'
-import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { createRequire } from 'module'
 import type Database from 'better-sqlite3'
 import {
-  DOMAIN_CAP_HINT,
-  HUB_JOB_SPACE,
-  OPEN_JOB_STATES,
   isHubJob,
   SQUAD_CHANGED_CHANNEL,
-  type FamiliarDraftCheck,
   type FamiliarId,
   type Job,
-  type JobPrState,
-  type SquadAvatar,
-  type SquadEventSwitches,
-  type SquadList,
-  type SquadMemoryItem,
-  type SquadMemoryScope
+  type JobParkedBy,
+  type SquadEventSwitches
 } from '../../../shared/familiar/squad'
 import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
-import { AGENT_TODO_STATUS, KANBAN_CHANGED_CHANNEL, type KanbanCard } from '../../../shared/kanban'
+import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
 import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
-import { hostCompletion } from '../../services/delegate'
-import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
-import { kanbanServiceFor } from '../../services/KanbanService'
-import { workstreamService } from '../../services/WorkstreamService'
 import { allowAppRoot } from '../../services/projectState'
-import { WikiService } from '../../services/WikiService'
-import {
-  getConversation,
-  getConversationCostUsd,
-  getMessagesByConversation
-} from '../../services/ChatDatabase'
-import { SCRATCH_PROJECT_KEY } from '../../services/chatDbRouting'
-import { getSpacePmRoot, listLiveSpaces } from '../../services/projectState'
 import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
+import { resolveDelegateModel } from '../../services/delegate'
 import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
 import { familiarsSkip } from '../../ipc/hubDispatchHandlers'
-import { dispatchReport, getHubChatsBackend, type DispatchedChat } from '../../kleron-tools/hub'
+import { getHubChatsBackend } from '../../kleron-tools/hub'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
-import { resolveHubSpace, spacePmRoot, spaceStatusReport } from '../../kleron-tools/spaces'
-import { runGh } from '../github'
+import { resolveHubSpace } from '../../kleron-tools/spaces'
 import { DiscordConnector } from '../connectors/discord'
 import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
 import { discordPairing } from '../connectors/pairing'
@@ -64,31 +42,34 @@ import { getSecretsService, onSecretChanged, secretsReady } from '../../services
 import { SquadConnector } from './squadConnector'
 import { SquadPings } from './squadPings'
 import { appUnfocused, notify } from '../../services/notifications'
-import { postCommand } from './squadAsks'
+import { SQUAD_PUMP_MS, SquadHost, type AskAction } from './SquadHost'
 import {
-  SQUAD_PUMP_MS,
-  SquadHost,
-  type AskAction,
-  type HandoffInput,
-  type JobChatState,
-  type SquadAskActions,
-  type SquadCard
-} from './SquadHost'
-import { BUILT_IN_FAMILIARS, CID_BRIEF_SECTION } from './builtIns'
-import type { BriefAttention } from './crossSpaceBrief'
-import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
-import { withOn } from './familiarFile'
-import { SquadMemory } from './SquadMemory'
+  askActions,
+  claimBoardCard,
+  fileBoardCard,
+  jobCheckout,
+  liveAttention,
+  liveSpaceIds,
+  moveBoardCard,
+  readBoard,
+  readCard,
+  readJobChat,
+  readPrCiDigest,
+  readPrState,
+  spaceRootOf,
+  updateBoardCard
+} from './squadHostIo'
+import { carryBriefSchedule, installListIpc, listRoster, squadMemory } from './squadListMain'
 import { SquadRoster } from './SquadRoster'
-import { SquadRouting, type RoutingCard } from './SquadRouting'
+import { SquadRouting } from './SquadRouting'
+import { SQUAD_ROUTE_MIN_TIMEOUT_MS } from './squadRouteJev'
+import { routeSquadJobModel } from './squadModelRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore, type FamiliarDb } from './SquadStore'
 import { historyCutoff } from '../../services/historyRetention'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
-import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
-import { landOnBase } from './landJob'
-import { assignTaskToConversation } from '../../services/TaskWorktreeService'
-import { boundTaskIdCache } from '../../kleron-tools/conversation'
+import { releaseSquadHooks } from './squadHooks'
+import { verifyFlow } from '../../services/checks/verifyFlowMain'
 import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 import { handleIpc } from '../../ipc/typedIpc'
 
@@ -168,6 +149,8 @@ let installed = false
 let disposed = false
 /** The weekly allowance as last seen, to spot a raise. */
 let allowance: number | null = null
+/** Whether queueWhilePaused was on, to sweep waiting Agent To Do cards when flipped on. */
+let queueWhilePausedSetting: boolean | null = null
 
 /**
  * squad.db and its WAL files, readable by the owner only (WS38-1): it holds
@@ -206,239 +189,6 @@ function openSquadDb(): Database.Database {
   return db
 }
 
-function readCard(spaceId: string, cardId: string): SquadCard | null {
-  const entry = getSpaceEntry(spaceId)
-  const pmRoot = entry ? spacePmRoot(entry) : null
-  if (!pmRoot) return null
-  const card = kanbanServiceFor(pmRoot).getCard(cardId)
-  if (!card) return null
-  return { ...toSquadCard(card), ...integrationOf(pmRoot, card.workstream) }
-}
-
-/** The card's workstream integration branch, where its job lands. Unreadable reads as none. */
-function integrationOf(pmRoot: string, tag: string | undefined): { integrationBranch?: string } {
-  if (!tag) return {}
-  try {
-    const ws = workstreamService.forRoot(pmRoot).getWorkstream(tag)
-    return ws?.integrationBranch ? { integrationBranch: ws.integrationBranch } : {}
-  } catch (err) {
-    console.warn(`[squad] reading workstream ${tag} failed:`, err)
-    return {}
-  }
-}
-
-function toSquadCard(card: KanbanCard): SquadCard {
-  return {
-    id: card.taskId,
-    ...(card.workstreamId ? { ref: card.workstreamId } : {}),
-    ...(card.workstream ? { workstream: card.workstream } : {}),
-    ...(card.labels?.length ? { labels: card.labels } : {}),
-    title: card.title,
-    body: card.body
-  }
-}
-
-/** A hand-off card into the space's Agent To Do (R32). */
-function fileBoardCard(spaceId: string, input: HandoffInput): SquadCard {
-  const entry = getSpaceEntry(spaceId)
-  const pmRoot = entry ? spacePmRoot(entry) : null
-  if (!pmRoot) throw new Error("The job's space can't be found, so there is no board to file on.")
-  // Creating the card sets the board up when it has none yet.
-  const card = kanbanServiceFor(pmRoot).createCard({
-    title: input.title,
-    body: input.body,
-    status: AGENT_TODO_STATUS,
-    ...(input.workstream ? { workstream: input.workstream } : {}),
-    ...(input.labels ? { labels: input.labels } : {})
-  })
-  return toSquadCard(card)
-}
-
-function spaceBoard(spaceId: string): ReturnType<typeof kanbanServiceFor> | null {
-  const entry = getSpaceEntry(spaceId)
-  const pmRoot = entry ? spacePmRoot(entry) : null
-  if (!pmRoot) return null
-  const svc = kanbanServiceFor(pmRoot)
-  return svc.isInitialized() ? svc : null
-}
-
-function readBoard(spaceId: string): RoutingCard[] | null {
-  const svc = spaceBoard(spaceId)
-  if (!svc) return null
-  return svc.listCards().map((c) => ({
-    id: c.taskId,
-    status: c.status,
-    title: c.title,
-    body: c.body,
-    labels: c.labels,
-    ...(c.workstream ? { workstream: c.workstream } : {}),
-    ...(c.workstreamId ? { ref: c.workstreamId } : {}),
-    ...(c.dependsOn?.length ? { dependsOn: c.dependsOn } : {})
-  }))
-}
-
-function moveBoardCard(spaceId: string, cardId: string, status: string): void {
-  const svc = spaceBoard(spaceId)
-  if (!svc) throw new Error("That space's board can't be read.")
-  svc.moveCard(cardId, status)
-}
-
-/** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
-function claimBoardCard(spaceId: string, cardId: string, chatId: string): void {
-  const entry = getSpaceEntry(spaceId)
-  const pmRoot = entry ? spacePmRoot(entry) : null
-  if (!pmRoot) throw new Error("That space's board can't be read.")
-  assignTaskToConversation(pmRoot, { taskId: cardId, conversationId: chatId, reassign: true })
-  // The card-bound task tools resolve it from this chat now.
-  boundTaskIdCache.set(chatId, cardId)
-}
-
-/** Live spaces: where a card can enter Agent To Do. */
-const liveSpaceIds = (): string[] => listLiveSpaces().map((s) => s.id)
-
-/** The messages a Hub job's read takes: the tail holds its prompt and its reply. */
-const HUB_JOB_TAIL = 24
-
-/**
- * A Hub job's chat (U34), from the Hub's own db. The Hub sends no status
- * report, so a turn the session journal holds open reads as running.
- */
-function readHubJobChat(chatId: string): JobChatState | null {
-  const conversation = getConversation(SCRATCH_PROJECT_KEY, chatId)
-  if (conversation?.origin?.kind !== 'squad-job') return null
-  const { messages } = getMessagesByConversation(SCRATCH_PROJECT_KEY, chatId, {
-    limit: HUB_JOB_TAIL
-  })
-  // The Hub is never closed: a chat with no reply yet is starting, not orphaned.
-  const chat: DispatchedChat = { conversation, spaceId: HUB_JOB_SPACE, spaceName: null, messages }
-  const turn = agentSessionService.getActiveTurn(chatId)
-  const lastAgent = [...messages].reverse().find((m) => m.role === 'agent')
-  return {
-    report: dispatchReport(chat, {
-      id: HUB_JOB_SPACE,
-      status: turn ? 'running' : 'idle',
-      attention: [],
-      agents: turn ? [{ name: conversation.title, step: '', conversationId: chatId }] : [],
-      devServers: []
-    }),
-    costUsd: getConversationCostUsd(SCRATCH_PROJECT_KEY, chatId),
-    lastReply: lastAgent?.content ?? null
-  }
-}
-
-/** The live spaces' chats stopped on a prompt: the brief's Needs you (U35). Squad asks come from the host. */
-function liveAttention(): BriefAttention[] {
-  return listLiveSpaces().flatMap((s) =>
-    (spaceStatusReport(s.id)?.attention ?? [])
-      .filter((a) => a.kind !== 'squad')
-      .map((a) => ({ spaceId: s.id, label: a.label, context: a.context, createdAt: a.createdAt }))
-  )
-}
-
-function readJobChat(chatId: string): JobChatState | null {
-  const chat = getHubChatsBackend()?.read(chatId)
-  if (!chat) return readHubJobChat(chatId)
-  const pmRoot = chat.spaceId ? getSpacePmRoot(chat.spaceId) : null
-  const lastAgent = [...chat.messages].reverse().find((m) => m.role === 'agent')
-  return {
-    report: dispatchReport(chat, chat.spaceId ? spaceStatusReport(chat.spaceId) : null),
-    costUsd: pmRoot ? getConversationCostUsd(pmRoot, chatId) : 0,
-    lastReply: lastAgent?.content ?? null
-  }
-}
-
-/** The job's own checkout when it is still on disk, else its space's folder. */
-function jobCheckout(job: Job): string {
-  if (job.worktree && fs.existsSync(job.worktree)) return job.worktree
-  return mainCheckout(job)
-}
-
-/**
- * The repo's main checkout. A branch delete runs there: the worktree's own
- * pre-push hook refuses deletes, and this one is yours.
- */
-function mainCheckout(job: Job): string {
-  const wt = squadWorktreeOf(job.worktree ?? undefined)
-  if (wt && path.basename(wt.commonDir) === '.git') return path.dirname(wt.commonDir)
-  const entry = getSpaceEntry(job.spaceId)
-  const root = entry ? spacePmRoot(entry) : null
-  if (!root) throw new Error("The job's space can't be found, so there is nowhere to run this.")
-  return root
-}
-
-function jobPmRoot(job: Job): string {
-  const entry = getSpaceEntry(job.spaceId)
-  const root = entry ? spacePmRoot(entry) : null
-  if (!root) throw new Error("The job's space can't be found.")
-  return root
-}
-
-function git(args: string[], cwd: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, timeout: 60_000, windowsHide: true }, (err, _out, stderr) => {
-      if (!err) return resolve()
-      const line =
-        String(stderr)
-          .split('\n')
-          .find((l) => l.trim()) ?? err.message
-      reject(new Error(`git ${args[0]} failed: ${line.trim()}`))
-    })
-  })
-}
-
-/** Where a job's PR stands, from `gh pr view` (R27). Throws when gh can't say. */
-async function readPrState(job: Job): Promise<JobPrState | null> {
-  if (!job.prUrl) return null
-  const out = await runGh(
-    ['pr', 'view', job.prUrl, '--json', 'state', '--jq', '.state'],
-    jobCheckout(job)
-  )
-  const state = out.trim().toUpperCase()
-  if (state === 'MERGED') return 'merged'
-  if (state === 'CLOSED') return 'closed'
-  return state === 'OPEN' ? 'open' : null
-}
-
-/** What Send and Delete run, as you, from the host (§6.2). */
-const askActions: SquadAskActions = {
-  async post(job, target, draft) {
-    const cmd = postCommand(target, draft)
-    if (!cmd) throw new Error("Kleron can't send there: copy the draft and send it yourself.")
-    await runGh(cmd.argv, jobCheckout(job), cmd.stdin)
-  },
-  async remove(job, target) {
-    switch (target.kind) {
-      case 'branch':
-        await git(['push', 'origin', '--delete', target.name], mainCheckout(job))
-        return
-      case 'card': {
-        const archive = settingsService.get('archive.kanban')
-        if (!kanbanServiceFor(jobPmRoot(job)).deleteCard(target.id, { archive })) {
-          throw new Error(`No card ${target.id} on the board.`)
-        }
-        return
-      }
-      case 'doc': {
-        const root = jobPmRoot(job)
-        const archive = settingsService.get('archive.wiki')
-        if (!new WikiService(() => root).delete(target.name, { archive })) {
-          throw new Error(`No wiki doc named ${target.name}.`)
-        }
-        return
-      }
-      case 'file': {
-        const abs = path.resolve(target.path)
-        if (abs === path.parse(abs).root || abs === os.homedir()) {
-          throw new Error(`Kleron won't delete ${abs}. Do it yourself if you mean it.`)
-        }
-        if (!fs.existsSync(abs)) throw new Error(`${abs} is already gone.`)
-        fs.rmSync(abs, { recursive: true })
-        return
-      }
-    }
-  }
-}
-
 function startSquad(): Running {
   const roster = new SquadRoster(familiarsDir())
   // Routing waits for the first load: an empty squad would leave every card unrouted.
@@ -467,9 +217,22 @@ function startSquad(): Running {
 
   // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
+  const pauseCount = (): number => {
+    const p = store.pauses()
+    return (p.squad ? 1 : 0) + p.familiars.size
+  }
+  let lastPauseCount = pauseCount()
   const changed = (): void => broadcast(SQUAD_CHANGED_CHANNEL)
   const reconcileSoon = (): void => {
     changed()
+    // Resuming a pause lets Agent To Do cards that waited while paused route right away (SH3).
+    const nextPauseCount = pauseCount()
+    const resumed = nextPauseCount < lastPauseCount
+    lastPauseCount = nextPauseCount
+    if (resumed) {
+      sweep([...liveSpaceIds(), ...routing.openSpaces()])
+      return
+    }
     if (reconcileTimer) return
     reconcileTimer = setTimeout(() => {
       reconcileTimer = null
@@ -500,9 +263,10 @@ function startSquad(): Running {
       events: squadEvents(),
       answerAsks: settingsService.get('familiar.connector.answerAsks')
     }),
-    // Needs you's own answers: the same calls as squad:act-ask, answer-route and stuck-to-todo.
+    // Needs you's own answers: the same calls as squad:act-ask, act-asks, answer-route and stuck-to-todo.
     answer: {
       act: (askId, action) => host.actOnAsk(askId, action),
+      actMany: (askIds, action) => host.actOnAsks(askIds, action),
       route: (askId, familiar) => routing.answer(askId, familiar),
       toTodo: (jobId) => routing.moveStuckToTodo(jobId)
     },
@@ -538,12 +302,27 @@ function startSquad(): Running {
       quotaReserve: settingsService.get('familiar.squad.quotaReserve'),
       maxTries: settingsService.get('familiar.squad.maxTries')
     }),
+    defaults: () => ({
+      defaultAgent: settingsService.get('familiar.squad.defaultAgent'),
+      defaultEffort: settingsService.get('familiar.squad.defaultEffort'),
+      chatDefaultModel: settingsService.get('chat.defaultModel')
+    }),
+    routeModel: (job, familiar) =>
+      routeSquadJobModel(job, familiar, {
+        enabled: () =>
+          settingsService.get('familiar.squad.smartRouting') &&
+          settingsService.get('agents.delegator.router.enabled'),
+        resolveDelegate: (opts) => resolveDelegateModel(opts),
+        spaceRoot: (spaceId) => spaceRootOf(spaceId) ?? undefined
+      }),
     space: getSpaceEntry,
     familiarsSkip,
     card: readCard,
+    verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
+    updateCard: updateBoardCard,
     memory: squadMemory(),
-    fileCard: (spaceId, input) => {
-      const card = fileBoardCard(spaceId, input)
+    fileCard: async (spaceId, input) => {
+      const card = await fileBoardCard(spaceId, input)
       // Route it now, after the host records the hand-off, not on the board watcher's beat.
       setTimeout(() => sweep([spaceId]), 0)
       return card
@@ -565,10 +344,10 @@ function startSquad(): Running {
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
     endChat: (chatId) => agentSessionService.stop(chatId),
     releaseWorktree: releaseSquadHooks,
-    land: (job) => landOnBase(job.worktree, job.branch, job.base),
     usage: getProviderUsageService(),
     act: askActions,
     prState: readPrState,
+    prCiDigest: readPrCiDigest,
     onChange: () => {
       reconcileSoon()
       chatApp.syncSoon()
@@ -580,6 +359,8 @@ function startSquad(): Running {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
       pings.jobChanged(job, from)
+      if (from === 'running' && job.state === 'in-review') verifyFlow.resumeDeferred(job.id)
+      if (from === 'running' && job.state !== 'running') chatApp.flushJob(job.id)
       if (isHubJob(job) && job.state === 'done' && from === 'running') deliverBrief(job)
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
@@ -592,14 +373,24 @@ function startSquad(): Running {
     host,
     squad: () => roster.squad,
     takesCards: (spaceId) => !skips.get(spaceId),
+    queueWhilePaused: () => settingsService.get('familiar.squad.queueWhilePaused'),
     caps: () => ({
       maxDomains: settingsService.get('familiar.squad.maxDomains'),
       routingConfidence: settingsService.get('familiar.squad.routingConfidence')
     }),
     board: readBoard,
     moveCard: moveBoardCard,
+    updateCard: updateBoardCard,
     claimCard: claimBoardCard,
-    decide: (req) => getDecisionService().decide(req),
+    decide: (req) =>
+      getDecisionService().decide({
+        ...req,
+        timeoutMs: Math.max(
+          req.timeoutMs ?? 0,
+          settingsService.get('decision.timeoutMs'),
+          SQUAD_ROUTE_MIN_TIMEOUT_MS
+        )
+      }),
     onChange: () => {
       changed()
       chatApp.syncSoon()
@@ -628,6 +419,11 @@ function startSquad(): Running {
     spaces: liveSpaceIds,
     canRunJobs: async (spaceId) => (await familiarsSkip(spaceId)) === null,
     startJob: (input) => host.startJob(input),
+    isPaused: (familiar) => {
+      if (settingsService.get('familiar.squad.queueWhilePaused')) return false
+      const pauses = store.pauses()
+      return pauses.squad || pauses.familiars.has(familiar)
+    },
     onChange: changed
   })
   const syncSchedules = (): void => {
@@ -646,7 +442,8 @@ function startSquad(): Running {
       // an unreadable setting is stored as null (not skipped), so the space keeps working
       ids.map(async (id) => skips.set(id, await familiarsSkip(id).catch(() => null)))
     ).then(() => {
-      if (rosterReady && running?.routing === routing) routing.sweep(ids)
+      // sweep never rejects: it logs a space it couldn't read
+      if (rosterReady && running?.routing === routing) void routing.sweep(ids)
     })
   }
 
@@ -686,6 +483,28 @@ function startSquad(): Running {
   setSquadReadOnlyCheck(
     (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
   )
+  // Verify (WS43-9, SH10): a finished job's card runs its checks in the job's worktree; a fail re-briefs it.
+  verifyFlow.setSquad({
+    jobFor: (pmRoot, cardId) => {
+      const targetRoot = path.resolve(pmRoot)
+      const job = store
+        .listJobs(['running', 'in-review', 'done'])
+        .filter((j) => {
+          if (j.cardId !== cardId) return false
+          const root = spaceRootOf(j.spaceId)
+          return root !== null && path.resolve(root) === targetRoot
+        })
+        .pop()
+      if (!job) return null
+      return {
+        jobId: job.id,
+        dir: jobCheckout(job),
+        ...(job.state === 'running' ? { running: true } : {})
+      }
+    },
+    passed: (jobId) => host.verifyPassed(jobId),
+    failed: (jobId, digest) => host.verifyFailed(jobId, digest, { source: 'local' })
+  })
   return {
     roster,
     host,
@@ -695,6 +514,7 @@ function startSquad(): Running {
     chatHub,
     chatApp,
     close: () => {
+      pings.dispose()
       chatApp.dispose()
       void chatHub.dispose()
       if (reconcileTimer) clearTimeout(reconcileTimer)
@@ -708,6 +528,7 @@ function startSquad(): Running {
       setSquadAsksBackend(null)
       setSquadSpendCheck(null)
       setSquadReadOnlyCheck(null)
+      verifyFlow.setSquad(null)
       roster.stop()
       db.close()
       changed()
@@ -743,170 +564,12 @@ function apply(): void {
   const next = settingsService.get('familiar.squad.allowanceUsdPerWeek')
   if (running && allowance !== null && next > allowance) void running.host.pump()
   allowance = next
-}
-
-/** The roster the squad list reads while the squad is off (U7, U10). Never watched. */
-let memoryStore: SquadMemory | null = null
-
-/**
- * The squad's memory, one instance for the host and Settings (U27). Every write
- * tells the windows on `squad:changed`, whoever made it, so the list follows.
- */
-function squadMemory(): SquadMemory {
-  memoryStore ??= new SquadMemory(path.join(familiarsDir(), 'memory'), Date.now, () =>
-    broadcast(SQUAD_CHANGED_CHANNEL)
-  )
-  return memoryStore
-}
-
-let coldRoster: SquadRoster | null = null
-
-/** The running squad's roster, or the folder read fresh while the squad is off. */
-async function listRoster(): Promise<SquadRoster> {
-  if (running) {
-    // Right after a switch-on, the running roster may not have loaded yet.
-    if (!running.roster.squad.familiars.length) await running.roster.reload()
-    return running.roster
+  // Turning queueWhilePaused on lets paused Agent To Do cards route immediately (SH3).
+  const nextQueuePaused = settingsService.get('familiar.squad.queueWhilePaused')
+  if (running && queueWhilePausedSetting === false && nextQueuePaused) {
+    void running.routing.sweep([...liveSpaceIds(), ...running.routing.openSpaces()])
   }
-  coldRoster ??= new SquadRoster(familiarsDir())
-  await coldRoster.prepare()
-  return coldRoster
-}
-
-/** How many more Familiars may switch on before the domain cap (R7), not counting `except`. */
-function roomUnderCap(roster: SquadRoster, except?: FamiliarId): number {
-  const on = roster.squad.familiars.filter((f) => f.on && f.id !== except).length
-  return settingsService.get('familiar.squad.maxDomains') - on
-}
-
-/**
- * Run a squad list write and answer with the list after it. The running
- * roster tells the windows itself, as it does on a hand edit; a cold one can't.
- */
-async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Promise<SquadList> {
-  const roster = await listRoster()
-  await write(roster)
-  if (!running) broadcast(SQUAD_CHANGED_CHANNEL)
-  return roster.list()
-}
-
-/** What a new Familiar's draft must fit around (R11). */
-function draftContext(roster: SquadRoster): DraftContext {
-  return {
-    familiars: roster.squad.familiars,
-    reserved: BUILT_IN_FAMILIARS.map((b) => b.id)
-  }
-}
-
-const DRAFT_OWNER = `${DETACHED_TASK_OWNER_PREFIX}squad-draft`
-const DRAFT_TIMEOUT_SECONDS = 180
-
-/**
- * Draft a domain file from your sentence (R11, U19): one tool-less `writing`
- * completion under the default routing profile, checked as the roster loads it.
- */
-async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
-  if (!sentence.trim()) throw new Error('Describe the domain in a sentence first.')
-  const roster = await listRoster()
-  const scratch = path.join(app.getPath('userData'), 'familiar', 'squad-scratch')
-  fs.mkdirSync(scratch, { recursive: true })
-  const done = await hostCompletion({
-    owner: DRAFT_OWNER,
-    prompt: draftPrompt(sentence, draftContext(roster)),
-    cwd: scratch,
-    hints: { taskClass: 'writing' },
-    timeoutSeconds: DRAFT_TIMEOUT_SECONDS
-  })
-  if (!done) {
-    throw new Error(
-      'No model could draft it. Check Smart Routing has a model for writing, or try again.'
-    )
-  }
-  return checkDraft(fileFromReply(done.text), draftContext(roster))
-}
-
-/** The squad list (U7, U9) and the first-run card (U10): they work whether or not the squad is on. */
-function installListIpc(): void {
-  handleIpc('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
-  handleIpc('squad:set-on', (_e, input: { familiar: FamiliarId; on: boolean }) =>
-    listWrite(async (roster) => {
-      if (input.on && roomUnderCap(roster, input.familiar) <= 0) {
-        const cap = settingsService.get('familiar.squad.maxDomains')
-        throw new Error(`The squad is at its cap of ${cap} switched on. ${DOMAIN_CAP_HINT}.`)
-      }
-      await roster.setOn(input.familiar, input.on)
-    })
-  )
-  handleIpc('squad:set-look', (_e, input: { familiar: FamiliarId; avatar: SquadAvatar }) =>
-    listWrite((roster) => roster.setAvatar(input.familiar, input.avatar))
-  )
-  handleIpc('squad:reset-built-in', (_e, input: { familiar: FamiliarId }) =>
-    listWrite((roster) => roster.resetBuiltIn(input.familiar))
-  )
-  handleIpc('squad:remove', (_e, input: { familiar: FamiliarId }) =>
-    listWrite(async (roster) => {
-      const open = running?.host
-        .jobsOf(input.familiar)
-        .find((j) => OPEN_JOB_STATES.includes(j.state))
-      if (open) throw new Error(`It has a job open (${open.title}). Stop the job first.`)
-      await roster.remove(input.familiar)
-    })
-  )
-  // Each comes back on as shipped while there's room under the cap, else off.
-  handleIpc('squad:restore-built-ins', () =>
-    listWrite(async (roster) => {
-      for (const id of roster.squad.removedBuiltIns) {
-        await roster.restoreBuiltIn(id, roomUnderCap(roster) > 0)
-      }
-    })
-  )
-  // New Familiar from a sentence (R11, U19): draft, check your edits, add.
-  handleIpc('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
-  handleIpc('squad:check-familiar', async (_e, file: string): Promise<FamiliarDraftCheck> =>
-    checkDraft(file, draftContext(await listRoster()))
-  )
-  // On while there's room under the cap (R7), else off.
-  handleIpc('squad:add-familiar', (_e, file: string) =>
-    listWrite(async (roster) => {
-      const check = checkDraft(file, draftContext(roster))
-      if (!check.ok) throw new Error(`It won't load: ${check.error}.`)
-      const on = roomUnderCap(roster) > 0
-      await roster.add(check.familiar.id, withOn(file, on))
-    })
-  )
-  // Outside every repo (R21): the editor opens it through the app root installSquad allows.
-  handleIpc('squad:domain-file', async (_e, familiar: FamiliarId): Promise<string> =>
-    (await listRoster()).fileFor(familiar)
-  )
-  // Settings → Squad's Memory section (U27): every entry with its file, and your delete.
-  handleIpc('squad:memory', async (): Promise<SquadMemoryItem[]> => {
-    const memory = squadMemory()
-    return (await memory.list()).map((e) => ({ ...e, file: memory.fileFor(e) }))
-  })
-  handleIpc(
-    'squad:forget-memory',
-    (_e, input: { id: string; scope: SquadMemoryScope }): Promise<void> =>
-      squadMemory().forget(input)
-  )
-}
-
-/** Follow `familiar.enabled` from now on (call once, after settings load). */
-/**
- * The old Familiar's brief schedule becomes Cid's morning pass (spec-familiar-squad
- * §10.1). Runs once, on the launch that migrated settings.json; a Cid file you've
- * already reworded keeps its own schedule. Called once the roster has loaded:
- * the running one's first load, or the cold one while the squad is off.
- */
-async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Promise<void> {
-  const schedule = settingsService.takeLegacyBriefSchedule()
-  if (!schedule) return
-  try {
-    const roster = await from
-    if (!roster.squad.familiars.some((f) => f.id === 'cid')) return
-    await roster.setSectionSchedule('cid', CID_BRIEF_SECTION, schedule)
-  } catch (err) {
-    console.warn("[squad] couldn't move the brief's schedule into cid.md:", err)
-  }
+  queueWhilePausedSetting = nextQueuePaused
 }
 
 export function installSquad(): void {
@@ -930,16 +593,16 @@ export function installSquad(): void {
   handleIpc('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   handleIpc(
     'squad:assign',
-    (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
+    async (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
       const routing = running?.routing
       if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-      routing.assign(input.spaceId, input.cardIds, input.familiar)
+      await routing.assign(input.spaceId, input.cardIds, input.familiar)
     }
   )
-  handleIpc('squad:answer-route', (_e, input: { askId: string; familiar: FamiliarId }) => {
+  handleIpc('squad:answer-route', async (_e, input: { askId: string; familiar: FamiliarId }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-    routing.answer(input.askId, input.familiar)
+    await routing.answer(input.askId, input.familiar)
   })
   // Needs you's answers (R23, U2): Send, Delete, Allow once, Keep, Dismiss; and a stuck
   // job's ways out (U17): Give a hint and retry, Move to To Do.
@@ -948,15 +611,20 @@ export function installSquad(): void {
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.actOnAsk(input.id, input.action, input.draft)
   })
+  handleIpc('squad:act-asks', (_e, input: { ids: string[]; action: AskAction }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.actOnAsks(input.ids, input.action)
+  })
   handleIpc('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     host.retryJob(input.jobId, input.hint)
   })
-  handleIpc('squad:stuck-to-todo', (_e, input: { jobId: string }) => {
+  handleIpc('squad:stuck-to-todo', async (_e, input: { jobId: string }) => {
     const routing = running?.routing
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
-    routing.moveStuckToTodo(input.jobId)
+    await routing.moveStuckToTodo(input.jobId)
   })
   // The job chat (WS37-13): its header reads the job, and Stop and Take over (U14) end it.
   handleIpc('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
@@ -970,12 +638,30 @@ export function installSquad(): void {
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.takeOver(input.jobId)
   })
+  // Parked jobs (SH4): list, cancel individual, or clear in bulk.
+  handleIpc(
+    'squad:list-parked',
+    (_e, familiar?: FamiliarId) => running?.host.listParkedJobs(familiar) ?? []
+  )
+  handleIpc('squad:cancel-job', (_e, input: { jobId: string }) => {
+    const host = running?.host
+    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    return host.cancelJob(input.jobId)
+  })
+  handleIpc(
+    'squad:clear-parked',
+    (_e, input?: { familiar?: FamiliarId; reasons?: JobParkedBy[] }) => {
+      const host = running?.host
+      if (!host) throw new Error('The squad is off: turn on Familiar first.')
+      return host.clearParkedJobs(input)
+    }
+  )
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
   handleIpc('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>
     setAvatarRenders(Array.isArray(renders) ? renders : [])
   )
-  installListIpc()
+  installListIpc(() => running)
   installChatAppIpc()
   // A test seam for starting a job by hand, as a harness needs (a long job on cue).
   // The app's own starts are cards, thread messages and schedules (WS37-18).

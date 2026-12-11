@@ -1,0 +1,251 @@
+import { describe, expect, it } from 'vitest'
+import {
+  foldSquadFeedRows,
+  matchingOpenAsksForLine,
+  type SquadFeedMessageLike
+} from '../familiar/squadFeed'
+import type { SquadAskView, SquadJobLine } from '../familiar/squadThread'
+
+function lineMsg(id: string, line: Partial<SquadJobLine>): SquadFeedMessageLike {
+  const full: SquadJobLine = {
+    jobId: 'job-1',
+    familiar: 'pip',
+    event: 'started',
+    title: 'Fix JSON bug',
+    spaceId: 'kleron',
+    at: 1_700_000_000_000,
+    ...line
+  }
+  return {
+    id,
+    role: 'system',
+    content: full.title,
+    timestamp: new Date(full.at).toISOString(),
+    parts: [{ type: 'squad-job-line', line: full }]
+  }
+}
+
+function agentMsg(
+  id: string,
+  agentLabel?: string,
+  parts?: SquadFeedMessageLike['parts']
+): SquadFeedMessageLike {
+  return {
+    id,
+    role: 'agent',
+    content: 'hi',
+    timestamp: '2026-12-09T15:00:00.000Z',
+    ...(agentLabel ? { agentLabel } : {}),
+    ...(parts ? { parts } : {})
+  }
+}
+
+function userMsg(id: string, content = 'hello'): SquadFeedMessageLike {
+  return { id, role: 'user', content, timestamp: '2026-12-09T15:01:00.000Z' }
+}
+
+describe('foldSquadFeedRows', () => {
+  it('collapses consecutive job lines for the same jobId into one row with steps', () => {
+    const rows = foldSquadFeedRows([
+      { msg: lineMsg('l1', { jobId: 'j1', event: 'started', at: 1000 }) },
+      { msg: lineMsg('l2', { jobId: 'j1', event: 'in-review', at: 2000, prUrl: 'https://pr/1' }) },
+      { msg: lineMsg('l3', { jobId: 'j1', event: 'done', at: 3000 }) }
+    ])
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0].msg.id).toBe('l3')
+    expect(rows[0].jobSteps?.map((s) => s.event)).toEqual(['started', 'in-review', 'done'])
+  })
+
+  it('attaches a steered job line onto the preceding user bubble', () => {
+    const rows = foldSquadFeedRows([
+      { msg: userMsg('u1', 'Keep it simple') },
+      {
+        msg: lineMsg('l1', {
+          jobId: 'j1',
+          event: 'steered',
+          title: 'WS43-12',
+          note: 'Keep it simple'
+        })
+      }
+    ])
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0].msg.id).toBe('u1')
+    expect(rows[0].userContext).toBe('Steered WS43-12')
+  })
+
+  it('groups consecutive Familiar posts unless a user intervenes or the model changes', () => {
+    const rows = foldSquadFeedRows([
+      { msg: agentMsg('a1', 'Claude Sonnet 5.5') },
+      { msg: agentMsg('a2', 'Claude Sonnet 5.5') },
+      { msg: agentMsg('a3', 'GPT-5.4') },
+      { msg: userMsg('u1') },
+      { msg: agentMsg('a4', 'GPT-5.4') }
+    ])
+
+    expect(rows.map((r) => ({ id: r.msg.id, grouped: r.grouped }))).toEqual([
+      { id: 'a1', grouped: false },
+      { id: 'a2', grouped: true },
+      { id: 'a3', grouped: false },
+      { id: 'u1', grouped: false },
+      { id: 'a4', grouped: false }
+    ])
+  })
+
+  it('uses line.model for model-aware grouping between replies and job updates', () => {
+    const rows = foldSquadFeedRows([
+      { msg: agentMsg('a1', 'Sonnet 5.5') },
+      { msg: lineMsg('l1', { jobId: 'j1', event: 'started', model: 'Sonnet 5.5' }) },
+      { msg: lineMsg('l2', { jobId: 'j2', event: 'started', model: 'GPT 5.4' }) },
+      { msg: agentMsg('a2', 'GPT 5.4') },
+      { msg: agentMsg('a3', 'Sonnet 5.5') }
+    ])
+
+    expect(rows.map((r) => ({ id: r.msg.id, grouped: r.grouped }))).toEqual([
+      { id: 'a1', grouped: false },
+      { id: 'l1', grouped: true },
+      { id: 'l2', grouped: false },
+      { id: 'a2', grouped: true },
+      { id: 'a3', grouped: false }
+    ])
+  })
+
+  it('falls back to earlier folded step models when the latest step omits model', () => {
+    const rows = foldSquadFeedRows([
+      { msg: agentMsg('a1', 'Sonnet 5.5') },
+      { msg: lineMsg('l1', { jobId: 'j1', event: 'started', model: 'GPT 5.4', at: 1000 }) },
+      { msg: lineMsg('l2', { jobId: 'j1', event: 'done', at: 2000 }) },
+      { msg: agentMsg('a2', 'GPT 5.4') }
+    ])
+
+    expect(rows.map((r) => ({ id: r.msg.id, grouped: r.grouped }))).toEqual([
+      { id: 'a1', grouped: false },
+      { id: 'l2', grouped: false },
+      { id: 'a2', grouped: true }
+    ])
+  })
+
+  it('flags replies that called kleron_squad_remember', () => {
+    const rows = foldSquadFeedRows([
+      {
+        msg: agentMsg('a1', 'Claude Sonnet 5.5', [
+          { type: 'tool-result', toolName: 'kleron_squad_remember', isError: false }
+        ])
+      }
+    ])
+    expect(rows[0].memorySaved).toBe(true)
+  })
+
+  it('extracts userContext from squad-ask-answer user bubbles and breaks grouping', () => {
+    const rows = foldSquadFeedRows([
+      { msg: lineMsg('l1', { jobId: 'j1', event: 'asked', note: 'Wants to delete: branch old' }) },
+      {
+        msg: {
+          id: 'u1',
+          role: 'user',
+          content: 'Delete',
+          timestamp: '2026-12-09T15:02:00.000Z',
+          parts: [
+            {
+              type: 'squad-ask-answer',
+              context: 'Answered Fix JSON bug'
+            }
+          ]
+        }
+      },
+      { msg: agentMsg('a1', 'Claude Sonnet 5.5') }
+    ])
+
+    expect(rows).toHaveLength(3)
+    expect(rows[1].userContext).toBe('Answered Fix JSON bug')
+    expect(rows[1].grouped).toBe(false)
+    expect(rows[2].grouped).toBe(false)
+  })
+})
+
+function askView(id: string, ask: SquadAskView['ask'], familiarId = 'pip'): SquadAskView {
+  return {
+    id,
+    ask,
+    familiar: { id: familiarId, name: familiarId, avatar: { species: 'fox', color: 'amber' } },
+    spaceId: 'kleron',
+    label: id,
+    job:
+      'jobId' in ask
+        ? { id: ask.jobId, title: 'Fix JSON bug', chatId: 'chat-1', state: 'running' }
+        : null,
+    options: [],
+    createdAt: 1_700_000_000_000
+  }
+}
+
+describe('matchingOpenAsksForLine', () => {
+  const baseLine: SquadJobLine = {
+    jobId: 'job-1',
+    familiar: 'pip',
+    event: 'asked',
+    title: 'Fix JSON bug',
+    spaceId: 'kleron',
+    at: 1_700_000_000_000
+  }
+
+  it('returns empty for non-asked events', () => {
+    const asks = [
+      askView('a1', { kind: 'delete', jobId: 'job-1', what: 'old branch', target: 'branch old' })
+    ]
+    expect(matchingOpenAsksForLine({ ...baseLine, event: 'started' }, asks)).toEqual([])
+  })
+
+  it('matches a single open ask by exact askNote and ignores resolved siblings', () => {
+    const postAsk = askView('a-post', {
+      kind: 'post',
+      jobId: 'job-1',
+      target: 'pr 42',
+      draft: 'LGTM'
+    })
+    const otherJobAsk = askView('a-other', {
+      kind: 'post',
+      jobId: 'job-2',
+      target: 'pr 42',
+      draft: 'Other'
+    })
+
+    // Exact match for open post ask
+    expect(
+      matchingOpenAsksForLine({ ...baseLine, note: 'Wants to post on pr 42' }, [
+        postAsk,
+        otherJobAsk
+      ])
+    ).toEqual([postAsk])
+
+    // Already-resolved delete ask on the same job must NOT match the open post ask
+    expect(
+      matchingOpenAsksForLine({ ...baseLine, note: 'Wants to delete: stale branch' }, [postAsk])
+    ).toEqual([])
+  })
+
+  it('matches coalesced batch notes to all open asks of that kind on the job', () => {
+    const d1 = askView('d1', { kind: 'delete', jobId: 'job-1', what: 'b1', target: 'branch b1' })
+    const d2 = askView('d2', { kind: 'delete', jobId: 'job-1', what: 'b2', target: 'branch b2' })
+    const p1 = askView('p1', { kind: 'post', jobId: 'job-1', target: 'pr 1', draft: 'hi' })
+
+    expect(
+      matchingOpenAsksForLine({ ...baseLine, note: 'Wants to delete 2 remote branches' }, [
+        d1,
+        d2,
+        p1
+      ])
+    ).toEqual([d1, d2])
+
+    // Once all delete asks are resolved, batch note returns []
+    expect(
+      matchingOpenAsksForLine({ ...baseLine, note: 'Wants to delete 2 remote branches' }, [p1])
+    ).toEqual([])
+  })
+
+  it('falls back to open job asks when note is omitted', () => {
+    const spendAsk = askView('s1', { kind: 'spend', jobId: 'job-1', why: 'Run extra check' })
+    expect(matchingOpenAsksForLine(baseLine, [spendAsk])).toEqual([spendAsk])
+  })
+})

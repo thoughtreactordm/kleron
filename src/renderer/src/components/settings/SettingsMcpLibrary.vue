@@ -2,11 +2,11 @@
   <!-- Read-only (spec-settings-inventories § MCP servers): no switch, no ⋯. -->
   <InventoryList
     ref="listRef"
-    description="Read from Claude Code and Codex config. Listed means configured, not connected: Kleron doesn't launch them."
+    description="Read from Claude Code, Codex config, and active Kleron widget companions."
     :groups="groups"
     :columns="columns"
     :expandable="() => true"
-    :search-text="(e) => `${e.name} ${clientLabel(e.client)} ${e.transport}`"
+    :search-text="(e) => `${e.name} ${e.attribution ?? ''} ${clientLabel(e.client)} ${e.transport}`"
     refresh-label="Re-read config"
     :refreshing="loading"
     :loading="loading"
@@ -63,6 +63,21 @@
           size="sm"
         />
         <UBadge
+          v-if="row.original.attribution"
+          :label="row.original.attribution"
+          variant="subtle"
+          color="primary"
+          size="sm"
+          class="font-mono"
+        />
+        <UBadge
+          v-if="row.original.status"
+          :label="managedStatusLabel(row.original.status)"
+          :color="managedStatusColor(row.original.status)"
+          variant="subtle"
+          size="sm"
+        />
+        <UBadge
           v-if="row.original.enabled === false"
           label="Disabled"
           variant="subtle"
@@ -78,6 +93,39 @@
 
     <template #panel="{ item }">
       <dl class="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2 text-sm px-4 py-2">
+        <template v-if="item.attribution">
+          <dt class="text-muted">Owner</dt>
+          <dd class="flex items-center gap-2 min-w-0">
+            <span
+              v-if="item.widgetName"
+              class="text-xs font-medium"
+              >{{ item.widgetName }}</span
+            >
+            <UBadge
+              :label="item.attribution"
+              variant="subtle"
+              color="primary"
+              size="sm"
+              class="font-mono"
+            />
+          </dd>
+        </template>
+        <template v-if="item.status">
+          <dt class="text-muted">Status</dt>
+          <dd class="flex items-center gap-2 min-w-0">
+            <UBadge
+              :label="managedStatusLabel(item.status)"
+              :color="managedStatusColor(item.status)"
+              variant="subtle"
+              size="sm"
+            />
+            <span
+              v-if="item.statusError"
+              class="text-xs text-error break-all"
+              >{{ item.statusError }}</span
+            >
+          </dd>
+        </template>
         <dt class="text-muted">{{ item.url ? 'URL' : 'Command' }}</dt>
         <dd class="flex items-start gap-1 min-w-0">
           <span class="flex-1 font-mono text-xs break-all">{{
@@ -118,9 +166,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
-import type { McpLibraryClient, McpLibraryEntry } from '@shared/mcpRegistry'
+import type { McpLibraryClient, McpLibraryEntry, McpManagedStatus } from '@shared/mcpRegistry'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { useMcpLibrary } from '@renderer/composables/useMcpLibrary'
 import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
@@ -133,7 +181,17 @@ const props = defineProps<{
 }>()
 
 const { entries, warnings, loading, error, load } = useMcpLibrary()
-onMounted(() => void load())
+const cleanups: Array<() => void> = []
+onMounted(() => {
+  void load()
+  const offMcpStatus = window.api.onWidgetsMcpStatus?.(() => void load())
+  const offWidgetsChanged = window.api.onWidgetsChanged?.(() => void load())
+  if (offMcpStatus) cleanups.push(offMcpStatus)
+  if (offWidgetsChanged) cleanups.push(offWidgetsChanged)
+})
+onUnmounted(() => {
+  for (const off of cleanups.splice(0)) off()
+})
 
 // Search: a match on the list itself shows every server; otherwise only the servers whose
 // name matched (SettingsContent feeds their names to search).
@@ -163,7 +221,40 @@ useSettingsItemTarget('bridge', {
 })
 
 function clientLabel(client: McpLibraryClient): string {
+  if (client === 'widget') return 'Widget'
   return client === 'claude' ? 'Claude Code' : 'Codex'
+}
+
+function managedStatusLabel(status: McpManagedStatus): string {
+  switch (status) {
+    case 'running':
+      return 'Running'
+    case 'starting':
+      return 'Starting'
+    case 'crashed':
+      return 'Crashed'
+    case 'revoked':
+      return 'Revoked'
+    default:
+      return 'Stopped'
+  }
+}
+
+function managedStatusColor(
+  status: McpManagedStatus
+): 'success' | 'info' | 'neutral' | 'error' | 'warning' {
+  switch (status) {
+    case 'running':
+      return 'success'
+    case 'starting':
+      return 'info'
+    case 'crashed':
+      return 'error'
+    case 'revoked':
+      return 'warning'
+    default:
+      return 'neutral'
+  }
 }
 
 function transportLabel(transport: string): string {

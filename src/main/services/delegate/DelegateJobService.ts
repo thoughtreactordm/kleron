@@ -28,11 +28,26 @@ import type { DelegateEscalation } from './router/resolveDelegate'
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
 
+/**
+ * Blocking permission gate forwarded from the parent conversation so eligible
+ * delegates can invoke companion widget MCP tools under standard approval
+ * gates — never silently auto-approved (WS55-7).
+ */
+export type DelegateDecisionFn = (req: {
+  toolName: string
+  toolInput: Record<string, unknown>
+  message: string
+}) => Promise<{ behavior: 'allow' | 'deny'; message?: string }>
+
 /** The runner the service drives — real impl is `runDelegate` from `./index`. */
 export type DelegateRunner = (opts: {
   id: string
   /** The job's id, for the runner's diagnostics lines. */
   jobId: string
+  /** Parent conversation id for approval-gated companion MCP calls. */
+  conversationId?: string
+  /** Parent conversation approval gate for companion widget MCP tools. */
+  requestDecision?: DelegateDecisionFn
   prompt: string
   files?: string[]
   wikiDocs?: string[]
@@ -47,6 +62,8 @@ export type DelegateRunner = (opts: {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Force shell/bash tools off even when `agents.delegator.allowBash` is enabled (e.g. widget delegates). */
+  disallowBash?: boolean
   /** Task class hint, used to pick the delegate's reasoning effort. */
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
@@ -59,6 +76,8 @@ export interface DelegateJobParams {
   conversationId: string
   /** Emits the job's task-* lifecycle events; captured for the async terminal event. */
   emit: DelegateEmit
+  /** Parent conversation approval gate for companion widget MCP tools (WS55-7). */
+  requestDecision?: DelegateDecisionFn
   /** Resolved brand-qualified delegate id (e.g. `ollama:qwen3:8b`). */
   model: string
   prompt: string
@@ -78,6 +97,8 @@ export interface DelegateJobParams {
   toolless?: boolean
   /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
   writable?: boolean
+  /** Force shell/bash tools off even when `agents.delegator.allowBash` is enabled (e.g. widget delegates). */
+  disallowBash?: boolean
   /** Task class hint for reasoning effort selection. */
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
@@ -492,6 +513,8 @@ export class DelegateJobService {
       const result = await this.runner({
         id: job.model,
         jobId: job.jobId,
+        conversationId: job.conversationId,
+        ...(job.params.requestDecision && { requestDecision: job.params.requestDecision }),
         prompt: job.params.prompt,
         files: job.params.files,
         wikiDocs: job.params.wikiDocs,
@@ -500,6 +523,7 @@ export class DelegateJobService {
         projectRoot: job.params.projectRoot,
         ...(job.params.toolless && { toolless: true }),
         ...(job.params.writable && { writable: true }),
+        ...(job.params.disallowBash && { disallowBash: true }),
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         ...(job.params.runtime && { runtime: job.params.runtime }),
         signal: job.controller.signal,

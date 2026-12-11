@@ -23,6 +23,7 @@ import { listWorktrees } from '../git/WorktreeService'
 import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
 import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/helpers'
+import { worktreeDirFor } from '../../shared/familiar/squad'
 import {
   SqliteBindingStore,
   bindWorktree,
@@ -61,11 +62,12 @@ function emitChanged(projectPath: string, notice?: TaskBindingsChangedPayload['n
 
 /**
  * Worktree id derived from a branch name, mirroring `WorktreeService.listWorktrees`
- * (`wt/<ts>-<hash>` → `wt-<ts>-<hash>`). The merge/discard handlers only know the
- * branch; the binding is keyed by the worktree id the renderer bound.
+ * (`wt/<ts>-<hash>` → `wt-<ts>-<hash>`, `feat/PROJ-123-foo` → `feat-PROJ-123-foo`).
+ * The merge/discard handlers only know the branch; the binding is keyed by the
+ * worktree id the renderer bound.
  */
 function worktreeIdFromBranch(branch: string): string {
-  return branch.replace('/', '-')
+  return worktreeDirFor(branch)
 }
 
 /**
@@ -213,7 +215,10 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
  * never throws into the merge handler. `projectPath` may not be the open
  * project (a Familiar run merging off-window).
  */
-export function handleWorktreeMerged(projectPath: string | null, branch: string): void {
+export async function handleWorktreeMerged(
+  projectPath: string | null,
+  branch: string
+): Promise<void> {
   try {
     if (!projectPath) return
     const store = storeFor(projectPath)
@@ -225,7 +230,7 @@ export function handleWorktreeMerged(projectPath: string | null, branch: string)
     // advance. Defaults true.
     if (settingsService.get('kanban.autoDoneOnMerge')) {
       try {
-        kanbanServiceFor(projectPath).updateCard(binding.taskId, { status: 'done' })
+        await kanbanServiceFor(projectPath).updateCard(binding.taskId, { status: 'done' })
       } catch {
         // Card was deleted, or the board has no `done` column — still unbind so a
         // dangling binding never lingers.
@@ -242,13 +247,16 @@ export function handleWorktreeMerged(projectPath: string | null, branch: string)
  * The commit message for a task worktree's auto-commit on Merge: the bound card's
  * title when there is one, otherwise the branch. Never throws.
  */
-export function mergeCommitMessageFor(projectPath: string | null, branch: string): string {
+export async function mergeCommitMessageFor(
+  projectPath: string | null,
+  branch: string
+): Promise<string> {
   try {
     const binding = projectPath
       ? findByWorktreeId(storeFor(projectPath), worktreeIdFromBranch(branch))
       : null
     const card =
-      binding && projectPath ? kanbanServiceFor(projectPath).getCard(binding.taskId) : null
+      binding && projectPath ? await kanbanServiceFor(projectPath).getCard(binding.taskId) : null
     if (card) {
       const ref = card.workstreamId ? ` (${card.workstreamId})` : ''
       return `chore: ${card.title}${ref}`

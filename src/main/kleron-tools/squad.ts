@@ -38,7 +38,11 @@ import { resolveHubSpace } from './spaces'
 export interface SquadAsksBackend {
   jobFor(where: { chatId?: string; worktree?: string }): Job | null
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
-  fileHandoff(jobId: string, input: HandoffInput): HandoffOutcome
+  /** File multiple asks in one pass with a single `onChange()` (SH8). */
+  fileAsks?(jobId: string, inputs: readonly JobAskInput[]): SquadAskRecord[]
+  /** Dismiss an open ask; throws when it is gone or no longer open. */
+  actOnAsk(id: string, action: 'dismiss'): Promise<SquadAskRecord>
+  fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome>
   /** `spaceId` is where a Hub job's space note goes; other jobs write to their own space. */
   remember(
     jobId: string,
@@ -67,6 +71,12 @@ function callerJob(
   return backend.jobFor({ chatId: ctx.conversationId, worktree }) ?? { error: why.notJob }
 }
 
+/** The squad job a call runs in; null when the squad is off or the chat isn't a job. */
+export function squadJobOf(ctx: { cwd?: string; conversationId?: string }): Job | null {
+  const job = callerJob(ctx, { off: '', notJob: '' })
+  return 'error' in job ? null : job
+}
+
 export const squadAsk = defineTool({
   name: 'kleron_squad_ask',
   description:
@@ -74,7 +84,7 @@ export const squadAsk = defineTool({
     'the job: this never waits. Use it when Kleron refuses a call with "Handed back to the ' +
     'owner", or before you would post, delete or spend. Kinds:\n' +
     `- post: something to post as the owner. "target" is ${SQUAD_POST_TARGETS} "draft" is the text.\n` +
-    `- delete: something to delete. "what" says what would go and why; "target" is ${SQUAD_DELETE_TARGETS}\n` +
+    `- delete: something to delete. "what" says what would go and why; "target" is ${SQUAD_DELETE_TARGETS} Pass "targets" (an array) instead of "target" to file multiple deletions at once.\n` +
     '- spend: money past the squad allowance. "why", and "usd" roughly.\n' +
     '- stuck: something you could not get past. "note" says what and what would unblock it.\n' +
     'A merge needs no ask: push your branch and open the pull request. Mention what you ' +
@@ -82,6 +92,12 @@ export const squadAsk = defineTool({
   inputSchema: {
     kind: z.enum(SQUAD_JOB_ASK_KINDS).describe('What you need from the owner'),
     target: z.string().optional().describe('post and delete: where it goes, or what to delete'),
+    targets: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'delete: multiple targets to delete in one call (each uses the same format as "target")'
+      ),
     draft: z.string().optional().describe('post: the text to post, exactly as it should read'),
     what: z.string().optional().describe('delete: what would go, in a sentence'),
     why: z.string().optional().describe('spend: why the job needs to spend'),
@@ -96,6 +112,39 @@ export const squadAsk = defineTool({
       notJob: 'This chat is not a squad job, so there is no one to hand this to. Ask the user here.'
     })
     if ('error' in job) return textResult(job.error, true)
+    if (args.targets?.length && args.kind !== 'delete') {
+      return textResult(
+        'The ask was not filed: "targets" is only supported for "delete" asks.',
+        true
+      )
+    }
+    if (args.kind === 'delete' && args.targets && args.targets.length > 0) {
+      const list = [...(args.target?.trim() ? [args.target] : []), ...args.targets]
+      const inputs: JobAskInput[] = list.map((target) => ({
+        kind: 'delete',
+        what: args.what ?? '',
+        target
+      }))
+      try {
+        const recs = backend!.fileAsks
+          ? backend!.fileAsks(job.id, inputs)
+          : inputs.map((input) => backend!.fileAsk(job.id, input))
+        if (recs.length === 1) {
+          return textResult(
+            `Filed for the owner (ask ${recs[0].id}): it is in Needs you, and they act on it. ` +
+              "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
+          )
+        }
+        return textResult(
+          `Filed ${recs.length} delete asks for the owner (${recs.map((r) => r.id).join(', ')}): ` +
+            "they are in Needs you, and they act on them. Don't wait for them. Carry on with " +
+            'the rest of the job, and list them in your final report.'
+        )
+      } catch (err) {
+        // surfaced: becomes the tool's error result
+        return textResult(`The ask was not filed: ${errMessage(err)}`, true)
+      }
+    }
     let input: JobAskInput
     switch (args.kind) {
       case 'post':
@@ -155,7 +204,7 @@ export const squadFileCard = defineTool({
     })
     if ('error' in job) return textResult(job.error, true)
     try {
-      const out = backend!.fileHandoff(job.id, {
+      const out = await backend!.fileHandoff(job.id, {
         title: args.title,
         body: args.body,
         ...(args.workstream ? { workstream: args.workstream } : {}),
@@ -383,7 +432,7 @@ export interface SquadThreadToolsBackend {
     space: string
     message: string
     cardId?: string
-  }): Job
+  }): Promise<Job>
   /** Deliver a message to the squad through the window; resolves with where it went. */
   deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
   /**
@@ -433,7 +482,7 @@ export const squadStartJob = defineTool({
       return textResult('Say what the job should do in "message", or pass a "cardId".', true)
     }
     try {
-      const job = threads.startThreadJob({
+      const job = await threads.startThreadJob({
         conversationId: ctx.conversationId,
         space: args.space,
         message: args.message,
@@ -469,7 +518,7 @@ export const squadMessage = defineTool({
     familiar: z
       .string()
       .optional()
-      .describe('The Familiar\'s id, only when the owner named one (e.g. "vivi")')
+      .describe('The Familiar\'s id, only when the owner named one (e.g. "pip")')
   },
   gate: gateSquadMessage,
   async handler(args) {

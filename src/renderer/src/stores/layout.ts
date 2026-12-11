@@ -31,7 +31,8 @@ import {
   parsePanelId,
   chatPanelId,
   widgetInstancePanelId,
-  widgetPanelId
+  widgetPanelId,
+  kanbanCardPanelId
 } from '@shared/panelId'
 import {
   widgetHasPanelSurface,
@@ -154,6 +155,23 @@ export function runDockRebuild<T>(fn: () => T): T {
     return fn()
   } finally {
     dockRebuildDepth--
+  }
+}
+
+/**
+ * Put back each group's visible panel that `api.fromJSON` left off the page.
+ * Dockview 6 renders an inactive `renderer: 'always'` panel (a widget tab)
+ * through `renderPanel(…, { asActive: false })`, which detaches whatever the
+ * group was showing. A widget tab restored behind the active tab therefore
+ * leaves the group blank until its tab is clicked again. Re-opening the panel
+ * through the group re-attaches it; its tab already exists, so order holds.
+ */
+function reattachActivePanels(api: DockviewApi): void {
+  for (const group of api.groups) {
+    const panel = group.activePanel
+    if (!panel || panel.api.renderer !== 'onlyWhenVisible') continue
+    if (panel.view.content.element.parentElement) continue
+    group.model.openPanel(panel, { skipSetGroupActive: true })
   }
 }
 
@@ -516,6 +534,8 @@ interface ConversationPanelOptions {
   referenceGroup?: DockviewGroupPanel
   direction?: Direction
   title?: string
+  /** Optional target space guard: refuse to open into a different space's grid. */
+  spaceId?: SpaceId
 }
 
 /** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
@@ -773,8 +793,8 @@ function expandRailOf(
   api: DockviewApi,
   panel: NonNullable<ReturnType<DockviewApi['getPanel']>>
 ): void {
-  const location = panel.group.api.location
-  if (location.type !== 'edge') return
+  const location = panel.group?.api?.location
+  if (location?.type !== 'edge') return
   const edgeApi = api.getEdgeGroup((location as { position: EdgeGroupPosition }).position)
   if (edgeApi?.isCollapsed()) edgeApi.expand()
 }
@@ -1104,9 +1124,18 @@ export const useLayoutStore = defineStore('layout', () => {
     () => useSettingsStore().get('chat.allowMultipleChats') !== false
   )
 
-  // The outgoing Editor snapshot is persisted by the flip as usual.
+  // When Editor Mode is turned off (e.g. switching to Lite), clamp the live
+  // workspace to Chat Mode in memory while saving the outgoing Editor snapshot,
+  // without overwriting the user's saved mode. When turned back on (e.g.
+  // returning to Advanced), restore the space's saved Editor preference.
   watch(editorModeAllowed, (allowed) => {
-    if (!allowed && workspaceMode.value === 'editor') void setWorkspaceMode('chat')
+    if (!allowed && workspaceMode.value === 'editor') {
+      void applyWorkspaceMode('chat', { persistMode: false })
+    } else if (allowed && workspaceMode.value === 'chat') {
+      if (readStoredMode(currentModeSpaceKey()) === 'editor') {
+        void applyWorkspaceMode('editor', { persistMode: false })
+      }
+    }
   })
 
   /**
@@ -1192,6 +1221,27 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   )
 
+  function currentModeSpaceKey(): string | null {
+    return activeGridSpaceId() ?? layoutSpaceId ?? shownSpaceId.value ?? currentProjectPath()
+  }
+
+  function resolveModeForSpace(spaceKey: string | null, projectPath: string | null): WorkspaceMode {
+    const settings = useSettingsStore()
+    const storedMode = readStoredMode(spaceKey)
+    const defaultMode = parseWorkspaceMode(settings.get('layout.defaultMode') as string) ?? 'chat'
+    // A legacy layout migrates into Chat Mode in place (spec §9), but only for
+    // an actual project (never at Hub) with no v3 snapshot in either mode and
+    // no stored mode yet.
+    const hasAnyV3 = hasV3Snapshot('chat', projectPath) || hasV3Snapshot('editor', projectPath)
+    const hasLegacy =
+      projectPath !== null &&
+      !hasAnyV3 &&
+      storedMode === null &&
+      readLegacyLayout(projectPath) != null
+    const mode = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
+    return editorModeAllowed.value ? mode : 'chat'
+  }
+
   async function hydrate(): Promise<void> {
     const settings = useSettingsStore()
     const chatPreset = (settings.get(PRESET_SETTINGS_KEY) as string) || DEFAULT_PRESET
@@ -1201,20 +1251,12 @@ export const useLayoutStore = defineStore('layout', () => {
     const storedChatPreset = readStoredPreset('chat')
     if (storedChatPreset) activePresetByMode.value.chat = storedChatPreset
 
-    const storedMode = readStoredMode()
-    const defaultMode = parseWorkspaceMode(settings.get('layout.defaultMode') as string) ?? 'chat'
-    // A legacy layout migrates into Chat Mode in place (spec §9) and records
-    // Chat Mode as current. defaultMode only applies when nothing is stored
-    // and there is no v1/v2 payload to migrate.
+    layoutSpaceId = shownSpaceId.value
     const projectPath = currentProjectPath()
-    const hasChatV3 = hasV3Snapshot('chat', projectPath)
-    const hasLegacy = !hasChatV3 && readLegacyLayout(projectPath) != null
-    const mode = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
-    workspaceMode.value = editorModeAllowed.value ? mode : 'chat'
-    writeStoredMode(workspaceMode.value)
+    workspaceMode.value = resolveModeForSpace(currentModeSpaceKey(), projectPath)
+    if (layoutSpaceId) modeBySpace.set(layoutSpaceId, workspaceMode.value)
 
     loadSavedStateForProject(projectPath)
-    layoutSpaceId = shownSpaceId.value
     hydrated = true
   }
 
@@ -1281,6 +1323,7 @@ export const useLayoutStore = defineStore('layout', () => {
         try {
           const snapshot = savedState.value
           runDockRebuild(() => api.fromJSON(snapshot))
+          reattachActivePanels(api)
           if (workspaceMode.value === 'chat') {
             pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
           }
@@ -1355,6 +1398,7 @@ export const useLayoutStore = defineStore('layout', () => {
       const ok = persistLayoutNow()
       const projectPath = currentProjectPath()
       if (ok && hasV3Snapshot('chat', projectPath)) {
+        writeStoredMode('chat', currentModeSpaceKey())
         removeLegacyKeys(pendingLegacyCleanup)
         pendingLegacyCleanup = null
       }
@@ -1431,6 +1475,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     rememberActivePreset(name)
     runDockRebuild(() => api.fromJSON(layout))
+    reattachActivePanels(api)
     if (workspaceMode.value === 'chat') {
       pinChatZone(api, (layout as LayoutSnapshot).chatZoneGroupId)
     }
@@ -1491,7 +1536,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = api.getPanel(panelId)
+    const existing = findMountedPanel(api, panelId)
     if (existing) {
       // Closing the last panel in a rail must drop the rail at once, as
       // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
@@ -1499,8 +1544,11 @@ export const useLayoutStore = defineStore('layout', () => {
       const wasInRail = existing.group.api.location.type === 'edge'
       api.removePanel(existing)
       if (wasInRail) cleanupEmptyEdgeGroups(api)
-    } else if (guardPanel(panelId)) {
-      mountCatalogPanel(api, panelId, false)
+    } else {
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (guardPanel(baseId)) {
+        mountCatalogPanel(api, baseId, false)
+      }
     }
   }
 
@@ -1617,11 +1665,57 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Guard against cross-space chat bleed: refuse to mount a Hub chat or a
+   * conversation belonging to another space inside the currently active space's
+   * Dockview grid.
+   */
+  function isConversationAllowedInActiveSpace(
+    conversationId: string,
+    expectedSpaceId?: SpaceId
+  ): boolean {
+    const activeSpace = activeGridSpaceId()
+    if (expectedSpaceId !== undefined) {
+      if (
+        shownSpaceId.value !== expectedSpaceId ||
+        (activeSpace !== null && activeSpace !== expectedSpaceId)
+      ) {
+        console.warn('[layout] refusing to open conversation in wrong space', {
+          conversationId,
+          expectedSpaceId,
+          shownSpaceId: shownSpaceId.value,
+          activeGridSpaceId: activeSpace
+        })
+        return false
+      }
+    }
+    const chat = useChatStore()
+    const inShownSpaceList = chat.conversations.some((c) => c.id === conversationId)
+    if (chat.inHub(conversationId) && !inShownSpaceList) {
+      console.warn('[layout] refusing to open hub conversation in space grid', {
+        conversationId,
+        activeGridSpaceId: activeSpace
+      })
+      return false
+    }
+    const ownerSpace = chat.spaceOfConversation(conversationId)
+    if (ownerSpace && activeSpace && ownerSpace !== activeSpace) {
+      console.warn('[layout] refusing to open conversation owned by another space', {
+        conversationId,
+        ownerSpace,
+        activeGridSpaceId: activeSpace
+      })
+      return false
+    }
+    return true
+  }
+
   async function mountConversationPanel(
     conversationId: string,
     opts?: ConversationPanelOptions,
     singleChat = false
   ): Promise<string> {
+    if (!isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)) return ''
     const api = dockviewApi.value
     const id = chatPanelId(conversationId)
     useChatStore().ensureConvState(conversationId)
@@ -1634,6 +1728,12 @@ export const useLayoutStore = defineStore('layout', () => {
 
     if (poppedOutPanels.value.has(id)) {
       const listed = await window.api.popoutList().catch(() => [] as string[])
+      if (
+        dockviewApi.value !== api ||
+        !isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)
+      ) {
+        return ''
+      }
       if (listed.includes(id)) {
         await window.api.popoutCreate(id)
         return id
@@ -1648,6 +1748,12 @@ export const useLayoutStore = defineStore('layout', () => {
       // Replacing the only chat leaves it: unapplied worktree changes get a
       // prompt first (WS24-13). Staying keeps the current chat in place.
       if (!(await confirmLeaveChat(docked))) return chatPanelId(docked)
+      if (
+        dockviewApi.value !== api ||
+        !isConversationAllowedInActiveSpace(conversationId, opts?.spaceId)
+      ) {
+        return ''
+      }
       await swapConversationPanel(docked, conversationId)
       return id
     }
@@ -1718,6 +1824,7 @@ export const useLayoutStore = defineStore('layout', () => {
    * (docked or popped out), focus/raise it instead of duplicating.
    */
   async function replaceChatZoneConversation(conversationId: string): Promise<void> {
+    if (!isConversationAllowedInActiveSpace(conversationId)) return
     const api = dockviewApi.value
     if (!api) return
     const id = chatPanelId(conversationId)
@@ -1872,11 +1979,40 @@ export const useLayoutStore = defineStore('layout', () => {
     return id
   }
 
+  /**
+   * Find an already-mounted panel matching `panelId`: exact id first, then —
+   * for non-entity ids (base kinds like `'wiki'` / `'terminal'` or stale
+   * numbered ids like `'wiki-2'`) — any mounted panel of the same kind,
+   * preferring the active panel, then most-recently-used (`panelMru`), then
+   * the first mounted instance. Entity ids (`chat:<conv>`, `widget:<id>`,
+   * `kanbanCard:<task>`) never cross-match another entity.
+   */
+  function findMountedPanel(
+    api: DockviewApi,
+    panelId: string
+  ): ReturnType<DockviewApi['getPanel']> {
+    const exact = api.getPanel(panelId)
+    if (exact) return exact
+    if (panelId.includes(':')) return undefined
+    const kind = panelKind(panelId)
+    const candidates = api.panels.filter((p) => panelKind(p.id) === kind)
+    if (candidates.length === 0) return undefined
+    if (candidates.length === 1) return candidates[0]
+    const active = candidates.find((p) => p.id === activePanelId.value || p.api?.isActive)
+    if (active) return active
+    for (const mruId of panelMru.value) {
+      const match = candidates.find((p) => p.id === mruId)
+      if (match) return match
+    }
+    return candidates[0]
+  }
+
   function focusPanel(panelId: string): void {
     const api = dockviewApi.value
     if (!api) return
-    const panel = api.getPanel(panelId)
+    const panel = findMountedPanel(api, panelId)
     if (panel) {
+      expandRailOf(api, panel)
       panel.api.setActive()
     }
   }
@@ -1890,12 +2026,50 @@ export const useLayoutStore = defineStore('layout', () => {
     group.panels[(idx + step + count) % count].api.setActive()
   }
 
-  /** Move to the next (1) or previous (-1) group. */
+  /**
+   * Groups eligible for keyboard group cycling: non-empty and visible in this
+   * window (skipping popouts and collapsed/missing edge rails).
+   */
+  function cyclableGroups(api: DockviewApi): DockviewGroupPanel[] {
+    return api.groups.filter((group) => {
+      if (group.panels.length === 0) return false
+      const loc = group.api.location
+      if (loc.type === 'popout') return false
+      if (loc.type === 'edge') {
+        const edgeApi = api.getEdgeGroup((loc as { position: EdgeGroupPosition }).position)
+        if (!edgeApi || edgeApi.isCollapsed()) return false
+      }
+      return true
+    })
+  }
+
+  /**
+   * Move to the next (1) or previous (-1) visible group, wrapping around.
+   * Avoids Dockview's `moveToNext`/`moveToPrevious`, whose `getGridLocation`
+   * walks DOM ancestors looking for `.dv-grid-view` and throws a `parentElement`
+   * TypeError whenever the active group is an edge rail, floating, or detached.
+   */
   function cycleGroup(step: 1 | -1): void {
     const api = dockviewApi.value
     if (!api) return
-    if (step > 0) api.moveToNext()
-    else api.moveToPrevious()
+    const groups = cyclableGroups(api)
+    if (groups.length === 0) return
+
+    const active = api.activeGroup
+    const currentIdx = active ? groups.indexOf(active) : -1
+
+    let target: DockviewGroupPanel
+    if (currentIdx === -1) {
+      target = step > 0 ? groups[0] : groups[groups.length - 1]
+    } else if (groups.length === 1) {
+      return
+    } else {
+      target = groups[(currentIdx + step + groups.length) % groups.length]
+    }
+
+    const panel = target.activePanel ?? target.panels[0]
+    if (panel) panel.api.setActive()
+    else target.api.setActive()
   }
 
   /**
@@ -1926,6 +2100,40 @@ export const useLayoutStore = defineStore('layout', () => {
     return api.getPanel(panelId)
   }
 
+  /**
+   * Show the panel that renders one store-backed instance (an Editor or Wiki
+   * instance id), mounting it under that exact id when it is gone. Unlike
+   * {@link ensurePanel} it never substitutes another panel of the same kind:
+   * the instance's tabs live in its store under this id, so showing a sibling
+   * (`wiki-2` for `wiki`) left the file just opened in a tab nothing rendered.
+   */
+  function ensureInstancePanel(instanceId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const existing = api.getPanel(instanceId)
+    if (existing) {
+      expandRailOf(api, existing)
+      existing.api.setActive()
+      return
+    }
+    const kind = panelKind(instanceId)
+    const meta = PANEL_METADATA[kind]
+    if (!meta || !guardPanel(kind)) return
+    if (instanceId === kind) {
+      mountCatalogPanel(api, kind, false)
+      return
+    }
+    api.addPanel({
+      id: instanceId,
+      component: kind + 'Panel',
+      title: meta.title,
+      tabComponent: 'panelTab',
+      params: { instanceId },
+      position: resolvePosition(api, meta.defaultSlot)
+    })
+    applyPanelConstraints(api, instanceId)
+  }
+
   function ensurePanel(panelId: string): void {
     if (panelId === 'chat') {
       void launchConversation()
@@ -1933,12 +2141,15 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = api.getPanel(panelId)
+    const existing = findMountedPanel(api, panelId)
     if (existing) {
       expandRailOf(api, existing)
       existing.api.setActive()
-    } else if (guardPanel(panelId)) {
-      mountCatalogPanel(api, panelId, false)
+    } else {
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (guardPanel(baseId)) {
+        mountCatalogPanel(api, baseId, false)
+      }
     }
   }
 
@@ -1952,10 +2163,11 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api || poppedOutPanels.value.has(panelId)) return
     const focused = document.activeElement as HTMLElement | null
-    let panel = api.getPanel(panelId)
+    let panel = findMountedPanel(api, panelId)
     if (!panel) {
-      if (!guardPanel(panelId)) return
-      panel = mountCatalogPanel(api, panelId, true)
+      const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
+      if (!guardPanel(baseId)) return
+      panel = mountCatalogPanel(api, baseId, true)
       if (!panel) return
     }
     panel.group.model.openPanel(panel, { skipSetGroupActive: true })
@@ -1971,8 +2183,7 @@ export const useLayoutStore = defineStore('layout', () => {
   function isPanelOpen(panelId: string): boolean {
     const api = dockviewApi.value
     if (!api) return false
-    if (panelId === 'chat') return api.panels.some((p) => panelKind(p.id) === 'chat')
-    return !!api.getPanel(panelId)
+    return !!findMountedPanel(api, panelId)
   }
 
   /**
@@ -2033,6 +2244,34 @@ export const useLayoutStore = defineStore('layout', () => {
         ...(cfg.minHeight ? { minimumHeight: cfg.minHeight } : {})
       })
     }
+    return id
+  }
+
+  /**
+   * Open (or focus, if already docked) a Kanban card as its own native Dockview
+   * main-grid tab (`kanbanCard:<taskId>`, WS51-4). Always resolves through the
+   * `resolvePosition` ladder so programmatic opens stay off the edge rails.
+   */
+  function openKanbanCardPanel(taskId: string, title?: string): string {
+    const api = dockviewApi.value
+    if (!api || !taskId) return ''
+    const id = kanbanCardPanelId(taskId)
+    if (!guardPanel(id)) return ''
+    const existing = api.getPanel(id)
+    if (existing) {
+      if (title && existing.title !== title) existing.api.setTitle?.(title)
+      existing.api.setActive()
+      return id
+    }
+    api.addPanel({
+      id,
+      component: 'kanbanCardPanel',
+      title: title || 'Card',
+      tabComponent: 'panelTab',
+      params: { taskId },
+      position: resolvePosition(api, 'right')
+    })
+    applyPanelConstraints(api, id)
     return id
   }
 
@@ -2221,7 +2460,13 @@ export const useLayoutStore = defineStore('layout', () => {
     if (ids.length === 0) return
     for (const id of ids) {
       const parsed = parsePanelId(id)
-      const params = parsed.conversationId ? { conversationId: parsed.conversationId } : undefined
+      const params = parsed.conversationId
+        ? { conversationId: parsed.conversationId }
+        : parsed.taskId
+          ? { taskId: parsed.taskId }
+          : parsed.widgetId
+            ? { widgetId: parsed.widgetId }
+            : undefined
       dockBackPanel(id, params)
     }
     poppedOutPanels.value.clear()
@@ -2236,6 +2481,13 @@ export const useLayoutStore = defineStore('layout', () => {
    * Editor Mode when `layout.allowEditorMode` is off.
    */
   async function setWorkspaceMode(next: WorkspaceMode): Promise<boolean> {
+    return applyWorkspaceMode(next, { persistMode: true })
+  }
+
+  async function applyWorkspaceMode(
+    next: WorkspaceMode,
+    opts: { persistMode: boolean }
+  ): Promise<boolean> {
     if (next === workspaceMode.value) return true
     if (next === 'editor' && !editorModeAllowed.value) {
       toastTurnedOff('Editor Mode', 'i-lucide-layout-panel-left')
@@ -2246,10 +2498,13 @@ export const useLayoutStore = defineStore('layout', () => {
       return true
     }
     pendingMode = null
+    const spaceId = activeGridSpaceId() ?? layoutSpaceId ?? shownSpaceId.value
+    const spaceKey = currentModeSpaceKey()
     const api = dockviewApi.value
     if (!api) {
       workspaceMode.value = next
-      writeStoredMode(next)
+      if (spaceId) modeBySpace.set(spaceId, next)
+      if (opts.persistMode) writeStoredMode(next, spaceKey)
       return true
     }
 
@@ -2262,7 +2517,8 @@ export const useLayoutStore = defineStore('layout', () => {
         return false
       }
       workspaceMode.value = next
-      writeStoredMode(next)
+      if (spaceId) modeBySpace.set(spaceId, next)
+      if (opts.persistMode) writeStoredMode(next, spaceKey)
       loadSavedStateForProject(currentProjectPath())
       await restoreLiveLayout()
       const focus = api.activePanel ?? api.panels[0]
@@ -2448,6 +2704,22 @@ export const useLayoutStore = defineStore('layout', () => {
     return gridSlots.has(spaceId)
   }
 
+  /** The space that owns the currently active `dockviewApi`, if known. */
+  function activeGridSpaceId(): SpaceId | null {
+    const api = dockviewApi.value
+    if (!api) return null
+    for (const [spaceId, slot] of gridSlots) {
+      if (slot.api === api) return spaceId
+    }
+    return layoutSpaceId ?? shownSpaceId.value
+  }
+
+  /** True when `spaceId`'s grid is attached, active, and finished restoring. */
+  function isGridActive(spaceId: SpaceId): boolean {
+    const slot = gridSlots.get(spaceId)
+    return !!slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api
+  }
+
   /**
    * Resolves once `spaceId`'s grid is the shown one and its layout is restored.
    * A cold return mounts the grid first, so this waits for it to attach too.
@@ -2504,7 +2776,10 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /** PanelHost is unmounting: its space was evicted from the warm set, or closed. */
   function detachGrid(spaceId: SpaceId, api: DockviewApi): void {
-    if (gridSlots.get(spaceId)?.api === api) gridSlots.delete(spaceId)
+    if (gridSlots.get(spaceId)?.api === api) {
+      gridSlots.delete(spaceId)
+      settleRestored(spaceId)
+    }
     if (dockviewApi.value === api) dockviewApi.value = null
   }
 
@@ -2518,16 +2793,29 @@ export const useLayoutStore = defineStore('layout', () => {
     const slot = gridSlots.get(spaceId)
     if (slot) freezeGrid(slot)
   })
-  lifecycle.onSpaceShow(async (next) => {
+  lifecycle.onSpaceShow(async (next, prev) => {
     if (!hydrated) return
+    if (prev && prev !== next) settleRestored(prev)
     dockviewApi.value = null
     layoutSpaceId = next
     if (!next) return
-    const mode = modeBySpace.get(next)
-    if (mode && (mode === 'chat' || editorModeAllowed.value)) workspaceMode.value = mode
-    loadSavedStateForProject(currentProjectPath())
-    panelMru.value = mruBySpace.get(next) ?? []
+    const projectPath = currentProjectPath()
     const slot = gridSlots.get(next)
+    const cachedMode = modeBySpace.get(next)
+    const storedMode = readStoredMode(next)
+    const targetMode =
+      storedMode === null && slot?.restored && cachedMode
+        ? editorModeAllowed.value
+          ? cachedMode
+          : 'chat'
+        : resolveModeForSpace(next, projectPath)
+    if (slot?.restored && cachedMode && cachedMode !== targetMode) {
+      slot.restored = false
+    }
+    workspaceMode.value = targetMode
+    modeBySpace.set(next, targetMode)
+    loadSavedStateForProject(projectPath)
+    panelMru.value = mruBySpace.get(next) ?? []
     if (slot) activateGrid(slot)
   })
   lifecycle.onSpaceClose((spaceId) => {
@@ -2611,6 +2899,8 @@ export const useLayoutStore = defineStore('layout', () => {
     attachGrid,
     detachGrid,
     hasGrid,
+    activeGridSpaceId,
+    isGridActive,
     whenGridRestored,
     restoreLiveLayout,
     buildDefaultLayout,
@@ -2632,6 +2922,7 @@ export const useLayoutStore = defineStore('layout', () => {
     cycleTab,
     cycleGroup,
     ensurePanel,
+    ensureInstancePanel,
     revealPanel,
     isPanelAvailable,
     isCommandOffered,
@@ -2639,6 +2930,7 @@ export const useLayoutStore = defineStore('layout', () => {
     multipleChatsAllowed,
     guardPanel,
     openWidgetPanel,
+    openKanbanCardPanel,
     openTimerPanel,
     isPanelOpen,
     openPanelIds,

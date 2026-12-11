@@ -3,8 +3,10 @@ import type { SerializedDockview } from 'dockview-core'
 import {
   hasV3Snapshot,
   LAYOUT_MODE_KEY,
+  LAYOUT_MODE_V2_PREFIX,
   LEGACY_V1_KEY,
   LEGACY_V2_KEY,
+  modeKey,
   parseSnapshot,
   presetKey,
   readLegacyLayout,
@@ -90,6 +92,28 @@ describe('layoutStorage', () => {
     writeStoredPreset('editor', 'Agentic')
     expect(readStoredPreset('chat')).toBe('Orchestration')
     expect(readStoredPreset('editor')).toBe('Agentic')
+  })
+
+  it('persists workspace mode per space and falls back to global layout-mode-v1', () => {
+    expect(modeKey()).toBe(LAYOUT_MODE_KEY)
+    expect(modeKey(null)).toBe(LAYOUT_MODE_KEY)
+    expect(modeKey('space:a')).toBe(`${LAYOUT_MODE_V2_PREFIX}:space:a`)
+
+    // Global fallback applies when a space has no v2 key yet.
+    writeStoredMode('editor')
+    expect(readStoredMode('space:a')).toBe('editor')
+    expect(readStoredMode('space:b')).toBe('editor')
+
+    // Per-space writes stay isolated from each other and from the global key.
+    writeStoredMode('chat', 'space:a')
+    expect(store.get(`${LAYOUT_MODE_V2_PREFIX}:space:a`)).toBe('chat')
+    expect(store.get(LAYOUT_MODE_KEY)).toBe('editor')
+    expect(readStoredMode('space:a')).toBe('chat')
+    expect(readStoredMode('space:b')).toBe('editor')
+
+    // Invalid per-space value falls back cleanly to the global key.
+    store.set(`${LAYOUT_MODE_V2_PREFIX}:space:bad`, 'zen')
+    expect(readStoredMode('space:bad')).toBe('editor')
   })
 
   it('reads draft `agent` keys as Editor Mode and rewrites them on persist', () => {

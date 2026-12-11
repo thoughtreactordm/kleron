@@ -2,17 +2,21 @@
   <UPopover
     v-model:open="popoverOpen"
     :content="{ align: 'end' }"
-    @click.stop
   >
     <UButton
       icon="i-lucide-ellipsis"
       size="xs"
       variant="ghost"
       color="neutral"
-      class="shrink-0 transition focus-visible:opacity-100"
-      :class="alwaysShowTrigger ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+      class="shrink-0 transition focus-visible:opacity-100 focus-visible:pointer-events-auto"
+      :class="
+        alwaysShowTrigger || popoverOpen
+          ? 'opacity-100 pointer-events-auto'
+          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
+      "
       aria-label="Card actions"
       @click.stop
+      @dblclick.stop
     />
 
     <template #content>
@@ -32,7 +36,9 @@
               :color="badge.color"
               variant="soft"
               size="sm"
-              :ui="{ leadingIcon: cw.isRunning.value ? 'animate-spin' : '' }"
+              :ui="{
+                leadingIcon: cw.isRunning.value ? 'animate-spin motion-reduce:animate-none' : ''
+              }"
             />
             <UButton
               v-if="cw.binding.value?.conversationId"
@@ -196,7 +202,7 @@
           </UDropdownMenu>
 
           <UDropdownMenu
-            :items="setAgentMenuItems"
+            :items="gitMenuItems"
             :modal="false"
             :content="{ side: 'right', align: 'start', sideOffset: 8 }"
           >
@@ -205,30 +211,45 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-bot"
-              label="Set agent"
+              icon="i-lucide-git-branch"
+              label="Git"
               trailing-icon="i-lucide-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
 
-          <UDropdownMenu
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-bot"
+            label="Set agent…"
+            class="justify-start"
+            @click="
+              () => {
+                closePopover()
+                actions.openCardPicker('agent', card)
+              }
+            "
+          />
+
+          <UButton
             v-if="workstreamsEnabled"
-            :items="setWorkstreamMenuItems"
-            :modal="false"
-            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
-          >
-            <UButton
-              block
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-layers"
-              label="Set workstream"
-              trailing-icon="i-lucide-chevron-right"
-              class="justify-start"
-            />
-          </UDropdownMenu>
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-layers"
+            label="Set workstream…"
+            class="justify-start"
+            @click="
+              () => {
+                closePopover()
+                actions.openCardPicker('workstream', card)
+              }
+            "
+          />
 
           <UButton
             block
@@ -249,21 +270,13 @@
             <div class="flex items-center justify-between gap-1">
               <p class="type-section-label text-muted">Kick off</p>
               <div class="flex items-center gap-0.5 flex-wrap justify-end">
-                <UDropdownMenu
-                  :items="agentMenuItems"
-                  :modal="false"
-                  :content="{ align: 'end' }"
-                  :ui="{ content: 'min-w-44' }"
-                >
-                  <UButton
-                    :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
-                    :label="selectedAgent?.label ?? 'Agent'"
-                    trailing-icon="i-lucide-chevron-down"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                  />
-                </UDropdownMenu>
+                <AgentSelector
+                  :selected-id="selectedAgentId"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  @select="selectedAgentId = $event"
+                />
                 <UDropdownMenu
                   v-if="selectedAgent?.supportsEffort"
                   :items="effortMenuItems"
@@ -307,6 +320,7 @@ import { ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -321,6 +335,10 @@ const props = withDefaults(
   { alwaysShowTrigger: false }
 )
 
+const emit = defineEmits<{
+  'update:open': [open: boolean]
+}>()
+
 const chatStore = useChatStore()
 
 const popoverOpen = ref(false)
@@ -329,6 +347,7 @@ const popoverOpen = ref(false)
 // here because this popover builds its own agent menu instead of using
 // <AgentSelector>.
 watch(popoverOpen, (isOpen) => {
+  emit('update:open', isOpen)
   if (isOpen) ensureLazyCatalogsLoaded()
 })
 const cw = useCardWorktree(toRef(() => props.card.taskId))
@@ -361,18 +380,8 @@ const setStatusMenuItems = computed(() =>
 const setPriorityMenuItems = computed(() =>
   asDropdown(props.actions.priorityMenuItems(props.card, closePopover))
 )
-const setAgentMenuItems = computed(() =>
-  asDropdown(props.actions.agentMenuItems(props.card, closePopover))
-)
-const setWorkstreamMenuItems = computed(() =>
-  asDropdown(props.actions.workstreamMenuItems(props.card, closePopover))
-)
-const agentMenuItems = computed(() =>
-  asDropdown(
-    props.actions.agentPickerItems((agent) => {
-      selectedAgentId.value = agent.id
-    }, selectedAgentId.value)
-  )
+const gitMenuItems = computed(() =>
+  asDropdown(props.actions.gitMenuItems(props.card, closePopover))
 )
 const effortMenuItems = computed(() =>
   asDropdown(

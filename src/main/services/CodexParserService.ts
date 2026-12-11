@@ -60,6 +60,7 @@ interface CodexEvent {
   total_cost_usd?: number
   cost_usd?: number
   error?: { message?: string }
+  message?: string
 }
 
 export class CodexParser {
@@ -250,7 +251,9 @@ export class CodexParser {
 
       case 'error':
         this.failed = true
-        return [this.makeEvent('agent:error', event.error?.message ?? 'Unknown error')]
+        return [
+          this.makeEvent('agent:error', event.error?.message ?? event.message ?? 'Unknown error')
+        ]
 
       default:
         if (event.usage || event.total_cost_usd != null || event.cost_usd != null) {

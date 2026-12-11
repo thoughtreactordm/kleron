@@ -38,7 +38,9 @@ import {
   type PreviewStorePickerError
 } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { enrichSelectedElement, initPreviewAdapters } from '@renderer/services/preview-adapters'
 import type {
   PreviewSelection,
@@ -185,9 +187,21 @@ export interface UsePreviewOptions {
   activeSessionId?: MaybeRefOrGetter<string | null>
 }
 
+/**
+ * Tracks which mounted `usePreview()` instance currently owns the shared
+ * `usePreviewStore` bridge & jump handler. Two warm spaces can both mount a
+ * `PreviewPanel` simultaneously; evicting a hidden space must not wipe out the
+ * active space's bridge.
+ */
+let activeBridgeOwner: symbol | null = null
+
 export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   const store = usePreviewStore()
+  const previewSessionsStore = usePreviewSessionsStore()
   const { openFile } = useFileOpen()
+  const grid = useSpaceGrid()
+  const owner = Symbol('usePreview')
+  const isShownGrid = (): boolean => (grid ? grid.shown.value : true)
 
   // Register the v1.0 framework adapters (Vue only). Safe to call on every
   // mount — registration dedupes by reference inside the seam.
@@ -195,17 +209,24 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
 
   // Wire the store bridge from the real preload surface.
   const raw = getPreviewBridge()
-  store.setBridge(buildStoreBridge(raw))
-
-  // Source jump lands on the exact (line, column) from
-  // data-kleron-source. useFileOpen forces the CODE view open per the
-  // WS-C disclosure card acceptance; the code store stashes the reveal on
-  // the tab if the editor isn't mounted yet and applies it on mount.
-  setJumpToSourceHandler((source) => {
+  const storeBridge = buildStoreBridge(raw)
+  const jumpHandler = (source: NonNullable<SelectedElement['source']>): void => {
     void openFile(source.file, {
       reveal: { line: source.line, column: source.column }
     })
-  })
+  }
+
+  function claimStoreOwnership(): void {
+    activeBridgeOwner = owner
+    store.setBridge(storeBridge)
+    // Source jump lands on the exact (line, column) from
+    // data-kleron-source. useFileOpen forces the CODE view open per the
+    // WS-C disclosure card acceptance; the code store stashes the reveal on
+    // the tab if the editor isn't mounted yet and applies it on mount.
+    setJumpToSourceHandler(jumpHandler)
+  }
+
+  if (isShownGrid()) claimStoreOwnership()
 
   // -------------------------------------------------------------------------
   // Push-event subscriptions (with epoch checks)
@@ -223,31 +244,33 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   }
 
   const unsubHover = raw.onPickerHover((event) => {
-    if (!store.pickerActive) return
+    if (!isShownGrid() || !store.pickerActive) return
     store.setPickerHover(event.backendNodeId)
   })
 
   const unsubPick = raw.onPickerPick((event) => {
-    if (!store.pickerActive) return
+    if (!isShownGrid() || !store.pickerActive) return
     void store.selectNode(event.backendNodeId)
   })
 
   const unsubNavigated = raw.onSessionNavigated((event) => {
-    if (!isFreshForSession(event.sessionId)) return
+    previewSessionsStore.applyNavigation(event)
+    if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
     store.handleNavigation(event.url)
   })
 
   const unsubHmr = raw.onSessionHmr((event) => {
-    if (!isFreshForSession(event.sessionId)) return
+    if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
     store.handleHmrUpdate(event.updatedFiles)
   })
 
   const unsubCrashed = raw.onSessionCrashed((event) => {
-    if (!isFreshForSession(event.sessionId)) return
+    if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
     store.handleSessionCrash(event.reason)
   })
 
   const unsubSwapped = raw.onSessionSwapped((event) => {
+    if (!isShownGrid()) return
     // Swap events intentionally skip the session-match check — the whole
     // point of a swap is that `toSessionId` becomes the new active session.
     store.handleSessionSwap(event.toSessionId)
@@ -265,6 +288,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   const stopHighlightWatch = watch(
     () => store.selection,
     (sel) => {
+      if (!isShownGrid()) return
       const sessionId = store.activeSessionId
       if (!sessionId) return
       const nodeId = sel?.editable.backendNodeId ?? null
@@ -274,18 +298,24 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     }
   )
 
-  // Sync the store's activeSessionId with whatever the caller passed in.
-  // `setActiveSession` clears selection + exits picker mode on every change,
-  // which matches the WS-C lifecycle rule for worktree/session swaps.
+  // Sync the store's activeSessionId with whatever the caller passed in, only
+  // while this grid is the shown space. When a warm space returns to view,
+  // re-claim the shared store bridge and re-sync its active session.
   let stopSessionWatch: (() => void) | null = null
   if (options.activeSessionId !== undefined) {
-    store.setActiveSession(toValue(options.activeSessionId))
+    if (isShownGrid()) store.setActiveSession(toValue(options.activeSessionId))
     stopSessionWatch = watch(
-      () => toValue(options.activeSessionId!),
-      (next) => {
+      [() => isShownGrid(), () => toValue(options.activeSessionId!)],
+      ([shown, next]) => {
+        if (!shown) return
+        claimStoreOwnership()
         store.setActiveSession(next ?? null)
       }
     )
+  } else if (grid) {
+    stopSessionWatch = watch(grid.shown, (shown) => {
+      if (shown) claimStoreOwnership()
+    })
   }
 
   async function captureScreenshot(backendNodeId: number): Promise<string | null> {
@@ -294,7 +324,12 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     try {
       const result = await raw.screenshot(sessionId, { backendNodeId })
       return result.dataUri
-    } catch {
+    } catch (err) {
+      console.warn('[preview:screenshot] failed to capture element screenshot', {
+        sessionId,
+        backendNodeId,
+        err
+      })
       return null
     }
   }
@@ -308,8 +343,11 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     unsubSwapped()
     stopHighlightWatch()
     stopSessionWatch?.()
-    setJumpToSourceHandler(null)
-    store.setBridge(null)
+    if (activeBridgeOwner === owner) {
+      activeBridgeOwner = null
+      setJumpToSourceHandler(null)
+      store.setBridge(null)
+    }
   }
 
   // Auto-dispose when the calling component's scope tears down.

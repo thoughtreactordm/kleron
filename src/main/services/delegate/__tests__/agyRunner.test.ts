@@ -279,7 +279,7 @@ describe('runAgyDelegate on a Gemini API key', () => {
 })
 
 describe('the subscription gate', () => {
-  it('refuses a session that came back on a subscription, before any prompt or retry', async () => {
+  it('refuses a key session that fell back to a subscription, before any prompt or retry', async () => {
     const res = await run({ tier: { name: 'Google AI Pro', id: 'g1-pro-tier' }, noConfig: true })
     expect(res.success).toBe(false)
     expect(res.error).toMatch(/Google subscription \(Google AI Pro\)/)
@@ -287,6 +287,21 @@ describe('the subscription gate', () => {
     expect(sent('session/prompt')).toEqual([])
     expect(sent('session/set_config_option')).toEqual([])
     expect(sent('session/new')).toHaveLength(1)
+  })
+
+  it('runs on a Google subscription when google sign-in is configured', async () => {
+    const res = await run(
+      { tier: { name: 'Google AI Pro', id: 'g1-pro-tier' }, turn: [say('pong')] },
+      { signIn: { kind: 'google' } }
+    )
+    expect(res).toMatchObject({ success: true, text: 'pong', model: 'gemini-3.1-pro-low' })
+    expect(sent('authenticate')).toEqual([{ methodId: 'oauth-personal' }])
+    expect(spawned?.env).toEqual({})
+    expect(spawned?.secrets).toEqual([])
+    expect(cachedAgyCatalog({ kind: 'google' })?.tier).toEqual({
+      name: 'Google AI Pro',
+      id: 'g1-pro-tier'
+    })
   })
 })
 
@@ -374,6 +389,37 @@ describe('permission requests', () => {
       ]
     })
     expect(replies()).toEqual([deny, deny, allow])
+  })
+
+  it('allows lazy call_mcp_tool for attached widget MCP servers and refuses other servers', async () => {
+    const { agyPermissionVerdict } = await import('../agyRunner')
+    const req = (rawInput: Record<string, unknown>): Parameters<typeof agyPermissionVerdict>[0] =>
+      ({
+        sessionId: SESSION_ID,
+        toolCall: {
+          toolCallId: 'c1',
+          name: 'call_mcp_tool',
+          kind: 'other',
+          rawInput
+        },
+        options: []
+      }) as Parameters<typeof agyPermissionVerdict>[0]
+    const ctx = {
+      cwd,
+      allowBash: false,
+      writable: false,
+      allowlist: [],
+      widgetMcpServers: ['widget-demo']
+    }
+    expect(
+      agyPermissionVerdict(req({ ServerName: 'widget-demo', ToolName: 'ping', Arguments: {} }), ctx)
+    ).toEqual({ allow: true })
+    expect(
+      agyPermissionVerdict(
+        req({ ServerName: 'other-server', ToolName: 'ping', Arguments: {} }),
+        ctx
+      ).allow
+    ).toBe(false)
   })
 })
 

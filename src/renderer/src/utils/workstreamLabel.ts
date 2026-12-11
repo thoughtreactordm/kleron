@@ -1,4 +1,10 @@
 import type { WorkstreamNumberingModel } from '@shared/kanban'
+import {
+  DEFAULT_WORKSTREAM_FALLBACK_PREFIX,
+  computeNextWorkstreamOrdinal,
+  generateWorkstreamTag,
+  toBijectiveBase26
+} from '@shared/workstreamConfig'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /** Human name for a workstream palette token ("sky" → "Sky"). Empty tokens read as "No color". */
@@ -24,7 +30,7 @@ export function pluralizeTypeName(name: string): string {
 export function numberingModelItems(
   prefix: string
 ): { label: string; value: WorkstreamNumberingModel }[] {
-  const p = prefix.trim() || 'W'
+  const p = prefix.trim() || DEFAULT_WORKSTREAM_FALLBACK_PREFIX
   return [
     { label: `Alpha (${p}A, ${p}B, ${p}C)`, value: 'alpha' },
     { label: `Integer (${p}1, ${p}2, ${p}3)`, value: 'integer' },
@@ -33,26 +39,25 @@ export function numberingModelItems(
 }
 
 /** Bijective base-26 (1 → A, 26 → Z, 27 → AA), matching WorkstreamService. */
-export function bijectiveBase26(ordinal: number): string {
-  let n = Math.max(1, Math.floor(ordinal))
-  let out = ''
-  while (n > 0) {
-    const rem = (n - 1) % 26
-    out = String.fromCharCode(65 + rem) + out
-    n = Math.floor((n - 1) / 26)
-  }
-  return out
-}
+export const bijectiveBase26 = toBijectiveBase26
 
-/** Preview of the next auto tag. Decimal still previews the next integer major. */
+/**
+ * Preview of the next auto-generated monotonic tag. Decimal previews the next
+ * integer major. Matches WorkstreamService's high-water-mark allocation.
+ */
 export function previewNextWorkstreamTag(
   typeInitial: string,
   numberingModel: WorkstreamNumberingModel,
-  existingCount: number
+  existingTags: readonly string[] = [],
+  persistedNextOrdinal?: number
 ): string {
-  const ordinal = existingCount + 1
-  const suffix = numberingModel === 'alpha' ? bijectiveBase26(ordinal) : String(ordinal)
-  return `${typeInitial.trim() || 'W'}${suffix}`
+  const prefix = typeInitial.trim() || DEFAULT_WORKSTREAM_FALLBACK_PREFIX
+  const ordinal = computeNextWorkstreamOrdinal(
+    existingTags,
+    { typeInitial: prefix, numberingModel },
+    persistedNextOrdinal
+  )
+  return generateWorkstreamTag(ordinal, { typeInitial: prefix, numberingModel })
 }
 
 /** User-action failure: what failed, the caught reason, and what to do next. */

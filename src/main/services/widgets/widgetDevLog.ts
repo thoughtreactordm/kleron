@@ -17,17 +17,21 @@
 import { app, webContents, type WebContents, type WebFrameMain } from 'electron'
 import { WIDGET_SCHEME, widgetOrigin } from '../../../shared/widgets'
 import { settingsService } from '../SettingsService'
+import { widgetRegistry } from './WidgetRegistryService'
 
 export type WidgetLogLevel = 'debug' | 'info' | 'warning' | 'error'
+export type WidgetLogSource = 'ui' | 'backend'
 
 export interface WidgetLogEntry {
   /** Monotonic per process, so a reader can ask for what came after an entry. */
   seq: number
   ts: number
   level: WidgetLogLevel
+  /** Where the entry originated: the widget iframe (`ui`) or companion process (`backend`). */
+  source: WidgetLogSource
   message: string
   /** `<path>:<line>` inside the widget, when Chromium names one. */
-  source?: string
+  location?: string
 }
 
 /** Entries kept per widget; the oldest go first. */
@@ -40,11 +44,14 @@ let seq = 0
 
 const ORIGIN_PREFIX = `${WIDGET_SCHEME}://`
 
-/** The widget id an origin like `kleron-widget://<id>` names, else null. */
+/** The widget id an origin like `kleron-widget://<id>` (or a dev-linked Vite origin) names, else null. */
 export function widgetIdOfOrigin(origin: string | undefined | null): string | null {
-  if (!origin || !origin.startsWith(ORIGIN_PREFIX)) return null
-  const id = origin.slice(ORIGIN_PREFIX.length).replace(/\/.*$/, '')
-  return id || null
+  if (!origin) return null
+  if (origin.startsWith(ORIGIN_PREFIX)) {
+    const id = origin.slice(ORIGIN_PREFIX.length).replace(/\/.*$/, '')
+    return id || null
+  }
+  return widgetRegistry.devLinkByOrigin(origin)?.id ?? null
 }
 
 function devModeOn(): boolean {
@@ -56,10 +63,16 @@ function devModeOn(): boolean {
   }
 }
 
-/** Record one console line from a widget frame. Exported for tests. */
+/** Record one console or backend line for a widget. Exported for tests. */
 export function recordWidgetLog(
   widgetId: string,
-  entry: { level: WidgetLogLevel; message: string; source?: string; ts?: number }
+  entry: {
+    level: WidgetLogLevel
+    message: string
+    source?: WidgetLogSource
+    location?: string
+    ts?: number
+  }
 ): WidgetLogEntry {
   const message =
     entry.message.length > WIDGET_LOG_MESSAGE_MAX
@@ -69,14 +82,29 @@ export function recordWidgetLog(
     seq: ++seq,
     ts: entry.ts ?? Date.now(),
     level: entry.level,
+    source: entry.source ?? 'ui',
     message,
-    ...(entry.source ? { source: entry.source } : {})
+    ...(entry.location ? { location: entry.location } : {})
   }
   const list = logs.get(widgetId) ?? []
   list.push(record)
   if (list.length > WIDGET_LOG_CAP) list.splice(0, list.length - WIDGET_LOG_CAP)
   logs.set(widgetId, list)
   return record
+}
+
+/**
+ * Record one companion-backend line (stderr, non-protocol stdout, or lifecycle
+ * event) tagged `source: 'backend'`. Only records while `widgets.devMode` is on,
+ * matching iframe console capture.
+ */
+export function recordWidgetBackendLog(
+  widgetId: string,
+  level: WidgetLogLevel,
+  message: string
+): WidgetLogEntry | null {
+  if (!devModeOn()) return null
+  return recordWidgetLog(widgetId, { level, message, source: 'backend' })
 }
 
 /** A widget's entries, oldest first, optionally only those after `afterSeq`. */
@@ -124,8 +152,9 @@ function attach(contents: WebContents): void {
     if (!id || !devModeOn()) return
     recordWidgetLog(id, {
       level: event.level,
+      source: 'ui',
       message: event.message,
-      source: sourceOf(event.sourceId, event.lineNumber)
+      location: sourceOf(event.sourceId, event.lineNumber)
     })
   })
 }
@@ -142,12 +171,16 @@ export function installWidgetDevLog(): void {
 /** Every live frame that shows widget `id`, across all windows. */
 function widgetFrames(id: string): WebFrameMain[] {
   const origin = widgetOrigin(id)
+  const devLink = widgetRegistry.devLinkOf(id)
+  const viteOrigin = devLink?.mode === 'vite' ? devLink.devServerUrl : undefined
   const frames: WebFrameMain[] = []
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue
     try {
       for (const frame of contents.mainFrame.framesInSubtree) {
-        if (frame.origin === origin) frames.push(frame)
+        if (frame.origin === origin || (viteOrigin && frame.origin === viteOrigin)) {
+          frames.push(frame)
+        }
       }
     } catch {
       // the contents went away mid-walk (a closing window): it has no frames to reload

@@ -28,6 +28,12 @@
 // =============================================================================
 
 import path from 'path'
+import { foldPathCase } from '@shared/platform'
+import {
+  isRealPathWithinRoot,
+  isWithinProjectRoot,
+  realpathOrAncestor
+} from '../util/pathConfinement'
 import fs from 'fs'
 import { ulid } from 'ulid'
 import {
@@ -450,17 +456,28 @@ export type WorkspaceBoundaryReason = 'no-workspace' | 'outside-workspace'
 export type WorkspaceBoundaryCheck =
   { ok: true; resolved: string } | { ok: false; reason: WorkspaceBoundaryReason }
 
+function isRealPathStrictlyWithin(root: string, candidate: string): boolean {
+  const realRoot = realpathOrAncestor(root)
+  const realCandidate = realpathOrAncestor(candidate)
+  if (realRoot === null || realCandidate === null) return false
+  if (foldPathCase(realCandidate) === foldPathCase(realRoot)) return false
+  return isWithinProjectRoot(realRoot, realCandidate)
+}
+
 /**
  * Whether a path is within a root this window owns: any live space's, so a
  * hidden space's editors and agents can still save, or a file under an app root.
  * Relative paths resolve against the visible PM root (the first live root while
- * none is visible). Never throws; `assertWithinWorkspace` is built on it.
+ * none is visible). Symlinks are resolved via `realpathOrAncestor` so links
+ * pointing outside a root (including dangling links and loops) are rejected,
+ * while non-existent target leaf files inside a root still pass.
+ * Never throws; `assertWithinWorkspace` is built on it.
  */
 export function checkWithinWorkspace(filePath: string): WorkspaceBoundaryCheck {
   if (path.isAbsolute(filePath)) {
     const resolved = path.resolve(filePath)
     for (const root of appRoots) {
-      if (resolved.startsWith(root + path.sep)) return { ok: true, resolved }
+      if (isRealPathStrictlyWithin(root, resolved)) return { ok: true, resolved }
     }
   }
   const roots = getLiveRoots().map((r) => path.resolve(r))
@@ -468,7 +485,7 @@ export function checkWithinWorkspace(filePath: string): WorkspaceBoundaryCheck {
   const base = getWorkspaceRoots()[0] ?? roots[0]
   const resolved = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(base, filePath)
   for (const root of roots) {
-    if (resolved === root || resolved.startsWith(root + path.sep)) return { ok: true, resolved }
+    if (isRealPathWithinRoot(root, resolved)) return { ok: true, resolved }
   }
   return { ok: false, reason: 'outside-workspace' }
 }

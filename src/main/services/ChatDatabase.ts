@@ -268,6 +268,38 @@ function parseOrigin(raw: string | null): ConversationOrigin | null {
     if (parsed.kind === 'squad' && typeof parsed.familiar === 'string') {
       return { kind: 'squad', familiar: parsed.familiar }
     }
+    if (parsed.kind === 'bug-report' && typeof parsed.repo === 'string') {
+      return {
+        kind: 'bug-report',
+        repo: parsed.repo,
+        ...(typeof parsed.bundleId === 'string' ? { bundleId: parsed.bundleId } : {})
+      }
+    }
+    if (
+      parsed.kind === 'bug-diagnosis' &&
+      typeof parsed.repo === 'string' &&
+      typeof parsed.issueNumber === 'number' &&
+      Number.isInteger(parsed.issueNumber) &&
+      parsed.issueNumber > 0 &&
+      typeof parsed.workspacePath === 'string' &&
+      typeof parsed.branch === 'string' &&
+      (parsed.source === 'local-worktree' || parsed.source === 'fork-clone') &&
+      typeof parsed.pushRemote === 'string'
+    ) {
+      return {
+        kind: 'bug-diagnosis',
+        repo: parsed.repo,
+        issueNumber: parsed.issueNumber,
+        workspacePath: parsed.workspacePath,
+        branch: parsed.branch,
+        source: parsed.source,
+        pushRemote: parsed.pushRemote,
+        ...(typeof parsed.localRepoPath === 'string'
+          ? { localRepoPath: parsed.localRepoPath }
+          : {}),
+        ...(typeof parsed.forkOwner === 'string' ? { forkOwner: parsed.forkOwner } : {})
+      }
+    }
     return null
   } catch {
     // unparseable stored origin JSON: treat as no origin (per-row, so not logged)

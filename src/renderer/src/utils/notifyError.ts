@@ -1,5 +1,36 @@
+import type { BugReportErrorContext } from '@shared/bugReport'
 import { errorMessage } from '@shared/errorStrategy'
 import { copyToClipboard } from './clipboard'
+
+export type BugReportOpener = (error: BugReportErrorContext) => void
+
+let bugReportOpener: BugReportOpener | null = null
+let bugReportToastActionEnabled: () => boolean = () => true
+
+/**
+ * Wire the Bug Report modal launcher from app bootstrap without pulling Pinia
+ * or Vue components into this leaf utility (keeps `diagnostics/install.ts`
+ * out of the store HMR graph). Returns an unregister callback.
+ */
+export function registerBugReportHandler(
+  opener: BugReportOpener,
+  isEnabled: () => boolean = () => true
+): () => void {
+  bugReportOpener = opener
+  bugReportToastActionEnabled = isEnabled
+  return () => {
+    if (bugReportOpener === opener) {
+      bugReportOpener = null
+      bugReportToastActionEnabled = () => true
+    }
+  }
+}
+
+/** Test-only: clears any registered bug-report toast handler. */
+export function resetBugReportHandler(): void {
+  bugReportOpener = null
+  bugReportToastActionEnabled = () => true
+}
 
 export interface NotifyErrorAction {
   label: string
@@ -27,6 +58,13 @@ export interface NotifyErrorOptions {
    * it up. A false return drops the toast. The console log still happens.
    */
   budget?: (now: number) => boolean
+  /**
+   * Attach a compact `Report` action button (`i-lucide-bug`) that opens the
+   * Bug Report modal with this error pre-populated. Defaults to `true` when
+   * `options.error` is provided; pass `false` for expected validation or
+   * user-cancelled errors.
+   */
+  reportable?: boolean
 }
 
 const DEDUPE_WINDOW_MS = 3000
@@ -61,11 +99,31 @@ export function notifyError(options: NotifyErrorOptions): void {
   if (options.budget && !options.budget(now)) return
   recentToasts.set(dedupeKey, now)
 
-  const actions = options.actions?.map((action) => ({
-    label: action.label,
-    icon: action.icon,
-    onClick: () => runAction(action)
-  }))
+  const rawActions: NotifyErrorAction[] = options.actions ? [...options.actions] : []
+  const shouldOfferReport = options.reportable ?? options.error !== undefined
+  if (shouldOfferReport && bugReportOpener && bugReportToastActionEnabled()) {
+    const opener = bugReportOpener
+    const errorContext: BugReportErrorContext = {
+      title: options.title,
+      ...(description ? { description } : {}),
+      ...(options.error instanceof Error && options.error.stack
+        ? { stack: options.error.stack }
+        : {})
+    }
+    rawActions.push({
+      label: 'Report',
+      icon: 'i-lucide-bug',
+      onClick: () => opener(errorContext)
+    })
+  }
+
+  const actions = rawActions.length
+    ? rawActions.map((action) => ({
+        label: action.label,
+        icon: action.icon,
+        onClick: () => runAction(action)
+      }))
+    : undefined
 
   try {
     useToast().add({
@@ -101,7 +159,7 @@ export function copyCommandAction(command: string, label = 'Copy command'): Noti
 }
 
 function reportActionFailure(action: NotifyErrorAction, error: unknown): void {
-  notifyError({ title: `${action.label} didn't work`, error })
+  notifyError({ title: `${action.label} didn't work`, error, reportable: false })
 }
 
 function runAction(action: NotifyErrorAction): void {

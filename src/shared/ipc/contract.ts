@@ -11,10 +11,9 @@
  * args are what crosses the wire (not the `window.api` method's own params).
  * The `window.api` surface is derived from the preload domain modules
  * (`src/preload/domains/*`), which call the wrappers below, so a channel's types
- * live here and nowhere else. Two families stay outside this map on purpose:
+ * live here and nowhere else. One family stays outside this map on purpose:
  * preview (`window.kleron.preview`) keeps its own envelope contract in
- * `src/shared/preview/`, and the renderer diagnostics reporter talks
- * `DIAG_CHANNELS` over `window.electron.ipcRenderer`.
+ * `src/shared/preview/`.
  *
  * src/preload/__tests__/contract.test.ts checks that main registers every
  * channel here exactly once and that `window.api` reaches each of them.
@@ -23,6 +22,7 @@
  * can load it: the wrappers take the Electron object structurally.
  */
 import type { AgentBrand } from '../adapters/types'
+import type { ReasoningEffort } from '../modelCapabilities'
 import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
@@ -36,6 +36,19 @@ import type {
   ArtifactVersionContent,
   ArtifactVersionRef
 } from '../artifacts'
+import type {
+  BugReportBundle,
+  BugReportCaptureInput,
+  DiagnosisDiffSummary,
+  DiagnosisDraftPrInput,
+  DiagnosisDraftPrResult,
+  DiagnosisEnvInspectInput,
+  DiagnosisGhAuthStatus,
+  DiagnosisRepoDetection,
+  DiagnosisWorkspaceHandle,
+  DiagnosisWorkspacePrepareInput,
+  DiagnosisWorkspaceRemoveInput
+} from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
 import type {
   ChatCreateTarget,
@@ -55,7 +68,19 @@ import type {
   ChatMessagesPage,
   ChatMessagesPageOptions
 } from '../chatDb'
+import type {
+  TicketSnapshotView,
+  TrackerBindWorkstreamInput,
+  TrackerBindWorkstreamResult,
+  TrackerConnectionTestResult,
+  TrackerParsedUrl,
+  TrackerProvider,
+  TrackerRefreshOptions,
+  TrackerRefreshResult,
+  TrackerSearchResult
+} from '../trackers'
 import type { EditCommand, EditContextMenuParams } from '../contextMenu'
+import type { DiagDump, DiagReport } from '../diagnostics'
 import type { DecisionTestOutcome, DecisionTransportId } from '../decision/types'
 import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
@@ -65,8 +90,11 @@ import type {
   FamiliarDraftCheck,
   FamiliarLoginItem,
   Job,
+  JobParkedBy,
+  SquadAskBulkResult,
   SquadAvatar,
   SquadCardView,
+  SquadEventTrigger,
   SquadList,
   SquadMemoryItem,
   SquadMemoryScope
@@ -85,6 +113,7 @@ import type {
 import type {
   FileTransferOptions,
   FileTransferResult,
+  CappedRead,
   FsExistsResult,
   StagedDelete
 } from '../fileOps'
@@ -92,17 +121,32 @@ import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
 import type {
+  CheckRunStart,
+  CheckRunSummary,
+  CheckRunsSnapshot,
+  ChecksSuggestion,
+  VerifyChatEvent,
+  VerifyStuckInput
+} from '../checks'
+import type {
   KanbanBoard,
   KanbanBoardSnapshot,
   KanbanCard,
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanInitOptions,
+  KanbanLocalBoardStatus,
+  KanbanMigrateToLocalInput,
+  KanbanMigrateToLocalResult,
   TaskBindingsChangedPayload,
   TaskWorktreeBindInput,
   TaskWorktreeBinding,
   Workstream,
   WorkstreamConfig,
   WorkstreamCreate,
+  WorkstreamDeleteOptions,
+  WorkstreamRetireOptions,
+  WorkstreamRetireResult,
   WorkstreamSnapshot,
   WorkstreamUpdate
 } from '../kanban'
@@ -190,7 +234,20 @@ import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } f
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
-import type { WidgetCallRequest, WidgetCallResult, WidgetDiscoveryResult } from '../widgets'
+import type {
+  WidgetBackendEvent,
+  WidgetBackendStatus,
+  WidgetBackendStatusEvent,
+  WidgetCallRequest,
+  WidgetCallResult,
+  WidgetDevLink,
+  WidgetDevLinkRequest,
+  WidgetDiscoveryResult,
+  WidgetInstallRequest,
+  WidgetInstallResult,
+  WidgetMcpStatus,
+  WidgetMcpStatusEvent
+} from '../widgets'
 import type {
   WidgetScaffoldDraft,
   WidgetScaffoldRequest,
@@ -238,6 +295,16 @@ export interface IpcInvokeMap {
     ok: boolean
     error?: string
   }
+  'diag:dump': (limit?: number) => DiagDump
+  'diag:logPath': () => string
+  'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
+  // bugReport diagnosis (WS56-10)
+  'bugReport:inspectEnv': (input?: DiagnosisEnvInspectInput) => DiagnosisRepoDetection
+  'bugReport:checkGhAuth': () => DiagnosisGhAuthStatus
+  'bugReport:prepareWorkspace': (input: DiagnosisWorkspacePrepareInput) => DiagnosisWorkspaceHandle
+  'bugReport:getDiff': (workspacePath: string) => DiagnosisDiffSummary
+  'bugReport:createDraftPr': (input: DiagnosisDraftPrInput) => DiagnosisDraftPrResult
+  'bugReport:removeWorkspace': (input: DiagnosisWorkspaceRemoveInput) => void
   // fs
   'fs:readDirectory': (dirPath: string) => Array<{
     name: string
@@ -248,6 +315,7 @@ export interface IpcInvokeMap {
   }>
 
   'fs:readFile': (filePath: string) => string | null
+  'fs:readFileCapped': (filePath: string) => CappedRead
   'fs:readFileBytes': (filePath: string) => Uint8Array | null
   'fs:writeFile': (filePath: string, content: string) => void
   'fs:ensureDir': (dirPath: string) => void
@@ -293,6 +361,7 @@ export interface IpcInvokeMap {
   // git
   'git:status': () => GitStatusResult
   'git:getFileAtRef': (payload: { ref: string; filepath: string }) => string
+  'git:getFileAtRefCapped': (payload: { ref: string; filepath: string }) => CappedRead
   'git:headSha': () => string | null
   'git:diffNames': (payload: { ref: string }) => string[]
   'git:stage': (payload: { filepath: string }) => void
@@ -313,7 +382,7 @@ export interface IpcInvokeMap {
 
   'git:remoteUrl': () => string | null
   'git:branches': () => GitBranchList
-  'git:createBranch': (payload: { name: string; checkout: boolean | undefined }) => void
+  'git:createBranch': (payload: { name: string; checkout?: boolean; folderPath?: string }) => void
   'git:checkoutBranch': (payload: { name: string }) => void
   'git:fileStatuses': () => { filepath: string; status: string }[]
   'git:statusesForRoots': (
@@ -343,7 +412,13 @@ export interface IpcInvokeMap {
   'git:stashPop': () => void
   'git:discardAll': () => void
   'git:discardFile': (payload: { filepath: string }) => void
-  'worktree:create': (opts: { projectPath: string; agentLabel: string; terminalId: string }) => {
+  'worktree:create': (opts: {
+    projectPath: string
+    agentLabel: string
+    terminalId: string
+    branchName?: string
+    folderPath?: string
+  }) => {
     id: string
     branch: string
     path: string
@@ -481,12 +556,16 @@ export interface IpcInvokeMap {
   'squad:asks': () => SquadAskView[]
 
   'squad:act-ask': (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) => unknown
+  'squad:act-asks': (input: { ids: string[]; action: 'do' | 'dismiss' }) => SquadAskBulkResult
   'squad:retry-job': (input: { jobId: string; hint: string }) => void
   'squad:stuck-to-todo': (input: { jobId: string }) => void
   'squad:job': (jobId: string) => Job | null
 
   'squad:stop-job': (input: { jobId: string }) => Job
   'squad:take-over': (input: { jobId: string }) => Job
+  'squad:list-parked': (familiar?: string) => Job[]
+  'squad:cancel-job': (input: { jobId: string }) => boolean
+  'squad:clear-parked': (input?: { familiar?: string; reasons?: JobParkedBy[] }) => number
   'squad:summary': () => SquadSummary | null
 
   'squad:pause': (input: { familiar?: string; paused: boolean }) => void
@@ -494,7 +573,15 @@ export interface IpcInvokeMap {
   'squad:avatar-renders': (renders: { familiar: string; png: string }[]) => void
   'squad:set-on': (input: { familiar: string; on: boolean }) => SquadList
 
+  'squad:set-trigger': (input: {
+    familiar: string
+    trigger: SquadEventTrigger
+    held: boolean
+  }) => SquadList
+
   'squad:set-look': (input: { familiar: string; avatar: SquadAvatar }) => SquadList
+  'squad:set-agent': (input: { familiar: string; agent: string | null }) => SquadList
+  'squad:set-effort': (input: { familiar: string; effort: ReasoningEffort | null }) => SquadList
 
   'squad:reset-built-in': (input: { familiar: string }) => SquadList
 
@@ -630,7 +717,7 @@ export interface IpcInvokeMap {
   'decision:test': (transport?: DecisionTransportId) => DecisionTestOutcome
 
   'kanban:isInitialized': () => boolean
-  'kanban:init': () => KanbanBoard
+  'kanban:init': (options?: KanbanInitOptions) => KanbanBoard
   'kanban:getBoard': (root?: string) => KanbanBoardSnapshot | null
 
   'kanban:listCards': (filter?: { status?: string }) => KanbanCard[]
@@ -645,6 +732,26 @@ export interface IpcInvokeMap {
 
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
+  /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
+  'kanban:getChecksSuggestion': () => ChecksSuggestion | null
+  /** Write the suggested `checks.json`. */
+  'kanban:setUpChecks': () => KanbanBoardSnapshot | null
+  /** Stop offering checks for the visible project. */
+  'kanban:dismissChecksSuggestion': () => void
+  /** Git tracking / exclude status for the visible project's board (spec-kanban-v2 V6). */
+  'kanban:getStorageStatus': () => KanbanLocalBoardStatus
+  /** Opt-in migration: `git rm --cached` tracked board files + add exclude rule. */
+  'kanban:migrateToLocal': (input: KanbanMigrateToLocalInput) => KanbanMigrateToLocalResult
+  /** Stop offering the "Keep this board local?" migration banner for the visible project. */
+  'kanban:dismissLocalBoardBanner': () => void
+  /** A stuck Verify chat card's way out (WS43-9). */
+  'checks:verify-stuck': (input: VerifyStuckInput) => void
+  /** Run the checks now (the palette, WS43-11); resolves when the run settles. */
+  'checks:run': (start: CheckRunStart) => CheckRunSummary
+  /** The run chips' start state: the newest run per card and in `dir`. */
+  'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
+  /** A run's log text for the read-only log tab; null for an unknown run. */
+  'checks:log': (pmRoot: string, runId: string) => string | null
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -656,8 +763,21 @@ export interface IpcInvokeMap {
 
   'workstream:update': (tag: string, patch: WorkstreamUpdate) => Workstream
 
-  'workstream:delete': (tag: string) => boolean
+  'workstream:delete': (tag: string, options?: WorkstreamDeleteOptions) => boolean
+  'workstream:retire': (tag: string, options?: WorkstreamRetireOptions) => WorkstreamRetireResult
   'workstream:setProjectConfig': (config: Partial<WorkstreamConfig> | null) => void
+  // external trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
+  'tracker:parseUrl': (url: string) => TrackerParsedUrl | null
+  'tracker:search': (provider: TrackerProvider, query: string) => TrackerSearchResult
+  'tracker:testConnection': (provider: TrackerProvider) => TrackerConnectionTestResult
+  'tracker:bindWorkstream': (
+    input: TrackerBindWorkstreamInput
+  ) => TrackerBindWorkstreamResult<Workstream>
+  'tracker:unbindWorkstream': (tag: string) => boolean
+  'tracker:getSnapshot': (tag: string) => TicketSnapshotView | null
+  'tracker:listSnapshots': () => TicketSnapshotView[]
+  'tracker:refreshWorkstream': (tag: string, opts?: TrackerRefreshOptions) => TrackerRefreshResult
+  'tracker:markDriftReviewed': (tag: string) => TicketSnapshotView | null
   // chat
   'slashCommands:list': (
     projectPath?: string
@@ -711,6 +831,8 @@ export interface IpcInvokeMap {
     forkSession?: boolean
     brand?: AgentBrand
     agentLabel?: string
+    /** Whether the session was started in FAFO mode (live branch, no worktree). */
+    fafo?: boolean
   }) => string
   'claudeStream:sendUser': (
     conversationId: string,
@@ -734,6 +856,7 @@ export interface IpcInvokeMap {
   'claudeStream:getAgent': (conversationId: string) => {
     brand: AgentBrand
     model?: string
+    fafo?: boolean
   } | null
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
@@ -821,6 +944,8 @@ export interface IpcInvokeMap {
     method: string
     params: object | undefined
   }) => unknown
+  'preview:go-back': (sessionId: string) => void
+  'preview:go-forward': (sessionId: string) => void
   'preview:capturePage': (sessionId: string) => string | null
   'preview:revokeAgentControl': (conversationId: string) => void
   'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig
@@ -839,6 +964,18 @@ export interface IpcInvokeMap {
   'widgets:draft': (req: WidgetScaffoldRequest) => WidgetScaffoldDraft
   // `permissions`: the grants the consent step showed.
   'widgets:create': (req: WidgetScaffoldRequest, permissions: string[]) => WidgetScaffoldResult
+  // WS55-4: dev-mode-only live widget links (watched dist/ folder or Vite HMR).
+  'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
+  'widgets:unlinkDev': (id: string) => boolean
+  'widgets:listDevLinks': () => WidgetDevLink[]
+  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  'widgets:install': (req: WidgetInstallRequest) => WidgetInstallResult
+  'widgets:pickZip': () => string | null
+  // WS55-6: companion backend lifecycle control & status query.
+  'widgets:restartBackend': (widgetId: string) => WidgetBackendStatus
+  'widgets:backendStatus': (widgetId: string) => WidgetBackendStatus
+  // WS55-7: companion MCP server lifecycle status query.
+  'widgets:mcpStatus': (widgetId: string) => WidgetMcpStatus
 
   // wiki
   'wiki:list': () => WikiDoc[]
@@ -943,6 +1080,7 @@ export interface IpcSendMap {
   'app:close-response': (proceed: boolean) => void
   'menu:set-spaces': (model: SpacesMenuModel) => void
   'notifications:notify': (req: NotifyRequest) => void
+  'diag:report': (report: DiagReport) => void
   // agents
   'ollama:chatAbort': (payload: { sessionId: string }) => void
   'ollama:pullAbort': (payload: { model: string }) => void
@@ -997,6 +1135,11 @@ export interface IpcEventMap {
   // squad
   'squad:changed': () => void
   'squad:thread-line': (line: SquadJobLine) => void
+  // checks
+  /** A chat-run card failed Verify: send the digest, or post the stuck choices (K48, K49). */
+  'checks:verify-chat': (event: VerifyChatEvent) => void
+  /** A run started, or one of its checks changed state (the run chips, WS43-11). */
+  'checks:run-changed': (run: CheckRunSummary) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
   // settings
@@ -1043,6 +1186,14 @@ export interface IpcEventMap {
   'model:changed': (event: ModelChangedEvent) => void
   // widgets: kleron_widget_reload saw a changed manifest, so re-register custom widgets
   'widgets:rediscover': () => void
+  /** A watched dev-linked widget build folder changed on disk (WS55-4). */
+  'widgets:devReload': (widgetId: string) => void
+  /** A companion backend emitted a JSON-RPC notification (WS55-6). */
+  'widgets:backendEvent': (payload: WidgetBackendEvent) => void
+  /** A companion backend changed lifecycle state (WS55-6). */
+  'widgets:backendStatus': (payload: WidgetBackendStatusEvent) => void
+  /** A companion MCP server changed lifecycle state (WS55-7). */
+  'widgets:mcpStatus': (payload: WidgetMcpStatusEvent) => void
   // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void
@@ -1059,6 +1210,7 @@ export interface IpcSendSyncMap {
   // core
   'platform:windowsBuild': () => number
   'diagnostics:enabled': () => boolean
+  'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
 }

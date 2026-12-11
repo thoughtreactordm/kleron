@@ -1,11 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { notifyError, resetNotifyErrorDedupe } from '../notifyError'
+import {
+  notifyError,
+  registerBugReportHandler,
+  resetBugReportHandler,
+  resetNotifyErrorDedupe
+} from '../notifyError'
 
 describe('notifyError', () => {
   let toastAdd: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     resetNotifyErrorDedupe()
+    resetBugReportHandler()
     toastAdd = vi.fn()
     vi.stubGlobal('useToast', () => ({ add: toastAdd }))
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -214,5 +220,58 @@ describe('notifyError', () => {
     allow = true
     notifyError({ title: 'Capped', budget })
     expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('attaches a Report action for unexpected errors when a bug report handler is registered', () => {
+    const openBugReport = vi.fn()
+    registerBugReportHandler(openBugReport)
+
+    const err = new Error('Unexpected crash')
+    notifyError({
+      title: 'Panel crashed',
+      error: err,
+      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: vi.fn() }]
+    })
+
+    const call = toastAdd.mock.calls[0][0]
+    expect(call.actions).toHaveLength(2)
+    expect(call.actions[0].label).toBe('Retry')
+    expect(call.actions[1]).toMatchObject({
+      label: 'Report',
+      icon: 'i-lucide-bug',
+      onClick: expect.any(Function)
+    })
+
+    call.actions[1].onClick()
+    expect(openBugReport).toHaveBeenCalledWith({
+      title: 'Panel crashed',
+      description: 'Unexpected crash',
+      stack: err.stack
+    })
+  })
+
+  it('respects reportable: false, reportable: true, and the toast-action setting predicate', () => {
+    const openBugReport = vi.fn()
+    let enabled = true
+    registerBugReportHandler(openBugReport, () => enabled)
+
+    // Expected validation error opts out of Report even when error is provided.
+    notifyError({ title: 'Invalid input', error: new Error('bad regex'), reportable: false })
+    expect(toastAdd.mock.calls[0][0].actions).toBeUndefined()
+
+    // Explicit opt-in works without an Error object.
+    notifyError({ title: 'Stuck state', description: 'Timed out', reportable: true })
+    expect(toastAdd.mock.calls[1][0].actions).toEqual([
+      expect.objectContaining({ label: 'Report', icon: 'i-lucide-bug' })
+    ])
+
+    // Without error or reportable: true, no Report button is attached.
+    notifyError({ title: 'Notice only', description: 'Nothing threw' })
+    expect(toastAdd.mock.calls[2][0].actions).toBeUndefined()
+
+    // Disabled by bugReport.showToastAction setting.
+    enabled = false
+    notifyError({ title: 'Hidden report', error: new Error('boom') })
+    expect(toastAdd.mock.calls[3][0].actions).toBeUndefined()
   })
 })

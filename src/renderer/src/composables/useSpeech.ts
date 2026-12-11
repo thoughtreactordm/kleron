@@ -75,7 +75,9 @@ export interface UseSpeech {
   isSpeaking: (id?: string) => boolean
   speak: (text: string, id: string) => Promise<void>
   stop: () => void
-  listVoices: () => Promise<Array<{ id: string; label: string; lang: string }>>
+  listVoices: () => Promise<
+    Array<{ id: string; label: string; lang: string; localService?: boolean }>
+  >
 }
 
 export function useSpeech(): UseSpeech {
@@ -204,18 +206,21 @@ export function useSpeech(): UseSpeech {
     }
   }
 
-  async function listVoices(): Promise<Array<{ id: string; label: string; lang: string }>> {
+  async function listVoices(): Promise<
+    Array<{ id: string; label: string; lang: string; localService?: boolean }>
+  > {
     if (ttsProvider() === 'system') {
       if (typeof window === 'undefined' || !window.speechSynthesis) return []
       return window.speechSynthesis.getVoices().map((v) => ({
         id: v.name,
         label: v.name,
-        lang: v.lang
+        lang: v.lang,
+        localService: v.localService
       }))
     }
     const res = await window.api.speechListVoices(ttsProvider())
     if (!res.ok) throw new SpeechCallError(res.error)
-    return res.result
+    return res.result.map((v) => ({ ...v, localService: true }))
   }
 
   return { state, isEnabled, isSpeaking, speak, stop, listVoices }

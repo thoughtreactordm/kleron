@@ -28,7 +28,7 @@
   <KanbanCard
     v-if="card"
     :card="card"
-    density="compact"
+    :card-properties="KANBAN_CARD_PROPERTY_PRESETS.minimal"
     @edit="openInBoard(spec.taskId)"
     @pin-to-chat="pinToChat"
     @delete="requestDelete"
@@ -57,7 +57,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import type { KanbanCard as KanbanCardType } from '@shared/kanban'
-import { KANBAN_PRIORITY_RANK } from '@shared/kanban'
+import { KANBAN_CARD_PROPERTY_PRESETS, KANBAN_PRIORITY_RANK } from '@shared/kanban'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'

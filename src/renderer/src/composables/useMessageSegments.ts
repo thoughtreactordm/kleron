@@ -1,5 +1,9 @@
 import { computed, toRaw, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import {
+  splitStreamingMarkdown,
+  type PendingBlockPlaceholder
+} from '@renderer/utils/streamingMarkdown'
 import { currentTheme, grammarEpoch } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
@@ -11,7 +15,6 @@ import {
 import { useSettingsStore } from '@renderer/stores/settings'
 import { NO_OUTPUT_PLACEHOLDER } from '@renderer/utils/conversationHistory'
 import type { ChatMessage, ChatMessagePart } from '../types'
-import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
 export type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 export type ErrorPart = Extract<ChatMessagePart, { type: 'error' }>
@@ -53,15 +56,25 @@ export type Segment =
       awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
     }
 
+export interface RenderedTextChunk {
+  /** Stable key across flushes so Vue preserves settled DOM nodes. */
+  key: string
+  /** Rendered HTML for prose / settled blocks; empty while pending. */
+  html: string
+  /** True when a complex block (table/code/blockquote) just finished assembling and should fade in once. */
+  reveal?: boolean
+  /** Live placeholder metadata while an incomplete table/code/blockquote is still streaming. */
+  pending?: PendingBlockPlaceholder
+}
+
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
   renderedTextHtml: ComputedRef<Map<TextPart, string>>
-  /** Whether any segment is visible in the current density (else the fallback shows). */
+  renderedTextChunks: ComputedRef<Map<TextPart, RenderedTextChunk[]>>
+  /** Whether any segment is visible in the current verbosity (else the fallback shows). */
   showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
-  rotationTick: ComputedRef<number>
-  progressState: ComputedRef<ProgressState>
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
@@ -123,6 +136,120 @@ export function settledMarkdownEnd(text: string, from = 0): number {
     i = nl + 1
   }
   return end
+}
+
+/**
+ * Per-part chunk cache backing `renderedTextChunks`. Keeps settled blocks
+ * (prose, tables, code fences, blockquotes) rendered once and keyed stably so
+ * Vue never tears down or re-animates completed blocks while the tail grows.
+ */
+interface PartChunkState {
+  theme: string
+  text: string
+  streaming: boolean
+  wasStreamed: boolean
+  heldStarts: Set<number>
+  blockHtml: Map<string, { slice: string; html: string }>
+  chunks: RenderedTextChunk[]
+}
+
+const chunkCache = new WeakMap<TextPart, PartChunkState>()
+
+function renderTextPartChunks(
+  key: TextPart,
+  text: string,
+  theme: string,
+  streaming: boolean
+): RenderedTextChunk[] {
+  const prev = chunkCache.get(key)
+  if (prev && prev.theme === theme && prev.text === text && prev.streaming === streaming) {
+    return prev.chunks
+  }
+
+  // Non-streaming message that never streamed in this session (e.g. hydrated
+  // history) renders as one plain chunk with no reveal animation.
+  const wasStreamed = streaming || (prev?.wasStreamed ?? false)
+  if (!wasStreamed) {
+    const html = renderMarkdown(text)
+    const chunks: RenderedTextChunk[] = html ? [{ key: 'full', html, reveal: false }] : []
+    chunkCache.set(key, {
+      theme,
+      text,
+      streaming: false,
+      wasStreamed: false,
+      heldStarts: new Set(),
+      blockHtml: new Map(),
+      chunks
+    })
+    return chunks
+  }
+
+  // Whole-message ```markdown wrapper or cross-block reference links reconcile
+  // via full-document rendering once streaming finishes (or live for whole fence).
+  if (WHOLE_FENCE_OPEN.test(text.trim()) || (!streaming && REFERENCE_DEF.test(text))) {
+    const html = renderMarkdown(text)
+    const chunks: RenderedTextChunk[] = html ? [{ key: 'full', html, reveal: false }] : []
+    chunkCache.set(key, {
+      theme,
+      text,
+      streaming,
+      wasStreamed,
+      heldStarts: prev?.heldStarts ?? new Set(),
+      blockHtml: new Map(),
+      chunks
+    })
+    return chunks
+  }
+
+  const blockHtml =
+    prev && prev.theme === theme && text.startsWith(prev.text) ? prev.blockHtml : new Map()
+  const heldStarts =
+    prev && prev.theme === theme && text.startsWith(prev.text) ? prev.heldStarts : new Set<number>()
+
+  const blocks = splitStreamingMarkdown(text, streaming)
+  const chunks: RenderedTextChunk[] = []
+
+  for (const block of blocks) {
+    if (!block.closed && block.pending) {
+      heldStarts.add(block.start)
+      chunks.push({
+        key: `pending-${block.kind}-${block.start}`,
+        html: '',
+        pending: block.pending
+      })
+      continue
+    }
+
+    const slice = text.slice(block.start, block.end)
+    const cacheKey = `${block.kind}-${block.start}`
+    const cachedBlock = blockHtml.get(cacheKey)
+    let html: string
+    if (cachedBlock && cachedBlock.slice === slice) {
+      html = cachedBlock.html
+    } else {
+      html = renderMarkdown(slice, { chunk: true })
+      blockHtml.set(cacheKey, { slice, html })
+    }
+
+    if (!html.trim()) continue
+    const reveal = block.kind !== 'prose' && heldStarts.has(block.start)
+    chunks.push({
+      key: cacheKey,
+      html,
+      ...(reveal ? { reveal: true } : {})
+    })
+  }
+
+  chunkCache.set(key, {
+    theme,
+    text,
+    streaming,
+    wasStreamed,
+    heldStarts,
+    blockHtml,
+    chunks
+  })
+  return chunks
 }
 
 /**
@@ -426,12 +553,15 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
       continue
     }
     // Pin previews are a user-only transcript part rendered by UserMessage.vue,
-    // and squad rows (job lines, route cards) by ChatMessageItem.vue.
+    // and squad rows (job lines, route cards) and Verify's stuck row by ChatMessageItem.vue.
     if (
       part.type === 'kanban-card' ||
       part.type === 'context-card' ||
       part.type === 'squad-job-line' ||
-      part.type === 'squad-route'
+      part.type === 'squad-route' ||
+      part.type === 'squad-reaction' ||
+      part.type === 'squad-ask-answer' ||
+      part.type === 'verify-stuck'
     ) {
       continue
     }
@@ -489,10 +619,10 @@ function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boole
  * classification are unchanged.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
-  // Thoughts render only in Verbose. Reading the setting here makes a density
+  // Thoughts render only in Verbose. Reading the setting here makes a verbosity
   // switch recompute every message's segments, so already-rendered turns follow.
   const settingsStore = useSettingsStore()
-  const showThinking = computed(() => settingsStore.get('chat.densityMode') === 'verbose')
+  const showThinking = computed(() => settingsStore.get('chat.verbosityMode') === 'verbose')
 
   const segments = computed<Segment[]>((previous) =>
     shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
@@ -544,9 +674,22 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return map
   })
 
-  /** Whether any segment renders in this density: Quiet hides rounds. */
+  const renderedTextChunks = computed(() => {
+    const theme = `${currentTheme.value}#${grammarEpoch.value}`
+    const streaming = !!msg.value.streaming
+    const map = new Map<TextPart, RenderedTextChunk[]>()
+    for (const seg of segments.value) {
+      if (seg.kind !== 'text') continue
+      const part = seg.part
+      const key = toRaw(part)
+      map.set(part, renderTextPartChunks(key, part.text, theme, streaming))
+    }
+    return map
+  })
+
+  /** Whether any segment renders in this verbosity: Quiet hides rounds. */
   const showParts = computed(() => {
-    const quiet = settingsStore.get('chat.densityMode') === 'quiet'
+    const quiet = settingsStore.get('chat.verbosityMode') === 'quiet'
     return segments.value.some((s) => !(quiet && s.kind === 'round'))
   })
 
@@ -575,102 +718,15 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return segments.value.some((s) => s.kind === 'text')
   })
 
-  /**
-   * Counts distinct tool-name transitions in the raw parts list. Back-to-back
-   * tool-use entries for the same tool (e.g. Read, Read, Read) don't advance
-   * the counter — only a change to a different tool (Read → Write) does. The
-   * GeneratingIndicator watches this and rolls a new quip on each bump.
-   */
-  const rotationTick = computed(() => {
-    const parts = msg.value.parts
-    if (!parts) return 0
-    let tick = 0
-    let lastToolName: string | null = null
-    for (const p of parts) {
-      if (p.type !== 'tool-use') continue
-      if (p.toolName !== lastToolName) {
-        tick++
-        lastToolName = p.toolName
-      }
-    }
-    return tick
-  })
-
-  /**
-   * Derives structured progress from the streaming message's tool-use parts.
-   * Returns { kind: null } when no pending tool call is active (falls back to
-   * the animated random phrase in GeneratingIndicator).
-   */
-  const progressState = computed<ProgressState>(() => {
-    if (!msg.value.streaming) return { kind: null, total: 0, done: 0 }
-    const parts = msg.value.parts ?? []
-
-    const resultCallIds = new Set<string>()
-    for (const p of parts) {
-      if (p.type === 'tool-result' && p.callId) resultCallIds.add(p.callId)
-    }
-
-    type TU = Extract<ChatMessagePart, { type: 'tool-use' }>
-    const toolUses = parts.filter((p): p is TU => p.type === 'tool-use')
-
-    // Find the latest tool-use that has no matching result yet (currently active).
-    let latestPending: TU | null = null
-    for (let i = toolUses.length - 1; i >= 0; i--) {
-      const tu = toolUses[i]
-      if (!tu.callId || !resultCallIds.has(tu.callId)) {
-        latestPending = tu
-        break
-      }
-    }
-
-    // Nothing pending: every call has its result. Keep reporting edit progress
-    // while the most recent call was an edit, so the counter reads "3/3" in the
-    // gap before the next call (or the closing text) instead of flashing back
-    // to a random phrase — with results arriving sub-second, that gap is where
-    // the user actually sees the indicator.
-    const latest = latestPending ?? toolUses[toolUses.length - 1]
-    if (!latest) return { kind: null, total: 0, done: 0 }
-
-    const pendingKind = classifyToolUse(latest.toolName, latest.filePath)
-    if (!latestPending && pendingKind !== 'file-edit') return { kind: null, total: 0, done: 0 }
-
-    if (pendingKind === 'file-edit') {
-      const fileEdits = toolUses.filter(
-        (p) => classifyToolUse(p.toolName, p.filePath) === 'file-edit'
-      )
-      const done = fileEdits.filter((p) => p.callId && resultCallIds.has(p.callId)).length
-      return { kind: 'file-edits', total: fileEdits.length, done }
-    }
-
-    if (pendingKind === 'shell-cmd') return { kind: 'shell-cmd', total: 0, done: 0 }
-    return { kind: 'file-reads', total: 0, done: 0 }
-  })
-
   return {
     segments,
     renderedTextHtml,
+    renderedTextChunks,
     showParts,
     fallbackContentHtml,
     isRoundCollapsed,
-    rotationTick,
-    progressState,
     roundSummary
   }
-}
-
-/**
- * Classify a tool-use part into one of three progress categories:
- * - file-edit: part has a filePath (came from agent:file-edit events)
- * - shell-cmd: toolName matches bash/shell patterns (from agent:shell-cmd)
- * - file-reads: everything else (Read, Glob, Grep, etc.)
- */
-function classifyToolUse(
-  toolName: string,
-  filePath: string | undefined
-): 'file-edit' | 'shell-cmd' | 'file-reads' {
-  if (filePath !== undefined) return 'file-edit'
-  if (/bash|shell|execute|run/i.test(toolName)) return 'shell-cmd'
-  return 'file-reads'
 }
 
 export function roundSummary(parts: RoundInnerPart[]): string {

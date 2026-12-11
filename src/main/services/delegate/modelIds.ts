@@ -35,6 +35,8 @@ export type DelegateIdSource =
   | 'featured'
   /** The CLI's own aliases; it validates the model itself. */
   | 'aliases'
+  /** Known CLI model ids from Kleron's catalog; the CLI validates the model itself. */
+  | 'known'
   /** No list exists: the CLI accepts whatever model ids it supports. */
   | 'none'
 
@@ -80,7 +82,9 @@ export function describeDelegateIds(known: KnownDelegateIds[]): string {
         ? ' (featured; the full catalog has many more)'
         : k.source === 'aliases'
           ? ' (CLI aliases; a full model id works too)'
-          : ''
+          : k.source === 'known'
+            ? ' (known CLI models; other ids its CLI accepts work too)'
+            : ''
     return `${k.brand}${note}: ${formatIdList(k.ids)}`
   })
   return (

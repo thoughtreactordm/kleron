@@ -7,43 +7,48 @@
     <template #body>
       <div class="space-y-4">
         <p class="text-sm text-default">
-          Permanently delete <strong>{{ workstream?.name }}</strong> ({{ workstream?.tag }})? This
-          cannot be undone.
+          Delete <strong>{{ workstream?.name }}</strong> ({{ workstream?.tag }})? Its tag will not
+          be reused.
         </p>
         <template v-if="affected.length > 0">
           <p class="text-sm text-warning">
             {{ affected.length }}
             {{ affected.length === 1 ? 'card is' : 'cards are' }} assigned to this
-            {{ singularLower }}.
+            {{ singularLower }}. Choose what happens to them before deleting.
           </p>
-          <UFormField label="Reassign those cards to">
+          <URadioGroup
+            v-model="cardsStrategy"
+            :items="cardStrategyItems"
+            variant="card"
+            indicator="end"
+            :ui="{ item: 'w-full', wrapper: 'w-full' }"
+          />
+          <UFormField
+            v-if="cardsStrategy === 'reassign'"
+            label="Target workstream"
+            required
+          >
             <USelectMenu
               v-model="reassignTo"
               :items="reassignItems"
               value-key="value"
-              :search-input="reassignItems.length > 6 ? { placeholder: 'Search…' } : false"
+              :filter-fields="['label', 'description', 'value']"
+              :search-input="{ placeholder: 'Search workstreams…' }"
+              :ui="{ viewport: 'max-h-60' }"
+              placeholder="Select an active workstream…"
               class="w-full"
             >
-              <template #leading>
-                <UIcon
-                  v-if="!reassignTo"
-                  name="i-lucide-square-dashed"
-                  class="size-4 text-dimmed"
-                />
+              <template
+                v-if="reassignTo"
+                #leading
+              >
                 <span
-                  v-else
                   class="size-2.5 rounded-full ring-1 ring-inset ring-default"
                   :style="workstreamDotStyle(reassignColor)"
                 />
               </template>
               <template #item-leading="{ item }">
-                <UIcon
-                  v-if="!item.value"
-                  name="i-lucide-square-dashed"
-                  class="size-4 text-dimmed"
-                />
                 <span
-                  v-else
                   class="size-2.5 rounded-full ring-1 ring-inset ring-default"
                   :style="workstreamDotStyle(item.color)"
                 />
@@ -54,16 +59,18 @@
       </div>
     </template>
     <template #footer>
-      <div class="flex items-center justify-end gap-2">
+      <div class="flex items-center justify-end gap-2 w-full">
         <UButton
           variant="ghost"
           color="neutral"
           label="Cancel"
+          :disabled="deleting"
           @click="emit('close')"
         />
         <UButton
           color="error"
           label="Delete"
+          :disabled="!canSubmit"
           :loading="deleting"
           @click="confirmDelete"
         />
@@ -74,7 +81,11 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { Workstream } from '@shared/kanban'
+import type {
+  Workstream,
+  WorkstreamDeleteCardsStrategy,
+  WorkstreamDeleteOptions
+} from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { reportWorkstreamError } from '@renderer/utils/workstreamLabel'
@@ -90,6 +101,7 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const toast = useToast()
+const cardsStrategy = ref<WorkstreamDeleteCardsStrategy>('unassign')
 const reassignTo = ref('')
 const deleting = ref(false)
 
@@ -103,49 +115,103 @@ const affected = computed(() => {
   return kanban.allCards.filter((card) => card.workstream === tag)
 })
 
-const reassignItems = computed(() => [
-  { label: 'Clear assignment', value: '', color: '' },
-  ...kanban.workstreams
-    .filter((ws) => ws.tag !== props.workstream?.tag)
-    .map((ws) => ({ label: `${ws.tag} · ${ws.name}`, value: ws.tag, color: ws.color ?? '' }))
-])
+const otherWorkstreams = computed(() =>
+  kanban.workstreams.filter((ws) => ws.tag !== props.workstream?.tag)
+)
+
+const reassignItems = computed(() =>
+  otherWorkstreams.value.map((ws) => {
+    const count = kanban.allCards.filter((c) => c.workstream === ws.tag).length
+    const meta = [`${count} ${count === 1 ? 'card' : 'cards'}`]
+    if (ws.description) meta.push(ws.description)
+    return {
+      label: `${ws.tag} · ${ws.name}`,
+      description: meta.join(' · '),
+      value: ws.tag,
+      color: ws.color ?? ''
+    }
+  })
+)
 
 const reassignColor = computed(
   () => reassignItems.value.find((item) => item.value === reassignTo.value)?.color
 )
 
+const cardStrategyItems = computed(() => [
+  {
+    value: 'unassign' as WorkstreamDeleteCardsStrategy,
+    label: 'Unassign cards',
+    description: 'Keep cards on the board without a workstream.'
+  },
+  {
+    value: 'reassign' as WorkstreamDeleteCardsStrategy,
+    label: `Reassign to another ${singularLower.value}`,
+    description:
+      otherWorkstreams.value.length > 0
+        ? `Move cards to another active ${singularLower.value} and mint new IDs.`
+        : `No other active ${singularLower.value} available.`,
+    disabled: otherWorkstreams.value.length === 0
+  },
+  {
+    value: 'archive' as WorkstreamDeleteCardsStrategy,
+    label: 'Archive cards to .arch/',
+    description: 'Move attached cards into .kleron/board/.arch/ (recoverable on disk).'
+  },
+  {
+    value: 'delete' as WorkstreamDeleteCardsStrategy,
+    label: 'Delete cards permanently',
+    description: 'Remove attached card files from disk. Cannot be undone.'
+  }
+])
+
+const canSubmit = computed(() => {
+  if (deleting.value) return false
+  if (affected.value.length === 0) return true
+  if (cardsStrategy.value === 'reassign') return Boolean(reassignTo.value)
+  return true
+})
+
 watch(
   () => props.workstream?.tag,
   () => {
+    cardsStrategy.value = 'unassign'
     reassignTo.value = ''
   }
 )
 
 function onOpen(open: boolean): void {
-  if (!open) emit('close')
+  if (!open && !deleting.value) emit('close')
 }
 
 async function confirmDelete(): Promise<void> {
   const ws = props.workstream
-  if (!ws || deleting.value) return
+  if (!ws || !canSubmit.value) return
   deleting.value = true
-  const cards = affected.value.slice()
+  const count = affected.value.length
+  const strategy = cardsStrategy.value
   const destination = reassignTo.value
-  let moved = 0
   try {
-    for (const card of cards) {
-      await kanban.updateCard(card.taskId, { workstream: destination })
-      moved += 1
+    const options: WorkstreamDeleteOptions | undefined =
+      count > 0
+        ? {
+            cards: strategy,
+            ...(strategy === 'reassign' ? { reassignTo: destination } : {})
+          }
+        : undefined
+    await window.api.workstreamDelete(ws.tag, options)
+    await Promise.all([kanban.loadWorkstreams(), kanban.refresh()])
+
+    let description = ws.name
+    if (count > 0) {
+      if (strategy === 'reassign') description = `${count} card(s) reassigned to ${destination}`
+      else if (strategy === 'unassign') description = `${count} card(s) unassigned`
+      else if (strategy === 'archive') description = `${count} card(s) archived to .arch/`
+      else description = `${count} card(s) deleted`
     }
-    await window.api.workstreamDelete(ws.tag)
-    await kanban.loadWorkstreams()
+
     toast.add({
       title: `Deleted ${ws.tag}`,
-      description: cards.length
-        ? destination
-          ? `${cards.length} card(s) reassigned to ${destination}`
-          : `${cards.length} card(s) unassigned`
-        : ws.name,
+      description,
       icon: 'i-lucide-trash-2',
       color: 'neutral'
     })
@@ -154,9 +220,7 @@ async function confirmDelete(): Promise<void> {
     reportWorkstreamError(
       `Could not delete this ${singularLower.value}`,
       error,
-      moved > 0
-        ? `${moved} card(s) were already reassigned. Try the delete again.`
-        : 'Nothing was deleted. Try again.'
+      'Nothing was deleted. Try again.'
     )
   } finally {
     deleting.value = false

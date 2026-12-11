@@ -173,6 +173,15 @@ describe('tool hook codecs', () => {
       'mcp_probe_probe_echo',
       { text: 'alpha' },
       { tool: 'probe_echo', input: { text: 'alpha' }, mcp: { server: 'probe', tool: 'probe_echo' } }
+    ],
+    [
+      'call_mcp_tool',
+      { ServerName: 'kleron', ToolName: 'kleron_wiki_read', Arguments: { name: 'spec-hub' } },
+      {
+        tool: 'kleron_wiki_read',
+        input: { name: 'spec-hub' },
+        mcp: { server: 'kleron', tool: 'kleron_wiki_read' }
+      }
     ]
   ] as const)(
     'maps an agy %s call onto the names its ACP permission requests get',
@@ -185,7 +194,7 @@ describe('tool hook codecs', () => {
   )
 
   it("holds the squad's hard lines on agy's write and shell calls", () => {
-    const lines = { familiar: 'vivi', worktree: '/wt', protectedPaths: ['/wt/.kleron'] }
+    const lines = { familiar: 'pip', worktree: '/wt', protectedPaths: ['/wt/.kleron'] }
     const gate = createToolGate((call) => hardLineVerdict(call, lines), ledgerFor('antigravity'))
     const write = answerToolHook(
       'agy-pretooluse-hook',

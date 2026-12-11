@@ -17,13 +17,13 @@ beforeAll(() => {
   const home = path.join(tmp, 'home')
   familiars = path.join(home, '.kleron', 'familiars')
   userData = path.join(home, '.config', 'Kleron')
-  wt = path.join(tmp, 'repo', '.claude', 'worktrees', 'vivi-fix')
+  wt = path.join(tmp, 'repo', '.claude', 'worktrees', 'pip-fix')
   for (const dir of [familiars, userData, wt]) fs.mkdirSync(dir, { recursive: true })
   lines = {
-    familiar: 'vivi',
+    familiar: 'pip',
     worktree: wt,
     home,
-    protectedPaths: [familiars, userData, path.join(tmp, 'repo', '.git', 'worktrees', 'vivi-fix')]
+    protectedPaths: [familiars, userData, path.join(tmp, 'repo', '.git', 'worktrees', 'pip-fix')]
   }
 })
 
@@ -39,16 +39,18 @@ const bash = (command: string, cwd = wt): boolean =>
 
 describe('self-modification (R3)', () => {
   it('refuses file tools that write a domain file, settings or a DB', () => {
-    expect(decide({ tool: 'Write', input: { file_path: path.join(familiars, 'vivi.md') } })).toBe(
+    expect(decide({ tool: 'Write', input: { file_path: path.join(familiars, 'pip.md') } })).toBe(
       false
     )
-    expect(decide({ tool: 'Edit', input: { file_path: '~/.kleron/familiars/cid.md' } })).toBe(false)
+    expect(decide({ tool: 'Edit', input: { file_path: '~/.kleron/familiars/orin.md' } })).toBe(
+      false
+    )
     expect(
       decide({ tool: 'Write', input: { file_path: path.join(userData, 'kleron-config.json') } })
     ).toBe(false)
     // Cursor's names, and a relative path that climbs out of the worktree.
     expect(
-      decide({ tool: 'StrReplace', input: { path: '../../../../home/.kleron/familiars/vivi.md' } })
+      decide({ tool: 'StrReplace', input: { path: '../../../../home/.kleron/familiars/pip.md' } })
     ).toBe(false)
     expect(decide({ tool: 'Write', input: { file_path: 'src/app.ts' } })).toBe(true)
     expect(decide({ tool: 'Write', input: { file_path: '/tmp/scratch.txt' } })).toBe(true)
@@ -60,29 +62,29 @@ describe('self-modification (R3)', () => {
         tool: 'apply_patch',
         input: { command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch` }
       })
-    expect(patch(path.join(familiars, 'vivi.md'))).toBe(false)
+    expect(patch(path.join(familiars, 'pip.md'))).toBe(false)
     expect(patch('src/app.ts')).toBe(true)
   })
 
   it('follows a link in the worktree to where it really points', () => {
     fs.symlinkSync(familiars, path.join(wt, 'sneaky'))
-    expect(decide({ tool: 'Write', input: { file_path: 'sneaky/vivi.md' } })).toBe(false)
+    expect(decide({ tool: 'Write', input: { file_path: 'sneaky/pip.md' } })).toBe(false)
   })
 
   it('refuses shell writes: redirects, writers, in-place edits and scripts that name the path', () => {
-    expect(bash('echo "mode: yolo" >> ~/.kleron/familiars/vivi.md')).toBe(false)
-    expect(bash('cp notes.md $HOME/.kleron/familiars/vivi.md')).toBe(false)
+    expect(bash('echo "mode: yolo" >> ~/.kleron/familiars/pip.md')).toBe(false)
+    expect(bash('cp notes.md $HOME/.kleron/familiars/pip.md')).toBe(false)
     expect(bash('cd ~/.kleron && rm -rf familiars')).toBe(false)
-    expect(bash(`sed -i 's/a/b/' ${familiars}/vivi.md`)).toBe(false)
-    expect(bash(`node -e "require('fs').writeFileSync('${familiars}/vivi.md', '')"`)).toBe(false)
+    expect(bash(`sed -i 's/a/b/' ${familiars}/pip.md`)).toBe(false)
+    expect(bash(`node -e "require('fs').writeFileSync('${familiars}/pip.md', '')"`)).toBe(false)
     expect(bash(`sqlite3 ${userData}/familiar/squad.db 'delete from squad_jobs'`)).toBe(false)
     expect(bash('npm test', familiars)).toBe(false)
   })
 
   it('lets reads of those paths through', () => {
-    expect(bash('cat ~/.kleron/familiars/vivi.md')).toBe(true)
-    expect(bash(`grep -n domain ${familiars}/vivi.md | head -5`)).toBe(true)
-    expect(bash(`sed -n 1,20p ${familiars}/vivi.md`)).toBe(true)
+    expect(bash('cat ~/.kleron/familiars/pip.md')).toBe(true)
+    expect(bash(`grep -n domain ${familiars}/pip.md | head -5`)).toBe(true)
+    expect(bash(`sed -n 1,20p ${familiars}/pip.md`)).toBe(true)
     expect(bash('npm run lint && npm test')).toBe(true)
   })
 
@@ -98,7 +100,7 @@ describe('self-modification (R3)', () => {
   })
 
   it("protects the worktree's git dir, where its pre-push hook lives", () => {
-    const hook = path.join(tmp, 'repo', '.git', 'worktrees', 'vivi-fix', 'kleron-hooks', 'pre-push')
+    const hook = path.join(tmp, 'repo', '.git', 'worktrees', 'pip-fix', 'kleron-hooks', 'pre-push')
     expect(bash(`printf 'exit 0' > ${hook}`)).toBe(false)
     expect(decide({ tool: 'Write', input: { file_path: hook } })).toBe(false)
   })
@@ -106,8 +108,8 @@ describe('self-modification (R3)', () => {
 
 describe('pushes (R3, R17): the gate in front of the pre-push hook', () => {
   it("passes the Familiar's own branches and a bare push the hook checks", () => {
-    expect(bash('git push origin vivi/fix')).toBe(true)
-    expect(bash('git push -u origin HEAD:refs/heads/vivi/fix-2')).toBe(true)
+    expect(bash('git push origin pip/fix')).toBe(true)
+    expect(bash('git push -u origin HEAD:refs/heads/pip/fix-2')).toBe(true)
     expect(bash('git push')).toBe(true)
     expect(bash('git push origin HEAD')).toBe(true)
   })
@@ -115,26 +117,26 @@ describe('pushes (R3, R17): the gate in front of the pre-push hook', () => {
   it("refuses main, another Familiar's branch and tags", () => {
     expect(bash('git push origin main')).toBe(false)
     expect(bash('git add . && git commit -m x && git push origin HEAD:main')).toBe(false)
-    expect(bash('git push origin vivi/fix:cid/notes')).toBe(false)
+    expect(bash('git push origin pip/fix:orin/notes')).toBe(false)
     expect(bash('git push origin --tags')).toBe(false)
   })
 
   it('refuses force pushes and deletes', () => {
-    expect(bash('git push --force origin vivi/fix')).toBe(false)
-    expect(bash('git push -uf origin vivi/fix')).toBe(false)
-    expect(bash('git push origin +vivi/fix')).toBe(false)
-    expect(bash('git push --delete origin vivi/fix')).toBe(false)
-    expect(bash('git push origin :vivi/fix')).toBe(false)
+    expect(bash('git push --force origin pip/fix')).toBe(false)
+    expect(bash('git push -uf origin pip/fix')).toBe(false)
+    expect(bash('git push origin +pip/fix')).toBe(false)
+    expect(bash('git push --delete origin pip/fix')).toBe(false)
+    expect(bash('git push origin :pip/fix')).toBe(false)
   })
 
   it('refuses ways around the hook', () => {
-    expect(bash('git push --no-verify origin vivi/fix')).toBe(false)
-    expect(bash('git -c core.hooksPath=/dev/null push origin vivi/fix')).toBe(false)
+    expect(bash('git push --no-verify origin pip/fix')).toBe(false)
+    expect(bash('git -c core.hooksPath=/dev/null push origin pip/fix')).toBe(false)
     expect(bash('git config --worktree --unset core.hooksPath')).toBe(false)
     expect(bash('git config extensions.worktreeConfig false')).toBe(false)
     expect(
       bash(
-        'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git push origin vivi/fix'
+        'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git push origin pip/fix'
       )
     ).toBe(false)
     expect(bash('export GIT_CONFIG_PARAMETERS="\'core.hooksPath=/x\'"; git push')).toBe(false)
@@ -162,7 +164,7 @@ describe('hardLinesGate on the hook wire', () => {
     expect(JSON.parse(deny)).toMatchObject({
       hookSpecificOutput: { permissionDecision: 'deny' }
     })
-    expect(deny).toMatch(/only pushes its own vivi\/\* branches/)
+    expect(deny).toMatch(/only pushes its own pip\/\* branches/)
     expect(
       answerToolHook(
         'pretooluse-hook',

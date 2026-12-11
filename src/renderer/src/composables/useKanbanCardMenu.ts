@@ -19,6 +19,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -50,6 +51,7 @@ export interface KanbanCardMenu {
   buildCardMenuItems: (card: KanbanCard) => ContextMenuItem[][]
   statusMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   priorityMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
+  gitMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   agentMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   agentPickerItems: (
     onSelect: (agent: AgentConfig) => void,
@@ -60,13 +62,24 @@ export interface KanbanCardMenu {
     selected: EffortLevel | null,
     onSelect: (value: EffortLevel | null) => void
   ) => ContextMenuItem[][]
+  effortOptionsFor: (
+    agent: AgentConfig | undefined
+  ) => { value: EffortLevel | null; label: string }[]
   effortLabelFor: (value: EffortLevel | null) => string
   workstreamMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
+  pickerState: Ref<{ mode: 'workstream' | 'agent' | 'kickoff'; card: KanbanCard } | null>
+  openCardPicker: (mode: 'workstream' | 'agent' | 'kickoff', card: KanbanCard) => void
+  closeCardPicker: () => void
+  setCardAgent: (card: KanbanCard, agentId: string) => void
+  setCardWorkstream: (card: KanbanCard, tag: string) => void
   resolveKickoffAgent: (preferredId: string | null) => AgentConfig | undefined
   workstreamsEnabled: ComputedRef<boolean>
   edit: (card: KanbanCard) => void
   pinToChat: (card: KanbanCard) => void
   deleteCard: (card: KanbanCard) => void
+  createBranch: (card: KanbanCard) => Promise<boolean>
+  copyBranchName: (card: KanbanCard) => Promise<boolean>
+  copyPrMeta: (card: KanbanCard) => Promise<boolean>
   openInWiki: (card: KanbanCard) => Promise<boolean>
   assignToChat: (card: KanbanCard) => Promise<boolean>
   unassign: (card: KanbanCard) => Promise<boolean>
@@ -124,6 +137,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   const { agents, availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
   const { openWiki } = useWikiPanel()
+  const { createCardBranch, copyCardBranchName, copyCardPrMeta } = useKanbanCardActions()
   const toast = useToast()
   const {
     discardDialogOpen,
@@ -247,6 +261,37 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           after?.()
         }
       }))
+    ]
+  }
+
+  function gitMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
+    return [
+      [
+        {
+          label: 'Create branch…',
+          icon: 'i-lucide-git-branch-plus',
+          onSelect: () => {
+            after?.()
+            void createCardBranch(card)
+          }
+        },
+        {
+          label: 'Copy branch name',
+          icon: 'i-lucide-copy',
+          onSelect: () => {
+            after?.()
+            void copyCardBranchName(card)
+          }
+        },
+        {
+          label: 'Copy PR title & footer',
+          icon: 'i-lucide-git-pull-request',
+          onSelect: () => {
+            after?.()
+            void copyCardPrMeta(card)
+          }
+        }
+      ]
     ]
   }
 
@@ -467,27 +512,6 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     })
   }
 
-  function kickoffLeaf(card: KanbanCard, agent: AgentConfig): ContextMenuItem {
-    if (!agent.supportsEffort) {
-      return {
-        label: agent.label,
-        onSelect: () => {
-          void kickoff(card, { agent, effort: null, force: false })
-        }
-      }
-    }
-    return {
-      label: agent.label,
-      children: effortOptionsFor(agent).map((option) => ({
-        label: option.label,
-        icon: 'i-lucide-brain',
-        onSelect: () => {
-          void kickoff(card, { agent, effort: option.value, force: false })
-        }
-      }))
-    }
-  }
-
   function bindingItems(card: KanbanCard): ContextMenuItem[] {
     const work = cardWorktreeSnapshot(card.taskId)
     if (!work.badge) return []
@@ -556,6 +580,33 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return items
   }
 
+  const pickerState = ref<{ mode: 'workstream' | 'agent' | 'kickoff'; card: KanbanCard } | null>(
+    null
+  )
+
+  function openCardPicker(mode: 'workstream' | 'agent' | 'kickoff', card: KanbanCard): void {
+    preloadAgents()
+    pickerState.value = { mode, card }
+  }
+
+  function closeCardPicker(): void {
+    pickerState.value = null
+  }
+
+  function setCardAgent(card: KanbanCard, agentId: string): void {
+    reportCardEdit(
+      kanban.updateCard(card.taskId, { agent: agentId }),
+      agentId ? `set the agent of ${card.title}` : `clear the agent of ${card.title}`
+    )
+  }
+
+  function setCardWorkstream(card: KanbanCard, tag: string): void {
+    reportCardEdit(
+      kanban.updateCard(card.taskId, { workstream: tag }),
+      tag ? `set the workstream of ${card.title}` : `clear the workstream of ${card.title}`
+    )
+  }
+
   function standardActions(card: KanbanCard): ContextMenuItem[] {
     const items: ContextMenuItem[] = [
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(card) },
@@ -600,16 +651,21 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         children: priorityMenuItems(card)
       },
       {
-        label: 'Set agent',
+        label: 'Git',
+        icon: 'i-lucide-git-branch',
+        children: gitMenuItems(card)
+      },
+      {
+        label: 'Set agent…',
         icon: 'i-lucide-bot',
-        children: agentMenuItems(card)
+        onSelect: () => openCardPicker('agent', card)
       }
     )
     if (workstreamsEnabled.value) {
       items.push({
-        label: 'Set workstream',
+        label: 'Set workstream…',
         icon: 'i-lucide-layers',
-        children: workstreamMenuItems(card)
+        onSelect: () => openCardPicker('workstream', card)
       })
     }
     items.push({
@@ -643,7 +699,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       {
         label: 'Kick off with…',
         icon: 'i-lucide-bot',
-        children: groupedAgents((leaf) => kickoffLeaf(card, leaf))
+        onSelect: () => openCardPicker('kickoff', card)
       }
     ]
   }
@@ -667,16 +723,26 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     buildCardMenuItems,
     statusMenuItems,
     priorityMenuItems,
+    gitMenuItems,
     agentMenuItems,
     agentPickerItems,
     effortPickerItems,
+    effortOptionsFor,
     effortLabelFor,
     workstreamMenuItems,
+    pickerState,
+    openCardPicker,
+    closeCardPicker,
+    setCardAgent,
+    setCardWorkstream,
     resolveKickoffAgent,
     workstreamsEnabled,
     edit,
     pinToChat,
     deleteCard,
+    createBranch: createCardBranch,
+    copyBranchName: copyCardBranchName,
+    copyPrMeta: copyCardPrMeta,
     openInWiki,
     assignToChat,
     unassign,

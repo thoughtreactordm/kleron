@@ -10,8 +10,9 @@
 // archived file never re-appears in listings, search, or the link index.
 // =============================================================================
 
-import fs from 'fs'
+import fs from 'fs/promises'
 import path from 'path'
+import { statOrNull } from './fileOps'
 
 /** Name of the soft-delete folder created within an item's parent directory. */
 export const ARCHIVE_DIR = '.arch'
@@ -22,19 +23,19 @@ export const ARCHIVE_DIR = '.arch'
  * timestamp suffix is appended so an earlier archived copy is never clobbered.
  * Returns the archived absolute path.
  */
-export function archiveFile(absFile: string): string {
+export async function archiveFile(absFile: string): Promise<string> {
   const archDir = path.join(path.dirname(absFile), ARCHIVE_DIR)
-  fs.mkdirSync(archDir, { recursive: true })
+  await fs.mkdir(archDir, { recursive: true })
 
   const base = path.basename(absFile)
   let dest = path.join(archDir, base)
-  if (fs.existsSync(dest)) {
+  if (await statOrNull(dest)) {
     const ext = path.extname(base)
     const stem = base.slice(0, base.length - ext.length)
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     dest = path.join(archDir, `${stem}.${stamp}${ext}`)
   }
 
-  fs.renameSync(absFile, dest)
+  await fs.rename(absFile, dest)
   return dest
 }

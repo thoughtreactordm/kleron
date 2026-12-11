@@ -1,3 +1,7 @@
+import { isValidPrUrl, prPillLabel, resolveWorkspaceFolder } from '@shared/kanbanGit'
+
+export { isValidPrUrl, prPillLabel }
+
 /**
  * Shared presentation for kanban statuses and priorities.
  *
@@ -14,7 +18,6 @@ export interface KanbanStatusMeta {
 
 const STATUS_META: Record<string, KanbanStatusMeta> = {
   backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
-  blocked: { icon: 'i-lucide-octagon-alert', color: 'text-error' },
   todo: { icon: 'i-lucide-circle', color: 'text-muted' },
   'agent-todo': { icon: 'i-lucide-paw-print', color: 'text-primary' },
   'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-info' },
@@ -51,4 +54,17 @@ export function kanbanPriorityColor(priority: string): string {
 /** Compact priority glyph for card and table rows; `none` has no icon. */
 export function kanbanPriorityIcon(priority: string): string {
   return PRIORITY_ICONS[priority] ?? ''
+}
+
+/**
+ * Resolve a card's `repo` field (folder name or legacy folder id) to the
+ * matching workspace folder's display name, falling back to the raw value.
+ */
+export function resolveWorkspaceRepoLabel(
+  repo: string | undefined,
+  folders: readonly { id: string; name: string }[]
+): string {
+  const raw = repo?.trim() ?? ''
+  if (!raw) return ''
+  return resolveWorkspaceFolder(raw, folders)?.name ?? raw
 }

@@ -1,3 +1,4 @@
+import type { VerifyChatEvent } from './checks'
 import type { ArtifactType } from './artifacts'
 import type { ContextCardType } from './contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
@@ -137,3 +138,14 @@ export type ChatMessagePart =
    * the reply. `text` is the message, kept so a pick between two can send it.
    */
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
+  /** A chat-run card stuck in Verify (WS43-9, K49): the digest and the three ways out. */
+  | { type: 'verify-stuck'; event: VerifyChatEvent }
+  /** Lightweight user reaction on a Familiar's message or job update (spec-familiar-conversational-feed CF7). */
+  | { type: 'squad-reaction'; reaction: 'up' | 'down'; at: number }
+  /** Context for a user reply that answered an inline Familiar ask (spec-familiar-conversational-feed CF5). */
+  | {
+      type: 'squad-ask-answer'
+      askId: string
+      action: 'do' | 'dismiss' | 'take-over'
+      context: string
+    }

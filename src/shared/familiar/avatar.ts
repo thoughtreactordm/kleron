@@ -1,7 +1,22 @@
 // shared/familiar/avatar.ts — the look Familiar wears (spec-familiar-avatar
 // §9): the default, and reading a stored or sent look back safely.
 
-export const FAMILIAR_SPECIES_IDS = ['cat', 'fox', 'rabbit', 'bear', 'owl', 'frog'] as const
+export const FAMILIAR_SPECIES_IDS = [
+  'cat',
+  'fox',
+  'rabbit',
+  'bear',
+  'owl',
+  'frog',
+  'raven',
+  'bat',
+  'mouse',
+  'redpanda',
+  'axolotl',
+  'shiba',
+  'moth',
+  'otter'
+] as const
 export type FamiliarSpeciesId = (typeof FAMILIAR_SPECIES_IDS)[number]
 
 export const FAMILIAR_FUR_COLORS = [

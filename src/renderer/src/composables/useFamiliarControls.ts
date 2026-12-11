@@ -110,7 +110,7 @@ export function useFamiliarControls(
       paused ? 'resume' : 'pause',
       paused ? 'Resume' : 'Pause',
       paused ? 'i-lucide-play' : 'i-lucide-pause',
-      () => squad.setPaused(f.id, !paused)
+      () => (paused ? squad.requestResume(f.id) : squad.setPaused(f.id, true))
     )
   })
 

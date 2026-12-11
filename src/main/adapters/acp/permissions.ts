@@ -175,6 +175,8 @@ export interface AcpPermissionsOptions {
   decide?: AcpDecide
   /** The name of the Kleron MCP server attached to the live process, if any. */
   kleronMcpServer?(): string | undefined
+  /** All MCP server names attached to the live process (used for name parsing only). */
+  mcpServers?(): readonly string[] | undefined
   /** Decides every request before the Kleron MCP auto-allow, the policy and `decide` (WS31-9). */
   toolGate?: ToolGate
   log(event: string, meta?: Record<string, unknown>): void
@@ -364,9 +366,12 @@ export class AcpPermissions {
     }
     const { dialect } = this.opts
     const ctx = { dialect }
+    const ownServer = this.opts.kleronMcpServer?.()
+    const knownServers = this.opts.mcpServers?.() ?? (ownServer ? [ownServer] : undefined)
     const call = peekAcpToolCall(this.opts.events(), params.toolCall, {
       cwd: this.opts.cwd(),
-      dialect
+      dialect,
+      ...(knownServers?.length && { mcpServers: knownServers })
     })
     const meta = dialect.permissionMeta(params, call)
     // Before the Kleron MCP auto-allow: a Familiar may not, say, move a card to done.

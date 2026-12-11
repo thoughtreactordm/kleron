@@ -24,10 +24,14 @@ export const useCommandPaletteStore = defineStore('commandPalette', () => {
   const isOpen = ref(false)
   const mode = ref<CommandPaletteMode>('file')
   const cardPick = ref<CardPick | null>(null)
+  const pendingGitCommand = ref<string | null>(null)
 
-  // A pick lasts one palette session.
+  // A pick or git sub-phase request lasts one palette session.
   watch(isOpen, (open) => {
-    if (!open) cardPick.value = null
+    if (!open) {
+      cardPick.value = null
+      pendingGitCommand.value = null
+    }
   })
 
   function open(m: CommandPaletteMode = 'command'): void {
@@ -41,9 +45,15 @@ export const useCommandPaletteStore = defineStore('commandPalette', () => {
     open('kanban')
   }
 
+  /** Open command mode directly into a git input/confirm sub-phase (e.g. from a shortcut). */
+  function openGitCommand(commandId: string): void {
+    pendingGitCommand.value = commandId
+    open('command')
+  }
+
   function close(): void {
     isOpen.value = false
   }
 
-  return { isOpen, mode, cardPick, open, pickCard, close }
+  return { isOpen, mode, cardPick, pendingGitCommand, open, pickCard, openGitCommand, close }
 })

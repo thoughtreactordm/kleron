@@ -10,6 +10,8 @@ import {
   listTaskBindings
 } from '../services/TaskWorktreeService'
 import { releaseCheckoutOnReview } from '../services/KanbanService'
+import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { OPEN_JOB_STATES } from '../../shared/familiar/squad'
 import {
   TRIAGE_STATUS,
   type KanbanCard,
@@ -30,11 +32,12 @@ import {
 } from './core'
 import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
+import { squadJobOf } from './squad'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
 
 const KANBAN_STATUS_LIFECYCLE_HINT =
-  'Use "blocked" when stuck and "in-review" after work is pushed.'
+  'Use blocked:true (or kleron_task_blocked) when stuck and status:"in-review" after work is pushed.'
 const KANBAN_TRIAGE_LIFECYCLE_HINT =
   'Use status:"triage" with triageKind "bug", "suggestion", or "human-verify".'
 const KANBAN_DONE_LIFECYCLE_HINT =
@@ -50,7 +53,14 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     status: card.status,
     priority: card.priority,
     labels: card.labels,
-    order: card.order
+    order: card.order,
+    ...(card.blocked ? { blocked: true } : {}),
+    ...(card.blocked && card.blockedReason ? { blockedReason: card.blockedReason } : {}),
+    ...(card.wave ? { wave: card.wave } : {}),
+    ...(card.repo ? { repo: card.repo } : {}),
+    ...(card.branch ? { branch: card.branch } : {}),
+    ...(card.prUrl ? { prUrl: card.prUrl } : {}),
+    ...(card.ticketKey ? { ticketKey: card.ticketKey } : {})
   }
 }
 
@@ -160,9 +170,29 @@ const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
 const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
+const specField = z
+  .string()
+  .optional()
+  .describe('Wiki doc name of this workstream\'s spec (e.g. "spec-kanban-v2")')
+
+const ticketKeyField = z
+  .string()
+  .optional()
+  .describe('Optional external Story / ticket key (e.g. "PROJ-123")')
+
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
   'kleron_kanban_move_card with an explicit taskId instead.'
+
+const SQUAD_AUTO_IN_REVIEW_NOTE =
+  'Kleron moves this card to In Review and runs checks automatically when your turn finishes. ' +
+  'Commit/push your work and finish your reply.'
+
+/** Whether `ctx` is an active Familiar job trying to move its own card to In Review mid-turn (SH10). */
+function isActiveSquadJobCard(ctx: KleronToolContext, taskId: string): boolean {
+  const job = squadJobOf(ctx)
+  return !!job && job.cardId === taskId && OPEN_JOB_STATES.includes(job.state)
+}
 
 // ── Kanban tools ─────────────────────────────────────────────────────────────
 
@@ -180,7 +210,7 @@ export const kanbanGetBoard = defineTool({
   gate: gateKanban,
   async handler(_args, ctx) {
     try {
-      const snapshot = kanbanFor(ctx).getBoard()
+      const snapshot = await kanbanFor(ctx).getBoard()
       return textResult(
         JSON.stringify(snapshot && { ...snapshot, cards: snapshot.cards.map(kanbanCardListing) })
       )
@@ -219,13 +249,11 @@ export const kanbanListCards = defineTool({
     try {
       const filter = status || workstream ? { status, workstream } : undefined
       const byTask = bindingsByTask(ctx)
-      const cards = kanbanFor(ctx)
-        .listCards(filter)
-        .map((card) => {
-          const listing = kanbanCardListing(card)
-          const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
-          return assignment ? { ...listing, assignment } : listing
-        })
+      const cards = (await kanbanFor(ctx).listCards(filter)).map((card) => {
+        const listing = kanbanCardListing(card)
+        const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
+        return assignment ? { ...listing, assignment } : listing
+      })
       return textResult(JSON.stringify(cards))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -245,7 +273,7 @@ export const kanbanGetCard = defineTool({
   gate: gateKanban,
   async handler({ taskId }, ctx) {
     try {
-      const card = kanbanFor(ctx).getCard(taskId)
+      const card = await kanbanFor(ctx).getCard(taskId)
       if (!card) return textResult(JSON.stringify(card))
       const assignment = assignmentFor(taskId, bindingsByTask(ctx), ctx.conversationId)
       return textResult(JSON.stringify(assignment ? { ...card, assignment } : card))
@@ -284,6 +312,19 @@ export const kanbanCreateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog (e.g. "claude-opus-4.8")'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    blocked: z.boolean().optional().describe('Mark the card blocked in its current column'),
+    blockedReason: z.string().optional().describe('Short explanation of what is blocking the card'),
+    wave: z
+      .string()
+      .optional()
+      .describe('Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend")'),
+    repo: z
+      .string()
+      .optional()
+      .describe('Workspace folder name/id this card targets in a multi-repo workspace'),
+    branch: z.string().optional().describe('Git branch associated with this card'),
+    prUrl: z.string().optional().describe('Pull request URL associated with this card'),
+    ticketKey: z.string().optional().describe('Optional external sub-task key (e.g. "PROJ-124")'),
     body: z.string().optional().describe('Markdown description / body of the card')
   },
   hubScope: 'write',
@@ -300,6 +341,13 @@ export const kanbanCreateCard = defineTool({
       dependsOn,
       agent,
       effort,
+      blocked,
+      blockedReason,
+      wave,
+      repo,
+      branch,
+      prUrl,
+      ticketKey,
       body
     },
     ctx
@@ -317,7 +365,7 @@ export const kanbanCreateCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the card', gate.message)
     try {
-      const card = kanbanFor(ctx).createCard({
+      const card = await kanbanFor(ctx).createCard({
         title,
         status,
         triageKind,
@@ -328,6 +376,13 @@ export const kanbanCreateCard = defineTool({
         dependsOn,
         agent,
         effort,
+        blocked,
+        blockedReason,
+        wave,
+        repo,
+        branch,
+        prUrl,
+        ticketKey,
         body
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -350,7 +405,7 @@ export const kanbanUpdateCard = defineTool({
       .string()
       .optional()
       .describe(
-        'Move the card to this column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+        'Move the card to this column id; use "in-review" after push, and "done" only with humanInstructed:true'
       ),
     priority: priorityEnum.optional(),
     labels: z.array(z.string()).optional(),
@@ -371,6 +426,33 @@ export const kanbanUpdateCard = defineTool({
       .optional()
       .describe('Preferred kickoff agent id from the catalog; "" clears it'),
     effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    blocked: z
+      .boolean()
+      .optional()
+      .describe('Set or clear the blocked flag on this card without moving its column'),
+    blockedReason: z
+      .string()
+      .optional()
+      .describe('Short explanation of what is blocking the card; "" clears it'),
+    wave: z
+      .string()
+      .optional()
+      .describe('Optional wave / phase tag within a workstream; "" clears it'),
+    repo: z
+      .string()
+      .optional()
+      .describe(
+        'Workspace folder name/id this card targets in a multi-repo workspace; "" clears it'
+      ),
+    branch: z.string().optional().describe('Git branch associated with this card; "" clears it'),
+    prUrl: z
+      .string()
+      .optional()
+      .describe('Pull request URL associated with this card; "" clears it'),
+    ticketKey: z
+      .string()
+      .optional()
+      .describe('Optional external sub-task key (e.g. "PROJ-124"); "" clears it'),
     body: z.string().optional().describe('Replace the markdown body'),
     order: z.number().optional().describe('Position within the column'),
     humanInstructed: z
@@ -392,6 +474,13 @@ export const kanbanUpdateCard = defineTool({
       dependsOn,
       agent,
       effort,
+      blocked,
+      blockedReason,
+      wave,
+      repo,
+      branch,
+      prUrl,
+      ticketKey,
       body,
       order,
       humanInstructed
@@ -400,18 +489,43 @@ export const kanbanUpdateCard = defineTool({
   ) {
     const validationError = validateDoneStatusChange(status, humanInstructed)
     if (validationError) return textResult(validationError, true)
+    const deferReview = status === 'in-review' && isActiveSquadJobCard(ctx, taskId)
+    const hasOtherFields =
+      title !== undefined ||
+      priority !== undefined ||
+      labels !== undefined ||
+      workstream !== undefined ||
+      workstreamDependsOn !== undefined ||
+      dependsOn !== undefined ||
+      agent !== undefined ||
+      effort !== undefined ||
+      blocked !== undefined ||
+      blockedReason !== undefined ||
+      wave !== undefined ||
+      repo !== undefined ||
+      branch !== undefined ||
+      prUrl !== undefined ||
+      ticketKey !== undefined ||
+      body !== undefined ||
+      order !== undefined
+    if (deferReview && !hasOtherFields) {
+      return textResult(JSON.stringify({ taskId, moved: false, note: SQUAD_AUTO_IN_REVIEW_NOTE }))
+    }
+    const effectiveStatus = deferReview ? undefined : status
     const gate = await gateOr(
       ctx,
       'kleron_kanban_update_card',
-      { taskId, status, workstream, humanInstructed },
+      { taskId, status: effectiveStatus, workstream, humanInstructed },
       'Agent wants to update a kanban card'
     )
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the card', gate.message)
     try {
-      const card = kanbanFor(ctx).updateCard(taskId, {
+      const kanban = kanbanFor(ctx)
+      const previousStatus = (await kanban.getCard(taskId))?.status
+      const card = await kanban.updateCard(taskId, {
         title,
-        status,
+        status: effectiveStatus,
         priority,
         labels,
         ...(workstream !== undefined ? { workstream } : {}),
@@ -419,11 +533,33 @@ export const kanbanUpdateCard = defineTool({
         ...(dependsOn !== undefined ? { dependsOn } : {}),
         ...(agent !== undefined ? { agent } : {}),
         ...(effort !== undefined ? { effort } : {}),
+        ...(blocked !== undefined ? { blocked } : {}),
+        ...(blockedReason !== undefined ? { blockedReason } : {}),
+        ...(wave !== undefined ? { wave } : {}),
+        ...(repo !== undefined ? { repo } : {}),
+        ...(branch !== undefined ? { branch } : {}),
+        ...(prUrl !== undefined ? { prUrl } : {}),
+        ...(ticketKey !== undefined ? { ticketKey } : {}),
         body,
         order
       })
-      releaseCheckoutOnReview(card, toolRoot(ctx))
-      return textResult(JSON.stringify(kanbanCardSummary(card)))
+      const root = toolRoot(ctx)
+      if (
+        card.status === 'in-review' &&
+        previousStatus !== 'in-review' &&
+        verifyFlow.verifies(root)
+      ) {
+        startVerifyOnEntry(card, previousStatus, root)
+      } else {
+        releaseCheckoutOnReview(card, root)
+      }
+      return textResult(
+        JSON.stringify(
+          deferReview
+            ? { ...kanbanCardSummary(card), note: SQUAD_AUTO_IN_REVIEW_NOTE }
+            : kanbanCardSummary(card)
+        )
+      )
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -441,7 +577,7 @@ export const kanbanMoveCard = defineTool({
     status: z
       .string()
       .describe(
-        'Destination column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+        'Destination column id; use "in-review" after push, and "done" only with humanInstructed:true'
       ),
     order: z.number().optional().describe('Position within the destination column'),
     humanInstructed: z
@@ -454,6 +590,9 @@ export const kanbanMoveCard = defineTool({
   async handler({ taskId, status, order, humanInstructed }, ctx) {
     const validationError = validateDoneStatusChange(status, humanInstructed)
     if (validationError) return textResult(validationError, true)
+    if (status === 'in-review' && isActiveSquadJobCard(ctx, taskId)) {
+      return textResult(JSON.stringify({ taskId, moved: false, note: SQUAD_AUTO_IN_REVIEW_NOTE }))
+    }
     const gate = await gateOr(
       ctx,
       'kleron_kanban_move_card',
@@ -465,9 +604,18 @@ export const kanbanMoveCard = defineTool({
     try {
       // Captured before the move so the chat can render From → To from history.
       const kanban = kanbanFor(ctx)
-      const previousStatus = kanban.getCard(taskId)?.status
-      const card = kanban.moveCard(taskId, status, order)
-      releaseCheckoutOnReview(card, toolRoot(ctx))
+      const previousStatus = (await kanban.getCard(taskId))?.status
+      const card = await kanban.moveCard(taskId, status, order)
+      const root = toolRoot(ctx)
+      if (
+        card.status === 'in-review' &&
+        previousStatus !== 'in-review' &&
+        verifyFlow.verifies(root)
+      ) {
+        startVerifyOnEntry(card, previousStatus, root)
+      } else {
+        releaseCheckoutOnReview(card, root)
+      }
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -496,7 +644,8 @@ export const kanbanDeleteCard = defineTool({
     if (!gate.allowed) return declined('delete the card', gate.message)
     try {
       const archive = settingsService.get('archive.kanban')
-      return textResult(JSON.stringify({ deleted: kanbanFor(ctx).deleteCard(taskId, { archive }) }))
+      const deleted = await kanbanFor(ctx).deleteCard(taskId, { archive })
+      return textResult(JSON.stringify({ deleted }))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -517,7 +666,7 @@ export const openCard = defineTool({
   async handler({ taskId }, ctx) {
     let card: KanbanCard | null
     try {
-      card = kanbanFor(ctx).getCard(taskId)
+      card = await kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -552,13 +701,12 @@ export const taskStatus = defineTool({
   name: 'kleron_task_status',
   description:
     'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
-    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
-    'to a card.',
+    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked to a card.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
-    const card = boundCard(ctx)
+    const card = await boundCard(ctx)
     if (!card) {
       return textResult(
         JSON.stringify({
@@ -568,7 +716,12 @@ export const taskStatus = defineTool({
         })
       )
     }
-    return textResult(JSON.stringify({ bound: true, ...kanbanCardSummary(card) }))
+    return textResult(
+      JSON.stringify({
+        bound: true,
+        ...kanbanCardSummary(card)
+      })
+    )
   }
 })
 
@@ -576,24 +729,51 @@ export const taskInReview = defineTool({
   name: 'kleron_task_in_review',
   description:
     'Move the card THIS chat is working to In Review — call it right after you push your ' +
-    'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
-    'Requires user approval.',
+    'branch. When the project has checks (.kleron/checks.json) they run automatically in-place: ' +
+    'on a pass the card stays in In Review, on a fail it bounces back to In Progress and you get ' +
+    'the digest as a follow-up turn — fix it and call this again. No taskId needed (resolved from ' +
+    'the worktree binding). Never marks a card Done. Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
+    const squadJob = squadJobOf(ctx)
+    if (squadJob && squadJob.cardId && OPEN_JOB_STATES.includes(squadJob.state)) {
+      return textResult(
+        JSON.stringify({
+          taskId: squadJob.cardId,
+          moved: false,
+          note: SQUAD_AUTO_IN_REVIEW_NOTE
+        })
+      )
+    }
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
+    const root = toolRoot(ctx)
+    const verify = root !== null && verifyFlow.verifies(root)
+    const status = 'in-review'
     const gate = await gateOr(
       ctx,
       'kleron_kanban_move_card',
-      { taskId, status: 'in-review' },
+      { taskId, status },
       'Agent wants to move its card to In Review'
     )
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to In Review', gate.message)
     try {
-      const card = kanbanFor(ctx).moveCard(taskId, 'in-review')
+      const card = await kanbanFor(ctx).moveCard(taskId, status)
+      if (verify && root) {
+        // The checkout is kept until checks pass: a fail comes back here.
+        verifyFlow.start(root, taskId)
+        return textResult(
+          JSON.stringify({
+            ...kanbanCardSummary(card),
+            verify:
+              'The checks are running. A pass keeps the card in In Review; a fail moves it back ' +
+              'to In Progress and sends you the digest as a follow-up turn. Stop here and end your turn.'
+          })
+        )
+      }
       // Handing the card back to the user — release this chat's checkout (WS1-15).
       releaseCheckoutOnReview(card, toolRoot(ctx))
       boundTaskIdCache.delete(ctx.conversationId)
@@ -608,9 +788,9 @@ export const taskInReview = defineTool({
 export const taskBlocked = defineTool({
   name: 'kleron_task_blocked',
   description:
-    'Move the card THIS chat is working to Blocked when you hit a blocker you cannot resolve, ' +
-    'and surface the reason to the user in chat. No taskId needed (resolved from the worktree ' +
-    'binding). Requires user approval.',
+    'Flag the card THIS chat is working as blocked (without moving its column) when you hit a ' +
+    'blocker you cannot resolve, and surface the reason to the user in chat. No taskId needed ' +
+    '(resolved from the worktree binding). Requires user approval.',
   inputSchema: {
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
@@ -621,14 +801,17 @@ export const taskBlocked = defineTool({
     if (!taskId) return textResult(noCardError, true)
     const gate = await gateOr(
       ctx,
-      'kleron_kanban_move_card',
-      { taskId, status: 'blocked', reason },
+      'kleron_kanban_update_card',
+      { taskId, blocked: true, blockedReason: reason },
       `Agent is blocked: ${reason}`
     )
     if ('error' in gate) return gate.error
-    if (!gate.allowed) return declined('move the card to Blocked', gate.message)
+    if (!gate.allowed) return declined('mark the card blocked', gate.message)
     try {
-      const card = kanbanFor(ctx).moveCard(taskId, 'blocked')
+      const card = await kanbanFor(ctx).updateCard(taskId, {
+        blocked: true,
+        blockedReason: reason
+      })
       // Surface *why* in the chat transcript so the user can unblock it.
       ctx.emit({
         type: 'agent:reasoning',
@@ -665,7 +848,7 @@ export const kanbanAssignToMe = defineTool({
     if (!projectPath) return textResult('No project is open — cannot check out a card.', true)
     let card: KanbanCard | null
     try {
-      card = kanbanFor(ctx).getCard(taskId)
+      card = await kanbanFor(ctx).getCard(taskId)
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
@@ -742,8 +925,9 @@ export const kanbanUnassign = defineTool({
 export const workstreamList = defineTool({
   name: 'kleron_workstream_list',
   description:
-    'List the workstreams (higher-order card groupings) plus the effective config ' +
-    '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
+    'List the workstreams (higher-order card groupings, including bound external ticket ' +
+    'summaries when linked) plus the effective config (type name, tag prefix, numbering ' +
+    'model, forceAssignment). Returns the registry snapshot.',
   inputSchema: {},
   hubScope: 'read',
   gate: gateWorkstreams,
@@ -781,6 +965,8 @@ export const workstreamCreate = defineTool({
       .describe(
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
       ),
+    spec: specField,
+    ticketKey: ticketKeyField,
     humanInstructed: z
       .boolean()
       .optional()
@@ -791,7 +977,17 @@ export const workstreamCreate = defineTool({
   hubScope: 'write',
   gate: gateWorkstreams,
   async handler(
-    { name, tag, description, color, dependsOn, integrationBranch, humanInstructed },
+    {
+      name,
+      tag,
+      description,
+      color,
+      dependsOn,
+      integrationBranch,
+      spec,
+      ticketKey,
+      humanInstructed
+    },
     ctx
   ) {
     const gate = await gateOr(
@@ -811,7 +1007,9 @@ export const workstreamCreate = defineTool({
         description,
         color,
         dependsOn,
-        integrationBranch
+        integrationBranch,
+        spec,
+        ticketKey
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
@@ -839,11 +1037,18 @@ export const workstreamUpdate = defineTool({
       .optional()
       .describe(
         'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
-      )
+      ),
+    spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it'),
+    ticketKey: ticketKeyField.describe(
+      'Optional external Story / ticket key (e.g. "PROJ-123"); "" clears it'
+    )
   },
   hubScope: 'write',
   gate: gateWorkstreams,
-  async handler({ tag, name, description, color, order, dependsOn, integrationBranch }, ctx) {
+  async handler(
+    { tag, name, description, color, order, dependsOn, integrationBranch, spec, ticketKey },
+    ctx
+  ) {
     const gate = await gateOr(
       ctx,
       'kleron_workstream_update',
@@ -859,7 +1064,9 @@ export const workstreamUpdate = defineTool({
         ...(color !== undefined ? { color } : {}),
         ...(order !== undefined ? { order } : {}),
         ...(dependsOn !== undefined ? { dependsOn } : {}),
-        ...(integrationBranch !== undefined ? { integrationBranch } : {})
+        ...(integrationBranch !== undefined ? { integrationBranch } : {}),
+        ...(spec !== undefined ? { spec } : {}),
+        ...(ticketKey !== undefined ? { ticketKey } : {})
       })
       return textResult(JSON.stringify(ws))
     } catch (err) {
