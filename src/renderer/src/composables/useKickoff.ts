@@ -430,6 +430,12 @@ export function useKickoff() {
     // a queued send) isn't the shown one's.
     const home = chatStore.spaceOfConversation(opts.conversationId)
     const project = (home && appStore.projectFor(home)) || appStore.currentProject
+    // Bug-diagnosis sessions already run inside their own isolated worktree or
+    // fork clone prepared by DiagnosisWorkspaceService — never nest a second worktree.
+    if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
+      return chatStore.cwdFor(opts.conversationId) ?? ''
+    }
+
     // No project, or a Hub chat (spec-hub): no worktree, and only a cwd the user
     // picked, else main's '' → home.
     if (!project || chatStore.inHub(opts.conversationId)) {

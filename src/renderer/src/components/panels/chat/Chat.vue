@@ -72,6 +72,20 @@
         :key="jobChat.jobId"
         :job-chat="jobChat"
       />
+      <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
+      <BugDiagnosisSessionHeader
+        v-else-if="bugDiagnosisOrigin"
+        :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
+        :origin="bugDiagnosisOrigin"
+        :streaming="convIsStreaming"
+      />
+      <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
+      <BugReportDiagnosisBar
+        v-else-if="bugReportHeader && effectiveConvId"
+        :conversation-id="effectiveConvId"
+        :repo="bugReportHeader.repo"
+        :streaming="convIsStreaming"
+      />
 
       <!-- Message thread. Size containment stops the column's flex pass from
            measuring the whole thread on every layout: each composer keystroke
@@ -606,6 +620,8 @@ import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
 import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
+import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReportDiagnosisBar.vue'
+import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import { atHub } from '@renderer/composables/hubState'
@@ -739,6 +755,18 @@ const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvI
 const hydratingSummary = computed(() =>
   effectiveConvId.value ? (chatStore.summaryOf(effectiveConvId.value) ?? null) : null
 )
+const bugDiagnosisOrigin = computed(() => {
+  const origin = hydratingSummary.value?.origin
+  return origin?.kind === 'bug-diagnosis' ? origin : null
+})
+const bugReportHeader = computed<{ repo?: string } | null>(() => {
+  const origin = hydratingSummary.value?.origin
+  if (origin?.kind === 'bug-report') return { repo: origin.repo }
+  const hasBugReportCard = convMessages.value.some((m) =>
+    m.parts?.some((p) => p.type === 'context-card' && p.cardType === 'bug-report')
+  )
+  return hasBugReportCard ? {} : null
+})
 /** Shimmer bubbles with alternating user (end) / agent (start) alignment. */
 const hydrationSkeletonRows = [
   { align: 'end', size: 'h-9 w-2/5' },

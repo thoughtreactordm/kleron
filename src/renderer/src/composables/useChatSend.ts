@@ -131,10 +131,14 @@ export function useChatSend() {
 
     // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
     // Git answers for the shown space, so a hidden space's chat (a Hub dispatch,
-    // a queued send) takes no baseline rather than another repo's.
+    // a queued send) or an isolated bug-diagnosis workspace takes no baseline
+    // rather than another repo's.
     const home = target ? chatStore.spaceOfConversation(target) : null
+    const isBugDiagnosis = target
+      ? chatStore.summaryOf(target)?.origin?.kind === 'bug-diagnosis'
+      : false
     const [msgBaselineSha, msgUntrackedBaseline] =
-      home && home !== shownSpaceId.value
+      isBugDiagnosis || (home && home !== shownSpaceId.value)
         ? [undefined, [] as string[]]
         : await Promise.all([
             window.api.gitHeadSha().catch(() => undefined as string | undefined),

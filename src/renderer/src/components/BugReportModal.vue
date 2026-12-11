@@ -324,7 +324,12 @@ async function draftWithAgent(): Promise<void> {
 
     const convId = await chatStore.createConversation(chatTitle, {
       hub: useHubChat,
-      fixedTitle: true
+      fixedTitle: true,
+      origin: {
+        kind: 'bug-report',
+        repo: targetRepo.value,
+        bundleId: bundle.id
+      }
     })
 
     if (useHubChat) {

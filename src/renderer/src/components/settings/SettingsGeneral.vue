@@ -154,6 +154,40 @@
             class="w-64"
           />
         </UFormField>
+
+        <UFormField
+          v-show="vis('bugReport.localRepoPath')"
+          :label="label('bugReport.localRepoPath')"
+          :description="desc('bugReport.localRepoPath')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="bugReport.localRepoPath" />
+          </template>
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="bugReportLocalRepoPath"
+              placeholder="/path/to/local/kleron"
+              class="w-80"
+            />
+            <UButton
+              size="xs"
+              variant="subtle"
+              color="neutral"
+              icon="i-lucide-folder-open"
+              label="Browse"
+              @click="pickLocalKleronRepo"
+            />
+            <UButton
+              v-if="bugReportLocalRepoPath"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-x"
+              aria-label="Clear local Kleron repository path"
+              @click="bugReportLocalRepoPath = ''"
+            />
+          </div>
+        </UFormField>
       </div>
     </div>
   </SettingsSection>
@@ -170,6 +204,7 @@ import type { ExperienceMode } from '@shared/settings/schema'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useModeSwitch } from '@renderer/composables/useModeSwitch'
 import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
+import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
 import ExperienceModePicker from './ExperienceModePicker.vue'
 import GeneralAppSettings from './GeneralAppSettings.vue'
@@ -186,7 +221,8 @@ const diagnosticsGroupVisible = computed(() =>
     'diagnostics.mode',
     'diagnostics.consoleTee',
     'bugReport.showToastAction',
-    'bugReport.repo'
+    'bugReport.repo',
+    'bugReport.localRepoPath'
   ].some(vis)
 )
 
@@ -225,6 +261,22 @@ function replayTour(): void {
   onboarding.startTour()
 }
 
+async function pickLocalKleronRepo(): Promise<void> {
+  try {
+    const picked = await window.api.openFolder({
+      title: 'Select local Kleron repository',
+      ...(bugReportLocalRepoPath.value ? { defaultPath: bugReportLocalRepoPath.value } : {})
+    })
+    if (picked) bugReportLocalRepoPath.value = picked
+  } catch (error) {
+    notifyError({
+      title: "Couldn't select local Kleron repository",
+      error,
+      reportable: false
+    })
+  }
+}
+
 const gatingEnabled = settingModel('dependencies.gatingEnabled')
 const reopenLastProject = settingModel('startup.reopenLastProject')
 const workspacesEnabled = settingModel('workspaces.enabled')
@@ -233,4 +285,5 @@ const diagnosticsMode = settingModel('diagnostics.mode')
 const diagnosticsConsoleTee = settingModel('diagnostics.consoleTee')
 const bugReportShowToastAction = settingModel('bugReport.showToastAction')
 const bugReportRepo = settingModel('bugReport.repo')
+const bugReportLocalRepoPath = settingModel('bugReport.localRepoPath')
 </script>
