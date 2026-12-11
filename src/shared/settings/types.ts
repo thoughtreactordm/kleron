@@ -174,6 +174,8 @@ export interface SettingsSchema {
   // Bug reporting
   /** GitHub repository (`owner/repo`) where bug reports are filed */
   'bugReport.repo': string
+  /** Optional local Kleron git checkout path for read-only diagnosis and isolated fix worktrees */
+  'bugReport.localRepoPath': string
   /** Attach a compact Report action to unexpected error toasts */
   'bugReport.showToastAction': boolean
 

@@ -11,13 +11,24 @@ import { execFile } from 'child_process'
 const GH_TIMEOUT_MS = 15_000
 const DEFAULT_MAX_BUFFER = 1024 * 1024
 
-export type RunGhFn = (args: string[], cwd?: string, stdin?: string) => Promise<string>
+export interface RunGhOptions {
+  timeoutMs?: number
+  maxBuffer?: number
+}
+
+export type RunGhFn = (
+  args: string[],
+  cwd?: string,
+  stdin?: string,
+  opts?: RunGhOptions
+) => Promise<string>
 
 function execGh(
   args: string[],
   cwd?: string,
   maxBuffer = DEFAULT_MAX_BUFFER,
-  stdin?: string
+  stdin?: string,
+  timeoutMs = GH_TIMEOUT_MS
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -25,7 +36,7 @@ function execGh(
       args,
       {
         ...(cwd ? { cwd } : {}),
-        timeout: GH_TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer,
         windowsHide: true,
         env: { ...process.env, GH_PROMPT_DISABLED: '1' }
@@ -43,9 +54,14 @@ function execGh(
  * Run `gh <args>` on the user's ambient auth, optionally in `cwd` and with `stdin`
  * piped in (e.g. `--body-file -`). Throws a clean, single-line error message.
  */
-export async function runGh(args: string[], cwd?: string, stdin?: string): Promise<string> {
+export async function runGh(
+  args: string[],
+  cwd?: string,
+  stdin?: string,
+  opts?: RunGhOptions
+): Promise<string> {
   try {
-    return (await execGh(args, cwd, undefined, stdin)).stdout
+    return (await execGh(args, cwd, opts?.maxBuffer, stdin, opts?.timeoutMs)).stdout
   } catch (err) {
     throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${ghError(err)}`, { cause: err })
   }

@@ -36,7 +36,19 @@ import type {
   ArtifactVersionContent,
   ArtifactVersionRef
 } from '../artifacts'
-import type { BugReportBundle, BugReportCaptureInput } from '../bugReport'
+import type {
+  BugReportBundle,
+  BugReportCaptureInput,
+  DiagnosisDiffSummary,
+  DiagnosisDraftPrInput,
+  DiagnosisDraftPrResult,
+  DiagnosisEnvInspectInput,
+  DiagnosisGhAuthStatus,
+  DiagnosisRepoDetection,
+  DiagnosisWorkspaceHandle,
+  DiagnosisWorkspacePrepareInput,
+  DiagnosisWorkspaceRemoveInput
+} from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
 import type {
   ChatCreateTarget,
@@ -286,6 +298,13 @@ export interface IpcInvokeMap {
   'diag:dump': (limit?: number) => DiagDump
   'diag:logPath': () => string
   'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
+  // bugReport diagnosis (WS56-10)
+  'bugReport:inspectEnv': (input?: DiagnosisEnvInspectInput) => DiagnosisRepoDetection
+  'bugReport:checkGhAuth': () => DiagnosisGhAuthStatus
+  'bugReport:prepareWorkspace': (input: DiagnosisWorkspacePrepareInput) => DiagnosisWorkspaceHandle
+  'bugReport:getDiff': (workspacePath: string) => DiagnosisDiffSummary
+  'bugReport:createDraftPr': (input: DiagnosisDraftPrInput) => DiagnosisDraftPrResult
+  'bugReport:removeWorkspace': (input: DiagnosisWorkspaceRemoveInput) => void
   // fs
   'fs:readDirectory': (dirPath: string) => Array<{
     name: string

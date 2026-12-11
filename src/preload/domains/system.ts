@@ -1,6 +1,12 @@
 import { invokeIpc, sendIpc, sendSyncIpc, onIpc } from '../ipc'
 import type { ArtifactOpenPayload } from '@shared/artifacts'
-import type { BugReportCaptureInput } from '@shared/bugReport'
+import type {
+  BugReportCaptureInput,
+  DiagnosisDraftPrInput,
+  DiagnosisEnvInspectInput,
+  DiagnosisWorkspacePrepareInput,
+  DiagnosisWorkspaceRemoveInput
+} from '@shared/bugReport'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type { DiagReport } from '@shared/diagnostics'
 import type { NotificationTarget, NotificationToast, NotifyRequest } from '@shared/notifications'
@@ -73,6 +79,17 @@ export const systemApi = {
   diagLogPath: () => invokeIpc('diag:logPath'),
   diagCaptureBugReport: (input?: BugReportCaptureInput) =>
     invokeIpc('diag:captureBugReport', input),
+  // Bug report agent diagnosis P2 (WS56-10)
+  bugReportInspectEnv: (input?: DiagnosisEnvInspectInput) =>
+    invokeIpc('bugReport:inspectEnv', input),
+  bugReportCheckGhAuth: () => invokeIpc('bugReport:checkGhAuth'),
+  bugReportPrepareWorkspace: (input: DiagnosisWorkspacePrepareInput) =>
+    invokeIpc('bugReport:prepareWorkspace', input),
+  bugReportGetDiff: (workspacePath: string) => invokeIpc('bugReport:getDiff', workspacePath),
+  bugReportCreateDraftPr: (input: DiagnosisDraftPrInput) =>
+    invokeIpc('bugReport:createDraftPr', input),
+  bugReportRemoveWorkspace: (input: DiagnosisWorkspaceRemoveInput) =>
+    invokeIpc('bugReport:removeWorkspace', input),
   /** An agent tool needs the Preview panel shown (WS18-7): reveal it without taking focus. */
   onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void): (() => void) =>
     onIpc('kleron:open-preview', callback),

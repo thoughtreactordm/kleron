@@ -119,6 +119,7 @@ import {
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
+import { registerBugReportHandlers } from './ipc/bugReportHandlers'
 import { registerStorageHandlers } from './ipc/storageHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
@@ -240,6 +241,7 @@ app.whenReady().then(() => {
 
   registerWindowHandlers()
   registerDiagnosticsHandlers()
+  registerBugReportHandlers()
 
   registerStoreHandlers()
   registerSpaceHandlers()

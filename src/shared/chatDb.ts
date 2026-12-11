@@ -40,6 +40,18 @@ export type ConversationOrigin =
     }
   | { kind: 'squad-job'; familiar: string; jobId: string }
   | { kind: 'squad'; familiar: string }
+  | { kind: 'bug-report'; repo: string; bundleId?: string }
+  | {
+      kind: 'bug-diagnosis'
+      repo: string
+      issueNumber: number
+      workspacePath: string
+      branch: string
+      source: 'local-worktree' | 'fork-clone'
+      pushRemote: string
+      localRepoPath?: string
+      forkOwner?: string
+    }
 
 /**
  * Which chat db a list or create call means. `space` is the open project's (the

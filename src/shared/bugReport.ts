@@ -1,13 +1,19 @@
 // =============================================================================
-// bugReport — shared data shapes & pure formatters for Error Reporting (WS56-9).
+// bugReport — shared data shapes & pure formatters for Error Reporting (WS56-9)
+// and Agent Diagnosis / Opt-In Fork & Draft PR (WS56-10).
 // =============================================================================
 // Pure TypeScript: no Vue, no Electron, no Node APIs. Consumed by main
-// (`bugReportBundle.ts`), preload (`system.ts`), and renderer (`BugReportModal`,
+// (`bugReportBundle.ts`, `DiagnosisWorkspaceService.ts`), preload (`system.ts`),
+// and renderer (`BugReportModal`, `BugReportDiagnosisBar`, `BugDiagnosis*`,
 // `useBugReportStore`, `notifyError`).
 // =============================================================================
 
 export const DEFAULT_BUG_REPORT_REPO = 'thoughtreactordm/kleron'
 export const DEFAULT_BUG_REPORT_TAIL_LINES = 150
+/** Directory under Electron `userData` holding explicit opt-in fork clones. */
+export const DIAGNOSIS_WORKSPACES_DIRNAME = 'diagnosis-workspaces'
+/** Disclosure footer appended to Draft PRs opened from Agent Diagnosis. */
+export const DIAGNOSIS_PR_DISCLOSURE_FOOTER = 'Diagnosed and drafted via Kleron'
 /**
  * Safe GitHub issue URL query length ceiling (browsers & GitHub's nginx
  * reliably accept ~8 KB URLs; leave headroom for encoding overhead).
@@ -240,4 +246,273 @@ export function buildBugReportAgentPrompt(repo: string, opts: FormatBugReportOpt
     '## Attached Bug Report Bundle (Scrubbed)',
     reportMarkdown
   ].join('\n')
+}
+
+// =============================================================================
+// Phase 2 — Agent Diagnosis & Explicit Opt-In Fork / Draft PR (WS56-10)
+// =============================================================================
+
+export type DiagnosisWorkspaceSource = 'local-worktree' | 'fork-clone'
+
+export interface DiagnosisGhAuthStatus {
+  available: boolean
+  authenticated: boolean
+  login?: string
+  error?: string
+}
+
+export interface DiagnosisEnvInspectInput {
+  repo?: string
+  issueNumber?: number
+  workspacePaths?: string[]
+}
+
+export interface DiagnosisRepoDetection {
+  /** Absolute path to a local Kleron checkout when available, else null. */
+  localRepoPath: string | null
+  /** Where `localRepoPath` came from. */
+  source: 'setting' | 'current-space' | 'none'
+  /** Normalized upstream GitHub `owner/repo`. */
+  upstreamRepo: string
+  /** Exact path for a local worktree (when `localRepoPath` is present), else null. */
+  plannedLocalWorktreePath: string | null
+  /** Exact path where a fork clone would live under `<userData>/diagnosis-workspaces/issue-<N>`. */
+  plannedForkClonePath: string
+  /** Planned branch name (`fix/issue-<N>`). */
+  plannedBranch: string
+  /** Current `gh auth status` probe result. */
+  ghAuth: DiagnosisGhAuthStatus
+}
+
+export interface DiagnosisWorkspacePrepareInput {
+  issueNumber: number
+  repo?: string
+  workspacePaths?: string[]
+  /** Explicit user confirmation — main refuses without `confirmed: true`. */
+  confirmed: boolean
+  /** Force fork-clone into `<userData>/diagnosis-workspaces/issue-<N>` even when a local repo exists. */
+  preferForkClone?: boolean
+}
+
+export interface DiagnosisWorkspaceHandle {
+  issueNumber: number
+  repo: string
+  workspacePath: string
+  branch: string
+  source: DiagnosisWorkspaceSource
+  /** Parent repo path when `source === 'local-worktree'`. */
+  localRepoPath?: string
+  /** Fork owner login if known. */
+  forkOwner?: string
+  /** Remote name to push the fix branch to (`origin` for fork-clone, etc.). */
+  pushRemote: string
+}
+
+export interface DiagnosisDiffFile {
+  path: string
+  status: string
+  additions: number
+  deletions: number
+}
+
+export interface DiagnosisDiffSummary {
+  workspacePath: string
+  branch: string
+  baseRef: string
+  clean: boolean
+  uncommittedCount: number
+  aheadCommits: number
+  files: DiagnosisDiffFile[]
+  totalAdditions: number
+  totalDeletions: number
+  statText: string
+  /** Bounded unified diff preview for explicit review before push/PR. */
+  diffPreview: string
+  truncated: boolean
+}
+
+export interface DiagnosisDraftPrInput {
+  workspacePath: string
+  branch: string
+  repo: string
+  issueNumber: number
+  title: string
+  body: string
+  pushRemote?: string
+  /** Explicit user approval — main refuses without `approved: true`. */
+  approved: boolean
+}
+
+export interface DiagnosisDraftPrResult {
+  prUrl: string
+  branch: string
+  remote: string
+  draft: true
+}
+
+export interface DiagnosisWorkspaceRemoveInput {
+  workspacePath: string
+  source: DiagnosisWorkspaceSource
+  localRepoPath?: string
+}
+
+/** Canonical diagnosis fix branch name for an issue number. */
+export function diagnosisBranchName(issueNumber: number): string {
+  const n = Math.floor(issueNumber)
+  if (!Number.isFinite(n) || n <= 0) return 'fix/issue-unknown'
+  return `fix/issue-${n}`
+}
+
+/**
+ * Extract the most recent GitHub issue number mentioned in a Bug Report thread.
+ * Prefers full GitHub issue URLs (`https://github.com/<owner>/<repo>/issues/<N>`)
+ * before falling back to explicit `#<N>` issue references.
+ */
+export function extractIssueNumberFromText(text: string, repo?: string): number | null {
+  const slug = repo ? normalizeBugReportRepo(repo) : null
+
+  if (slug) {
+    const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const scopedUrlRe = new RegExp(`https://github\\.com/${escaped}/issues/(\\d+)`, 'gi')
+    let match: RegExpExecArray | null = null
+    let last: number | null = null
+    while ((match = scopedUrlRe.exec(text)) !== null) {
+      const n = Number(match[1])
+      if (Number.isInteger(n) && n > 0) last = n
+    }
+    if (last !== null) return last
+  }
+
+  const anyUrlRe = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/(\d+)/gi
+  let urlMatch: RegExpExecArray | null = null
+  let lastUrl: number | null = null
+  while ((urlMatch = anyUrlRe.exec(text)) !== null) {
+    const n = Number(urlMatch[1])
+    if (Number.isInteger(n) && n > 0) lastUrl = n
+  }
+  if (lastUrl !== null) return lastUrl
+
+  const explicitRefRe = /\b(?:issue|filed|created|fixes|closes)\s+#(\d+)\b/gi
+  let refMatch: RegExpExecArray | null = null
+  let lastRef: number | null = null
+  while ((refMatch = explicitRefRe.exec(text)) !== null) {
+    const n = Number(refMatch[1])
+    if (Number.isInteger(n) && n > 0) lastRef = n
+  }
+  return lastRef
+}
+
+/**
+ * Guarantee that a Draft PR body references `Fixes #<N>` and ends with the
+ * Kleron diagnosis disclosure footer without duplicating either.
+ */
+export function ensurePrDisclosureAndLink(body: string, issueNumber: number): string {
+  const trimmed = body.trim()
+  const parts: string[] = trimmed ? [trimmed] : []
+
+  const fixesRe = new RegExp(`\\b(?:fixes|closes|resolves)\\s+#${issueNumber}\\b`, 'i')
+  if (!fixesRe.test(trimmed)) {
+    parts.push(`Fixes #${issueNumber}`)
+  }
+
+  if (!trimmed.toLowerCase().includes(DIAGNOSIS_PR_DISCLOSURE_FOOTER.toLowerCase())) {
+    parts.push(`---\n_${DIAGNOSIS_PR_DISCLOSURE_FOOTER}_`)
+  }
+
+  return parts.join('\n\n')
+}
+
+export interface ReadOnlyDiagnosisPromptOptions {
+  repo: string
+  issueNumber?: number | null
+  localRepoPath?: string | null
+  localRepoSource?: 'setting' | 'current-space' | 'none'
+}
+
+/**
+ * Build the Stage 1 read-only diagnosis prompt sent inside the Bug Report chat.
+ * Strictly prohibits editing files or creating branches/PRs; instructs the agent
+ * to trace root cause from a local Kleron repo (if configured/open) or read-only
+ * `gh api` / logs, and append a technical diagnosis comment to the filed issue
+ * after user confirmation.
+ */
+export function buildReadOnlyDiagnosisPrompt(opts: ReadOnlyDiagnosisPromptOptions): string {
+  const slug = normalizeBugReportRepo(opts.repo)
+  const issueRef =
+    opts.issueNumber && opts.issueNumber > 0 ? `#${opts.issueNumber}` : 'the filed GitHub issue'
+
+  const sourceInstructions = opts.localRepoPath
+    ? [
+        `A local Kleron checkout is available at \`${opts.localRepoPath}\` (${opts.localRepoSource === 'current-space' ? 'current space' : 'configured via bugReport.localRepoPath'}).`,
+        `- Inspect files inside \`${opts.localRepoPath}\` **strictly read-only** (read files, grep/search, read-only \`git log\`/\`git blame\`) to trace the error stack, diagnostics tags, and code paths.`
+      ]
+    : [
+        'No local Kleron repository checkout is configured.',
+        `- Use read-only \`gh api\` / \`gh issue view\` against \`${slug}\` alongside the attached stack trace and scrubbed diagnostics logs to pinpoint the likely root cause.`
+      ]
+
+  return [
+    'Perform a **read-only root-cause diagnosis** for this Kleron bug report.',
+    '',
+    '## Strict Constraints',
+    '- **Read-only only**: do NOT edit files, do NOT create branches or commits, do NOT fork or open pull requests.',
+    '- Never leak raw local paths, credentials, tokens, or unredacted user data in any drafted GitHub comment.',
+    '',
+    '## Inspection Scope',
+    ...sourceInstructions,
+    '',
+    '## Deliverable',
+    '1. Summarize the **probable root cause** with specific file paths, symbol names, or log evidence.',
+    '2. Note **confidence level** (high / medium / low) and any missing reproduction details.',
+    '3. Draft a concise technical diagnosis comment suitable for GitHub.',
+    `4. If ${issueRef} has already been filed on \`${slug}\`, **wait for user confirmation** (or ask if they have not confirmed yet) before appending the comment with \`gh issue comment ${opts.issueNumber && opts.issueNumber > 0 ? opts.issueNumber : '<N>'} --repo ${slug} --body ...\`. If \`gh\` is unavailable or not authenticated, provide the copy-ready Markdown comment.`,
+    '5. Remind the user that if they want Kleron to attempt a fix in an isolated workspace and draft a PR, they can opt in via the **Fork & Attempt Fix** button above.'
+  ].join('\n')
+}
+
+export interface DiagnosisFixPromptOptions {
+  repo: string
+  issueNumber: number
+  workspacePath: string
+  branch: string
+  source: DiagnosisWorkspaceSource
+  diagnosticsContext?: string
+  diagnosisSummary?: string
+}
+
+/**
+ * Build the Stage 2 prompt for an isolated fix session running inside a
+ * dedicated worktree or fork clone prepared by `DiagnosisWorkspaceService`.
+ */
+export function buildDiagnosisFixPrompt(opts: DiagnosisFixPromptOptions): string {
+  const slug = normalizeBugReportRepo(opts.repo)
+  const lines = [
+    `You are working in an **isolated diagnosis workspace** to fix GitHub issue #${opts.issueNumber} for \`${slug}\`.`,
+    '',
+    '## Workspace',
+    `- **Path:** \`${opts.workspacePath}\``,
+    `- **Branch:** \`${opts.branch}\` (${opts.source === 'local-worktree' ? 'local git worktree' : 'isolated fork clone'})`,
+    `- **Upstream repo:** \`${slug}\``,
+    '',
+    '## Workflow & Safety Rules',
+    `1. Inspect issue #${opts.issueNumber} (e.g. \`gh issue view ${opts.issueNumber} --repo ${slug}\`) and the context below to confirm the root cause.`,
+    '2. Implement a minimal, clean fix scoped strictly to this issue, and add or update targeted unit tests covering the regression.',
+    '3. Verify your fix by running:',
+    '   - `npm run lint && npm run typecheck`',
+    '   - Targeted unit tests for the files you touched (`npx vitest run <test-file>`).',
+    '4. Commit your verified changes cleanly to `' +
+      opts.branch +
+      '` using a Conventional Commit message.',
+    '5. **STOP before pushing or opening a PR.** Do NOT run `git push` or `gh pr create` yourself — present a concise summary of the root cause, changed files, and check results so the user can review the diff and explicitly approve **Review Diff & Draft PR** from Kleron.'
+  ]
+
+  if (opts.diagnosisSummary?.trim()) {
+    lines.push('', '## Prior Diagnosis Summary', opts.diagnosisSummary.trim().slice(0, 6000))
+  }
+
+  if (opts.diagnosticsContext?.trim()) {
+    lines.push('', '## Scrubbed Bug Report Context', opts.diagnosticsContext.trim().slice(0, 8000))
+  }
+
+  return lines.join('\n')
 }

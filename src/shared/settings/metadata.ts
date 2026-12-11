@@ -136,6 +136,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // target repository slug for bug reports across all experience modes
   },
   {
+    key: 'bugReport.localRepoPath',
+    label: 'Local Kleron Repository Path',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional local Kleron git checkout used for read-only bug diagnosis and isolated fix worktrees instead of cloning a fork.',
+    group: 'general',
+    tier: { values: { lite: '', nimble: '' } } // Advanced-only local checkout path; Lite/Nimble default to empty
+  },
+  {
     key: 'bugReport.showToastAction',
     label: 'Show Report Action on Error Toasts',
     valueType: 'boolean',

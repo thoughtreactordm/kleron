@@ -50,6 +50,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Bug reporting
   'bugReport.repo': 'thoughtreactordm/kleron',
+  'bugReport.localRepoPath': '',
   'bugReport.showToastAction': true,
 
   // Editor
