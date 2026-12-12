@@ -8,6 +8,7 @@ import type {
   WorkspaceFolder
 } from '../../../shared/workspace'
 import type { SpaceId } from '@shared/spaces'
+import { canonicalLocalPath } from '@shared/platform'
 import { recordSpace } from '../utils/recordSpace'
 import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -83,11 +84,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** The workspace folder that owns `absPath` — the longest matching path prefix. */
   function folderForPath(absPath: string): WorkspaceFolder | undefined {
-    const target = absPath.replace(/\\/g, '/')
+    const target = canonicalLocalPath(absPath)
     let best: WorkspaceFolder | undefined
     let bestLen = -1
     for (const f of folders.value) {
-      const p = f.path.replace(/\\/g, '/')
+      const p = canonicalLocalPath(f.path)
       const prefix = p.endsWith('/') ? p : p + '/'
       if ((target === p || target.startsWith(prefix)) && p.length > bestLen) {
         best = f

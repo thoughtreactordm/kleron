@@ -37,6 +37,7 @@ import {
   type SpaceStatus,
   type SpaceStatusReport
 } from '@shared/spaces'
+import { canonicalLocalPath } from '@shared/platform'
 import { swallowTransient } from '@shared/errorStrategy'
 import {
   enterSpaceAction,
@@ -128,7 +129,7 @@ export function monogram(name: string): string {
 const icons = reactive(new Map<string, string | null>())
 
 function iconFor(path: string | undefined): string | undefined {
-  return path ? (icons.get(path) ?? undefined) : undefined
+  return path ? (icons.get(canonicalLocalPath(path)) ?? undefined) : undefined
 }
 
 const masks = new Map<string, string | null>()
@@ -204,12 +205,13 @@ function isPlate(el: Element, vbW: number, vbH: number): boolean {
 
 /** Ask main once per folder; called from a watcher, never from a computed. */
 function ensureIcon(path: string): void {
-  if (icons.has(path)) return
-  icons.set(path, null)
+  const key = canonicalLocalPath(path)
+  if (icons.has(key)) return
+  icons.set(key, null)
   window.api
     .projectSpaceIcon(path)
-    .then((url) => icons.set(path, url))
-    .catch(() => icons.set(path, null)) // no icon is fine: the monogram stands in
+    .then((url) => icons.set(key, url))
+    .catch(() => icons.set(key, null)) // no icon is fine: the monogram stands in
 }
 
 /**

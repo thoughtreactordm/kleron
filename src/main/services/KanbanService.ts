@@ -31,6 +31,13 @@ import { archiveFile } from './archiveFile'
 import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
 import { createKeyedSerial } from '../util/serialByKey'
 import { applyBoardGitExclude } from '../util/workspaceFiles'
+import {
+  detectAndHealGitWipe,
+  mirrorRemoveCard,
+  mirrorWriteBoard,
+  mirrorWriteCard,
+  snapshotBoard
+} from './BoardBackupService'
 import { readChecks } from './checks/checksFile'
 import {
   AGENT_TODO_STATUS,
@@ -151,7 +158,7 @@ export class KanbanService {
 
   // ── Initialization ───────────────────────────────────────────────────────
 
-  /** True when `.kleron/board.json` exists for the open project. */
+  /** True when `.kleron/board.json` exists OR card files already sit in `.kleron/board/`. */
   async isInitialized(): Promise<boolean> {
     let file: string
     try {
@@ -160,7 +167,65 @@ export class KanbanService {
       // no project open: nothing is initialized
       return false
     }
-    return (await statOrNull(file)) !== null
+    if ((await statOrNull(file)) !== null) return true
+    return this.hasOrphanCardFiles()
+  }
+
+  private async hasOrphanCardFiles(): Promise<boolean> {
+    try {
+      const entries = await fs.readdir(this.cardsDir())
+      return entries.some((f) => f.endsWith('.md'))
+    } catch {
+      // cards dir missing
+      return false
+    }
+  }
+
+  /**
+   * Synthesize a `KanbanBoard` from surviving `.kleron/board/*.md` card files when
+   * `board.json` is missing on disk (e.g. after git deleted an excluded `board.json`
+   * with no mirror available). Pure read unless `persist: true` is passed — keeps
+   * background readers (`ProjectModelService`, watchers) free of side-effect writes.
+   */
+  private async synthesizeBoardFromCards(opts?: { persist?: boolean }): Promise<KanbanBoard> {
+    const columns: KanbanColumn[] = DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
+    const knownIds = new Set(columns.map((c) => c.id))
+    let files: string[] = []
+    try {
+      files = (await fs.readdir(this.cardsDir())).filter((f) => f.endsWith('.md'))
+    } catch {
+      // No cards dir; fall back to default columns.
+    }
+    for (const file of files) {
+      try {
+        const card = await this.parseCardFile(path.join(this.cardsDir(), file))
+        if (
+          card.status &&
+          card.status !== TRIAGE_STATUS &&
+          !RETIRED_COLUMNS.has(card.status) &&
+          !knownIds.has(card.status)
+        ) {
+          knownIds.add(card.status)
+          columns.push({ id: card.status, title: card.status, order: columns.length })
+        }
+      } catch {
+        // Ignore unparseable card files while recovering board.json.
+      }
+    }
+    const board: KanbanBoard = { version: KANBAN_BOARD_VERSION, columns }
+    if (opts?.persist) {
+      await this.writeBoard(board)
+      try {
+        workstreamService.forRoot(this.root()).recoverFromBoardCardsIfMissing()
+      } catch {
+        // Best-effort workstream recovery; board recovery already succeeded.
+      }
+      console.warn('[kanban:recovery] recreated missing board.json from existing cards on disk', {
+        root: this.root(),
+        cardCount: files.length
+      })
+    }
+    return board
   }
 
   /**
@@ -173,7 +238,8 @@ export class KanbanService {
   }
 
   private async initNow(options?: KanbanInitOptions): Promise<KanbanBoard> {
-    if (await this.isInitialized()) return this.readBoard()
+    if ((await statOrNull(this.boardFilePath())) !== null) return this.readBoard()
+    if (await this.hasOrphanCardFiles()) return this.synthesizeBoardFromCards({ persist: true })
     const storage = options?.storage ?? defaultBoardStorageResolver()
     await applyBoardGitExclude(this.root(), storage)
     await fs.mkdir(this.cardsDir(), { recursive: true })
@@ -187,14 +253,34 @@ export class KanbanService {
 
   /** Initialize lazily on first write so agents never have to call an init tool. */
   private async ensureInitialized(): Promise<void> {
-    if (!(await this.isInitialized())) await this.initNow()
+    if ((await statOrNull(this.boardFilePath())) === null) await this.initNow()
   }
 
   // ── Board read/write ───────────────────────────────────────────────────────
 
-  /** Read and normalize `board.json`. Throws if the board is not initialized. */
+  /** Read and normalize `board.json`. Auto-heals if missing while cards exist on disk. */
   async readBoard(): Promise<KanbanBoard> {
-    const raw = await fs.readFile(this.boardFilePath(), 'utf8')
+    let raw: string
+    try {
+      raw = await fs.readFile(this.boardFilePath(), 'utf8')
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code
+      if (code === 'ENOENT') {
+        await detectAndHealGitWipe(this.root()).catch(() => {
+          // Best-effort mirror heal before falling back to card scan.
+        })
+        const healed = await fs.readFile(this.boardFilePath(), 'utf8').catch(() => null)
+        if (healed !== null) {
+          raw = healed
+        } else if (await this.hasOrphanCardFiles()) {
+          return this.synthesizeBoardFromCards()
+        } else {
+          throw err
+        }
+      } else {
+        throw err
+      }
+    }
     let parsed: unknown
     try {
       parsed = JSON.parse(raw)
@@ -257,24 +343,43 @@ export class KanbanService {
         card.status = 'in-review'
       }
       card.updated = new Date().toISOString()
-      await atomicWrite(filePath, serializeCard(card))
+      const serialized = serializeCard(card)
+      await atomicWrite(filePath, serialized)
+      await mirrorWriteCard(this.root(), file, serialized)
     }
   }
 
-  private writeBoard(board: KanbanBoard): Promise<void> {
-    return atomicWrite(this.boardFilePath(), JSON.stringify(board, null, 2) + '\n')
+  private async writeBoard(board: KanbanBoard): Promise<void> {
+    const json = JSON.stringify(board, null, 2) + '\n'
+    await atomicWrite(this.boardFilePath(), json)
+    await mirrorWriteBoard(this.root(), json)
   }
 
   // ── Snapshot / queries ─────────────────────────────────────────────────────
 
   /** Board + all cards, or null when the board has not been initialized. */
   async getBoard(): Promise<KanbanBoardSnapshot | null> {
+    let root: string
+    try {
+      root = this.root()
+    } catch {
+      // No project open.
+      return null
+    }
+    await detectAndHealGitWipe(root).catch(() => {
+      // Best-effort auto-heal; proceed with live read.
+    })
     if (!(await this.isInitialized())) return null
     const board = await this.readBoard()
+    const cards = await this.listCards(undefined, board)
+    // Keep the git-immune mirror warm on healthy reads (anti-clobber protected).
+    void snapshotBoard(root).catch(() => {
+      // Best-effort background mirror seed.
+    })
     return {
       board,
-      cards: await this.listCards(undefined, board),
-      checks: readChecks(this.root())
+      cards,
+      checks: readChecks(root)
     }
   }
 
@@ -383,7 +488,10 @@ export class KanbanService {
       body: input.body ?? '',
       extra: {}
     }
-    await atomicWrite(this.cardFilePath(card), serializeCard(card))
+    const cardPath = this.cardFilePath(card)
+    const serialized = serializeCard(card)
+    await atomicWrite(cardPath, serialized)
+    await mirrorWriteCard(this.root(), path.basename(cardPath), serialized)
     return card
   }
 
@@ -476,7 +584,8 @@ export class KanbanService {
     card.updated = new Date().toISOString()
 
     // New file first, then drop the old one: a crash between leaves a duplicate, never a loss.
-    await atomicWrite(nextPath, serializeCard(card))
+    const serialized = serializeCard(card)
+    await atomicWrite(nextPath, serialized)
     if (renamed) {
       try {
         await fs.rm(existingPath, { force: true })
@@ -492,6 +601,12 @@ export class KanbanService {
         )
       }
     }
+    await mirrorWriteCard(
+      this.root(),
+      path.basename(nextPath),
+      serialized,
+      renamed ? path.basename(existingPath) : undefined
+    )
     return card
   }
 
@@ -520,6 +635,7 @@ export class KanbanService {
     try {
       if (opts?.archive) await archiveFile(file)
       else await fs.unlink(file)
+      await mirrorRemoveCard(this.root(), path.basename(file))
       return true
     } catch (err) {
       console.error('[kanban:delete] could not delete card file', { taskId, file }, err)

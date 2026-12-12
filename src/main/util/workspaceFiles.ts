@@ -133,7 +133,7 @@ export async function applyBoardGitExclude(
 }
 
 /** List repo-relative Kanban board paths currently tracked by git (`git ls-files`). */
-async function listTrackedBoardFiles(cwd: string): Promise<string[]> {
+export async function listTrackedBoardFiles(cwd: string): Promise<string[]> {
   try {
     const { stdout } = await execFileAsync(
       'git',

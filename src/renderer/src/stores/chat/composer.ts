@@ -32,10 +32,10 @@ export function createComposer(c: ComposerContext) {
   } = c
 
   function persistStickySelection(agentId: string | null, effort: EffortLevel | null): void {
-    void settingsStore.set('chat.lastComposerSelection', {
-      agentId: agentId ?? '',
-      effort: effort ?? ''
-    })
+    const next = { agentId: agentId ?? '', effort: effort ?? '' }
+    const current = settingsStore.get('chat.lastComposerSelection')
+    if (current?.agentId === next.agentId && current?.effort === next.effort) return
+    void settingsStore.set('chat.lastComposerSelection', next)
   }
 
   function persistComposerSelection(convKey: string): void {
@@ -110,6 +110,7 @@ export function createComposer(c: ComposerContext) {
   // runnable agent so chat never sits on a non-executable selection. Runs across
   // ALL conversations, not just the focused one.
   watch(availableAgents, () => {
+    if (availableAgents.value.length === 0) return
     const fallbackId = defaultAgent.value?.id ?? null
     const focusedKey = keyFor(_currentConvId.value)
     const staleKiro = new Map<string, string>()
@@ -120,10 +121,14 @@ export function createComposer(c: ComposerContext) {
       if (agent && isAgentAvailable(agent)) continue
       // A Kiro model the account no longer advertises keeps the brand and
       // moves to Kiro's default model, instead of the global default agent.
-      const kiroDefault = kiroFallbackFor(state.agentId)
+      const kiroCandidate = kiroFallbackFor(state.agentId)
+      const kiroDefault =
+        kiroCandidate && isAgentAvailable(kiroCandidate) ? kiroCandidate : undefined
+      const nextId = kiroDefault?.id ?? fallbackId
+      if (nextId === state.agentId) continue
       if (kiroDefault)
         staleKiro.set(state.agentId.slice(KIRO_AGENT_PREFIX.length), kiroDefault.label)
-      state.agentId = kiroDefault?.id ?? fallbackId
+      state.agentId = nextId
       persistComposerSelection(key)
       if (key === focusedKey) persistStickySelection(state.agentId, state.effort)
     }

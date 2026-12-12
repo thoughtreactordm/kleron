@@ -6,6 +6,7 @@
 // Electron-free so vitest can drive it; `ipc/chatDbHandlers.ts` wires it to IPC.
 // =============================================================================
 
+import { hasLocalPath, sameLocalPath } from '@shared/platform'
 import { getCurrentProjectPath, getLiveRoots, pmRootOfLiveRoot } from './projectState'
 import type { ChatScope } from '../../shared/chatDb'
 
@@ -85,8 +86,10 @@ export function createChatDbRouter(deps: ChatDbRouterDeps): ChatDbRouter {
     projectFor(conversationId: string): string | null {
       const home = homeOf.get(conversationId)
       if (home === undefined) return visibleKey()
-      if (home === SCRATCH_PROJECT_KEY || home === deps.visibleProject()) return home
-      return deps.liveRoots().includes(home) ? home : null
+      if (home === SCRATCH_PROJECT_KEY) return home
+      const visible = deps.visibleProject()
+      if (visible && sameLocalPath(home, visible)) return home
+      return hasLocalPath(deps.liveRoots(), home) ? home : null
     },
 
     /**

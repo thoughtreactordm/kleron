@@ -1,6 +1,7 @@
 import path from 'path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectState'
+import { withLocalBoardPreserved } from '../services/BoardBackupService'
 import { BINARY_SNIFF_BYTES, MAX_REVIEW_FILE_BYTES, type CappedRead } from '../../shared/fileOps'
 import type { GitBranchList, GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import type { GitStatusResult } from '../../shared/gitHealth'
@@ -317,7 +318,13 @@ export async function push(): Promise<void> {
 }
 
 export async function pull(): Promise<void> {
-  await getGit().pull()
+  const g = getGit()
+  const cwd = getActiveRepoPath()
+  if (cwd) {
+    await withLocalBoardPreserved(cwd, () => g.pull())
+  } else {
+    await g.pull()
+  }
 }
 
 export async function fetch(): Promise<void> {
@@ -325,11 +332,25 @@ export async function fetch(): Promise<void> {
 }
 
 export async function merge(branch: string): Promise<void> {
-  await getGit().merge([assertSafeRef(branch)])
+  const safe = assertSafeRef(branch)
+  const g = getGit()
+  const cwd = getActiveRepoPath()
+  if (cwd) {
+    await withLocalBoardPreserved(cwd, () => g.merge([safe]))
+  } else {
+    await g.merge([safe])
+  }
 }
 
 export async function rebase(branch: string): Promise<void> {
-  await getGit().rebase([assertSafeRef(branch)])
+  const safe = assertSafeRef(branch)
+  const g = getGit()
+  const cwd = getActiveRepoPath()
+  if (cwd) {
+    await withLocalBoardPreserved(cwd, () => g.rebase([safe]))
+  } else {
+    await g.rebase([safe])
+  }
 }
 
 export async function graphLog(
@@ -479,14 +500,26 @@ export async function createBranch(
   assertSafeRef(name)
   const g = folderPath ? createGit(folderPath) : getGit()
   if (checkout) {
-    await g.checkoutLocalBranch(name)
+    const cwd = folderPath || getActiveRepoPath()
+    if (cwd) {
+      await withLocalBoardPreserved(cwd, () => g.checkoutLocalBranch(name))
+    } else {
+      await g.checkoutLocalBranch(name)
+    }
   } else {
     await g.branch([name])
   }
 }
 
 export async function checkoutBranch(name: string): Promise<void> {
-  await getGit().checkout(assertSafeRef(name))
+  const safe = assertSafeRef(name)
+  const g = getGit()
+  const cwd = getActiveRepoPath()
+  if (cwd) {
+    await withLocalBoardPreserved(cwd, () => g.checkout(safe))
+  } else {
+    await g.checkout(safe)
+  }
 }
 
 /**
@@ -592,7 +625,13 @@ export async function stashPop(): Promise<void> {
 }
 
 export async function discardAll(): Promise<void> {
-  await getGit().checkout(['.'])
+  const g = getGit()
+  const cwd = getActiveRepoPath()
+  if (cwd) {
+    await withLocalBoardPreserved(cwd, () => g.checkout(['.']))
+  } else {
+    await g.checkout(['.'])
+  }
 }
 
 /** Discard one file's changes, never losing a file HEAD has no copy of. */
