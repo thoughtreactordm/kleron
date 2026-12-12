@@ -62,10 +62,14 @@ export class WikiWatcher {
     this.watch =
       dependencies.watch ??
       ((target) =>
-        chokidar.watch(target, {
-          ignoreInitial: true,
-          ignored: /(^|[/\\])\.[^/\\]+\.tmp$/
-        }) as FSWatcher)
+        chokidar
+          .watch(target, {
+            ignoreInitial: true,
+            ignored: /(^|[/\\])\.[^/\\]+\.tmp$/
+          })
+          .on('error', (err) =>
+            console.warn('[wiki:watch] watcher error', { target }, err)
+          ) as FSWatcher)
     this.debounceMs = dependencies.debounceMs ?? 150
   }
 

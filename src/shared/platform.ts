@@ -45,3 +45,49 @@ export function toPosixPath(p: string): string {
 export function foldPathCase(p: string): string {
   return isWindows() ? p.toLowerCase() : p
 }
+
+export function pathBasename(p: string): string {
+  const segments = p.split(/[/\\]/).filter(Boolean)
+  return segments.pop() ?? p
+}
+
+export function canonicalLocalPath(p: string): string {
+  const win = isWindows()
+  const slashes = win ? toPosixPath(p) : p
+  const collapsed =
+    win && /^\/\/[^/]/.test(slashes)
+      ? '//' + slashes.slice(2).replace(/\/+/g, '/')
+      : slashes.replace(/\/+/g, '/')
+  const trimmed =
+    collapsed.length > 1 && !/^[A-Za-z]:\/$/.test(collapsed)
+      ? collapsed.replace(/\/+$/, '')
+      : collapsed
+  return foldPathCase(trimmed)
+}
+
+export function sameLocalPath(a: string, b: string): boolean {
+  return a === b || canonicalLocalPath(a) === canonicalLocalPath(b)
+}
+
+export function hasLocalPath(paths: readonly string[], target: string): boolean {
+  const key = canonicalLocalPath(target)
+  return paths.some((p) => canonicalLocalPath(p) === key)
+}
+
+export function uniqueLocalPaths(paths: Iterable<string>): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const p of paths) {
+    const key = canonicalLocalPath(p)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(p)
+  }
+  return out
+}
+
+export function findLocalPathKey<T>(map: Record<string, T>, target: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(map, target)) return target
+  const key = canonicalLocalPath(target)
+  return Object.keys(map).find((k) => canonicalLocalPath(k) === key)
+}

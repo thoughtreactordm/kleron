@@ -9,6 +9,7 @@
 // A service does no I/O until its first request.
 // =============================================================================
 
+import { canonicalLocalPath } from '@shared/platform'
 import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
 import type { BuiltinModelSource, ModelChangedEvent } from '../../../shared/projectModel'
 import type { SpaceId, SpaceTag } from '../../../shared/spaces'
@@ -35,13 +36,15 @@ function createService(root: string): ProjectModelService {
 
 /** Start serving `root`'s model (called from pmWatchers when the root goes live). */
 export function startProjectModel(root: string): void {
-  if (!services.has(root)) services.set(root, createService(root))
+  const key = canonicalLocalPath(root)
+  if (!services.has(key)) services.set(key, createService(root))
 }
 
 /** The root's last space closed: drop its cache. */
 export function stopProjectModel(root: string): void {
-  services.get(root)?.dispose()
-  services.delete(root)
+  const key = canonicalLocalPath(root)
+  services.get(key)?.dispose()
+  services.delete(key)
 }
 
 /**
@@ -55,7 +58,7 @@ export function projectModelFor(spaceId?: SpaceId | null): {
 } {
   const id = spaceId || getVisibleSpaceId()
   const root = spaceId ? getSpacePmRoot(spaceId) : getPmRoot()
-  const service = root ? services.get(root) : undefined
+  const service = root ? services.get(canonicalLocalPath(root)) : undefined
   if (!id || !service) {
     throw new Error('No open space has a project model here. Open the project first.')
   }
@@ -80,7 +83,7 @@ export function installProjectModelTap(): void {
     const tag = args[0] as SpaceTag | undefined
     const roots = new Set((tag?.spaceIds ?? []).map(getSpacePmRoot))
     for (const root of roots) {
-      const service = root ? services.get(root) : undefined
+      const service = root ? services.get(canonicalLocalPath(root)) : undefined
       service?.handleBuiltinChanged(of).catch((err) => {
         console.warn('[projectModel] built-in type refresh failed', { root, of, err })
       })

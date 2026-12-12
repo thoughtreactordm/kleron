@@ -54,7 +54,13 @@ export class KanbanWatcher {
       this.sawUnlink = true
       this.emitDebounced()
     }
-    this.watcher.on('add', onChange).on('change', onChange).on('unlink', onUnlink)
+    this.watcher
+      .on('add', onChange)
+      .on('change', onChange)
+      .on('unlink', onUnlink)
+      .on('error', (err) =>
+        console.warn('[kanban:watch] watcher error', { root: projectPath }, err)
+      )
   }
 
   stop(): void {

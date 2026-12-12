@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive } from 'vue'
 import type { Project } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
+import { sameLocalPath } from '@shared/platform'
 import {
   describeRestoreFailures,
   localPath,
@@ -71,7 +72,9 @@ export const useAppStore = defineStore('app', () => {
   }
 
   function findOpen(kind: SpaceKind, path: string): SpaceId | null {
-    for (const [id, open] of openSpaces) if (open.kind === kind && open.path === path) return id
+    for (const [id, open] of openSpaces) {
+      if (open.kind === kind && sameLocalPath(open.path, path)) return id
+    }
     return null
   }
 

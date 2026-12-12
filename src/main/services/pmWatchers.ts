@@ -9,6 +9,7 @@
 // new roots start, dropped roots stop, the rest are left alone.
 // =============================================================================
 
+import { canonicalLocalPath } from '@shared/platform'
 import { KanbanWatcher } from './KanbanWatcher'
 import { WorkstreamWatcher } from './WorkstreamWatcher'
 import { WikiWatcher } from './WikiWatcher'
@@ -18,6 +19,7 @@ import { startProjectModel, stopProjectModel } from './projectModel/registry'
 import { detectAndHealGitWipe, snapshotBoard } from './BoardBackupService'
 
 interface PmWatchSet {
+  root: string
   kanban: KanbanWatcher
   workstreams: WorkstreamWatcher
   wiki: WikiWatcher
@@ -29,6 +31,7 @@ const watched = new Map<string, PmWatchSet>()
 function startRoot(root: string): PmWatchSet {
   const kanban = new KanbanWatcher()
   const set: PmWatchSet = {
+    root,
     kanban,
     workstreams: new WorkstreamWatcher(),
     wiki: new WikiWatcher({
@@ -72,17 +75,21 @@ function stopRoot(root: string, set: PmWatchSet): void {
  * the ones whose board and vault the caller may auto-initialize.
  */
 export function syncPmWatchers(pmRoots: string[]): string[] {
-  const desired = new Set(pmRoots)
-  for (const [root, set] of watched) {
-    if (!desired.has(root)) {
-      stopRoot(root, set)
-      watched.delete(root)
+  const desired = new Map<string, string>()
+  for (const root of pmRoots) {
+    const key = canonicalLocalPath(root)
+    if (!desired.has(key)) desired.set(key, root)
+  }
+  for (const [key, set] of watched) {
+    if (!desired.has(key)) {
+      stopRoot(set.root, set)
+      watched.delete(key)
     }
   }
   const started: string[] = []
-  for (const root of desired) {
-    if (watched.has(root)) continue
-    watched.set(root, startRoot(root))
+  for (const [key, root] of desired) {
+    if (watched.has(key)) continue
+    watched.set(key, startRoot(root))
     started.push(root)
   }
   return started
