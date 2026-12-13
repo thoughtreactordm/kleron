@@ -172,7 +172,8 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { projectFolderName, useAppBootstrap } from '@renderer/composables/useAppBootstrap'
+import { pathBasename } from '@shared/platform'
+import { useAppBootstrap } from '@renderer/composables/useAppBootstrap'
 import { useAppShortcuts } from '@renderer/composables/useAppShortcuts'
 import { useShellLayout } from '@renderer/composables/useShellLayout'
 import { useToastPlacement } from '@renderer/composables/useToastPlacement'
@@ -225,7 +226,7 @@ const { handleCaptureKeydown, handleBubbleKeydown, handleCloseTabShortcut } = us
 watch(
   () => store.currentProject,
   (project) => {
-    const title = project ? projectFolderName(project.path) : 'Kleron'
+    const title = project ? pathBasename(project.path) : 'Kleron'
     window.api.setWindowTitle(title)
   },
   { immediate: true }

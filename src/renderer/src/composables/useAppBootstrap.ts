@@ -8,6 +8,7 @@ import {
   type Ref
 } from 'vue'
 import { join } from 'path-browserify'
+import { pathBasename, sameLocalPath } from '@shared/platform'
 import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
@@ -58,12 +59,6 @@ import { useSpacesStrip } from './useSpacesStrip'
 import { confirmLeaveAllChats } from './useLeaveChatGate'
 import { confirmLeaveDirtyEditors } from './useUnsavedEditorsGate'
 import { registerAppCommands } from './commands'
-
-/** The last path segment: the window title and a reopened project's name. */
-export function projectFolderName(path: string): string {
-  const segments = path.split(/[/\\]/).filter(Boolean)
-  return segments.pop() ?? path
-}
 
 export interface AppBootstrapOptions {
   /** The shortcut layer's document keydown handlers. */
@@ -228,8 +223,8 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
   function subscribeMain(): void {
     unsubscribers.push(
       window.api.onProjectReopen((path: string) => {
-        if (store.currentProject?.path === path) return
-        const name = projectFolderName(path)
+        if (store.currentProject && sameLocalPath(store.currentProject.path, path)) return
+        const name = pathBasename(path)
         void store.openProject({ path, name }).then((opened) => {
           if (!opened.ok) notifyClaimRefused(name, opened.holder)
         })

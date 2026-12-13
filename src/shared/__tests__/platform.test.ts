@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  canonicalLocalPath,
   currentPlatform,
+  findLocalPathKey,
   foldPathCase,
+  hasLocalPath,
   isLinux,
   isMac,
   isPrimaryModifier,
   isWindows,
-  toPosixPath
+  pathBasename,
+  sameLocalPath,
+  toPosixPath,
+  uniqueLocalPaths
 } from '../platform'
 
 const realPlatform = process.platform
@@ -69,5 +75,39 @@ describe('shared/platform', () => {
     expect(foldPathCase('C:\\Proj')).toBe('c:\\proj')
     setProcessPlatform('linux')
     expect(foldPathCase('/Proj')).toBe('/Proj')
+  })
+
+  it('extracts the last segment across both Windows and POSIX separators', () => {
+    expect(pathBasename('C:\\Users\\steph\\Pictures\\sony')).toBe('sony')
+    expect(pathBasename('C:\\Users\\steph\\Pictures\\sony\\')).toBe('sony')
+    expect(pathBasename('/work/proj')).toBe('proj')
+    expect(pathBasename('/work/proj/')).toBe('proj')
+    expect(pathBasename('/')).toBe('/')
+  })
+
+  it('compares local paths case- and separator-insensitively on Windows only', () => {
+    setProcessPlatform('win32')
+    expect(sameLocalPath('C:\\Users\\steph\\Pictures\\sony', 'c:/users/steph/pictures/SONY/')).toBe(
+      true
+    )
+    expect(sameLocalPath('C:\\', 'c:/')).toBe(true)
+    expect(sameLocalPath('C:\\', 'C:\\\\')).toBe(true)
+    expect(sameLocalPath('C:\\a\\\\b\\', 'c:/a/b')).toBe(true)
+    expect(sameLocalPath('\\\\server\\share\\proj\\', '\\\\SERVER\\SHARE\\proj')).toBe(true)
+    expect(sameLocalPath('C:\\foo', 'C:\\foobar')).toBe(false)
+    expect(canonicalLocalPath('///')).toBe('/')
+    expect(uniqueLocalPaths(['C:\\Proj', 'c:/proj/', 'C:\\Other'])).toEqual([
+      'C:\\Proj',
+      'C:\\Other'
+    ])
+    expect(hasLocalPath(['C:\\Proj'], 'c:/proj/')).toBe(true)
+    expect(findLocalPathKey({ 'C:\\Proj': 1 }, 'c:/proj/')).toBe('C:\\Proj')
+
+    setProcessPlatform('linux')
+    expect(sameLocalPath('/work/proj', '/work/proj/')).toBe(true)
+    expect(sameLocalPath('/work/proj', '/work/Proj')).toBe(false)
+    expect(sameLocalPath('/', '///')).toBe(true)
+    expect(canonicalLocalPath('///')).toBe('/')
+    expect(findLocalPathKey({ '/work/Proj': 1 }, '/work/proj')).toBeUndefined()
   })
 })

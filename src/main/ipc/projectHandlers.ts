@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { app, dialog } from 'electron'
+import { sameLocalPath } from '@shared/platform'
 import { findSpaceIcon } from '../services/spaceIcon'
 import path from 'path'
 import {
@@ -189,7 +190,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const oldPm = getPmRoot()
     if (!setPmRoot(folderId)) return { ok: false as const }
     const newPm = getPmRoot()
-    if (oldPm && oldPm !== newPm) closeChatDatabase(oldPm)
+    if (oldPm && newPm && !sameLocalPath(oldPm, newPm)) closeChatDatabase(oldPm)
+    else if (oldPm && !newPm) closeChatDatabase(oldPm)
     // The PM watchers move from the old PM root to the new one.
     syncWatchers()
     if (newPm) {

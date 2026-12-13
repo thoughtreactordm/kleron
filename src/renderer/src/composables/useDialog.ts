@@ -1,5 +1,5 @@
 import type { Project } from '@renderer/types'
-import { basename } from 'path-browserify'
+import { pathBasename } from '@shared/platform'
 import { notifyError } from '@renderer/utils/notifyError'
 
 // wraps Electron openFolder IPC for use in components. A dialog that fails to
@@ -14,7 +14,7 @@ export function useDialog(): { openFolder: () => Promise<Project | null> } {
       return null
     }
     if (!path) return null
-    return { path, name: basename(path) }
+    return { path, name: pathBasename(path) }
   }
 
   return { openFolder }

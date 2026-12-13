@@ -11,6 +11,7 @@
 import type { PermissionMode } from './adapters/types'
 import type { ConversationOrigin } from './chatDb'
 import type { ReasoningEffort } from './modelCapabilities'
+import { sameLocalPath } from './platform'
 
 export type SpaceKind = 'project' | 'workspace'
 
@@ -370,8 +371,9 @@ export function localSpaces(entries: readonly SpaceEntry[], kind: SpaceKind): Lo
 
 /** Two locations point at the same place. */
 export function sameLocation(a: SpaceLocation, b: SpaceLocation): boolean {
-  if (a.type !== b.type || a.path !== b.path) return false
-  return a.type !== 'ssh' || (b.type === 'ssh' && a.host === b.host)
+  if (a.type !== b.type) return false
+  if (a.type === 'ssh') return b.type === 'ssh' && a.host === b.host && a.path === b.path
+  return sameLocalPath(a.path, b.path)
 }
 
 /**
@@ -385,7 +387,9 @@ export function liveSpaceId(
 ): string | null {
   if (!projectPath) return null
   const match = (kind: SpaceKind, path: string): SpaceEntry | undefined =>
-    entries.find((e) => e.kind === kind && e.location.type === 'local' && e.location.path === path)
+    entries.find(
+      (e) => e.kind === kind && e.location.type === 'local' && sameLocalPath(e.location.path, path)
+    )
   return (
     ((workspaceFile && match('workspace', workspaceFile)) || match('project', projectPath))?.id ??
     null

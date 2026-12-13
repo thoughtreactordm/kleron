@@ -10,6 +10,7 @@
 // =============================================================================
 
 import path from 'path'
+import { foldPathCase } from '@shared/platform'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { spacesWithPmRoot } from './projectState'
@@ -40,9 +41,17 @@ export class WorkstreamWatcher {
       ignored: /(^|[/\\])\.[^/\\]+\.tmp$/
     })
     const onChange = (changedPath: string): void => {
-      if (path.basename(changedPath) === WORKSTREAMS_FILE) this.emitDebounced()
+      if (foldPathCase(path.basename(changedPath)) === foldPathCase(WORKSTREAMS_FILE)) {
+        this.emitDebounced()
+      }
     }
-    this.watcher.on('add', onChange).on('change', onChange).on('unlink', onChange)
+    this.watcher
+      .on('add', onChange)
+      .on('change', onChange)
+      .on('unlink', onChange)
+      .on('error', (err) =>
+        console.warn('[workstreams:watch] watcher error', { root: projectPath }, err)
+      )
   }
 
   stop(): void {

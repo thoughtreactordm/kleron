@@ -16,7 +16,7 @@
 // stub — see stores/__tests__ conventions.
 // =============================================================================
 
-import { isWindows } from '@shared/platform'
+import { findLocalPathKey, isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -206,11 +206,12 @@ function mutate<T>(fn: (map: ClaimMap) => { result: T; changed: boolean }): T {
  */
 export function claimProject(projectPath: string): boolean {
   const ok = mutate((map) => {
-    const existing = map[projectPath]
+    const key = findLocalPathKey(map, projectPath) ?? projectPath
+    const existing = map[key]
     if (existing && existing.pid !== process.pid && isAlive(existing.pid)) {
       return { result: false, changed: false }
     }
-    map[projectPath] = { pid: process.pid, build: thisBuild, claimedAt: new Date().toISOString() }
+    map[key] = { pid: process.pid, build: thisBuild, claimedAt: new Date().toISOString() }
     return { result: true, changed: true }
   })
   if (ok) onChange?.()
@@ -220,8 +221,9 @@ export function claimProject(projectPath: string): boolean {
 /** Release this process's claim on `projectPath` (no-op if it holds none). */
 export function releaseProject(projectPath: string): void {
   const released = mutate((map) => {
-    if (map[projectPath]?.pid === process.pid) {
-      delete map[projectPath]
+    const key = findLocalPathKey(map, projectPath)
+    if (key && map[key]?.pid === process.pid) {
+      delete map[key]
       return { result: true, changed: true }
     }
     return { result: false, changed: false }
@@ -246,7 +248,9 @@ export function releaseAllForThisProcess(): void {
 
 /** Read-only: the live OTHER instance holding `projectPath`, or null. */
 export function claimHolder(projectPath: string): ClaimHolder | null {
-  const entry = pruned(readMap()).map[projectPath]
+  const { map } = pruned(readMap())
+  const key = findLocalPathKey(map, projectPath)
+  const entry = key ? map[key] : undefined
   if (!entry || entry.pid === process.pid) return null
   return entry.build ? { pid: entry.pid, build: entry.build } : { pid: entry.pid }
 }

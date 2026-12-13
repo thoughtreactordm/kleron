@@ -495,7 +495,7 @@ import type { ColorModePreference } from '@shared/settings/schema'
 import { stepUiScale } from '@shared/settings/defaults'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
-import { basename } from 'path-browserify'
+import { pathBasename } from '@shared/platform'
 import {
   menuSchema,
   isPaletteCommandAction,
@@ -693,7 +693,7 @@ async function handleOpenFolder(): Promise<void> {
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
-  const name = basename(path)
+  const name = pathBasename(path)
   try {
     const opened = await appStore.openProject({ path, name })
     if (!opened.ok) notifyClaimRefused(name, opened.holder)
@@ -706,7 +706,7 @@ async function handleOpenRecentWorkspace(path: string): Promise<void> {
   try {
     await openWorkspaceAt(path)
   } catch (error) {
-    notifyError({ title: `Couldn't open the workspace ${basename(path)}`, error })
+    notifyError({ title: `Couldn't open the workspace ${pathBasename(path)}`, error })
   }
 }
 

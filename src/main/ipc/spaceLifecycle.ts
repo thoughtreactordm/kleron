@@ -33,6 +33,7 @@ import {
 import { claimProject, releaseProject, claimHolder } from '../services/ProjectClaimRegistry'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import type { DiagLevel } from '../../shared/diagnostics'
+import { hasLocalPath } from '@shared/platform'
 import { errorMessage } from '../../shared/errorStrategy'
 import {
   localPath,
@@ -199,7 +200,7 @@ function recordLifecycle(
 
 /** Release a claim unless another live space still holds that folder. */
 export function releaseUnlessLive(root: string): void {
-  if (!getLiveRoots().includes(root)) releaseProject(root)
+  if (!hasLocalPath(getLiveRoots(), root)) releaseProject(root)
 }
 
 /**

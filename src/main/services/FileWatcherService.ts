@@ -1,4 +1,4 @@
-import { isMac } from '@shared/platform'
+import { canonicalLocalPath, isMac } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import chokidar from 'chokidar'
@@ -163,15 +163,19 @@ export class FileWatcherService {
    * watchers, so opening a space or adding a folder never restarts the others.
    */
   start(roots: string[]): void {
-    const desired = new Set(roots)
-    for (const [root, entry] of this.roots) {
-      if (!desired.has(root)) {
+    const desired = new Map<string, string>()
+    for (const root of roots) {
+      const key = canonicalLocalPath(root)
+      if (!desired.has(key)) desired.set(key, root)
+    }
+    for (const [key, entry] of this.roots) {
+      if (!desired.has(key)) {
         this.stopRoot(entry)
-        this.roots.delete(root)
+        this.roots.delete(key)
       }
     }
-    for (const root of desired) {
-      if (!this.roots.has(root)) this.startRoot(root)
+    for (const [key, root] of desired) {
+      if (!this.roots.has(key)) this.startRoot(key, root)
     }
     if (this.roots.size > 0) this.startGitPolling()
     else this.stopGitPolling()
@@ -183,7 +187,7 @@ export class FileWatcherService {
     this.stopGitPolling()
   }
 
-  private startRoot(root: string): void {
+  private startRoot(key: string, root: string): void {
     const entry: RootWatch = {
       root,
       watcher: null,
@@ -195,7 +199,7 @@ export class FileWatcherService {
       pendingStatus: false,
       pollMissed: false
     }
-    this.roots.set(root, entry)
+    this.roots.set(key, entry)
     this.startFileWatcher(entry)
     this.startGitWatcher(entry)
   }

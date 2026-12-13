@@ -10,6 +10,8 @@
 // =============================================================================
 
 import path from 'node:path'
+import { sameLocalPath } from '@shared/platform'
+import { isWithinProjectRoot } from '../util/pathConfinement'
 import type { IPty } from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { getShellSpawnConfig } from '../services/shells'
@@ -424,7 +426,7 @@ export class PreviewServerLifecycle {
    */
   async stopByProjectRoot(projectRoot: string): Promise<void> {
     for (const record of this.records.values()) {
-      if (record.session.projectRoot === projectRoot) {
+      if (record.session.projectRoot && sameLocalPath(record.session.projectRoot, projectRoot)) {
         await this.stop(record.session.id)
       }
     }
@@ -437,10 +439,7 @@ export class PreviewServerLifecycle {
    * it the old folders' dev servers keep running with nothing to show them.
    */
   async stopDevServersOutside(roots: readonly string[]): Promise<void> {
-    const inside = (p: string): boolean =>
-      roots.some(
-        (root) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
-      )
+    const inside = (p: string): boolean => roots.some((root) => isWithinProjectRoot(root, p))
     for (const record of this.records.values()) {
       const { session } = record
       if (session.kind !== 'dev-server' || session.status === 'stopped') continue

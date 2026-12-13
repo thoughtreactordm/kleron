@@ -12,6 +12,7 @@
 // (main-process tests can't transitively import electron-bound modules).
 // =============================================================================
 
+import { findLocalPathKey, sameLocalPath } from '@shared/platform'
 import { store } from '../store'
 import { settingsService } from './SettingsService'
 import { getWorkspace } from './projectState'
@@ -37,9 +38,10 @@ export function persistCurrentWorkspace(ws: Workspace | null = getWorkspace()): 
   if (!pmFolder) return
 
   const map = allWorkspaces()
+  const existingKey = findLocalPathKey(map, pmFolder.path)
   if (ws.folders.length <= 1) {
-    if (map[pmFolder.path]) {
-      delete map[pmFolder.path]
+    if (existingKey) {
+      delete map[existingKey]
       store.set('workspaces', map)
     }
     return
@@ -50,7 +52,7 @@ export function persistCurrentWorkspace(ws: Workspace | null = getWorkspace()): 
       ? ws.folders.find((f) => f.id === ws.activeRepo.folderId)
       : undefined
 
-  map[pmFolder.path] = {
+  map[existingKey ?? pmFolder.path] = {
     name: ws.name,
     folders: ws.folders.map((f) => ({ path: f.path, name: f.name })),
     activeFolderPath: activeFolder ? activeFolder.path : null
@@ -60,7 +62,9 @@ export function persistCurrentWorkspace(ws: Workspace | null = getWorkspace()): 
 
 /** The persisted snapshot for a PM root, or null when none is stored. */
 export function loadPersistedWorkspace(pmRootPath: string): PersistedWorkspace | null {
-  return allWorkspaces()[pmRootPath] ?? null
+  const map = allWorkspaces()
+  const key = findLocalPathKey(map, pmRootPath)
+  return key ? map[key] : null
 }
 
 /**
@@ -90,10 +94,11 @@ export function restorableWorkspace(pmRootPath: string): PersistedWorkspace | nu
  * start opens (and restores) the right anchor.
  */
 export function repointPersistedWorkspace(oldPmRoot: string | null, newPmRoot: string): void {
-  if (oldPmRoot && oldPmRoot !== newPmRoot) {
+  if (oldPmRoot && !sameLocalPath(oldPmRoot, newPmRoot)) {
     const map = allWorkspaces()
-    if (map[oldPmRoot]) {
-      delete map[oldPmRoot]
+    const oldKey = findLocalPathKey(map, oldPmRoot)
+    if (oldKey) {
+      delete map[oldKey]
       store.set('workspaces', map)
     }
   }
@@ -104,8 +109,9 @@ export function repointPersistedWorkspace(oldPmRoot: string | null, newPmRoot: s
 /** Forget a workspace's snapshot (e.g. when its PM root is removed from disk). */
 export function forgetPersistedWorkspace(pmRootPath: string): void {
   const map = allWorkspaces()
-  if (map[pmRootPath]) {
-    delete map[pmRootPath]
+  const key = findLocalPathKey(map, pmRootPath)
+  if (key) {
+    delete map[key]
     store.set('workspaces', map)
   }
 }

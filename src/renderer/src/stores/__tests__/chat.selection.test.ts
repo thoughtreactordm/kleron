@@ -487,4 +487,34 @@ describe('per-conversation composer selection', () => {
 
     expect(chat.selectedAgent?.brand).not.toBe('antigravity')
   })
+
+  it('does not loop IPC writes or clobber selections when no agent CLI or provider is available', async () => {
+    const caps = useCapabilitiesStore()
+    const noneAvailable: CapabilityMap = {
+      'cli.claude': { id: 'cli.claude', available: false, checkedAt: 3 },
+      'cli.cursor': { id: 'cli.cursor', available: false, checkedAt: 3 },
+      'cli.codex': { id: 'cli.codex', available: false, checkedAt: 3 },
+      'cli.kiro': { id: 'cli.kiro', available: false, checkedAt: 3 },
+      'speech.piper': { id: 'speech.piper', available: false, checkedAt: 3 },
+      'speech.whisper': { id: 'speech.whisper', available: false, checkedAt: 3 }
+    }
+
+    chat.currentConversationId = 'conv-no-cli'
+    chat.selectedAgent = catalogAgent('claude-sonnet')
+    ;(h.api.settingsSet as ReturnType<typeof vi.fn>).mockClear()
+    ;(h.api.chatUpdateConversation as ReturnType<typeof vi.fn>).mockClear()
+    ;(h.api.settingsSet as ReturnType<typeof vi.fn>).mockImplementation(async (k, v) => {
+      settings._applyChanged({ ...settings._data, [k]: v })
+    })
+
+    mockDetect(h, noneAvailable)
+    await caps.hydrate()
+    await nextTick()
+    settings._applyChanged({ ...settings._data })
+    await nextTick()
+
+    expect(h.api.settingsSet).not.toHaveBeenCalled()
+    expect(h.api.chatUpdateConversation).not.toHaveBeenCalled()
+    expect(settings.get('chat.lastComposerSelection').agentId).toBe('claude-sonnet')
+  })
 })

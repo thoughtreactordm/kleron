@@ -28,7 +28,7 @@
 // =============================================================================
 
 import path from 'path'
-import { foldPathCase } from '@shared/platform'
+import { foldPathCase, hasLocalPath, sameLocalPath, uniqueLocalPaths } from '@shared/platform'
 import {
   isRealPathWithinRoot,
   isWithinProjectRoot,
@@ -84,6 +84,11 @@ function ownedRoots(ws: Workspace): string[] {
 
 function pmRootOf(ws: Workspace): string | null {
   return ws.folders.find((f) => f.id === ws.pmRootId)?.path ?? null
+}
+
+function hasPmRoot(ws: Workspace, pmRoot: string): boolean {
+  const pm = pmRootOf(ws)
+  return pm !== null && sameLocalPath(pm, pmRoot)
 }
 
 // ── Accessors (the visible space) ───────────────────────────────────────────
@@ -161,9 +166,7 @@ export function getWorkspaceSteer(): string | null {
 
 /** Every root any live space owns in this window, without duplicates. */
 export function getLiveRoots(): string[] {
-  const roots = new Set<string>()
-  for (const ctx of spaces.values()) for (const r of ownedRoots(ctx.workspace)) roots.add(r)
-  return [...roots]
+  return uniqueLocalPaths([...spaces.values()].flatMap((ctx) => ownedRoots(ctx.workspace)))
 }
 
 /**
@@ -176,7 +179,7 @@ export function pmRootOfLiveRoot(root: string): string | null {
     (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
   )
   for (const ctx of ordered) {
-    if (ownedRoots(ctx.workspace).includes(root)) return pmRootOf(ctx.workspace)
+    if (hasLocalPath(ownedRoots(ctx.workspace), root)) return pmRootOf(ctx.workspace)
   }
   return null
 }
@@ -202,7 +205,7 @@ export function getSpacePmRoot(id: SpaceId): string | null {
 
 /** The live space whose PM root is `pmRoot`, if any. */
 export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {
-  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.id
+  for (const ctx of spaces.values()) if (hasPmRoot(ctx.workspace, pmRoot)) return ctx.id
   return null
 }
 
@@ -211,12 +214,12 @@ export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {
  * window owns that folder. Without duplicates.
  */
 export function getLivePmRoots(): string[] {
-  const roots = new Set<string>()
+  const roots: string[] = []
   for (const { workspace } of spaces.values()) {
     const pm = workspace.folders.find((f) => f.id === workspace.pmRootId)
-    if (pm?.available) roots.add(pm.path)
+    if (pm?.available) roots.push(pm.path)
   }
-  return [...roots]
+  return uniqueLocalPaths(roots)
 }
 
 /**
@@ -226,8 +229,8 @@ export function getLivePmRoots(): string[] {
  */
 export function workspaceForPmRoot(pmRoot: string): Workspace | null {
   const visible = getWorkspace()
-  if (visible && pmRootOf(visible) === pmRoot) return visible
-  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) return ctx.workspace
+  if (visible && hasPmRoot(visible, pmRoot)) return visible
+  for (const ctx of spaces.values()) if (hasPmRoot(ctx.workspace, pmRoot)) return ctx.workspace
   return null
 }
 
@@ -235,14 +238,14 @@ export function workspaceForPmRoot(pmRoot: string): Workspace | null {
 export function spacesOwningRoot(root: string): SpaceTag {
   const spaceIds: SpaceId[] = []
   for (const ctx of spaces.values())
-    if (ownedRoots(ctx.workspace).includes(root)) spaceIds.push(ctx.id)
+    if (hasLocalPath(ownedRoots(ctx.workspace), root)) spaceIds.push(ctx.id)
   return { spaceIds }
 }
 
 /** The live spaces whose PM root is `pmRoot`: a kanban, workstream, wiki or prose event's tag. */
 export function spacesWithPmRoot(pmRoot: string): SpaceTag {
   const spaceIds: SpaceId[] = []
-  for (const ctx of spaces.values()) if (pmRootOf(ctx.workspace) === pmRoot) spaceIds.push(ctx.id)
+  for (const ctx of spaces.values()) if (hasPmRoot(ctx.workspace, pmRoot)) spaceIds.push(ctx.id)
   return { spaceIds }
 }
 
@@ -293,12 +296,12 @@ export function closeSpace(id: SpaceId, release: (root: string) => void): string
   if (!ctx) return null
   spaces.delete(id)
   if (visibleId === id) visibleId = null
-  const held = new Set(getLiveRoots())
+  const held = getLiveRoots()
   // Every folder, available or not: a folder this window couldn't claim isn't
   // released by `release` (the registry only drops this process's own claim).
   const roots = [...ctx.workspace.folders.map((f) => f.path)]
   if (ctx.workspace.activeRepo.kind === 'worktree') roots.push(ctx.workspace.activeRepo.path)
-  const released = [...new Set(roots)].filter((r) => !held.has(r))
+  const released = uniqueLocalPaths(roots).filter((r) => !hasLocalPath(held, r))
   for (const root of released) release(root)
   return released
 }
@@ -357,9 +360,9 @@ export function buildRestoredWorkspace(
   }
   if (folders.length === 0) return { workspace: null, unavailable }
   const pmAbs = path.resolve(pmRootPath)
-  const pmFolder = folders.find((f) => path.resolve(f.path) === pmAbs) ?? folders[0]
+  const pmFolder = folders.find((f) => sameLocalPath(f.path, pmAbs)) ?? folders[0]
   const activeFolder = snapshot.activeFolderPath
-    ? folders.find((f) => path.resolve(f.path) === path.resolve(snapshot.activeFolderPath!))
+    ? folders.find((f) => sameLocalPath(f.path, path.resolve(snapshot.activeFolderPath!)))
     : undefined
   const active = activeFolder ?? pmFolder
   return {
@@ -412,7 +415,7 @@ export function loadWorkspaceFile(filePath: string, claim: ClaimFn = () => true)
   }
   if (folders.length === 0) return { workspace: null, unavailable }
   const pmAbs = path.resolve(dir, raw.pmRoot ?? '.')
-  const pmFolder = folders.find((f) => path.resolve(f.path) === pmAbs) ?? folders[0]
+  const pmFolder = folders.find((f) => sameLocalPath(f.path, pmAbs)) ?? folders[0]
   return {
     workspace: {
       id: ulid(),
@@ -512,8 +515,8 @@ export function addFolder(folderPath: string): AddFolderResult {
   const resolved = path.resolve(folderPath)
   for (const f of ws.folders) {
     const existing = path.resolve(f.path)
-    if (resolved === existing) return { ok: false, reason: 'duplicate' }
-    if (resolved.startsWith(existing + path.sep) || existing.startsWith(resolved + path.sep)) {
+    if (sameLocalPath(resolved, existing)) return { ok: false, reason: 'duplicate' }
+    if (isWithinProjectRoot(existing, resolved) || isWithinProjectRoot(resolved, existing)) {
       return { ok: false, reason: 'nested' }
     }
   }

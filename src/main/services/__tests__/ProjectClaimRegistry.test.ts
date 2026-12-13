@@ -136,4 +136,23 @@ describe('ProjectClaimRegistry', () => {
     initProjectClaimRegistry(nested, undefined, 'dev')
     expect(claimProject('/proj/a')).toBe(true)
   })
+
+  it('matches claims across case and separator variants on Windows', () => {
+    const realPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      writeRegistry({
+        'C:\\Users\\steph\\Pictures\\sony': { pid: LIVE_OTHER_PID, claimedAt: 'x' }
+      })
+      expect(isClaimedByOther('c:/users/steph/pictures/SONY/')).toBe(true)
+      expect(claimProject('c:\\Users\\steph\\Pictures\\Sony')).toBe(false)
+
+      expect(claimProject('C:\\Users\\steph\\Workspace\\App')).toBe(true)
+      releaseProject('c:/users/steph/workspace/app/')
+      const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
+      expect(raw['C:\\Users\\steph\\Workspace\\App']).toBeUndefined()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+    }
+  })
 })

@@ -325,6 +325,8 @@ import {
 } from '@renderer/composables/useSpacesStrip'
 import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
 import { dropPin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
+import { sameLocalPath } from '@shared/platform'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -395,7 +397,13 @@ async function openFolder(): Promise<void> {
     }
     // Not the open project when onboarding stopped the open to ask for a mode
     // first, or the user cancelled at the unsaved-editors prompt.
-    if (liveId.value && appStore.currentProject?.path === project.path) emit('enter', liveId.value)
+    if (
+      shownSpaceId.value &&
+      appStore.currentProject &&
+      sameLocalPath(appStore.currentProject.path, project.path)
+    ) {
+      emit('enter', shownSpaceId.value)
+    }
   } catch (err) {
     notifyError({ title: `Couldn't open ${project.name}`, error: err })
   }

@@ -576,4 +576,22 @@ describe('space tags and PM roots for background work (WS35-10)', () => {
     openSpace('c', 'workspace', ws)
     expect(getLivePmRoots()).toEqual([])
   })
+
+  it('rejects case-variant duplicate and nested folders on Windows', () => {
+    const realPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const base = path.resolve('/work/MixedCase')
+      showOnlyFolder(base)
+      expect(addFolder(base.toLowerCase())).toEqual({ ok: false, reason: 'duplicate' })
+      expect(addFolder(path.join(base.toLowerCase(), 'sub'))).toEqual({
+        ok: false,
+        reason: 'nested'
+      })
+      showOnlyFolder(path.parse(base).root)
+      expect(addFolder(base)).toEqual({ ok: false, reason: 'nested' })
+    } finally {
+      Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+    }
+  })
 })
