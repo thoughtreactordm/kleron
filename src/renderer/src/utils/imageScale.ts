@@ -24,6 +24,33 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Draw an image data URL onto a canvas capped at {@link MAX_IMAGE_EDGE} and
+ * encode it as WebP, or PNG where the browser can't produce WebP. Used directly
+ * for SVG, which model providers don't take, so the original is never returned.
+ * Null when the image doesn't decode or has no intrinsic size.
+ */
+export async function rasterizeImageDataUrl(dataUrl: string): Promise<string | null> {
+  try {
+    const img = await loadImage(dataUrl)
+    const { naturalWidth: width, naturalHeight: height } = img
+    if (!width || !height) return null
+    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(width, height))
+    const targetW = Math.max(1, Math.round(width * scale))
+    const targetH = Math.max(1, Math.round(height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = targetW
+    canvas.height = targetH
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, targetW, targetH)
+    return canvas.toDataURL('image/webp', REENCODE_QUALITY)
+  } catch {
+    // An undecodable image: callers decide whether the original is still usable.
+    return null
+  }
+}
+
+/**
  * Downscale + re-encode a raster image data URL. Caps the longest edge at
  * {@link MAX_IMAGE_EDGE} and re-encodes to WebP at {@link REENCODE_QUALITY}.
  * GIFs (possibly animated) are returned unchanged. Falls back to the original
@@ -32,27 +59,11 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 export async function downscaleImageDataUrl(dataUrl: string): Promise<string> {
   if (!dataUrl.startsWith('data:image/')) return dataUrl
   if (dataUrl.startsWith('data:image/gif')) return dataUrl
-  try {
-    const img = await loadImage(dataUrl)
-    const { naturalWidth: width, naturalHeight: height } = img
-    if (!width || !height) return dataUrl
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(width, height))
-    const targetW = Math.max(1, Math.round(width * scale))
-    const targetH = Math.max(1, Math.round(height * scale))
-    const canvas = document.createElement('canvas')
-    canvas.width = targetW
-    canvas.height = targetH
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return dataUrl
-    ctx.drawImage(img, 0, 0, targetW, targetH)
-    const out = canvas.toDataURL('image/webp', REENCODE_QUALITY)
-    // Reject a re-encode that didn't actually help (tiny images) or that the
-    // browser couldn't produce as WebP (falls back to a PNG data URL).
-    if (!out.startsWith('data:image/webp')) return dataUrl
-    return out.length < dataUrl.length ? out : dataUrl
-  } catch {
-    return dataUrl
-  }
+  const out = await rasterizeImageDataUrl(dataUrl)
+  // Reject a re-encode that didn't actually help (tiny images) or that the
+  // browser couldn't produce as WebP (falls back to a PNG data URL).
+  if (!out?.startsWith('data:image/webp')) return dataUrl
+  return out.length < dataUrl.length ? out : dataUrl
 }
 
 /** Extract the media type (e.g. "image/webp") from an image data URI, or null. */
