@@ -35,7 +35,8 @@ import {
   getHighlighter,
   loadShikiLanguage,
   resolveLanguage,
-  currentTheme
+  currentTheme,
+  themeEpoch
 } from '@renderer/utils/shiki'
 
 const props = withDefaults(
@@ -169,7 +170,7 @@ watch(
     props.endLine,
     props.showLineNumbers,
     props.firstLineNumber,
-    currentTheme.value
+    themeEpoch.value
   ],
   () => {
     highlight()

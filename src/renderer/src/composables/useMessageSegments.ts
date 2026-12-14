@@ -4,7 +4,7 @@ import {
   splitStreamingMarkdown,
   type PendingBlockPlaceholder
 } from '@renderer/utils/streamingMarkdown'
-import { currentTheme, grammarEpoch } from '@renderer/utils/shiki'
+import { grammarEpoch, themeEpoch } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
 import {
@@ -634,15 +634,15 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
    * tail — re-runs markdown-it + Shiki; completed parts keep their HTML.
    * Streaming is therefore O(1) per flush rather than O(text parts).
    *
-   * `currentTheme.value` is read as a reactive dependency: a theme switch
-   * (which `syncMarkdownTheme` re-registers under, updating this ref) forces a
-   * recompute, and the per-entry theme check invalidates stale HTML so cached
-   * code blocks re-highlight under the new palette. `grammarEpoch` joins the
+   * `themeEpoch` is read as a reactive dependency: every theme publish (after
+   * `syncMarkdownTheme` re-registers, even under an unchanged theme name)
+   * forces a recompute, and the per-entry theme check invalidates stale HTML so
+   * cached code blocks re-highlight under the new palette. `grammarEpoch` joins the
    * key the same way, so a fence drawn plain while its grammar loaded
    * re-highlights once it lands.
    */
   const renderedTextHtml = computed(() => {
-    const theme = `${currentTheme.value}#${grammarEpoch.value}`
+    const theme = `${themeEpoch.value}#${grammarEpoch.value}`
     const streaming = !!msg.value.streaming
     const map = new Map<TextPart, string>()
     for (const seg of segments.value) {
@@ -675,7 +675,7 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   })
 
   const renderedTextChunks = computed(() => {
-    const theme = `${currentTheme.value}#${grammarEpoch.value}`
+    const theme = `${themeEpoch.value}#${grammarEpoch.value}`
     const streaming = !!msg.value.streaming
     const map = new Map<TextPart, RenderedTextChunk[]>()
     for (const seg of segments.value) {

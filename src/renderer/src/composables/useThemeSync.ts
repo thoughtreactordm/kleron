@@ -20,7 +20,7 @@ import {
   windowChrome,
   type SelectedTheme
 } from '@shared/theme'
-import { syncShikiTheme } from '@renderer/utils/shiki'
+import { loadShikiTheme, publishShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import {
   isLightColorMode,
@@ -138,9 +138,11 @@ async function syncEditorTheme(): Promise<void> {
 
   const tokens = theme.resolved.tokens
   selectEditorTheme({ paletteId, variant, tokens })
-  await syncShikiTheme(paletteId, variant, tokens)
-  // The Shiki theme registration just changed underneath markdown-it.
-  await syncMarkdownTheme()
+  const shikiTheme = await loadShikiTheme(paletteId, variant, tokens)
+  // Re-register markdown-it before publishing: consumers re-render on publish,
+  // and must not cache HTML still drawn with the previous theme.
+  await syncMarkdownTheme(shikiTheme)
+  publishShikiTheme(shikiTheme)
 }
 
 // ── xterm sync ────────────────────────────────────────────────────────────
