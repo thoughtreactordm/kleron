@@ -50,16 +50,6 @@
         label="Panel Spacing"
         description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
       >
-        <template #label>
-          Panel Spacing
-          <UBadge
-            label="Experimental"
-            color="warning"
-            variant="subtle"
-            size="sm"
-            class="ms-1.5 align-middle"
-          />
-        </template>
         <USelect
           v-model="panelSpacing"
           :items="panelSpacingItems"
