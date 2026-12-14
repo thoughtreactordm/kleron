@@ -670,6 +670,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // appearance preference available in every experience mode
   },
   {
+    key: 'theme.systemAccent',
+    label: 'Use System Accent Color',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Take the primary color from your operating system accent color, and follow it when it changes.',
+    group: 'appearance',
+    tier: 'ungated' // appearance preference available in every experience mode
+  },
+  {
     key: 'theme.name',
     label: 'Theme',
     valueType: 'string',

@@ -302,6 +302,8 @@ export interface SettingsSchema {
   'theme.name': string
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
   'theme.colorSource': 'kleron' | 'noctalia'
+  /** Seed the primary color from the operating system's accent color. */
+  'theme.systemAccent': boolean
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */

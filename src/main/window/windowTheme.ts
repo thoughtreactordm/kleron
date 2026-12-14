@@ -14,7 +14,9 @@ import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
 import { withNoctaliaColors } from '@shared/theme/noctalia'
+import { withSystemAccent } from '@shared/theme/systemAccent'
 import { getNoctaliaStatus, onNoctaliaChanged } from '../theme/noctalia'
+import { getSystemAccent, onSystemAccentChanged } from '../theme/systemAccent'
 import { settingsService } from '../services/SettingsService'
 
 export function currentWindowChrome(): WindowChrome {
@@ -27,7 +29,7 @@ export function currentWindowChrome(): WindowChrome {
     mode,
     darkSurface: settingsService.get('theme.darkSurface'),
     overrides: withNoctaliaColors(
-      parseOverrides(settingsService.get('theme.overrides')),
+      withSystemAccent(parseOverrides(settingsService.get('theme.overrides')), getSystemAccent()),
       isLinux() && settingsService.get('theme.colorSource') === 'noctalia'
         ? getNoctaliaStatus().palette
         : null,
@@ -71,4 +73,5 @@ export function installWindowThemeSync(): void {
   settingsService.on('changed', apply)
   nativeTheme.on('updated', apply)
   onNoctaliaChanged(apply)
+  onSystemAccentChanged(apply)
 }

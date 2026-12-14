@@ -1299,6 +1299,12 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: 'i-lucide-sun-moon'
   },
+  {
+    id: 'theme:toggle-system-accent',
+    label: 'Theme: Toggle System Accent Color',
+    category: 'General',
+    icon: 'i-lucide-droplet'
+  },
   ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
     id: themeCommandId(theme.id),
     label: `Theme: ${theme.label}`,

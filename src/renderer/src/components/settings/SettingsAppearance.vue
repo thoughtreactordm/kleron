@@ -25,6 +25,15 @@
 
       <UFormField
         v-if="!syncingNoctalia"
+        v-show="vis('theme.systemAccent')"
+        :label="label('theme.systemAccent')"
+        :description="systemAccentDescription"
+      >
+        <USwitch v-model="useSystemAccent" />
+      </UFormField>
+
+      <UFormField
+        v-if="!syncingNoctalia"
         v-show="vis('theme.name')"
         :label="label('theme.name')"
         class="settings-row-stacked"
@@ -96,7 +105,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
 import { panelGapPx, type DarkSurface } from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
-import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { currentTheme, resolvedColorMode, systemAccent } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
@@ -139,6 +148,13 @@ const darkSurfaceDescription = computed(() =>
     : isLightAppearance.value
       ? 'A dark-mode refinement — it applies again when you switch to dark.'
       : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'
+)
+
+const useSystemAccent = settingModel('theme.systemAccent')
+const systemAccentDescription = computed(() =>
+  useSystemAccent.value && !systemAccent.value
+    ? "Your system doesn't report an accent color, so the theme's primary color stays."
+    : desc('theme.systemAccent')
 )
 
 const colorMode = settingModel('appearance.colorMode')

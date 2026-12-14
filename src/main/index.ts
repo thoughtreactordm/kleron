@@ -110,6 +110,7 @@ import {
 import { HIDDEN_FLAG } from './platform'
 import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
+import { installSystemAccentSync, stopSystemAccentSync } from './theme/systemAccent'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import {
@@ -259,6 +260,7 @@ app.whenReady().then(() => {
   settingsService.load()
   settingsService.watchFile()
   installNoctaliaThemeSync()
+  installSystemAccentSync()
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
@@ -434,6 +436,7 @@ app.on('before-quit', () => {
   // swept into the OS trash at next launch.
   void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
+  stopSystemAccentSync()
   settingsService.stopWatching()
   disposeLspWatchers()
   languageServerManager.shutdownAll()

@@ -29,12 +29,16 @@ import {
 } from '@renderer/codemirror/theme/selection'
 import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
+import { withSystemAccent } from '@shared/theme/systemAccent'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
 import { hairlinePx } from '@renderer/composables/useTabJoin'
 
 /** Desktop palette snapshot shared by theme application and the Appearance control. */
 export const noctaliaStatus = shallowRef<NoctaliaStatus | null>(null)
+
+/** The OS accent while `theme.systemAccent` is on; null when off or not reported. */
+export const systemAccent = shallowRef<string | null>(null)
 
 /**
  * Last resolved light/dark after settings + OS. Components that need to branch
@@ -230,6 +234,34 @@ export function useThemeSync(): void {
     })
   }
 
+  // Held like the Noctalia palette: repainting before main reports the accent
+  // would flash the theme's own primary over the cached vars.
+  const systemAccentPending = ref(true)
+  {
+    let disposed = false
+    let receivedUpdate = false
+    const unsubscribe = window.api.onSystemAccentChanged((accent) => {
+      receivedUpdate = true
+      systemAccentPending.value = false
+      systemAccent.value = accent
+    })
+    window.api
+      .systemAccent()
+      .then((accent) => {
+        if (disposed || receivedUpdate) return
+        systemAccentPending.value = false
+        systemAccent.value = accent
+      })
+      .catch((error) => {
+        systemAccentPending.value = false
+        if (!disposed) notifyError({ title: 'Could not read the system accent color', error })
+      })
+    onScopeDispose(() => {
+      disposed = true
+      unsubscribe()
+    })
+  }
+
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   /*
@@ -253,13 +285,15 @@ export function useThemeSync(): void {
 
   function repaint(): void {
     if (noctaliaPending.value && settings.get('theme.colorSource') === 'noctalia') return
+    if (systemAccentPending.value && settings.get('theme.systemAccent')) return
     currentTheme.value = selectTheme({
       themeId: settings.get('theme.name'),
       mode: resolvedColorMode.value,
       darkSurface: settings.get('theme.darkSurface'),
       // One validation gate between whatever is on disk and the resolver.
+      // Noctalia goes last: while syncing, it owns every color, primary included.
       overrides: withNoctaliaColors(
-        parseOverrides(settings.get('theme.overrides')),
+        withSystemAccent(parseOverrides(settings.get('theme.overrides')), systemAccent.value),
         isLinux() && settings.get('theme.colorSource') === 'noctalia'
           ? (noctaliaStatus.value?.palette ?? null)
           : null,
@@ -319,6 +353,8 @@ export function useThemeSync(): void {
       settings.get('theme.colorSource'),
       noctaliaStatus.value?.palette,
       noctaliaPending.value,
+      systemAccent.value,
+      systemAccentPending.value,
       settings.get('theme.darkSurface'),
       settings.get('theme.overrides'),
       reducedMotion.value

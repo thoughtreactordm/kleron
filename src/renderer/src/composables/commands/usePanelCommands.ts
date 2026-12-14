@@ -189,6 +189,10 @@ export function usePanelCommands(): void {
     const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
     void settingsStore.set('appearance.colorMode', next)
   })
+  registerAction(
+    'theme:toggle-system-accent',
+    () => void settingsStore.set('theme.systemAccent', !settingsStore.get('theme.systemAccent'))
+  )
   for (const theme of BUILT_IN_THEMES) {
     registerAction(themeCommandId(theme.id), () => void settingsStore.set('theme.name', theme.id))
   }

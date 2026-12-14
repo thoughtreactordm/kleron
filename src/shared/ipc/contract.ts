@@ -485,6 +485,7 @@ export interface IpcInvokeMap {
   'theme:noctaliaStatus': () => NoctaliaStatus
   'theme:noctaliaRetry': () => NoctaliaStatus
   'theme:noctaliaSetup': (version: NoctaliaVersion) => NoctaliaSetupResult
+  'theme:systemAccent': () => string | null
   'storage:usage': () => StorageUsage
   'storage:chatDetail': (hash: string) => ChatDbDetail
 
@@ -1147,6 +1148,7 @@ export interface IpcEventMap {
   'settings:openFile': (filePath: string, content: string) => void
   'secrets:changed': (status: SecretsStatus) => void
   'theme:noctaliaChanged': (status: NoctaliaStatus) => void
+  'theme:systemAccentChanged': (accent: string | null) => void
   // chat
   /** One event, or a batch flushed together. */
   'parser:event': (data: StreamEvent | StreamEvent[]) => void
