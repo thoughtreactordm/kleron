@@ -112,6 +112,13 @@ export function parseAgyUsage(raw: unknown): ProviderUsageWindow[] | null {
   const data = commandData(raw, 'usage')
   if (!data || !Array.isArray(data.groups)) return null
   const windows: ProviderUsageWindow[] = []
+  // Antigravity's own pool is the first one naming Gemini (else the first
+  // listed): the bottom bar headlines it, not the Claude and GPT pool.
+  const geminiIndex = data.groups.findIndex(
+    (group) =>
+      isRecord(group) && typeof group.name === 'string' && nameTokens(group.name).includes('gemini')
+  )
+  const primaryIndex = Math.max(0, geminiIndex)
   data.groups.forEach((group, groupIndex) => {
     if (!isRecord(group) || !Array.isArray(group.buckets)) return
     const pool = typeof group.name === 'string' ? group.name.trim() : ''
@@ -142,7 +149,8 @@ export function parseAgyUsage(raw: unknown): ProviderUsageWindow[] | null {
         resetsAt: unused ? null : reset,
         windowMinutes,
         ...(pool && { pool }),
-        ...(appliesTo.length > 0 && { appliesTo })
+        ...(appliesTo.length > 0 && { appliesTo }),
+        ...(groupIndex === primaryIndex && { primary: true })
       })
     }
   })

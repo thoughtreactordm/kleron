@@ -177,7 +177,7 @@ describe('parseAgyUsage', () => {
     expect(windowsAsOf(windows, NOW)[0].resetsAt).toBeNull()
   })
 
-  it('scopes model windows to the matching pool and picks headline windows by pressure', () => {
+  it('scopes model windows to the matching pool and headlines the Gemini pool', () => {
     const windows = parseAgyUsage(USAGE_REPLY)!
     expect(windowsForModel(windows, 'gemini-4-neon').map((w) => w.id)).toEqual([
       'gemini-weekly',
@@ -187,9 +187,20 @@ describe('parseAgyUsage', () => {
       '3p-weekly',
       '3p-5h'
     ])
-    // Headline picks the highest-pressure session (5h) and long (7d) windows.
+    // The fuller Claude and GPT weekly cap must not stand in for the Gemini one.
     const headline = headlineWindows(windows)
-    expect([headline.session?.id, headline.long?.id]).toEqual(['gemini-5h', '3p-weekly'])
+    expect([headline.session?.id, headline.long?.id]).toEqual(['gemini-5h', 'gemini-weekly'])
+  })
+
+  it('flags the Gemini pool as primary even when it is not listed first', () => {
+    const groups = USAGE_REPLY.command.data.groups
+    const reply = {
+      command: { name: 'usage', data: { groups: [groups[1], groups[0]] } }
+    }
+    const primary = parseAgyUsage(reply)!
+      .filter((w) => w.primary)
+      .map((w) => w.id)
+    expect(primary.sort()).toEqual(['gemini-5h', 'gemini-weekly'])
   })
 
   it('returns null for unrecognised payloads instead of fabricating 0%', () => {
