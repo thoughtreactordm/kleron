@@ -18,6 +18,7 @@ import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
+import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
@@ -301,7 +302,7 @@ export interface SettingsSchema {
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
-  'theme.colorSource': 'kleron' | 'noctalia'
+  'theme.colorSource': ThemeColorSource
   /** Seed the primary color from the operating system's accent color. */
   'theme.systemAccent': boolean
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */

@@ -38,6 +38,7 @@ export const settingsApi = {
   noctaliaStatus: () => invokeIpc('theme:noctaliaStatus'),
   noctaliaRetry: () => invokeIpc('theme:noctaliaRetry'),
   noctaliaSetup: (version: NoctaliaVersion) => invokeIpc('theme:noctaliaSetup', version),
+  matugenSetup: () => invokeIpc('theme:matugenSetup'),
   onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void): (() => void) =>
     onIpc('theme:noctaliaChanged', callback),
   systemAccent: () => invokeIpc('theme:systemAccent'),

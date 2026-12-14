@@ -1271,7 +1271,7 @@ const WIDGET_SEEDS: CommandSeed[] = [
 const APPEARANCE_SEEDS: CommandSeed[] = [
   {
     id: 'settings:open-noctalia',
-    label: 'Settings: Noctalia Theme Sync',
+    label: 'Settings: Desktop Color Sync (Noctalia, matugen, KDE, Omarchy)',
     category: 'General',
     icon: 'i-lucide-palette'
   },

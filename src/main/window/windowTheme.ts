@@ -9,11 +9,11 @@
  * Reduced motion is irrelevant to colour and is not read here.
  */
 
-import { isMac, isLinux } from '@shared/platform'
+import { isMac } from '@shared/platform'
 import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
-import { withNoctaliaColors } from '@shared/theme/noctalia'
+import { syncsDesktopPalette, withNoctaliaColors } from '@shared/theme/noctalia'
 import { withSystemAccent } from '@shared/theme/systemAccent'
 import { getNoctaliaStatus, onNoctaliaChanged } from '../theme/noctalia'
 import { getSystemAccent, onSystemAccentChanged } from '../theme/systemAccent'
@@ -30,7 +30,7 @@ export function currentWindowChrome(): WindowChrome {
     darkSurface: settingsService.get('theme.darkSurface'),
     overrides: withNoctaliaColors(
       withSystemAccent(parseOverrides(settingsService.get('theme.overrides')), getSystemAccent()),
-      isLinux() && settingsService.get('theme.colorSource') === 'noctalia'
+      syncsDesktopPalette(settingsService.get('theme.colorSource'))
         ? getNoctaliaStatus().palette
         : null,
       mode

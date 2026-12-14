@@ -24,7 +24,7 @@
       </UFormField>
 
       <UFormField
-        v-if="!syncingNoctalia"
+        v-if="!syncingDesktop"
         v-show="vis('theme.systemAccent')"
         :label="label('theme.systemAccent')"
         :description="systemAccentDescription"
@@ -33,7 +33,7 @@
       </UFormField>
 
       <UFormField
-        v-if="!syncingNoctalia"
+        v-if="!syncingDesktop"
         v-show="vis('theme.name')"
         :label="label('theme.name')"
         class="settings-row-stacked"
@@ -46,8 +46,8 @@
         v-show="vis('theme.overrides')"
         :label="label('theme.overrides')"
         :description="
-          syncingNoctalia
-            ? 'Noctalia supplies colors; other overrides still apply.'
+          syncingDesktop
+            ? 'Your desktop supplies colors; other overrides still apply.'
             : 'Change any color, surface, text weight, font, radius or timing over the selected theme. Contrast is checked against WCAG 2.1 AA as you edit.'
         "
       >
@@ -68,7 +68,7 @@
       </UFormField>
 
       <UFormField
-        v-if="!syncingNoctalia"
+        v-if="!syncingDesktop"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
         :description="darkSurfaceDescription"
@@ -77,7 +77,7 @@
           v-model="darkSurface"
           :items="DARK_SURFACE_ITEMS"
           value-key="value"
-          :disabled="isLightAppearance || syncingNoctalia"
+          :disabled="isLightAppearance || syncingDesktop"
           class="w-48"
         />
       </UFormField>
@@ -100,6 +100,7 @@
 
 <script setup lang="ts">
 import { isLinux } from '@shared/platform'
+import { syncsDesktopPalette } from '@shared/theme/noctalia'
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
@@ -120,9 +121,7 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
-const syncingNoctalia = computed(
-  () => isLinux() && settingsStore.get('theme.colorSource') === 'noctalia'
-)
+const syncingDesktop = computed(() => syncsDesktopPalette(settingsStore.get('theme.colorSource')))
 const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
 
 const COLOR_MODE_ITEMS = [
@@ -143,8 +142,8 @@ const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({
 }))
 
 const darkSurfaceDescription = computed(() =>
-  syncingNoctalia.value
-    ? 'Noctalia controls background colors while sync is enabled.'
+  syncingDesktop.value
+    ? 'Your desktop controls background colors while sync is enabled.'
     : isLightAppearance.value
       ? 'A dark-mode refinement — it applies again when you switch to dark.'
       : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'

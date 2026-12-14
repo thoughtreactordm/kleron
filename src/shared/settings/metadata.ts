@@ -7,6 +7,7 @@ import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
 import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
+import { THEME_COLOR_SOURCES } from '../theme/noctalia'
 import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
@@ -664,9 +665,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Color Source',
     valueType: 'string',
     default: 'kleron',
-    description: 'Use Kleron colors or sync the Noctalia desktop palette on Linux.',
+    description:
+      'Use Kleron colors, or sync the desktop palette from Noctalia, matugen, KDE or Omarchy on Linux.',
     group: 'appearance',
-    enum: ['kleron', 'noctalia'],
+    enum: [...THEME_COLOR_SOURCES],
     tier: 'ungated' // appearance preference available in every experience mode
   },
   {

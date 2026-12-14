@@ -3,7 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'smol-toml'
-import { detectNoctaliaVersion, registerNoctaliaTemplate, setupNoctalia } from './noctaliaSetup'
+import {
+  detectNoctaliaVersion,
+  registerNoctaliaTemplate,
+  setupMatugen,
+  setupNoctalia
+} from './noctaliaSetup'
 
 let root: string
 beforeEach(() => {
@@ -11,6 +16,30 @@ beforeEach(() => {
 })
 afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
+})
+
+describe('matugen setup', () => {
+  it('registers the shared template beside existing matugen templates', () => {
+    const configPath = path.join(root, 'config.toml')
+    fs.writeFileSync(
+      configPath,
+      '[config]\n\n[templates.gtk]\ninput_path = "a"\noutput_path = "b"\n'
+    )
+    const palette = path.join(root, 'state', 'matugen-palette.json')
+    setupMatugen(root, palette)
+    const templates = parse(fs.readFileSync(configPath, 'utf8')).templates as Record<
+      string,
+      unknown
+    >
+    expect(templates.gtk).toEqual({ input_path: 'a', output_path: 'b' })
+    expect(templates.kleron).toEqual({
+      input_path: path.join(root, 'templates', 'kleron.json'),
+      output_path: palette
+    })
+    expect(fs.readFileSync(path.join(root, 'templates', 'kleron.json'), 'utf8')).toContain(
+      '{{colors.primary.dark.hex}}'
+    )
+  })
 })
 
 describe('Noctalia setup', () => {

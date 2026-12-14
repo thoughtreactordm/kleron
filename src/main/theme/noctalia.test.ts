@@ -43,13 +43,13 @@ describe.skipIf(process.platform !== 'linux')('live Noctalia import', () => {
 
     fs.writeFileSync(`${target}.tmp`, palette('#abcdef'))
     fs.renameSync(`${target}.tmp`, target)
-    await vi.waitFor(() => expect(getNoctaliaStatus().palette?.dark.primary).toBe('#abcdef'), {
+    await vi.waitFor(() => expect(getNoctaliaStatus().palette?.dark?.primary).toBe('#abcdef'), {
       timeout: 3000
     })
 
     fs.writeFileSync(target, '{"version":')
     await vi.waitFor(() => expect(getNoctaliaStatus().state).toBe('error'), { timeout: 3000 })
-    expect(getNoctaliaStatus().palette?.dark.primary).toBe('#abcdef')
+    expect(getNoctaliaStatus().palette?.dark?.primary).toBe('#abcdef')
 
     host.source = 'kleron'
     settings.emit('changed')
@@ -59,6 +59,6 @@ describe.skipIf(process.platform !== 'linux')('live Noctalia import', () => {
     host.source = 'noctalia'
     settings.emit('changed')
     expect(getNoctaliaStatus().state).toBe('synced')
-    expect(getNoctaliaStatus().palette?.light.surface).toBe('#eeeeee')
+    expect(getNoctaliaStatus().palette?.light?.surface).toBe('#eeeeee')
   })
 })

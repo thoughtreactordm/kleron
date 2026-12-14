@@ -28,7 +28,11 @@ import {
   selectEditorTheme
 } from '@renderer/codemirror/theme/selection'
 import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
-import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
+import {
+  syncsDesktopPalette,
+  withNoctaliaColors,
+  type NoctaliaStatus
+} from '@shared/theme/noctalia'
 import { withSystemAccent } from '@shared/theme/systemAccent'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
@@ -211,7 +215,7 @@ export function useThemeSync(): void {
       noctaliaPending.value = false
       noctaliaStatus.value = status
       if (status.state === 'error' && status.message !== lastError) {
-        notifyError({ title: 'Noctalia theme sync failed', description: status.message })
+        notifyError({ title: 'Desktop color sync failed', description: status.message })
       }
       lastError = status.state === 'error' ? status.message : ''
     }
@@ -226,7 +230,7 @@ export function useThemeSync(): void {
       })
       .catch((error) => {
         noctaliaPending.value = false
-        if (!disposed) notifyError({ title: 'Could not read Noctalia theme status', error })
+        if (!disposed) notifyError({ title: 'Could not read desktop color sync status', error })
       })
     onScopeDispose(() => {
       disposed = true
@@ -284,7 +288,7 @@ export function useThemeSync(): void {
   )
 
   function repaint(): void {
-    if (noctaliaPending.value && settings.get('theme.colorSource') === 'noctalia') return
+    if (noctaliaPending.value && syncsDesktopPalette(settings.get('theme.colorSource'))) return
     if (systemAccentPending.value && settings.get('theme.systemAccent')) return
     currentTheme.value = selectTheme({
       themeId: settings.get('theme.name'),
@@ -294,7 +298,7 @@ export function useThemeSync(): void {
       // Noctalia goes last: while syncing, it owns every color, primary included.
       overrides: withNoctaliaColors(
         withSystemAccent(parseOverrides(settings.get('theme.overrides')), systemAccent.value),
-        isLinux() && settings.get('theme.colorSource') === 'noctalia'
+        syncsDesktopPalette(settings.get('theme.colorSource'))
           ? (noctaliaStatus.value?.palette ?? null)
           : null,
         resolvedColorMode.value

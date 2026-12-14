@@ -485,6 +485,7 @@ export interface IpcInvokeMap {
   'theme:noctaliaStatus': () => NoctaliaStatus
   'theme:noctaliaRetry': () => NoctaliaStatus
   'theme:noctaliaSetup': (version: NoctaliaVersion) => NoctaliaSetupResult
+  'theme:matugenSetup': () => { message: string }
   'theme:systemAccent': () => string | null
   'storage:usage': () => StorageUsage
   'storage:chatDetail': (hash: string) => ChatDbDetail
