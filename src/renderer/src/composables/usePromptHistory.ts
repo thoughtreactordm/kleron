@@ -55,28 +55,39 @@ function isOnVisualEdgeLine(
     mirror.style[prop] = style[prop]
   }
 
-  const startMarker = document.createElement('span')
-  startMarker.textContent = '\u200b'
-  const caretMarker = document.createElement('span')
-  caretMarker.textContent = '\u200b'
-  const endMarker = document.createElement('span')
-  endMarker.textContent = '\u200b'
-
-  mirror.append(
-    startMarker,
-    document.createTextNode(text.slice(0, offset)),
-    caretMarker,
-    document.createTextNode(text.slice(offset)),
-    endMarker
-  )
-
+  // One untouched text node, measured with Ranges. Marker elements spliced in at
+  // the caret change the wrapping they measure: a zero-width space is a break
+  // opportunity, so mid-word it pulled the word's head back onto the line above
+  // and a caret on the second visual line read as the first.
+  const node = document.createTextNode(text)
+  mirror.append(node)
   document.body.appendChild(mirror)
   try {
-    const edgeTop = direction === 'up' ? startMarker.offsetTop : endMarker.offsetTop
-    return Math.abs(caretMarker.offsetTop - edgeTop) <= 2
+    const caretTop = charTop(node, offset)
+    const edgeTop = charTop(node, direction === 'up' ? 0 : text.length)
+    if (caretTop === null || edgeTop === null) return null
+    return Math.abs(caretTop - edgeTop) <= 2
   } finally {
     mirror.remove()
   }
+}
+
+/**
+ * Top of the visual line the caret at `offset` sits on, read from the character
+ * after it. That matches the textarea, which draws a caret at a soft wrap at the
+ * start of the next line. At the end of the text, or before a newline (which
+ * has no box of its own), the character before the caret stands in.
+ */
+function charTop(node: Text, offset: number): number | null {
+  const text = node.data
+  const range = document.createRange()
+  const at = (start: number): number | null => {
+    if (start < 0 || start >= text.length || text[start] === '\n') return null
+    range.setStart(node, start)
+    range.setEnd(node, start + 1)
+    return range.getClientRects()[0]?.top ?? null
+  }
+  return at(offset) ?? at(offset - 1)
 }
 
 /**
