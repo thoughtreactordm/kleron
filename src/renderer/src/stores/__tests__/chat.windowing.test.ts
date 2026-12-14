@@ -53,7 +53,9 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     ;(h.api.storeGet as Mock).mockResolvedValue('conv-test')
     ;(h.api.chatGetConversation as Mock).mockResolvedValue({ id: 'conv-test' })
     let finish!: (page: unknown) => void
-    ;(h.api.chatGetMessages as Mock).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    ;(h.api.chatGetMessages as Mock).mockReturnValueOnce(
+      new Promise((resolve) => (finish = resolve))
+    )
     const boot = chat.init()
     await vi.waitFor(() => expect(chat.isHydratingFor('conv-test')).toBe(true))
     const panel = chat.hydrateConversation('conv-test')
