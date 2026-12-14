@@ -489,24 +489,20 @@
           aria-label="Message"
           variant="subtle"
           class="w-full"
-          :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
+          :ui="{ base: ['ps-11', dictation.isEnabled() ? 'pe-20' : 'pe-12'] }"
           :disabled="chatStore.isReplayingHistory || convReadOnly"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
+          <template #leading>
+            <AttachPicker
+              :conversation-id="effectiveConvId"
+              :disabled="chatStore.isReplayingHistory || convReadOnly"
+              @browse="openFilePicker"
+            />
+          </template>
           <template #trailing>
             <div class="flex items-center gap-1">
-              <UTooltip text="Attach files">
-                <UButton
-                  icon="i-lucide-paperclip"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :disabled="chatStore.isReplayingHistory || convReadOnly"
-                  aria-label="Attach files"
-                  @click="openFilePicker"
-                />
-              </UTooltip>
               <UTooltip
                 v-if="dictation.isEnabled()"
                 :text="micTitle"
@@ -644,6 +640,7 @@ import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
+import AttachPicker from '@renderer/components/chat/AttachPicker.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
