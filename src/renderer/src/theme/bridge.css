@@ -184,13 +184,21 @@
    * Tab corners and their flares share one radius: a step up the ladder from
    * the base, so they sit between the controls and the card. Capped so a large
    * base radius cannot round a 32px tab into a pill, or push a flare past the
-   * next tab's padding into its label. The flare side, r + min(r, 1px), covers
-   * the tab's 1px side border, and min() makes the flare vanish at radius 0
-   * (spaced-panels §9.4). On :root, not the dock, so tab joins elsewhere (the
-   * top menu, portaled sheets) inherit them.
+   * next tab's padding into its label. The flare side, r + min(r, hairline),
+   * covers the tab's 1px side border, and min() makes the flare vanish at
+   * radius 0 (spaced-panels §9.4). On :root, not the dock, so tab joins
+   * elsewhere (the top menu, portaled sheets) inherit them.
+   *
+   * `--kleron-hairline` is one rendered 1px border in CSS px, kept in step
+   * with the device pixel ratio by useThemeSync (0.8px at 125%). Tab chrome
+   * offsets that must land on a border use it rather than a literal 1px,
+   * which is 1.25 device px at 125% while the border snaps to 1.
    */
+  --kleron-hairline: 1px;
   --kleron-tab-radius: min(var(--radius-lg), 10px);
-  --kleron-flare-size: calc(var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px));
+  --kleron-flare-size: calc(
+    var(--kleron-tab-radius) + min(var(--kleron-tab-radius), var(--kleron-hairline))
+  );
 
   /*
    * Type scale, on Tailwind's ratios against its 1rem `--text-base`. Tailwind's

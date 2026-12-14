@@ -1,6 +1,6 @@
 import { isLinux } from '@shared/platform'
 import { watch, onScopeDispose, ref, shallowRef } from 'vue'
-import { useColorMode, useMediaQuery, useThrottleFn } from '@vueuse/core'
+import { useColorMode, useDevicePixelRatio, useMediaQuery, useThrottleFn } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
@@ -31,6 +31,7 @@ import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
+import { hairlinePx } from '@renderer/composables/useTabJoin'
 
 /** Desktop palette snapshot shared by theme application and the Appearance control. */
 export const noctaliaStatus = shallowRef<NoctaliaStatus | null>(null)
@@ -335,6 +336,25 @@ export function useThemeSync(): void {
   watch(
     () => settings.get('appearance.terminalAnsiPalette'),
     () => syncXtermTheme()
+  )
+
+  // ── Device hairline ─────────────────────────────────────────────────────
+  //
+  // `--kleron-hairline` is one rendered border stroke in CSS px (`hairlinePx`):
+  // 1px at 100%/200%, 0.8px at 125%, 0.667px at 150%. Chromium snaps border
+  // widths to whole device pixels but not offsets, so the tab chrome's
+  // translates, insets and margins use this unit to land on the borders they
+  // cover at fractional OS scales and UI Scale zoom steps. Rounded up at the
+  // fourth decimal so a doubled hairline used as a border width (0.6666… × 2 at
+  // 150%) cannot land a hair under two device pixels and floor to one.
+  const { pixelRatio } = useDevicePixelRatio()
+  watch(
+    pixelRatio,
+    (dpr) => {
+      const hairline = Math.ceil(hairlinePx(dpr) * 1e4) / 1e4
+      document.documentElement.style.setProperty('--kleron-hairline', `${hairline}px`)
+    },
+    { immediate: true }
   )
 
   // UI scale (`appearance.uiScale`) is not applied here: it is the window's

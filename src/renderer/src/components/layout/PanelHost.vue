@@ -731,7 +731,9 @@ onBeforeUnmount(() => {
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 36px;
   --dv-tab-font-size: 12px;
-  --dv-tab-margin: 3px 1px 1px;
+  /* The panel-facing side is one hairline: with the strip's two-hairline
+     shift it puts the tab exactly one rendered border over the line. */
+  --dv-tab-margin: 3px 1px var(--kleron-hairline);
   --dv-border-radius: 0px;
   --dv-overlay-z-index: 40;
   --dv-active-sash-transition-duration: 0.1s;
@@ -787,7 +789,6 @@ onBeforeUnmount(() => {
      sets min-height — so a panel's min-content (an untruncated label) would
      widen the content past the group and clip its right edge. */
   min-width: 0;
-  transition: border-color 120ms ease-out;
 }
 
 .dockview-theme-kleron .dv-tabs-and-actions-container {
@@ -819,13 +820,15 @@ onBeforeUnmount(() => {
 /* Corners, open side and margin come from the strip geometry table below.
    Padding glides, so the active tab's (and its neighbour's) wider end
    padding slides the strip into place on a switch instead of jumping. */
+/* Background and border colour switch instantly. The flares and inner stroke
+   are pseudo-elements that appear at full strength the moment a tab turns
+   active, so a fading background let the strip line show through the new tab's
+   foot (and a fading border trailed its flares) for the length of the fade. */
 .dockview-theme-kleron .dv-tab {
   border-radius: var(--kleron-tab-corners);
   transition:
-    background-color 120ms ease-out,
     color 120ms ease-out,
     box-shadow 120ms ease-out,
-    border-color 120ms ease-out,
     padding var(--dv-transition-duration) ease-out;
 }
 
@@ -1008,8 +1011,8 @@ onBeforeUnmount(() => {
    `translate`, so focusing a group causes zero layout shift. Mixing two opaque
    tokens keeps the stroke opaque, so flares and outlines meet cleanly. */
 .dockview-theme-kleron .dv-groupview.dv-active-group:not(.dv-edge-collapsed) {
-  --kleron-chrome-w: 2px;
-  --kleron-flare-drop: -1px;
+  --kleron-chrome-w: calc(2 * var(--kleron-hairline));
+  --kleron-flare-drop: calc(-1 * var(--kleron-hairline));
   --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 28%, var(--kleron-border-base));
 }
 .dockview-theme-kleron
@@ -1043,27 +1046,35 @@ onBeforeUnmount(() => {
 /* The root carries the top-strip values, so a tab outside any group (a     */
 /* drag ghost) still resolves. Physical values throughout: vertical rails   */
 /* set writing-mode on the tabs container, and these must not rotate.       */
+/* Every offset that has to meet a border is a multiple of                  */
+/* `--kleron-hairline` (one rendered border, bridge.css), not a literal px: */
+/* borders snap to whole device pixels and offsets don't, so at 125% a 1px  */
+/* offset (1.25 device px) misses the 1-device-px line it should cover.     */
 
 .dockview-theme-kleron,
 .dockview-theme-kleron .dv-groupview {
-  --kleron-chrome-w: 1px;
+  --kleron-chrome-w: var(--kleron-hairline);
   --kleron-flare-drop: 0px;
-  --kleron-tab-inner-r: max(0px, calc(var(--kleron-tab-radius) - 1px));
+  --kleron-tab-inner-r: max(0px, calc(var(--kleron-tab-radius) - var(--kleron-hairline)));
   --kleron-flare-size: calc(
     var(--kleron-tab-radius) + min(var(--kleron-tab-radius), var(--kleron-chrome-w))
   );
-  /* Always anchored 1px into the tab's border box (`-(r + 1px)` from padding),
-     so a 2px active flare (`r + 2px` wide) grows 1px inward to cover the inner
-     tab overlay while keeping the exact `-r` outer reach. */
-  --kleron-flare-out: calc(-1 * (var(--kleron-tab-radius) + min(var(--kleron-tab-radius), 1px)));
-  /* Fixed 2px overlap paired with 1px panel-facing tab margin: tabs still end
-     1px over the content border, while `.dv-tabs-container`'s clip leaves 1px
-     of headroom below the active tab for the zero-shift inner stroke overlay. */
-  --kleron-strip-shift: 0 2px;
+  /* Always anchored one hairline into the tab's border box (`-(r + hl)` from
+     padding), so a two-hairline active flare (`r + 2hl` wide) grows one
+     hairline inward to cover the inner tab overlay while keeping the exact
+     `-r` outer reach. */
+  --kleron-flare-out: calc(
+    -1 * (var(--kleron-tab-radius) + min(var(--kleron-tab-radius), var(--kleron-hairline)))
+  );
+  /* A two-hairline overlap paired with the one-hairline panel-facing tab
+     margin: tabs end one border over the content line, while
+     `.dv-tabs-container`'s clip leaves one hairline of headroom below the
+     active tab for the zero-shift inner stroke overlay. */
+  --kleron-strip-shift: 0 calc(2 * var(--kleron-hairline));
   --kleron-strip-line: 1px 0 0;
   --kleron-tab-border: 1px 1px 0;
   --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
-  --kleron-tab-inner-inset: 0 0 -1px 0;
+  --kleron-tab-inner-inset: 0 0 calc(-1 * var(--kleron-hairline)) 0;
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome) var(--ui-bg)
     var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: var(--kleron-tab-inner-r) var(--kleron-tab-inner-r) 0 0;
@@ -1076,12 +1087,12 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-bottom {
-  --dv-tab-margin: 1px 1px 3px;
-  --kleron-strip-shift: 0 -2px;
+  --dv-tab-margin: var(--kleron-hairline) 1px 3px;
+  --kleron-strip-shift: 0 calc(-2 * var(--kleron-hairline));
   --kleron-strip-line: 0 0 1px;
   --kleron-tab-border: 0 1px 1px;
   --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
-  --kleron-tab-inner-inset: -1px 0 0 0;
+  --kleron-tab-inner-inset: calc(-1 * var(--kleron-hairline)) 0 0 0;
   --kleron-tab-inner-color: var(--ui-bg) var(--kleron-tab-chrome) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: 0 0 var(--kleron-tab-inner-r) var(--kleron-tab-inner-r);
@@ -1094,12 +1105,12 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-left {
-  --dv-tab-margin: 1px 1px 1px 3px;
-  --kleron-strip-shift: 2px 0;
+  --dv-tab-margin: 1px var(--kleron-hairline) 1px 3px;
+  --kleron-strip-shift: calc(2 * var(--kleron-hairline)) 0;
   --kleron-strip-line: 0 0 0 1px;
   --kleron-tab-border: 1px 0 1px 1px;
   --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
-  --kleron-tab-inner-inset: 0 -1px 0 0;
+  --kleron-tab-inner-inset: 0 calc(-1 * var(--kleron-hairline)) 0 0;
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--ui-bg) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: var(--kleron-tab-inner-r) 0 0 var(--kleron-tab-inner-r);
@@ -1112,12 +1123,12 @@ onBeforeUnmount(() => {
 }
 
 .dockview-theme-kleron .dv-groupview.dv-groupview-header-right {
-  --dv-tab-margin: 1px 3px 1px 1px;
-  --kleron-strip-shift: -2px 0;
+  --dv-tab-margin: 1px 3px 1px var(--kleron-hairline);
+  --kleron-strip-shift: calc(-2 * var(--kleron-hairline)) 0;
   --kleron-strip-line: 0 1px 0 0;
   --kleron-tab-border: 1px 1px 1px 0;
   --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
-  --kleron-tab-inner-inset: 0 0 0 -1px;
+  --kleron-tab-inner-inset: 0 0 0 calc(-1 * var(--kleron-hairline));
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome) var(--ui-bg);
   --kleron-tab-inner-corners: 0 var(--kleron-tab-inner-r) var(--kleron-tab-inner-r) 0;
@@ -1152,6 +1163,27 @@ onBeforeUnmount(() => {
   padding-inline: max(4px, var(--kleron-tab-radius));
 }
 
+/* Strips size to their tabs, usually a fractional length at 125%/150%. Once
+   the last tab holds a positioned child (its close button), Chromium rounds
+   that tab's extent up when sizing the scroll area, which then sits a pixel
+   past the strip: dockview's scrollbar and a pixel of scroll on a strip whose
+   tabs all fit. One pixel of slack absorbs it. A rail's tabs container sizes
+   itself (`height: fit-content`, capped by `max-height: 100%`); a horizontal
+   strip's scroller wrapper is the flex item, and still shrinks to scroll when
+   the tabs really overflow. */
+.dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container.dv-tabs-container-vertical {
+  height: calc-size(fit-content, size + 1px);
+}
+.dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container:not(.dv-groupview-header-vertical)
+  .dv-scrollable {
+  width: calc-size(max-content, size + 1px);
+}
+
 /* Spaced cards already carry a full outline. A collapsed rail's content is
    hidden, so it has no line (S15). */
 html:not([data-panel-spacing='spaced'])
@@ -1184,7 +1216,7 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   border: 1px solid transparent;
 }
 
-/* Flares: each a square of side r + min(r, 1px) at one of the tab's
+/* Flares: each a square of side r + min(r, hairline) at one of the tab's
    panel-facing corners, offset outward along the strip by the same amount so
    it covers the tab's own 1px side border. A scoop corner turns the square
    into a concave fillet whose border runs from the tab side into the line. At
@@ -1216,7 +1248,6 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   corner-shape: scoop;
   pointer-events: none;
   z-index: 1;
-  transition: border-color 120ms ease-out;
 }
 
 /* Second inner 1px stroke on the active group's active tab: concentric inner
