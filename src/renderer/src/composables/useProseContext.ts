@@ -3,6 +3,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { errorMessage } from '@shared/errorStrategy'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { notifyError } from '@renderer/utils/notifyError'
+import { pathContextCard } from '@renderer/utils/pathContextCard'
 
 /** A navigator doc or folder headed for the chat (WS27-9). Paths are absolute, `/`-separated. */
 export interface ProseContextTarget {
@@ -19,19 +20,14 @@ export interface ProseContextTarget {
 const prefetched = new Map<string, ProseDocListing>()
 
 function baseCard(target: ProseContextTarget, summary: string, content: string): ContextCard {
-  return {
-    id: crypto.randomUUID(),
-    type: 'file',
-    title: target.label,
+  return pathContextCard({
+    path: target.path,
+    label: target.label,
+    panelId: 'prose',
+    kind: target.kind,
     summary,
-    content,
-    source: {
-      panelId: 'prose',
-      metadata: { filePath: target.path, type: target.kind === 'dir' ? 'directory' : 'file' }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
+    content
+  })
 }
 
 function docCount(n: number): string {

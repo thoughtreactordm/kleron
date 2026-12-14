@@ -216,6 +216,7 @@ import { isMac, isPrimaryModifier } from '@shared/platform'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { notifyError } from '@renderer/utils/notifyError'
+import { pathContextCard } from '@renderer/utils/pathContextCard'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useGitStore } from '@renderer/stores/git'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -827,19 +828,12 @@ onBeforeUnmount(() => {
 
 function contextCard(item: FileNavItem): ContextCard | null {
   if (!item.path) return null
-  return {
-    id: crypto.randomUUID(),
-    type: 'file',
-    title: item.label,
-    summary: item.path,
-    content: item.path,
-    source: {
-      panelId: 'file-explorer',
-      metadata: { filePath: item.path, type: item.kind === 'dir' ? 'directory' : 'file' }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
+  return pathContextCard({
+    path: item.path,
+    label: item.label,
+    panelId: 'file-explorer',
+    kind: item.kind === 'dir' ? 'dir' : 'file'
+  })
 }
 
 const chatDrag: FileNavChatDrag = { card: contextCard }
