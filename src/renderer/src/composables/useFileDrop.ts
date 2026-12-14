@@ -222,7 +222,9 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
       return
     }
 
-    const filePath = (file as unknown as { path?: string }).path
+    // Electron 32 dropped `File.path`; webUtils resolves it ('' for a file with no
+    // disk path, such as one built from clipboard data).
+    const filePath = window.api.pathForFile(file) || undefined
     const card: ContextCard = {
       id: crypto.randomUUID(),
       type: 'file',
@@ -257,9 +259,9 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     }
   }
 
-  // Opens the native OS file dialog via a transient <input type="file">. In the
-  // Electron renderer the resulting File objects carry the same shape as dropped
-  // files (including `.path`), so ingestFile() pins them identically to a drop.
+  // Opens the native OS file dialog via a transient <input type="file">. The
+  // resulting File objects are the same shape as dropped files, so ingestFile()
+  // pins them identically to a drop.
   function openFilePicker(): void {
     const input = document.createElement('input')
     input.type = 'file'
