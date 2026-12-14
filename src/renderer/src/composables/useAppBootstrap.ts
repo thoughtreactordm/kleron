@@ -41,6 +41,7 @@ import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutPar
 import { notifyError, registerBugReportHandler } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useSignInAlerts } from './useProviderAccounts'
+import { useCatalogSync } from './useCatalogModels'
 import { useWikiPanel } from './useWikiPanel'
 import { useProseFiles } from './useProseFiles'
 import { useArtifactPanel } from './useArtifactPanel'
@@ -352,6 +353,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      useCatalogSync()
       chatStore.init()
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).

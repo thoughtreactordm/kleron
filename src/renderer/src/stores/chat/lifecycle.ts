@@ -1,8 +1,6 @@
 // Store init and space lifecycle hooks (WS47-6).
 
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import { catalogBrands } from '@shared/httpAgentic'
-import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { ANTIGRAVITY_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -71,7 +69,6 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     _initialized = true
 
     useOllamaModels().listInstalled()
-    for (const brand of catalogBrands()) useCatalogModels(brand).listModels()
     // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
     // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
     const sticky = stickyComposerSelection()
