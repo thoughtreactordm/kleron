@@ -12,7 +12,7 @@
 /* ─── Base ───────────────────────────────────────────────────────────────── */
 .chat-markdown {
   font-size: 1rem;
-  line-height: 1.65;
+  line-height: var(--chat-leading, 1.65);
   color: var(--ui-text-muted);
 }
 
@@ -23,8 +23,9 @@
  */
 .chat-markdown.chat-markdown-compact {
   --chat-space: 1;
+  --chat-leading: 1.5;
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: var(--chat-leading);
   color: var(--ui-text);
 }
 
@@ -163,7 +164,7 @@
   overflow-x: auto;
   margin: calc(1em * var(--chat-space, 1)) 0;
   font-size: 0.95rem;
-  line-height: 1.55;
+  line-height: calc(var(--chat-leading, 1.65) - 0.1);
   font-family: 'Space Mono', monospace;
 }
 
@@ -359,7 +360,7 @@
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.9rem;
-  line-height: 1.5;
+  line-height: calc(var(--chat-leading, 1.65) - 0.15);
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 1.5);
   overflow: hidden;
@@ -678,17 +679,25 @@
   }
 }
 
-/* ─── Chat density spacing scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ── */
+/*
+ * ─── Chat density scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ──────────
+ * `--chat-space` multiplies block margins; `--chat-leading` is the body line
+ * height, which code blocks and tables sit a fixed step under. Headings keep
+ * their own 1.25: a wrapped heading opened up reads as two headings.
+ */
 [data-chat-density='tight'] {
   --chat-space: 1;
+  --chat-leading: 1.5;
 }
 
 [data-chat-density='cozy'] {
   --chat-space: 1.5;
+  --chat-leading: 1.65;
 }
 
 [data-chat-density='spacious'] {
   --chat-space: 2;
+  --chat-leading: 1.8;
 }
 
 [data-chat-density='cozy'] .chat-msg-root {

@@ -440,9 +440,10 @@ const densityItems: Array<{ label: string; value: ChatDensity }> = [
 ]
 
 const DENSITY_DESCRIPTIONS: Record<ChatDensity, string> = {
-  tight: 'Compact baseline spacing (1×) — fits the most content on screen.',
-  cozy: 'Balanced breathing room (1.5× Tight) across messages, paragraphs, and tool rounds.',
-  spacious: 'Generous, airy spacing (2× Tight) for long-form reading and review.'
+  tight: 'Compact baseline spacing (1×) and line height — fits the most content on screen.',
+  cozy: 'Balanced breathing room (1.5× Tight) across messages, paragraphs, tool rounds and lines of text.',
+  spacious:
+    'Generous, airy spacing (2× Tight) and open line height for long-form reading and review.'
 }
 
 const chatDensity = settingModel('chat.density')

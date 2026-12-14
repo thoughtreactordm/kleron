@@ -1184,7 +1184,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Chat Density',
     valueType: 'string',
     default: 'cozy',
-    description: 'Vertical spacing and breathing room between messages and transcript blocks.',
+    description:
+      'Vertical spacing between messages and transcript blocks, and the line height of message text.',
     group: 'chat',
     enum: [...CHAT_DENSITIES]
   },
