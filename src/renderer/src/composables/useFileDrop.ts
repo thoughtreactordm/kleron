@@ -1,86 +1,22 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { downscaleImageDataUrl } from '@renderer/utils/imageScale'
+import { downscaleImageDataUrl, rasterizeImageDataUrl } from '@renderer/utils/imageScale'
 import type { ContextCard } from '@shared/contextCards'
+import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_PICKER_ACCEPT,
+  ATTACHMENT_SNIFF_BYTES,
+  ATTACHMENT_SUPPORTED_HINT,
+  classifyAttachment,
+  classifyImageMime,
+  verifyAttachmentBytes,
+  type AttachmentAccepted,
+  type AttachmentKind
+} from '@shared/attachments'
 
-const TEXT_EXTENSIONS = new Set([
-  'txt',
-  'md',
-  'log',
-  'json',
-  'yaml',
-  'yml',
-  'xml',
-  'html',
-  'htm',
-  'css',
-  'scss',
-  'less',
-  'js',
-  'jsx',
-  'ts',
-  'tsx',
-  'vue',
-  'svelte',
-  'py',
-  'rb',
-  'go',
-  'rs',
-  'java',
-  'kt',
-  'c',
-  'cpp',
-  'h',
-  'hpp',
-  'cs',
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'ps1',
-  'bat',
-  'cmd',
-  'toml',
-  'ini',
-  'cfg',
-  'env',
-  'conf',
-  'csv',
-  'tsv',
-  'sql',
-  'graphql',
-  'gql',
-  'r',
-  'jl',
-  'lua',
-  'php',
-  'swift',
-  'dart',
-  'zig'
-])
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
-const DOCUMENT_EXTENSIONS = new Set(['pdf'])
-const MAX_TEXT_BYTES = 512 * 1024
-const MAX_BINARY_BYTES = 10 * 1024 * 1024
 const PASTE_COMPRESS_CHARS = 500
 const PASTE_COMPRESS_LINES = 10
-
-type FileCategory = 'text' | 'image' | 'document'
-
-// `accept` filter for the OS file picker — mirrors the extension sets below so
-// the dialog surfaces exactly the file types ingestFile() will accept.
-const PICKER_ACCEPT = [...TEXT_EXTENSIONS, ...IMAGE_EXTENSIONS, ...DOCUMENT_EXTENSIONS]
-  .map((ext) => `.${ext}`)
-  .join(',')
-
-function classifyFile(name: string): FileCategory | null {
-  const ext = name.split('.').pop()?.toLowerCase() ?? ''
-  if (TEXT_EXTENSIONS.has(ext)) return 'text'
-  if (IMAGE_EXTENSIONS.has(ext)) return 'image'
-  if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
-  return null
-}
 
 function humanSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -110,8 +46,9 @@ export interface UseFileDropReturn {
 
 /**
  * Encapsulates OS file drag/drop and image paste-to-attach behavior for the
- * chat prompt area. Dropped/pasted files are classified, size-checked, read,
- * and pushed into the context cards store as pinned cards.
+ * chat prompt area. Dropped/pasted files are classified, size-checked, verified
+ * against their bytes (`@shared/attachments`), read, and pushed into the
+ * context cards store as pinned cards.
  */
 export function useFileDrop(opts?: { conversationId?: () => string | null }): UseFileDropReturn {
   const contextCardsStore = useContextCardsStore()
@@ -119,6 +56,10 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
 
   function pin(card: Parameters<typeof contextCardsStore.add>[0]): void {
     contextCardsStore.add(card, opts?.conversationId?.())
+  }
+
+  function warn(title: string, description: string): void {
+    toast.add({ title, description, color: 'warning', icon: 'i-lucide-alert-triangle' })
   }
 
   const fileDragCount = ref(0)
@@ -154,80 +95,122 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     isFileDragOver.value = false
   }
 
-  // Classify, size-check, read, and pin a single File as a context card. Shared
-  // by drag-drop (onFileDrop) and the OS file picker (openFilePicker) so both
-  // produce identical cards.
-  async function ingestFile(file: File): Promise<void> {
-    const category = classifyFile(file.name)
-    if (!category) {
-      toast.add({
-        title: `Unsupported file type: ${file.name}`,
-        description: 'Supported: text, code, images, PDF, CSV',
-        color: 'warning',
-        icon: 'i-lucide-alert-triangle'
-      })
+  /**
+   * Size-check a file against its claimed kind and confirm its first bytes match.
+   * Toasts and returns null on a rejection; returns the verdict otherwise.
+   */
+  async function admit(
+    file: File,
+    name: string,
+    kind: AttachmentKind
+  ): Promise<AttachmentAccepted | null> {
+    const limit = ATTACHMENT_MAX_BYTES[kind.category]
+    if (file.size > limit) {
+      warn(`File too large: ${name}`, `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`)
+      return null
+    }
+    let head: Uint8Array
+    try {
+      head = new Uint8Array(await file.slice(0, ATTACHMENT_SNIFF_BYTES).arrayBuffer())
+    } catch (err) {
+      notifyError({ title: `Couldn't read ${name}`, error: err })
+      return null
+    }
+    const verdict = verifyAttachmentBytes(kind, head)
+    if (!verdict.ok) {
+      warn(`Can't attach ${name}`, `${verdict.reason} ${ATTACHMENT_SUPPORTED_HINT}.`)
+      return null
+    }
+    return verdict
+  }
+
+  // Images pin as first-class `image` cards — downscaled and re-encoded so the
+  // persisted base64 stays small (WS10-3). SVG is always rasterized: providers
+  // take raster images only. Reports its own failures.
+  async function pinImage(
+    file: File,
+    name: string,
+    kind: AttachmentKind,
+    panelId: string
+  ): Promise<void> {
+    let dataUrl: string
+    try {
+      dataUrl = await readAsDataURL(file)
+    } catch (err) {
+      notifyError({ title: `Couldn't read ${name}`, error: err })
       return
     }
+    let content: string
+    if (kind.mime === 'image/svg+xml') {
+      const raster = await rasterizeImageDataUrl(dataUrl)
+      if (!raster) {
+        warn(
+          `Can't attach ${name}`,
+          'The SVG did not render. Give it a width and height, or export it as PNG.'
+        )
+        return
+      }
+      content = raster
+    } else {
+      content = await downscaleImageDataUrl(dataUrl)
+    }
+    pin({
+      id: crypto.randomUUID(),
+      type: 'image',
+      title: name,
+      summary: `image · ${humanSize(file.size)}`,
+      content,
+      preview: `Image · ${humanSize(file.size)}`,
+      source: {
+        panelId,
+        metadata: { category: 'image', mimeType: kind.mime, fileSize: file.size }
+      },
+      pinned: true,
+      createdAt: Date.now()
+    })
+  }
 
-    const limit = category === 'text' ? MAX_TEXT_BYTES : MAX_BINARY_BYTES
-    if (file.size > limit) {
-      toast.add({
-        title: `File too large: ${file.name}`,
-        description: `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`,
-        color: 'warning',
-        icon: 'i-lucide-alert-triangle'
-      })
+  // Classify, verify, read, and pin a single File as a context card. Shared by
+  // drag-drop (onFileDrop) and the OS file picker (openFilePicker) so both
+  // produce identical cards.
+  async function ingestFile(file: File): Promise<void> {
+    const claimed = classifyAttachment(file.name)
+    if (!claimed) {
+      warn(`Unsupported file type: ${file.name}`, ATTACHMENT_SUPPORTED_HINT)
+      return
+    }
+    const verdict = await admit(file, file.name, claimed)
+    if (!verdict) return
+    const { kind, encoding } = verdict
+
+    if (kind.category === 'image') {
+      await pinImage(file, file.name, kind, 'file-drop')
       return
     }
 
     let content: string
     let preview: string | undefined
-
-    if (category === 'text') {
-      try {
-        content = await file.text()
+    try {
+      if (kind.category === 'text') {
+        content = new TextDecoder(encoding ?? 'utf-8').decode(await file.arrayBuffer())
         preview = content.slice(0, 300)
-      } catch (err) {
-        notifyError({ title: `Couldn't read ${file.name}`, error: err })
-        return
-      }
-    } else {
-      try {
+      } else {
         content = await readAsDataURL(file)
-        preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
-      } catch (err) {
-        notifyError({ title: `Couldn't read ${file.name}`, error: err })
-        return
+        preview = `PDF · ${humanSize(file.size)}`
       }
-    }
-
-    // Images pin as first-class `image` cards (like paste) — downscaled and
-    // re-encoded so the persisted base64 stays small (WS10-3).
-    if (category === 'image') {
-      const scaled = await downscaleImageDataUrl(content)
-      pin({
-        id: crypto.randomUUID(),
-        type: 'image',
-        title: file.name,
-        summary: `image · ${humanSize(file.size)}`,
-        content: scaled,
-        preview: `Image · ${humanSize(file.size)}`,
-        source: {
-          panelId: 'file-drop',
-          metadata: { category: 'image', mimeType: file.type, fileSize: file.size }
-        },
-        pinned: true,
-        createdAt: Date.now()
-      })
+    } catch (err) {
+      notifyError({ title: `Couldn't read ${file.name}`, error: err })
       return
     }
 
-    const filePath = (file as unknown as { path?: string }).path
+    // Electron 32 dropped `File.path`; webUtils resolves it ('' for a file with no
+    // disk path, such as one built from clipboard data).
+    const filePath = window.api.pathForFile(file) || undefined
     const card: ContextCard = {
       id: crypto.randomUUID(),
       type: 'file',
       title: file.name,
-      summary: `${category} · ${humanSize(file.size)}`,
+      summary: `${kind.category} · ${humanSize(file.size)}`,
       content,
       preview,
       source: {
@@ -235,7 +218,8 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
         metadata: {
           ...(filePath ? { filePath } : {}),
           fileSize: file.size,
-          category
+          category: kind.category,
+          mimeType: kind.mime
         }
       },
       pinned: true,
@@ -257,14 +241,14 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     }
   }
 
-  // Opens the native OS file dialog via a transient <input type="file">. In the
-  // Electron renderer the resulting File objects carry the same shape as dropped
-  // files (including `.path`), so ingestFile() pins them identically to a drop.
+  // Opens the native OS file dialog via a transient <input type="file">. The
+  // resulting File objects are the same shape as dropped files, so ingestFile()
+  // pins them identically to a drop.
   function openFilePicker(): void {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
-    input.accept = PICKER_ACCEPT
+    input.accept = ATTACHMENT_PICKER_ACCEPT
     input.style.display = 'none'
     input.addEventListener('change', async () => {
       const files = input.files ? Array.from(input.files) : []
@@ -288,6 +272,18 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     input.click()
   }
 
+  async function ingestPastedImage(file: File): Promise<void> {
+    const ext = file.type.split('/')[1]?.replace('svg+xml', 'svg') || 'png'
+    const name = file.name || `pasted-image-${Date.now()}.${ext}`
+    const kind = classifyImageMime(file.type)
+    if (!kind) {
+      warn(`Unsupported image type: ${file.type}`, ATTACHMENT_SUPPORTED_HINT)
+      return
+    }
+    if (!(await admit(file, name, kind))) return
+    await pinImage(file, name, kind, 'clipboard-paste')
+  }
+
   function onPaste(e: ClipboardEvent): void {
     const items = e.clipboardData?.items
     if (!items) return
@@ -298,42 +294,8 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
       e.preventDefault()
       const file = item.getAsFile()
       if (!file) continue
-
-      if (file.size > MAX_BINARY_BYTES) {
-        toast.add({
-          title: 'Image too large',
-          description: `${humanSize(file.size)} exceeds ${humanSize(MAX_BINARY_BYTES)} limit`,
-          color: 'warning',
-          icon: 'i-lucide-alert-triangle'
-        })
-        continue
-      }
-
-      const reader = new FileReader()
-      reader.onload = async () => {
-        const dataUrl = await downscaleImageDataUrl(reader.result as string)
-        const name = file.name || `pasted-image-${Date.now()}.${file.type.split('/')[1] || 'png'}`
-        const card: ContextCard = {
-          id: crypto.randomUUID(),
-          type: 'image',
-          title: name,
-          summary: `image · ${humanSize(file.size)}`,
-          content: dataUrl,
-          preview: `Image · ${humanSize(file.size)}`,
-          source: {
-            panelId: 'clipboard-paste',
-            metadata: {
-              category: 'image',
-              mimeType: file.type,
-              fileSize: file.size
-            }
-          },
-          pinned: true,
-          createdAt: Date.now()
-        }
-        pin(card)
-      }
-      reader.readAsDataURL(file)
+      // ingestPastedImage reports its own failures.
+      void ingestPastedImage(file)
       return
     }
 
@@ -341,14 +303,12 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     if (!text) return
 
     const byteLen = new TextEncoder().encode(text).byteLength
-    if (byteLen > MAX_TEXT_BYTES) {
+    if (byteLen > ATTACHMENT_MAX_BYTES.text) {
       e.preventDefault()
-      toast.add({
-        title: 'Pasted text too large',
-        description: `${humanSize(byteLen)} exceeds ${humanSize(MAX_TEXT_BYTES)} limit`,
-        color: 'warning',
-        icon: 'i-lucide-alert-triangle'
-      })
+      warn(
+        'Pasted text too large',
+        `${humanSize(byteLen)} exceeds ${humanSize(ATTACHMENT_MAX_BYTES.text)} limit`
+      )
       return
     }
 

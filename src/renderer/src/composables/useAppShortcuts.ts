@@ -94,6 +94,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.permission.allowAlways',
   'chat.permissionMode.cycle',
   'chat.agent.select',
+  'chat.attach',
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
@@ -347,6 +348,7 @@ export function useAppShortcuts(): AppShortcuts {
     // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
     // use ctrl+alt combos, so they never collide with typing into an input.
     ['chat.agent.select', () => chatStore.requestAgentPicker(chatStore.currentConversationId)],
+    ['chat.attach', () => contextCardsStore.requestAttachPicker(chatStore.currentConversationId)],
     ['chat.effort.increase', ifOffered('chat:effort-increase', () => cycleEffort(1))],
     ['chat.effort.decrease', ifOffered('chat:effort-decrease', () => cycleEffort(-1))],
     [

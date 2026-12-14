@@ -4,6 +4,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { agentBrandLabel } from '@shared/agentBrands'
 import {
   CHAT_DENSITIES,
@@ -97,6 +98,11 @@ export function useAgentCommands(): void {
   registerAction('chat:select-agent', () => {
     if (!requireActiveChat()) return
     chatStore.requestAgentPicker(chatStore.currentConversationId)
+  })
+
+  registerAction('chat:attach', () => {
+    if (!requireActiveChat()) return
+    useContextCardsStore().requestAttachPicker(chatStore.currentConversationId)
   })
 
   function cycleEffort(step: 1 | -1): void {

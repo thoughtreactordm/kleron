@@ -133,6 +133,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     else trays.delete(to)
   }
 
+  // A shortcut can't reach a specific composer's attach picker, so it bumps this
+  // nonce carrying the target tray key; the composer whose thread matches opens
+  // its own picker (as chat's agentPickerRequest does for the model picker).
+  const attachPickerRequest = ref<{ key: string | null; nonce: number }>({ key: null, nonce: 0 })
+  function requestAttachPicker(convId: string | null): void {
+    attachPickerRequest.value = { key: convId, nonce: attachPickerRequest.value.nonce + 1 }
+  }
+
   const cards = computed(() => list())
   const pinnedCards = computed(() => list().filter((c) => c.pinned))
   const cardCount = computed(() => pinnedCards.value.length)
@@ -355,6 +363,8 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     pinCurrentSelection,
     serialize,
     customHintPrefix,
-    intentRequest
+    intentRequest,
+    attachPickerRequest,
+    requestAttachPicker
   }
 })

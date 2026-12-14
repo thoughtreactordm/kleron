@@ -262,12 +262,17 @@ export function useTabJoin(
     return [joinsAtStart(j) && start, joinsAtEnd(j) && end].filter(Boolean).join(' ')
   })
 
-  /** For the open trigger only; a menu bar applies it to the one whose sheet is open. */
+  /**
+   * For the open trigger only; a menu bar applies it to the one whose sheet is open.
+   * The tab takes `--kleron-tab-surface` (the sheet's default background unless a
+   * caller sets it), so a sheet whose joined edge is tinted can carry that tint
+   * into its tab, as the attach picker's rail does.
+   */
   const triggerClass = computed(() => {
     if (!isOpen.value) return ''
     const side = join.value?.side ?? defaultSide()
     return [
-      'bg-default! text-highlighted ring ring-default',
+      'bg-[var(--kleron-tab-surface,var(--ui-bg))]! text-highlighted ring ring-default',
       {
         top: 'rounded-t-none',
         bottom: 'rounded-b-none',

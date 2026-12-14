@@ -580,6 +580,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-bot'
   },
   {
+    id: 'chat:attach',
+    label: 'Chat: Attach File, Doc, Artifact or Card…',
+    category: 'Chat',
+    icon: 'i-lucide-plus'
+  },
+  {
     id: 'chat:effort-increase',
     label: 'Chat: Increase Effort',
     category: 'Chat',
@@ -1566,6 +1572,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-deny': 'chat.permission.deny',
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
   'chat:select-agent': 'chat.agent.select',
+  'chat:attach': 'chat.attach',
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
   'chat:toggle-fafo': 'chat.fafo.toggle',
