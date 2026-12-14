@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setupHarness, type ApiMock } from './_harness'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { openSpace, setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
 
@@ -46,6 +46,33 @@ describe('chat store — windowed rendering (WS20-9)', () => {
   beforeEach(() => {
     h = setupHarness()
     chat = useChatStore()
+  })
+
+  it('shares one tail read between startup and a mounting panel', async () => {
+    openSpace()
+    ;(h.api.storeGet as Mock).mockResolvedValue('conv-test')
+    ;(h.api.chatGetConversation as Mock).mockResolvedValue({ id: 'conv-test' })
+    let finish!: (page: unknown) => void
+    ;(h.api.chatGetMessages as Mock).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    const boot = chat.init()
+    await vi.waitFor(() => expect(chat.isHydratingFor('conv-test')).toBe(true))
+    const panel = chat.hydrateConversation('conv-test')
+    expect(h.api.chatGetMessages).toHaveBeenCalledTimes(1)
+    expect(h.api.chatGetConversation).toHaveBeenCalledTimes(1)
+    expect(h.api.claudeStreamIsAlive).toHaveBeenCalledTimes(1)
+    finish({ messages: [persistedMsg('latest', 1)], hasMore: false })
+    await Promise.all([boot, panel])
+    expect(chat.isHydratingFor('conv-test')).toBe(false)
+    expect(chat.getMessagesFor('conv-test')[0]?.id).toBe('latest')
+  })
+
+  it('clears a failed shared read so a later open can retry', async () => {
+    ;(h.api.chatGetMessages as Mock).mockRejectedValueOnce(new Error('read failed'))
+    const reads = [chat.hydrateConversation('conv-test'), chat.hydrateConversation('conv-test')]
+    expect((await Promise.allSettled(reads)).map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(chat.isHydratingFor('conv-test')).toBe(false)
+    await chat.hydrateConversation('conv-test')
+    expect(h.api.chatGetMessages).toHaveBeenCalledTimes(2)
   })
 
   it('hydrate loads only the tail page and records the older-page cursor', async () => {

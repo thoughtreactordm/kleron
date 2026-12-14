@@ -354,7 +354,13 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initPreviewConfigListener()
       useThemeSync()
       useCatalogSync()
-      chatStore.init()
+      chatStore.init().catch((error) =>
+        notifyError({
+          title: "Couldn't restore the last chat",
+          description: 'Open the conversation from History to try again.',
+          error
+        })
+      )
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
       useHubDispatch()

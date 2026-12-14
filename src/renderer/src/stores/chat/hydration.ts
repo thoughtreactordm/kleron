@@ -7,7 +7,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { markRaw, ref, toRaw, watch } from 'vue'
 import type { ChatMessage } from '../../types'
 import { isExecutorSessionId } from '@shared/executors'
-import { CHAT_MESSAGES_PAGE_SIZE, type CreateMessageInput } from '@shared/chatDb'
+import { CHAT_MESSAGES_PAGE_SIZE, type Conversation, type CreateMessageInput } from '@shared/chatDb'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { perfSpan } from '../../utils/perfMarks'
 import type { AgentBrand } from '@shared/adapters/types'
@@ -239,42 +239,33 @@ export function createHydration(c: HydrationContext) {
     state.hasMoreOlder = page.hasMore
   }
 
-  async function hydrateConversation(conversationId: string): Promise<void> {
-    // Skip only when the state was truly hydrated (loaded from DB or minted
-    // in-session). A bare placeholder from `ensureConvState` is `hydrated:
-    // false`, so its presence no longer suppresses the DB load — that
-    // false-positive was leaving opened conversations blank.
-    if (convStates.get(conversationId)?.hydrated) return
-    // WS20-3: flag the cold load so panels can show skeletons / spinners. The
-    // hydrated short-circuit above means the flag never turns on for cached
-    // conversations — no skeleton flash on a warm switch. The `finally` below
-    // guarantees it resets on EVERY exit path (concurrent-winner early return,
-    // normal completion, thrown IPC errors) so it can never stick true.
-    ensureConvState(conversationId).hydrating = true
-    // WS20-1 perf harness: conversation hydration cost (IPC read + runtime
-    // mapping). Noop unless __kleronPerfMarks.enable() was called in dev.
+  // Boot, panel mount and an explicit switch can all request the same tail.
+  // Keep the pending read on its own state so closing a space drops it too.
+  function hydrateConversation(conversationId: string, restored?: Conversation): Promise<void> {
+    const state = ensureConvState(conversationId)
+    if (state.hydrated) return Promise.resolve()
+    if (state.hydrating) return state.hydrating
+    const pending = readConversation(conversationId, restored).finally(() => {
+      const current = convStates.get(conversationId)
+      if (current?.hydrating === pending) current.hydrating = null
+    })
+    state.hydrating = pending
+    return pending
+  }
+
+  async function readConversation(conversationId: string, restored?: Conversation): Promise<void> {
+    const state = convStates.get(conversationId)
+    if (!state) return
     const endPerf = perfSpan('chat:hydrateConversation')
     try {
-      // Check whether a persistent stream session is still alive so we can
-      // reattach rather than orphan it.
-      const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
-      // WS20-9: hydrate only the tail window, not the whole history. `hydrated`
-      // now means "tail is in memory", not "everything is in memory" — older
-      // pages arrive on demand via loadOlderMessages().
-      const [page, conv] = await Promise.all([
+      // Read the latest page alongside session liveness. Older pages stay on demand.
+      const [page, conv, alive] = await Promise.all([
         window.api.chatGetMessages(conversationId, { limit: messageWindowSize() }),
-        window.api.chatGetConversation(conversationId)
+        restored ?? window.api.chatGetConversation(conversationId),
+        window.api.claudeStreamIsAlive(conversationId).catch(() => false)
       ])
 
-      // Re-check after the awaits — a concurrent switch/hydrate may have won.
-      // Gate on `hydrated` (not mere presence): the placeholder inserted by
-      // `ensureConvState` on panel open is always present here.
-      if (convStates.get(conversationId)?.hydrated) {
-        endPerf()
-        return
-      }
-
-      const state = ensureConvState(conversationId)
+      if (state !== convStates.get(conversationId) || state.hydrated) return
       // DB-loaded messages are already complete — keep them out of the reactive
       // graph entirely (WS20-10) rather than proxying full histories per thread.
       state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
@@ -342,10 +333,8 @@ export function createHydration(c: HydrationContext) {
       // to break the chat↔backgroundTasks import cycle — same shape as chat↔layout.
       void useBackgroundTasksStore().hydrateConversation(conversationId)
       if (alive) await replayActiveTurn(conversationId)
-      endPerf()
     } finally {
-      const s = convStates.get(conversationId)
-      if (s) s.hydrating = false
+      endPerf()
     }
   }
 

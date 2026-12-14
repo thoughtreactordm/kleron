@@ -203,7 +203,7 @@ export function createChatState() {
     const sticky = stickyComposerSelection()
     return {
       hydrated: false,
-      hydrating: false,
+      hydrating: null,
       messages: [],
       chatSession: {},
       cwd: null,
@@ -603,7 +603,7 @@ export function createChatState() {
    */
   function isHydratingFor(convId: string | null): boolean {
     if (!convId) return false
-    return convStates.get(convId)?.hydrating ?? false
+    return !!convStates.get(convId)?.hydrating
   }
 
   function getChatSessionFor(convId: string | null): ChatSession {
