@@ -421,8 +421,8 @@
             height="172"
           />
         </span>
-        <span class="font-mono text-3xl font-bold">Kleron</span>
-        <p class="text-sm text-muted">Human-centric Agentic IDE</p>
+        <span class="font-brand text-3xl font-bold">Kleron</span>
+        <p class="text-sm text-muted">A development engine for you and your agents</p>
         <UBadge
           :label="`v${appVersion}`"
           color="primary"

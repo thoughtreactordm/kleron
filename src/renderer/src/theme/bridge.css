@@ -238,6 +238,14 @@
 }
 
 /*
+ * `font-brand`, the Kleron wordmark's face. Fixed to Nunito Sans rather than a
+ * themed role, so a custom body or heading font never restyles the brand.
+ */
+@theme {
+  --font-brand: 'Nunito Sans Variable', system-ui, sans-serif;
+}
+
+/*
  * Font roles.
  *
  * `--default-font-family` and `--default-mono-font-family` resolve at build

@@ -14,7 +14,9 @@
           class="shrink-0 text-primary [--logo-sheen-delay:220ms]"
         />
         <div class="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 class="font-mono text-2xl leading-none font-semibold tracking-tight text-highlighted">
+          <h1
+            class="font-brand text-2xl leading-none font-semibold tracking-tight text-highlighted"
+          >
             Kleron
           </h1>
           <p class="truncate text-xs text-muted">{{ greeting }}</p>
