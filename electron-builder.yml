@@ -46,10 +46,12 @@ win:
     # on demand at runtime.
     - from: resources/whisper/win32-x64
       to: whisper
+# productName stays lowercase so install folders do (Programs\kleron, /opt/kleron);
+# places that show the name to people spell it "Kleron" explicitly.
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
+  shortcutName: Kleron
+  uninstallDisplayName: Kleron
   createDesktopShortcut: always
 mac:
   target:
@@ -81,9 +83,11 @@ linux:
     - snap
     - deb
   icon: resources/icons
-  description: Hybrid IDE for solo devs
-  maintainer: electronjs.org
+  maintainer: Thought Reactor <thoughtreactor@gmail.com>
   category: Utility
+  desktop:
+    entry:
+      Name: Kleron
   # Bundle the Linux (x64) Piper binary + default voice for offline TTS.
   extraResources:
     - from: resources/piper/linux-x64
@@ -93,6 +97,8 @@ linux:
     # Bundle the Linux (x64) whisper-cli for offline STT.
     - from: resources/whisper/linux-x64
       to: whisper
+snap:
+  summary: A development engine for you and your agents
 appImage:
   artifactName: ${name}-${version}.${ext}
 publish:
