@@ -242,6 +242,22 @@ describe('overrides', () => {
     expect(tokens.get('color.primary-500')).toBe(base.get('color.primary-500'))
   })
 
+  it('lets chat fonts follow the interface fonts until set', () => {
+    const family = 'Georgia, serif'
+    const followed = resolve(DEFAULT_THEME_ID, 'dark', {
+      'type.body.family': family
+    }).tokens
+    expect(followed.get('type.chatBody.family')).toBe(family)
+    expect(followed.get('type.chatHeading.family')).toBe(followed.get('type.heading.family'))
+
+    const pinned = resolve(DEFAULT_THEME_ID, 'dark', {
+      'type.body.family': family,
+      'type.chatBody.family': 'Inter, sans-serif'
+    }).tokens
+    expect(pinned.get('type.chatBody.family')).toBe('Inter, sans-serif')
+    expect(pinned.get('type.body.family')).toBe(family)
+  })
+
   it('survives a theme switch', () => {
     const overrides = { 'shape.radius': '0px', 'motion.duration': '80ms' }
     for (const theme of BUILT_IN_THEMES) {

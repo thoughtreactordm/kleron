@@ -15,6 +15,7 @@ import {
   COLOR_ROLES,
   findToken,
   rampTokenId,
+  TOKENS,
   type ColorRoleId,
   type ResolvedTokens
 } from './tokens'
@@ -173,6 +174,13 @@ export function resolveTheme(options: ResolveOptions): ResolvedTheme {
       continue
     }
     tokens.set(id, value)
+  }
+
+  // 5b. Tokens nobody set take their source's final value, override included.
+  for (const token of TOKENS) {
+    if (!token.follows || tokens.has(token.id)) continue
+    const source = tokens.get(token.follows)
+    if (source !== undefined) tokens.set(token.id, source)
   }
 
   /*

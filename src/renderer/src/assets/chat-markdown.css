@@ -11,6 +11,7 @@
 
 /* ─── Base ───────────────────────────────────────────────────────────────── */
 .chat-markdown {
+  font-family: var(--kleron-type-chat-body-family);
   font-size: 1rem;
   line-height: var(--chat-leading, 1.65);
   color: var(--ui-text-muted);
@@ -200,6 +201,7 @@
 .chat-markdown h5,
 .chat-markdown h6 {
   margin: calc(1.5em * var(--chat-space, 1)) 0 calc(0.5em * var(--chat-space, 1));
+  font-family: var(--kleron-type-chat-heading-family);
   font-weight: 700;
   color: var(--ui-text-highlighted);
   line-height: 1.25;
