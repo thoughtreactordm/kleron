@@ -489,92 +489,10 @@
           aria-label="Message"
           variant="subtle"
           class="w-full"
-          :ui="{ base: ['ps-11', dictation.isEnabled() ? 'pe-20' : 'pe-12'] }"
           :disabled="chatStore.isReplayingHistory || convReadOnly"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
-          <template #leading>
-            <AttachPicker
-              :conversation-id="effectiveConvId"
-              :disabled="chatStore.isReplayingHistory || convReadOnly"
-              @browse="openFilePicker"
-            />
-          </template>
-          <template #trailing>
-            <div class="flex items-center gap-1">
-              <UTooltip
-                v-if="dictation.isEnabled()"
-                :text="micTitle"
-              >
-                <UButton
-                  :icon="
-                    dictation.state.status === 'recording'
-                      ? 'i-lucide-mic'
-                      : dictation.state.status === 'transcribing' ||
-                          dictation.state.status === 'installing'
-                        ? 'i-lucide-loader-circle'
-                        : dictation.state.status === 'error'
-                          ? 'i-lucide-mic-off'
-                          : 'i-lucide-mic'
-                  "
-                  :color="
-                    dictation.state.status === 'recording'
-                      ? 'error'
-                      : dictation.state.status === 'error'
-                        ? 'warning'
-                        : 'neutral'
-                  "
-                  :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                  :class="{
-                    'animate-pulse': dictation.state.status === 'recording',
-                    'animate-spin':
-                      dictation.state.status === 'transcribing' ||
-                      dictation.state.status === 'installing'
-                  }"
-                  :disabled="
-                    convReadOnly ||
-                    convIsStreaming ||
-                    dictation.state.status === 'transcribing' ||
-                    dictation.state.status === 'installing'
-                  "
-                  size="xs"
-                  :aria-label="micTitle"
-                  @click="dictation.toggle()"
-                />
-              </UTooltip>
-              <UTooltip
-                v-if="convIsStreaming"
-                text="Stop generation"
-              >
-                <UButton
-                  icon="i-lucide-square"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="Stop generation"
-                  @click="onStopTurn"
-                />
-              </UTooltip>
-              <!--
-                Submit stays available mid-turn — it queues rather than sends.
-                Status is left at `ready` on purpose: the streaming state is
-                carried by the separate Stop button above, so this one never
-                turns into a second stop control.
-              -->
-              <UTooltip :text="submitTooltip">
-                <UChatPromptSubmit
-                  type="button"
-                  :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
-                  :color="convIsStreaming ? 'neutral' : 'primary'"
-                  :variant="convIsStreaming ? 'soft' : 'solid'"
-                  :aria-label="submitTooltip"
-                  :disabled="!canSubmit"
-                  @click="onSubmit"
-                />
-              </UTooltip>
-            </div>
-          </template>
           <template #footer>
             <AgentSelectorBar
               :streaming="convIsStreaming"
@@ -582,7 +500,87 @@
               :show-history="showSidebar"
               @agent-change="onAgentChange"
               @clear-chat="clearChatThread"
-            />
+            >
+              <template #leading>
+                <AttachPicker
+                  :conversation-id="effectiveConvId"
+                  :disabled="chatStore.isReplayingHistory || convReadOnly"
+                  @browse="openFilePicker"
+                />
+              </template>
+              <template #actions>
+                <UTooltip
+                  v-if="dictation.isEnabled()"
+                  :text="micTitle"
+                >
+                  <UButton
+                    :icon="
+                      dictation.state.status === 'recording'
+                        ? 'i-lucide-mic'
+                        : dictation.state.status === 'transcribing' ||
+                            dictation.state.status === 'installing'
+                          ? 'i-lucide-loader-circle'
+                          : dictation.state.status === 'error'
+                            ? 'i-lucide-mic-off'
+                            : 'i-lucide-mic'
+                    "
+                    :color="
+                      dictation.state.status === 'recording'
+                        ? 'error'
+                        : dictation.state.status === 'error'
+                          ? 'warning'
+                          : 'neutral'
+                    "
+                    :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                    :class="{
+                      'animate-pulse': dictation.state.status === 'recording',
+                      'animate-spin':
+                        dictation.state.status === 'transcribing' ||
+                        dictation.state.status === 'installing'
+                    }"
+                    :disabled="
+                      convReadOnly ||
+                      convIsStreaming ||
+                      dictation.state.status === 'transcribing' ||
+                      dictation.state.status === 'installing'
+                    "
+                    size="sm"
+                    :aria-label="micTitle"
+                    @click="dictation.toggle()"
+                  />
+                </UTooltip>
+                <UTooltip
+                  v-if="convIsStreaming"
+                  text="Stop generation"
+                >
+                  <UButton
+                    icon="i-lucide-square"
+                    color="error"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Stop generation"
+                    @click="onStopTurn"
+                  />
+                </UTooltip>
+                <!--
+                  Submit stays available mid-turn — it queues rather than sends.
+                  Status is left at `ready` on purpose: the streaming state is
+                  carried by the separate Stop button above, so this one never
+                  turns into a second stop control.
+                -->
+                <UTooltip :text="submitTooltip">
+                  <UChatPromptSubmit
+                    type="button"
+                    :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                    :color="convIsStreaming ? 'neutral' : 'primary'"
+                    :variant="convIsStreaming ? 'soft' : 'solid'"
+                    :aria-label="submitTooltip"
+                    :disabled="!canSubmit"
+                    @click="onSubmit"
+                  />
+                </UTooltip>
+              </template>
+            </AgentSelectorBar>
           </template>
         </UChatPrompt>
       </div>

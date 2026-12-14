@@ -3,7 +3,9 @@
     v-model:open="open"
     :modal="false"
     :content="{ align: 'start', side: 'top', sideOffset: TAB_JOIN_GAP }"
-    :ui="{ content: `relative w-[min(34rem,calc(100vw-2rem))] p-0 ${sheetCornerClass}` }"
+    :ui="{
+      content: `relative w-[min(34rem,calc(100vw-2rem))] p-0 ${sheetCornerClass} ${railSurface}`
+    }"
   >
     <UTooltip
       text="Attach"
@@ -15,10 +17,11 @@
         icon="i-lucide-plus"
         color="neutral"
         variant="ghost"
-        size="md"
+        size="sm"
+        :ui="{ leadingIcon: 'size-5' }"
         :disabled="disabled"
         aria-label="Attach file, doc, artifact or card"
-        :class="triggerClass"
+        :class="[triggerClass, railSurface]"
       />
     </UTooltip>
 
@@ -35,7 +38,7 @@
                input and arrow-key navigation survives it. -->
           <div
             v-if="!searching"
-            class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 overflow-y-auto"
+            class="w-[5.5rem] shrink-0 border-e border-default bg-(--kleron-tab-surface) p-1 overflow-y-auto"
             @mousedown.prevent
           >
             <UNavigationMenu
@@ -164,6 +167,18 @@ const open = ref(false)
 const searchTerm = ref('')
 const activeSource = ref<Source>('files')
 const searching = computed(() => searchTerm.value.trim().length > 0)
+
+/**
+ * The trigger joins the sheet over the source rail, so the tab takes the
+ * rail's tint (useTabJoin's `--kleron-tab-surface`). Mixed opaque, as the model
+ * picker's `bg-elevated/40` would composite differently on the trigger than
+ * on the sheet. While searching the rail is hidden and the tab joins the list.
+ */
+const railSurface = computed(() =>
+  searching.value
+    ? ''
+    : '[--kleron-tab-surface:color-mix(in_oklab,var(--ui-bg-elevated)_40%,var(--ui-bg))]'
+)
 
 const triggerRef = ref<{ $el: HTMLElement } | null>(null)
 const {

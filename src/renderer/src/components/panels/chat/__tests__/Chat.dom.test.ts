@@ -41,7 +41,11 @@ describe('Chat', () => {
         stubs: {
           ChatSidebar: true,
           ChatMessageList: true,
-          AgentSelectorBar: true,
+          // The composer's own controls (attach, send) ride in the bar's slots.
+          AgentSelectorBar: {
+            template: '<div><slot name="leading" /><slot name="actions" /></div>'
+          },
+          AttachPicker: true,
           ChatUsageHUD: true,
           ChatChangesCard: true,
           HubChatWelcome: true

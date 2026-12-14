@@ -7,15 +7,8 @@
       class="flex items-center gap-1 min-w-0"
       :class="compact ? '' : 'flex-wrap'"
     >
-      <UButton
-        v-if="showHistory"
-        :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
-        variant="ghost"
-        color="neutral"
-        size="sm"
-        aria-label="Toggle conversation sidebar"
-        @click="chatStore.toggleSidebar()"
-      />
+      <!-- What goes into the message: attachments first, then who answers and how. -->
+      <slot name="leading" />
       <!-- One trigger for model + effort + context + mode (WS10-19). The list
            and effort/context lock mid-turn; the trigger and mode stay live. -->
       <AgentSelector
@@ -95,7 +88,21 @@
         </template>
       </UPopover>
     </div>
+    <!-- Thread actions, then the message's own (dictate, stop, send). -->
     <div class="flex items-center gap-1 shrink-0">
+      <UTooltip
+        v-if="showHistory"
+        :text="chatStore.sidebarOpen ? 'Hide conversations' : 'Show conversations'"
+      >
+        <UButton
+          :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
+          variant="ghost"
+          color="neutral"
+          size="sm"
+          aria-label="Toggle conversation sidebar"
+          @click="chatStore.toggleSidebar()"
+        />
+      </UTooltip>
       <UButton
         v-if="convHasMessages"
         variant="ghost"
@@ -107,6 +114,14 @@
         :disabled="props.streaming"
         @click="emit('clearChat')"
       />
+      <template v-if="$slots.actions">
+        <USeparator
+          v-if="showHistory || convHasMessages"
+          orientation="vertical"
+          class="h-4 mx-1"
+        />
+        <slot name="actions" />
+      </template>
     </div>
   </div>
 </template>
