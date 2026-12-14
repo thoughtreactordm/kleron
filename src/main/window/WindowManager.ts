@@ -7,7 +7,7 @@
 // reads the active window via getMainWindow().
 // =============================================================================
 
-import { isMac, isPrimaryModifier } from '@shared/platform'
+import { isMac, isPrimaryModifier, isWindows } from '@shared/platform'
 import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
 import { getDefaultShortcut, shortcutToAccelerator } from '@shared/shortcuts'
 import {
@@ -38,7 +38,8 @@ import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
   : path.join(__dirname, '../../resources')
-const icon = path.join(resourcesDir, 'icon.png')
+// Windows decodes this synchronously during both window creation and show.
+const icon = path.join(resourcesDir, isWindows() ? 'icons/256x256.png' : 'icon.png')
 
 /** The app icon, for windows, the tray and OS notifications. */
 export const appIconPath = icon

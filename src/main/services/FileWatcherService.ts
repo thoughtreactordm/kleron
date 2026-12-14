@@ -1,4 +1,4 @@
-import { canonicalLocalPath, isMac } from '@shared/platform'
+import { canonicalLocalPath, isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import chokidar from 'chokidar'
@@ -21,19 +21,15 @@ const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD
 // not the set or ordering of commits, so they are status-only.
 const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 
-// macOS watches each tree with one native recursive fs.watch (FSEvents) instead
-// of chokidar. chokidar v4+ has no FSEvents backend, so on macOS it holds a
-// kqueue descriptor open for every watched file and directory. A mature
-// multi-folder workspace reached 11k descriptors that way (`.git` to depth 3
-// alone takes in every loose object). That starved node-pty, which then closed
-// each new PTY at once, so every shell read EOF and exited 0 with no prompt;
-// git spawns failed too. Linux keeps chokidar: inotify watches cost no
-// descriptors.
-const USE_NATIVE_RECURSIVE_WATCH = isMac()
+// One native recursive watch per tree avoids Chokidar's per-file registration
+// during Windows startup (including every loose Git object). On macOS it also
+// avoids exhausting descriptors and starving PTY and Git spawns. Linux keeps
+// Chokidar's inotify backend.
+const USE_NATIVE_RECURSIVE_WATCH = isMac() || isWindows()
 
 const GIT_POLL_INTERVAL_MS = 30_000
 
-/** Stands in for the changed entry when FSEvents does not name it. */
+/** Stands in for the changed entry when the OS does not name it. */
 const UNKNOWN_CHILD = '.unknown-change'
 
 interface TreeWatcher {
@@ -70,14 +66,14 @@ function watchTree(
     return watcher
   }
 
-  // FSEvents reports deep paths directly rather than walking to them, so the
+  // Native recursive watches report deep paths directly, so the
   // ignore predicate filters events instead of pruning the walk. No depth limit
   // is needed: one stream covers the tree at no per-file cost. The callers'
   // 150ms debounce stands in for chokidar's awaitWriteFinish.
   try {
     const watcher = fs.watch(dir, { recursive: true, persistent: true }, (_event, filename) => {
       if (!filename) {
-        // FSEvents can coalesce to an event with no filename. Report a
+        // The OS can coalesce changes into an event with no filename. Report a
         // placeholder child of `dir`: callers take `path.dirname` of what they
         // get, and passing `dir` itself refreshed the folder above the tree.
         onChange(path.join(dir, UNKNOWN_CHILD))

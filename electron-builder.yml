@@ -35,6 +35,9 @@ win:
   # Bundle the Windows Piper binary + default voice (offline TTS). Each
   # installer carries only its own platform binary; voices are shared.
   extraResources:
+    # Small runtime icon for BrowserWindow, tray and notifications.
+    - from: resources/icons/256x256.png
+      to: icons/256x256.png
     - from: resources/piper/win32-x64
       to: piper
     - from: resources/voices
