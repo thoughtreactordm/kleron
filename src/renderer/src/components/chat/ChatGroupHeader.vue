@@ -12,29 +12,27 @@
       :data-chat-group-id="group.id"
       :data-chat-group-collapsed="isCollapsed ? 'true' : 'false'"
       :class="[
-        'group/header flex items-center gap-1 rounded-md px-1.5 py-1 select-none transition-colors',
-        'hover:bg-elevated/70',
+        'group/header flex min-h-6 items-center gap-1 rounded-md px-1 select-none transition-colors',
         isDragging && 'opacity-40',
         isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
         dropPosition === 'before' && 'shadow-[inset_0_2px_0_var(--ui-primary)]',
         dropPosition === 'after' && 'shadow-[inset_0_-2px_0_var(--ui-primary)]'
       ]"
     >
-      <!-- Collapse chevron -->
+      <!-- Collapse chevron (matches fixed History section header) -->
       <UButton
-        variant="ghost"
+        variant="link"
         color="neutral"
         size="xs"
-        square
         :aria-expanded="!isCollapsed"
         :aria-label="toggleAriaLabel"
         data-chat-group-toggle
-        class="shrink-0"
+        class="shrink-0 -ml-0.5 p-0 text-dimmed hover:text-default"
         @click="emit('toggle')"
       >
         <UIcon
           :name="isCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
-          class="size-3.5 text-dimmed"
+          class="size-3.5"
           aria-hidden="true"
         />
       </UButton>
@@ -49,7 +47,7 @@
         @select="(selection) => emit('update-icon', selection)"
       />
 
-      <!-- Group name & chat count (clicking also toggles collapse) -->
+      <!-- Group name & chat count (styled like fixed category section labels) -->
       <button
         type="button"
         :aria-expanded="!isCollapsed"
@@ -58,11 +56,11 @@
         data-chat-group-label
         @click="emit('toggle')"
       >
-        <span class="min-w-0 truncate text-xs font-medium text-default">
+        <span class="min-w-0 truncate type-section-label text-dimmed">
           {{ group.name }}
         </span>
         <span
-          class="shrink-0 type-micro tabular-nums text-dimmed"
+          class="shrink-0 type-section-label tabular-nums text-muted"
           :aria-label="chatCountLabel"
           data-chat-group-count
         >

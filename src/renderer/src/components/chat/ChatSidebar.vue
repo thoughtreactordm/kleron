@@ -302,7 +302,7 @@
         <section
           v-if="visibleGroups.length > 0"
           data-chat-sidebar-section="groups"
-          class="flex flex-col gap-1.5"
+          class="flex flex-col gap-3"
           @dragover="dnd.onGroupsListDragOver"
           @drop="dnd.onDrop"
         >
@@ -357,7 +357,7 @@
               v-if="!entry.group.collapsed"
               data-chat-sidebar-group-body
               :data-chat-group-id="entry.group.id"
-              class="flex flex-col gap-0.5 pl-2 rounded-md transition-colors"
+              class="flex flex-col gap-0.5 rounded-md transition-colors"
               :class="
                 dnd.isChatDropTarget(entry.group.id) &&
                 'bg-primary/5 ring-1 ring-inset ring-primary/30'
