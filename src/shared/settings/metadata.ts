@@ -2433,7 +2433,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Suspend the turn inactivity timeout while an Antigravity shell command, tool call, or background task is actively running.',
+      'Pause the turn inactivity timeout while an Antigravity tool call or background task is running.',
     group: 'providers',
     item: 'antigravity'
   },
@@ -2446,7 +2446,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 500,
     step: 5,
     description:
-      "Cancel an Antigravity turn if a background task log (`task-*.log`) exceeds this size in MB. Guards against Antigravity's log-rewrite SSD wear bug. 0 disables the check.",
+      'Cancel a turn if an Antigravity task log exceeds this size in MB (guards SSD wear). 0 disables.',
     group: 'providers',
     item: 'antigravity'
   },
