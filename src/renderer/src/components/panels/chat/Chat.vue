@@ -950,7 +950,7 @@ const hasTintedHeader = computed(
   () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
 )
 const hasCustomHeader = computed(
-  () => !!(threadFamiliar.value && !popover.value) || !!jobChat.value || hasTintedHeader.value
+  () => !!(threadFamiliar.value && !popover) || !!jobChat.value || hasTintedHeader.value
 )
 
 const sidebarScopedConvIds = computed(() => {

@@ -9,7 +9,7 @@
   >
     <span
       v-if="group.iconKind === 'emoji'"
-      class="shrink-0 text-[11px] leading-none"
+      class="shrink-0 text-xs leading-none"
       aria-hidden="true"
       data-chat-group-pill-emoji
     >

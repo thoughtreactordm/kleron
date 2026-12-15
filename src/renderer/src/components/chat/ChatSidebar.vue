@@ -216,7 +216,7 @@
                     >
                     <code
                       v-else-if="seg.kind === 'code'"
-                      class="rounded bg-elevated px-1 py-px font-mono text-[11px] text-muted"
+                      class="rounded bg-elevated px-1 py-px font-mono text-xs text-muted"
                       >{{ seg.text }}</code
                     >
                     <template v-else>{{ seg.text }}</template>
