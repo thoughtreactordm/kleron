@@ -137,10 +137,15 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
       .map((el) => el.attributes('data-conversation-id'))
     expect(recentRowIds).toEqual(['c-r2', 'c-r1'])
 
+    // Active selection uses subtle surface/ring styling, never a left border bar
+    chatStore.currentConversationId = 'c-g2'
+    await settle()
+    const activeRow = wrapper.find('[data-chat-sidebar-row][data-conversation-id="c-g2"]')
+    expect(activeRow.classes()).not.toContain('border-l-2')
+    expect(activeRow.classes()).toContain('bg-elevated')
+
     // Auto-close on chat selection
-    await wrapper
-      .find('[data-chat-sidebar-row][data-conversation-id="c-g2"] button')
-      .trigger('click')
+    await activeRow.find('button').trigger('click')
     expect(onSelect).toHaveBeenCalledWith('c-g2')
     expect(chatStore.sidebarOpen).toBe(false)
 
@@ -195,7 +200,7 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
 })
 
 describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
-  it('mounts as a scoped absolute overlay without reflowing main chat, traps focus, closes on Escape & backdrop, and returns focus', async () => {
+  it('mounts floating upper-right Chats trigger with live/needs-input chip, opens scoped overlay without reflow, traps focus, and returns focus', async () => {
     let piniaRef!: ReturnType<typeof mountInApp>['pinia']
     ;({ wrapper, pinia: piniaRef } = mountInApp(Chat, {
       props: { conversationId: 'conv-1', showSidebar: true },
@@ -203,8 +208,7 @@ describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
         stubs: {
           ChatMessageList: true,
           AgentSelectorBar: {
-            template:
-              '<div><button type="button" data-test-toggle @click="$emit(\'toggle\')">History</button><slot name="leading" /><slot name="actions" /></div>'
+            template: '<div><slot name="leading" /><slot name="actions" /></div>'
           },
           AttachPicker: true,
           ChatUsageHUD: true,
@@ -219,13 +223,20 @@ describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
     const layoutStore = useLayoutStore(piniaRef)
     expect(layoutStore).toBeTruthy()
 
-    // Focus the simulated toggle button before opening
-    const toggleBtn = document.querySelector<HTMLButtonElement>('[data-test-toggle]')!
+    // Seed a conversation needing input to verify the floating trigger's chip & accessible label
+    chatStore.conversations = [makeConv({ id: 'conv-1', title: 'Blocked chat' })]
+    chatStore.conversationsNeedingInput.push('conv-1')
+    await settle()
+
+    // Focus and click the real floating upper-right Chats trigger button
+    const toggleBtn = document.querySelector<HTMLButtonElement>('[data-chat-sidebar-trigger]')!
+    expect(toggleBtn).not.toBeNull()
+    expect(toggleBtn.getAttribute('aria-label')).toContain('1 needs input')
     toggleBtn.focus()
     expect(document.activeElement).toBe(toggleBtn)
 
-    // Open overlay sidebar
-    chatStore.setSidebarOpen(true)
+    // Open overlay sidebar via the floating trigger
+    toggleBtn.click()
     await settle(4)
 
     const drawer = document.querySelector<HTMLElement>('[data-chat-sidebar-drawer]')!

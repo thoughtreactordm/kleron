@@ -60,6 +60,36 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
+      <!-- Floating upper-right Chats overlay trigger with needs-you / live-agents chip -->
+      <div
+        v-if="showSidebar"
+        class="absolute top-2.5 end-3 z-10"
+      >
+        <UChip
+          :show="sidebarChipShow"
+          :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
+          :text="sidebarChipText"
+          size="3xl"
+          position="top-right"
+          :ui="{
+            base:
+              sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
+                ? 'animate-pulse tabular-nums'
+                : 'tabular-nums'
+          }"
+        >
+          <IconButton
+            icon="i-lucide-messages-square"
+            :label="sidebarTriggerLabel"
+            variant="outline"
+            color="neutral"
+            size="sm"
+            data-chat-sidebar-trigger
+            class="bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated"
+            @click="chatStore.toggleSidebar()"
+          />
+        </UChip>
+      </div>
       <!-- Turn boundaries for screen readers: says when a reply starts and ends. -->
       <span
         class="sr-only"
@@ -519,7 +549,6 @@
             <AgentSelectorBar
               :streaming="convIsStreaming"
               :conversation-id="composerKey"
-              :show-history="showSidebar"
               @agent-change="onAgentChange"
               @clear-chat="clearChatThread"
             >
@@ -663,6 +692,8 @@ import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AttachPicker from '@renderer/components/chat/AttachPicker.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
@@ -885,7 +916,50 @@ const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESI
 const projectFiles = ref<string[]>([])
 
 // ── Overlay ChatSidebar a11y (focus trap, Escape, focus return) ──────────
+const agentRunsStore = useAgentRunsStore()
 const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.value)
+
+const sidebarScopedConvIds = computed(() => {
+  const list = embedded ? chatStore.hubConversations : chatStore.conversations
+  return new Set(list.map((c) => c.id))
+})
+
+const sidebarNeedsInputCount = computed(() => {
+  const ids = sidebarScopedConvIds.value
+  return chatStore.conversationsNeedingInput.filter((id) => ids.has(id)).length
+})
+
+const sidebarRunningCount = computed(() => {
+  const running = new Set<string>()
+  for (const id of sidebarScopedConvIds.value) {
+    if (
+      chatStore.getSessionStatus(id) === 'streaming' ||
+      agentRunsStore.byConversationId(id)?.status === 'running'
+    ) {
+      running.add(id)
+    }
+  }
+  return running.size
+})
+
+const sidebarChipShow = computed(
+  () => sidebarNeedsInputCount.value > 0 || sidebarRunningCount.value > 0
+)
+
+const sidebarChipText = computed(() =>
+  sidebarNeedsInputCount.value > 0 ? sidebarNeedsInputCount.value : sidebarRunningCount.value
+)
+
+const sidebarTriggerLabel = computed(() => {
+  const parts: string[] = []
+  if (sidebarNeedsInputCount.value > 0) {
+    parts.push(`${sidebarNeedsInputCount.value} needs input`)
+  }
+  if (sidebarRunningCount.value > 0) {
+    parts.push(`${sidebarRunningCount.value} running`)
+  }
+  return parts.length > 0 ? `Chats · ${parts.join(', ')}` : 'Chats'
+})
 const sidebarDrawerRef = ref<HTMLElement | null>(null)
 let sidebarReturnFocusEl: HTMLElement | null = null
 

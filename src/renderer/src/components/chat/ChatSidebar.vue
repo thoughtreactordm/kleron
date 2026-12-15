@@ -81,7 +81,7 @@
           class="group flex w-full items-start gap-1.5 rounded-md px-2 py-2 transition-colors"
           :class="[
             conv.id === focusedId
-              ? 'bg-elevated border-l-2 border-primary'
+              ? 'bg-elevated ring-1 ring-inset ring-default'
               : 'hover:bg-elevated/70',
             dnd.draggingChatId.value === conv.id && 'opacity-40'
           ]"
