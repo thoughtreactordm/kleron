@@ -68,6 +68,9 @@
               <UKbd value="enter" />
               <span>select</span>
             </template>
+            <UKbd value="meta" />
+            <UKbd value="D" />
+            <span>star</span>
           </span>
         </div>
       </DefineFooter>
@@ -75,6 +78,7 @@
            long catalog) or a brand arriving late must not resize the popover.
            The list flexes to fill it and the footer stays pinned to the bottom. -->
       <div
+        ref="popoverBodyRef"
         class="flex flex-col"
         :class="[
           $slots.strip
@@ -82,6 +86,7 @@
             : 'h-[min(25rem,var(--reka-popover-content-available-height,25rem))]',
           tabJoin && 'overflow-hidden rounded-[inherit]'
         ]"
+        @keydown="onPopoverKeydown"
       >
         <div class="flex items-stretch flex-1 min-h-0">
           <!-- Provider rail. Hidden while searching so a query spans every brand
@@ -95,83 +100,129 @@
           >
             <UNavigationMenu
               orientation="vertical"
-              :items="railItems"
+              aria-label="Quick access"
+              :items="quickRailItems"
               variant="pill"
-              :ui="{
-                list: 'gap-0.5',
-                link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-xs leading-tight text-center',
-                linkLeadingIcon: 'size-6',
-                linkLabel: 'truncate w-full'
-              }"
+              :ui="railMenuUi"
+            />
+            <div
+              class="border-b border-default my-1"
+              aria-hidden="true"
+            />
+            <UNavigationMenu
+              orientation="vertical"
+              aria-label="Providers"
+              :items="brandRailItems"
+              variant="pill"
+              :ui="railMenuUi"
             />
           </div>
 
-          <UCommandPalette
-            v-model="paletteValue"
-            v-model:search-term="searchTerm"
-            :groups="groups"
-            :disabled="disabled || listDisabled"
-            :placeholder="searchPlaceholder"
-            value-key="id"
-            preserve-group-order
-            class="flex-1 min-w-0"
-            :fuse="{
-              fuseOptions: {
-                ignoreLocation: true,
-                threshold: 0.2,
-                keys: ['label', 'suffix', 'keywords']
-              },
-              resultLimit: 40,
-              matchAllWhenSearchEmpty: true
-            }"
-            :ui="{
-              root: 'min-h-0',
-              input: '[&>input]:text-sm',
-              content: 'flex-1 min-h-0',
-              viewport: 'min-h-0',
-              item: 'py-2',
-              footer: 'shrink-0 px-2 py-1.5'
-            }"
-            @update:model-value="onPaletteSelect"
-          >
-            <template #item-leading="{ item }">
-              <VendorBadgeIcon
-                v-if="vendorIconFor(item)"
-                :icon="vendorIconFor(item) ?? ''"
-                :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
-                class="size-5 shrink-0"
-              />
-              <UIcon
-                v-else-if="leadingIconFor(item)"
-                :name="leadingIconFor(item) ?? ''"
-                class="size-5 shrink-0"
-              />
-            </template>
-
-            <template #item-trailing="{ item }">
-              <AgentSelectorTrailing
-                :meta="trailingFor(item)"
-                :selected="itemId(item) === selectedId"
-              />
-            </template>
-
-            <template #empty>
-              <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
-                <UIcon
-                  name="i-lucide-search-x"
-                  class="size-5"
-                />
-                <span class="text-sm">No models match</span>
-              </div>
-            </template>
-
-            <template
-              v-if="!$slots.strip"
-              #footer
+          <div class="flex flex-col flex-1 min-w-0 min-h-0">
+            <div
+              v-if="hiddenSelectedBrand"
+              role="status"
+              class="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-default bg-elevated/50 text-xs text-muted shrink-0"
             >
-              <ReuseFooter />
-            </template>
-          </UCommandPalette>
+              <span class="truncate">
+                Current model is from hidden brand {{ agentBrandLabel(hiddenSelectedBrand) }}
+              </span>
+              <UButton
+                label="Show"
+                variant="link"
+                size="xs"
+                color="primary"
+                class="shrink-0 p-0"
+                @click="showHiddenSelectedBrand"
+              />
+            </div>
+
+            <UCommandPalette
+              v-model="paletteValue"
+              v-model:search-term="searchTerm"
+              :groups="groups"
+              :ignore-filter="!searching"
+              :disabled="disabled || listDisabled"
+              :placeholder="searchPlaceholder"
+              value-key="id"
+              preserve-group-order
+              class="flex-1 min-w-0 min-h-0"
+              :fuse="{
+                fuseOptions: {
+                  ignoreLocation: true,
+                  threshold: 0.2,
+                  keys: ['label', 'suffix', 'keywords']
+                },
+                resultLimit: 40,
+                matchAllWhenSearchEmpty: true
+              }"
+              :ui="{
+                root: 'min-h-0',
+                input: '[&>input]:text-sm',
+                content: 'flex-1 min-h-0',
+                viewport: 'min-h-0',
+                item: 'py-2',
+                footer: 'shrink-0 px-2 py-1.5'
+              }"
+              @highlight="onPaletteHighlight"
+              @update:model-value="onPaletteSelect"
+            >
+              <template #item-leading="{ item }">
+                <VendorBadgeIcon
+                  v-if="vendorIconFor(item)"
+                  :icon="vendorIconFor(item) ?? ''"
+                  :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
+                  class="size-5 shrink-0"
+                />
+                <UIcon
+                  v-else-if="leadingIconFor(item)"
+                  :name="leadingIconFor(item) ?? ''"
+                  class="size-5 shrink-0"
+                />
+              </template>
+
+              <template #item-trailing="{ item }">
+                <AgentSelectorTrailing
+                  :meta="trailingFor(item)"
+                  :selected="itemId(item) === selectedId"
+                  :item-id="starableItemId(item)"
+                  :favorite="isFavoriteItem(item)"
+                  @toggle-favorite="toggleFavorite"
+                />
+              </template>
+
+              <template #empty>
+                <div
+                  class="flex flex-col items-center justify-center py-8 gap-1 text-muted text-center px-4"
+                >
+                  <template v-if="!searching && activeBrand === QUICK_RAIL_KEY">
+                    <UIcon
+                      name="i-lucide-star"
+                      class="size-5"
+                    />
+                    <span class="text-sm">No favorites or recent models yet</span>
+                    <span class="text-xs text-dimmed">
+                      Star a model or select one to see it here
+                    </span>
+                  </template>
+                  <template v-else>
+                    <UIcon
+                      name="i-lucide-search-x"
+                      class="size-5"
+                    />
+                    <span class="text-sm">No models match</span>
+                  </template>
+                </div>
+              </template>
+
+              <template
+                v-if="!$slots.strip"
+                #footer
+              >
+                <ReuseFooter />
+              </template>
+            </UCommandPalette>
+          </div>
         </div>
         <!-- Pinned under the list, above the footer (the composer's tuning strip). -->
         <template v-if="$slots.strip">
@@ -196,9 +247,18 @@ import { useAntigravityModels } from '@renderer/composables/useAntigravityModels
 import { useKiroModels } from '@renderer/composables/useKiroModels'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
 import { featuredCatalogModels } from '@shared/httpAgentic'
 import { isHttpAgenticBrand } from '@shared/adapters'
+import {
+  MODEL_PICKER_SETTING_KEYS,
+  OTHER_BRAND,
+  buildQuickLists,
+  recordRecentModel,
+  resolveBrandOrder,
+  toggleFavoriteModel
+} from '@shared/models/pickerPrefs'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
   type AgentSelectorBadge,
@@ -226,19 +286,15 @@ const BRAND_RAIL_LABELS: Record<string, string> = {
   claude: 'Anthropic'
 }
 
-/** Stable provider order in the rail and the palette. */
-const BRAND_ORDER: string[] = [
-  'claude',
-  'openai',
-  'cursor',
-  'openrouter',
-  'vercel-gateway',
-  'ollama',
-  'kimi',
-  'antigravity',
-  'kiro',
-  'other'
-]
+/** Pinned top rail key for the Favorites & Recent page (never draggable or hideable). */
+const QUICK_RAIL_KEY = '__quick__'
+
+const railMenuUi = {
+  list: 'gap-0.5',
+  link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-xs leading-tight text-center',
+  linkLeadingIcon: 'size-6',
+  linkLabel: 'truncate w-full'
+} as const
 
 const props = withDefaults(
   defineProps<{
@@ -280,6 +336,7 @@ const emit = defineEmits<{
 
 const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
 const capStore = useCapabilitiesStore()
+const settingsStore = useSettingsStore()
 const antigravity = useAntigravityModels()
 const kiro = useKiroModels()
 
@@ -312,8 +369,10 @@ const contentClass = computed(() =>
 )
 const searchTerm = ref('')
 const paletteValue = ref<string | undefined>(undefined)
-/** Brand shown in the list while the rail is visible (i.e. not searching). */
+/** Active rail page key (`__quick__` or a brand key) while the rail is visible. */
 const activeBrand = ref<string | null>(null)
+const popoverBodyRef = ref<HTMLElement | null>(null)
+const highlightedId = ref<string | null>(null)
 
 const searching = computed(() => searchTerm.value.trim().length > 0)
 
@@ -325,13 +384,8 @@ watch(
   { immediate: true }
 )
 
-watch(open, (isOpen) => {
-  if (isOpen) {
-    searchTerm.value = ''
-    paletteValue.value = props.selectedId ?? undefined
-    activeBrand.value = defaultBrand()
-    ensureLazyCatalogsLoaded()
-  }
+watch([activeBrand, searchTerm], () => {
+  highlightedId.value = null
 })
 
 const filteredAgents = computed(() => {
@@ -339,6 +393,19 @@ const filteredAgents = computed(() => {
   const allowed = new Set(props.brands)
   return agents.value.filter((agent) => agent.brand && allowed.has(agent.brand))
 })
+
+const favoriteIds = computed(() => settingsStore.get(MODEL_PICKER_SETTING_KEYS.favorites))
+const recentIds = computed(() => settingsStore.get(MODEL_PICKER_SETTING_KEYS.recent))
+const brandOrderPref = computed(() => settingsStore.get(MODEL_PICKER_SETTING_KEYS.brandOrder))
+const hiddenBrandsPref = computed(() => settingsStore.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands))
+const favoriteIdSet = computed(() => new Set(favoriteIds.value))
+
+const quickLists = computed(() =>
+  buildQuickLists(filteredAgents.value, favoriteIds.value, recentIds.value, hiddenBrandsPref.value)
+)
+const quickCount = computed(
+  () => quickLists.value.favorites.length + quickLists.value.recent.length
+)
 
 const selectedAgent = computed(() =>
   props.selectedId ? getAgentById(props.selectedId) : undefined
@@ -404,18 +471,10 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   return badges
 }
 
-function sortBrands(brands: string[]): string[] {
-  return [...brands].sort((a, b) => {
-    const ai = BRAND_ORDER.indexOf(a)
-    const bi = BRAND_ORDER.indexOf(b)
-    return (ai === -1 ? BRAND_ORDER.length : ai) - (bi === -1 ? BRAND_ORDER.length : bi)
-  })
-}
-
 const agentsByBrand = computed(() => {
   const byBrand = new Map<string, AgentConfig[]>()
   for (const agent of filteredAgents.value) {
-    const brand = agent.brand ?? 'other'
+    const brand = agent.brand ?? OTHER_BRAND
     const list = byBrand.get(brand) ?? []
     list.push(agent)
     byBrand.set(brand, list)
@@ -470,14 +529,22 @@ function catalogPending(brand: string): boolean {
   )
 }
 
-/** Brands with at least one agent (plus pending lazy catalogs), in display order. */
-const brandKeys = computed(() => {
+/** All brands with at least one agent (plus pending lazy catalogs). */
+const rawBrandKeys = computed(() => {
   const keys = Array.from(agentsByBrand.value.keys())
   for (const brand of Object.keys(lazyCatalogs.value)) {
     if (catalogPending(brand)) keys.push(brand)
   }
-  return sortBrands(keys)
+  return keys
 })
+
+const resolvedBrands = computed(() =>
+  resolveBrandOrder(rawBrandKeys.value, brandOrderPref.value, hiddenBrandsPref.value)
+)
+
+/** Visible brands in resolved display order (respecting custom order and hidden prefs). */
+const brandKeys = computed(() => resolvedBrands.value.visible)
+const hiddenBrandSet = computed(() => new Set(resolvedBrands.value.hidden))
 
 /**
  * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
@@ -540,6 +607,55 @@ const trailingById = computed(() => {
   return map
 })
 
+function buildAgentItem(
+  agent: AgentConfig,
+  options: { showBrandSuffix: boolean }
+): AgentPaletteItem {
+  const brand = agent.brand ?? OTHER_BRAND
+  const brandLabel = agentBrandLabel(brand)
+  const vendor = thirdPartyVendor(agent)
+  const baseBrandSuffix = vendor ? `${brandLabel} · ${vendor}` : brandLabel
+  const brandSuffix = hiddenBrandSet.value.has(brand)
+    ? `${baseBrandSuffix} · hidden`
+    : baseBrandSuffix
+
+  return {
+    id: agent.id,
+    label: agent.label,
+    icon: agent.icon ?? 'i-lucide-bot',
+    vendorIcon: vendorIconOf(agent),
+    // While the rail is doing the brand work the suffix is better spent on
+    // the raw model id (plus vendor for non-Google Antigravity entries);
+    // global search and the Quick page re-label it with the brand for context.
+    suffix: options.showBrandSuffix ? brandSuffix : modelSuffix(agent),
+    active: agent.id === props.selectedId,
+    keywords: [agent.label, brandLabel, vendor, agent.model, agent.id].filter(Boolean).join(' ')
+  }
+}
+
+function buildQuickGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
+  const result: CommandPaletteGroup<AgentPaletteItem>[] = []
+  if (quickLists.value.favorites.length > 0) {
+    result.push({
+      id: 'quick-favorites',
+      label: 'Favorites',
+      items: quickLists.value.favorites.map((agent) =>
+        buildAgentItem(agent, { showBrandSuffix: true })
+      )
+    })
+  }
+  if (quickLists.value.recent.length > 0) {
+    result.push({
+      id: 'quick-recent',
+      label: 'Recent',
+      items: quickLists.value.recent.map((agent) =>
+        buildAgentItem(agent, { showBrandSuffix: true })
+      )
+    })
+  }
+  return result
+}
+
 function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   const brandAgents = brandDisplayAgents(brand)
   const brandLabel = agentBrandLabel(brand)
@@ -582,25 +698,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   return {
     id: `brand-${brand}`,
     label: brandLabel,
-    items: brandAgents.map((agent): AgentPaletteItem => {
-      const vendor = thirdPartyVendor(agent)
-      return {
-        id: agent.id,
-        label: agent.label,
-        icon: agent.icon ?? 'i-lucide-bot',
-        vendorIcon: vendorIconOf(agent),
-        // While the rail is doing the brand work the suffix is better spent on
-        // the raw model id (plus vendor for non-Google Antigravity entries); a
-        // search re-labels it with the brand for context.
-        suffix: searching.value
-          ? vendor
-            ? `${brandLabel} · ${vendor}`
-            : brandLabel
-          : modelSuffix(agent),
-        active: agent.id === props.selectedId,
-        keywords: [agent.label, brandLabel, vendor, agent.model, agent.id].filter(Boolean).join(' ')
-      }
-    })
+    items: brandAgents.map((agent) => buildAgentItem(agent, { showBrandSuffix: searching.value }))
   }
 }
 
@@ -657,13 +755,16 @@ function modelSuffix(agent: AgentConfig): string | undefined {
 
 const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
   if (!railVisible.value || !activeBrand.value) return brandKeys.value.map(buildGroup)
+  if (activeBrand.value === QUICK_RAIL_KEY) return buildQuickGroups()
   return [buildGroup(activeBrand.value)]
 })
 
 // ── Provider rail ────────────────────────────────────────────────────────
 
-/** Rail earns its space only with more than one brand to switch between. */
-const railVisible = computed(() => !searching.value && brandKeys.value.length > 1)
+/** Rail earns its space with multiple brands or when Quick has entries to switch to. */
+const railVisible = computed(
+  () => !searching.value && (brandKeys.value.length > 1 || quickCount.value > 0)
+)
 
 function defaultBrand(): string | null {
   const keys = brandKeys.value
@@ -673,13 +774,79 @@ function defaultBrand(): string | null {
   return keys.find((brand) => brandAvailable(brand)) ?? keys[0]
 }
 
-// A brand can disappear (Ollama stops, OpenRouter key removed) while the
-// popover is open — fall back rather than render an empty list.
-watch(brandKeys, (keys) => {
-  if (activeBrand.value && !keys.includes(activeBrand.value)) activeBrand.value = defaultBrand()
+function defaultRailKey(): string | null {
+  if (quickCount.value > 0) return QUICK_RAIL_KEY
+  return defaultBrand()
+}
+
+watch(
+  open,
+  (isOpen) => {
+    if (isOpen) {
+      searchTerm.value = ''
+      paletteValue.value = props.selectedId ?? undefined
+      highlightedId.value = null
+      activeBrand.value = defaultRailKey()
+      ensureLazyCatalogsLoaded()
+    } else {
+      highlightedId.value = null
+    }
+  },
+  { immediate: true }
+)
+
+/**
+ * When the selected model belongs to a hidden brand and isn't already surfaced
+ * in the active Quick page, show a one-line cue so the user can unhide it.
+ */
+const hiddenSelectedBrand = computed<string | null>(() => {
+  if (searching.value || !selectedAgent.value) return null
+  const brand = selectedAgent.value.brand ?? OTHER_BRAND
+  if (!hiddenBrandSet.value.has(brand)) return null
+  if (
+    activeBrand.value === QUICK_RAIL_KEY &&
+    quickLists.value.favorites.some((agent) => agent.id === selectedAgent.value?.id)
+  ) {
+    return null
+  }
+  return brand
 })
 
-const railItems = computed<NavigationMenuItem[][]>(() => [
+function showHiddenSelectedBrand(): void {
+  const brand = hiddenSelectedBrand.value
+  if (!brand) return
+  const nextHidden = hiddenBrandsPref.value.filter((b) => b !== brand)
+  void settingsStore.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, nextHidden)
+  activeBrand.value = brand
+}
+
+// A brand can disappear (Ollama stops, OpenRouter key removed, or hidden) while
+// the popover is open — fall back rather than render an empty list.
+watch(brandKeys, (keys) => {
+  if (
+    activeBrand.value &&
+    activeBrand.value !== QUICK_RAIL_KEY &&
+    !keys.includes(activeBrand.value)
+  ) {
+    activeBrand.value = defaultBrand()
+  }
+})
+
+const quickRailItems = computed<NavigationMenuItem[][]>(() => [
+  [
+    {
+      label: 'Quick',
+      icon: 'i-lucide-star',
+      active: activeBrand.value === QUICK_RAIL_KEY,
+      onSelect: (event: Event) => {
+        event.preventDefault()
+        activeBrand.value = QUICK_RAIL_KEY
+      }
+    }
+  ]
+])
+
+const brandRailItems = computed<NavigationMenuItem[][]>(() => [
   brandKeys.value.map((brand) => {
     const available = brandAvailable(brand)
     return {
@@ -703,6 +870,15 @@ const footerHint = computed(() => {
   if (searching.value) return 'Searching every provider'
   const brand = activeBrand.value
   if (!brand) return ''
+  if (brand === QUICK_RAIL_KEY) {
+    const favCount = quickLists.value.favorites.length
+    const recCount = quickLists.value.recent.length
+    if (favCount === 0 && recCount === 0) return 'Star models for quick access'
+    const parts: string[] = []
+    if (favCount > 0) parts.push(`${favCount} ${favCount === 1 ? 'favorite' : 'favorites'}`)
+    if (recCount > 0) parts.push(`${recCount} recent`)
+    return parts.join(' · ')
+  }
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap && !brandAvailable(brand)) return capStore.hintFor(cap)
   if (catalogPending(brand) && lazyCatalogs.value[brand].loading)
@@ -718,12 +894,23 @@ const footerHint = computed(() => {
   return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`
 })
 
-// ── Selection ────────────────────────────────────────────────────────────
+// ── Selection & Favorites ────────────────────────────────────────────────
 
 function itemId(item: { id?: unknown } | string | null | undefined): string | undefined {
   if (typeof item === 'string') return item
   if (item && typeof item === 'object' && 'id' in item) return String(item.id)
   return undefined
+}
+
+function starableItemId(item: PaletteRow): string | undefined {
+  const id = itemId(item)
+  if (!id || id.startsWith('brand-')) return undefined
+  return id
+}
+
+function isFavoriteItem(item: PaletteRow): boolean {
+  const id = starableItemId(item)
+  return id ? favoriteIdSet.value.has(id) : false
 }
 
 function trailingFor(
@@ -734,15 +921,48 @@ function trailingFor(
   return trailingById.value.get(id)
 }
 
+function toggleFavorite(id: string): void {
+  if (props.disabled || !id || id.startsWith('brand-')) return
+  const nextFavorites = toggleFavoriteModel(favoriteIds.value, id)
+  void settingsStore.set(MODEL_PICKER_SETTING_KEYS.favorites, nextFavorites)
+}
+
+function onPaletteHighlight(payload: { ref: HTMLElement; value: unknown } | undefined): void {
+  const id = itemId(payload?.value as PaletteRow)
+  highlightedId.value = id && !id.startsWith('brand-') ? id : null
+}
+
+function resolveHighlightedModelId(): string | null {
+  const domEl = popoverBodyRef.value?.querySelector<HTMLElement>(
+    '[role="option"][data-highlighted] [data-favorite-id]'
+  )
+  const domId = domEl?.getAttribute('data-favorite-id')
+  if (domId && !domId.startsWith('brand-')) return domId
+  return highlightedId.value
+}
+
+function onPopoverKeydown(event: KeyboardEvent): void {
+  if (!open.value || props.disabled) return
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'd'
+  ) {
+    const targetId = resolveHighlightedModelId()
+    if (!targetId) return
+    event.preventDefault()
+    event.stopPropagation()
+    toggleFavorite(targetId)
+  }
+}
+
 function onPaletteSelect(value: unknown): void {
-  const id =
-    typeof value === 'string'
-      ? value
-      : value && typeof value === 'object' && 'id' in value
-        ? String((value as { id: unknown }).id)
-        : undefined
+  const id = itemId(value as PaletteRow)
   // `brand-*` rows are placeholders (not installed / still loading).
   if (!id || id.startsWith('brand-') || props.listDisabled) return
+  const nextRecent = recordRecentModel(recentIds.value, id)
+  void settingsStore.set(MODEL_PICKER_SETTING_KEYS.recent, nextRecent)
   emit('select', id)
   // With a tuning strip, picking a model reveals its effort/context/mode, so the
   // sheet stays open; Escape or a click outside closes it (WS10-19).
