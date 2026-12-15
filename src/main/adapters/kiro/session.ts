@@ -63,7 +63,11 @@ export const kiroAcpSession = new KiroAcpSession({
   // `mcp__kleron__<tool>` names the chat already renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'kiro' }),
   modeSteer: (cwd, conversationId, projectRoot) =>
-    sessionSteer(cwd, conversationId, { projectRoot, includeDelegator: true }),
+    sessionSteer(cwd, conversationId, {
+      projectRoot,
+      includeDelegator: true,
+      workspaceBoundary: true
+    }),
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: releaseSessionMcp,

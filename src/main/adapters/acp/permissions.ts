@@ -339,6 +339,14 @@ export function acpPolicyDenial(
 export class AcpPermissions {
   private pending = new Set<PendingPermission>()
   private policyCards = 0
+  private readonly policyDenials = new Map<string, string>()
+
+  /** Consume the policy-denial reason recorded for `toolCallId`, if any. */
+  takePolicyDenial(toolCallId: string): string | undefined {
+    const reason = this.policyDenials.get(toolCallId)
+    if (reason !== undefined) this.policyDenials.delete(toolCallId)
+    return reason
+  }
 
   constructor(private readonly opts: AcpPermissionsOptions) {}
 
@@ -396,6 +404,7 @@ export class AcpPermissions {
 
     const denial = acpPolicyDenial(call, meta, this.opts.roots(), ctx)
     if (denial) {
+      this.policyDenials.set(corr.toolCallId, denial)
       this.opts.log('permission-policy-denied', { ...corr, kind: call.kind })
       // Shown, never answerable: the agent already has its reply.
       const { message, ...permission } = card
@@ -461,6 +470,7 @@ export class AcpPermissions {
 
   /** Turn end, cancel, stop or crash: answer every pending request `cancelled` and drop its card. */
   cancelAll(reason: string): void {
+    this.policyDenials.clear()
     for (const pending of [...this.pending]) {
       this.pending.delete(pending)
       this.opts.log('permission-cancelled', {
