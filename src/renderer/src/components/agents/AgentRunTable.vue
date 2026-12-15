@@ -209,25 +209,143 @@
       :data="pageRows"
       :columns="columns"
       :column-visibility="columnVisibility"
+      :grouping="activeGrouping"
+      :grouping-options="groupingOptions"
       :expanded="expandedRows"
+      :expanded-options="{ autoResetExpanded: false }"
       :get-row-id="(group: ConversationRunGroup) => group.conversationId"
-      :meta="{ class: { tr: 'group cursor-pointer' } }"
+      :meta="tableMeta"
       :empty="FILTER_EMPTY[filter]"
       :ui="{
         root: 'rounded-md ring ring-default',
         th: 'py-1.5 px-3',
-        // The sub-row's cell drops its padding so the height animation starts from zero.
-        td: 'py-1.5 px-3 align-top has-data-run-work:p-0'
+        // Hide the empty expanded-slot row Nuxt UI renders beneath expanded group rows.
+        tr: 'has-[>td:only-child:empty]:hidden',
+        // Empty cells and the sub-row's cell drop padding so height animation starts from zero.
+        td: 'py-1.5 px-3 align-top empty:p-0 has-data-run-work:p-0'
       }"
-      @select="(_e: Event, row: TableRow<ConversationRunGroup>) => focusConversation(row.original)"
+      @select="(_e: Event, row: TableRow<ConversationRunGroup>) => handleRowSelect(row)"
     >
-      <!-- A leading chevron opens the row's subagents. The agent icon centres
-           across both lines and carries the status as a top-right chip (the
-           bottom-right corner holds a Familiar's agent badge). Line 1: title, plus a pill
-           only when it needs attention (D5). Line 2: whatever this row has
-           that isn't a column. -->
+      <!-- Grouped rows render the shared ChatGroupHeader (or an Ungrouped header)
+           to match the sidebar and slender panel; leaf rows render the run summary. -->
       <template #conversation-cell="{ row }">
+        <template v-if="row.getIsGrouped()">
+          <template v-if="groupChatGroup(row)">
+            <div
+              v-if="renamingGroupId === groupChatGroup(row)!.id"
+              class="flex items-center gap-1 -my-0.5 -mx-1.5 px-1.5 py-0.5"
+              @click.stop
+            >
+              <UInput
+                ref="groupRenameInputRef"
+                v-model="groupRenameDraft"
+                size="xs"
+                aria-label="Rename group"
+                data-chat-group-rename-input
+                class="min-w-0 flex-1"
+                @keydown.enter.prevent="commitRenameGroup(groupChatGroup(row)!)"
+                @keydown.escape.prevent="cancelRenameGroup"
+                @blur="commitRenameGroup(groupChatGroup(row)!)"
+              />
+            </div>
+            <ChatGroupHeader
+              v-else
+              :group="groupChatGroup(row)!"
+              :chat-count="row.subRows.length"
+              :running-count="groupRunningCount(row)"
+              :needs-input-count="groupNeedsInputCount(row)"
+              :collapsed="!row.getIsExpanded()"
+              :can-open-all="allowMultipleChats"
+              class="-my-0.5 -mx-1.5 bg-none!"
+              @toggle="toggleGroupRow(groupRowId(row))"
+              @open-all="openAllInGroup(groupChatGroup(row)!.id)"
+              @new-chat="createChatInGroup(groupChatGroup(row)!.id)"
+              @rename="startRenameGroup(groupChatGroup(row)!)"
+              @update-icon="(sel) => updateGroupIcon(groupChatGroup(row)!.id, sel)"
+              @delete="deleteGroup(groupChatGroup(row)!.id)"
+            />
+          </template>
+          <div
+            v-else
+            role="group"
+            aria-label="Ungrouped"
+            data-agents-ungrouped-header
+            :data-chat-group-collapsed="!row.getIsExpanded() ? 'true' : 'false'"
+            class="flex min-h-6 items-center gap-1.5 -my-0.5 -mx-1.5 px-1.5 py-0.5 select-none"
+          >
+            <UButton
+              variant="link"
+              color="neutral"
+              size="xs"
+              :aria-expanded="row.getIsExpanded()"
+              :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
+              data-chat-group-toggle
+              class="shrink-0 p-0 text-dimmed hover:text-default"
+              @click="toggleGroupRow(UNGROUPED_KEY)"
+            >
+              <UIcon
+                :name="row.getIsExpanded() ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                class="size-3.5"
+                aria-hidden="true"
+              />
+            </UButton>
+            <button
+              type="button"
+              :aria-expanded="row.getIsExpanded()"
+              :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              data-chat-group-label
+              @click="toggleGroupRow(UNGROUPED_KEY)"
+            >
+              <span class="min-w-0 truncate type-section-label text-dimmed">Ungrouped</span>
+              <span
+                class="shrink-0 type-section-label tabular-nums text-muted"
+                data-chat-group-count
+              >
+                {{ row.subRows.length }}
+              </span>
+            </button>
+            <div
+              v-if="groupNeedsInputCount(row) > 0 || groupRunningCount(row) > 0"
+              class="flex shrink-0 items-center gap-1"
+              data-chat-group-status
+            >
+              <UTooltip
+                v-if="groupNeedsInputCount(row) > 0"
+                :text="`${groupNeedsInputCount(row)} ${groupNeedsInputCount(row) === 1 ? 'chat needs' : 'chats need'} input`"
+              >
+                <span
+                  role="status"
+                  data-chat-group-needs-input
+                  class="size-2 shrink-0 rounded-full bg-warning"
+                />
+              </UTooltip>
+              <UBadge
+                v-if="!row.getIsExpanded() && groupRunningCount(row) > 0"
+                color="primary"
+                variant="subtle"
+                size="xs"
+                role="status"
+                data-chat-group-running-pill
+                class="shrink-0 animate-pulse"
+              >
+                {{ groupRunningCount(row) }} running
+              </UBadge>
+              <UTooltip
+                v-else-if="groupRunningCount(row) > 0"
+                :text="`${groupRunningCount(row)} ${groupRunningCount(row) === 1 ? 'chat' : 'chats'} running`"
+              >
+                <span
+                  role="status"
+                  data-chat-group-running-dot
+                  class="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+                />
+              </UTooltip>
+            </div>
+          </div>
+        </template>
         <UContextMenu
+          v-else
           :items="menuRefs.get(row.original.conversationId)?.menuItems ?? []"
           :modal="false"
           :content="{
@@ -235,7 +353,12 @@
               menuRefs.get(row.original.conversationId)?.handleCloseAutoFocus(e)
           }"
         >
-          <div class="flex min-w-0 items-center gap-3.5">
+          <div
+            data-agent-run-row
+            :data-conversation-id="row.original.conversationId"
+            class="flex min-w-0 items-center gap-3.5"
+            :class="isGrouped && 'pl-4'"
+          >
             <AgentRunWorkToggle
               v-if="showBackgroundTasks"
               variant="expander"
@@ -287,13 +410,6 @@
                 />
               </span>
               <span class="flex min-w-0 items-center gap-3 empty:hidden">
-                <span
-                  v-if="chatGroupOf(row.original.conversationId)"
-                  class="shrink-0"
-                  :class="inlineClass('group')"
-                >
-                  <ChatGroupPill :group="chatGroupOf(row.original.conversationId)!" />
-                </span>
                 <span
                   v-if="row.original.models.length"
                   class="min-w-0 shrink-999"
@@ -352,34 +468,37 @@
         </UContextMenu>
       </template>
 
-      <template #group-cell="{ row }">
-        <ChatGroupPill
-          v-if="chatGroupOf(row.original.conversationId)"
-          :group="chatGroupOf(row.original.conversationId)!"
-        />
-      </template>
-
       <template #models-cell="{ row }">
-        <span class="block max-w-48">
+        <span
+          v-if="!row.getIsGrouped()"
+          class="block max-w-48"
+        >
           <ReuseModels :group="row.original" />
         </span>
       </template>
 
       <template #branch-cell="{ row }">
-        <span class="block max-w-40">
+        <span
+          v-if="!row.getIsGrouped()"
+          class="block max-w-40"
+        >
           <ReuseBranch :group="row.original" />
         </span>
       </template>
 
       <template #subagents-cell="{ row }">
         <AgentRunWorkToggle
+          v-if="!row.getIsGrouped()"
           variant="column"
           :conversation-id="row.original.conversationId"
         />
       </template>
 
       <template #activity-cell="{ row }">
-        <div class="flex flex-col items-end gap-0.5 tabular-nums">
+        <div
+          v-if="!row.getIsGrouped()"
+          class="flex flex-col items-end gap-0.5 tabular-nums"
+        >
           <UTooltip
             v-if="row.original.updatedAt"
             :text="new Date(row.original.updatedAt).toLocaleString()"
@@ -397,20 +516,35 @@
       </template>
 
       <template #tools-cell="{ row }">
-        <ReuseTools :group="row.original" />
+        <ReuseTools
+          v-if="!row.getIsGrouped()"
+          :group="row.original"
+        />
       </template>
 
       <template #waiting-cell="{ row }">
-        <ReuseWaiting :group="row.original" />
+        <ReuseWaiting
+          v-if="!row.getIsGrouped()"
+          :group="row.original"
+        />
       </template>
 
       <template #changes-cell="{ row }">
-        <ReuseChanges :group="row.original" />
+        <ReuseChanges
+          v-if="!row.getIsGrouped()"
+          :group="row.original"
+        />
       </template>
 
       <template #tokens-cell="{ row }">
+        <span
+          v-if="row.getIsGrouped()"
+          class="text-xs leading-6 tabular-nums text-muted"
+        >
+          {{ groupTotalTokensLabel(row) ?? '' }}
+        </span>
         <UTooltip
-          v-if="tokenSummary(row.original)"
+          v-else-if="tokenSummary(row.original)"
           :text="tokenSummary(row.original)!.detail"
         >
           <span class="tabular-nums text-default">{{ tokenSummary(row.original)!.label }}</span>
@@ -424,7 +558,14 @@
 
       <!-- Reported USD, a marked estimate and credits each keep their own line. -->
       <template #cost-cell="{ row }">
+        <span
+          v-if="row.getIsGrouped()"
+          class="text-xs leading-6 tabular-nums text-muted"
+        >
+          {{ groupTotalCostLabel(row) ?? '' }}
+        </span>
         <UTooltip
+          v-else
           :text="runCostDetail(costOf(row.original))"
           :disabled="!runCostDetail(costOf(row.original))"
           :ui="{ content: 'h-auto max-w-96', text: 'whitespace-pre-line' }"
@@ -457,6 +598,7 @@
 
       <template #actions-cell="{ row }">
         <div
+          v-if="!row.getIsGrouped()"
           class="flex justify-end"
           @click.stop
         >
@@ -473,6 +615,7 @@
            row stays mounted at 0fr until its exit transition has played. -->
       <template #expanded="{ row }">
         <div
+          v-if="!row.getIsGrouped()"
           data-run-work
           class="grid transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
           :class="
@@ -512,6 +655,7 @@ type SortId =
   'lastActivity' | 'group' | 'duration' | 'tools' | 'waiting' | 'changes' | 'tokens' | 'cost'
 
 const UNGROUPED_FILTER = '__ungrouped__'
+const UNGROUPED_KEY = '__ungrouped__'
 const TABLE_PAGE_SIZE = 25
 
 const SORT_OPTIONS: { id: SortId; label: string }[] = [
@@ -527,7 +671,6 @@ const SORT_OPTIONS: { id: SortId; label: string }[] = [
 
 /** Values a row may or may not have, in the order their columns appear. */
 const LABEL_FACETS = [
-  { id: 'group', label: 'Group' },
   { id: 'subagents', label: 'Subagents' },
   { id: 'models', label: 'Models' },
   { id: 'branch', label: 'Branch' }
@@ -546,12 +689,13 @@ type FacetId = (typeof FACETS)[number]['id']
 const PROMOTED_CELL = 'hidden @5xl/agents:table-cell'
 const PROMOTED_INLINE = '@5xl/agents:hidden'
 
-// Filter, sort and revealed rows live at module scope, like History's state in
-// AgentsPanel, so they survive the panel swapping layouts or re-mounting.
+// Filter, sort, ungrouped collapse and revealed rows live at module scope, like
+// History's state in AgentsPanel, so they survive the panel swapping layouts or re-mounting.
 const filter = ref<RunFilter>('all')
 const groupFilter = ref<string>('all')
 const sort = ref<{ id: SortId; desc: boolean }>({ id: 'lastActivity', desc: true })
 const rowLimit = ref(TABLE_PAGE_SIZE)
+const ungroupedCollapsed = ref(false)
 </script>
 
 <script setup lang="ts">
@@ -566,6 +710,7 @@ import {
 } from 'vue'
 import { storeToRefs } from 'pinia'
 import { createReusableTemplate } from '@vueuse/core'
+import { getGroupedRowModel, type GroupingOptions } from '@tanstack/vue-table'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import type { ChatGroup } from '@shared/chatDb'
@@ -576,11 +721,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useRunPricing } from '@renderer/composables/useRunPricing'
 import { isRunWorkExpanded, latchRunWorkOpen } from '@renderer/composables/useRunGroupWork'
-import { DEFAULT_CHAT_GROUP_ICON } from '@renderer/utils/chatGroupPresentation'
+import { chatGroupColorMeta, DEFAULT_CHAT_GROUP_ICON } from '@renderer/utils/chatGroupPresentation'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import ChatGroupPill from '@renderer/components/chat/ChatGroupPill.vue'
+import ChatGroupHeader from '@renderer/components/chat/ChatGroupHeader.vue'
+import type { ChatGroupIconSelection } from '@renderer/components/chat/ChatGroupIconPicker.vue'
 import {
   formatCost,
   formatCredits,
@@ -644,6 +790,7 @@ const settingsStore = useSettingsStore()
 const showBackgroundTasks = computed(
   () => settingsStore.get('agents.showBackgroundTasks') as boolean
 )
+const allowMultipleChats = computed(() => settingsStore.get('chat.allowMultipleChats') !== false)
 
 // ── Summary strip ───────────────────────────────────────────────────────────
 const priceOf = useRunPricing(() => agentRunsStore.runs)
@@ -835,6 +982,15 @@ function durationDetail(time: RunTime): string | undefined {
   return `Busy ${formatMs(time.busy)}, waits excluded · wall time ${formatMs(time.wall)}`
 }
 
+const groupOrderById = computed(() => new Map(chatStore.chatGroups.map((g, i) => [g.id, i])))
+
+const isGrouped = computed(() => chatStore.chatGroups.length > 0)
+const activeGrouping = computed(() => (isGrouped.value ? ['groupKey'] : []))
+const groupingOptions: GroupingOptions = {
+  groupedColumnMode: 'remove',
+  getGroupedRowModel: getGroupedRowModel()
+}
+
 const sortedGroups = computed(() => {
   const dir = sort.value.desc ? -1 : 1
   if (sort.value.id === 'group') {
@@ -850,7 +1006,20 @@ const sortedGroups = computed(() => {
     })
   }
   const value = SORT_VALUE[sort.value.id]
-  return [...filteredGroups.value].sort((a, b) => (value(a) - value(b)) * dir)
+  return [...filteredGroups.value].sort((a, b) => {
+    if (isGrouped.value) {
+      const ga = chatGroupOf(a.conversationId)
+      const gb = chatGroupOf(b.conversationId)
+      const oa = ga
+        ? (groupOrderById.value.get(ga.id) ?? Number.MAX_SAFE_INTEGER)
+        : Number.MAX_SAFE_INTEGER
+      const ob = gb
+        ? (groupOrderById.value.get(gb.id) ?? Number.MAX_SAFE_INTEGER)
+        : Number.MAX_SAFE_INTEGER
+      if (oa !== ob) return oa - ob
+    }
+    return (value(a) - value(b)) * dir
+  })
 })
 
 const pageRows = computed(() => sortedGroups.value.slice(0, rowLimit.value))
@@ -890,7 +1059,6 @@ const columnChoice = computed<Record<string, boolean>>(
 )
 
 function asColumn(id: FacetId): boolean {
-  if (id === 'group') return columnChoice.value.group !== false
   return columnChoice.value[id] === true && (id !== 'subagents' || showBackgroundTasks.value)
 }
 
@@ -899,9 +1067,10 @@ function inlineClass(id: FacetId): string | undefined {
   return asColumn(id) ? PROMOTED_INLINE : undefined
 }
 
-const columnVisibility = computed(() =>
-  Object.fromEntries(FACETS.map((f) => [f.id, asColumn(f.id)]))
-)
+const columnVisibility = computed(() => ({
+  groupKey: false,
+  ...Object.fromEntries(FACETS.map((f) => [f.id, asColumn(f.id)]))
+}))
 
 // Mirrors the Streams view's Columns menu; kept open on toggle.
 const columnMenuItems = computed<DropdownMenuItem[]>(() => [
@@ -909,8 +1078,7 @@ const columnMenuItems = computed<DropdownMenuItem[]>(() => [
   ...FACETS.map((f): DropdownMenuItem => ({
     label: f.label,
     type: 'checkbox',
-    checked:
-      f.id === 'group' ? columnChoice.value.group !== false : columnChoice.value[f.id] === true,
+    checked: columnChoice.value[f.id] === true,
     disabled: f.id === 'subagents' && !showBackgroundTasks.value,
     onUpdateChecked: (checked: boolean) =>
       settingsStore.set('agents.tableColumns', { ...columnChoice.value, [f.id]: checked }),
@@ -922,6 +1090,11 @@ const RIGHT = 'text-right whitespace-nowrap min-w-24'
 const RIGHT_NARROW = `text-right whitespace-nowrap min-w-16 ${PROMOTED_CELL}`
 
 const columns: TableColumn<ConversationRunGroup>[] = [
+  {
+    id: 'groupKey',
+    accessorFn: (row) => chatGroupOf(row.conversationId)?.id ?? UNGROUPED_KEY,
+    enableGrouping: true
+  },
   // Takes all the slack, and never the table's width: long titles truncate.
   { id: 'conversation', header: 'Conversation', meta: { class: { td: 'w-full max-w-0' } } },
   ...LABEL_FACETS.map((f): TableColumn<ConversationRunGroup> => ({
@@ -939,6 +1112,156 @@ const columns: TableColumn<ConversationRunGroup>[] = [
   { id: 'cost', header: 'Cost', meta: { class: { th: RIGHT, td: RIGHT } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-12', td: 'w-12 align-middle' } } }
 ]
+
+const tableMeta = {
+  class: {
+    tr: (row: TableRow<ConversationRunGroup>): string => {
+      if (row.getIsGrouped()) {
+        const chatGroup = groupChatGroup(row)
+        const gradient = chatGroup ? chatGroupColorMeta(chatGroup.color)?.headerGradientClass : null
+        return gradient
+          ? `group cursor-pointer bg-elevated/40 hover:bg-elevated/60 ${gradient}`
+          : 'group cursor-pointer bg-elevated/40 hover:bg-elevated/60'
+      }
+      return 'group cursor-pointer'
+    }
+  }
+}
+
+// ── Grouped row helpers & actions ───────────────────────────────────────────
+function groupRowId(row: TableRow<ConversationRunGroup>): string {
+  return String(row.groupingValue ?? UNGROUPED_KEY)
+}
+
+function groupChatGroup(row: TableRow<ConversationRunGroup>): ChatGroup | null {
+  const gid = groupRowId(row)
+  return gid === UNGROUPED_KEY ? null : (groupById.value.get(gid) ?? null)
+}
+
+function groupRunningCount(row: TableRow<ConversationRunGroup>): number {
+  return row.subRows.filter((r) => r.original.status === 'running').length
+}
+
+function groupNeedsInputCount(row: TableRow<ConversationRunGroup>): number {
+  return row.subRows.filter((r) =>
+    chatStore.conversationsNeedingInput.includes(r.original.conversationId)
+  ).length
+}
+
+function groupTotalTokensLabel(row: TableRow<ConversationRunGroup>): string | undefined {
+  let sum = 0
+  let any = false
+  for (const sub of row.subRows) {
+    const t = totalTokens(sub.original)
+    if (t !== undefined) {
+      sum += t
+      any = true
+    }
+  }
+  return any ? formatTokens(sum) : undefined
+}
+
+function groupTotalCostLabel(row: TableRow<ConversationRunGroup>): string | undefined {
+  let reported = 0
+  let estimated = 0
+  let hasEstimated = false
+  for (const sub of row.subRows) {
+    const c = costOf(sub.original)
+    reported += c.reported
+    if (c.estimated !== undefined) {
+      estimated += c.estimated
+      hasEstimated = true
+    }
+  }
+  if (reported > 0) return formatCost(reported)
+  if (hasEstimated) return formatEstimate(estimated)
+  return undefined
+}
+
+async function toggleGroupRow(groupId: string): Promise<void> {
+  if (groupId === UNGROUPED_KEY) {
+    ungroupedCollapsed.value = !ungroupedCollapsed.value
+    return
+  }
+  try {
+    await chatStore.toggleGroupCollapsed(groupId, 'space')
+  } catch (e) {
+    notifyError({ title: "Couldn't toggle chat group", error: e })
+  }
+}
+
+async function openAllInGroup(groupId: string): Promise<void> {
+  try {
+    await layoutStore.openChatGroup(groupId)
+  } catch (e) {
+    notifyError({ title: "Couldn't open chat group", error: e })
+  }
+}
+
+async function createChatInGroup(groupId: string): Promise<void> {
+  try {
+    const convId = await chatStore.createConversation()
+    if (!convId) return
+    await chatStore.setConversationGroup(convId, groupId)
+    await layoutStore.openConversationInGroup(convId, groupId)
+  } catch (e) {
+    notifyError({ title: "Couldn't create chat in group", error: e })
+  }
+}
+
+async function updateGroupIcon(groupId: string, selection: ChatGroupIconSelection): Promise<void> {
+  try {
+    await chatStore.updateGroup(groupId, selection, 'space')
+  } catch (e) {
+    notifyError({ title: "Couldn't update group icon", error: e })
+  }
+}
+
+async function deleteGroup(groupId: string): Promise<void> {
+  try {
+    await chatStore.deleteGroup(groupId, 'space')
+  } catch (e) {
+    notifyError({ title: "Couldn't delete chat group", error: e })
+  }
+}
+
+const renamingGroupId = ref<string | null>(null)
+const groupRenameDraft = ref('')
+const groupRenameInputRef = ref<
+  { inputRef?: HTMLInputElement }[] | { inputRef?: HTMLInputElement } | null
+>(null)
+
+function startRenameGroup(group: ChatGroup): void {
+  renamingGroupId.value = group.id
+  groupRenameDraft.value = group.name
+  void nextTick(() => {
+    setTimeout(() => {
+      const target = Array.isArray(groupRenameInputRef.value)
+        ? groupRenameInputRef.value[0]
+        : groupRenameInputRef.value
+      target?.inputRef?.focus()
+      target?.inputRef?.select()
+    }, 0)
+  })
+}
+
+function cancelRenameGroup(): void {
+  renamingGroupId.value = null
+  groupRenameDraft.value = ''
+}
+
+async function commitRenameGroup(group: ChatGroup): Promise<void> {
+  if (renamingGroupId.value !== group.id) return
+  const next = groupRenameDraft.value.trim()
+  renamingGroupId.value = null
+  groupRenameDraft.value = ''
+  if (!next || next === group.name) return
+  try {
+    await chatStore.updateGroup(group.id, { name: next }, 'space')
+  } catch (e) {
+    notifyError({ title: "Couldn't rename chat group", error: e })
+  }
+}
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 function attentionOf(group: ConversationRunGroup): ReturnType<typeof runAttention> {
@@ -991,9 +1314,28 @@ onBeforeUnmount(() => {
   for (const timer of closingTimers.values()) clearTimeout(timer)
 })
 
-const expandedRows = computed<Record<string, boolean>>(() =>
-  Object.fromEntries([...openRows.value, ...closingRows].map((id) => [id, true]))
-)
+const expandedRows = computed<Record<string, boolean>>(() => {
+  const map: Record<string, boolean> = {}
+  if (isGrouped.value) {
+    for (const g of chatStore.chatGroups) {
+      if (!g.collapsed) map[`groupKey:${g.id}`] = true
+    }
+    if (!ungroupedCollapsed.value) {
+      map[`groupKey:${UNGROUPED_KEY}`] = true
+    }
+  }
+  for (const id of openRows.value) map[id] = true
+  for (const id of closingRows) map[id] = true
+  return map
+})
+
+function handleRowSelect(row: TableRow<ConversationRunGroup>): void {
+  if (row.getIsGrouped()) {
+    void toggleGroupRow(groupRowId(row))
+    return
+  }
+  void focusConversation(row.original)
+}
 
 // A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
 // Grouped chats co-dock via openConversationInGroup.

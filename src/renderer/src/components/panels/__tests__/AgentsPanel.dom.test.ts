@@ -477,8 +477,8 @@ describe('AgentsPanel 3.0', () => {
   })
 })
 
-describe('AgentRunTable Group column', () => {
-  it('renders Group column with icon/emoji pill, preserves 6-stat strip, and calls openConversationInGroup', async () => {
+describe('AgentRunTable grouped table', () => {
+  it('renders collapsible ChatGroupHeader and Ungrouped rows, preserves 6-stat strip, and calls openConversationInGroup', async () => {
     chatGroups.value = [
       makeGroup({ id: 'grp-emoji', name: 'Launch', iconKind: 'emoji', iconValue: '🚀' }),
       makeGroup({ id: 'grp-icon', name: 'Auth', iconKind: 'lucide', iconValue: 'i-lucide-shield' })
@@ -502,26 +502,82 @@ describe('AgentRunTable Group column', () => {
     // 6-stat strip is intact
     expect(wrapper.findAll('dl > div')).toHaveLength(6)
 
-    // Group column header exists with @5xl/agents:table-cell class
+    // No redundant Group column header when rows are grouped
     const headers = wrapper.findAll('th')
-    const groupHeader = headers.find((h) => h.text().trim() === 'Group')
-    expect(groupHeader).toBeDefined()
-    expect(groupHeader!.classes()).toContain('@5xl/agents:table-cell')
+    expect(headers.find((h) => h.text().trim() === 'Group')).toBeUndefined()
 
-    // Group pills render with emoji and lucide icon
-    const pills = wrapper.findAll('[data-chat-group-pill]')
-    expect(pills.some((p) => p.text().includes('🚀') && p.text().includes('Launch'))).toBe(true)
-    expect(pills.some((p) => p.text().includes('Auth'))).toBe(true)
+    // Group headers render with ChatGroupHeader and Ungrouped header
+    const groupHeaders = wrapper.findAll('[data-chat-group-header]')
+    expect(groupHeaders).toHaveLength(2)
+    expect(groupHeaders[0].text()).toContain('🚀')
+    expect(groupHeaders[0].text()).toContain('Launch')
+    expect(groupHeaders[1].text()).toContain('Auth')
+    expect(wrapper.find('[data-agents-ungrouped-header]').text()).toContain('Ungrouped')
 
     // Group filter button is present
     expect(wrapper.find('[data-agents-group-filter]').exists()).toBe(true)
 
-    // Clicking a grouped row invokes openConversationInGroup
-    const rows = wrapper.findAll('tbody tr')
-    const launchRow = rows.find((r) => r.text().includes('Launch task'))
-    expect(launchRow).toBeDefined()
-    await launchRow!.trigger('click')
+    // Clicking a grouped leaf row invokes openConversationInGroup
+    const launchRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-1"]')
+    expect(launchRow.exists()).toBe(true)
+    await launchRow.trigger('click')
     expect(openConversationInGroup).toHaveBeenCalledWith('c-1', 'grp-emoji')
+
+    // Clicking an ungrouped leaf row invokes showConversationPanel
+    const soloRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-3"]')
+    expect(soloRow.exists()).toBe(true)
+    await soloRow.trigger('click')
+    expect(showConversationPanel).toHaveBeenCalledWith('c-3')
+  })
+
+  it('collapses and expands chat groups via toggleGroupCollapsed and Ungrouped locally', async () => {
+    chatGroups.value = [
+      makeGroup({ id: 'grp-open', name: 'Open Group', collapsed: false }),
+      makeGroup({ id: 'grp-shut', name: 'Shut Group', collapsed: true })
+    ]
+    conversations.value = [
+      makeConv({ id: 'c-open', title: 'Visible task', groupId: 'grp-open' }),
+      makeConv({ id: 'c-shut', title: 'Hidden task', groupId: 'grp-shut' }),
+      makeConv({ id: 'c-solo', title: 'Solo task', groupId: null })
+    ]
+    runningGroups.value = [
+      makeRunGroup({ conversationId: 'c-open', title: 'Visible task', status: 'running' }),
+      makeRunGroup({ conversationId: 'c-shut', title: 'Hidden task', status: 'running' }),
+      makeRunGroup({ conversationId: 'c-solo', title: 'Solo task', status: 'running' })
+    ]
+
+    ;({ wrapper } = mountInApp(AgentRunTable, {
+      props: { relativeNow: Date.now() }
+    }))
+    await settle()
+
+    // Collapsed group hides its child row and shows the running pill on its header
+    expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-open"]').exists()).toBe(true)
+    expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-shut"]').exists()).toBe(false)
+    const shutHeader = wrapper.find('[data-chat-group-header][data-chat-group-id="grp-shut"]')
+    expect(shutHeader.attributes('data-chat-group-collapsed')).toBe('true')
+    expect(shutHeader.find('[data-chat-group-running-pill]').text()).toContain('1 running')
+
+    // Toggling the open group header calls chatStore.toggleGroupCollapsed
+    const openToggle = wrapper.find(
+      '[data-chat-group-header][data-chat-group-id="grp-open"] [data-chat-group-toggle]'
+    )
+    await openToggle.trigger('click')
+    expect(toggleGroupCollapsed).toHaveBeenCalledWith('grp-open', 'space')
+
+    // Toggling Ungrouped collapses its child row locally and restores on second click
+    expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(true)
+    const ungroupedToggle = wrapper.find('[data-agents-ungrouped-header] [data-chat-group-toggle]')
+    await ungroupedToggle.trigger('click')
+    await settle()
+    expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(false)
+    expect(
+      wrapper.find('[data-agents-ungrouped-header] [data-chat-group-running-pill]').text()
+    ).toContain('1 running')
+
+    await ungroupedToggle.trigger('click')
+    await settle()
+    expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(true)
   })
 
   it('filters rows by group via the Group filter dropdown and sorts by Group', async () => {
@@ -560,7 +616,7 @@ describe('AgentRunTable Group column', () => {
     }))
     await settle()
 
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(3)
 
     // Filter by Group via the Group filter dropdown ("Zeta")
     await wrapper.find('[data-agents-group-filter]').trigger('click')
@@ -571,8 +627,8 @@ describe('AgentRunTable Group column', () => {
     expect(zetaItem).toBeDefined()
     zetaItem!.click()
     await settle()
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
-    expect(wrapper.find('tbody tr').text()).toContain('Zeta task')
+    expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(1)
+    expect(wrapper.find('[data-agent-run-row]').text()).toContain('Zeta task')
 
     // Reset filter to All groups
     await wrapper.find('[data-agents-group-filter]').trigger('click')
@@ -583,7 +639,7 @@ describe('AgentRunTable Group column', () => {
     expect(allItem).toBeDefined()
     allItem!.click()
     await settle()
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(3)
 
     // Sort by Group (Ascending -> Alpha, Zeta, Ungrouped)
     const sortBtn = wrapper.findAll('button').find((b) => b.text().includes('Last activity'))
@@ -602,9 +658,26 @@ describe('AgentRunTable Group column', () => {
     ascItem!.click()
     await settle()
 
-    const sortedTitles = wrapper.findAll('tbody tr').map((r) => r.text())
+    const sortedTitles = wrapper.findAll('[data-agent-run-row]').map((r) => r.text())
     expect(sortedTitles[0]).toContain('Alpha task')
     expect(sortedTitles[1]).toContain('Zeta task')
     expect(sortedTitles[2]).toContain('Ungrouped task')
+  })
+
+  it('renders flat without group headers when no chat groups exist', async () => {
+    chatGroups.value = []
+    conversations.value = [makeConv({ id: 'c-1', title: 'Solo task', groupId: null })]
+    runningGroups.value = [
+      makeRunGroup({ conversationId: 'c-1', title: 'Solo task', status: 'running' })
+    ]
+
+    ;({ wrapper } = mountInApp(AgentRunTable, {
+      props: { relativeNow: Date.now() }
+    }))
+    await settle()
+
+    expect(wrapper.findAll('[data-chat-group-header]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-agents-ungrouped-header]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(1)
   })
 })

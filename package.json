@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.29.2-alpha.4",
+  "version": "0.29.2-alpha.5",
   "description": "A development engine for you and your agents",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -118,6 +118,7 @@
     "@iconify-json/simple-icons": "^1.2.103",
     "@lezer/highlight": "^1.2.5",
     "@nuxt/ui": "^4.13.0",
+    "@tanstack/vue-table": "^8.21.3",
     "@playwright/test": "^1.65.1",
     "@replit/codemirror-indentation-markers": "^6.5.3",
     "@types/better-sqlite3": "^9.6.0",
