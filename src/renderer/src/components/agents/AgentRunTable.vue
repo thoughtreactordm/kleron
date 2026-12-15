@@ -157,6 +157,22 @@
       />
       <div class="ml-auto flex items-center gap-1">
         <UDropdownMenu
+          v-if="chatStore.chatGroups.length > 0 || groupFilter !== 'all'"
+          :items="groupFilterMenuItems"
+          :content="{ align: 'end' }"
+          :ui="{ content: 'w-48' }"
+        >
+          <UButton
+            size="xs"
+            variant="ghost"
+            :color="groupFilter === 'all' ? 'neutral' : 'primary'"
+            icon="i-lucide-folder"
+            :label="groupFilterLabel"
+            trailing-icon="i-lucide-chevron-down"
+            data-agents-group-filter
+          />
+        </UDropdownMenu>
+        <UDropdownMenu
           :items="sortMenuItems"
           :content="{ align: 'end' }"
           :ui="{ content: 'w-44' }"
@@ -248,6 +264,13 @@
             </span>
             <span class="flex min-w-0 items-center gap-3 empty:hidden">
               <span
+                v-if="chatGroupOf(row.original.conversationId)"
+                class="shrink-0"
+                :class="inlineClass('group')"
+              >
+                <ChatGroupPill :group="chatGroupOf(row.original.conversationId)!" />
+              </span>
+              <span
                 v-if="row.original.models.length"
                 class="min-w-0 shrink-999"
                 :class="inlineClass('models')"
@@ -302,6 +325,13 @@
             </span>
           </div>
         </div>
+      </template>
+
+      <template #group-cell="{ row }">
+        <ChatGroupPill
+          v-if="chatGroupOf(row.original.conversationId)"
+          :group="chatGroupOf(row.original.conversationId)!"
+        />
       </template>
 
       <template #models-cell="{ row }">
@@ -446,12 +476,15 @@
 import { ref } from 'vue'
 
 type RunFilter = 'all' | 'active' | 'history'
-type SortId = 'lastActivity' | 'duration' | 'tools' | 'waiting' | 'changes' | 'tokens' | 'cost'
+type SortId =
+  'lastActivity' | 'group' | 'duration' | 'tools' | 'waiting' | 'changes' | 'tokens' | 'cost'
 
+const UNGROUPED_FILTER = '__ungrouped__'
 const TABLE_PAGE_SIZE = 25
 
 const SORT_OPTIONS: { id: SortId; label: string }[] = [
   { id: 'lastActivity', label: 'Last activity' },
+  { id: 'group', label: 'Group' },
   { id: 'duration', label: 'Duration' },
   { id: 'tools', label: 'Tool calls' },
   { id: 'waiting', label: 'Waiting' },
@@ -462,6 +495,7 @@ const SORT_OPTIONS: { id: SortId; label: string }[] = [
 
 /** Values a row may or may not have, in the order their columns appear. */
 const LABEL_FACETS = [
+  { id: 'group', label: 'Group' },
   { id: 'subagents', label: 'Subagents' },
   { id: 'models', label: 'Models' },
   { id: 'branch', label: 'Branch' }
@@ -483,6 +517,7 @@ const PROMOTED_INLINE = '@5xl/agents:hidden'
 // Filter, sort and revealed rows live at module scope, like History's state in
 // AgentsPanel, so they survive the panel swapping layouts or re-mounting.
 const filter = ref<RunFilter>('all')
+const groupFilter = ref<string>('all')
 const sort = ref<{ id: SortId; desc: boolean }>({ id: 'lastActivity', desc: true })
 const rowLimit = ref(TABLE_PAGE_SIZE)
 </script>
@@ -493,6 +528,7 @@ import { storeToRefs } from 'pinia'
 import { createReusableTemplate } from '@vueuse/core'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
 import type { ConversationRunGroup } from '@shared/agents/run'
+import type { ChatGroup } from '@shared/chatDb'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -500,7 +536,11 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useRunPricing } from '@renderer/composables/useRunPricing'
 import { isRunWorkExpanded, latchRunWorkOpen } from '@renderer/composables/useRunGroupWork'
+import { DEFAULT_CHAT_GROUP_ICON } from '@renderer/utils/chatGroupPresentation'
+import { fuzzyScore } from '@renderer/utils/fuzzyScore'
+import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import ChatGroupPill from '@renderer/components/chat/ChatGroupPill.vue'
 import {
   formatCost,
   formatCredits,
@@ -614,10 +654,78 @@ const stats = computed<
   ]
 })
 
+// ── Chat groups lookup ──────────────────────────────────────────────────────
+const convById = computed(() => new Map(chatStore.conversations.map((c) => [c.id, c])))
+const groupById = computed(() => new Map(chatStore.chatGroups.map((g) => [g.id, g])))
+
+function chatGroupOf(conversationId: string): ChatGroup | null {
+  const gid = convById.value.get(conversationId)?.groupId ?? null
+  return gid ? (groupById.value.get(gid) ?? null) : null
+}
+
+const activeGroupFilter = computed<string>(() => {
+  if (groupFilter.value === 'all' || groupFilter.value === UNGROUPED_FILTER) {
+    return groupFilter.value
+  }
+  return groupById.value.has(groupFilter.value) ? groupFilter.value : 'all'
+})
+
+const groupFilterLabel = computed(() => {
+  if (activeGroupFilter.value === 'all') return 'Group'
+  if (activeGroupFilter.value === UNGROUPED_FILTER) return 'Ungrouped'
+  return groupById.value.get(activeGroupFilter.value)?.name ?? 'Group'
+})
+
+const groupFilterMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    { label: 'Filter by group', type: 'label' },
+    {
+      label: 'All groups',
+      type: 'checkbox',
+      checked: activeGroupFilter.value === 'all',
+      onSelect: () => {
+        groupFilter.value = 'all'
+      }
+    },
+    ...chatStore.chatGroups.map((g): DropdownMenuItem => ({
+      label: g.iconKind === 'emoji' ? `${g.iconValue} ${g.name}` : g.name,
+      icon: g.iconKind === 'lucide' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
+      type: 'checkbox',
+      checked: activeGroupFilter.value === g.id,
+      onSelect: () => {
+        groupFilter.value = g.id
+      }
+    })),
+    {
+      label: 'Ungrouped',
+      icon: 'i-lucide-folder-minus',
+      type: 'checkbox',
+      checked: activeGroupFilter.value === UNGROUPED_FILTER,
+      onSelect: () => {
+        groupFilter.value = UNGROUPED_FILTER
+      }
+    }
+  ]
+])
+
 // ── Filter ──────────────────────────────────────────────────────────────────
-// The panel's search narrows every tab; the summary tiles above stay on all runs.
+// The panel's search and group filter narrow every tab; the summary tiles above stay on all runs.
 function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
-  return props.query?.trim() ? groups.filter((g) => runGroupMatches(props.query ?? '', g)) : groups
+  let result = groups
+  if (activeGroupFilter.value === UNGROUPED_FILTER) {
+    result = result.filter((g) => chatGroupOf(g.conversationId) === null)
+  } else if (activeGroupFilter.value !== 'all') {
+    result = result.filter((g) => chatGroupOf(g.conversationId)?.id === activeGroupFilter.value)
+  }
+  const q = props.query?.trim()
+  if (q) {
+    result = result.filter((g) => {
+      if (runGroupMatches(q, g)) return true
+      const parent = chatGroupOf(g.conversationId)
+      return parent ? fuzzyScore(q, parent.name) > 0 : false
+    })
+  }
+  return result
 }
 
 const activeGroups = computed(() =>
@@ -654,7 +762,7 @@ const FILTER_EMPTY: Record<RunFilter, string> = {
 // "Show more" pages the sorted list.
 const now = useSharedNowWhile(() => activeGroups.value.length > 0)
 
-const SORT_VALUE: Record<SortId, (group: ConversationRunGroup) => number> = {
+const SORT_VALUE: Record<Exclude<SortId, 'group'>, (group: ConversationRunGroup) => number> = {
   lastActivity: (g) => (g.updatedAt ? Date.parse(g.updatedAt) || 0 : 0),
   cost: (g) => {
     const cost = costOf(g)
@@ -688,8 +796,20 @@ function durationDetail(time: RunTime): string | undefined {
 }
 
 const sortedGroups = computed(() => {
-  const value = SORT_VALUE[sort.value.id]
   const dir = sort.value.desc ? -1 : 1
+  if (sort.value.id === 'group') {
+    return [...filteredGroups.value].sort((a, b) => {
+      const ga = chatGroupOf(a.conversationId)
+      const gb = chatGroupOf(b.conversationId)
+      if (!ga && !gb) return SORT_VALUE.lastActivity(b) - SORT_VALUE.lastActivity(a)
+      if (!ga) return 1
+      if (!gb) return -1
+      const cmp = ga.name.localeCompare(gb.name, undefined, { sensitivity: 'base' })
+      if (cmp !== 0) return cmp * dir
+      return SORT_VALUE.lastActivity(b) - SORT_VALUE.lastActivity(a)
+    })
+  }
+  const value = SORT_VALUE[sort.value.id]
   return [...filteredGroups.value].sort((a, b) => (value(a) - value(b)) * dir)
 })
 
@@ -730,6 +850,7 @@ const columnChoice = computed<Record<string, boolean>>(
 )
 
 function asColumn(id: FacetId): boolean {
+  if (id === 'group') return columnChoice.value.group !== false
   return columnChoice.value[id] === true && (id !== 'subagents' || showBackgroundTasks.value)
 }
 
@@ -748,7 +869,8 @@ const columnMenuItems = computed<DropdownMenuItem[]>(() => [
   ...FACETS.map((f): DropdownMenuItem => ({
     label: f.label,
     type: 'checkbox',
-    checked: columnChoice.value[f.id] === true,
+    checked:
+      f.id === 'group' ? columnChoice.value.group !== false : columnChoice.value[f.id] === true,
     disabled: f.id === 'subagents' && !showBackgroundTasks.value,
     onUpdateChecked: (checked: boolean) =>
       settingsStore.set('agents.tableColumns', { ...columnChoice.value, [f.id]: checked }),
@@ -834,7 +956,17 @@ const expandedRows = computed<Record<string, boolean>>(() =>
 )
 
 // A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
-function focusConversation(group: ConversationRunGroup): void {
-  void layoutStore.showConversationPanel(group.conversationId)
+// Grouped chats co-dock via openConversationInGroup.
+async function focusConversation(group: ConversationRunGroup): Promise<void> {
+  const parent = chatGroupOf(group.conversationId)
+  if (parent) {
+    try {
+      await layoutStore.openConversationInGroup(group.conversationId, parent.id)
+    } catch (e) {
+      notifyError({ title: "Couldn't open chat", error: e })
+    }
+    return
+  }
+  await layoutStore.showConversationPanel(group.conversationId)
 }
 </script>

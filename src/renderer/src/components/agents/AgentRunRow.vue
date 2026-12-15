@@ -1,6 +1,9 @@
 <template>
   <div
+    data-agent-run-row
+    :data-conversation-id="group.conversationId"
     class="group rounded-md px-2 py-1.5 flex flex-col gap-1 transition-colors hover:bg-elevated/60 focus-within:bg-elevated/60"
+    :class="isDragging && 'opacity-40'"
   >
     <!-- D7: the title area is the row's one click target and focuses the chat.
          The action menu is its sibling, never a descendant, so the row holds no
@@ -21,6 +24,12 @@
           <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
             {{ group.title }}
           </span>
+          <!-- WS57-5: Needs input rows surface their parent group as a pill. -->
+          <ChatGroupPill
+            v-if="showGroupPill && resolvedChatGroup"
+            :group="resolvedChatGroup"
+            class="shrink-0"
+          />
           <!-- WS20-3: this conversation is cold-loading from the DB -->
           <UTooltip
             v-if="isHydrating || isDiscarding"
@@ -130,14 +139,17 @@
 import { computed } from 'vue'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
+import type { ChatGroup } from '@shared/chatDb'
 import { formatCost, formatCostCompact, formatDuration, runGroupEnd } from './runFormat'
 import { RUN_STATUS_LABELS, runAttention, statusDotClass as dotClassFor } from './runStatusStyle'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
+import ChatGroupPill from '@renderer/components/chat/ChatGroupPill.vue'
 import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
@@ -147,23 +159,44 @@ const props = defineProps<{
   group: ConversationRunGroup
   /** A slow panel-wide clock (epoch ms) that keeps the relative time fresh. */
   relativeNow: number
+  /** Parent chat group if the conversation belongs to one. */
+  chatGroup?: ChatGroup | null
+  /** Show the parent group pill beside the title (used in Needs input). */
+  showGroupPill?: boolean
+  /** Visual state while this row is being dragged. */
+  isDragging?: boolean
 }>()
 
 const emit = defineEmits<{
   'open-subagent': [payload: { conversationId: string; taskId: string }]
 }>()
 
-// The title button focuses its conversation in chat — focus only; never starts
-// or stops a stream (D-PANEL).
-const layoutStore = useLayoutStore()
-function focusConversation(): void {
-  void layoutStore.showConversationPanel(props.group.conversationId)
-}
-
 // Background-attention: this conversation has a pending permission or question.
 // Surfaced here (an existing global surface) so a background request can be
 // found and focused without a second notification center (WS17-5).
 const chatStore = useChatStore()
+const resolvedChatGroup = computed<ChatGroup | null>(() => {
+  if (props.chatGroup !== undefined) return props.chatGroup
+  const conv = chatStore.conversations.find((c) => c.id === props.group.conversationId)
+  if (!conv?.groupId) return null
+  return chatStore.chatGroups.find((g) => g.id === conv.groupId) ?? null
+})
+
+// The title button focuses its conversation in chat — focus only; never starts
+// or stops a stream (D-PANEL). Grouped chats co-dock via openConversationInGroup.
+const layoutStore = useLayoutStore()
+async function focusConversation(): Promise<void> {
+  const gid = resolvedChatGroup.value?.id ?? null
+  if (gid) {
+    try {
+      await layoutStore.openConversationInGroup(props.group.conversationId, gid)
+    } catch (e) {
+      notifyError({ title: "Couldn't open chat", error: e })
+    }
+    return
+  }
+  await layoutStore.showConversationPanel(props.group.conversationId)
+}
 const needsInput = computed(() =>
   chatStore.conversationsNeedingInput.includes(props.group.conversationId)
 )

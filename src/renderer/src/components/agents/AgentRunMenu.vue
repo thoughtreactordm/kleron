@@ -33,16 +33,45 @@ import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useChatStore } from '@renderer/stores/chat'
 import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
+import { DEFAULT_CHAT_GROUP_ICON } from '@renderer/utils/chatGroupPresentation'
+import { notifyError } from '@renderer/utils/notifyError'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ group: ConversationRunGroup }>()
 
 const layoutStore = useLayoutStore()
 const agentRunsStore = useAgentRunsStore()
+const chatStore = useChatStore()
 const { showBackgroundTasks, hasWork, isLoaded, expanded } = useRunGroupWork(
   () => props.group.conversationId
 )
+
+const currentGroupId = computed(
+  () => chatStore.conversations.find((c) => c.id === props.group.conversationId)?.groupId ?? null
+)
+
+async function openChat(): Promise<void> {
+  const gid = currentGroupId.value
+  if (gid && chatStore.chatGroups.some((g) => g.id === gid)) {
+    try {
+      await layoutStore.openConversationInGroup(props.group.conversationId, gid)
+    } catch (e) {
+      notifyError({ title: "Couldn't open chat", error: e })
+    }
+    return
+  }
+  await layoutStore.showConversationPanel(props.group.conversationId)
+}
+
+async function moveToGroup(groupId: string | null): Promise<void> {
+  try {
+    await chatStore.setConversationGroup(props.group.conversationId, groupId)
+  } catch (e) {
+    notifyError({ title: "Couldn't move chat to group", error: e })
+  }
+}
 
 // The live worktree owning this conversation, if any. FAFO/main runs have none,
 // so the menu has no worktree group; a merged/discarded worktree also resolves to undefined.
@@ -66,7 +95,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     {
       label: 'Open chat',
       icon: 'i-lucide-message-square',
-      onSelect: () => void layoutStore.showConversationPanel(props.group.conversationId)
+      onSelect: () => void openChat()
     }
   ]
   // Offered until an expand proves the row has none; unloaded rows might.
@@ -78,6 +107,29 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     })
   }
   const groups: DropdownMenuItem[][] = [first]
+  const moveTargets: DropdownMenuItem[] = chatStore.chatGroups
+    .filter((g) => g.id !== currentGroupId.value)
+    .map((g) => ({
+      label: g.iconKind === 'emoji' ? `${g.iconValue} ${g.name}` : g.name,
+      icon: g.iconKind === 'lucide' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
+      onSelect: () => void moveToGroup(g.id)
+    }))
+  if (currentGroupId.value !== null) {
+    moveTargets.push({
+      label: 'Ungrouped',
+      icon: 'i-lucide-folder-minus',
+      onSelect: () => void moveToGroup(null)
+    })
+  }
+  if (moveTargets.length > 0) {
+    groups.push([
+      {
+        label: 'Move to group',
+        icon: 'i-lucide-folder-input',
+        children: moveTargets
+      }
+    ])
+  }
   const wt = worktree.value
   if (wt) {
     const disabled = wt.status === 'discarding'
