@@ -3,11 +3,19 @@ import path from 'path'
 import fs from 'fs'
 
 export const DEFAULT_TASK_LOG_POLL_INTERVAL_MS = 3_000
+/**
+ * Retires a task-log activity pill when its file stops changing for this long
+ * (and re-activates it if new bytes arrive later). Long enough that quiet build
+ * steps like `npm ci` do not flicker, short enough that finished short-output
+ * tasks do not linger for the rest of a long multi-step turn.
+ */
+export const DEFAULT_TASK_LOG_IDLE_MS = 45_000
 const MAX_TAIL_BYTES = 4096
 const MAX_TAIL_LINE_CHARS = 120
 // Strip CSI ANSI color/cursor sequences so live log tails stay legible in chat pills.
 // eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const NUMERIC_TASK_LOG_RE = /^task-(\d+)\.log$/i
 
 export interface TaskLogFileStat {
   path: string
@@ -30,16 +38,52 @@ export interface TaskLogActivity {
   atMs: number
 }
 
+export type TaskLogDoneReason = 'completed' | 'removed' | 'idle'
+
+export interface TaskLogDone {
+  taskId: string
+  filePath: string
+  reason: TaskLogDoneReason
+  atMs: number
+}
+
 export interface TaskLogWatchdogOptions {
   sessionId: string
   getLimitBytes: () => number
   onOversize: (hit: TaskLogOversizeHit) => void | Promise<void>
   onActivity?: (activity: TaskLogActivity) => void
+  onTaskDone?: (done: TaskLogDone) => void
   pollIntervalMs?: number
+  taskIdleMs?: number
   homeDir?: string
   now?: () => number
   scan?: (dirs: readonly string[]) => Promise<TaskLogFileStat[]>
   readTailLine?: (filePath: string, sizeBytes: number) => Promise<string | null>
+  hasStepOutput?: (filePath: string) => Promise<boolean>
+}
+
+/**
+ * Resolve the sibling `steps/<N>/output.txt` path Antigravity writes when a
+ * backgrounded command `tasks/task-<N>.log` settles with truncated output.
+ * Pure `path` manipulation — works identically on Windows, macOS, and Linux.
+ */
+export function stepOutputPathForTaskLog(filePath: string): string | null {
+  const match = path.basename(filePath).match(NUMERIC_TASK_LOG_RE)
+  if (!match) return null
+  const tasksDir = path.dirname(filePath)
+  if (path.basename(tasksDir).toLowerCase() !== 'tasks') return null
+  return path.join(path.dirname(tasksDir), 'steps', match[1], 'output.txt')
+}
+
+export async function defaultHasStepOutput(filePath: string): Promise<boolean> {
+  const outputPath = stepOutputPathForTaskLog(filePath)
+  if (!outputPath) return false
+  try {
+    const st = await fs.promises.stat(outputPath)
+    return st.isFile()
+  } catch {
+    return false
+  }
 }
 
 export async function readTaskLogTailLine(
@@ -127,11 +171,14 @@ export class TaskLogWatchdog {
   private readonly getLimitBytes: () => number
   private readonly onOversize: (hit: TaskLogOversizeHit) => void | Promise<void>
   private readonly onActivity: ((activity: TaskLogActivity) => void) | undefined
+  private readonly onTaskDone: ((done: TaskLogDone) => void) | undefined
   private readonly pollIntervalMs: number
+  private readonly taskIdleMs: number
   private readonly homeDir: string
   private readonly now: () => number
   private readonly scan: (dirs: readonly string[]) => Promise<TaskLogFileStat[]>
   private readonly readTailLine: (filePath: string, sizeBytes: number) => Promise<string | null>
+  private readonly hasStepOutput: (filePath: string) => Promise<boolean>
   private readonly dirs: string[]
   private intervalId: ReturnType<typeof setInterval> | null = null
   private disposed = false
@@ -140,7 +187,10 @@ export class TaskLogWatchdog {
   private lastActivityMs: number | null = null
   private startedAtMs: number
   private seen = new Map<string, { sizeBytes: number; mtimeMs: number }>()
-  private reportedTasks = new Set<string>()
+  private activeTasks = new Map<
+    string,
+    { taskId: string; filePath: string; lastActivityAt: number }
+  >()
   private triggered = new Set<string>()
 
   constructor(options: TaskLogWatchdogOptions) {
@@ -148,11 +198,14 @@ export class TaskLogWatchdog {
     this.getLimitBytes = options.getLimitBytes
     this.onOversize = options.onOversize
     this.onActivity = options.onActivity
+    this.onTaskDone = options.onTaskDone
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_TASK_LOG_POLL_INTERVAL_MS
+    this.taskIdleMs = options.taskIdleMs ?? DEFAULT_TASK_LOG_IDLE_MS
     this.homeDir = options.homeDir ?? os.homedir()
     this.now = options.now ?? (() => Date.now())
     this.scan = options.scan ?? scanTaskLogs
     this.readTailLine = options.readTailLine ?? readTaskLogTailLine
+    this.hasStepOutput = options.hasStepOutput ?? defaultHasStepOutput
     this.dirs = antigravityTaskLogDirs(this.sessionId, this.homeDir)
     this.startedAtMs = this.now()
   }
@@ -181,10 +234,12 @@ export class TaskLogWatchdog {
   }
 
   private async emitActivity(file: TaskLogFileStat): Promise<void> {
-    if (!this.onActivity || this.disposed) return
+    if (this.disposed) return
     const taskId = path.basename(file.path, path.extname(file.path))
-    const isNew = !this.reportedTasks.has(taskId)
-    this.reportedTasks.add(taskId)
+    const isNew = !this.activeTasks.has(file.path)
+    const atMs = this.now()
+    this.activeTasks.set(file.path, { taskId, filePath: file.path, lastActivityAt: atMs })
+    if (!this.onActivity) return
     const lastLine = await this.readTailLine(file.path, file.sizeBytes)
     if (this.disposed) return
     try {
@@ -194,10 +249,60 @@ export class TaskLogWatchdog {
         sizeBytes: file.sizeBytes,
         lastLine,
         isNew,
-        atMs: this.now()
+        atMs
       })
     } catch {
       // activity listeners must not crash the poll loop
+    }
+  }
+
+  private emitTaskDone(taskId: string, filePath: string, reason: TaskLogDoneReason): void {
+    if (!this.onTaskDone || this.disposed) return
+    try {
+      this.onTaskDone({
+        taskId,
+        filePath,
+        reason,
+        atMs: this.now()
+      })
+    } catch {
+      // completion listeners must not crash the poll loop
+    }
+  }
+
+  private async retireFinishedTasks(
+    presentPaths: ReadonlySet<string>,
+    activePathsThisPoll: ReadonlySet<string>
+  ): Promise<void> {
+    if (this.activeTasks.size === 0 || this.disposed) return
+    const nowMs = this.now()
+    const quietTasks = [...this.activeTasks.values()].filter(
+      (entry) => !activePathsThisPoll.has(entry.filePath)
+    )
+    for (const entry of quietTasks) {
+      if (this.disposed) return
+      if (!presentPaths.has(entry.filePath)) {
+        this.activeTasks.delete(entry.filePath)
+        this.seen.delete(entry.filePath)
+        this.emitTaskDone(entry.taskId, entry.filePath, 'removed')
+        continue
+      }
+      let completed = false
+      try {
+        completed = await this.hasStepOutput(entry.filePath)
+      } catch {
+        completed = false
+      }
+      if (this.disposed) return
+      if (completed) {
+        this.activeTasks.delete(entry.filePath)
+        this.emitTaskDone(entry.taskId, entry.filePath, 'completed')
+        continue
+      }
+      if (this.taskIdleMs > 0 && nowMs - entry.lastActivityAt >= this.taskIdleMs) {
+        this.activeTasks.delete(entry.filePath)
+        this.emitTaskDone(entry.taskId, entry.filePath, 'idle')
+      }
     }
   }
 
@@ -209,6 +314,7 @@ export class TaskLogWatchdog {
     try {
       const files = (await this.scan(this.dirs)) ?? []
       const activeFiles: TaskLogFileStat[] = []
+      const presentPaths = new Set(files.map((file) => file.path))
       if (!this.seeded) {
         this.seeded = true
         for (const file of files) {
@@ -229,8 +335,13 @@ export class TaskLogWatchdog {
         }
       }
 
-      if (activeFiles.length > 0 && this.onActivity) {
+      const activePathsThisPoll = new Set(activeFiles.map((file) => file.path))
+      if (activeFiles.length > 0 && (this.onActivity || this.onTaskDone)) {
         await Promise.all(activeFiles.map((file) => this.emitActivity(file)))
+      }
+
+      if (this.onTaskDone) {
+        await this.retireFinishedTasks(presentPaths, activePathsThisPoll)
       }
 
       const limitBytes = this.getLimitBytes()

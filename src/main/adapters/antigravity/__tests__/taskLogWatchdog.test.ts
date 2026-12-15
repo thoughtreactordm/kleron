@@ -6,10 +6,13 @@ import os from 'os'
 import path from 'path'
 import {
   antigravityTaskLogDirs,
+  defaultHasStepOutput,
   readTaskLogTailLine,
+  stepOutputPathForTaskLog,
   TaskLogWatchdog,
   scanTaskLogs,
   type TaskLogActivity,
+  type TaskLogDone,
   type TaskLogOversizeHit
 } from '../taskLogWatchdog'
 
@@ -285,6 +288,186 @@ describe('TaskLogWatchdog', () => {
       isNew: false,
       atMs: 5000
     })
+  })
+
+  it('retires a task immediately when sibling step output appears and does not re-emit while quiet', async () => {
+    const onActivity = vi.fn<(activity: TaskLogActivity) => void>()
+    const onTaskDone = vi.fn<(done: TaskLogDone) => void>()
+    const hasStepOutput = vi.fn<(filePath: string) => Promise<boolean>>().mockResolvedValue(false)
+    const logPath = path.join('/brain', 's1', '.system_generated', 'tasks', 'task-17.log')
+
+    const watchdog = new TaskLogWatchdog({
+      sessionId: 's1',
+      getLimitBytes: () => 10_000,
+      onOversize: mockOnOversize,
+      onActivity,
+      onTaskDone,
+      taskIdleMs: 45_000,
+      now: mockNow,
+      scan: mockScan,
+      readTailLine: vi.fn().mockResolvedValue('done'),
+      hasStepOutput
+    })
+
+    // Seed empty
+    mockScan.mockResolvedValueOnce([])
+    await watchdog.checkNow()
+
+    // Task starts and writes
+    mockNow.mockReturnValue(2_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 512, mtimeMs: 2_000 }])
+    await watchdog.checkNow()
+    expect(onActivity).toHaveBeenCalledTimes(1)
+    expect(onTaskDone).not.toHaveBeenCalled()
+
+    // Task finishes: log stops growing and steps/17/output.txt now exists
+    mockNow.mockReturnValue(5_000)
+    hasStepOutput.mockResolvedValueOnce(true)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 512, mtimeMs: 2_000 }])
+    await watchdog.checkNow()
+    expect(onTaskDone).toHaveBeenCalledTimes(1)
+    expect(onTaskDone).toHaveBeenCalledWith({
+      taskId: 'task-17',
+      filePath: logPath,
+      reason: 'completed',
+      atMs: 5_000
+    })
+
+    // Next quiet poll should not re-emit or re-probe the retired task
+    mockNow.mockReturnValue(8_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 512, mtimeMs: 2_000 }])
+    await watchdog.checkNow()
+    expect(onTaskDone).toHaveBeenCalledTimes(1)
+    expect(hasStepOutput).toHaveBeenCalledTimes(1)
+  })
+
+  it('retires a task immediately when its log file disappears and detects it again if recreated', async () => {
+    const onActivity = vi.fn<(activity: TaskLogActivity) => void>()
+    const onTaskDone = vi.fn<(done: TaskLogDone) => void>()
+    const logPath = path.join('/logs', 'task-9.log')
+
+    const watchdog = new TaskLogWatchdog({
+      sessionId: 'test',
+      getLimitBytes: () => 10_000,
+      onOversize: mockOnOversize,
+      onActivity,
+      onTaskDone,
+      now: mockNow,
+      scan: mockScan,
+      readTailLine: vi.fn().mockResolvedValue('running'),
+      hasStepOutput: vi.fn().mockResolvedValue(false)
+    })
+
+    mockScan.mockResolvedValueOnce([])
+    await watchdog.checkNow()
+
+    mockNow.mockReturnValue(2_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 128, mtimeMs: 2_000 }])
+    await watchdog.checkNow()
+    expect(onActivity).toHaveBeenCalledTimes(1)
+
+    mockNow.mockReturnValue(5_000)
+    mockScan.mockResolvedValueOnce([])
+    await watchdog.checkNow()
+    expect(onTaskDone).toHaveBeenCalledWith({
+      taskId: 'task-9',
+      filePath: logPath,
+      reason: 'removed',
+      atMs: 5_000
+    })
+
+    // Recreated later with smaller size is detected as new again
+    mockNow.mockReturnValue(8_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 64, mtimeMs: 8_000 }])
+    await watchdog.checkNow()
+    expect(onActivity).toHaveBeenCalledTimes(2)
+    expect(onActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ taskId: 'task-9', isNew: true, atMs: 8_000 })
+    )
+  })
+
+  it('retires a silent task after taskIdleMs and re-activates it if new output arrives later', async () => {
+    const onActivity = vi.fn<(activity: TaskLogActivity) => void>()
+    const onTaskDone = vi.fn<(done: TaskLogDone) => void>()
+    const logPath = path.join('/logs', 'task-24.log')
+
+    const watchdog = new TaskLogWatchdog({
+      sessionId: 'test',
+      getLimitBytes: () => 10_000,
+      onOversize: mockOnOversize,
+      onActivity,
+      onTaskDone,
+      taskIdleMs: 45_000,
+      now: mockNow,
+      scan: mockScan,
+      readTailLine: vi.fn().mockResolvedValue('output'),
+      hasStepOutput: vi.fn().mockResolvedValue(false)
+    })
+
+    mockScan.mockResolvedValueOnce([])
+    await watchdog.checkNow()
+
+    mockNow.mockReturnValue(10_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 256, mtimeMs: 10_000 }])
+    await watchdog.checkNow()
+    expect(onActivity).toHaveBeenCalledTimes(1)
+
+    // Quiet for 30s (e.g. silent npm ci): still active, not retired yet
+    mockNow.mockReturnValue(40_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 256, mtimeMs: 10_000 }])
+    await watchdog.checkNow()
+    expect(onTaskDone).not.toHaveBeenCalled()
+
+    // Quiet for 45s: retired as idle, while turn liveness (120s window) remains true
+    mockNow.mockReturnValue(55_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 256, mtimeMs: 10_000 }])
+    await watchdog.checkNow()
+    expect(onTaskDone).toHaveBeenCalledWith({
+      taskId: 'task-24',
+      filePath: logPath,
+      reason: 'idle',
+      atMs: 55_000
+    })
+    expect(watchdog.hasRecentActivity(120_000)).toBe(true)
+
+    // Resumes printing later: seamlessly re-activates with isNew: true
+    mockNow.mockReturnValue(65_000)
+    mockScan.mockResolvedValueOnce([{ path: logPath, sizeBytes: 512, mtimeMs: 65_000 }])
+    await watchdog.checkNow()
+    expect(onActivity).toHaveBeenCalledTimes(2)
+    expect(onActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ taskId: 'task-24', isNew: true, sizeBytes: 512, atMs: 65_000 })
+    )
+  })
+})
+
+describe('stepOutputPathForTaskLog and defaultHasStepOutput', () => {
+  it('resolves sibling steps/<N>/output.txt for numeric task logs inside tasks/ only', () => {
+    const valid = path.join('/brain', 'conv-1', '.system_generated', 'tasks', 'task-24.log')
+    expect(stepOutputPathForTaskLog(valid)).toBe(
+      path.join('/brain', 'conv-1', '.system_generated', 'steps', '24', 'output.txt')
+    )
+    expect(stepOutputPathForTaskLog(path.join('/other', 'task-24.log'))).toBeNull()
+    expect(stepOutputPathForTaskLog(path.join('/brain', 'tasks', 'task-abc.log'))).toBeNull()
+  })
+
+  it('detects sibling steps/<N>/output.txt on disk across platforms', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-step-out-'))
+    try {
+      const tasksDir = path.join(tmp, '.system_generated', 'tasks')
+      const stepDir = path.join(tmp, '.system_generated', 'steps', '42')
+      fs.mkdirSync(tasksDir, { recursive: true })
+      const logPath = path.join(tasksDir, 'task-42.log')
+      fs.writeFileSync(logPath, 'running...\n')
+
+      expect(await defaultHasStepOutput(logPath)).toBe(false)
+
+      fs.mkdirSync(stepDir, { recursive: true })
+      fs.writeFileSync(path.join(stepDir, 'output.txt'), 'done\n')
+      expect(await defaultHasStepOutput(logPath)).toBe(true)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })
 

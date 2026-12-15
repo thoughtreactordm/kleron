@@ -49,6 +49,17 @@ function readTurnTimeoutMs(): number {
   }
 }
 
+function emitTaskDone(agentId: string, task: BackgroundTask, finishedAt: number): void {
+  const doneTask: BackgroundTask = { ...task, status: 'done', finishedAt }
+  queueBroadcast('parser:event', {
+    type: 'agent:task-done',
+    agentId,
+    timestamp: finishedAt,
+    message: doneTask.label,
+    backgroundTask: doneTask
+  })
+}
+
 function disposeLogWatchdog(conversationId: string, expected?: TaskLogWatchdog): void {
   const current = activeLogWatchdogs.get(conversationId)
   if (!current || (expected && current.watchdog !== expected)) return
@@ -57,14 +68,7 @@ function disposeLogWatchdog(conversationId: string, expected?: TaskLogWatchdog):
   const finishedAt = Date.now()
   const agentId = `stream:${conversationId}`
   for (const task of current.tasks.values()) {
-    const doneTask: BackgroundTask = { ...task, status: 'done', finishedAt }
-    queueBroadcast('parser:event', {
-      type: 'agent:task-done',
-      agentId,
-      timestamp: finishedAt,
-      message: doneTask.label,
-      backgroundTask: doneTask
-    })
+    emitTaskDone(agentId, task, finishedAt)
   }
   current.tasks.clear()
 }
@@ -94,6 +98,9 @@ export const agyAcpChat = new AgyAcpChat({
   onTurnStart: ({ conversationId, sessionId, cancel }) => {
     disposeLogWatchdog(conversationId)
     const tasks = new Map<string, BackgroundTask>()
+    // Preserve first-seen timestamps across idle-retire → re-activation so a
+    // genuinely quiet command that resumes printing keeps its real elapsed time.
+    const startedAtByTask = new Map<string, number>()
     const agentId = `stream:${conversationId}`
     const watchdog = new TaskLogWatchdog({
       sessionId,
@@ -108,12 +115,13 @@ export const agyAcpChat = new AgyAcpChat({
       },
       onActivity: ({ taskId, filePath, sizeBytes, lastLine, isNew, atMs }) => {
         const id = `agy-log:${taskId}`
-        const existing = tasks.get(id)
+        const startedAt = startedAtByTask.get(id) ?? atMs
+        startedAtByTask.set(id, startedAt)
         const task: BackgroundTask = {
           id,
           taskType: 'local_bash',
           label: formatTaskLogLabel(taskId, sizeBytes, lastLine),
-          startedAt: existing?.startedAt ?? atMs,
+          startedAt,
           status: 'running',
           outputFile: filePath
         }
@@ -125,6 +133,13 @@ export const agyAcpChat = new AgyAcpChat({
           message: task.label,
           backgroundTask: task
         })
+      },
+      onTaskDone: ({ taskId, atMs }) => {
+        const id = `agy-log:${taskId}`
+        const existing = tasks.get(id)
+        if (!existing) return
+        tasks.delete(id)
+        emitTaskDone(agentId, existing, atMs)
       },
       onOversize: ({ filePath, sizeBytes, limitBytes }) => {
         const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1)
