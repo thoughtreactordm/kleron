@@ -189,7 +189,11 @@ export const agyAcpChat = new AgyAcpChat({
     return { env: hook.env, close: hook.close }
   },
   modeSteer: (cwd, conversationId, projectRoot) =>
-    sessionSteer(cwd, conversationId, { projectRoot, includeDelegator: true }),
+    sessionSteer(cwd, conversationId, {
+      projectRoot,
+      includeDelegator: true,
+      workspaceBoundary: true
+    }),
   onSessionEnd: (conversationId) => {
     disposeLogWatchdog(conversationId)
     releaseSessionMcp(conversationId)

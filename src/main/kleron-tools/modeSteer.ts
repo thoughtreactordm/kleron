@@ -90,6 +90,16 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
 }
 
 /**
+ * Standing workspace-confinement guidance for ACP sessions where a rejected
+ * permission ask ends the turn without carrying the policy reason back to
+ * the agent.
+ */
+export const WORKSPACE_BOUNDARY_STEER =
+  'Workspace boundary: Kleron confines file reads, edits, and shell commands to the active workspace. ' +
+  'If you need a file outside the workspace, do not call a file tool on it — tell the user the exact path ' +
+  'and suggest pinning it in chat or copying it into the workspace.'
+
+/**
  * What a session's system prompt carries from Kleron's own state: the mode
  * steer above, plus the squad's for a Hub chat (a Familiar's thread, or a Hub
  * chat that can pass messages to the squad; spec-familiar-squad §7).
@@ -97,12 +107,13 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
 export function sessionSteer(
   cwd?: string,
   conversationId?: string,
-  opts?: { projectRoot?: string; includeDelegator?: boolean }
+  opts?: { projectRoot?: string; includeDelegator?: boolean; workspaceBoundary?: boolean }
 ): string | null {
   return (
     [
       currentExperienceModeSteer(cwd),
       opts?.includeDelegator ? currentDelegatorSteer({ cwd, projectRoot: opts.projectRoot }) : null,
+      opts?.workspaceBoundary ? WORKSPACE_BOUNDARY_STEER : null,
       squadSessionSteer(conversationId)
     ]
       .filter(Boolean)
