@@ -702,6 +702,16 @@ export interface SettingsSchema {
    */
   'dependencies.gatingEnabled': boolean
 
+  // Model picker preferences (WS58)
+  /** Ordered list of composite agent/model IDs starred in the model picker */
+  'models.favorites': string[]
+  /** MRU list of recently selected agent/model IDs (max 5 persisted) */
+  'models.recent': string[]
+  /** Custom brand key order for the model picker rail */
+  'models.brandOrder': string[]
+  /** Brand keys hidden from the model picker rail and default search */
+  'models.hiddenBrands': string[]
+
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string

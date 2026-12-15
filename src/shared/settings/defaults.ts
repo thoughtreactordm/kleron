@@ -330,6 +330,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 
+  // Model picker preferences
+  'models.favorites': [],
+  'models.recent': [],
+  'models.brandOrder': [],
+  'models.hiddenBrands': [],
+
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'gemma3:4b',

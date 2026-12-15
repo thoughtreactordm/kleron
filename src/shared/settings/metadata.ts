@@ -2247,6 +2247,48 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
 
+  // ── Model Picker ──────────────────────────────────────────────────────────
+  {
+    key: 'models.favorites',
+    label: 'Favorite Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Starred models pinned to the top of the model picker Quick page.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.recent',
+    label: 'Recent Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Most recently selected models shown on the model picker Quick page, capped at 5.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.brandOrder',
+    label: 'Brand Order',
+    valueType: 'string[]',
+    default: [],
+    description: 'Custom display order of provider brands in the model picker rail.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.hiddenBrands',
+    label: 'Hidden Brands',
+    valueType: 'string[]',
+    default: [],
+    description: 'Provider brands hidden from the model picker rail and default search.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
