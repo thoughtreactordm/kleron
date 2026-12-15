@@ -77,7 +77,10 @@ describe('provider title', () => {
       brand: 'codex',
       text: expect.stringContaining('--- pasted text: Spec ---')
     })
-    expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', { title: 'Parser plan' })
+    expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
+      title: 'Parser plan',
+      onlyIfNotManual: true
+    })
   })
   it('is skipped when the user typed the message', async () => {
     const { chat, id } = chatWith(PINNED + '\n\nfix it', [PASTE], 'fix it')
@@ -130,7 +133,8 @@ describe('image-only chat', () => {
     await chat.maybeAutoTitle(id, 'image.png', 'claude')
     await chat.titleFromReply(id, '## Parser rewrite plan\nDetails')
     expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
-      title: 'Parser rewrite plan'
+      title: 'Parser rewrite plan',
+      onlyIfNotManual: true
     })
   })
   it('holds a reply that lands first until the model attempt ends, then uses it', async () => {
@@ -141,12 +145,14 @@ describe('image-only chat', () => {
     const replying = chat.titleFromReply(id, '## Parser rewrite plan\nDetails')
     await vi.waitFor(() => expect(h.api.ollamaGenerate).toHaveBeenCalled())
     expect(h.api.chatUpdateConversation).not.toHaveBeenCalledWith('c1', {
-      title: 'Parser rewrite plan'
+      title: 'Parser rewrite plan',
+      onlyIfNotManual: true
     })
     fail({ ok: false, error: { type: 'NOT_READY', message: 'down' } })
     await Promise.all([titling, replying])
     expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
-      title: 'Parser rewrite plan'
+      title: 'Parser rewrite plan',
+      onlyIfNotManual: true
     })
   })
   it('keeps the model title over a reply that lands first', async () => {
@@ -159,7 +165,8 @@ describe('image-only chat', () => {
     answer({ ok: true, result: 'Steam friend notification' })
     await Promise.all([titling, replying])
     expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
-      title: 'Steam friend notification'
+      title: 'Steam friend notification',
+      onlyIfNotManual: true
     })
   })
   it('leaves the title to an agent that names the chat itself', async () => {

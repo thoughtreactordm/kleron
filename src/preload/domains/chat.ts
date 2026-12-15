@@ -6,9 +6,11 @@ import type {
   ChatMessagesPage,
   ChatMessagesPageOptions,
   ChatScope,
+  CreateChatGroupInput,
   CreateConversationInput,
   CreateMessageInput,
   PersistedChatMessage,
+  UpdateChatGroupInput,
   UpdateConversationInput,
   UpsertAgentRunInput,
   UpsertSubagentRunInput
@@ -75,6 +77,20 @@ export const chatApi = {
   chatListSubagentRuns: (conversationId: string) =>
     invokeIpc('chat:listSubagentRuns', conversationId),
   chatCountSubagentRuns: () => invokeIpc('chat:countSubagentRuns'),
+
+  // Chat groups IPC (WS57-1)
+  chatListGroups: (scope?: ChatScope) => invokeIpc('chat:listGroups', scope),
+  chatCreateGroup: (input: CreateChatGroupInput, scope?: ChatScope) =>
+    invokeIpc('chat:createGroup', input, scope),
+  chatUpdateGroup: (id: string, input: UpdateChatGroupInput, scope?: ChatScope) =>
+    invokeIpc('chat:updateGroup', { id, input, scope }),
+  chatReorderGroups: (orderedIds: string[], scope?: ChatScope) =>
+    invokeIpc('chat:reorderGroups', orderedIds, scope),
+  chatDeleteGroup: (id: string, scope?: ChatScope) => invokeIpc('chat:deleteGroup', id, scope),
+  chatSetConversationGroup: (conversationId: string, groupId: string | null) =>
+    invokeIpc('chat:setConversationGroup', { conversationId, groupId }),
+  onChatGroupsChanged: (callback: () => void): (() => void) =>
+    onIpc('chat:groups-changed', callback),
 
   // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {

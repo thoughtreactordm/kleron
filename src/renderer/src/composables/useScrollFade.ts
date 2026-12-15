@@ -10,18 +10,18 @@ export const SCROLL_FADE_MASK =
   '[mask-image:linear-gradient(to_bottom,black_90%,transparent)] ' +
   '[-webkit-mask-image:linear-gradient(to_bottom,black_90%,transparent)]'
 
-// Fixed-height edge fades for Chat's thread. Each is one gradient (two mask
-// classes would override, not stack) and a literal string so Tailwind sees it.
+// Fixed-height edge fades for Chat's thread. Top uses a deeper 3.5rem fade so
+// scrolled messages separate cleanly behind the floating Chats trigger.
 const EDGE_FADE_MASKS = {
   top:
-    '[mask-image:linear-gradient(to_bottom,transparent,black_2rem)] ' +
-    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_2rem)]',
+    '[mask-image:linear-gradient(to_bottom,transparent,black_3.5rem)] ' +
+    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_3.5rem)]',
   bottom:
     '[mask-image:linear-gradient(to_top,transparent,black_2rem)] ' +
     '[-webkit-mask-image:linear-gradient(to_top,transparent,black_2rem)]',
   both:
-    '[mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)] ' +
-    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]'
+    '[mask-image:linear-gradient(to_bottom,transparent,black_3.5rem,black_calc(100%-2rem),transparent)] ' +
+    '[-webkit-mask-image:linear-gradient(to_bottom,transparent,black_3.5rem,black_calc(100%-2rem),transparent)]'
 }
 
 /** Mask class fading whichever edges still have content beyond them. */

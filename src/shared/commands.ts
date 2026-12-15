@@ -692,6 +692,24 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Toggle Subagent Drawer',
     category: 'Chat',
     icon: 'i-lucide-panel-bottom'
+  },
+  {
+    id: 'chat:new-group',
+    label: 'Chat: New Group',
+    category: 'Chat',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'chat:open-group',
+    label: 'Chat: Open Group…',
+    category: 'Chat',
+    icon: 'i-lucide-folder-open'
+  },
+  {
+    id: 'chat:toggle-sidebar',
+    label: 'Chat: Toggle Chat Sidebar',
+    category: 'Chat',
+    icon: 'i-lucide-panel-left'
   }
 ]
 

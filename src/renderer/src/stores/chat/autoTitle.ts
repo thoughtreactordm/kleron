@@ -153,7 +153,7 @@ export function createAutoTitle(c: AutoTitleContext) {
     const entry = summaryOf(conversationId)
     if (entry?.titleManuallySet || entry?.title === title) return
     const updated = await runConvWrite(conversationId, what, () =>
-      window.api.chatUpdateConversation(conversationId, { title })
+      window.api.chatUpdateConversation(conversationId, { title, onlyIfNotManual: true })
     )
     if (updated === null) return
     const current = summaryOf(conversationId)
@@ -176,9 +176,11 @@ export function createAutoTitle(c: AutoTitleContext) {
     if (!title || title === conv.title) return
     try {
       const updated = await runConvWrite(conversationId, 'Updating agent chat title', () =>
-        window.api.chatUpdateConversation(conversationId, { title })
+        window.api.chatUpdateConversation(conversationId, { title, onlyIfNotManual: true })
       )
-      if (updated !== null) conv.title = title
+      if (updated === null) return
+      const current = summaryOf(conversationId)
+      if (current && !current.titleManuallySet) current.title = title
     } catch (err) {
       console.debug('[agent-title] keeping the current title:', err)
     }

@@ -6,9 +6,11 @@ import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
 import { cachedStatement } from '../util/sqlStatements'
-import { CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
+import { CHAT_GROUP_COLORS, CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import type {
+  ChatGroup,
+  ChatGroupIconKind,
   ChatMessagesPage,
   ChatMessagesPageOptions,
   Conversation,
@@ -16,7 +18,9 @@ import type {
   ConversationSummary,
   ChatSearchResult,
   SearchMessagesOptions,
+  CreateChatGroupInput,
   CreateConversationInput,
+  UpdateChatGroupInput,
   UpdateConversationInput,
   CreateMessageInput,
   PersistedChatMessage,
@@ -118,7 +122,8 @@ const stmt = (db: Database.Database, sql: string): Database.Statement =>
  * task_worktrees is not moved: bindings need a project, so scratch has none.
  */
 const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string }> = [
-  { table: 'conversations', where: 'id IN (SELECT value FROM json_each(?))' },
+  // Drop per-project group_id on cross-DB move so target FK never fails (WS57-1).
+  { table: 'conversations', where: 'id IN (SELECT value FROM json_each(?))', omit: 'group_id' },
   { table: 'messages', where: 'conversationId IN (SELECT value FROM json_each(?))' },
   {
     table: 'message_parts',
@@ -235,6 +240,8 @@ interface ConversationRow {
   // Denormalized summary fields (012) — maintained by createMessage/deleteMessage.
   lastMessagePreview: string | null
   messageCount: number
+  // Chat group membership (025).
+  group_id: string | null
 }
 
 function parseComposerSelection(raw: string | null): PersistedComposerSelection | null {
@@ -319,7 +326,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     titleManuallySet: row.titleManuallySet === 1,
     composerSelection: parseComposerSelection(row.composerSelection),
     cwd: row.cwd ?? null,
-    origin: parseOrigin(row.origin)
+    origin: parseOrigin(row.origin),
+    groupId: row.group_id ?? null
   }
 }
 
@@ -332,8 +340,8 @@ export function createConversation(
 
   stmt(
     db,
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd, origin)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd, @origin)`
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd, origin, group_id)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd, @origin, @groupId)`
   ).run({
     id: input.id,
     title: input.title,
@@ -345,7 +353,8 @@ export function createConversation(
     titleManuallySet: input.titleManuallySet ? 1 : 0,
     composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
     cwd: input.cwd ?? null,
-    origin: input.origin ? JSON.stringify(input.origin) : null
+    origin: input.origin ? JSON.stringify(input.origin) : null,
+    groupId: input.groupId ?? null
   })
 
   return {
@@ -359,7 +368,8 @@ export function createConversation(
     titleManuallySet: input.titleManuallySet ?? false,
     composerSelection: input.composerSelection ?? null,
     cwd: input.cwd ?? null,
-    origin: input.origin ?? null
+    origin: input.origin ?? null,
+    groupId: input.groupId ?? null
   }
 }
 
@@ -400,7 +410,8 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
     messageCount: row.messageCount,
     lastMessagePreview: row.lastMessagePreview,
     titleManuallySet: row.titleManuallySet === 1,
-    origin: parseOrigin(row.origin)
+    origin: parseOrigin(row.origin),
+    groupId: row.group_id ?? null
   }))
 }
 
@@ -414,7 +425,11 @@ export function updateConversation(
   const params: Record<string, unknown> = { id }
 
   if (input.title !== undefined) {
-    sets.push('title = @title')
+    sets.push(
+      input.onlyIfNotManual && input.titleManuallySet === undefined
+        ? 'title = CASE WHEN titleManuallySet = 1 THEN title ELSE @title END'
+        : 'title = @title'
+    )
     params.title = input.title
   }
   if (input.pinned !== undefined) {
@@ -459,15 +474,219 @@ export function deleteConversation(projectPath: string, id: string): void {
 
 export function pruneConversations(projectPath: string, maxCount: number): number {
   const db = getChatDatabase(projectPath)
+  // Pinned and grouped chats are explicitly kept by the user and evade auto-pruning.
   const result = stmt(
     db,
-    `DELETE FROM conversations WHERE pinned = 0 AND id IN (
-         SELECT id FROM conversations WHERE pinned = 0
+    `DELETE FROM conversations WHERE pinned = 0 AND group_id IS NULL AND id IN (
+         SELECT id FROM conversations WHERE pinned = 0 AND group_id IS NULL
          ORDER BY updatedAt DESC
          LIMIT -1 OFFSET ?
        )`
   ).run(maxCount)
   return result.changes
+}
+
+// --- Chat Groups CRUD (WS57-1) ---
+
+interface ChatGroupRow {
+  id: string
+  name: string
+  icon_kind: string
+  icon_value: string
+  color: string | null
+  sort_order: number
+  collapsed: number
+  created_at: number
+  updated_at: number
+}
+
+const VALID_GROUP_COLORS = new Set<string>(CHAT_GROUP_COLORS)
+const DEFAULT_GROUP_ICON_KIND: ChatGroupIconKind = 'lucide'
+const DEFAULT_GROUP_ICON_VALUE = 'i-lucide-folder'
+
+function validateGroupName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('Chat group name cannot be empty')
+  return trimmed
+}
+
+function validateGroupIconKind(kind: ChatGroupIconKind | undefined): ChatGroupIconKind {
+  if (kind === undefined) return DEFAULT_GROUP_ICON_KIND
+  if (kind !== 'lucide' && kind !== 'emoji') {
+    throw new Error(`Invalid chat group iconKind: ${String(kind)}`)
+  }
+  return kind
+}
+
+function validateGroupColor(color: string | null | undefined): string | null {
+  if (color === undefined || color === null || color === '') return null
+  if (!VALID_GROUP_COLORS.has(color)) {
+    throw new Error(`Invalid chat group color: ${color}`)
+  }
+  return color
+}
+
+function rowToChatGroup(row: ChatGroupRow): ChatGroup {
+  return {
+    id: row.id,
+    name: row.name,
+    iconKind: row.icon_kind === 'emoji' ? 'emoji' : 'lucide',
+    iconValue: row.icon_value,
+    color: row.color ?? null,
+    sortOrder: row.sort_order,
+    collapsed: row.collapsed === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+export function listGroups(projectPath: string): ChatGroup[] {
+  const db = getChatDatabase(projectPath)
+  const rows = stmt(
+    db,
+    'SELECT * FROM chat_groups ORDER BY sort_order ASC, created_at ASC'
+  ).all() as ChatGroupRow[]
+  return rows.map(rowToChatGroup)
+}
+
+export function getGroup(projectPath: string, id: string): ChatGroup | null {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(db, 'SELECT * FROM chat_groups WHERE id = ?').get(id) as ChatGroupRow | undefined
+  return row ? rowToChatGroup(row) : null
+}
+
+/** Case-insensitive lookup by name (used by MCP self-grouping reuse, WS57-3). */
+export function findGroupByName(projectPath: string, name: string): ChatGroup | null {
+  const trimmed = name.trim()
+  if (!trimmed) return null
+  const db = getChatDatabase(projectPath)
+  const row = stmt(db, 'SELECT * FROM chat_groups WHERE LOWER(name) = LOWER(?) LIMIT 1').get(
+    trimmed
+  ) as ChatGroupRow | undefined
+  return row ? rowToChatGroup(row) : null
+}
+
+/** Per-group conversation counts (used by MCP list tool, WS57-3). */
+export function countGroupConversations(projectPath: string): Record<string, number> {
+  const db = getChatDatabase(projectPath)
+  const rows = stmt(
+    db,
+    'SELECT group_id, COUNT(*) AS count FROM conversations WHERE group_id IS NOT NULL GROUP BY group_id'
+  ).all() as Array<{ group_id: string; count: number }>
+  const counts: Record<string, number> = {}
+  for (const row of rows) counts[row.group_id] = row.count
+  return counts
+}
+
+export function createGroup(projectPath: string, input: CreateChatGroupInput): ChatGroup {
+  const db = getChatDatabase(projectPath)
+  const name = validateGroupName(input.name)
+  const iconKind = validateGroupIconKind(input.iconKind)
+  const iconValue = input.iconValue?.trim() || DEFAULT_GROUP_ICON_VALUE
+  const color = validateGroupColor(input.color)
+  const now = Date.now()
+  const id = crypto.randomUUID()
+
+  const maxRow = stmt(
+    db,
+    'SELECT COALESCE(MAX(sort_order), -1) AS maxOrder FROM chat_groups'
+  ).get() as { maxOrder: number }
+  const sortOrder = maxRow.maxOrder + 1
+
+  stmt(
+    db,
+    `INSERT INTO chat_groups (id, name, icon_kind, icon_value, color, sort_order, collapsed, created_at, updated_at)
+     VALUES (@id, @name, @iconKind, @iconValue, @color, @sortOrder, 0, @createdAt, @updatedAt)`
+  ).run({
+    id,
+    name,
+    iconKind,
+    iconValue,
+    color,
+    sortOrder,
+    createdAt: now,
+    updatedAt: now
+  })
+
+  return {
+    id,
+    name,
+    iconKind,
+    iconValue,
+    color,
+    sortOrder,
+    collapsed: false,
+    createdAt: now,
+    updatedAt: now
+  }
+}
+
+export function updateGroup(
+  projectPath: string,
+  id: string,
+  input: UpdateChatGroupInput
+): ChatGroup {
+  const db = getChatDatabase(projectPath)
+  const existing = getGroup(projectPath, id)
+  if (!existing) throw new Error(`Chat group not found: ${id}`)
+
+  const sets: string[] = []
+  const params: Record<string, unknown> = { id }
+
+  if (input.name !== undefined) {
+    sets.push('name = @name')
+    params.name = validateGroupName(input.name)
+  }
+  if (input.iconKind !== undefined) {
+    sets.push('icon_kind = @iconKind')
+    params.iconKind = validateGroupIconKind(input.iconKind)
+  }
+  if (input.iconValue !== undefined) {
+    sets.push('icon_value = @iconValue')
+    params.iconValue = input.iconValue.trim() || DEFAULT_GROUP_ICON_VALUE
+  }
+  if (input.color !== undefined) {
+    sets.push('color = @color')
+    params.color = validateGroupColor(input.color)
+  }
+  if (input.collapsed !== undefined) {
+    sets.push('collapsed = @collapsed')
+    params.collapsed = input.collapsed ? 1 : 0
+  }
+
+  if (sets.length === 0) return existing
+
+  sets.push('updated_at = @updatedAt')
+  params.updatedAt = Date.now()
+
+  db.prepare(`UPDATE chat_groups SET ${sets.join(', ')} WHERE id = @id`).run(params)
+  return getGroup(projectPath, id)!
+}
+
+export function reorderGroups(projectPath: string, orderedIds: string[]): void {
+  const db = getChatDatabase(projectPath)
+  const now = Date.now()
+  const updateStmt = stmt(db, 'UPDATE chat_groups SET sort_order = ?, updated_at = ? WHERE id = ?')
+  const run = db.transaction(() => {
+    for (let i = 0; i < orderedIds.length; i++) {
+      updateStmt.run(i, now, orderedIds[i])
+    }
+  })
+  run()
+}
+
+export function deleteGroup(projectPath: string, id: string): void {
+  const db = getChatDatabase(projectPath)
+  stmt(db, 'DELETE FROM chat_groups WHERE id = ?').run(id)
+}
+
+export function setConversationGroup(
+  projectPath: string,
+  conversationId: string,
+  groupId: string | null
+): void {
+  const db = getChatDatabase(projectPath)
+  stmt(db, 'UPDATE conversations SET group_id = ? WHERE id = ?').run(groupId, conversationId)
 }
 
 // --- Messages CRUD ---

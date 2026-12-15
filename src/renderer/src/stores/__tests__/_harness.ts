@@ -33,6 +33,7 @@ export interface ApiMock {
   emitParserHandoff(handoff: unknown): void
   emitOllamaToken(payload: OllamaTokenPayload): void
   emitStreamIdleEnd(payload: { conversationId: string; terminalId: string }): void
+  emitChatGroupsChanged(): void
   emitTerminalData(payload: { id: string; data: string }): void
   /** Number of currently-registered parser-event listeners (0 once destroyed). */
   parserListenerCount(): number
@@ -44,6 +45,7 @@ export function createApiMock(): ApiMock {
   const handoff: Handler<unknown>[] = []
   const ollamaToken: Handler<OllamaTokenPayload>[] = []
   const streamIdle: Handler<{ conversationId: string; terminalId: string }>[] = []
+  const groupsChanged: Handler<void>[] = []
   const terminalData: Handler<{ id: string; data: string }>[] = []
   const mcpCancelled: Handler<{ conversationId: string; requestId: string }>[] = []
 
@@ -65,6 +67,7 @@ export function createApiMock(): ApiMock {
     onParserHandoff: register(handoff),
     onOllamaChatToken: register(ollamaToken),
     onStreamIdleEnd: register(streamIdle),
+    onChatGroupsChanged: register(groupsChanged),
     onTerminalData: register(terminalData),
     onKleronMcpInteractionCancelled: register(mcpCancelled),
     onSquadChanged: vi.fn(() => () => {}),
@@ -99,6 +102,33 @@ export function createApiMock(): ApiMock {
     chatUpsertSubagentRun: vi.fn(async () => {}),
     chatListSubagentRuns: vi.fn(async () => [] as unknown[]),
     chatCountSubagentRuns: vi.fn(async () => ({})),
+    chatListGroups: vi.fn(async () => [] as unknown[]),
+    chatCreateGroup: vi.fn(async (input: { name: string }) => ({
+      id: `grp-${Math.random().toString(36).slice(2, 8)}`,
+      name: input.name,
+      iconKind: 'lucide',
+      iconValue: 'i-lucide-folder',
+      color: null,
+      sortOrder: 0,
+      collapsed: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    })),
+    chatUpdateGroup: vi.fn(async (id: string, input: Record<string, unknown>) => ({
+      id,
+      name: 'Group',
+      iconKind: 'lucide',
+      iconValue: 'i-lucide-folder',
+      color: null,
+      sortOrder: 0,
+      collapsed: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      ...input
+    })),
+    chatReorderGroups: vi.fn(async () => {}),
+    chatDeleteGroup: vi.fn(async () => {}),
+    chatSetConversationGroup: vi.fn(async () => {}),
 
     // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),
@@ -193,6 +223,7 @@ export function createApiMock(): ApiMock {
     emitParserHandoff: (h) => emit(handoff, h),
     emitOllamaToken: (p) => emit(ollamaToken, p),
     emitStreamIdleEnd: (p) => emit(streamIdle, p),
+    emitChatGroupsChanged: () => emit(groupsChanged, undefined),
     emitTerminalData: (p) => emit(terminalData, p),
     parserListenerCount: () => parser.length
   }

@@ -21,6 +21,8 @@ export interface Conversation {
   cwd: string | null
   /** Where the conversation was started from, when not its own space (spec-hub H35). */
   origin: ConversationOrigin | null
+  /** Optional chat group id (WS57-1). Null when ungrouped. */
+  groupId?: string | null
 }
 
 /**
@@ -72,6 +74,8 @@ export interface CreateConversationInput {
   origin?: ConversationOrigin | null
   /** Keep the title as given: auto-titling leaves it alone (a squad job's `Pip: …`). */
   titleManuallySet?: boolean
+  /** Optional chat group id (WS57-1). */
+  groupId?: string | null
 }
 
 /**
@@ -86,6 +90,8 @@ export interface UpdateConversationInput {
   agentIcon?: string
   sessionIds?: Record<string, string>
   titleManuallySet?: boolean
+  /** When true alongside `title`, SQLite skips updating `title` if `titleManuallySet` is already 1. */
+  onlyIfNotManual?: boolean
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
@@ -116,6 +122,43 @@ export interface ConversationSummary {
   titleManuallySet: boolean
   /** Set on a chat a Hub chat dispatched (spec-hub H35). */
   origin?: ConversationOrigin | null
+  /** Optional chat group id (WS57-1). Null when ungrouped. */
+  groupId?: string | null
+}
+
+// --- Chat groups (WS57-1, spec-agents-panel-3 §3, AP1) ---
+
+export type ChatGroupIconKind = 'lucide' | 'emoji'
+
+export const CHAT_GROUP_COLORS = ['primary', 'emerald', 'amber', 'rose', 'violet', 'sky'] as const
+
+export type ChatGroupColor = (typeof CHAT_GROUP_COLORS)[number]
+
+export interface ChatGroup {
+  id: string
+  name: string
+  iconKind: ChatGroupIconKind
+  iconValue: string
+  color?: string | null
+  sortOrder: number
+  collapsed: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateChatGroupInput {
+  name: string
+  iconKind?: ChatGroupIconKind
+  iconValue?: string
+  color?: string | null
+}
+
+export interface UpdateChatGroupInput {
+  name?: string
+  iconKind?: ChatGroupIconKind
+  iconValue?: string
+  color?: string | null
+  collapsed?: boolean
 }
 
 export interface ChatSearchResult {

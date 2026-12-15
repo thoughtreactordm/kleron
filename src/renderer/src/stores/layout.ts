@@ -386,7 +386,53 @@ function directionForSlot(slot: PanelSlot): Direction {
  * that is on screen the rail *is* the active group (2026-10-10, alpha13: Editor
  * Mode with an empty grid, a markdown click put Prose into the left rail).
  */
-export function resolvePosition(api: DockviewApi, slot: PanelSlot): AddPanelPositionOptions {
+/**
+ * Extra hints for {@link resolvePosition}.
+ */
+export interface ResolvePositionOptions {
+  /**
+   * For `chat:*` panels (WS57-2, AP4): when set, rung 0 scans main-grid groups
+   * for any open `chat:<otherId>` belonging to the same chat group and tabs
+   * into that group. Never scans edge rails, floating groups, or popouts.
+   */
+  chatGroupId?: string | null
+  /**
+   * Resolves a conversation id to its chat group id. Defaults to reading
+   * `useChatStore()`; pure unit tests can inject a stub without Pinia.
+   */
+  groupOfConversation?: (conversationId: string) => string | null | undefined
+}
+
+/** Open-all confirmation threshold (spec-agents-panel-3 §5). */
+export const OPEN_CHAT_GROUP_CONFIRM_THRESHOLD = 8
+
+export function resolvePosition(
+  api: DockviewApi,
+  slot: PanelSlot,
+  opts?: ResolvePositionOptions
+): AddPanelPositionOptions {
+  // 0. chat-group affinity (WS57-2, AP4): co-dock grouped `chat:*` panels into
+  //    any main-grid group that already holds a sibling chat from the same group.
+  const chatGroupId = opts?.chatGroupId
+  if (chatGroupId) {
+    const lookup =
+      opts.groupOfConversation ??
+      ((convId: string) =>
+        useChatStore().conversations.find((c) => c.id === convId)?.groupId ?? null)
+    for (const group of api.groups) {
+      if (!isMainGridGroup(group)) continue
+      const hasSibling = group.panels.some((p) => {
+        const parsed = parsePanelId(p.id)
+        return (
+          parsed.kind === 'chat' &&
+          !!parsed.conversationId &&
+          lookup(parsed.conversationId) === chatGroupId
+        )
+      })
+      if (hasSibling) return { referenceGroup: group, direction: 'within' }
+    }
+  }
+
   const zone = chatZoneGroup(api)
 
   // 1. reuse a non-protected main-grid group already serving this slot
@@ -536,6 +582,8 @@ interface ConversationPanelOptions {
   title?: string
   /** Optional target space guard: refuse to open into a different space's grid. */
   spaceId?: SpaceId
+  /** Optional chat group id for rung-0 co-docking affinity (WS57-2, AP4). */
+  groupId?: string | null
 }
 
 /** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
@@ -1653,6 +1701,76 @@ export const useLayoutStore = defineStore('layout', () => {
     return mountConversationPanel(conversationId, opts, !multipleChatsAllowed.value)
   }
 
+  /**
+   * Open a conversation with chat-group co-docking affinity (WS57-2, AP4).
+   *
+   * Placement lives in `resolvePosition` (rung 0): if another chat from
+   * `groupId` is already open in a main-grid group, this tabs into that group;
+   * otherwise it falls through to normal `'center'` placement (never a rail).
+   *
+   * In Lite / single-chat mode (`chat.allowMultipleChats === false`), falls
+   * back cleanly to `replaceChatZoneConversation(convId)`.
+   */
+  async function openConversationInGroup(convId: string, groupId: string | null): Promise<string> {
+    if (!multipleChatsAllowed.value) {
+      await replaceChatZoneConversation(convId)
+      const id = chatPanelId(convId)
+      return dockviewApi.value?.getPanel(id) ? id : ''
+    }
+    return openConversationPanel(convId, { groupId })
+  }
+
+  async function confirmOpenChatGroup(count: number, groupName: string): Promise<boolean> {
+    const { default: ConfirmOpenChatGroupModal } =
+      await import('@renderer/components/chat/ConfirmOpenChatGroupModal.vue')
+    const confirmed: unknown = await useOverlay()
+      .create(ConfirmOpenChatGroupModal, {
+        destroyOnClose: true,
+        props: { count, groupName }
+      })
+      .open()
+    return confirmed === true
+  }
+
+  /**
+   * Open every conversation in `groupId` (pinned first, then most recent) into
+   * one tabbed main-grid Dockview group (WS57-2, AP4).
+   *
+   * - In Lite single-chat mode (`chat.allowMultipleChats === false`), opens the
+   *   top conversation via `replaceChatZoneConversation`.
+   * - If the group holds more than {@link OPEN_CHAT_GROUP_CONFIRM_THRESHOLD}
+   *   chats, prompts for confirmation before opening all of them.
+   */
+  async function openChatGroup(
+    groupId: string,
+    opts?: { confirm?: (count: number, groupName: string) => Promise<boolean> }
+  ): Promise<string[]> {
+    const chat = useChatStore()
+    const convs = chat.conversationsInGroup(groupId)
+    if (convs.length === 0) return []
+
+    if (!multipleChatsAllowed.value) {
+      await replaceChatZoneConversation(convs[0].id)
+      const id = chatPanelId(convs[0].id)
+      return dockviewApi.value?.getPanel(id) ? [id] : []
+    }
+
+    if (convs.length > OPEN_CHAT_GROUP_CONFIRM_THRESHOLD) {
+      const groupName = chat.chatGroups.find((g) => g.id === groupId)?.name ?? 'this group'
+      const confirmFn = opts?.confirm ?? confirmOpenChatGroup
+      const confirmed = await confirmFn(convs.length, groupName)
+      if (!confirmed) return []
+    }
+
+    const opened: string[] = []
+    for (const conv of convs) {
+      const panelId = await openConversationInGroup(conv.id, groupId)
+      if (panelId) opened.push(panelId)
+    }
+    if (opened.length > 0) focusPanel(opened[0])
+    return opened
+  }
+
   /** {@link openConversationPanel} for a click or menu pick: reports its own failure and never rejects. */
   async function showConversationPanel(
     conversationId: string,
@@ -1759,6 +1877,13 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     const meta = PANEL_METADATA.chat
+    const effectiveGroupId =
+      opts?.groupId !== undefined
+        ? opts.groupId
+        : (useChatStore().conversations.find((c) => c.id === conversationId)?.groupId ?? null)
+    const positionOpts: ResolvePositionOptions | undefined = effectiveGroupId
+      ? { chatGroupId: effectiveGroupId }
+      : undefined
     // A reference panel sitting in an edge rail (or a floating/popped-out
     // group) is not a valid split anchor: the branch below only fires for a
     // genuine main-grid reference, otherwise this falls through to the same
@@ -1776,18 +1901,19 @@ export const useLayoutStore = defineStore('layout', () => {
     } else if (workspaceMode.value === 'chat') {
       const zone = chatZoneGroup(api)
       if (zone && zone.panels.length > 0) {
-        // Zone already occupied by a different conversation — place outside.
-        position = resolvePosition(api, 'center')
+        // Zone already occupied by a different conversation — resolve via
+        // ladder (rung 0 co-docks with same-group siblings; otherwise splits).
+        position = resolvePosition(api, 'center', positionOpts)
         placement = 'zone occupied, resolvePosition(center)'
       } else if (zone) {
         position = { referenceGroup: zone, direction: 'within' }
         placement = `empty zone ${zone.api.id}`
       } else {
-        position = resolvePosition(api, meta.defaultSlot)
+        position = resolvePosition(api, meta.defaultSlot, positionOpts)
         placement = `no zone, resolvePosition(${meta.defaultSlot})`
       }
     } else {
-      position = resolvePosition(api, meta.defaultSlot)
+      position = resolvePosition(api, meta.defaultSlot, positionOpts)
       placement = `editor mode, resolvePosition(${meta.defaultSlot})`
     }
 
@@ -2911,6 +3037,8 @@ export const useLayoutStore = defineStore('layout', () => {
     togglePanel,
     addInstancePanel,
     openConversationPanel,
+    openConversationInGroup,
+    openChatGroup,
     showConversationPanel,
     replaceChatZoneConversation,
     unmountedConversationId,
