@@ -60,36 +60,6 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
-      <!-- Floating upper-left Chats overlay trigger with needs-you / live-agents chip -->
-      <div
-        v-if="showSidebar"
-        class="absolute top-2.5 start-3 z-10"
-      >
-        <UChip
-          :show="sidebarChipShow"
-          :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
-          :text="sidebarChipText"
-          size="3xl"
-          position="top-right"
-          :ui="{
-            base:
-              sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
-                ? 'animate-pulse tabular-nums'
-                : 'tabular-nums'
-          }"
-        >
-          <IconButton
-            icon="i-lucide-messages-square"
-            :label="sidebarTriggerLabel"
-            variant="outline"
-            color="neutral"
-            size="sm"
-            data-chat-sidebar-trigger
-            class="bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated"
-            @click="chatStore.toggleSidebar()"
-          />
-        </UChip>
-      </div>
       <!-- Turn boundaries for screen readers: says when a reply starts and ends. -->
       <span
         class="sr-only"
@@ -139,162 +109,196 @@
         :streaming="convIsStreaming"
       />
 
-      <!-- Message thread. Size containment stops the column's flex pass from
-           measuring the whole thread on every layout: each composer keystroke
-           cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
-           <1 ms. -->
-      <div
-        ref="scrollContainerRef"
-        class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
-        :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
-      >
-        <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
-             height (see the auto-scroll block in <script>). -->
+      <!-- Message thread wrapper: keeps the floating Chats trigger anchored below any
+           optional chat header bar (SquadThreadHeader, BugReportDiagnosisBar, etc.). -->
+      <div class="relative flex flex-1 min-h-0 flex-col">
         <div
-          ref="scrollContentRef"
-          :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
+          v-if="showSidebar"
+          class="absolute top-2.5 start-3 z-10"
         >
-          <!-- WS20-9: only the tail window is mounted; older pages load on
-               demand, anchored so the viewport doesn't jump. -->
-          <div
-            v-if="convHasMoreOlder"
-            class="flex justify-center py-2"
+          <UChip
+            :show="sidebarChipShow"
+            :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
+            :text="sidebarChipText"
+            size="3xl"
+            position="top-right"
+            :ui="{
+              base:
+                sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
+                  ? 'animate-pulse tabular-nums'
+                  : 'tabular-nums'
+            }"
           >
-            <UButton
-              :loading="convLoadingOlder"
-              :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
-              icon="i-lucide-chevron-up"
+            <IconButton
+              icon="i-lucide-messages-square"
+              :label="sidebarTriggerLabel"
+              variant="outline"
               color="neutral"
-              variant="soft"
               size="sm"
-              @click="showEarlierMessages"
+              data-chat-sidebar-trigger
+              class="bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated"
+              @click="chatStore.toggleSidebar()"
             />
-          </div>
-          <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
+          </UChip>
+        </div>
+
+        <!-- Message thread. Size containment stops the column's flex pass from
+             measuring the whole thread on every layout: each composer keystroke
+             cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
+             <1 ms. -->
+        <div
+          ref="scrollContainerRef"
+          class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
+          :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
+        >
+          <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
+             height (see the auto-scroll block in <script>). -->
+          <div
+            ref="scrollContentRef"
+            :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
+          >
+            <!-- WS20-9: only the tail window is mounted; older pages load on
+               demand, anchored so the viewport doesn't jump. -->
+            <div
+              v-if="convHasMoreOlder"
+              class="flex justify-center py-2"
+            >
+              <UButton
+                :loading="convLoadingOlder"
+                :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
+                icon="i-lucide-chevron-up"
+                color="neutral"
+                variant="soft"
+                size="sm"
+                @click="showEarlierMessages"
+              />
+            </div>
+            <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
                auto-scroll only runs with a `status` we don't pass, and its arrow
                anchors to 86% of the thread under this scroller's containment. -->
-          <UChatMessages
-            :should-scroll-to-bottom="false"
-            :should-auto-scroll="false"
-            :auto-scroll="false"
-            :compact="false"
-            :spacing-offset="densitySpacingOffset"
-            :ui="{ root: densityMessagesRootClass }"
-            :data-chat-density="chatDensity"
-          >
-            <template
-              v-if="convMessages.length === 0"
-              #default
+            <UChatMessages
+              :should-scroll-to-bottom="false"
+              :should-auto-scroll="false"
+              :auto-scroll="false"
+              :compact="false"
+              :spacing-offset="densitySpacingOffset"
+              :ui="{ root: densityMessagesRootClass }"
+              :data-chat-density="chatDensity"
             >
-              <!-- WS20-3: cold hydrate in flight — paint the already-loaded
+              <template
+                v-if="convMessages.length === 0"
+                #default
+              >
+                <!-- WS20-3: cold hydrate in flight — paint the already-loaded
                    summary (title + last preview) plus shimmer bubbles so the
                    panel is never a dead void. Cached conversations never turn
                    the flag on (hydrated short-circuit), so no skeleton flash. -->
-              <div
-                v-if="convIsHydrating"
-                class="flex w-full flex-col gap-4 py-6"
-                aria-busy="true"
-                aria-label="Loading conversation"
-              >
                 <div
-                  v-if="hydratingSummary"
-                  class="flex items-start gap-2 pb-2"
+                  v-if="convIsHydrating"
+                  class="flex w-full flex-col gap-4 py-6"
+                  aria-busy="true"
+                  aria-label="Loading conversation"
                 >
-                  <UIcon
-                    :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
-                    class="size-4 shrink-0 mt-0.5 text-muted"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p class="type-item-title text-highlighted truncate">
-                      {{ hydratingSummary.title }}
-                    </p>
-                    <p class="text-xs text-muted truncate mt-0.5">
-                      {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
-                    </p>
+                  <div
+                    v-if="hydratingSummary"
+                    class="flex items-start gap-2 pb-2"
+                  >
+                    <UIcon
+                      :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
+                      class="size-4 shrink-0 mt-0.5 text-muted"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <p class="type-item-title text-highlighted truncate">
+                        {{ hydratingSummary.title }}
+                      </p>
+                      <p class="text-xs text-muted truncate mt-0.5">
+                        {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    v-for="(row, i) in hydrationSkeletonRows"
+                    :key="i"
+                    class="flex"
+                    :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                  >
+                    <USkeleton
+                      class="rounded-2xl"
+                      :class="row.size"
+                    />
                   </div>
                 </div>
                 <div
-                  v-for="(row, i) in hydrationSkeletonRows"
-                  :key="i"
-                  class="flex"
-                  :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                  v-else-if="threadFamiliar"
+                  class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
                 >
-                  <USkeleton
-                    class="rounded-2xl"
-                    :class="row.size"
+                  <FamiliarAvatar
+                    :look="squadLook(threadFamiliar)"
+                    expression="idle"
+                    :size="56"
+                    :badge="false"
                   />
+                  <p class="type-item-title text-highlighted">
+                    Your thread with {{ threadFamiliar.name }}
+                  </p>
+                  <p class="type-supporting max-w-sm text-muted">
+                    Ask it anything. Work that changes code becomes a job, and the job's progress
+                    shows up here.
+                  </p>
                 </div>
-              </div>
-              <div
-                v-else-if="threadFamiliar"
-                class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
-              >
-                <FamiliarAvatar
-                  :look="squadLook(threadFamiliar)"
-                  expression="idle"
-                  :size="56"
-                  :badge="false"
+                <HubChatWelcome
+                  v-else-if="embedded"
+                  @pick="applySuggestion"
                 />
-                <p class="type-item-title text-highlighted">
-                  Your thread with {{ threadFamiliar.name }}
-                </p>
-                <p class="type-supporting max-w-sm text-muted">
-                  Ask it anything. Work that changes code becomes a job, and the job's progress
-                  shows up here.
-                </p>
-              </div>
-              <HubChatWelcome
-                v-else-if="embedded"
-                @pick="applySuggestion"
-              />
-              <div
+                <div
+                  v-else
+                  class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+                >
+                  <UIcon
+                    name="i-lucide-message-square"
+                    class="mx-auto mb-3 size-10 text-muted"
+                  />
+                  <p class="text-sm text-muted">
+                    Begin a conversation to explore the codebase or start new work.
+                  </p>
+                </div>
+              </template>
+              <template
                 v-else
-                class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+                #default
               >
-                <UIcon
-                  name="i-lucide-message-square"
-                  class="mx-auto mb-3 size-10 text-muted"
+                <ChatMessageList
+                  ref="messageListRef"
+                  :messages="convMessages"
+                  :timestamps="!!threadFamiliar"
+                  :familiar="threadFamiliar"
+                  @select-choice="submitChoice"
+                  @select-binary-choice="submitBinaryChoice"
+                  @approve-plan="approvePlan"
+                  @reject-plan="rejectPlan"
+                  @open-plan-markdown="openPlanInMarkdown"
+                  @retry="retryReported"
+                  @backfill="onTranscriptBackfill"
                 />
-                <p class="text-sm text-muted">
-                  Begin a conversation to explore the codebase or start new work.
-                </p>
-              </div>
-            </template>
-            <template
-              v-else
-              #default
-            >
-              <ChatMessageList
-                ref="messageListRef"
-                :messages="convMessages"
-                :timestamps="!!threadFamiliar"
-                :familiar="threadFamiliar"
-                @select-choice="submitChoice"
-                @select-binary-choice="submitBinaryChoice"
-                @approve-plan="approvePlan"
-                @reject-plan="rejectPlan"
-                @open-plan-markdown="openPlanInMarkdown"
-                @retry="retryReported"
-                @backfill="onTranscriptBackfill"
-              />
-            </template>
-          </UChatMessages>
-          <!-- A stuck job ends with its ways out (WS37-13, U17). -->
-          <SquadJobStuck
-            v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
-            :job="jobChat.job.value"
-            :familiar="jobChat.familiar.value"
-          />
-          <!-- D2: Replay status indicator -->
-          <div
-            v-if="chatStore.isReplayingHistory"
-            class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
-          >
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="size-4 animate-spin"
+              </template>
+            </UChatMessages>
+            <!-- A stuck job ends with its ways out (WS37-13, U17). -->
+            <SquadJobStuck
+              v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
+              :job="jobChat.job.value"
+              :familiar="jobChat.familiar.value"
             />
-            <span>Reconstructing conversation history...</span>
+            <!-- D2: Replay status indicator -->
+            <div
+              v-if="chatStore.isReplayingHistory"
+              class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
+            >
+              <UIcon
+                name="i-lucide-loader-circle"
+                class="size-4 animate-spin"
+              />
+              <span>Reconstructing conversation history...</span>
+            </div>
           </div>
         </div>
       </div>
