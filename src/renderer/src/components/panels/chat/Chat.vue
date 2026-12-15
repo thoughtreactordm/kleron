@@ -60,10 +60,10 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
-      <!-- Floating upper-right Chats overlay trigger with needs-you / live-agents chip -->
+      <!-- Floating upper-left Chats overlay trigger with needs-you / live-agents chip -->
       <div
         v-if="showSidebar"
-        class="absolute top-2.5 end-3 z-10"
+        class="absolute top-2.5 start-3 z-10"
       >
         <UChip
           :show="sidebarChipShow"

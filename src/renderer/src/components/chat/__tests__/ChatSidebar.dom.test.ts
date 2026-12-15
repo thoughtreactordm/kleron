@@ -200,7 +200,7 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
 })
 
 describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
-  it('mounts floating upper-right Chats trigger with live/needs-input chip, opens scoped overlay without reflow, traps focus, and returns focus', async () => {
+  it('mounts floating upper-left Chats trigger with live/needs-input chip, opens scoped overlay without reflow, traps focus, and returns focus', async () => {
     let piniaRef!: ReturnType<typeof mountInApp>['pinia']
     ;({ wrapper, pinia: piniaRef } = mountInApp(Chat, {
       props: { conversationId: 'conv-1', showSidebar: true },
