@@ -474,10 +474,11 @@ export function deleteConversation(projectPath: string, id: string): void {
 
 export function pruneConversations(projectPath: string, maxCount: number): number {
   const db = getChatDatabase(projectPath)
+  // Pinned and grouped chats are explicitly kept by the user and evade auto-pruning.
   const result = stmt(
     db,
-    `DELETE FROM conversations WHERE pinned = 0 AND id IN (
-         SELECT id FROM conversations WHERE pinned = 0
+    `DELETE FROM conversations WHERE pinned = 0 AND group_id IS NULL AND id IN (
+         SELECT id FROM conversations WHERE pinned = 0 AND group_id IS NULL
          ORDER BY updatedAt DESC
          LIMIT -1 OFFSET ?
        )`

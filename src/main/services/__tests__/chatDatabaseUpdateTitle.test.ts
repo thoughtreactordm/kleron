@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-update-title-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))
@@ -54,7 +54,10 @@ vi.mock('module', async (importOriginal) => {
 import {
   closeAllChatDatabases,
   createConversation,
+  createGroup,
   getConversation,
+  pruneConversations,
+  setConversationGroup,
   updateConversation
 } from '../ChatDatabase'
 
@@ -67,6 +70,9 @@ describe('ChatDatabase.updateConversation onlyIfNotManual guard', () => {
 
   afterEach(() => {
     closeAllChatDatabases()
+  })
+
+  afterAll(() => {
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -91,5 +97,40 @@ describe('ChatDatabase.updateConversation onlyIfNotManual guard', () => {
     // Subsequent explicit manual rename still succeeds
     updateConversation(PROJECT, 'c-1', { title: 'User renamed again', titleManuallySet: true })
     expect(getConversation(PROJECT, 'c-1')?.title).toBe('User renamed again')
+  })
+
+  it('exempts grouped conversations from pruneConversations alongside pinned ones', () => {
+    const pruneProj = '/tmp/kleron-prune-proj'
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_700_000_000_000)
+      const grp = createGroup(pruneProj, { name: 'Keep' })
+      createConversation(pruneProj, {
+        id: 'c-grouped-old',
+        title: 'Old Grouped',
+        agentIcon: 'claude'
+      })
+      setConversationGroup(pruneProj, 'c-grouped-old', grp.id)
+      createConversation(pruneProj, {
+        id: 'c-pinned-old',
+        title: 'Old Pinned',
+        agentIcon: 'claude'
+      })
+      updateConversation(pruneProj, 'c-pinned-old', { pinned: true })
+
+      vi.setSystemTime(1_700_000_010_000)
+      createConversation(pruneProj, { id: 'c-free-1', title: 'Free 1', agentIcon: 'claude' })
+      vi.setSystemTime(1_700_000_020_000)
+      createConversation(pruneProj, { id: 'c-free-2', title: 'Free 2', agentIcon: 'claude' })
+
+      const pruned = pruneConversations(pruneProj, 1)
+      expect(pruned).toBe(1)
+      expect(getConversation(pruneProj, 'c-grouped-old')).not.toBeNull()
+      expect(getConversation(pruneProj, 'c-pinned-old')).not.toBeNull()
+      expect(getConversation(pruneProj, 'c-free-2')).not.toBeNull()
+      expect(getConversation(pruneProj, 'c-free-1')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
