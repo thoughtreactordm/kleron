@@ -11,6 +11,7 @@ import { createStreamIngest } from './chat/streamIngest'
 import { createHydration } from './chat/hydration'
 import { createTurns } from './chat/turns'
 import { createConversations } from './chat/conversations'
+import { createChatGroups } from './chat/groups'
 import { createChatLifecycle } from './chat/lifecycle'
 import type { ChatContext } from './chat/context'
 
@@ -28,6 +29,7 @@ export const useChatStore = defineStore('chat', () => {
   Object.assign(c, createHydration(c))
   Object.assign(c, createTurns(c))
   Object.assign(c, createConversations(c))
+  Object.assign(c, createChatGroups(c))
   Object.assign(c, createChatLifecycle(c))
 
   const {
@@ -57,6 +59,17 @@ export const useChatStore = defineStore('chat', () => {
     boundedEffort,
     canCycleEffort,
     chatSession,
+    chatGroups,
+    hubChatGroups,
+    groupsLoading,
+    conversationsInGroup,
+    loadGroups,
+    createGroup,
+    updateGroup,
+    toggleGroupCollapsed,
+    reorderGroups,
+    deleteGroup,
+    setConversationGroup,
     choosePermissionOption,
     clearAlwaysAllowTools,
     clearChat,
@@ -203,6 +216,7 @@ export const useChatStore = defineStore('chat', () => {
     toggleFresh,
     togglePin,
     toggleSidebar,
+    setSidebarOpen,
     unbindChatWorktree,
     usageTerminalIdFor
   } = c
@@ -285,12 +299,24 @@ export const useChatStore = defineStore('chat', () => {
     sidebarOpen,
     conversations,
     hubConversations,
+    chatGroups,
+    hubChatGroups,
+    groupsLoading,
+    conversationsInGroup,
+    loadGroups,
+    createGroup,
+    updateGroup,
+    toggleGroupCollapsed,
+    reorderGroups,
+    deleteGroup,
+    setConversationGroup,
     sortedHubConversations,
     summaryOf,
     inHub,
     conversationsLoading,
     sortedConversations,
     toggleSidebar,
+    setSidebarOpen,
     loadConversations,
     togglePin,
     renameConversation,

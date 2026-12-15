@@ -52,12 +52,15 @@ import type {
 import type { CapabilityMap } from '../capabilities'
 import type {
   ChatCreateTarget,
+  ChatGroup,
   ChatScope,
   ChatSearchResult,
   Conversation,
   ConversationSummary,
+  CreateChatGroupInput,
   CreateConversationInput,
   CreateMessageInput,
+  UpdateChatGroupInput,
   PersistedAgentRun,
   PersistedChatMessage,
   PersistedSubagentRun,
@@ -823,6 +826,21 @@ export interface IpcInvokeMap {
 
   'chat:countSubagentRuns': () => Record<string, SubagentRunCounts>
 
+  // chat groups (WS57-1)
+  'chat:listGroups': (scope?: ChatScope) => ChatGroup[]
+  'chat:createGroup': (input: CreateChatGroupInput, scope?: ChatScope) => ChatGroup
+  'chat:updateGroup': (payload: {
+    id: string
+    input: UpdateChatGroupInput
+    scope?: ChatScope
+  }) => ChatGroup
+  'chat:reorderGroups': (orderedIds: string[], scope?: ChatScope) => void
+  'chat:deleteGroup': (id: string, scope?: ChatScope) => void
+  'chat:setConversationGroup': (payload: {
+    conversationId: string
+    groupId: string | null
+  }) => void | null
+
   'claudeStream:start': (opts: {
     conversationId: string
     cwd: string
@@ -1156,6 +1174,7 @@ export interface IpcEventMap {
   'parser:cost': (data: AgentCostData) => void
   'parser:handoff': (data: HandoffData) => void
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
+  'chat:groups-changed': () => void
   // agents
   'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void

@@ -33,6 +33,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     hubConvIds,
     hydrateConversation,
     loadConversations,
+    loadGroups,
     loadSlashCommands,
     newConversationState,
     notifyScroll,
@@ -65,6 +66,14 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
 
     // A restored space already loaded both lists in onSpaceOpen.
     if (!conversations.value.length) void loadConversations()
+    void loadGroups()
+
+    // MCP self-grouping (WS57-3) and external group edits push `chat:groups-changed`
+    // so AgentsPanel and ChatSidebar refresh groups and conversation assignments immediately.
+    window.api.onChatGroupsChanged(() => {
+      void loadGroups()
+      void loadConversations()
+    })
 
     // Clean up persistent stream state when a session ends via idle timeout.
     // Finalize the turn regardless of focus so a backgrounded stream can't leave
@@ -106,6 +115,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
         carriedOverIds.add(convId)
       }
       void loadConversations()
+      void loadGroups()
     })
 
     // Only the space's focus is restored, and only with a project open. The Hub
@@ -138,10 +148,15 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
   // titles) are correct without depending on the chat sidebar mounting. Hub
   // chats stay in the Hub's db when a space opens (spec-hub, open question 2);
   // moving one into a space will be an explicit action.
-  lifecycle.onSpaceOpen(() => loadConversations())
+  lifecycle.onSpaceOpen(async () => {
+    await Promise.all([loadConversations(), loadGroups()])
+  })
   lifecycle.onSpaceShow((next) => {
     // At boot show is immediately followed by open, which awaits the same lists.
-    if (next && _initialized) void loadConversations()
+    if (next && _initialized) {
+      void loadConversations()
+      void loadGroups()
+    }
   })
   lifecycle.onSpaceClose((spaceId) => {
     // A DB write that started before this close is an expected teardown drop.

@@ -14,7 +14,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import type { ContextCard } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { spaceSlots } from '../../composables/spaceScope'
-import type { ConversationSummary } from '@shared/chatDb'
+import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import type { SpaceId } from '@shared/spaces'
 import type { BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import { extractSkillSuggestions, type SkillSuggestion } from '../../utils/extractSkillSuggestions'
@@ -287,7 +287,8 @@ export function createChatState() {
   const _hubConvId = ref<string | null>(null)
   const spaceSlotsByChat = spaceSlots(() => ({
     focus: null as string | null,
-    conversations: [] as ConversationSummary[]
+    conversations: [] as ConversationSummary[],
+    groups: [] as ChatGroup[]
   }))
   /** The shown space's focus. */
   const _spaceConvId = spaceSlotsByChat.field('focus')
@@ -725,6 +726,10 @@ export function createChatState() {
   const conversations = spaceSlotsByChat.field('conversations')
   /** The Hub chat's own list (spec-hub), kept whether or not a space is open. */
   const hubConversations = ref<ConversationSummary[]>([])
+  /** The shown space's chat groups (WS57-1). */
+  const chatGroups = spaceSlotsByChat.field('groups')
+  /** The Hub chat's own groups (WS57-1). */
+  const hubChatGroups = ref<ChatGroup[]>([])
   const conversationsLoading = ref(false)
 
   function pinnedFirst(list: ConversationSummary[]): ConversationSummary[] {
@@ -854,6 +859,8 @@ export function createChatState() {
     sidebarOpen,
     conversations,
     hubConversations,
+    chatGroups,
+    hubChatGroups,
     conversationsLoading,
     pinnedFirst,
     sortedConversations,

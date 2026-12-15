@@ -15,7 +15,13 @@ import {
   getAllAgentRuns,
   upsertSubagentRun,
   getSubagentRuns,
-  countSubagentRuns
+  countSubagentRuns,
+  listGroups,
+  createGroup,
+  updateGroup,
+  reorderGroups,
+  deleteGroup,
+  setConversationGroup
 } from '../services/ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
 import { getSpacePmRoot } from '../services/projectState'
@@ -23,7 +29,9 @@ import type {
   ChatCreateTarget,
   ChatMessagesPageOptions,
   ChatScope,
+  CreateChatGroupInput,
   CreateConversationInput,
+  UpdateChatGroupInput,
   UpdateConversationInput,
   CreateMessageInput,
   UpsertAgentRunInput,
@@ -188,4 +196,42 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
   handleIpc('chat:countSubagentRuns', () => {
     return countSubagentRuns(requireProject())
   })
+
+  // --- Chat groups (WS57-1) ---
+
+  handleIpc('chat:listGroups', (_event, scope?: ChatScope) => {
+    return listGroups(scopeKey(scope))
+  })
+
+  handleIpc('chat:createGroup', (_event, input: CreateChatGroupInput, scope?: ChatScope) => {
+    return createGroup(scopeKey(scope), input)
+  })
+
+  handleIpc(
+    'chat:updateGroup',
+    (
+      _event,
+      { id, input, scope }: { id: string; input: UpdateChatGroupInput; scope?: ChatScope }
+    ) => {
+      return updateGroup(scopeKey(scope), id, input)
+    }
+  )
+
+  handleIpc('chat:reorderGroups', (_event, orderedIds: string[], scope?: ChatScope) => {
+    reorderGroups(scopeKey(scope), orderedIds)
+  })
+
+  handleIpc('chat:deleteGroup', (_event, id: string, scope?: ChatScope) => {
+    deleteGroup(scopeKey(scope), id)
+  })
+
+  handleIpc(
+    'chat:setConversationGroup',
+    (_event, { conversationId, groupId }: { conversationId: string; groupId: string | null }) => {
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('setConversationGroup', conversationId)
+      setConversationGroup(projectKey, conversationId, groupId)
+      return undefined
+    }
+  )
 }
