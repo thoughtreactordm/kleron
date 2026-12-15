@@ -3,7 +3,7 @@
        brightens with its row, so the row (or table row) carries `group`. -->
   <UDropdownMenu
     :items="menuItems"
-    :content="{ align: 'end' }"
+    :content="{ align: 'end', onCloseAutoFocus: handleCloseAutoFocus }"
   >
     <UButton
       icon="i-lucide-ellipsis-vertical"
@@ -40,6 +40,16 @@ import { notifyError } from '@renderer/utils/notifyError'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ group: ConversationRunGroup }>()
+const emit = defineEmits<{ rename: [] }>()
+
+// Keep Reka's menu close from stealing focus back to the trigger while inline
+// rename is focusing its input.
+let suppressCloseAutoFocus = false
+function handleCloseAutoFocus(e: Event): void {
+  if (!suppressCloseAutoFocus) return
+  suppressCloseAutoFocus = false
+  e.preventDefault()
+}
 
 const layoutStore = useLayoutStore()
 const agentRunsStore = useAgentRunsStore()
@@ -96,6 +106,14 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       label: 'Open chat',
       icon: 'i-lucide-message-square',
       onSelect: () => void openChat()
+    },
+    {
+      label: 'Rename',
+      icon: 'i-lucide-pencil',
+      onSelect: () => {
+        suppressCloseAutoFocus = true
+        emit('rename')
+      }
     }
   ]
   // Offered until an expand proves the row has none; unloaded rows might.

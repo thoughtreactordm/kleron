@@ -90,6 +90,8 @@ export interface UpdateConversationInput {
   agentIcon?: string
   sessionIds?: Record<string, string>
   titleManuallySet?: boolean
+  /** When true alongside `title`, SQLite skips updating `title` if `titleManuallySet` is already 1. */
+  onlyIfNotManual?: boolean
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null

@@ -42,6 +42,11 @@ const createGroup = vi.fn(async () => null)
 const updateGroup = vi.fn(async () => null)
 const deleteGroup = vi.fn(async () => {})
 const createConversation = vi.fn(async () => 'conv-new')
+const renameConversation = vi.fn(async (convId: string, title: string) => {
+  conversations.value = conversations.value.map((c) =>
+    c.id === convId ? { ...c, title, titleManuallySet: true } : c
+  )
+})
 
 const openConversationInGroup = vi.fn(async () => 'chat-panel')
 const openChatGroup = vi.fn(async () => [])
@@ -87,7 +92,8 @@ vi.mock('@renderer/stores/chat', () => ({
     createGroup,
     updateGroup,
     deleteGroup,
-    createConversation
+    createConversation,
+    renameConversation
   })
 }))
 
@@ -404,6 +410,35 @@ describe('AgentsPanel 3.0', () => {
     headerA2.element.dispatchEvent(makeDragEvent('drop'))
     await settle()
     expect(reorderGroups).toHaveBeenCalledWith(['grp-b', 'grp-a'], 'space')
+  })
+
+  it('renames a chat inline from the row action menu via renameConversation', async () => {
+    conversations.value = [makeConv({ id: 'c-ren', title: 'Old title', groupId: null })]
+    runningGroups.value = [
+      makeRunGroup({ conversationId: 'c-ren', title: 'Old title', status: 'running' })
+    ]
+
+    ;({ wrapper } = mountInApp(AgentsPanel))
+    await settle()
+
+    // Open row menu and pick Rename
+    const menuTrigger = wrapper.find('button[aria-label="Run actions"]')
+    await menuTrigger.trigger('click')
+    await settle()
+    const renameItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes('Rename')
+    ) as HTMLElement | undefined
+    expect(renameItem).toBeDefined()
+    renameItem!.click()
+    await settle()
+
+    const input = wrapper.find('input[data-agent-run-rename-input]')
+    expect(input.exists()).toBe(true)
+    await input.setValue('My custom chat')
+    await input.trigger('keydown.enter')
+    await settle()
+
+    expect(renameConversation).toHaveBeenCalledWith('c-ren', 'My custom chat')
   })
 })
 

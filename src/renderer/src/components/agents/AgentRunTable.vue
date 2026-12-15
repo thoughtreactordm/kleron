@@ -251,7 +251,23 @@
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="flex min-w-0 items-center gap-2">
               <span class="sr-only">Status: {{ RUN_STATUS_LABELS[row.original.status] }}.</span>
-              <span class="min-w-0 truncate type-item-title text-highlighted">
+              <UInput
+                v-if="renamingConvId === row.original.conversationId"
+                ref="renameInputRef"
+                v-model="renameDraft"
+                size="xs"
+                aria-label="Rename chat"
+                data-agent-run-rename-input
+                class="min-w-0 flex-1"
+                @click.stop
+                @keydown.enter.prevent="commitRename(row.original)"
+                @keydown.escape.prevent="cancelRename"
+                @blur="commitRename(row.original)"
+              />
+              <span
+                v-else
+                class="min-w-0 truncate type-item-title text-highlighted"
+              >
                 {{ row.original.title }}
               </span>
               <UBadge
@@ -431,8 +447,14 @@
       </template>
 
       <template #actions-cell="{ row }">
-        <div class="flex justify-end">
-          <AgentRunMenu :group="row.original" />
+        <div
+          class="flex justify-end"
+          @click.stop
+        >
+          <AgentRunMenu
+            :group="row.original"
+            @rename="startRename(row.original)"
+          />
         </div>
       </template>
 
@@ -523,7 +545,7 @@ const rowLimit = ref(TABLE_PAGE_SIZE)
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import { createReusableTemplate } from '@vueuse/core'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
@@ -958,6 +980,7 @@ const expandedRows = computed<Record<string, boolean>>(() =>
 // A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
 // Grouped chats co-dock via openConversationInGroup.
 async function focusConversation(group: ConversationRunGroup): Promise<void> {
+  if (renamingConvId.value === group.conversationId) return
   const parent = chatGroupOf(group.conversationId)
   if (parent) {
     try {
@@ -968,5 +991,44 @@ async function focusConversation(group: ConversationRunGroup): Promise<void> {
     return
   }
   await layoutStore.showConversationPanel(group.conversationId)
+}
+
+// Inline chat rename: persists via chatStore.renameConversation (sets titleManuallySet = true).
+const renamingConvId = ref<string | null>(null)
+const renameDraft = ref('')
+const renameInputRef = ref<
+  { inputRef?: HTMLInputElement }[] | { inputRef?: HTMLInputElement } | null
+>(null)
+
+function startRename(group: ConversationRunGroup): void {
+  renamingConvId.value = group.conversationId
+  renameDraft.value = group.title
+  void nextTick(() => {
+    setTimeout(() => {
+      const target = Array.isArray(renameInputRef.value)
+        ? renameInputRef.value[0]
+        : renameInputRef.value
+      target?.inputRef?.focus()
+      target?.inputRef?.select()
+    }, 0)
+  })
+}
+
+function cancelRename(): void {
+  renamingConvId.value = null
+  renameDraft.value = ''
+}
+
+async function commitRename(group: ConversationRunGroup): Promise<void> {
+  if (renamingConvId.value !== group.conversationId) return
+  const next = renameDraft.value.trim()
+  renamingConvId.value = null
+  renameDraft.value = ''
+  if (!next || next === group.title) return
+  try {
+    await chatStore.renameConversation(group.conversationId, next)
+  } catch (e) {
+    notifyError({ title: "Couldn't rename chat", error: e })
+  }
 }
 </script>

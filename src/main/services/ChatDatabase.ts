@@ -425,7 +425,11 @@ export function updateConversation(
   const params: Record<string, unknown> = { id }
 
   if (input.title !== undefined) {
-    sets.push('title = @title')
+    sets.push(
+      input.onlyIfNotManual && input.titleManuallySet === undefined
+        ? 'title = CASE WHEN titleManuallySet = 1 THEN title ELSE @title END'
+        : 'title = @title'
+    )
     params.title = input.title
   }
   if (input.pinned !== undefined) {

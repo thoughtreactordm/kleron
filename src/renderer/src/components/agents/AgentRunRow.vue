@@ -9,7 +9,32 @@
          The action menu is its sibling, never a descendant, so the row holds no
          nested interactive elements. -->
     <div class="flex items-start gap-1">
+      <div
+        v-if="renaming"
+        class="flex-1 min-w-0 flex items-center gap-2 py-0.5"
+        @click.stop
+        @dragstart.stop.prevent
+      >
+        <AgentRunIcon
+          :conversation-id="group.conversationId"
+          :agent-icon="group.agentIcon"
+          class="shrink-0"
+        />
+        <UInput
+          ref="renameInputRef"
+          v-model="renameDraft"
+          size="xs"
+          aria-label="Rename chat"
+          data-agent-run-rename-input
+          class="flex-1 min-w-0"
+          @keydown.enter.prevent="commitRename"
+          @keydown.escape.prevent="cancelRename"
+          @blur="commitRename"
+        />
+      </div>
+
       <button
+        v-else
         type="button"
         class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         @click="focusConversation"
@@ -103,7 +128,10 @@
         </span>
       </button>
 
-      <AgentRunMenu :group="group" />
+      <AgentRunMenu
+        :group="group"
+        @rename="startRename"
+      />
     </div>
 
     <!-- Line 3 (D10): subagents and background tasks fold into one summary chip.
@@ -136,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import type { ChatGroup } from '@shared/chatDb'
@@ -196,6 +224,40 @@ async function focusConversation(): Promise<void> {
     return
   }
   await layoutStore.showConversationPanel(props.group.conversationId)
+}
+
+// Inline chat rename: calls chatStore.renameConversation, which sets titleManuallySet = true.
+const renaming = ref(false)
+const renameDraft = ref('')
+const renameInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
+
+function startRename(): void {
+  renaming.value = true
+  renameDraft.value = props.group.title
+  void nextTick(() => {
+    setTimeout(() => {
+      renameInputRef.value?.inputRef?.focus()
+      renameInputRef.value?.inputRef?.select()
+    }, 0)
+  })
+}
+
+function cancelRename(): void {
+  renaming.value = false
+  renameDraft.value = ''
+}
+
+async function commitRename(): Promise<void> {
+  if (!renaming.value) return
+  const next = renameDraft.value.trim()
+  renaming.value = false
+  renameDraft.value = ''
+  if (!next || next === props.group.title) return
+  try {
+    await chatStore.renameConversation(props.group.conversationId, next)
+  } catch (e) {
+    notifyError({ title: "Couldn't rename chat", error: e })
+  }
 }
 const needsInput = computed(() =>
   chatStore.conversationsNeedingInput.includes(props.group.conversationId)
