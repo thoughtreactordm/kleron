@@ -45,6 +45,10 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // Chat history FTS. Text-only and cheap — it returns snippets, not whole
   // messages, unless the caller opts in.
   'kleron_chat_search',
+  // Auto-allowed self-grouping tools (WS57-3): lightweight text-only org tools.
+  'kleron_chat_group_list',
+  'kleron_chat_group_create',
+  'kleron_chat_group_assign',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
   // Preview observe loop (WS18) — text-legible; screenshot is vision-curated

@@ -19,8 +19,6 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
 import { atHub } from '../hubState'
-import NewChatGroupModal from '@renderer/components/chat/NewChatGroupModal.vue'
-import OpenChatGroupModal from '@renderer/components/chat/OpenChatGroupModal.vue'
 import type { ChatGroup } from '@shared/chatDb'
 
 const DENSITY_CYCLE = CHAT_DENSITIES
@@ -47,7 +45,6 @@ export function useAgentCommands(): void {
   const { speak, stop } = useSpeech()
   const dictation = useSpeechToText()
   const { requestClearHistory } = useClearRunHistory()
-  const overlay = useOverlay()
   const toast = useToast()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
@@ -423,7 +420,11 @@ export function useAgentCommands(): void {
 
   registerAction('chat:new-group', async () => {
     try {
-      const name: unknown = await overlay.create(NewChatGroupModal, { destroyOnClose: true }).open()
+      const { default: NewChatGroupModal } =
+        await import('@renderer/components/chat/NewChatGroupModal.vue')
+      const name: unknown = await useOverlay()
+        .create(NewChatGroupModal, { destroyOnClose: true })
+        .open()
       if (typeof name !== 'string' || !name.trim()) return
       const scope = atHub.value ? 'hub' : 'space'
       const created = await chatStore.createGroup({ name: name.trim() }, scope)
@@ -462,7 +463,9 @@ export function useAgentCommands(): void {
         })
         return
       }
-      const picked = (await overlay
+      const { default: OpenChatGroupModal } =
+        await import('@renderer/components/chat/OpenChatGroupModal.vue')
+      const picked = (await useOverlay()
         .create(OpenChatGroupModal, { destroyOnClose: true, props: { groups: items } })
         .open()) as ChatGroup | null
       if (!picked) return
