@@ -12,7 +12,7 @@
       :data-chat-group-id="group.id"
       :data-chat-group-collapsed="isCollapsed ? 'true' : 'false'"
       :class="[
-        'group/header flex min-h-6 items-center gap-1 rounded-md px-1 select-none transition-colors',
+        'group/header flex min-h-6 items-center gap-1.5 rounded-md px-1.5 py-0.5 select-none transition-colors',
         !isDropTarget && headerGradientClass,
         isDragging && 'opacity-40',
         isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
@@ -28,7 +28,7 @@
         :aria-expanded="!isCollapsed"
         :aria-label="toggleAriaLabel"
         data-chat-group-toggle
-        class="shrink-0 -ml-0.5 p-0 text-dimmed hover:text-default"
+        class="shrink-0 p-0 text-dimmed hover:text-default"
         @click="emit('toggle')"
       >
         <UIcon
@@ -41,6 +41,7 @@
       <!-- Lucide / Emoji badge (also anchors the Icon & color picker) -->
       <ChatGroupIconPicker
         v-model:open="iconPickerOpen"
+        size="2xs"
         :icon-kind="group.iconKind"
         :icon-value="group.iconValue"
         :color="group.color ?? null"
@@ -57,11 +58,11 @@
         data-chat-group-label
         @click="emit('toggle')"
       >
-        <span class="min-w-0 truncate type-section-label text-dimmed">
+        <span class="min-w-0 truncate type-section-label leading-none text-dimmed">
           {{ group.name }}
         </span>
         <span
-          class="shrink-0 type-section-label tabular-nums text-muted"
+          class="shrink-0 type-section-label leading-none tabular-nums text-muted"
           :aria-label="chatCountLabel"
           data-chat-group-count
         >
