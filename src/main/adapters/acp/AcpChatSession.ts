@@ -1200,7 +1200,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     prompt: ContentBlock[]
   ): ContentBlock[] {
     if (!link.mcp) return prompt
-    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId)
+    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId, entry.projectRoot)
     if (!steer || steer === entry.modeSteerSent) return prompt
     entry.modeSteerSent = steer
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]

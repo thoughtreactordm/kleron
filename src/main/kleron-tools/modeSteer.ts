@@ -12,6 +12,7 @@ import {
 } from '../../shared/settings'
 import { settingsService } from '../services/SettingsService'
 import { squadSessionSteer } from '../familiar/squad/squadThreads'
+import { currentDelegatorSteer } from '../services/delegate/sessionDelegatorSteer'
 
 /**
  * Labels of the switched-off features: tiered booleans that are on by default
@@ -93,9 +94,17 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
  * steer above, plus the squad's for a Hub chat (a Familiar's thread, or a Hub
  * chat that can pass messages to the squad; spec-familiar-squad §7).
  */
-export function sessionSteer(cwd?: string, conversationId?: string): string | null {
+export function sessionSteer(
+  cwd?: string,
+  conversationId?: string,
+  opts?: { projectRoot?: string; includeDelegator?: boolean }
+): string | null {
   return (
-    [currentExperienceModeSteer(cwd), squadSessionSteer(conversationId)]
+    [
+      currentExperienceModeSteer(cwd),
+      opts?.includeDelegator ? currentDelegatorSteer({ cwd, projectRoot: opts.projectRoot }) : null,
+      squadSessionSteer(conversationId)
+    ]
       .filter(Boolean)
       .join('\n\n') || null
   )

@@ -6,6 +6,7 @@
           'agents.delegator.enabled',
           'agents.delegator.defaultDelegate',
           'agents.delegator.assertiveness',
+          'agents.delegator.playbookWikiDoc',
           'agents.delegator.allowBash',
           'agents.delegator.commandAllowlist',
           'agents.delegator.timeoutMinutes',
@@ -54,6 +55,18 @@
           v-model="delegatorAssertiveness"
           :items="assertivenessItems"
           value-key="value"
+          :disabled="!delegatorEnabled"
+          class="w-64"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.playbookWikiDoc')"
+        :label="label('agents.delegator.playbookWikiDoc')"
+        :description="desc('agents.delegator.playbookWikiDoc')"
+      >
+        <UInput
+          v-model="delegatorPlaybookWikiDoc"
+          placeholder="delegation-playbook"
           :disabled="!delegatorEnabled"
           class="w-64"
         />
@@ -234,6 +247,7 @@ const delegatorDefaultDelegate = computed({
 })
 
 const delegatorAssertiveness = settingModel('agents.delegator.assertiveness')
+const delegatorPlaybookWikiDoc = settingModel('agents.delegator.playbookWikiDoc')
 const delegatorAllowBash = settingModel('agents.delegator.allowBash')
 
 // The stored list is normalized on the way out (trim, dedupe, drop empties) so

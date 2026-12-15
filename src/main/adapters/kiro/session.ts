@@ -62,7 +62,8 @@ export const kiroAcpSession = new KiroAcpSession({
   // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
   // `mcp__kleron__<tool>` names the chat already renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'kiro' }),
-  modeSteer: sessionSteer,
+  modeSteer: (cwd, conversationId, projectRoot) =>
+    sessionSteer(cwd, conversationId, { projectRoot, includeDelegator: true }),
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: releaseSessionMcp,
