@@ -1,298 +1,566 @@
 <template>
-  <div class="flex h-full">
-    <div class="flex h-full min-w-0 flex-1 flex-col bg-elevated/50">
-      <!-- Header -->
-      <div class="flex items-center justify-between px-3 py-2 border-b border-default">
-        <span class="type-panel-title text-muted">Chats</span>
-        <div class="flex items-center gap-0.5">
-          <UButton
-            icon="i-lucide-plus"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            aria-label="New chat"
-            @click="$emit('new-chat')"
-          />
-          <UButton
-            icon="i-lucide-panel-left-close"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            aria-label="Close sidebar"
-            @click="chatStore.toggleSidebar()"
-          />
-        </div>
-      </div>
-
-      <!-- Content -->
-      <div class="flex-1 min-h-0 overflow-y-auto">
-        <!-- Loading state -->
-        <div
-          v-if="chatStore.conversationsLoading"
-          class="flex flex-col items-center justify-center py-12 text-muted"
-        >
-          <UIcon
-            name="i-lucide-loader-2"
-            class="size-5 animate-spin mb-2"
-          />
-          <span class="text-xs">Loading conversations…</span>
-        </div>
-
-        <!-- Empty state -->
-        <div
-          v-else-if="listed.length === 0"
-          class="flex flex-col items-center justify-center py-12 px-4 text-center"
-        >
-          <UIcon
-            name="i-lucide-message-square-plus"
-            class="size-8 text-muted mb-2"
-          />
-          <p class="text-xs text-muted">No conversations yet</p>
-          <p class="text-xs text-dimmed mt-1">Start chatting to create one.</p>
-        </div>
-
-        <!-- Conversation list -->
-        <div
-          v-else
-          class="py-1"
-        >
-          <UContextMenu
-            v-for="conv in listed"
-            :key="conv.id"
-            :items="contextMenuItems(conv)"
-            :modal="false"
-          >
-            <button
-              class="group flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors"
-              :class="
-                conv.id === focusedId
-                  ? 'bg-elevated border-l-2 border-primary'
-                  : 'hover:bg-elevated'
-              "
-              @click="onConvClick(conv.id)"
-            >
-              <!-- Agent icon -->
-              <UTooltip
-                v-if="conv.agentIcon === 'i-lucide-layers'"
-                text="Multiple agents"
-              >
-                <UIcon
-                  :name="conv.agentIcon || 'i-lucide-bot'"
-                  class="size-4 shrink-0 mt-0.5 text-muted"
-                />
-              </UTooltip>
-              <UIcon
-                v-else
-                :name="conv.agentIcon || 'i-lucide-bot'"
-                class="size-4 shrink-0 mt-0.5 text-muted"
-              />
-
-              <!-- Content -->
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <!-- Inline title edit -->
-                  <input
-                    v-if="editingId === conv.id"
-                    :ref="(el) => setEditRef(el as HTMLInputElement | null)"
-                    v-model="editTitle"
-                    aria-label="Chat title"
-                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full text-default focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                    @keydown.enter.prevent="commitEdit"
-                    @keydown.escape.prevent="cancelEdit"
-                    @blur="commitEdit"
-                    @click.stop
-                  />
-                  <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- mouse shortcut; Rename in the row's context menu is the keyboard path -->
-                  <span
-                    v-else
-                    class="type-item-title text-default truncate min-w-0"
-                    @dblclick.stop="startEdit(conv.id)"
-                    >{{ conv.title }}</span
-                  >
-                  <UIcon
-                    v-if="conv.pinned && editingId !== conv.id"
-                    name="i-lucide-pin"
-                    class="size-3 shrink-0 text-primary"
-                  />
-                  <!-- Unapplied worktree changes kept for later (WS24-13). -->
-                  <UTooltip
-                    v-if="pendingChanges(conv.id)"
-                    :text="`${pendingChanges(conv.id)} unapplied file change${pendingChanges(conv.id) === 1 ? '' : 's'}`"
-                  >
-                    <UIcon
-                      name="i-lucide-git-branch"
-                      class="size-3 shrink-0 text-warning"
-                    />
-                  </UTooltip>
-                  <!-- Lightweight agent-run status badge (C6) — fed by the same
-                       AgentRun store as the Agents panel; absent when no run. -->
-                  <UTooltip
-                    v-if="runStatus(conv.id)"
-                    :text="`Agent run: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
-                  >
-                    <span
-                      role="img"
-                      :aria-label="`Agent run status: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
-                      class="size-2 shrink-0 rounded-full"
-                      :class="statusDotClass(runStatus(conv.id)!)"
-                    />
-                  </UTooltip>
-                  <!-- WS20-3: cold hydrate in flight for this conversation -->
-                  <UIcon
-                    v-if="chatStore.isHydratingFor(conv.id)"
-                    name="i-lucide-loader-circle"
-                    class="size-3.5 shrink-0 animate-spin text-muted"
-                  />
-                  <UIcon
-                    v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
-                    name="i-lucide-brain"
-                    class="size-3.5 shrink-0 text-primary animate-pulse"
-                  />
-                  <UIcon
-                    v-else-if="chatStore.getSessionStatus(conv.id) === 'idle'"
-                    name="i-lucide-circle-check"
-                    class="size-3.5 shrink-0 text-success"
-                  />
-                  <UIcon
-                    v-else-if="chatStore.getSessionStatus(conv.id) === 'error'"
-                    name="i-lucide-circle-x"
-                    class="size-3.5 shrink-0 text-error"
-                  />
-                  <UIcon
-                    v-else-if="chatStore.getSessionStatus(conv.id) === 'timed-out'"
-                    name="i-lucide-clock"
-                    class="size-3.5 shrink-0 text-warning"
-                  />
-                  <UIcon
-                    v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"
-                    name="i-lucide-circle-minus"
-                    class="size-3.5 shrink-0 text-muted"
-                  />
-                </div>
-                <p class="text-xs text-dimmed truncate mt-0.5">
-                  {{ conv.lastMessagePreview || 'No messages' }}
-                </p>
-                <span class="text-xs text-dimmed mt-0.5 block">{{
-                  relativeTime(conv.updatedAt)
-                }}</span>
-              </div>
-
-              <!-- Actions (visible on hover, or always if confirming delete) -->
-              <div
-                class="flex items-center shrink-0 transition-opacity"
-                :class="
-                  confirmDeleteId === conv.id
-                    ? ''
-                    : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
-                "
-              >
-                <template v-if="confirmDeleteId === conv.id">
-                  <UButton
-                    icon="i-lucide-check"
-                    label="Delete?"
-                    variant="ghost"
-                    color="error"
-                    size="xs"
-                    @click.stop="onDelete(conv.id)"
-                  />
-                  <UButton
-                    icon="i-lucide-x"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                    aria-label="Cancel delete"
-                    @click.stop="confirmDeleteId = null"
-                  />
-                </template>
-                <template v-else>
-                  <UButton
-                    :icon="conv.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                    :aria-label="conv.pinned ? 'Unpin conversation' : 'Pin conversation'"
-                    @click.stop="chatStore.togglePin(conv.id)"
-                  />
-                  <UButton
-                    icon="i-lucide-trash-2"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                    aria-label="Delete conversation"
-                    @click.stop="confirmDeleteId = conv.id"
-                  />
-                </template>
-              </div>
-            </button>
-          </UContextMenu>
-        </div>
+  <div
+    class="flex h-full min-w-0 flex-col"
+    data-chat-sidebar
+    :data-chat-sidebar-scope="scope"
+  >
+    <!-- Header: title + New chat, New group, Close -->
+    <div class="flex items-center justify-between gap-1 px-3 py-2 border-b border-default">
+      <span class="type-panel-title text-muted truncate">Chats</span>
+      <div class="flex items-center gap-0.5 shrink-0">
+        <IconButton
+          icon="i-lucide-plus"
+          label="New chat"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          data-chat-sidebar-new-chat
+          @click="onNewChatClick"
+        />
+        <IconButton
+          icon="i-lucide-folder-plus"
+          label="New group"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          data-chat-sidebar-new-group
+          @click="createNewGroup"
+        />
+        <IconButton
+          icon="i-lucide-x"
+          label="Close sidebar"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          data-chat-sidebar-close
+          @click="chatStore.setSidebarOpen(false)"
+        />
       </div>
     </div>
 
-    <!-- Resize handle: drag, or focus it and use the arrow keys -->
-    <div
-      role="separator"
-      tabindex="0"
-      aria-label="Resize chat list"
-      aria-orientation="vertical"
-      :aria-valuenow="width"
-      :aria-valuemin="SIDEBAR_WIDTH.min"
-      :aria-valuemax="SIDEBAR_WIDTH.max"
-      class="w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 outline-none transition-colors border-r border-default"
-      @mousedown="onResizeStart"
-      @keydown="onResizeKey"
-    />
+    <!-- Search input -->
+    <div class="px-2.5 py-2 border-b border-default/60">
+      <UInput
+        v-model="query"
+        aria-label="Search chats"
+        icon="i-lucide-search"
+        placeholder="Search chats..."
+        size="sm"
+        data-chat-sidebar-search
+        class="w-full"
+        :ui="{ trailing: 'pointer-events-auto' }"
+        @keydown.escape="onSearchEscape"
+      >
+        <template
+          v-if="query"
+          #trailing
+        >
+          <UButton
+            icon="i-lucide-x"
+            size="2xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Clear search"
+            @click="query = ''"
+          />
+        </template>
+      </UInput>
+    </div>
+
+    <!-- Reusable conversation row template (shared by Groups and Recent) -->
+    <DefineConvRow v-slot="{ conv }">
+      <UContextMenu
+        :items="contextMenuItems(conv)"
+        :modal="false"
+        :content="{ onCloseAutoFocus: handleContextCloseAutoFocus }"
+      >
+        <div
+          data-chat-sidebar-row
+          :data-conversation-id="conv.id"
+          draggable="true"
+          class="group flex w-full items-start gap-1.5 rounded-md px-2 py-2 transition-colors"
+          :class="[
+            conv.id === focusedId
+              ? 'bg-elevated border-l-2 border-primary'
+              : 'hover:bg-elevated/70',
+            dnd.draggingChatId.value === conv.id && 'opacity-40'
+          ]"
+          @dragstart="dnd.onChatDragStart($event, conv.id)"
+          @dragend="dnd.endDrag()"
+        >
+          <!-- Inline title edit mode -->
+          <div
+            v-if="editingId === conv.id"
+            class="flex flex-1 min-w-0 items-center gap-2 py-0.5"
+            @click.stop
+            @dragstart.stop.prevent
+          >
+            <UIcon
+              :name="conv.agentIcon || 'i-lucide-bot'"
+              class="size-4 shrink-0 text-muted"
+            />
+            <UInput
+              ref="editInputRef"
+              v-model="editTitle"
+              size="xs"
+              aria-label="Chat title"
+              data-chat-sidebar-rename-input
+              class="min-w-0 flex-1"
+              @keydown.enter.prevent="commitEdit"
+              @keydown.escape.prevent.stop="cancelEdit"
+              @blur="commitEdit"
+            />
+          </div>
+
+          <!-- Normal selectable button -->
+          <button
+            v-else
+            type="button"
+            class="flex flex-1 min-w-0 items-start gap-2 text-left cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            @click="onConvClick(conv.id)"
+          >
+            <UTooltip
+              v-if="conv.agentIcon === 'i-lucide-layers'"
+              text="Multiple agents"
+            >
+              <UIcon
+                :name="conv.agentIcon || 'i-lucide-bot'"
+                class="size-4 shrink-0 mt-0.5 text-muted"
+              />
+            </UTooltip>
+            <UIcon
+              v-else
+              :name="conv.agentIcon || 'i-lucide-bot'"
+              class="size-4 shrink-0 mt-0.5 text-muted"
+            />
+
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- mouse shortcut; Rename in the row's context menu is the keyboard path -->
+                <span
+                  class="type-item-title text-default truncate min-w-0"
+                  @dblclick.stop="startEdit(conv.id)"
+                  >{{ conv.title }}</span
+                >
+                <UIcon
+                  v-if="conv.pinned"
+                  name="i-lucide-pin"
+                  class="size-3 shrink-0 text-primary"
+                />
+                <UTooltip
+                  v-if="pendingChanges(conv.id)"
+                  :text="`${pendingChanges(conv.id)} unapplied file change${pendingChanges(conv.id) === 1 ? '' : 's'}`"
+                >
+                  <UIcon
+                    name="i-lucide-git-branch"
+                    class="size-3 shrink-0 text-warning"
+                  />
+                </UTooltip>
+                <UTooltip
+                  v-if="runStatus(conv.id)"
+                  :text="`Agent run: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
+                >
+                  <span
+                    role="img"
+                    :aria-label="`Agent run status: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
+                    class="size-2 shrink-0 rounded-full"
+                    :class="statusDotClass(runStatus(conv.id)!)"
+                  />
+                </UTooltip>
+                <UIcon
+                  v-if="chatStore.isHydratingFor(conv.id)"
+                  name="i-lucide-loader-circle"
+                  class="size-3.5 shrink-0 animate-spin text-muted"
+                />
+                <UIcon
+                  v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
+                  name="i-lucide-brain"
+                  class="size-3.5 shrink-0 text-primary animate-pulse"
+                />
+                <UIcon
+                  v-else-if="chatStore.getSessionStatus(conv.id) === 'idle'"
+                  name="i-lucide-circle-check"
+                  class="size-3.5 shrink-0 text-success"
+                />
+                <UIcon
+                  v-else-if="chatStore.getSessionStatus(conv.id) === 'error'"
+                  name="i-lucide-circle-x"
+                  class="size-3.5 shrink-0 text-error"
+                />
+                <UIcon
+                  v-else-if="chatStore.getSessionStatus(conv.id) === 'timed-out'"
+                  name="i-lucide-clock"
+                  class="size-3.5 shrink-0 text-warning"
+                />
+                <UIcon
+                  v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"
+                  name="i-lucide-circle-minus"
+                  class="size-3.5 shrink-0 text-muted"
+                />
+              </div>
+              <p class="text-xs text-dimmed truncate mt-0.5">
+                {{ conv.lastMessagePreview || 'No messages' }}
+              </p>
+              <span class="text-xs text-dimmed mt-0.5 block">{{
+                relativeTime(conv.updatedAt)
+              }}</span>
+            </div>
+          </button>
+
+          <!-- Hover actions (sibling to button, never nested) -->
+          <div
+            v-if="editingId !== conv.id"
+            class="flex items-center shrink-0 transition-opacity"
+            :class="
+              confirmDeleteId === conv.id
+                ? ''
+                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+            "
+          >
+            <template v-if="confirmDeleteId === conv.id">
+              <UButton
+                icon="i-lucide-check"
+                label="Delete?"
+                variant="ghost"
+                color="error"
+                size="xs"
+                @click.stop="onDelete(conv.id)"
+              />
+              <UButton
+                icon="i-lucide-x"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                aria-label="Cancel delete"
+                @click.stop="confirmDeleteId = null"
+              />
+            </template>
+            <template v-else>
+              <UButton
+                :icon="conv.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                :aria-label="conv.pinned ? 'Unpin conversation' : 'Pin conversation'"
+                @click.stop="chatStore.togglePin(conv.id)"
+              />
+              <UButton
+                icon="i-lucide-trash-2"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                aria-label="Delete conversation"
+                @click.stop="confirmDeleteId = conv.id"
+              />
+            </template>
+          </div>
+        </div>
+      </UContextMenu>
+    </DefineConvRow>
+
+    <!-- Scrollable body -->
+    <div class="flex-1 min-h-0 overflow-y-auto px-2 py-2 flex flex-col gap-3">
+      <!-- Loading state -->
+      <div
+        v-if="chatStore.conversationsLoading"
+        class="flex flex-col items-center justify-center py-12 text-muted"
+      >
+        <UIcon
+          name="i-lucide-loader-2"
+          class="size-5 animate-spin mb-2"
+        />
+        <span class="text-xs">Loading conversations…</span>
+      </div>
+
+      <!-- No search matches -->
+      <div
+        v-else-if="query.trim() && visibleGroups.length === 0 && recentConversations.length === 0"
+        class="flex flex-col items-center justify-center py-12 px-4 text-center"
+      >
+        <UIcon
+          name="i-lucide-search-x"
+          class="size-7 text-dimmed mb-2"
+        />
+        <p class="text-xs text-muted">No chats match "{{ query.trim() }}"</p>
+      </div>
+
+      <!-- Empty state -->
+      <div
+        v-else-if="listed.length === 0 && visibleGroups.length === 0"
+        class="flex flex-col items-center justify-center py-12 px-4 text-center"
+      >
+        <UIcon
+          name="i-lucide-message-square-plus"
+          class="size-8 text-muted mb-2"
+        />
+        <p class="text-xs text-muted">No conversations yet</p>
+        <p class="text-xs text-dimmed mt-1">Start chatting to create one.</p>
+      </div>
+
+      <template v-else>
+        <!-- 1. Pinned Chat Groups (shared ChatGroupHeader & ChatGroupIconPicker) -->
+        <section
+          v-if="visibleGroups.length > 0"
+          data-chat-sidebar-section="groups"
+          class="flex flex-col gap-1.5"
+          @dragover="dnd.onGroupsListDragOver"
+          @drop="dnd.onDrop"
+        >
+          <div
+            v-for="(entry, index) in visibleGroups"
+            :key="entry.group.id"
+            data-chat-sidebar-group
+            :data-chat-group-id="entry.group.id"
+            class="flex flex-col gap-0.5"
+          >
+            <!-- Inline group rename -->
+            <div
+              v-if="renamingGroupId === entry.group.id"
+              class="flex items-center gap-1 px-1.5 py-0.5"
+            >
+              <UInput
+                ref="renameGroupInputRef"
+                v-model="renameGroupDraft"
+                size="xs"
+                aria-label="Rename group"
+                class="flex-1 min-w-0"
+                @keydown.enter.prevent="commitRenameGroup(entry.group)"
+                @keydown.escape.prevent.stop="cancelRenameGroup"
+                @blur="commitRenameGroup(entry.group)"
+              />
+            </div>
+
+            <ChatGroupHeader
+              v-else
+              :group="entry.group"
+              :chat-count="entry.conversations.length"
+              :running-count="entry.runningCount"
+              :needs-input-count="entry.needsInputCount"
+              :can-open-all="canOpenAll"
+              :draggable="true"
+              :is-dragging="dnd.draggingGroupId.value === entry.group.id"
+              :is-drop-target="dnd.isChatDropTarget(entry.group.id)"
+              :drop-position="dnd.groupDropPosition(index, visibleGroups.length)"
+              @dragstart="dnd.onGroupDragStart($event, entry.group.id)"
+              @dragend="dnd.endDrag()"
+              @dragover="dnd.onGroupHeaderDragOver($event, entry.group.id, index)"
+              @drop="dnd.onDrop"
+              @toggle="toggleGroup(entry.group.id)"
+              @open-all="openAllInGroup(entry.group.id)"
+              @new-chat="createChatInGroup(entry.group.id)"
+              @rename="startRenameGroup(entry.group)"
+              @update-icon="(sel) => updateGroupIcon(entry.group.id, sel)"
+              @delete="deleteGroup(entry.group.id)"
+            />
+
+            <div
+              v-if="!entry.group.collapsed"
+              data-chat-sidebar-group-body
+              :data-chat-group-id="entry.group.id"
+              class="flex flex-col gap-0.5 pl-2 rounded-md transition-colors"
+              :class="
+                dnd.isChatDropTarget(entry.group.id) &&
+                'bg-primary/5 ring-1 ring-inset ring-primary/30'
+              "
+              @dragover="dnd.onGroupBodyDragOver($event, entry.group.id)"
+              @drop="dnd.onDrop"
+            >
+              <ReuseConvRow
+                v-for="conv in entry.conversations"
+                :key="conv.id"
+                :conv="conv"
+              />
+              <p
+                v-if="entry.conversations.length === 0"
+                class="px-2 py-1 text-xs text-dimmed"
+              >
+                Drop chats here or start a new chat
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Recent (ungrouped) conversations with within-section pins -->
+        <section
+          v-if="showRecentZone"
+          data-chat-sidebar-section="recent"
+          class="flex flex-col gap-0.5 rounded-md transition-colors"
+          :class="
+            dnd.isChatDropTarget(null) && 'bg-primary/10 ring-1 ring-inset ring-primary/40 p-1 -m-1'
+          "
+          @dragover="dnd.onUngroupedDragOver"
+          @drop="dnd.onDrop"
+        >
+          <h2
+            v-if="activeGroups.length > 0"
+            class="type-section-label text-dimmed flex items-center gap-1.5 px-1.5 pb-0.5"
+          >
+            Recent
+            <span class="text-muted tabular-nums">{{ recentConversations.length }}</span>
+          </h2>
+          <p
+            v-if="recentConversations.length === 0 && dnd.draggingChatId.value"
+            class="px-2 py-2 text-xs text-muted text-center"
+          >
+            Drop here to ungroup
+          </p>
+          <ReuseConvRow
+            v-for="conv in recentConversations"
+            :key="conv.id"
+            :conv="conv"
+          />
+        </section>
+      </template>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, nextTick } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
+import { useOverlay, useToast } from '@nuxt/ui/composables'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
+import { useChatGroupDnd } from '@renderer/composables/useChatGroupDnd'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { RUN_STATUS_LABELS, statusDotClass } from '@renderer/components/agents/runStatusStyle'
+import { fuzzyScore } from '@renderer/utils/fuzzyScore'
+import { notifyError } from '@renderer/utils/notifyError'
 import type { AgentRunStatus } from '@shared/agents/run'
-import type { ConversationSummary } from '@shared/chatDb'
-import { separatorKeyValue } from '@renderer/utils/separatorKeys'
-
-const { width = 256 } = defineProps<{
-  /** The sidebar's current width in px, which the resize handle reports. */
-  width?: number
-}>()
+import type { ChatGroup, ChatScope, ConversationSummary } from '@shared/chatDb'
+import IconButton from '@renderer/components/shared/IconButton.vue'
+import ChatGroupHeader from '@renderer/components/chat/ChatGroupHeader.vue'
+import type { ChatGroupIconSelection } from '@renderer/components/chat/ChatGroupIconPicker.vue'
 
 const emit = defineEmits<{
   select: [conversationId: string]
   'new-chat': []
-  resize: [width: number]
 }>()
+
+const [DefineConvRow, ReuseConvRow] = createReusableTemplate<{ conv: ConversationSummary }>()
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
-// The welcome-screen chat has no panel layout to open a conversation into.
+const overlay = useOverlay()
+const toast = useToast()
+
+// Hub chat runs embedded with scope 'hub'; space chat runs with scope 'space'.
 const { embedded } = useChatEmbed()
-// The Hub's chat lists the Hub's own threads (spec-hub); a space's lists its own.
+const scope = computed<ChatScope>(() => (embedded ? 'hub' : 'space'))
+
 const listed = computed(() =>
   embedded ? chatStore.sortedHubConversations : chatStore.sortedConversations
 )
+const activeGroups = computed(() => (embedded ? chatStore.hubChatGroups : chatStore.chatGroups))
 const focusedId = computed(() =>
   embedded ? chatStore.hubConversationId : chatStore.currentConversationId
 )
+const canOpenAll = computed(() => !embedded && layoutStore.multipleChatsAllowed)
+
 const agentRunsStore = useAgentRunsStore()
 const worktreesStore = useWorktreesStore()
+const backgroundTasksStore = useBackgroundTasksStore()
+
+const query = ref('')
+
+function onSearchEscape(e: KeyboardEvent): void {
+  if (!query.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  query.value = ''
+}
+
+function matchesConv(conv: ConversationSummary, groupName?: string): boolean {
+  const q = query.value.trim()
+  if (!q) return true
+  if (fuzzyScore(q, conv.title) > 0) return true
+  if (conv.lastMessagePreview && fuzzyScore(q, conv.lastMessagePreview) > 0) return true
+  return groupName ? fuzzyScore(q, groupName) > 0 : false
+}
+
+function sortPinnedFirst(convs: ConversationSummary[]): ConversationSummary[] {
+  return [...convs].sort((a, b) => {
+    const pa = a.pinned ? 1 : 0
+    const pb = b.pinned ? 1 : 0
+    if (pa !== pb) return pb - pa
+    return b.updatedAt - a.updatedAt
+  })
+}
+
+const groupIdSet = computed(() => new Set(activeGroups.value.map((g) => g.id)))
+
+function groupIdOf(conv: ConversationSummary): string | null {
+  return conv.groupId && groupIdSet.value.has(conv.groupId) ? conv.groupId : null
+}
+
+function isConvRunning(convId: string): boolean {
+  return (
+    agentRunsStore.byConversationId(convId)?.status === 'running' ||
+    chatStore.getSessionStatus(convId) === 'streaming'
+  )
+}
+
+interface SidebarGroupEntry {
+  group: ChatGroup
+  conversations: ConversationSummary[]
+  runningCount: number
+  needsInputCount: number
+}
+
+const visibleGroups = computed<SidebarGroupEntry[]>(() => {
+  const q = query.value.trim()
+  const entries: SidebarGroupEntry[] = []
+  for (const group of activeGroups.value) {
+    const members = sortPinnedFirst(
+      listed.value.filter((c) => groupIdOf(c) === group.id && matchesConv(c, group.name))
+    )
+    if (q && members.length === 0 && fuzzyScore(q, group.name) === 0) continue
+    const runningCount = members.filter((c) => isConvRunning(c.id)).length
+    const needsInputCount = members.filter((c) =>
+      chatStore.conversationsNeedingInput.includes(c.id)
+    ).length
+    entries.push({ group, conversations: members, runningCount, needsInputCount })
+  }
+  return entries
+})
+
+const recentConversations = computed(() =>
+  sortPinnedFirst(listed.value.filter((c) => groupIdOf(c) === null && matchesConv(c)))
+)
+
+const dnd = useChatGroupDnd({
+  groups: () => activeGroups.value,
+  chatIdsInGroup: (groupId) =>
+    listed.value.filter((c) => groupIdOf(c) === groupId).map((c) => c.id),
+  onReorderGroups: async (orderedIds) => {
+    try {
+      await chatStore.reorderGroups(orderedIds, scope.value)
+    } catch (e) {
+      notifyError({ title: "Couldn't reorder chat groups", error: e })
+    }
+  },
+  onMoveChat: async (conversationId, groupId) => {
+    try {
+      await chatStore.setConversationGroup(conversationId, groupId)
+    } catch (e) {
+      notifyError({ title: "Couldn't move chat to group", error: e })
+    }
+  }
+})
+
+const showRecentZone = computed(
+  () => recentConversations.value.length > 0 || dnd.draggingChatId.value !== null
+)
 
 /** How many files a chat's kept-for-later worktree has changed (0 when none). */
 function pendingChanges(convId: string): number {
   return worktreesStore.changesForConversation(convId).length
 }
-const backgroundTasksStore = useBackgroundTasksStore()
 
-// ── Agent-run status badge (C6) ──────────────────────────────────────
-// Reactive read off the AgentRun store — the single source for run status
-// (D-PANEL). Undefined when the conversation has no run, so no badge renders.
 function runStatus(conversationId: string): AgentRunStatus | undefined {
   return agentRunsStore.byConversationId(conversationId)?.status
 }
@@ -313,19 +581,22 @@ watch(confirmDeleteId, (id) => {
 function onDelete(conversationId: string): void {
   confirmDeleteId.value = null
   chatStore.deleteConversation(conversationId)
-  // Prune the conversation's runs from the Agents panel live (its persisted runs
-  // cascade-delete in SQLite); otherwise a ghost run lingers until project reopen.
   agentRunsStore.dropConversation(conversationId)
   backgroundTasksStore.dropConversation(conversationId)
 }
 
-// ── Inline title editing ─────────────────────────────────────────────
+// ── Inline conversation rename ───────────────────────────────────────
 const editingId = ref<string | null>(null)
 const editTitle = ref('')
-const editInputRef = ref<HTMLInputElement | null>(null)
+const editInputRef = ref<
+  { inputRef?: HTMLInputElement }[] | { inputRef?: HTMLInputElement } | null
+>(null)
 
-function setEditRef(el: HTMLInputElement | null): void {
-  editInputRef.value = el
+let suppressCloseAutoFocus = false
+function handleContextCloseAutoFocus(e: Event): void {
+  if (!suppressCloseAutoFocus) return
+  suppressCloseAutoFocus = false
+  e.preventDefault()
 }
 
 async function startEdit(conversationId: string): Promise<void> {
@@ -334,8 +605,9 @@ async function startEdit(conversationId: string): Promise<void> {
   editTitle.value = conv.title
   editingId.value = conversationId
   await nextTick()
-  editInputRef.value?.focus()
-  editInputRef.value?.select()
+  const target = Array.isArray(editInputRef.value) ? editInputRef.value[0] : editInputRef.value
+  target?.inputRef?.focus()
+  target?.inputRef?.select()
 }
 
 function commitEdit(): void {
@@ -350,99 +622,182 @@ function cancelEdit(): void {
   editingId.value = null
 }
 
+// ── Group actions ────────────────────────────────────────────────────
+async function createNewGroup(): Promise<void> {
+  try {
+    const { default: NewChatGroupModal } =
+      await import('@renderer/components/chat/NewChatGroupModal.vue')
+    const name: unknown = await overlay.create(NewChatGroupModal, { destroyOnClose: true }).open()
+    if (typeof name !== 'string' || !name.trim()) return
+    const created = await chatStore.createGroup({ name: name.trim() }, scope.value)
+    if (created) {
+      toast.add({
+        title: `Created group "${created.name}"`,
+        icon: 'i-lucide-folder-plus',
+        color: 'success'
+      })
+    }
+  } catch (e) {
+    notifyError({ title: "Couldn't create chat group", error: e })
+  }
+}
+
+async function toggleGroup(groupId: string): Promise<void> {
+  try {
+    await chatStore.toggleGroupCollapsed(groupId, scope.value)
+  } catch (e) {
+    notifyError({ title: "Couldn't toggle chat group", error: e })
+  }
+}
+
+async function openAllInGroup(groupId: string): Promise<void> {
+  try {
+    await layoutStore.openChatGroup(groupId)
+    chatStore.setSidebarOpen(false)
+  } catch (e) {
+    notifyError({ title: "Couldn't open chat group", error: e })
+  }
+}
+
+async function createChatInGroup(groupId: string): Promise<void> {
+  try {
+    const convId = await chatStore.createConversation()
+    if (!convId) return
+    await chatStore.setConversationGroup(convId, groupId)
+    if (!embedded && layoutStore.multipleChatsAllowed) {
+      await layoutStore.openConversationInGroup(convId, groupId)
+    } else {
+      emit('select', convId)
+    }
+    chatStore.setSidebarOpen(false)
+  } catch (e) {
+    notifyError({ title: "Couldn't create chat in group", error: e })
+  }
+}
+
+async function updateGroupIcon(groupId: string, selection: ChatGroupIconSelection): Promise<void> {
+  try {
+    await chatStore.updateGroup(groupId, selection, scope.value)
+  } catch (e) {
+    notifyError({ title: "Couldn't update group icon", error: e })
+  }
+}
+
+async function deleteGroup(groupId: string): Promise<void> {
+  try {
+    await chatStore.deleteGroup(groupId, scope.value)
+  } catch (e) {
+    notifyError({ title: "Couldn't delete chat group", error: e })
+  }
+}
+
+const renamingGroupId = ref<string | null>(null)
+const renameGroupDraft = ref('')
+const renameGroupInputRef = ref<
+  { inputRef?: HTMLInputElement }[] | { inputRef?: HTMLInputElement } | null
+>(null)
+
+function startRenameGroup(group: ChatGroup): void {
+  renamingGroupId.value = group.id
+  renameGroupDraft.value = group.name
+  void nextTick(() => {
+    setTimeout(() => {
+      const target = Array.isArray(renameGroupInputRef.value)
+        ? renameGroupInputRef.value[0]
+        : renameGroupInputRef.value
+      target?.inputRef?.focus()
+      target?.inputRef?.select()
+    }, 0)
+  })
+}
+
+function cancelRenameGroup(): void {
+  renamingGroupId.value = null
+  renameGroupDraft.value = ''
+}
+
+async function commitRenameGroup(group: ChatGroup): Promise<void> {
+  if (renamingGroupId.value !== group.id) return
+  const next = renameGroupDraft.value.trim()
+  renamingGroupId.value = null
+  renameGroupDraft.value = ''
+  if (!next || next === group.name) return
+  try {
+    await chatStore.updateGroup(group.id, { name: next }, scope.value)
+  } catch (e) {
+    notifyError({ title: "Couldn't rename chat group", error: e })
+  }
+}
+
 // ── Context menu ─────────────────────────────────────────────────────
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
-  return [
+  const moveTargets = dnd.chatGroupMoveItems(conv.id, groupIdOf(conv))
+  const groups: ContextMenuItem[][] = [
     [
-      // One-chat mode has no second panel to open into (WS24-3), and neither
-      // has the project-less welcome chat.
       ...(!embedded && layoutStore.multipleChatsAllowed
         ? [
             {
               label: 'Open in new panel',
               icon: 'i-lucide-panel-right-open',
-              onSelect: () => void layoutStore.showConversationPanel(conv.id)
+              onSelect: () => {
+                const gid = groupIdOf(conv)
+                if (gid) {
+                  void layoutStore.openConversationInGroup(conv.id, gid)
+                } else {
+                  void layoutStore.showConversationPanel(conv.id)
+                }
+                chatStore.setSidebarOpen(false)
+              }
             }
           ]
         : []),
       {
         label: 'Rename',
         icon: 'i-lucide-pencil',
-        onSelect: () => startEdit(conv.id)
-      },
-      {
-        label: 'Export',
-        icon: 'i-lucide-download',
-        disabled: true
-      }
-    ],
-    [
-      {
-        label: 'Delete',
-        icon: 'i-lucide-trash-2',
-        color: 'error',
         onSelect: () => {
-          confirmDeleteId.value = conv.id
+          suppressCloseAutoFocus = true
+          void startEdit(conv.id)
         }
       }
     ]
   ]
+  if (moveTargets.length > 0) {
+    groups.push([
+      {
+        label: 'Move to group',
+        icon: 'i-lucide-folder-input',
+        children: moveTargets
+      }
+    ])
+  }
+  groups.push([
+    {
+      label: 'Delete',
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      onSelect: () => {
+        confirmDeleteId.value = conv.id
+      }
+    }
+  ])
+  return groups
 }
 
-// ── Conversation click ────────────────────────────────────────────────
+// ── Auto-close actions (AP6) ─────────────────────────────────────────
 function onConvClick(conversationId: string): void {
   if (editingId.value === conversationId) return
   emit('select', conversationId)
+  chatStore.setSidebarOpen(false)
+}
+
+function onNewChatClick(): void {
+  emit('new-chat')
+  chatStore.setSidebarOpen(false)
 }
 
 onMounted(() => {
-  // Refresh on open. The canonical load happens in the chat store's init() and
-  // on project open, so summaries exist even if this panel never mounts.
   chatStore.loadConversations()
-})
-
-// ── Resize handle ─────────────────────────────────────────────────────
-const SIDEBAR_WIDTH = { min: 180, max: 360, step: 16 }
-
-function onResizeKey(e: KeyboardEvent): void {
-  const next = separatorKeyValue(e, width, SIDEBAR_WIDTH)
-  if (next === null) return
-  e.preventDefault()
-  emit('resize', next)
-}
-
-let resizing = false
-let startX = 0
-let startWidth = 0
-
-function onResizeStart(e: MouseEvent): void {
-  resizing = true
-  startX = e.clientX
-  const root = (e.target as HTMLElement).parentElement
-  startWidth = root?.offsetWidth ?? 256
-  document.addEventListener('mousemove', onResizeMove)
-  document.addEventListener('mouseup', onResizeEnd)
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-}
-
-function onResizeMove(e: MouseEvent): void {
-  if (!resizing) return
-  const delta = e.clientX - startX
-  const newWidth = Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, startWidth + delta))
-  emit('resize', newWidth)
-}
-
-function onResizeEnd(): void {
-  resizing = false
-  document.removeEventListener('mousemove', onResizeMove)
-  document.removeEventListener('mouseup', onResizeEnd)
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-}
-
-onUnmounted(() => {
-  if (resizing) onResizeEnd()
+  void chatStore.loadGroups()
 })
 
 function relativeTime(epochMs: number): string {

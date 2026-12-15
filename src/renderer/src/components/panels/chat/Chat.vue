@@ -4,28 +4,50 @@
     typeahead menus, popovers, dialogs — handles it first and this never fires.
   -->
   <div
-    class="flex h-full min-h-0 overflow-hidden"
+    class="relative flex h-full min-h-0 overflow-hidden"
     @keydown="onPanelKeydown"
   >
-    <!-- Sidebar -->
+    <!-- Overlay ChatSidebar (WS57-6, AP6): scoped inside this container instead of
+         USlideover so it never locks document.body across Dockview panels or fights
+         portalled useOverlay() group modals and UContextMenu / ChatGroupIconPicker.
+         Zero horizontal reflow of the message thread or composer. -->
     <Transition
-      enter-active-class="transition-[width,opacity] duration-200 ease-out"
-      enter-from-class="!w-0 opacity-0"
+      enter-active-class="transition-opacity duration-150 ease-out"
+      enter-from-class="opacity-0"
       enter-to-class="opacity-100"
-      leave-active-class="transition-[width,opacity] duration-150 ease-in"
+      leave-active-class="transition-opacity duration-150 ease-in"
       leave-from-class="opacity-100"
-      leave-to-class="!w-0 opacity-0"
+      leave-to-class="opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && showSidebar"
-        class="shrink-0 overflow-hidden"
-        :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
+        v-if="isSidebarVisible"
+        data-chat-sidebar-backdrop
+        aria-hidden="true"
+        class="absolute inset-0 z-20 bg-default/40"
+        @click="chatStore.setSidebarOpen(false)"
+      />
+    </Transition>
+    <Transition
+      enter-active-class="transition-[transform,opacity] duration-200 ease-out"
+      enter-from-class="-translate-x-full opacity-0"
+      enter-to-class="translate-x-0 opacity-100"
+      leave-active-class="transition-[transform,opacity] duration-150 ease-in"
+      leave-from-class="translate-x-0 opacity-100"
+      leave-to-class="-translate-x-full opacity-0"
+    >
+      <div
+        v-if="isSidebarVisible"
+        ref="sidebarDrawerRef"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Conversations"
+        data-chat-sidebar-drawer
+        class="absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
+        @keydown="onSidebarDrawerKeydown"
       >
         <ChatSidebar
-          :width="sidebarWidth"
           @select="onConversationSelect"
           @new-chat="onNewChat"
-          @resize="onSidebarResize"
         />
       </div>
     </Transition>
@@ -861,7 +883,64 @@ const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
-const sidebarWidth = ref(256)
+
+// ── Overlay ChatSidebar a11y (focus trap, Escape, focus return) ──────────
+const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.value)
+const sidebarDrawerRef = ref<HTMLElement | null>(null)
+let sidebarReturnFocusEl: HTMLElement | null = null
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function focusableInDrawer(): HTMLElement[] {
+  const root = sidebarDrawerRef.value
+  if (!root) return []
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+}
+
+watch(isSidebarVisible, async (open) => {
+  if (open) {
+    sidebarReturnFocusEl =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    await nextTick()
+    const searchInput = sidebarDrawerRef.value?.querySelector<HTMLElement>(
+      'input[data-chat-sidebar-search]'
+    )
+    const target = searchInput ?? focusableInDrawer()[0]
+    target?.focus()
+  } else {
+    const returnTo = sidebarReturnFocusEl
+    sidebarReturnFocusEl = null
+    if (returnTo?.isConnected) returnTo.focus()
+  }
+})
+
+function onSidebarDrawerKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.setSidebarOpen(false)
+    return
+  }
+  if (e.key !== 'Tab') return
+  const focusables = focusableInDrawer()
+  if (focusables.length === 0) {
+    e.preventDefault()
+    return
+  }
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement as HTMLElement | null
+  if (e.shiftKey) {
+    if (!active || active === first || !sidebarDrawerRef.value?.contains(active)) {
+      e.preventDefault()
+      last.focus()
+    }
+  } else if (!active || active === last || !sidebarDrawerRef.value?.contains(active)) {
+    e.preventDefault()
+    first.focus()
+  }
+}
 
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
 const convCardCount = computed(() => convPinnedCards.value.length)
@@ -933,10 +1012,6 @@ const micTitle = computed(() => {
       return 'Dictate a message'
   }
 })
-
-function onSidebarResize(width: number): void {
-  sidebarWidth.value = Math.min(360, Math.max(180, width))
-}
 
 // ── OS file drop + paste handling ────────────────────────────────────────
 
@@ -1196,6 +1271,7 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
 }
 
 async function onConversationSelect(conversationId: string): Promise<void> {
+  chatStore.setSidebarOpen(false)
   const leaving = effectiveConvId.value
   // Switching away with unapplied worktree changes prompts first (WS24-13).
   if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
@@ -1219,6 +1295,7 @@ async function onConversationSelect(conversationId: string): Promise<void> {
 }
 
 async function onNewChat(): Promise<void> {
+  chatStore.setSidebarOpen(false)
   if (!props.conversationId) {
     chatStore.startNewChat()
     return
@@ -1271,6 +1348,12 @@ function onStopTurn(): void {
  * the normal shortcut map (`chat.stopTurn`), so it can be rebound or cleared.
  */
 function onPanelKeydown(e: KeyboardEvent): void {
+  if (isSidebarVisible.value && e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.setSidebarOpen(false)
+    return
+  }
   const key = resolveShortcut('chat.stopTurn')
   if (!key || !matchesNuxtShortcut(e, key)) return
   // Something nested already claimed the key — the @-file typeahead closes on
