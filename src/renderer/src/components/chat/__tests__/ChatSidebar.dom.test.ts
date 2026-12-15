@@ -69,7 +69,13 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
       makeGroup({ id: 'grp-a', name: 'Frontend', iconKind: 'emoji', iconValue: '🚀', sortOrder: 0 })
     ]
     const spaceConvs = [
-      makeConv({ id: 'c-g1', title: 'Grouped New', groupId: 'grp-a', updatedAt: 300 }),
+      makeConv({
+        id: 'c-g1',
+        title: 'Grouped New',
+        groupId: 'grp-a',
+        lastMessagePreview: '### Summary: **Fixed** `auth.ts` and *tested*',
+        updatedAt: 300
+      }),
       makeConv({
         id: 'c-g2',
         title: 'Grouped Pinned',
@@ -130,6 +136,14 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
       .findAll('[data-chat-sidebar-row]')
       .map((el) => el.attributes('data-conversation-id'))
     expect(groupRowIds).toEqual(['c-g2', 'c-g1'])
+
+    // Inline markdown preview renders strong/code/em and strips heading syntax
+    const formattedRow = wrapper.find('[data-chat-sidebar-row][data-conversation-id="c-g1"]')
+    expect(formattedRow.find('strong').text()).toBe('Fixed')
+    expect(formattedRow.find('code').text()).toBe('auth.ts')
+    expect(formattedRow.find('em').text()).toBe('tested')
+    expect(formattedRow.text()).not.toContain('###')
+    expect(formattedRow.text()).not.toContain('**')
 
     const recentRowIds = wrapper
       .find('[data-chat-sidebar-section="recent"]')

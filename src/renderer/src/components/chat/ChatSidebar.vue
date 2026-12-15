@@ -199,7 +199,30 @@
                 />
               </div>
               <p class="text-xs text-dimmed truncate mt-0.5">
-                {{ conv.lastMessagePreview || 'No messages' }}
+                <template v-if="previewSegments(conv.lastMessagePreview).length > 0">
+                  <template
+                    v-for="(seg, idx) in previewSegments(conv.lastMessagePreview)"
+                    :key="idx"
+                  >
+                    <strong
+                      v-if="seg.kind === 'bold'"
+                      class="font-semibold text-muted"
+                      >{{ seg.text }}</strong
+                    >
+                    <em
+                      v-else-if="seg.kind === 'italic'"
+                      class="italic"
+                      >{{ seg.text }}</em
+                    >
+                    <code
+                      v-else-if="seg.kind === 'code'"
+                      class="rounded bg-elevated px-1 py-px font-mono text-[11px] text-muted"
+                      >{{ seg.text }}</code
+                    >
+                    <template v-else>{{ seg.text }}</template>
+                  </template>
+                </template>
+                <template v-else>No messages</template>
               </p>
               <span class="text-xs text-dimmed mt-0.5 block">{{
                 relativeTime(conv.updatedAt)
@@ -430,6 +453,11 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { RUN_STATUS_LABELS, statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import { notifyError } from '@renderer/utils/notifyError'
+import {
+  parsePreviewMarkdown,
+  previewPlainText,
+  type PreviewSegment
+} from '@renderer/utils/previewMarkdown'
 import type { AgentRunStatus } from '@shared/agents/run'
 import type { ChatGroup, ChatScope, ConversationSummary } from '@shared/chatDb'
 import IconButton from '@renderer/components/shared/IconButton.vue'
@@ -474,11 +502,16 @@ function onSearchEscape(e: KeyboardEvent): void {
   query.value = ''
 }
 
+function previewSegments(raw: string | null | undefined): PreviewSegment[] {
+  return parsePreviewMarkdown(raw)
+}
+
 function matchesConv(conv: ConversationSummary, groupName?: string): boolean {
   const q = query.value.trim()
   if (!q) return true
   if (fuzzyScore(q, conv.title) > 0) return true
-  if (conv.lastMessagePreview && fuzzyScore(q, conv.lastMessagePreview) > 0) return true
+  const preview = previewPlainText(conv.lastMessagePreview)
+  if (preview && fuzzyScore(q, preview) > 0) return true
   return groupName ? fuzzyScore(q, groupName) > 0 : false
 }
 
