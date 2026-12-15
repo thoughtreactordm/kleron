@@ -83,63 +83,82 @@
         </div>
       </div>
 
-      <!-- A Familiar's thread names who you're talking to (WS37-8). -->
-      <SquadThreadHeader
-        v-if="threadFamiliar && !popover"
-        :familiar="threadFamiliar"
-      />
-      <!-- A squad job's chat says whose job it is (WS37-13). -->
-      <SquadJobHeader
-        v-else-if="jobChat"
-        :key="jobChat.jobId"
-        :job-chat="jobChat"
-      />
-      <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
-      <BugDiagnosisSessionHeader
-        v-else-if="bugDiagnosisOrigin"
-        :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
-        :origin="bugDiagnosisOrigin"
-        :streaming="convIsStreaming"
-      />
-      <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
-      <BugReportDiagnosisBar
-        v-else-if="bugReportHeader && effectiveConvId"
-        :conversation-id="effectiveConvId"
-        :repo="bugReportHeader.repo"
-        :streaming="convIsStreaming"
-      />
+      <!-- Shared Chats trigger (integrated into chat headers when present, or floating over the top fade) -->
+      <DefineSidebarTrigger v-slot="{ integrated }">
+        <UChip
+          :show="sidebarChipShow"
+          :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
+          :text="sidebarChipText"
+          size="3xl"
+          position="top-right"
+          :ui="{
+            base:
+              sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
+                ? 'animate-pulse tabular-nums'
+                : 'tabular-nums'
+          }"
+        >
+          <IconButton
+            icon="i-lucide-messages-square"
+            :label="sidebarTriggerLabel"
+            :variant="integrated ? 'ghost' : 'outline'"
+            color="neutral"
+            size="sm"
+            data-chat-sidebar-trigger
+            :class="integrated ? '' : 'bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated'"
+            @click="chatStore.toggleSidebar()"
+          />
+        </UChip>
+      </DefineSidebarTrigger>
 
-      <!-- Message thread wrapper: keeps the floating Chats trigger anchored below any
-           optional chat header bar (SquadThreadHeader, BugReportDiagnosisBar, etc.). -->
-      <div class="relative flex flex-1 min-h-0 flex-col">
+      <!-- Optional chat header strip: integrates the Chats trigger at its leading edge. -->
+      <div
+        v-if="hasCustomHeader"
+        class="flex shrink-0 items-center border-b border-default"
+      >
         <div
           v-if="showSidebar"
+          class="flex shrink-0 items-center ps-2.5 pe-1"
+        >
+          <ReuseSidebarTrigger integrated />
+        </div>
+        <div class="min-w-0 flex-1 [&>*]:border-b-0">
+          <!-- A Familiar's thread names who you're talking to (WS37-8). -->
+          <SquadThreadHeader
+            v-if="threadFamiliar && !popover"
+            :familiar="threadFamiliar"
+          />
+          <!-- A squad job's chat says whose job it is (WS37-13). -->
+          <SquadJobHeader
+            v-else-if="jobChat"
+            :key="jobChat.jobId"
+            :job-chat="jobChat"
+          />
+          <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
+          <BugDiagnosisSessionHeader
+            v-else-if="bugDiagnosisOrigin"
+            :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
+            :origin="bugDiagnosisOrigin"
+            :streaming="convIsStreaming"
+          />
+          <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
+          <BugReportDiagnosisBar
+            v-else-if="bugReportHeader && effectiveConvId"
+            :conversation-id="effectiveConvId"
+            :repo="bugReportHeader.repo"
+            :streaming="convIsStreaming"
+          />
+        </div>
+      </div>
+
+      <!-- Message thread wrapper: floats the Chats trigger over the deepened top fade
+           when there is no custom header bar. -->
+      <div class="relative flex flex-1 min-h-0 flex-col">
+        <div
+          v-if="showSidebar && !hasCustomHeader"
           class="absolute top-2.5 start-3 z-10"
         >
-          <UChip
-            :show="sidebarChipShow"
-            :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
-            :text="sidebarChipText"
-            size="3xl"
-            position="top-right"
-            :ui="{
-              base:
-                sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
-                  ? 'animate-pulse tabular-nums'
-                  : 'tabular-nums'
-            }"
-          >
-            <IconButton
-              icon="i-lucide-messages-square"
-              :label="sidebarTriggerLabel"
-              variant="outline"
-              color="neutral"
-              size="sm"
-              data-chat-sidebar-trigger
-              class="bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated"
-              @click="chatStore.toggleSidebar()"
-            />
-          </UChip>
+          <ReuseSidebarTrigger />
         </div>
 
         <!-- Message thread. Size containment stops the column's flex pass from
@@ -695,6 +714,7 @@ import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AttachPicker from '@renderer/components/chat/AttachPicker.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
+import { createReusableTemplate } from '@vueuse/core'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
@@ -920,8 +940,18 @@ const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESI
 const projectFiles = ref<string[]>([])
 
 // ── Overlay ChatSidebar a11y (focus trap, Escape, focus return) ──────────
+const [DefineSidebarTrigger, ReuseSidebarTrigger] = createReusableTemplate<{
+  integrated?: boolean
+}>()
 const agentRunsStore = useAgentRunsStore()
 const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.value)
+const hasCustomHeader = computed(
+  () =>
+    !!(threadFamiliar.value && !popover.value) ||
+    !!jobChat.value ||
+    !!bugDiagnosisOrigin.value ||
+    !!(bugReportHeader.value && effectiveConvId.value)
+)
 
 const sidebarScopedConvIds = computed(() => {
   const list = embedded ? chatStore.hubConversations : chatStore.conversations
