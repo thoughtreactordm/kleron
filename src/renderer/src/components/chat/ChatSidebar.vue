@@ -627,9 +627,18 @@ async function createNewGroup(): Promise<void> {
   try {
     const { default: NewChatGroupModal } =
       await import('@renderer/components/chat/NewChatGroupModal.vue')
-    const name: unknown = await overlay.create(NewChatGroupModal, { destroyOnClose: true }).open()
-    if (typeof name !== 'string' || !name.trim()) return
-    const created = await chatStore.createGroup({ name: name.trim() }, scope.value)
+    const result = (await overlay.create(NewChatGroupModal, { destroyOnClose: true }).open()) as
+      import('@renderer/components/chat/NewChatGroupModal.vue').NewChatGroupResult | null
+    if (!result?.name.trim()) return
+    const created = await chatStore.createGroup(
+      {
+        name: result.name.trim(),
+        iconKind: result.iconKind,
+        iconValue: result.iconValue,
+        color: result.color
+      },
+      scope.value
+    )
     if (created) {
       toast.add({
         title: `Created group "${created.name}"`,
