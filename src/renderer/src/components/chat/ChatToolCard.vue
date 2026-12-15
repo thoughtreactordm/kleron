@@ -53,6 +53,16 @@
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
+        <UBadge
+          v-if="running"
+          :label="runningBadgeLabel"
+          icon="i-lucide-loader-circle"
+          color="primary"
+          variant="subtle"
+          size="sm"
+          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
+          class="shrink-0 self-center font-mono tabular-nums"
+        />
         <template
           v-for="(fact, i) in facts"
           :key="i"
@@ -212,6 +222,8 @@ import { toolFacts } from '@renderer/utils/toolFacts'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { resolveKleronWidget } from '@renderer/utils/kleronToolWidget'
 import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
+import { formatElapsedTimer } from '@shared/chat/liveActivity'
+import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
@@ -256,6 +268,18 @@ const facts = computed(() => {
 
 /** Still waiting on its result while the turn streams. */
 const running = computed(() => !!props.streaming && !props.result)
+const runningStartedAt = ref(Date.now())
+const now = useSharedNow()
+watch(
+  running,
+  (isRunning, wasRunning) => {
+    if (isRunning && !wasRunning) runningStartedAt.value = Date.now()
+  },
+  { immediate: true }
+)
+const runningBadgeLabel = computed(
+  () => `Running · ${formatElapsedTimer(now.value - runningStartedAt.value)}`
+)
 /** Parsed lazily — only evaluated once the body is expanded and rendered. */
 const resultBlocks = computed(() =>
   props.result

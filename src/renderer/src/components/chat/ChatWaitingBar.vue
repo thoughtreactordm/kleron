@@ -96,13 +96,16 @@
         </UButton>
         <div
           v-else
-          class="flex min-w-0 flex-1 items-start gap-2 text-sm"
+          class="flex min-w-0 flex-1 items-center gap-2 text-sm"
         >
           <UIcon
             :name="backgroundTaskIcon(task.taskType)"
-            class="mt-0.5 size-4 shrink-0 text-muted"
+            class="size-4 shrink-0 text-muted"
           />
-          <span class="truncate text-default">{{ task.label }}</span>
+          <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
+          <span class="shrink-0 font-mono text-xs tabular-nums text-dimmed">{{
+            formatElapsedTimer(now - task.startedAt)
+          }}</span>
         </div>
         <DelegateRouteBadge
           v-if="routeOf(task)"
@@ -129,9 +132,11 @@
 import { computed, ref, watch } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateRouteInfo } from '@shared/delegate/route'
+import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSubagentDrawer } from '@renderer/composables/useSubagentDrawer'
+import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import SubagentModal from './SubagentModal.vue'
 import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
@@ -154,6 +159,7 @@ const emit = defineEmits<{
 }>()
 
 const collapsed = ref(false)
+const now = useSharedNow()
 
 const headline = computed(() => {
   const n = props.tasks.length

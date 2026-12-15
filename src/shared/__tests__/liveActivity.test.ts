@@ -384,6 +384,43 @@ describe('deriveLiveBusyStatus', () => {
       label: 'Writing reply…'
     })
   })
+
+  it('derives background-task activity for non-delegate local_bash tasks', () => {
+    const bashTask = (id: string, label: string): BackgroundTask => ({
+      id,
+      taskType: 'local_bash',
+      label,
+      startedAt: START,
+      status: 'running'
+    })
+
+    expect(
+      deriveLiveBusyStatus({
+        parts: [{ type: 'text', text: 'Installing deps now…' }],
+        runningTasks: [bashTask('agy-log:task-631', 'task-631 · Building bundle (12 KB)')],
+        startedAt: START
+      })
+    ).toEqual({
+      phase: 'tool',
+      icon: 'i-lucide-terminal',
+      label: 'Running background task…',
+      detail: 'task-631 · Building bundle (12 KB)',
+      startedAt: START
+    })
+
+    expect(
+      deriveLiveBusyStatus({
+        parts: [],
+        runningTasks: [bashTask('agy-log:task-1', 'task-1'), bashTask('agy-log:task-2', 'task-2')],
+        startedAt: START
+      })
+    ).toEqual({
+      phase: 'tool',
+      icon: 'i-lucide-terminal',
+      label: 'Running 2 background tasks…',
+      startedAt: START
+    })
+  })
 })
 
 describe('formatElapsedTimer', () => {

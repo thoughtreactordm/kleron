@@ -2,11 +2,14 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import {
   antigravityTaskLogDirs,
+  readTaskLogTailLine,
   TaskLogWatchdog,
   scanTaskLogs,
+  type TaskLogActivity,
   type TaskLogOversizeHit
 } from '../taskLogWatchdog'
 
@@ -86,7 +89,7 @@ describe('TaskLogWatchdog', () => {
 
   beforeEach(() => {
     mockNow = vi.fn<() => number>().mockReturnValue(1000)
-    mockScan = vi.fn()
+    mockScan = vi.fn().mockResolvedValue([])
     mockOnOversize = vi.fn<(hit: TaskLogOversizeHit) => void | Promise<void>>()
   })
 
@@ -218,5 +221,84 @@ describe('TaskLogWatchdog', () => {
     vi.runAllTimers()
     expect(watchdog['intervalId']).toBeNull()
     vi.useRealTimers()
+  })
+
+  it('emits onActivity with tail lines for new and growing logs and seeds immediately on start', async () => {
+    const onActivity = vi.fn<(activity: TaskLogActivity) => void>()
+    const readTailLine = vi
+      .fn<(filePath: string, sizeBytes: number) => Promise<string | null>>()
+      .mockResolvedValueOnce('Step 1 of 3')
+      .mockResolvedValueOnce('Step 2 of 3')
+    mockScan.mockResolvedValueOnce([])
+
+    const watchdog = new TaskLogWatchdog({
+      sessionId: 'test',
+      getLimitBytes: () => 10_000,
+      onOversize: mockOnOversize,
+      onActivity,
+      now: mockNow,
+      scan: mockScan,
+      readTailLine
+    })
+
+    // start() immediately seeds baseline before any interval fires.
+    vi.useFakeTimers()
+    watchdog.start()
+    await Promise.resolve()
+    expect(mockScan).toHaveBeenCalledTimes(1)
+    expect(onActivity).not.toHaveBeenCalled()
+    watchdog.dispose()
+    vi.useRealTimers()
+
+    const liveWatchdog = new TaskLogWatchdog({
+      sessionId: 'test',
+      getLimitBytes: () => 10_000,
+      onOversize: mockOnOversize,
+      onActivity,
+      now: mockNow,
+      scan: mockScan,
+      readTailLine
+    })
+    mockScan.mockResolvedValueOnce([])
+    await liveWatchdog.checkNow()
+
+    mockNow.mockReturnValue(2000)
+    mockScan.mockResolvedValueOnce([{ path: '/logs/task-631.log', sizeBytes: 512, mtimeMs: 2000 }])
+    await liveWatchdog.checkNow()
+    expect(onActivity).toHaveBeenLastCalledWith({
+      taskId: 'task-631',
+      filePath: '/logs/task-631.log',
+      sizeBytes: 512,
+      lastLine: 'Step 1 of 3',
+      isNew: true,
+      atMs: 2000
+    })
+
+    mockNow.mockReturnValue(5000)
+    mockScan.mockResolvedValueOnce([{ path: '/logs/task-631.log', sizeBytes: 1024, mtimeMs: 5000 }])
+    await liveWatchdog.checkNow()
+    expect(onActivity).toHaveBeenLastCalledWith({
+      taskId: 'task-631',
+      filePath: '/logs/task-631.log',
+      sizeBytes: 1024,
+      lastLine: 'Step 2 of 3',
+      isNew: false,
+      atMs: 5000
+    })
+  })
+})
+
+describe('readTaskLogTailLine', () => {
+  it('reads the last non-empty line, strips ANSI escapes, and bounds large files to tail bytes', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-tail-test-'))
+    try {
+      const logPath = path.join(tmp, 'task-99.log')
+      const padding = 'x'.repeat(8192) + '\n'
+      fs.writeFileSync(logPath, `${padding}\x1b[32mMapped 48/93 addresses\x1b[0m\r\n   \r\n`)
+      expect(await readTaskLogTailLine(logPath)).toBe('Mapped 48/93 addresses')
+      expect(await readTaskLogTailLine(path.join(tmp, 'missing.log'))).toBeNull()
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })

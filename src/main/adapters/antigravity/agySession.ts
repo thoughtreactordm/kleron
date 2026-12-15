@@ -5,6 +5,7 @@
  */
 import path from 'path'
 import { app } from 'electron'
+import type { BackgroundTask } from '../../../shared/streamEvents'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { AGY_HOOK_PASS, agyChatHookAnswer, answerToolHook } from '../../services/delegate/shellGate'
@@ -23,7 +24,21 @@ import { TaskLogWatchdog } from './taskLogWatchdog'
 
 /** agy reaps idle chats like Kiro's default; there is no separate setting. */
 const IDLE_TIMEOUT_MS = 30 * 60_000
-const activeLogWatchdogs = new Map<string, TaskLogWatchdog>()
+
+interface ActiveLogWatchdogEntry {
+  watchdog: TaskLogWatchdog
+  tasks: Map<string, BackgroundTask>
+}
+
+const activeLogWatchdogs = new Map<string, ActiveLogWatchdogEntry>()
+
+function formatTaskLogLabel(taskId: string, sizeBytes: number, lastLine: string | null): string {
+  const size =
+    sizeBytes >= 1024 * 1024
+      ? `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(sizeBytes / 1024))} KB`
+  return lastLine ? `${taskId} · ${lastLine} (${size})` : `${taskId} (${size})`
+}
 
 function readTurnTimeoutMs(): number {
   try {
@@ -36,9 +51,22 @@ function readTurnTimeoutMs(): number {
 
 function disposeLogWatchdog(conversationId: string, expected?: TaskLogWatchdog): void {
   const current = activeLogWatchdogs.get(conversationId)
-  if (!current || (expected && current !== expected)) return
+  if (!current || (expected && current.watchdog !== expected)) return
   activeLogWatchdogs.delete(conversationId)
-  current.dispose()
+  current.watchdog.dispose()
+  const finishedAt = Date.now()
+  const agentId = `stream:${conversationId}`
+  for (const task of current.tasks.values()) {
+    const doneTask: BackgroundTask = { ...task, status: 'done', finishedAt }
+    queueBroadcast('parser:event', {
+      type: 'agent:task-done',
+      agentId,
+      timestamp: finishedAt,
+      message: doneTask.label,
+      backgroundTask: doneTask
+    })
+  }
+  current.tasks.clear()
 }
 
 export const agyAcpChat = new AgyAcpChat({
@@ -60,11 +88,13 @@ export const agyAcpChat = new AgyAcpChat({
     }
   },
   activeWorkCheck: ({ conversationId }) => {
-    const watchdog = activeLogWatchdogs.get(conversationId)
-    return watchdog ? watchdog.hasRecentActivity(readTurnTimeoutMs()) : false
+    const entry = activeLogWatchdogs.get(conversationId)
+    return entry ? entry.watchdog.hasRecentActivity(readTurnTimeoutMs()) : false
   },
   onTurnStart: ({ conversationId, sessionId, cancel }) => {
     disposeLogWatchdog(conversationId)
+    const tasks = new Map<string, BackgroundTask>()
+    const agentId = `stream:${conversationId}`
     const watchdog = new TaskLogWatchdog({
       sessionId,
       getLimitBytes: () => {
@@ -75,6 +105,26 @@ export const agyAcpChat = new AgyAcpChat({
         } catch {
           return 10 * 1024 * 1024
         }
+      },
+      onActivity: ({ taskId, filePath, sizeBytes, lastLine, isNew, atMs }) => {
+        const id = `agy-log:${taskId}`
+        const existing = tasks.get(id)
+        const task: BackgroundTask = {
+          id,
+          taskType: 'local_bash',
+          label: formatTaskLogLabel(taskId, sizeBytes, lastLine),
+          startedAt: existing?.startedAt ?? atMs,
+          status: 'running',
+          outputFile: filePath
+        }
+        tasks.set(id, task)
+        queueBroadcast('parser:event', {
+          type: isNew ? 'agent:task-started' : 'agent:task-updated',
+          agentId,
+          timestamp: atMs,
+          message: task.label,
+          backgroundTask: task
+        })
       },
       onOversize: ({ filePath, sizeBytes, limitBytes }) => {
         const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1)
@@ -87,7 +137,7 @@ export const agyAcpChat = new AgyAcpChat({
         )
       }
     })
-    activeLogWatchdogs.set(conversationId, watchdog)
+    activeLogWatchdogs.set(conversationId, { watchdog, tasks })
     watchdog.start()
     return () => disposeLogWatchdog(conversationId, watchdog)
   },
