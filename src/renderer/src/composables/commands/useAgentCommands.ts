@@ -18,6 +18,10 @@ import { useKiroModels } from '../useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
+import { atHub } from '../hubState'
+import NewChatGroupModal from '@renderer/components/chat/NewChatGroupModal.vue'
+import OpenChatGroupModal from '@renderer/components/chat/OpenChatGroupModal.vue'
+import type { ChatGroup } from '@shared/chatDb'
 
 const DENSITY_CYCLE = CHAT_DENSITIES
 const DENSITY_TOAST: Record<ChatDensity, { label: string; icon: string }> = {
@@ -43,6 +47,7 @@ export function useAgentCommands(): void {
   const { speak, stop } = useSpeech()
   const dictation = useSpeechToText()
   const { requestClearHistory } = useClearRunHistory()
+  const overlay = useOverlay()
   const toast = useToast()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
@@ -409,5 +414,68 @@ export function useAgentCommands(): void {
         })
       )
       .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
+  })
+
+  // ── Chat groups & sidebar (WS57-2) ───────────────────────────────────────
+  registerAction('chat:toggle-sidebar', () => {
+    chatStore.toggleSidebar()
+  })
+
+  registerAction('chat:new-group', async () => {
+    try {
+      const name: unknown = await overlay.create(NewChatGroupModal, { destroyOnClose: true }).open()
+      if (typeof name !== 'string' || !name.trim()) return
+      const scope = atHub.value ? 'hub' : 'space'
+      const created = await chatStore.createGroup({ name: name.trim() }, scope)
+      if (created) {
+        toast.add({
+          title: `Created group "${created.name}"`,
+          icon: 'i-lucide-folder-plus',
+          color: 'success'
+        })
+      }
+    } catch (e) {
+      notifyError({ title: "Couldn't create chat group", error: e })
+    }
+  })
+
+  registerAction('chat:open-group', async () => {
+    try {
+      if (atHub.value) {
+        toast.add({
+          title: 'Open a space to dock a chat group',
+          icon: 'i-lucide-folder-open',
+          color: 'neutral'
+        })
+        return
+      }
+      const items = chatStore.chatGroups.map((group) => ({
+        group,
+        count: chatStore.conversationsInGroup(group.id).length
+      }))
+      if (items.length === 0) {
+        toast.add({
+          title: 'No chat groups yet',
+          description: 'Run "Chat: New Group" to create one.',
+          icon: 'i-lucide-folder',
+          color: 'neutral'
+        })
+        return
+      }
+      const picked = (await overlay
+        .create(OpenChatGroupModal, { destroyOnClose: true, props: { groups: items } })
+        .open()) as ChatGroup | null
+      if (!picked) return
+      const opened = await layout.openChatGroup(picked.id)
+      if (opened.length === 0 && chatStore.conversationsInGroup(picked.id).length === 0) {
+        toast.add({
+          title: `No chats in "${picked.name}"`,
+          icon: 'i-lucide-folder',
+          color: 'neutral'
+        })
+      }
+    } catch (e) {
+      notifyError({ title: "Couldn't open chat group", error: e })
+    }
   })
 }
