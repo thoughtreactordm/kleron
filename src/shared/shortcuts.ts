@@ -66,6 +66,7 @@ export type ShortcutAction =
   | 'editor.toggleDiffLayout'
   | 'editor.toggleWordWrap'
   | 'editor.toggleLanguageServer'
+  | 'editor.openScopeDeck'
   | 'preview.toggle'
   | 'insights.toggle'
   | 'panel.nextTab'
@@ -147,8 +148,11 @@ export type ShortcutAction =
   | 'checks.run'
   | 'wiki.back'
   | 'wiki.forward'
+  | 'wiki.openScopeDeck'
   | 'artifacts.openLatest'
   | 'artifacts.refine'
+  | 'artifacts.openScopeDeck'
+  | 'media.openScopeDeck'
   | 'spaces.goToHub'
   | 'spaces.backToLast'
   | 'spaces.toggleStrip'
@@ -167,7 +171,8 @@ export interface PlatformShortcutDefault {
  * Scope where a shortcut is active. Two actions only conflict when they share
  * the same scope and normalized binding.
  */
-export type ShortcutScope = 'global' | 'explorer' | 'editor' | 'prose' | 'chat' | 'kanban' | 'wiki'
+export type ShortcutScope =
+  'global' | 'explorer' | 'editor' | 'prose' | 'chat' | 'kanban' | 'wiki' | 'artifacts' | 'media'
 
 export const SHORTCUT_SCOPE_LABELS: Record<ShortcutScope, string> = {
   global: 'Global',
@@ -176,7 +181,9 @@ export const SHORTCUT_SCOPE_LABELS: Record<ShortcutScope, string> = {
   prose: 'Prose',
   chat: 'Chat',
   kanban: 'Kanban',
-  wiki: 'Wiki'
+  wiki: 'Wiki',
+  artifacts: 'Artifacts',
+  media: 'Media'
 }
 
 /**
@@ -237,7 +244,9 @@ export const SHORTCUT_SCOPES: Partial<Record<ShortcutAction, ShortcutScope>> = {
   'kanban.moveCardRight': 'kanban',
   'kanban.renameCard': 'kanban',
   'wiki.back': 'wiki',
-  'wiki.forward': 'wiki'
+  'wiki.forward': 'wiki',
+  'artifacts.openScopeDeck': 'artifacts',
+  'media.openScopeDeck': 'media'
 }
 
 export function getShortcutScope(action: ShortcutAction): ShortcutScope {
@@ -331,6 +340,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'editor.toggleDiffLayout': { default: '' },
   'editor.toggleWordWrap': { default: 'alt_z' },
   'editor.toggleLanguageServer': { default: '' },
+  // Scope Decks for panels you type in: palette command, unbound by default (a
+  // bare key would type into the document).
+  'editor.openScopeDeck': { default: '' },
   'preview.toggle': { default: 'ctrl_shift_v' },
   'insights.toggle': { default: 'ctrl_shift_i' },
   // Compact / 86% / Magic Keyboard safe (no PageUp/PageDown) and native macOS tab switching.
@@ -435,9 +447,14 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': { default: 'alt_arrowleft' },
   'wiki.forward': { default: 'alt_arrowright' },
+  'wiki.openScopeDeck': { default: '' },
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': { default: '' },
   'artifacts.refine': { default: '' },
+  // Panel-scoped, as on the Kanban: G opens the panel's Scope Deck. Neither
+  // panel takes typing, and the handler stands down in any text field.
+  'artifacts.openScopeDeck': { default: 'g' },
+  'media.openScopeDeck': { default: 'g' },
   // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
   // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
   // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform

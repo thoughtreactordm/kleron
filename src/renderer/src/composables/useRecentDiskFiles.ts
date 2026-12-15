@@ -1,7 +1,8 @@
-import { computed, onScopeDispose, ref, type ComputedRef } from 'vue'
+import { computed, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 import { fileIcon } from '@renderer/utils/fileIcon'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useIpcListener } from './useIpcListener'
 
 /** One row of a panel empty state's recent list (`RecentFilesEmptyState`). */
@@ -35,6 +36,12 @@ export interface RecentDiskFilesOptions {
   include: (relativePath: string) => boolean
   /** Log prefix for a failed listing, e.g. `editor:empty-state`. */
   tag: string
+  /**
+   * List only while this holds (a Scope Deck: while it is open). Every listing
+   * stats the whole project, so a closed deck should not track `fs:changed`.
+   * Defaults to always.
+   */
+  active?: () => boolean
 }
 
 function basename(path: string): string {
@@ -44,6 +51,26 @@ function basename(path: string): string {
 function dirname(relativePath: string): string {
   const idx = relativePath.lastIndexOf('/')
   return idx > 0 ? relativePath.slice(0, idx) : ''
+}
+
+/**
+ * A file row: its name, its directory as the dimmed detail, and the time it was
+ * written when known. The value is the absolute path.
+ */
+export function fileEntry(
+  path: string,
+  relativePath: string,
+  modified?: number
+): RecentEntry<string> {
+  const detail = dirname(relativePath)
+  return {
+    key: path,
+    icon: fileIcon(path),
+    label: basename(path),
+    ...(detail ? { detail } : {}),
+    ...(modified !== undefined ? { stamp: modified } : {}),
+    value: path
+  }
 }
 
 /** Keyed on the normalised path: on Windows the two lists disagree on slashes. */
@@ -77,18 +104,6 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
     return root && norm.startsWith(`${root}/`) ? norm.slice(root.length + 1) : norm
   }
 
-  function entry(path: string, relativePath: string, modified?: number): RecentEntry<string> {
-    const detail = dirname(relativePath)
-    return {
-      key: path,
-      icon: fileIcon(path),
-      label: basename(path),
-      ...(detail ? { detail } : {}),
-      ...(modified !== undefined ? { stamp: modified } : {}),
-      value: path
-    }
-  }
-
   const groups = computed<RecentGroup<string>[]>(() => {
     const opened = opts.opened().slice(0, MAX_PER_GROUP)
     const shown = new Set(opened.map(pathKey))
@@ -96,10 +111,10 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
       .filter((f) => !shown.has(pathKey(f.path)))
       .slice(0, MAX_PER_GROUP)
     return [
-      { label: 'Recently opened', entries: opened.map((p) => entry(p, toRelative(p))) },
+      { label: 'Recently opened', entries: opened.map((p) => fileEntry(p, toRelative(p))) },
       {
         label: 'Recently modified',
-        entries: modified.map((f) => entry(f.path, f.relativePath, f.modified))
+        entries: modified.map((f) => fileEntry(f.path, f.relativePath, f.modified))
       }
     ].filter((g) => g.entries.length > 0)
   })
@@ -127,10 +142,18 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
 
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
-  void load()
+  const active = opts.active ?? (() => true)
+  watch(
+    active,
+    (on) => {
+      if (on) void load()
+    },
+    { immediate: true }
+  )
   // The watcher is the only signal that the ordering has gone stale: an agent
   // writing while the panel sits empty is the common case.
   useIpcListener(window.api.onFsChanged, () => {
+    if (!active()) return
     if (refreshTimer) clearTimeout(refreshTimer)
     refreshTimer = setTimeout(() => {
       refreshTimer = null
@@ -146,4 +169,48 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
   }
 
   return { groups, drop }
+}
+
+/**
+ * Every project file `include` admits, as the rows a Scope Deck searches.
+ * Listed each time `active` turns on (the deck opening), so a closed deck
+ * costs nothing and an open one sees files created since it last opened.
+ */
+export function useProjectFileItems(
+  include: (relativePath: string) => boolean,
+  active: () => boolean
+): { items: Ref<RecentEntry<string>[]>; loading: Ref<boolean> } {
+  const appStore = useAppStore()
+  const items = ref<RecentEntry<string>[]>([])
+  const loading = ref(false)
+
+  async function load(): Promise<void> {
+    const root = appStore.currentProject?.path
+    if (!root) {
+      items.value = []
+      return
+    }
+    loading.value = true
+    try {
+      const files = await window.api.fsListAllFiles(root)
+      items.value = files
+        .filter(include)
+        .map((relativePath) => fileEntry(resolveProjectFilePath(relativePath, root), relativePath))
+    } catch (error) {
+      items.value = []
+      notifyError({
+        title: "Couldn't list project files",
+        error,
+        description: 'Recent files still work. Close and reopen the deck to retry.'
+      })
+    } finally {
+      loading.value = false
+    }
+  }
+
+  watch(active, (on) => {
+    if (on) void load()
+  })
+
+  return { items, loading }
 }

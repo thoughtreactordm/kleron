@@ -1,0 +1,119 @@
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { WikiDoc } from '@shared/wiki'
+import { WIKI_DIR } from '@shared/wiki'
+import { useWikiStore } from '@renderer/stores/wiki'
+import { useAppStore } from '@renderer/stores/app'
+import { onlyShown } from './spaceScope'
+import { useIpcListener } from './useIpcListener'
+import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
+import type { ScopeDeckAction } from './useScopeDeck'
+
+/** How many recent entries to surface. */
+const MAX_SHOWN = 8
+
+function docEntry(doc: WikiDoc): RecentEntry<WikiDoc> {
+  return {
+    key: doc.name,
+    icon: 'i-lucide-file-text',
+    label: doc.title,
+    ...(doc.title !== doc.name ? { detail: doc.name } : {}),
+    stamp: doc.updated,
+    value: doc
+  }
+}
+
+/**
+ * What the Wiki's empty state and Scope Deck offer: recent docs, a search over
+ * the whole vault, and New Doc. `instanceId` is the wiki panel a pick should
+ * fill; `active` limits the vault listing to while it is shown.
+ */
+export function useWikiDeckSource(
+  instanceId: () => string | undefined,
+  active: () => boolean = () => true
+): {
+  docs: Ref<WikiDoc[]>
+  groups: ComputedRef<RecentGroup<WikiDoc>[]>
+  items: ComputedRef<RecentEntry<WikiDoc>[]>
+  actions: ScopeDeckAction[]
+  open: (doc: WikiDoc) => void
+  create: () => void
+} {
+  const wikiStore = useWikiStore()
+  const appStore = useAppStore()
+
+  const docs = ref<WikiDoc[]>([])
+
+  /**
+   * Recently-visited docs first (newest-first, from the store's persisted list),
+   * then the remaining docs by modified time as a fallback so a fresh project
+   * with existing docs still shows something useful.
+   */
+  const recentDocs = computed<WikiDoc[]>(() => {
+    const byName = new Map(docs.value.map((d) => [d.name, d]))
+    const ordered: WikiDoc[] = []
+    const seen = new Set<string>()
+
+    for (const name of wikiStore.recents) {
+      const doc = byName.get(name)
+      if (doc && !seen.has(name)) {
+        ordered.push(doc)
+        seen.add(name)
+      }
+    }
+
+    const rest = docs.value
+      .filter((d) => !seen.has(d.name))
+      .sort((a, b) => b.updated.localeCompare(a.updated))
+
+    return [...ordered, ...rest].slice(0, MAX_SHOWN)
+  })
+
+  const groups = computed<RecentGroup<WikiDoc>[]>(() =>
+    recentDocs.value.length > 0
+      ? [{ label: 'Recent', entries: recentDocs.value.map(docEntry) }]
+      : []
+  )
+
+  async function loadDocs(): Promise<void> {
+    try {
+      docs.value = await window.api.wikiList()
+    } catch (err) {
+      console.warn('[wiki:recents] could not list wiki docs', err)
+      docs.value = []
+    }
+  }
+
+  watch(
+    active,
+    (on) => {
+      if (on) void loadDocs()
+    },
+    { immediate: true }
+  )
+  useIpcListener(
+    window.api.onWikiChanged,
+    onlyShown(() => {
+      if (active()) void loadDocs()
+    })
+  )
+
+  const items = computed(() => docs.value.map(docEntry))
+
+  function create(): void {
+    wikiStore.newDoc(instanceId())
+  }
+
+  function open(doc: WikiDoc): void {
+    const root = appStore.currentProject?.path ?? ''
+    wikiStore.openTab(
+      { path: `${root}/${WIKI_DIR}/${doc.name}.md`, title: doc.title },
+      instanceId()
+    )
+  }
+
+  const actions: ScopeDeckAction[] = [
+    { id: 'new-doc', label: 'New wiki doc', icon: 'i-lucide-file-plus', onSelect: create }
+  ]
+
+  return { docs, groups, items, actions, open, create }
+}

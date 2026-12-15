@@ -15,7 +15,22 @@
           @select="(id) => wikiStore.setActive(id, instanceId)"
           @close="onCloseTab"
           @new="() => wikiStore.newDoc(instanceId)"
-        />
+        >
+          <template #leading>
+            <PanelScopeDeck
+              v-model:open="deckOpen"
+              :deck-id="instanceId"
+              icon="i-lucide-compass"
+              aria-label="Wiki Scope Deck"
+              placeholder="Search wiki docs…"
+              search-label="Docs"
+              :recent-groups="deckGroups"
+              :items="deckItems"
+              :actions="deckActions"
+              @open="openFromDeck"
+            />
+          </template>
+        </DocTabBar>
 
         <WikiToolbar
           v-if="activeTab"
@@ -112,11 +127,13 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import DockviewProviders from '../DockviewProviders.vue'
 import WikiEmptyState from './WikiEmptyState.vue'
 import DocTabBar, { type DocTab } from '../_shared/DocTabBar.vue'
+import PanelScopeDeck from '../_shared/PanelScopeDeck.vue'
 import WikiToolbar from './WikiToolbar.vue'
 import WikiReadView from './WikiReadView.vue'
 import WikiEditView from './WikiEditView.vue'
 import WikiSearchPopover from './WikiSearchPopover.vue'
 import { useWikiSearch } from '@renderer/composables/useWikiSearch'
+import { useWikiDeckSource } from '@renderer/composables/useWikiDeckSource'
 
 const props = defineProps<{
   params?: {
@@ -139,6 +156,17 @@ const instanceId = computed(
 )
 
 const instance = computed(() => wikiStore.getInstance(instanceId.value))
+
+const deckOpen = ref(false)
+const {
+  groups: deckGroups,
+  items: deckItems,
+  actions: deckActions,
+  open: openFromDeck
+} = useWikiDeckSource(
+  () => instanceId.value,
+  () => deckOpen.value
+)
 
 const docTabs = computed<DocTab[]>(
   () => instance.value?.tabs.map((t) => ({ id: t.id, title: t.title, dirty: t.isDirty })) ?? []
