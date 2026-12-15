@@ -13,6 +13,7 @@
       :data-chat-group-collapsed="isCollapsed ? 'true' : 'false'"
       :class="[
         'group/header flex min-h-6 items-center gap-1 rounded-md px-1 select-none transition-colors',
+        !isDropTarget && headerGradientClass,
         isDragging && 'opacity-40',
         isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
         dropPosition === 'before' && 'shadow-[inset_0_2px_0_var(--ui-primary)]',
@@ -139,6 +140,7 @@ import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ChatGroup } from '@shared/chatDb'
 import ChatGroupIconPicker, { type ChatGroupIconSelection } from './ChatGroupIconPicker.vue'
+import { chatGroupColorMeta } from '@renderer/utils/chatGroupPresentation'
 
 defineOptions({ inheritAttrs: false })
 
@@ -187,6 +189,9 @@ const emit = defineEmits<{
 }>()
 
 const iconPickerOpen = ref(false)
+const headerGradientClass = computed(
+  () => chatGroupColorMeta(props.group.color)?.headerGradientClass ?? null
+)
 
 const isCollapsed = computed(() =>
   props.collapsed !== undefined ? props.collapsed : props.group.collapsed

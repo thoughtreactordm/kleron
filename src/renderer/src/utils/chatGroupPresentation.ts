@@ -29,6 +29,8 @@ export interface ChatGroupColorOption {
   textClass: string
   /** Subtle badge background + foreground classes for group pills. */
   pillClass: string
+  /** Left-to-right header accent gradient (20% -> 0%) for colored groups. */
+  headerGradientClass: string
 }
 
 export const DEFAULT_CHAT_GROUP_ICON = 'i-lucide-folder'
@@ -117,7 +119,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'primary',
     swatchClass: 'bg-primary',
     textClass: 'text-primary',
-    pillClass: 'bg-primary/15 text-primary'
+    pillClass: 'bg-primary/15 text-primary',
+    headerGradientClass: 'bg-linear-to-r from-primary/20 to-transparent'
   },
   {
     value: 'emerald',
@@ -125,7 +128,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'success',
     swatchClass: 'bg-success',
     textClass: 'text-success',
-    pillClass: 'bg-success/15 text-success'
+    pillClass: 'bg-success/15 text-success',
+    headerGradientClass: 'bg-linear-to-r from-success/20 to-transparent'
   },
   {
     value: 'amber',
@@ -133,7 +137,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'warning',
     swatchClass: 'bg-warning',
     textClass: 'text-warning',
-    pillClass: 'bg-warning/15 text-warning'
+    pillClass: 'bg-warning/15 text-warning',
+    headerGradientClass: 'bg-linear-to-r from-warning/20 to-transparent'
   },
   {
     value: 'rose',
@@ -141,7 +146,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'error',
     swatchClass: 'bg-error',
     textClass: 'text-error',
-    pillClass: 'bg-error/15 text-error'
+    pillClass: 'bg-error/15 text-error',
+    headerGradientClass: 'bg-linear-to-r from-error/20 to-transparent'
   },
   {
     value: 'violet',
@@ -149,7 +155,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'secondary',
     swatchClass: 'bg-secondary',
     textClass: 'text-secondary',
-    pillClass: 'bg-secondary/15 text-secondary'
+    pillClass: 'bg-secondary/15 text-secondary',
+    headerGradientClass: 'bg-linear-to-r from-secondary/20 to-transparent'
   },
   {
     value: 'sky',
@@ -157,7 +164,8 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     semantic: 'info',
     swatchClass: 'bg-info',
     textClass: 'text-info',
-    pillClass: 'bg-info/15 text-info'
+    pillClass: 'bg-info/15 text-info',
+    headerGradientClass: 'bg-linear-to-r from-info/20 to-transparent'
   }
 ]
 
