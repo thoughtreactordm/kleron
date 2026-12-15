@@ -3,6 +3,7 @@
  * wired to the electron-bound services, the same way Kiro's `session.ts` is.
  * Kept separate so the class itself stays reachable from vitest.
  */
+import path from 'path'
 import { app } from 'electron'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
@@ -18,9 +19,27 @@ import { resolveAgentCwd } from '../../util/resolveCwd'
 import { agyChatSignIn, readAntigravityEnabled } from './agyApiAuth'
 import { recordAgyTier } from './agyCatalog'
 import { AgyAcpChat } from './agyChat'
+import { TaskLogWatchdog } from './taskLogWatchdog'
 
 /** agy reaps idle chats like Kiro's default; there is no separate setting. */
 const IDLE_TIMEOUT_MS = 30 * 60_000
+const activeLogWatchdogs = new Map<string, TaskLogWatchdog>()
+
+function readTurnTimeoutMs(): number {
+  try {
+    return settingsService.get('antigravity.turnTimeoutMs')
+  } catch {
+    // settings not readable: use the default turn timeout
+    return 120_000
+  }
+}
+
+function disposeLogWatchdog(conversationId: string, expected?: TaskLogWatchdog): void {
+  const current = activeLogWatchdogs.get(conversationId)
+  if (!current || (expected && current !== expected)) return
+  activeLogWatchdogs.delete(conversationId)
+  current.dispose()
+}
 
 export const agyAcpChat = new AgyAcpChat({
   // A key sign-in reads the Gemini key, which boot decrypts without waiting (WS48-2).
@@ -32,13 +51,45 @@ export const agyAcpChat = new AgyAcpChat({
   onTier: recordAgyTier,
   emit: (event) => queueBroadcast('parser:event', event),
   broadcast,
-  turnTimeoutMs: () => {
+  turnTimeoutMs: readTurnTimeoutMs,
+  suspendTimeoutDuringTools: () => {
     try {
-      return settingsService.get('antigravity.turnTimeoutMs')
+      return settingsService.get('antigravity.suspendTimeoutDuringTools') !== false
     } catch {
-      // settings not readable: use the default turn timeout
-      return 120_000
+      return true
     }
+  },
+  activeWorkCheck: ({ conversationId }) => {
+    const watchdog = activeLogWatchdogs.get(conversationId)
+    return watchdog ? watchdog.hasRecentActivity(readTurnTimeoutMs()) : false
+  },
+  onTurnStart: ({ conversationId, sessionId, cancel }) => {
+    disposeLogWatchdog(conversationId)
+    const watchdog = new TaskLogWatchdog({
+      sessionId,
+      getLimitBytes: () => {
+        try {
+          const mb = settingsService.get('antigravity.taskLogMaxMb')
+          const clamped = typeof mb === 'number' && Number.isFinite(mb) ? Math.max(0, mb) : 10
+          return clamped * 1024 * 1024
+        } catch {
+          return 10 * 1024 * 1024
+        }
+      },
+      onOversize: ({ filePath, sizeBytes, limitBytes }) => {
+        const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1)
+        const limitMb = (limitBytes / (1024 * 1024)).toFixed(0)
+        const name = path.basename(filePath)
+        cancel(
+          `Antigravity background task log \`${name}\` reached ${sizeMb} MB (limit: ${limitMb} MB), ` +
+            "so Kleron cancelled the turn to guard against Antigravity's log-rewrite SSD wear bug. " +
+            'Adjust Settings → Providers → Antigravity → Task Log Size Limit (MB) if this task needs larger logs.'
+        )
+      }
+    })
+    activeLogWatchdogs.set(conversationId, watchdog)
+    watchdog.start()
+    return () => disposeLogWatchdog(conversationId, watchdog)
   },
   idleTimeoutMs: () => IDLE_TIMEOUT_MS,
   resolveCwd: resolveAgentCwd,
@@ -73,7 +124,10 @@ export const agyAcpChat = new AgyAcpChat({
     return { env: hook.env, close: hook.close }
   },
   modeSteer: sessionSteer,
-  onSessionEnd: releaseSessionMcp,
+  onSessionEnd: (conversationId) => {
+    disposeLogWatchdog(conversationId)
+    releaseSessionMcp(conversationId)
+  },
   // agy acp omits content/rawOutput on completed MCP tool_call_update events;
   // backfill Kleron's own MCP responses so rich Kleron tool cards render.
   resolveMcpResult: (conversationId, server, tool, input) =>

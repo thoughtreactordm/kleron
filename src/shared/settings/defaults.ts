@@ -348,6 +348,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'typesafe.apiKey': '',
   'antigravity.enabled': false,
   'antigravity.turnTimeoutMs': 120_000,
+  'antigravity.suspendTimeoutDuringTools': true,
+  'antigravity.taskLogMaxMb': 10,
   'antigravity.apiAuth': 'google',
   'antigravity.geminiApiKey': '',
   'kiro.turnTimeoutMs': 120_000,

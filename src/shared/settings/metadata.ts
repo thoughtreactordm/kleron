@@ -2428,6 +2428,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'antigravity'
   },
   {
+    key: 'antigravity.suspendTimeoutDuringTools',
+    label: 'Keep Turn Alive During Running Tools',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Suspend the turn inactivity timeout while an Antigravity shell command, tool call, or background task is actively running.',
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
+    key: 'antigravity.taskLogMaxMb',
+    label: 'Task Log Size Limit (MB)',
+    valueType: 'number',
+    default: 10,
+    min: 0,
+    max: 500,
+    step: 5,
+    description:
+      "Cancel an Antigravity turn if a background task log (`task-*.log`) exceeds this size in MB. Guards against Antigravity's log-rewrite SSD wear bug. 0 disables the check.",
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
     key: 'antigravity.apiAuth',
     label: 'Sign In With',
     valueType: 'string',

@@ -154,6 +154,7 @@ interface AcpTurn {
   /** Set by the watchdog; becomes the settle warning. */
   stallMessage: string | null
   watchdog: ReturnType<typeof setInterval> | null
+  turnCleanup: (() => void) | null
   stall: StallState
   inboundSeen: number
   /** The turn has shown reply text (so a later failure prefix is just text). */
@@ -370,6 +371,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       cancelRequested: false,
       stallMessage: null,
       watchdog: null,
+      turnCleanup: null,
       stall: initialStallState(Date.now()),
       inboundSeen: 0,
       sawProse: false,
@@ -1140,6 +1142,19 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.settleTurn(entry, turn, 'interrupted')
       return
     }
+    if (entry.sessionId && this.deps.onTurnStart) {
+      const cleanup = this.deps.onTurnStart({
+        conversationId: entry.conversationId,
+        sessionId: entry.sessionId,
+        cwd: entry.cwd,
+        cancel: (warning: string) => {
+          if (turn.settled || turn.cancelRequested) return
+          turn.stallMessage = warning
+          void this.cancelTurn(entry, turn)
+        }
+      })
+      if (typeof cleanup === 'function') turn.turnCleanup = cleanup
+    }
     this.armWatchdog(entry, turn, link)
     // A mode the renderer pushed just before this send lands first. The
     // watchdog is already armed, so an agent that never answers can't hang it.
@@ -1227,17 +1242,32 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const tickMs = this.deps.watchdogTickMs ?? Math.min(5000, Math.max(50, timeoutMs / 4))
     turn.watchdog = setInterval(() => {
       if (turn.settled || turn.cancelRequested) return
+      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() === true
+      const activeTools = suspendOnTools ? this.activeToolCount(entry) : 0
+      const externalActive =
+        suspendOnTools &&
+        activeTools === 0 &&
+        this.deps.activeWorkCheck?.({
+          conversationId: entry.conversationId,
+          sessionId: entry.sessionId,
+          cwd: entry.cwd
+        }) === true
+      const pendingStep =
+        link.clientRequestsInFlight > 0
+          ? { status: 'client-request', fingerprint: String(link.clientRequestsInFlight) }
+          : activeTools > 0
+            ? { status: 'active-tool', fingerprint: String(activeTools) }
+            : externalActive
+              ? { status: 'active-background-task', fingerprint: '1' }
+              : null
       const plan = planStallResponse(
         {
           now: Date.now(),
           consumed: link.inbound - turn.inboundSeen,
           remaining: 0,
-          // Kleron still answering one of the agent's requests (a permission card,
-          // a running shell) is liveness on our side: never a stall.
-          pendingStep:
-            link.clientRequestsInFlight > 0
-              ? { status: 'client-request', fingerprint: String(link.clientRequestsInFlight) }
-              : null
+          // Kleron answering a request, an in-progress tool call, or a growing
+          // background task log is live work: never treat it as a stall.
+          pendingStep
         },
         turn.stall,
         { idleStallMs: timeoutMs, pendingStepStallMs: Number.POSITIVE_INFINITY, maxNudges: 0 }
@@ -1255,6 +1285,17 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     turn.watchdog.unref?.()
   }
 
+  /** Unsettled tool calls (running shell commands, subagents, etc.) in the current turn. */
+  private activeToolCount(entry: AcpEntry<P>): number {
+    let count = 0
+    for (const call of entry.events.tools.values()) {
+      if (!call.settled && call.status !== 'completed' && call.status !== 'failed') {
+        count++
+      }
+    }
+    return count
+  }
+
   /** Mark a turn settled without emitting anything. Returns false if it already was. */
   private finishTurn(entry: AcpEntry<P>, turn: AcpTurn): boolean {
     if (turn.settled) return false
@@ -1265,6 +1306,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.reapTerminals(entry)
     if (turn.watchdog) clearInterval(turn.watchdog)
     turn.watchdog = null
+    turn.turnCleanup?.()
+    turn.turnCleanup = null
     if (entry.turn === turn) entry.turn = null
     turn.resolveDone()
     return true

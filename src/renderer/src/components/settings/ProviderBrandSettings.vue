@@ -219,6 +219,26 @@
           class="w-32"
         />
       </UFormField>
+      <UFormField
+        :id="settingRowId('antigravity.suspendTimeoutDuringTools')"
+        :label="label('antigravity.suspendTimeoutDuringTools')"
+        :description="desc('antigravity.suspendTimeoutDuringTools')"
+      >
+        <USwitch v-model="antigravitySuspendTimeoutDuringTools" />
+      </UFormField>
+      <UFormField
+        :id="settingRowId('antigravity.taskLogMaxMb')"
+        :label="label('antigravity.taskLogMaxMb')"
+        :description="desc('antigravity.taskLogMaxMb')"
+      >
+        <UInputNumber
+          v-model="antigravityTaskLogMaxMb"
+          :min="0"
+          :max="500"
+          :step="5"
+          class="w-32"
+        />
+      </UFormField>
     </template>
 
     <!-- ── Kiro ───────────────────────────────────────────────────────────── -->
@@ -500,6 +520,8 @@ const codexSandbox = settingModel('chat.codexSandbox')
 const antigravityEnabled = settingModel('antigravity.enabled')
 const readLoginAntigravity = settingModel('usage.readLogin.antigravity')
 const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
+const antigravitySuspendTimeoutDuringTools = settingModel('antigravity.suspendTimeoutDuringTools')
+const antigravityTaskLogMaxMb = settingModel('antigravity.taskLogMaxMb')
 const antigravityApiAuth = settingModel('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [

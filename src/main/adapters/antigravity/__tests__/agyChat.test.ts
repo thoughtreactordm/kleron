@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import type { AcpProcess, AcpSpawnOptions } from '../../acp/acpProcess'
 import type { AcpConfig } from '../../acp/chatProfile'
@@ -977,5 +977,100 @@ describe('agy config helpers', () => {
     expect(stripAgyTimestamps('no stamps\nCreated At: kept mid-text')).toBe(
       'no stamps\nCreated At: kept mid-text'
     )
+  })
+})
+
+describe('AgyAcpChat active-tool liveness & turn hooks', () => {
+  it('suspends the inactivity timeout while an in-progress tool call is running', async () => {
+    const toolCall = {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_long_shell',
+      name: 'run_command',
+      status: 'in_progress',
+      kind: 'execute',
+      title: 'Long scan',
+      rawInput: { CommandLine: 'python scan.py' }
+    }
+    const toolDone = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_long_shell',
+      status: 'completed',
+      rawOutput: 'done'
+    }
+    const turn: FixtureEntry[] = [
+      {
+        dir: 'agent',
+        t: 0,
+        msg: {
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: { sessionId: SESSION_ID, update: toolCall }
+        } as WireMessage
+      },
+      {
+        dir: 'agent',
+        t: 140,
+        msg: {
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: { sessionId: SESSION_ID, update: toolDone }
+        } as WireMessage
+      },
+      say('Scan finished.')
+    ]
+    const h = (current = harness([scripted({ setConfig: 1, turn })], {
+      turnTimeoutMs: () => 60,
+      watchdogTickMs: 15,
+      suspendTimeoutDuringTools: () => true
+    }))
+    await h.chat.start({ conversationId: 'c1', cwd: EDIT_CWD })
+    h.chat.sendUser('c1', 'run scan')
+    await vi.waitFor(() => expect(h.of('turn:end')).toHaveLength(1))
+
+    expect(h.of('agent:warning')).toHaveLength(0)
+    expect(h.of('turn:end')[0].message).toBe('')
+  })
+
+  it('cancels the turn with a warning when onTurnStart calls cancel (oversize task log)', async () => {
+    let cleanedUp = false
+    const turn: FixtureEntry[] = [
+      {
+        dir: 'agent',
+        t: 0,
+        msg: {
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: {
+            sessionId: SESSION_ID,
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId: 'call_noisy',
+              name: 'run_command',
+              status: 'in_progress',
+              kind: 'execute',
+              title: 'Noisy search',
+              rawInput: { CommandLine: 'rg foo .' }
+            }
+          }
+        } as WireMessage
+      }
+    ]
+    const h = (current = harness([scripted({ setConfig: 1, turn })], {
+      turnTimeoutMs: () => 5_000,
+      cancelGraceMs: 30,
+      onTurnStart: ({ cancel }) => {
+        cancel('Task log reached 12.0 MB')
+        return () => {
+          cleanedUp = true
+        }
+      }
+    }))
+    await h.chat.start({ conversationId: 'c1', cwd: EDIT_CWD })
+    h.chat.sendUser('c1', 'go')
+    await vi.waitFor(() => expect(h.of('turn:end')).toHaveLength(1))
+
+    expect(cleanedUp).toBe(true)
+    expect(h.of('agent:warning').some((e) => e.message.includes('12.0 MB'))).toBe(true)
+    expect(h.of('turn:end')[0].message).toBe('interrupted')
   })
 })

@@ -736,6 +736,18 @@ export interface SettingsSchema {
   /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
   /**
+   * Suspend the turn inactivity timeout while an Antigravity tool call or
+   * background task is actively running, so long builds/scans/subagents are
+   * not cancelled mid-flight.
+   */
+  'antigravity.suspendTimeoutDuringTools': boolean
+  /**
+   * Cap (MB) on any Antigravity background task log (`task-*.log`) before Kleron
+   * cancels the turn to guard against Antigravity's log-rewrite SSD wear bug.
+   * 0 disables the check.
+   */
+  'antigravity.taskLogMaxMb': number
+  /**
    * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
    * already has (a subscription: chat only), a Gemini API key, or Vertex
    * (Application Default Credentials). Only the last two run delegates.
