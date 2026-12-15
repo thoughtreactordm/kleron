@@ -58,11 +58,13 @@
         data-chat-group-label
         @click="emit('toggle')"
       >
-        <span class="min-w-0 truncate type-section-label leading-none text-dimmed">
+        <span
+          class="min-w-0 truncate type-section-label text-dimmed [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]"
+        >
           {{ group.name }}
         </span>
         <span
-          class="shrink-0 type-section-label leading-none tabular-nums text-muted"
+          class="shrink-0 type-section-label tabular-nums text-muted [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]"
           :aria-label="chatCountLabel"
           data-chat-group-count
         >
