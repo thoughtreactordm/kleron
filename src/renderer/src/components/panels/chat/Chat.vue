@@ -115,14 +115,15 @@
       <div
         v-if="hasCustomHeader"
         class="flex shrink-0 items-center border-b border-default"
+        :class="hasTintedHeader && 'bg-elevated/30'"
       >
         <div
           v-if="showSidebar"
           class="flex shrink-0 items-center ps-2.5 pe-1"
         >
-          <ReuseSidebarTrigger integrated />
+          <ReuseSidebarTrigger :integrated="true" />
         </div>
-        <div class="min-w-0 flex-1 [&>*]:border-b-0">
+        <div class="min-w-0 flex-1 [&>*]:border-b-0 [&>*]:bg-transparent">
           <!-- A Familiar's thread names who you're talking to (WS37-8). -->
           <SquadThreadHeader
             v-if="threadFamiliar && !popover"
@@ -945,12 +946,11 @@ const [DefineSidebarTrigger, ReuseSidebarTrigger] = createReusableTemplate<{
 }>()
 const agentRunsStore = useAgentRunsStore()
 const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.value)
+const hasTintedHeader = computed(
+  () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
+)
 const hasCustomHeader = computed(
-  () =>
-    !!(threadFamiliar.value && !popover.value) ||
-    !!jobChat.value ||
-    !!bugDiagnosisOrigin.value ||
-    !!(bugReportHeader.value && effectiveConvId.value)
+  () => !!(threadFamiliar.value && !popover.value) || !!jobChat.value || hasTintedHeader.value
 )
 
 const sidebarScopedConvIds = computed(() => {
