@@ -1,170 +1,179 @@
 <template>
-  <div
-    data-agent-run-row
-    :data-conversation-id="group.conversationId"
-    class="group rounded-md px-2 py-1.5 flex flex-col gap-1 transition-colors hover:bg-elevated/60 focus-within:bg-elevated/60"
-    :class="isDragging && 'opacity-40'"
+  <UContextMenu
+    :items="menuRef?.menuItems ?? []"
+    :modal="false"
+    :content="{ onCloseAutoFocus: handleContextCloseAutoFocus }"
   >
-    <!-- D7: the title area is the row's one click target and focuses the chat.
+    <div
+      v-bind="$attrs"
+      data-agent-run-row
+      :data-conversation-id="group.conversationId"
+      class="group rounded-md px-2 py-1.5 flex flex-col gap-1 transition-colors hover:bg-elevated/60 focus-within:bg-elevated/60"
+      :class="isDragging && 'opacity-40'"
+    >
+      <!-- D7: the title area is the row's one click target and focuses the chat.
          The action menu is its sibling, never a descendant, so the row holds no
          nested interactive elements. -->
-    <div class="flex items-start gap-1">
-      <div
-        v-if="renaming"
-        class="flex-1 min-w-0 flex items-center gap-2 py-0.5"
-        @click.stop
-        @dragstart.stop.prevent
-      >
-        <AgentRunIcon
-          :conversation-id="group.conversationId"
-          :agent-icon="group.agentIcon"
-          class="shrink-0"
-        />
-        <UInput
-          ref="renameInputRef"
-          v-model="renameDraft"
-          size="xs"
-          aria-label="Rename chat"
-          data-agent-run-rename-input
-          class="flex-1 min-w-0"
-          @keydown.enter.prevent="commitRename"
-          @keydown.escape.prevent="cancelRename"
-          @blur="commitRename"
-        />
-      </div>
-
-      <button
-        v-else
-        type="button"
-        class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        @click="focusConversation"
-      >
-        <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
-        <span class="w-full flex items-center gap-2 min-w-0">
+      <div class="flex items-start gap-1">
+        <div
+          v-if="renaming"
+          class="flex-1 min-w-0 flex items-center gap-2 py-0.5"
+          @click.stop
+          @dragstart.stop.prevent
+        >
           <AgentRunIcon
             :conversation-id="group.conversationId"
             :agent-icon="group.agentIcon"
             class="shrink-0"
           />
-          <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
-            {{ group.title }}
-          </span>
-          <!-- WS57-5: Needs input rows surface their parent group as a pill. -->
-          <ChatGroupPill
-            v-if="showGroupPill && resolvedChatGroup"
-            :group="resolvedChatGroup"
-            class="shrink-0"
+          <UInput
+            ref="renameInputRef"
+            v-model="renameDraft"
+            size="xs"
+            aria-label="Rename chat"
+            data-agent-run-rename-input
+            class="flex-1 min-w-0"
+            @keydown.enter.prevent="commitRename"
+            @keydown.escape.prevent="cancelRename"
+            @blur="commitRename"
           />
-          <!-- WS20-3: this conversation is cold-loading from the DB -->
-          <UTooltip
-            v-if="isHydrating || isDiscarding"
-            :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
-          >
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="size-3.5 shrink-0 animate-spin text-muted"
-            />
-          </UTooltip>
-          <!-- D5: only states that need attention earn a text pill. -->
-          <UBadge
-            v-if="attention"
-            :label="attention.label"
-            :icon="attention.icon"
-            :color="attention.color"
-            variant="subtle"
-            size="sm"
-            class="shrink-0"
-          />
-          <!-- D5: role=img folds the label into the button's accessible name, so
-               the status is announced at every width without a separate tab stop. -->
-          <UTooltip :text="statusLabel">
-            <span
-              role="img"
-              :aria-label="`Status: ${statusLabel}`"
-              class="size-1.5 rounded-full shrink-0"
-              :class="statusDotClass"
-            />
-          </UTooltip>
-          <UTooltip
-            v-if="!isLive && lastActivity"
-            :text="lastActivityExact"
-          >
-            <span class="shrink-0 text-xs text-dimmed tabular-nums">{{ lastActivity }}</span>
-          </UTooltip>
-        </span>
+        </div>
 
-        <!-- Line 2 (Needs input and Running only): model · duration · cost · branch.
-             The model truncates first, then the branch. -->
-        <span
-          v-if="isLive"
-          class="w-full flex items-center gap-2 pl-7 text-xs text-muted min-w-0"
+        <button
+          v-else
+          type="button"
+          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          @click="focusConversation"
         >
-          <UTooltip
-            v-if="primaryModel"
-            :text="group.models.join(', ')"
-            :disabled="extraModels === 0"
-          >
-            <span class="min-w-0 shrink-999 truncate font-mono text-dimmed">
-              {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
-            </span>
-          </UTooltip>
-          <span class="shrink-0 tabular-nums">{{ duration }}</span>
-          <UTooltip
-            v-if="group.costUsd > 0"
-            :text="`Session cost ${exactCost}`"
-          >
-            <span class="shrink-0 tabular-nums">{{ compactCost }}</span>
-          </UTooltip>
-          <span
-            v-if="group.branch"
-            class="min-w-0 flex items-center gap-1"
-          >
-            <UIcon
-              name="i-lucide-git-branch"
-              class="size-3.5 shrink-0"
+          <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
+          <span class="w-full flex items-center gap-2 min-w-0">
+            <AgentRunIcon
+              :conversation-id="group.conversationId"
+              :agent-icon="group.agentIcon"
+              class="shrink-0"
             />
-            <span class="truncate font-mono">{{ group.branch }}</span>
+            <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
+              {{ group.title }}
+            </span>
+            <!-- WS57-5: Needs input rows surface their parent group as a pill. -->
+            <ChatGroupPill
+              v-if="showGroupPill && resolvedChatGroup"
+              :group="resolvedChatGroup"
+              class="shrink-0"
+            />
+            <!-- WS20-3: this conversation is cold-loading from the DB -->
+            <UTooltip
+              v-if="isHydrating || isDiscarding"
+              :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
+            >
+              <UIcon
+                name="i-lucide-loader-circle"
+                class="size-3.5 shrink-0 animate-spin text-muted"
+              />
+            </UTooltip>
+            <!-- D5: only states that need attention earn a text pill. -->
+            <UBadge
+              v-if="attention"
+              :label="attention.label"
+              :icon="attention.icon"
+              :color="attention.color"
+              variant="subtle"
+              size="sm"
+              class="shrink-0"
+            />
+            <!-- D5: role=img folds the label into the button's accessible name, so
+               the status is announced at every width without a separate tab stop. -->
+            <UTooltip :text="statusLabel">
+              <span
+                role="img"
+                :aria-label="`Status: ${statusLabel}`"
+                class="size-1.5 rounded-full shrink-0"
+                :class="statusDotClass"
+              />
+            </UTooltip>
+            <UTooltip
+              v-if="!isLive && lastActivity"
+              :text="lastActivityExact"
+            >
+              <span class="shrink-0 text-xs text-dimmed tabular-nums">{{ lastActivity }}</span>
+            </UTooltip>
           </span>
-        </span>
-      </button>
 
-      <AgentRunMenu
-        :group="group"
-        @rename="startRename"
-      />
-    </div>
+          <!-- Line 2 (Needs input and Running only): model · duration · cost · branch.
+             The model truncates first, then the branch. -->
+          <span
+            v-if="isLive"
+            class="w-full flex items-center gap-2 pl-7 text-xs text-muted min-w-0"
+          >
+            <UTooltip
+              v-if="primaryModel"
+              :text="group.models.join(', ')"
+              :disabled="extraModels === 0"
+            >
+              <span class="min-w-0 shrink-999 truncate font-mono text-dimmed">
+                {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
+              </span>
+            </UTooltip>
+            <span class="shrink-0 tabular-nums">{{ duration }}</span>
+            <UTooltip
+              v-if="group.costUsd > 0"
+              :text="`Session cost ${exactCost}`"
+            >
+              <span class="shrink-0 tabular-nums">{{ compactCost }}</span>
+            </UTooltip>
+            <span
+              v-if="group.branch"
+              class="min-w-0 flex items-center gap-1"
+            >
+              <UIcon
+                name="i-lucide-git-branch"
+                class="size-3.5 shrink-0"
+              />
+              <span class="truncate font-mono">{{ group.branch }}</span>
+            </span>
+          </span>
+        </button>
 
-    <!-- Line 3 (D10): subagents and background tasks fold into one summary chip.
+        <AgentRunMenu
+          ref="menuRef"
+          :group="group"
+          @rename="startRename"
+        />
+      </div>
+
+      <!-- Line 3 (D10): subagents and background tasks fold into one summary chip.
          Live rows show it while they have work; any row can open it from the
          menu. -->
-    <UCollapsible
-      v-if="showSummary"
-      v-model:open="expanded"
-      class="pl-5"
-    >
-      <UButton
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-        class="px-0.5 py-0.5 text-muted"
+      <UCollapsible
+        v-if="showSummary"
+        v-model:open="expanded"
+        class="pl-5"
       >
-        <AgentRunWorkSummary :parts="summary" />
-      </UButton>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="px-0.5 py-0.5 text-muted"
+        >
+          <AgentRunWorkSummary :parts="summary" />
+        </UButton>
 
-      <template #content>
-        <AgentRunWork
-          :group="group"
-          class="pt-0.5 pl-5"
-          @open-subagent="emit('open-subagent', $event)"
-        />
-      </template>
-    </UCollapsible>
-  </div>
+        <template #content>
+          <AgentRunWork
+            :group="group"
+            class="pt-0.5 pl-5"
+            @open-subagent="emit('open-subagent', $event)"
+          />
+        </template>
+      </UCollapsible>
+    </div>
+  </UContextMenu>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import type { ChatGroup } from '@shared/chatDb'
@@ -182,6 +191,8 @@ import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
 import AgentRunWorkSummary from './AgentRunWorkSummary.vue'
+
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   group: ConversationRunGroup
@@ -227,6 +238,15 @@ async function focusConversation(): Promise<void> {
 }
 
 // Inline chat rename: calls chatStore.renameConversation, which sets titleManuallySet = true.
+const menuRef = ref<{
+  menuItems: DropdownMenuItem[][]
+  handleCloseAutoFocus: (e: Event) => void
+} | null>(null)
+
+function handleContextCloseAutoFocus(e: Event): void {
+  menuRef.value?.handleCloseAutoFocus(e)
+}
+
 const renaming = ref(false)
 const renameDraft = ref('')
 const renameInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)

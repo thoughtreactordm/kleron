@@ -227,120 +227,129 @@
            only when it needs attention (D5). Line 2: whatever this row has
            that isn't a column. -->
       <template #conversation-cell="{ row }">
-        <div class="flex min-w-0 items-center gap-3.5">
-          <AgentRunWorkToggle
-            v-if="showBackgroundTasks"
-            variant="expander"
-            :conversation-id="row.original.conversationId"
-            class="-ml-1.5 -mr-2"
-          />
-          <UTooltip :text="RUN_STATUS_LABELS[row.original.status]">
-            <UChip
-              position="top-right"
-              size="sm"
-              :ui="{ base: statusDotClass(row.original.status) }"
-              class="shrink-0"
-            >
-              <AgentRunIcon
-                :conversation-id="row.original.conversationId"
-                :agent-icon="row.original.agentIcon"
-                :size="26"
-              />
-            </UChip>
-          </UTooltip>
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="flex min-w-0 items-center gap-2">
-              <span class="sr-only">Status: {{ RUN_STATUS_LABELS[row.original.status] }}.</span>
-              <UInput
-                v-if="renamingConvId === row.original.conversationId"
-                ref="renameInputRef"
-                v-model="renameDraft"
-                size="xs"
-                aria-label="Rename chat"
-                data-agent-run-rename-input
-                class="min-w-0 flex-1"
-                @click.stop
-                @keydown.enter.prevent="commitRename(row.original)"
-                @keydown.escape.prevent="cancelRename"
-                @blur="commitRename(row.original)"
-              />
-              <span
-                v-else
-                class="min-w-0 truncate type-item-title text-highlighted"
-              >
-                {{ row.original.title }}
-              </span>
-              <UBadge
-                v-if="attentionOf(row.original)"
-                v-bind="attentionOf(row.original)"
-                variant="subtle"
+        <UContextMenu
+          :items="menuRefs.get(row.original.conversationId)?.menuItems ?? []"
+          :modal="false"
+          :content="{
+            onCloseAutoFocus: (e: Event) =>
+              menuRefs.get(row.original.conversationId)?.handleCloseAutoFocus(e)
+          }"
+        >
+          <div class="flex min-w-0 items-center gap-3.5">
+            <AgentRunWorkToggle
+              v-if="showBackgroundTasks"
+              variant="expander"
+              :conversation-id="row.original.conversationId"
+              class="-ml-1.5 -mr-2"
+            />
+            <UTooltip :text="RUN_STATUS_LABELS[row.original.status]">
+              <UChip
+                position="top-right"
                 size="sm"
+                :ui="{ base: statusDotClass(row.original.status) }"
                 class="shrink-0"
-              />
-            </span>
-            <span class="flex min-w-0 items-center gap-3 empty:hidden">
-              <span
-                v-if="chatGroupOf(row.original.conversationId)"
-                class="shrink-0"
-                :class="inlineClass('group')"
               >
-                <ChatGroupPill :group="chatGroupOf(row.original.conversationId)!" />
-              </span>
-              <span
-                v-if="row.original.models.length"
-                class="min-w-0 shrink-999"
-                :class="inlineClass('models')"
-              >
-                <ReuseModels :group="row.original" />
-              </span>
-              <span
-                v-if="row.original.worktreeId && row.original.branch"
-                class="min-w-0"
-                :class="inlineClass('branch')"
-              >
-                <ReuseBranch :group="row.original" />
-              </span>
-              <AgentRunWorkToggle
-                v-if="showBackgroundTasks"
-                variant="inline"
-                :conversation-id="row.original.conversationId"
-                class="shrink-0"
-                :class="inlineClass('subagents')"
-              />
-              <!-- Inline, only a run that used tools or waited says so. -->
-              <span
-                v-if="row.original.toolCalls"
-                class="shrink-0"
-                :class="inlineClass('tools')"
-              >
-                <ReuseTools
-                  :group="row.original"
-                  inline
+                <AgentRunIcon
+                  :conversation-id="row.original.conversationId"
+                  :agent-icon="row.original.agentIcon"
+                  :size="26"
+                />
+              </UChip>
+            </UTooltip>
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span class="flex min-w-0 items-center gap-2">
+                <span class="sr-only">Status: {{ RUN_STATUS_LABELS[row.original.status] }}.</span>
+                <UInput
+                  v-if="renamingConvId === row.original.conversationId"
+                  ref="renameInputRef"
+                  v-model="renameDraft"
+                  size="xs"
+                  aria-label="Rename chat"
+                  data-agent-run-rename-input
+                  class="min-w-0 flex-1"
+                  @click.stop
+                  @keydown.enter.prevent="commitRename(row.original)"
+                  @keydown.escape.prevent="cancelRename"
+                  @blur="commitRename(row.original)"
+                />
+                <span
+                  v-else
+                  class="min-w-0 truncate type-item-title text-highlighted"
+                >
+                  {{ row.original.title }}
+                </span>
+                <UBadge
+                  v-if="attentionOf(row.original)"
+                  v-bind="attentionOf(row.original)"
+                  variant="subtle"
+                  size="sm"
+                  class="shrink-0"
                 />
               </span>
-              <span
-                v-if="timeOf(row.original).waiting"
-                class="shrink-0"
-                :class="inlineClass('waiting')"
-              >
-                <ReuseWaiting
-                  :group="row.original"
-                  inline
+              <span class="flex min-w-0 items-center gap-3 empty:hidden">
+                <span
+                  v-if="chatGroupOf(row.original.conversationId)"
+                  class="shrink-0"
+                  :class="inlineClass('group')"
+                >
+                  <ChatGroupPill :group="chatGroupOf(row.original.conversationId)!" />
+                </span>
+                <span
+                  v-if="row.original.models.length"
+                  class="min-w-0 shrink-999"
+                  :class="inlineClass('models')"
+                >
+                  <ReuseModels :group="row.original" />
+                </span>
+                <span
+                  v-if="row.original.worktreeId && row.original.branch"
+                  class="min-w-0"
+                  :class="inlineClass('branch')"
+                >
+                  <ReuseBranch :group="row.original" />
+                </span>
+                <AgentRunWorkToggle
+                  v-if="showBackgroundTasks"
+                  variant="inline"
+                  :conversation-id="row.original.conversationId"
+                  class="shrink-0"
+                  :class="inlineClass('subagents')"
                 />
+                <!-- Inline, only a run that used tools or waited says so. -->
+                <span
+                  v-if="row.original.toolCalls"
+                  class="shrink-0"
+                  :class="inlineClass('tools')"
+                >
+                  <ReuseTools
+                    :group="row.original"
+                    inline
+                  />
+                </span>
+                <span
+                  v-if="timeOf(row.original).waiting"
+                  class="shrink-0"
+                  :class="inlineClass('waiting')"
+                >
+                  <ReuseWaiting
+                    :group="row.original"
+                    inline
+                  />
+                </span>
+                <span
+                  v-if="churnSummary(row.original)?.files"
+                  class="shrink-0"
+                  :class="inlineClass('changes')"
+                >
+                  <ReuseChanges
+                    :group="row.original"
+                    inline
+                  />
+                </span>
               </span>
-              <span
-                v-if="churnSummary(row.original)?.files"
-                class="shrink-0"
-                :class="inlineClass('changes')"
-              >
-                <ReuseChanges
-                  :group="row.original"
-                  inline
-                />
-              </span>
-            </span>
+            </div>
           </div>
-        </div>
+        </UContextMenu>
       </template>
 
       <template #group-cell="{ row }">
@@ -452,6 +461,7 @@
           @click.stop
         >
           <AgentRunMenu
+            :ref="(el) => setMenuRef(row.original.conversationId, el)"
             :group="row.original"
             @rename="startRename(row.original)"
           />
@@ -545,7 +555,15 @@ const rowLimit = ref(TABLE_PAGE_SIZE)
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, watch, watchEffect } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  reactive,
+  shallowReactive,
+  watch,
+  watchEffect
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import { createReusableTemplate } from '@vueuse/core'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
@@ -994,6 +1012,20 @@ async function focusConversation(group: ConversationRunGroup): Promise<void> {
 }
 
 // Inline chat rename: persists via chatStore.renameConversation (sets titleManuallySet = true).
+interface AgentRunMenuExposed {
+  menuItems: DropdownMenuItem[][]
+  handleCloseAutoFocus: (e: Event) => void
+}
+const menuRefs = shallowReactive(new Map<string, AgentRunMenuExposed>())
+
+function setMenuRef(conversationId: string, el: unknown): void {
+  if (el && typeof el === 'object' && 'menuItems' in el) {
+    menuRefs.set(conversationId, el as AgentRunMenuExposed)
+  } else {
+    menuRefs.delete(conversationId)
+  }
+}
+
 const renamingConvId = ref<string | null>(null)
 const renameDraft = ref('')
 const renameInputRef = ref<

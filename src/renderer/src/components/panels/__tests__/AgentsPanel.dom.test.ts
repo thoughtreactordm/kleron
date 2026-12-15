@@ -440,6 +440,41 @@ describe('AgentsPanel 3.0', () => {
 
     expect(renameConversation).toHaveBeenCalledWith('c-ren', 'My custom chat')
   })
+
+  it('opens the chat options menu on right-click and supports Rename from the context menu', async () => {
+    chatGroups.value = [makeGroup({ id: 'grp-1', name: 'UI', collapsed: false })]
+    conversations.value = [makeConv({ id: 'c-ctx', title: 'Context Chat', groupId: null })]
+    runningGroups.value = [
+      makeRunGroup({ conversationId: 'c-ctx', title: 'Context Chat', status: 'running' })
+    ]
+
+    ;({ wrapper } = mountInApp(AgentsPanel))
+    await settle()
+
+    const row = wrapper.find('[data-agent-run-row][data-conversation-id="c-ctx"]')
+    await row.trigger('contextmenu')
+    await settle()
+
+    const items = Array.from(document.body.querySelectorAll('[role="menuitem"]'))
+    const labels = items.map((el) => el.textContent?.trim() ?? '')
+    expect(labels.some((l) => l.includes('Open chat'))).toBe(true)
+    expect(labels.some((l) => l.includes('Rename'))).toBe(true)
+    expect(labels.some((l) => l.includes('Move to group'))).toBe(true)
+
+    const renameItem = items.find((el) => el.textContent?.includes('Rename')) as
+      HTMLElement | undefined
+    expect(renameItem).toBeDefined()
+    renameItem!.click()
+    await settle()
+
+    const input = wrapper.find('input[data-agent-run-rename-input]')
+    expect(input.exists()).toBe(true)
+    await input.setValue('Renamed via right click')
+    await input.trigger('keydown.enter')
+    await settle()
+
+    expect(renameConversation).toHaveBeenCalledWith('c-ctx', 'Renamed via right click')
+  })
 })
 
 describe('AgentRunTable Group column', () => {

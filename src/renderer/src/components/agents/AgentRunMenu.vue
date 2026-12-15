@@ -187,4 +187,6 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   }
   return groups
 })
+
+defineExpose({ menuItems, handleCloseAutoFocus })
 </script>
