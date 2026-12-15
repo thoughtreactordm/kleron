@@ -73,7 +73,9 @@ function applyHighlighting(
     // @shikijs/markdown-it 4.6 types its plugin against a nested markdown-it 15
     // while this app types renderers with @types/markdown-it 14. The plugin API
     // is the same at runtime, so only the structural type is bridged here.
-    renderer.use(fromHighlighter(highlighter, { theme }) as Parameters<MarkdownIt['use']>[0])
+    renderer.use(
+      fromHighlighter(highlighter, { theme }) as unknown as Parameters<MarkdownIt['use']>[0]
+    )
     // Grammars load on demand (utils/shiki.ts): a fence whose grammar is not
     // loaded yet renders plain and starts the load; `trackGrammars` re-renders
     // it once the grammar lands. Unknown languages stay plain, never throwing
