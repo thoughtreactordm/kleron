@@ -18,6 +18,8 @@
 // for its native `invoke_subagent` tool, so Antigravity's `force` steers away
 // from it by instruction only, without the (false) "disabled" claim.
 
+import fs from 'fs'
+import path from 'path'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 import type { RoutingProfileSummary } from '../../../shared/delegate/route'
 
@@ -41,6 +43,64 @@ export interface DelegatorGuidanceOptions {
    * lists them so the agent can pass `profile`; one (or none) adds nothing.
    */
   routingProfiles?: RoutingProfileSummary[]
+  /** Optional wiki doc name (verified to exist on disk when wiki is enabled). */
+  playbookWikiDoc?: string
+}
+
+/** Normalize a configured wiki doc name (trim, POSIX slashes, strip `.md`), returning null if empty or unsafe. */
+export function normalizePlaybookWikiDoc(raw: string | undefined): string | null {
+  const trimmed = (raw ?? '').trim().replace(/\\/g, '/').replace(/\.md$/i, '')
+  if (
+    !trimmed ||
+    trimmed.includes('\0') ||
+    trimmed.startsWith('/') ||
+    /^[A-Za-z]:/.test(trimmed) ||
+    path.isAbsolute(trimmed)
+  ) {
+    return null
+  }
+  const segments = trimmed.split('/')
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null
+  return segments.join('/')
+}
+
+export function delegationPlaybookGuidance(docName: string): string {
+  return (
+    `This project has a delegation playbook in the wiki ("${docName}"). ` +
+    `Before dispatching kleron_delegate jobs, read it with kleron_wiki_read({ name: "${docName}" }) ` +
+    'and follow its rules.'
+  )
+}
+
+/**
+ * True when `.kleron/wiki/<docName>.md` exists under any of the candidate
+ * project roots (also checking the parent repo of a `.claude/worktrees/<name>`
+ * isolation worktree). Synchronous so `sessionSteer` stays sync.
+ */
+export function delegationPlaybookExists(
+  rawDocName: string | undefined,
+  roots: readonly (string | undefined)[]
+): boolean {
+  const docName = normalizePlaybookWikiDoc(rawDocName)
+  if (!docName) return false
+  const segments = docName.split('/')
+  const relFile = [...segments.slice(0, -1), `${segments[segments.length - 1]}.md`]
+  const candidates = new Set<string>()
+  for (const root of roots) {
+    if (!root) continue
+    const clean = root.replace(/[\\/]+$/, '') || root
+    candidates.add(clean)
+    const wt = clean.match(/^(.*)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/)
+    if (wt?.[1]) candidates.add(wt[1])
+  }
+  for (const root of candidates) {
+    try {
+      if (fs.existsSync(path.join(root, '.kleron', 'wiki', ...relFile))) return true
+    } catch {
+      // unreadable root — try next
+    }
+  }
+  return false
 }
 
 const ENCOURAGE_GUIDANCE =
@@ -126,11 +186,13 @@ export function delegatorGuidance(
         : opts.disabledNativeSubagentTool
           ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
           : FORCE_GUIDANCE_AVAILABLE
-  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN}`
+  const playbookDoc = normalizePlaybookWikiDoc(opts.playbookWikiDoc)
+  const playbookSuffix = playbookDoc ? ` ${delegationPlaybookGuidance(playbookDoc)}` : ''
+  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN}${playbookSuffix}`
   const profiles = opts.routingProfiles ?? []
   const steered =
     profiles.length > 1
       ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
       : `${base} ${ROUTER_GUIDANCE}`
-  return `${steered} ${WRITE_OPT_IN}`
+  return `${steered} ${WRITE_OPT_IN}${playbookSuffix}`
 }

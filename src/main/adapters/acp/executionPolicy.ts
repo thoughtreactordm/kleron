@@ -66,7 +66,8 @@ function confine(
     allow: false,
     reason:
       `Refused: ${resolved} is outside this chat's workspace (${describeRoots(roots)}). ` +
-      `Kleron only lets ${agent} read, write and run commands inside the workspace.`
+      `Kleron only lets ${agent} read, write and run commands inside the workspace. ` +
+      'Pin the file in chat, copy it into the workspace, or add its folder to the workspace to grant access.'
   }
 }
 

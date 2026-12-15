@@ -163,6 +163,24 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   /** Renderer broadcast for non-parser channels (`terminal:exit`). */
   broadcast(channel: string, payload: unknown): void
   turnTimeoutMs(): number
+  /** Suspend the turn inactivity watchdog while a tool call or background task is active. Defaults to true. */
+  suspendTimeoutDuringTools?(): boolean
+  /** Optional liveness check (e.g. growing on-disk task log) while a turn is in flight. */
+  activeWorkCheck?(ctx: {
+    conversationId: string
+    sessionId: string | undefined
+    cwd: string
+  }): boolean
+  /**
+   * Optional per-turn hook started once `sessionId` is known (e.g. Antigravity's
+   * task-log size watchdog). Return a cleanup callback invoked when the turn settles.
+   */
+  onTurnStart?(ctx: {
+    conversationId: string
+    sessionId: string
+    cwd: string
+    cancel(warning: string): void
+  }): (() => void) | void
   idleTimeoutMs(): number
   resolveCwd(cwd: string | undefined): string
   clientVersion(): string
@@ -181,7 +199,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     projectRoot?: string
   }): Promise<AcpMcpAttachment | null>
   /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
-  modeSteer?(cwd: string, conversationId: string): string | null
+  modeSteer?(cwd: string, conversationId: string, projectRoot?: string): string | null
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */

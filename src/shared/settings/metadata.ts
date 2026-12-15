@@ -1549,11 +1549,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'agents.delegator.assertiveness',
-    label: 'Claude Steer Strength',
+    label: 'Orchestrator Steer Strength',
     valueType: 'string',
     default: 'insist',
     description:
-      'How firmly a Claude orchestrator is told to use delegates. Force also disables native subagents.',
+      'How firmly orchestrators (Claude, Antigravity, Kiro) are steered to delegates. Force disables Claude subagents.',
+    group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.playbookWikiDoc',
+    label: 'Delegation Playbook Wiki Doc',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional project wiki doc (e.g. "delegation-playbook") orchestrators are told to read before delegating.',
     group: 'delegation'
   },
   {
@@ -2424,6 +2433,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 600_000,
     step: 10_000,
     description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
+    key: 'antigravity.suspendTimeoutDuringTools',
+    label: 'Keep Turn Alive During Running Tools',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pause the turn inactivity timeout while an Antigravity tool call or background task is running.',
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
+    key: 'antigravity.taskLogMaxMb',
+    label: 'Task Log Size Limit (MB)',
+    valueType: 'number',
+    default: 10,
+    min: 0,
+    max: 500,
+    step: 5,
+    description:
+      'Cancel a turn if an Antigravity task log exceeds this size in MB (guards SSD wear). 0 disables.',
     group: 'providers',
     item: 'antigravity'
   },
