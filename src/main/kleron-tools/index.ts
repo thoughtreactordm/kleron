@@ -51,6 +51,7 @@ import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from 
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
+import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
 import {
@@ -136,6 +137,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   widgetReload,
   widgetLogs,
   chatSearch,
+  chatGroupList,
+  chatGroupCreate,
+  chatGroupAssign,
   createArtifact,
   screenshotArtifact,
   // Hub chats only (spec-hub H31).
