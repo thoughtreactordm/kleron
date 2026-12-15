@@ -244,6 +244,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',
   'agents.delegator.assertiveness': 'insist',
+  'agents.delegator.playbookWikiDoc': '',
   'agents.delegator.allowBash': false,
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
   'agents.delegator.timeoutMinutes': 30,

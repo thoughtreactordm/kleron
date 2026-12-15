@@ -536,8 +536,14 @@ export interface SettingsSchema {
   'agents.delegator.enabled': boolean
   /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
   'agents.delegator.defaultDelegate': string
-  /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
+  /** How hard to steer orchestrators (Claude, Antigravity, Kiro) toward the delegate tools */
   'agents.delegator.assertiveness': DelegatorAssertiveness
+  /**
+   * Optional wiki document name (e.g. "delegation-playbook") containing local
+   * delegation rules. When set and present in the project wiki (and wiki is
+   * enabled), Kleron steers orchestrators to read it before delegating.
+   */
+  'agents.delegator.playbookWikiDoc': string
   /** What the user's Stop does to the conversation's running and queued delegate jobs */
   'agents.delegator.onStop': DelegateStopPolicy
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */

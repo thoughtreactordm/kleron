@@ -20,9 +20,8 @@ import {
 import { getWorkspaceSteer } from './projectState'
 import { sessionSteer } from '../kleron-tools/modeSteer'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
-import { delegatorGuidance } from './delegate/delegatorGuidance'
+import { currentDelegatorSteer } from './delegate/sessionDelegatorSteer'
 import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
-import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
 import {
   modeSkipsHost,
@@ -345,21 +344,16 @@ export class ClaudeStreamSessionService {
     const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
     if (workspaceSteer) steers.push(workspaceSteer)
     // Delegator: strength user-tunable via agents.delegator.assertiveness —
-    // `suggest` injects nothing, `force` also disables the native Task tool.
+    // `suggest` injects nothing (unless a wiki playbook is configured),
+    // `force` also disables the native Task tool.
     if (this.delegatorEnabled()) {
-      const level = this.delegatorAssertiveness()
-      if (level !== 'suggest') {
-        // 'Task' is only consulted at the 'force' rung (see delegatorGuidance) —
-        // passing it unconditionally keeps this call site simple.
-        steers.push(
-          delegatorGuidance(level, {
-            disabledNativeSubagentTool: 'Task',
-            routerEnabled: this.delegatorRouterEnabled(),
-            routingProfiles: this.delegatorRoutingProfiles()
-          })
-        )
-      }
-      if (level === 'force') args.push('--disallowedTools', 'Task')
+      const delegatorSteer = currentDelegatorSteer({
+        cwd,
+        projectRoot,
+        disabledNativeSubagentTool: 'Task'
+      })
+      if (delegatorSteer) steers.push(delegatorSteer)
+      if (this.delegatorAssertiveness() === 'force') args.push('--disallowedTools', 'Task')
     }
     // Preview self-review loop (WS18-5): standing instruction to verify
     // user-visible changes, only when agents may actually drive the preview
@@ -856,29 +850,6 @@ export class ClaudeStreamSessionService {
     } catch {
       // setting unreadable: the Delegator stays off
       return false
-    }
-  }
-
-  /** Whether delegator smart routing is on — adds the omit-`model` steer. */
-  private delegatorRouterEnabled(): boolean {
-    try {
-      return settingsService.get('agents.delegator.router.enabled') === true
-    } catch {
-      // setting unreadable: smart routing stays off
-      return false
-    }
-  }
-
-  /** The routing profiles the omit-`model` steer lists (empty when unreadable). */
-  private delegatorRoutingProfiles(): RoutingProfileSummary[] {
-    try {
-      return routingProfileSummaries(
-        settingsService.get('agents.delegator.router.profiles'),
-        settingsService.get('agents.delegator.router.activeProfile')
-      )
-    } catch {
-      // settings unreadable: no profiles to list
-      return []
     }
   }
 

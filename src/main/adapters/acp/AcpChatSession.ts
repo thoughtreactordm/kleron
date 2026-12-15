@@ -165,7 +165,7 @@ interface AcpTurn {
    * The tool whose request was just declined, until the agent shows anything
    * after it. Still set when the turn ends: the rejection ended it.
    */
-  declined: { toolCallId: string; label: string } | null
+  declined: { toolCallId: string; label: string; policyDenied?: boolean } | null
   done: Promise<void>
   resolveDone: () => void
 }
@@ -871,9 +871,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
         : undefined
     if (entry.turn && chosen?.kind.startsWith('reject')) {
       const title = params.toolCall.title?.trim()
+      const policyDenied =
+        entry.permissions.takePolicyDenial(params.toolCall.toolCallId) !== undefined
       entry.turn.declined = {
         toolCallId: params.toolCall.toolCallId,
-        label: title ? `“${title}”` : 'A permission request'
+        label: title ? `“${title}”` : 'A permission request',
+        ...(policyDenied ? { policyDenied: true } : {})
       }
     }
     return response
@@ -1200,7 +1203,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     prompt: ContentBlock[]
   ): ContentBlock[] {
     if (!link.mcp) return prompt
-    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId)
+    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId, entry.projectRoot)
     if (!steer || steer === entry.modeSteerSent) return prompt
     entry.modeSteerSent = steer
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]
@@ -1366,6 +1369,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   /** The card for a turn the agent ended because a request was declined (`rejectionEndsTurn`). */
   private declinedNotice(turn: AcpTurn, res: PromptResponse): string | undefined {
     if (!this.profile.rejectionEndsTurn || !turn.declined || res.stopReason !== 'end_turn') return
+    if (turn.declined.policyDenied) {
+      return (
+        `${turn.declined.label} was blocked by Kleron's workspace policy, so ${this.name} ended its turn. ` +
+        'Pin the file in chat, copy it into the workspace, or send a message to continue.'
+      )
+    }
     return (
       `${turn.declined.label} was declined, so ${this.name} ended its turn. ` +
       'Send a message to tell it what to do instead.'

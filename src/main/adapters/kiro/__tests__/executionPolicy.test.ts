@@ -72,6 +72,7 @@ describe('evaluateKiroExecution', () => {
     const decision = evaluateKiroExecution({ kind: 'write', path: `${ws}/../outside/x.txt` }, roots)
     expect(decision).toMatchObject({ allow: false })
     expect(!decision.allow && decision.reason).toContain(join(outside, 'x.txt'))
+    expect(!decision.allow && decision.reason).toMatch(/Pin the file in chat/i)
     expect(
       evaluateKiroExecution({ kind: 'read', path: `${ws}/sub/../a.txt` }, roots)
     ).toMatchObject({ allow: true, path: join(ws, 'a.txt') })

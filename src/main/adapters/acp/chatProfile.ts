@@ -199,7 +199,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     projectRoot?: string
   }): Promise<AcpMcpAttachment | null>
   /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
-  modeSteer?(cwd: string, conversationId: string): string | null
+  modeSteer?(cwd: string, conversationId: string, projectRoot?: string): string | null
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */

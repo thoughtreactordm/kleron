@@ -188,7 +188,12 @@ export const agyAcpChat = new AgyAcpChat({
     if (!hook) throw new Error("Antigravity's recipe has no tool hook")
     return { env: hook.env, close: hook.close }
   },
-  modeSteer: sessionSteer,
+  modeSteer: (cwd, conversationId, projectRoot) =>
+    sessionSteer(cwd, conversationId, {
+      projectRoot,
+      includeDelegator: true,
+      workspaceBoundary: true
+    }),
   onSessionEnd: (conversationId) => {
     disposeLogWatchdog(conversationId)
     releaseSessionMcp(conversationId)

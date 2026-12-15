@@ -1549,11 +1549,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'agents.delegator.assertiveness',
-    label: 'Claude Steer Strength',
+    label: 'Orchestrator Steer Strength',
     valueType: 'string',
     default: 'insist',
     description:
-      'How firmly a Claude orchestrator is told to use delegates. Force also disables native subagents.',
+      'How firmly orchestrators (Claude, Antigravity, Kiro) are steered to delegates. Force disables Claude subagents.',
+    group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.playbookWikiDoc',
+    label: 'Delegation Playbook Wiki Doc',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional project wiki doc (e.g. "delegation-playbook") orchestrators are told to read before delegating.',
     group: 'delegation'
   },
   {

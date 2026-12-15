@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { delegatorGuidance } from '../delegatorGuidance'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import {
+  delegationPlaybookExists,
+  delegationPlaybookGuidance,
+  delegatorGuidance,
+  normalizePlaybookWikiDoc
+} from '../delegatorGuidance'
 
 const WRITE_OPT_IN =
   "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
@@ -152,5 +160,57 @@ describe('delegatorGuidance — routing profiles', () => {
         ]
       })
     ).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN}`)
+  })
+})
+
+describe('delegatorGuidance — configurable wiki playbook', () => {
+  it('omitting or passing blank/unsafe playbookWikiDoc leaves output unchanged', () => {
+    expect(delegatorGuidance('insist', { playbookWikiDoc: '' })).toBe(
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+    )
+    expect(delegatorGuidance('insist', { playbookWikiDoc: '../secret' })).toBe(
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+    )
+    expect(normalizePlaybookWikiDoc('  delegation-playbook.md  ')).toBe('delegation-playbook')
+    expect(normalizePlaybookWikiDoc('notes\\delegation-playbook.md')).toBe(
+      'notes/delegation-playbook'
+    )
+    expect(normalizePlaybookWikiDoc('v1..v2')).toBe('v1..v2')
+    expect(normalizePlaybookWikiDoc('../escape')).toBeNull()
+    expect(normalizePlaybookWikiDoc('notes/../escape')).toBeNull()
+    expect(normalizePlaybookWikiDoc('/abs/path')).toBeNull()
+    expect(normalizePlaybookWikiDoc('C:\\evil\\doc')).toBeNull()
+    expect(normalizePlaybookWikiDoc('D:relative')).toBeNull()
+  })
+
+  it('appends playbook guidance when playbookWikiDoc is set', () => {
+    const text = delegatorGuidance('insist', { playbookWikiDoc: 'delegation-playbook.md' })
+    expect(text).toBe(
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${delegationPlaybookGuidance('delegation-playbook')}`
+    )
+  })
+
+  it('delegationPlaybookExists finds root, nested, and trailing-slash worktree docs', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-playbook-test-'))
+    try {
+      const wikiDir = path.join(tmp, '.kleron', 'wiki')
+      const nestedDir = path.join(wikiDir, 'notes')
+      fs.mkdirSync(nestedDir, { recursive: true })
+      fs.writeFileSync(path.join(wikiDir, 'delegation-playbook.md'), '# Playbook\n')
+      fs.writeFileSync(path.join(nestedDir, 'delegation-playbook.md'), '# Nested\n')
+      const worktreeCwd = path.join(tmp, '.claude', 'worktrees', 'feat-test')
+
+      expect(delegationPlaybookExists('delegation-playbook', [tmp])).toBe(true)
+      expect(delegationPlaybookExists('delegation-playbook.md', [worktreeCwd])).toBe(true)
+      expect(delegationPlaybookExists('delegation-playbook', [`${worktreeCwd}${path.sep}`])).toBe(
+        true
+      )
+      expect(delegationPlaybookExists('notes/delegation-playbook', [tmp])).toBe(true)
+      expect(delegationPlaybookExists('notes\\delegation-playbook.md', [tmp])).toBe(true)
+      expect(delegationPlaybookExists('missing-doc', [tmp])).toBe(false)
+      expect(delegationPlaybookExists('../escape', [tmp])).toBe(false)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })
