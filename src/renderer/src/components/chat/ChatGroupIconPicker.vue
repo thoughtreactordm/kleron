@@ -80,8 +80,9 @@
         <div class="flex items-center gap-2">
           <UInput
             v-model="customEmoji"
+            icon="i-lucide-search"
             size="sm"
-            placeholder="Type or paste any emoji…"
+            placeholder="Search or paste any emoji…"
             aria-label="Custom emoji"
             data-chat-group-emoji-input
             class="min-w-0 flex-1"
@@ -99,12 +100,13 @@
         </div>
 
         <div
+          v-if="filteredEmojis.length > 0"
           role="listbox"
           aria-label="Emojis"
           class="grid max-h-56 grid-cols-6 gap-1.5 overflow-y-auto p-1"
         >
           <UButton
-            v-for="item in CHAT_GROUP_EMOJIS"
+            v-for="item in filteredEmojis"
             :key="item.emoji"
             variant="ghost"
             :color="isEmojiSelected(item.emoji) ? 'primary' : 'neutral'"
@@ -124,6 +126,13 @@
             {{ item.emoji }}
           </UButton>
         </div>
+        <p
+          v-else
+          class="py-6 text-center text-xs text-dimmed"
+          data-chat-group-emoji-empty
+        >
+          No emojis match "{{ customEmoji.trim() }}" — click Use to apply directly.
+        </p>
       </div>
 
       <!-- Optional semantic color swatches -->
@@ -232,9 +241,9 @@ import type { TabsItem } from '@nuxt/ui'
 import type { ChatGroupColor, ChatGroupIconKind } from '@shared/chatDb'
 import {
   CHAT_GROUP_COLOR_OPTIONS,
-  CHAT_GROUP_EMOJIS,
   DEFAULT_CHAT_GROUP_ICON,
   chatGroupColorMeta,
+  filterChatGroupEmojis,
   filterChatGroupIcons,
   normalizeCustomEmoji
 } from '@renderer/utils/chatGroupPresentation'
@@ -307,6 +316,7 @@ watch(popoverOpen, (isOpen) => {
 })
 
 const filteredIcons = computed(() => filterChatGroupIcons(iconQuery.value))
+const filteredEmojis = computed(() => filterChatGroupEmojis(customEmoji.value))
 const normalizedCustomEmoji = computed(() => normalizeCustomEmoji(customEmoji.value))
 
 const colorMeta = computed(() => chatGroupColorMeta(props.color))
