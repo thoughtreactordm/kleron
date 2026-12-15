@@ -1003,6 +1003,12 @@ const WIKI_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-search'
   },
   {
+    id: 'wiki:open-scope-deck',
+    label: 'Open Wiki Scope Deck',
+    category: 'Wiki',
+    icon: 'i-lucide-compass'
+  },
+  {
     id: 'palette:wiki',
     label: 'Go to Wiki Doc…',
     category: 'Wiki',
@@ -1117,6 +1123,24 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     label: 'Close All Artifact Panels',
     category: 'Artifacts',
     icon: 'i-lucide-x'
+  },
+  {
+    id: 'artifact:open-scope-deck',
+    label: 'Open Artifacts Scope Deck',
+    category: 'Artifacts',
+    icon: 'i-lucide-compass'
+  },
+  {
+    id: 'editor:open-scope-deck',
+    label: 'Open Editor Scope Deck',
+    category: 'Editor',
+    icon: 'i-lucide-compass'
+  },
+  {
+    id: 'media:open-scope-deck',
+    label: 'Open Media Scope Deck',
+    category: 'Panels',
+    icon: 'i-lucide-compass'
   },
   {
     id: 'palette:artifact',
@@ -1532,6 +1556,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
+  'artifact:open-scope-deck': 'artifacts.openScopeDeck',
+  'editor:open-scope-deck': 'editor.openScopeDeck',
+  'media:open-scope-deck': 'media.openScopeDeck',
+  'wiki:open-scope-deck': 'wiki.openScopeDeck',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

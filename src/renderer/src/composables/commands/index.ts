@@ -17,6 +17,7 @@ import { useWikiCommands } from './useWikiCommands'
 import { useProseCommands } from './useProseCommands'
 import { useArtifactCommands } from './useArtifactCommands'
 import { useEditorCommands } from './useEditorCommands'
+import { useScopeDeckCommands } from './useScopeDeckCommands'
 import { useArtifactOpenHandlers, useProjectOpenHandler, useWikiOpenHandlers } from './openHandlers'
 
 /** Register every palette command and open handler. Call once, in the app's context. */
@@ -39,4 +40,5 @@ export function registerAppCommands(): void {
   useArtifactOpenHandlers()
   useProjectOpenHandler()
   useEditorCommands()
+  useScopeDeckCommands()
 }
