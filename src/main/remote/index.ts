@@ -83,7 +83,9 @@ let unsubscribe: (() => void) | null = null
 
 /** The gateway, created on first use so nothing starts at import time. */
 function instance(): RemoteGateway {
-  if (!gateway) gateway = new RemoteGateway(host)
+  // The dev server is an allowed origin only in a development build; a
+  // packaged desktop should not name one (review).
+  if (!gateway) gateway = new RemoteGateway(host, undefined, !app.isPackaged)
   return gateway
 }
 

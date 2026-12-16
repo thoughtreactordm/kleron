@@ -155,7 +155,7 @@ describe('the allowed sets are exactly these', () => {
   it('send and events', () => {
     // Empty on purpose: a device makes no fire-and-forget calls in R0. The
     // reason `diag:report` left is on REMOTE_SEND, and the dispatch rule that
-    // forced it is pinned in `src/main/remote/__tests__/gateway.test.ts`.
+    // forced it is pinned in `src/main/ipc/__tests__/eventlessDispatch.test.ts`.
     expect([...REMOTE_SEND]).toEqual([])
     expect([...REMOTE_EVENTS].sort()).toEqual(
       [

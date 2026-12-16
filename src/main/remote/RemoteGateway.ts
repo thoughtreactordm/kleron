@@ -70,7 +70,14 @@ const ALLOWED_ORIGINS: readonly string[] = [
   'capacitor://localhost',
   'ionic://localhost'
 ]
-/** Dev servers, allowed on loopback only: `npm run dev:remote` picks a port. */
+/**
+ * The dev server, which picks its own port (`npm run dev:remote`).
+ *
+ * Only honoured in a development build. A packaged desktop has no reason to
+ * name one, and naming it would give any page served on `http://localhost:*`
+ * on that machine read access to this gateway's answers — `POST /pair`
+ * included, which takes no token (review).
+ */
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
 
 /**
@@ -81,10 +88,10 @@ const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
  * block. Credentials are never allowed: the client sends a bearer token it
  * holds itself, and must not be able to rely on ambient ones.
  */
-function applyCors(req: IncomingMessage, res: ServerResponse): void {
+function applyCors(req: IncomingMessage, res: ServerResponse, allowDevOrigin: boolean): void {
   const origin = req.headers.origin
   if (typeof origin !== 'string') return
-  if (!ALLOWED_ORIGINS.includes(origin) && !DEV_ORIGIN.test(origin)) return
+  if (!ALLOWED_ORIGINS.includes(origin) && !(allowDevOrigin && DEV_ORIGIN.test(origin))) return
   res.setHeader('Access-Control-Allow-Origin', origin)
   // More than one origin can be allowed, so caches must key on which one asked.
   res.setHeader('Vary', 'Origin')
@@ -186,7 +193,13 @@ export class RemoteGateway {
 
   constructor(
     private readonly host: RemoteHost,
-    private readonly devices = new RemoteDeviceStore()
+    private readonly devices = new RemoteDeviceStore(),
+    /**
+     * Whether the dev server counts as an allowed origin. Passed in rather than
+     * read here, because this module imports no Electron — `index.ts` knows
+     * whether the app is packaged.
+     */
+    private readonly allowDevOrigin = false
   ) {}
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -220,7 +233,7 @@ export class RemoteGateway {
         // Before anything can answer, so a refusal carries them too: a browser
         // reads the status of a cross-origin response only if it is allowed to
         // read the response at all.
-        applyCors(req, res)
+        applyCors(req, res, this.allowDevOrigin)
         void this.route(req, res).catch((err: unknown) => {
           // A handler that throws must not take the server down.
           console.error('[remote] request failed', err)
@@ -515,9 +528,23 @@ export class RemoteGateway {
       // caller that set it by hand. Serve proxies under the tailnet hostname,
       // so a loopback `Host` means the request reached the port directly and
       // its identity header is its own invention.
+      //
+      // **Unverified assumption** (review, round 6): this holds only if Serve
+      // proxies with the original `Host` rather than rewriting it to the
+      // target. It was checked against the docs, not a live tailnet, and
+      // `pinTailnetUser` defaults on — so if Serve does rewrite it, every
+      // pinned device lands here. That is why this refusal says something
+      // different from the missing-header one above: a user who hits it can
+      // tell the two apart, and turning the setting off is the way out until
+      // R0-1 settles it on real hardware.
       if (isLoopbackHost(req)) {
         appendRemoteAudit({ deviceId: device.id, action: 'auth:direct-loopback', target: login })
-        return { error: 'Tailnet identity is required for this device', status: 403 }
+        return {
+          error:
+            'This request reached the desktop directly rather than over the tailnet. ' +
+            'If you are on the tailnet, turn off "Pin to tailnet user" in Settings › Remote.',
+          status: 403
+        }
       }
     }
     return { device }

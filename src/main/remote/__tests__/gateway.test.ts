@@ -72,7 +72,9 @@ beforeEach(async () => {
   worktrees = new Map()
   emit = () => {}
   devices = new RemoteDeviceStore(join(dir, 'devices.json'))
-  gateway = new RemoteGateway(makeHost(), devices)
+  // `true` is the dev build: `index.ts` passes `!app.isPackaged`. The packaged
+  // case gets its own gateway, below.
+  gateway = new RemoteGateway(makeHost(), devices, true)
   // Port 0 asks the OS for a free one, so parallel test files never collide.
   await gateway.start(0)
   port = gateway.status().port ?? 0
@@ -96,10 +98,18 @@ function url(path: string): string {
  * says, so the tailnet tests go through Node's own client.
  */
 function rawGet(path: string, headers: Record<string, string>): Promise<number> {
+  return rawRequest(path, headers).then((r) => r.status)
+}
+
+function rawRequest(
+  path: string,
+  headers: Record<string, string>
+): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, path, method: 'GET', headers }, (res) => {
-      res.resume()
-      res.on('end', () => resolve(res.statusCode ?? 0))
+      let body = ''
+      res.on('data', (chunk) => (body += chunk))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
     })
     req.on('error', reject)
     req.end()
@@ -309,6 +319,25 @@ describe('the tailnet pin', () => {
     expect(status).toBe(200)
   })
 
+  it('says something different for a direct request than a missing header', async () => {
+    // The loopback refusal rests on Serve preserving the original `Host`,
+    // which is checked against the docs and not yet against a live tailnet
+    // (R0-1). If that turns out to be wrong, every pinned device lands on this
+    // branch — so it has to be tellable apart from a missing header, and it
+    // has to name the way out (review, round 6).
+    const token = await pairAsTailnetUser()
+    const missing = await rawRequest('/session', { Authorization: `Bearer ${token}` })
+    const direct = await rawRequest('/session', {
+      Authorization: `Bearer ${token}`,
+      'Tailscale-User-Login': 'owner@example.com',
+      Host: `127.0.0.1:${port}`
+    })
+    expect(missing.status).toBe(403)
+    expect(direct.status).toBe(403)
+    expect(direct.body).not.toEqual(missing.body)
+    expect(direct.body).toMatch(/Pin to tailnet user/)
+  })
+
   it('leaves a device paired without a tailnet identity alone', async () => {
     const token = await pair('read')
     const res = await fetch(url('/session'), { headers: { Authorization: `Bearer ${token}` } })
@@ -348,6 +377,32 @@ describe('cross-origin access', () => {
       headers: { Origin: 'http://localhost:5174', 'Access-Control-Request-Method': 'POST' }
     })
     expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:5174')
+  })
+
+  it('refuses the dev server in a packaged build', async () => {
+    // `http://localhost:<anything>` is any local process with a browser engine,
+    // so the rule that lets `dev:remote` through must not ship (review, round
+    // 6). The gateway takes the flag rather than reading `app` itself, because
+    // it imports no Electron.
+    const packaged = new RemoteGateway(makeHost(), devices, false)
+    await packaged.start(0)
+    const at = `http://127.0.0.1:${packaged.status().port}/rpc`
+    try {
+      const dev = await fetch(at, {
+        method: 'OPTIONS',
+        headers: { Origin: 'http://localhost:5174', 'Access-Control-Request-Method': 'POST' }
+      })
+      expect(dev.headers.get('access-control-allow-origin')).toBeNull()
+
+      // The app's own origin still works, so this isn't CORS switched off.
+      const app = await fetch(at, {
+        method: 'OPTIONS',
+        headers: { Origin: CAPACITOR, 'Access-Control-Request-Method': 'POST' }
+      })
+      expect(app.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
+    } finally {
+      await packaged.stop('test over')
+    }
   })
 
   it('names the origin rather than reflecting any, and varies on it', async () => {

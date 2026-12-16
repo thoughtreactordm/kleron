@@ -158,14 +158,21 @@ const REFUSED = new Set(['squad:avatar-renders', 'space:get', 'fs:readFile'])
  * have been blocked by the browser on every call. Matching the gateway is what
  * stops that happening again; the gateway's own list is covered by tests in
  * `src/main/remote/__tests__/gateway.test.ts`.
+ *
+ * `DEV_ORIGIN` is behind a flag here for the same reason it is in the gateway
+ * (review, round 6): the real one takes `!app.isPackaged`, so it allows
+ * `http://localhost:<port>` in `dev:remote` and nothing like it in a shipped
+ * build. This smoke serves the bundle from exactly such an origin, so it is a
+ * dev run by definition — the flag is on, and spelled out rather than implied.
  */
 const ALLOWED_ORIGINS = ['https://localhost', 'capacitor://localhost', 'ionic://localhost']
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
+const ALLOW_DEV_ORIGIN = true
 
 function corsFor(req) {
   const origin = req.headers.origin
   if (typeof origin !== 'string') return {}
-  if (!ALLOWED_ORIGINS.includes(origin) && !DEV_ORIGIN.test(origin)) return {}
+  if (!ALLOWED_ORIGINS.includes(origin) && !(ALLOW_DEV_ORIGIN && DEV_ORIGIN.test(origin))) return {}
   return {
     'Access-Control-Allow-Origin': origin,
     Vary: 'Origin',
