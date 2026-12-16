@@ -203,7 +203,7 @@
 
           <template #chevron-cell="{ row }">
             <UIcon
-              v-if="drill"
+              v-if="drill && drillable(row.original)"
               :name="drillIcon?.(row.original) ?? 'i-lucide-chevron-right'"
               class="size-4 text-dimmed transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-muted"
             />
@@ -266,7 +266,11 @@ const props = withDefaults(
     expandable?: (item: T) => boolean
     /** Rows open a page (emit `open`) instead of expanding in place. */
     drill?: boolean
+    /** Which rows open a page when `drill` is true (defaults to all rows). */
+    drillable?: (item: T) => boolean
     drillIcon?: (item: T) => string
+    /** Extra classes on a row's `<tr>` (e.g. drag-and-drop highlight). */
+    rowClass?: (item: T, index: number) => string
     /** A row to glow briefly: the one a drill page just came back from (SettingsDrill). */
     glow?: string | null
     /** What the filter matches on. */
@@ -286,7 +290,9 @@ const props = withDefaults(
     title: undefined,
     description: undefined,
     expandable: () => false,
+    drillable: () => true,
     drillIcon: undefined,
+    rowClass: undefined,
     glow: null,
     searchText: (i: InventoryItem) => i.id,
     refreshLabel: undefined,
@@ -338,9 +344,14 @@ const meta: TableProps<T>['meta'] = {
   class: {
     tr: (row) =>
       [
-        props.drill || props.expandable(row.original) ? 'cursor-pointer hover:bg-elevated/50' : '',
-        glowClass(row.original.id)
-      ].join(' ')
+        (props.drill && props.drillable(row.original)) || props.expandable(row.original)
+          ? 'cursor-pointer hover:bg-elevated/50'
+          : '',
+        glowClass(row.original.id),
+        props.rowClass?.(row.original, row.index) ?? ''
+      ]
+        .filter(Boolean)
+        .join(' ')
   }
 }
 
@@ -362,6 +373,7 @@ function cellSlots(): string[] {
 // UTable ignores clicks on buttons, inputs and links, so a row's control never toggles it,
 // and the expanded panel is its own row, so clicks inside it don't either.
 function onSelect(_e: Event, row: TableRow<T>): void {
+  if (props.drill && !props.drillable(row.original)) return
   list.select(row.original)
 }
 
