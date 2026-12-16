@@ -86,7 +86,7 @@ const motion = computed(() =>
     : 'transition-[scale,opacity,margin-bottom]'
 )
 const collapsed = computed(() =>
-  props.horizontal ? 'scale-0 opacity-0 -me-[46px]' : 'scale-0 opacity-0 -mb-[46px]'
+  props.horizontal ? 'scale-0 opacity-0 -me-[58px]' : 'scale-0 opacity-0 -mb-[58px]'
 )
 
 const resuming = ref(false)

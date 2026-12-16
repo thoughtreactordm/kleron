@@ -33,11 +33,14 @@
           :aria-current="current ? 'page' : undefined"
           color="neutral"
           variant="ghost"
-          class="size-10 justify-center rounded-lg p-0 text-sm"
+          class="size-12 justify-center rounded-xl p-0 text-base"
           :class="[tileClass, tabClass]"
           @click="emit('select')"
         >
-          <SpaceMark :space="space" />
+          <SpaceMark
+            :space="space"
+            size="lg"
+          />
         </UButton>
       </template>
     </SpacePeekPopover>
