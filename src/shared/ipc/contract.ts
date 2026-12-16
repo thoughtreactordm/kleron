@@ -271,6 +271,7 @@ import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../
 
 export interface IpcInvokeMap {
   // system
+  'platform:userDirs': () => UserDirs
   'dialog:openFolder': (opts?: { title?: string; defaultPath?: string }) => string | null
   'shell:openExternal': (url: string) => void
   'clipboard:writeText': (text: string) => boolean
@@ -1226,6 +1227,13 @@ export interface IpcEventMap {
   'popout:closed': (panelId: string) => void
   'popout:dockBack': (panelId: string, params?: Record<string, unknown>) => void
   'popout:dispatch': (payload: PopoutDispatch) => void
+}
+
+/** The user's own directories, for expanding home-relative paths (WS31-9). */
+export interface UserDirs {
+  home: string
+  appData: string
+  localAppData: string
 }
 
 export interface IpcSendSyncMap {
