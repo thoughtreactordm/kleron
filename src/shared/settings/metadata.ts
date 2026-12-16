@@ -1245,6 +1245,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { min: 'nimble' }
   },
   {
+    key: 'chat.showGroupIconOnTabs',
+    label: 'Show Group Icon on Tabs',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Display a chat group's icon and subtle color tint on open chat tabs from that group.",
+    group: 'chat',
+    tier: { min: 'lite' }
+  },
+  {
     key: 'chat.allowFafo',
     label: 'Allow FAFO',
     valueType: 'boolean',

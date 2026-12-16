@@ -47,6 +47,17 @@ export function createChatGroups(c: ChatGroupsContext) {
     return scope === 'hub' ? hubConversations.value : conversations.value
   }
 
+  /** Resolve the ChatGroup a conversation belongs to (space or Hub), or null when ungrouped. */
+  function groupForConversation(conversationId: string | null): ChatGroup | null {
+    const groupId = summaryOf(conversationId)?.groupId
+    if (!groupId) return null
+    return (
+      chatGroups.value.find((g) => g.id === groupId) ??
+      hubChatGroups.value.find((g) => g.id === groupId) ??
+      null
+    )
+  }
+
   /**
    * Conversations belonging to `groupId` (or Ungrouped when `groupId === null`),
    * sorted with pinned conversations first, then most recently updated
@@ -220,6 +231,7 @@ export function createChatGroups(c: ChatGroupsContext) {
   return {
     groupsLoading,
     conversationsInGroup,
+    groupForConversation,
     loadGroups,
     createGroup,
     updateGroup,

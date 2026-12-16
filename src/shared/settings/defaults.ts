@@ -206,6 +206,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.tools.autoExpandMode': 'active-only',
   'chat.tools.maxVisibleCalls': 4,
   'chat.allowMultipleChats': true,
+  'chat.showGroupIconOnTabs': true,
   'chat.allowFafo': true,
   'chat.showEffortPicker': true,
   'chat.effortCeiling': 'unlimited',

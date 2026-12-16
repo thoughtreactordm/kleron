@@ -462,6 +462,8 @@ export interface SettingsSchema {
   'chat.tools.maxVisibleCalls': number
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean
+  /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
+  'chat.showGroupIconOnTabs': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
