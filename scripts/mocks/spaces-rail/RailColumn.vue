@@ -239,19 +239,19 @@
               </p>
             </div>
             <div class="mt-auto space-y-1.5 rounded-lg border border-dashed border-default p-2.5">
-              <div class="flex items-center justify-between">
-                <span class="text-dimmed">Strip width</span>
-                <span class="font-mono text-default">{{ variant.railWidthPx }}px</span>
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-dimmed">Strip width</span>
+                <span class="shrink-0 font-mono text-default">{{ variant.railWidthPx }}px</span>
               </div>
-              <div class="flex items-center justify-between">
-                <span class="text-dimmed">Dockview edge rail</span>
-                <span class="font-mono text-default">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-dimmed">Dockview rail</span>
+                <span class="shrink-0 font-mono text-default">
                   {{ showDockviewRail ? `${DOCKVIEW_COLLAPSED_RAIL_PX}px` : '0px' }}
                 </span>
               </div>
-              <div class="flex items-center justify-between border-t border-default pt-1.5">
-                <span class="text-dimmed">Avatar</span>
-                <span class="font-mono text-default">
+              <div class="flex items-center justify-between gap-2 border-t border-default pt-1.5">
+                <span class="truncate text-dimmed">Avatar</span>
+                <span class="shrink-0 font-mono text-default">
                   {{ variant.avatarSize }}px
                   {{ variant.avatarBadge === false ? 'portrait' : 'badge' }}
                 </span>
