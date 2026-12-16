@@ -48,9 +48,9 @@
         class="relative z-20 flex h-[2.2rem] shrink-0 items-center bg-canvas"
         :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
       >
-        <!-- Logo cell: fixed X position (never jumps horizontally when toggling the strip) -->
+        <!-- Logo cell: fixed X position; when drop mode is on, Logo pins its top at y=6px and scales cleanly from origin-top (32px open <-> 24px hidden) -->
         <div
-          class="flex shrink-0 items-center justify-center"
+          class="flex h-full shrink-0 items-center justify-center"
           :class="[logoCellClass, showGuides && 'ring-1 ring-inset ring-primary/40']"
         >
           <UTooltip
@@ -61,14 +61,19 @@
               color="neutral"
               variant="link"
               aria-label="Spaces"
-              class="size-9 justify-center rounded-lg p-0 text-primary transition-transform duration-200 ease-out hover:text-primary active:text-primary"
-              :style="logoTransformStyle"
+              class="h-full w-9 justify-center rounded-lg p-0 text-primary hover:text-primary active:text-primary"
+              :class="logoDrop ? 'items-start pt-[6px]' : 'items-center'"
               @click="stripOpen = !stripOpen"
             >
-              <Logo
-                :width="logoSize"
-                :height="logoSize"
-              />
+              <span
+                class="flex origin-top transition-transform duration-200 ease-out will-change-transform"
+                :style="logoTransformStyle"
+              >
+                <Logo
+                  :width="logoSize"
+                  :height="logoSize"
+                />
+              </span>
             </UButton>
           </UTooltip>
         </div>
@@ -420,10 +425,13 @@ const pinnedPeekId = ref<string | null>(null)
 
 const isDropped = computed(() => props.logoDrop && stripOpen.value)
 
-/** Pure vertical +6px settle when open, 0px when hidden — no scale morph, no horizontal shift. */
+/** Top-anchored scale (origin-top at y=6px): expands cleanly downward into the strip when open
+ *  (e.g. 32px -> y=6..38px) and contracts cleanly to 24px (y=6..30px, centered in 35.2px) when hidden. */
 const logoTransformStyle = computed(() => {
   if (!props.logoDrop) return undefined
-  return { transform: stripOpen.value ? 'translateY(6px)' : 'translateY(0px)' }
+  if (stripOpen.value) return { transform: 'scale(1)' }
+  const tuckedScale = Math.min(1, Number((24 / props.logoSize).toFixed(4)))
+  return { transform: `scale(${tuckedScale})` }
 })
 
 const logoCellClass = computed(() =>
