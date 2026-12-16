@@ -10,7 +10,8 @@ import {
   resolvePosixExecutable,
   canRunExecutable,
   clearExecutableCache,
-  resolveSpawnTarget
+  resolveSpawnTarget,
+  wellKnownExecutableDirs
 } from '../executable'
 
 vi.mock('child_process', async (importOriginal) => {
@@ -290,6 +291,64 @@ describe('platform/executable', () => {
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it("unwraps a PowerShell-launcher cmd shim (Muse's muse.cmd) on Windows", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-ps1-test-'))
+    const shim = path.join(tmpDir, 'muse.cmd')
+    fs.writeFileSync(
+      shim,
+      '@echo off\r\nsetlocal\r\n"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0.muse-launcher.ps1" %*\r\nexit /b %ERRORLEVEL%\r\n'
+    )
+    fs.writeFileSync(path.join(tmpDir, '.muse-launcher.ps1'), '')
+
+    try {
+      const args = ['acp']
+      const target = resolveSpawnTarget(shim, args)
+      if (process.platform === 'win32') {
+        expect(target.command.toLowerCase()).toMatch(/powershell(\.exe)?$/)
+        expect(target.args).toEqual([
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          path.join(tmpDir, '.muse-launcher.ps1'),
+          ...args
+        ])
+      } else {
+        expect(target).toEqual({ command: shim, args })
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('lists Muse install dirs from the environment, and none for other commands', () => {
+    const prev = {
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      APPDATA: process.env.APPDATA,
+      USERPROFILE: process.env.USERPROFILE
+    }
+    process.env.LOCALAPPDATA = 'C:\\Users\\test\\AppData\\Local'
+    process.env.APPDATA = 'C:\\Users\\test\\AppData\\Roaming'
+    process.env.USERPROFILE = 'C:\\Users\\test'
+    try {
+      const dirs = wellKnownExecutableDirs('muse')
+      // path.join expectations (not literals) so this passes on POSIX too,
+      // where joining a Windows-style base yields mixed separators.
+      expect(dirs).toContain(path.join('C:\\Users\\test\\AppData\\Local', 'Programs', 'muse'))
+      expect(dirs).toContain(path.join('C:\\Users\\test\\AppData\\Roaming', 'npm'))
+      expect(dirs).toContain(path.join('C:\\Users\\test', 'scoop', 'shims'))
+      expect(dirs).toContain(path.join(os.homedir(), '.local', 'bin'))
+      // The chocolatey home is Windows-only and must not be probed on POSIX.
+      expect(dirs.includes('C:\\ProgramData\\chocolatey\\bin')).toBe(process.platform === 'win32')
+      expect(wellKnownExecutableDirs('claude')).toEqual([])
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
     }
   })
 
