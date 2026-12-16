@@ -10,7 +10,7 @@ import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
-import { diagEvent } from '@renderer/diagnostics/install'
+import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 
 /**
  * Worktree metadata persistence (WS19-13, WS31-1). A worktree belongs to one
@@ -326,8 +326,13 @@ export const useWorktreesStore = defineStore('worktrees', {
      * - Persisted records git no longer tracks (merged / discarded) are dropped.
      */
     async hydrate(): Promise<void> {
+      // WS31-10: a named startup span, so perf bursts can attribute time here.
+      const endHydrateSpan = startStartupSpan('worktrees.hydrate')
       const folderPaths = folderPathList()
-      if (folderPaths.length === 0) return
+      if (folderPaths.length === 0) {
+        endHydrateSpan({ folders: 0, worktrees: 0 })
+        return
+      }
 
       await this.migrateLegacyRecords()
       const reconciled: WorktreeInfo[] = []
@@ -371,6 +376,7 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
 
       this.worktrees = reconciled
+      endHydrateSpan({ folders: folderPaths.length, worktrees: reconciled.length })
       // Chats kept for later show a pending badge in the sidebar (WS24-13).
       void this.refreshAllConversationChanges()
     },

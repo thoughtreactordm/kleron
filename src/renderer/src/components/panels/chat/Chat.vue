@@ -687,6 +687,12 @@
   </div>
 </template>
 
+<script lang="ts">
+// WS31-10: record `chat.mount` only once during initial startup so later chat
+// panel mounts do not evict cold-startup spans from the 32-entry ring buffer.
+let firstChatMountSpanRecorded = false
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
@@ -730,6 +736,7 @@ import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { startStartupSpan } from '@renderer/diagnostics/install'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatRolodex from '@renderer/components/chat/ChatRolodex.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
@@ -764,6 +771,12 @@ const props = defineProps<{
   conversationId?: string | null
   showSidebar?: boolean
 }>()
+
+// WS31-10: setup → mounted duration, so startup perf bursts can attribute
+// time to a chat transcript's first mount (recorded once per app boot).
+const endMountSpan = firstChatMountSpanRecorded
+  ? null
+  : ((firstChatMountSpanRecorded = true), startStartupSpan('chat.mount'))
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
@@ -1320,6 +1333,7 @@ watch(
 )
 
 onMounted(() => {
+  endMountSpan?.({ conversationId: props.conversationId ?? null })
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {
