@@ -41,267 +41,334 @@
       </span>
     </div>
 
-    <!-- Live workspace frame: SpacesStrip + Dockview collapsed edge rail + workspace card -->
-    <div class="relative flex h-[540px] overflow-hidden bg-canvas">
-      <!-- Real SpacesStrip layout geometry -->
-      <nav
-        :aria-label="`Spaces (${variant.title})`"
-        class="relative flex shrink-0 flex-col items-center gap-1.5 bg-canvas py-2"
-        :class="[variant.railWidthClass, showGuides && 'ring-1 ring-inset ring-primary/35']"
+    <!-- Real TopMenu bar (h-[2.2rem] = 35.2px) + SpacesStrip + Dockview rail + workspace card -->
+    <div class="relative flex flex-col overflow-hidden bg-canvas">
+      <!-- TopMenu bar -->
+      <div
+        class="relative flex h-[2.2rem] shrink-0 items-center bg-canvas"
+        :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
       >
-        <!-- Hub button with real UTooltip -->
-        <UTooltip
-          text="Hub"
-          :content="{ side: 'right' }"
+        <!-- Logo cell: either aligned to strip width or fixed current x=26px (px-2 + size-9) -->
+        <div
+          class="flex shrink-0 items-center justify-center"
+          :class="[
+            logoAlignment === 'aligned' ? variant.railWidthClass : 'w-9',
+            showGuides && 'ring-1 ring-inset ring-primary/40'
+          ]"
         >
-          <UButton
-            aria-label="Hub"
-            color="neutral"
-            variant="ghost"
-            class="justify-center p-0"
-            :class="variant.spaceButtonClass"
-          >
-            <HubGlyph :class="variant.hubGlyphClass" />
-          </UButton>
-        </UTooltip>
-
-        <div
-          class="my-0.5 border-t border-default"
-          :class="variant.dividerClass"
-          aria-hidden="true"
-        />
-
-        <!-- Pinned spaces -->
-        <div class="flex flex-col items-center gap-1.5">
-          <UChip
-            v-for="space in pinnedSpaces"
-            :key="space.id"
-            :show="space.live && spaceChipStatus(space) !== 'idle'"
-            :color="spaceChipStatus(space) === 'needs-you' ? 'warning' : 'success'"
-            size="sm"
-            position="top-right"
-            inset
-            :ui="{ base: 'ring-0 forced-color-adjust-none' }"
-          >
-            <UTooltip
-              :text="space.name"
-              :content="{ side: 'right' }"
-            >
-              <UButton
-                :aria-label="space.name"
-                color="neutral"
-                variant="ghost"
-                class="justify-center p-0"
-                :class="[variant.spaceButtonClass, spaceTileClass(space)]"
-              >
-                <SpaceMark
-                  :space="space"
-                  :size="variant.spaceMarkSize"
-                />
-              </UButton>
-            </UTooltip>
-          </UChip>
-        </div>
-
-        <div
-          class="my-0.5 border-t border-default"
-          :class="variant.dividerClass"
-          aria-hidden="true"
-        />
-
-        <!-- Unpinned spaces -->
-        <div class="flex flex-col items-center gap-1.5">
-          <UChip
-            v-for="space in unpinnedSpaces"
-            :key="space.id"
-            :show="false"
-            size="sm"
-            position="top-right"
-            inset
-          >
-            <UTooltip
-              :text="space.name"
-              :content="{ side: 'right' }"
-            >
-              <UButton
-                :aria-label="space.name"
-                color="neutral"
-                variant="ghost"
-                class="justify-center p-0"
-                :class="[variant.spaceButtonClass, spaceTileClass(space)]"
-              >
-                <SpaceMark
-                  :space="space"
-                  :size="variant.spaceMarkSize"
-                />
-              </UButton>
-            </UTooltip>
-          </UChip>
-        </div>
-
-        <div class="flex-1" />
-
-        <div
-          class="my-0.5 border-t border-default"
-          :class="variant.dividerClass"
-          aria-hidden="true"
-        />
-
-        <!-- Familiar tiles with real FamiliarAvatar, UChip, and interactive hover-peek geometry -->
-        <div class="flex flex-col items-center gap-1.5">
-          <UChip
-            v-for="fam in displayedFamiliars"
-            :key="fam.id"
-            :show="
-              activePeekId !== fam.id && (fam.state === 'working' || fam.state === 'needs-you')
-            "
-            :text="fam.state === 'needs-you' ? fam.askCount : undefined"
-            :color="fam.state === 'needs-you' ? 'warning' : 'success'"
-            :size="fam.state === 'needs-you' ? 'xl' : 'sm'"
-            position="top-right"
-            inset
-            :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+          <UTooltip
+            :text="stripOpen ? 'Spaces (click to collapse)' : 'Spaces (click to expand)'"
+            :content="{ side: 'bottom' }"
           >
             <UButton
-              :aria-label="`${fam.name}, ${fam.doing}`"
               color="neutral"
-              variant="ghost"
-              class="justify-center p-0 transition-[box-shadow,background-color,opacity]"
-              :class="[
-                variant.familiarButtonClass,
-                fam.state === 'asleep' && activePeekId !== fam.id && 'opacity-50',
-                activePeekId === fam.id && 'bg-default ring-1 ring-primary/50 shadow-sm',
-                showGuides && 'outline outline-1 outline-dashed outline-warning/50'
-              ]"
-              @pointerenter="hoverPeekId = fam.id"
-              @pointerleave="hoverPeekId = null"
-              @click="pinnedPeekId = pinnedPeekId === fam.id ? null : fam.id"
+              variant="link"
+              aria-label="Spaces"
+              class="size-9 justify-center rounded-lg p-0 text-primary hover:text-primary active:text-primary"
+              @click="stripOpen = !stripOpen"
             >
-              <FamiliarAvatar
-                :look="fam.look"
-                :expression="fam.expression"
-                :size="variant.avatarSize"
-                :badge="variant.avatarBadge"
-                :gaze="variant.avatarGaze"
-                :seed="`${variant.id}-${fam.id}`"
+              <Logo
+                width="24"
+                height="24"
               />
             </UButton>
-          </UChip>
+          </UTooltip>
         </div>
-      </nav>
 
-      <!-- Dockview collapsed left edge rail (38px bare strip with vertical tabs) -->
-      <aside
-        v-if="showDockviewRail"
-        aria-label="Dockview collapsed left edge rail"
-        class="flex shrink-0 flex-col items-center gap-3 py-3 text-muted"
-        :class="showGuides && 'bg-accented/20 ring-1 ring-inset ring-default'"
-        :style="{ width: `${DOCKVIEW_COLLAPSED_RAIL_PX}px` }"
-      >
-        <div
-          v-for="tab in DOCKVIEW_EDGE_TABS"
-          :key="tab.id"
-          class="flex flex-col items-center gap-1.5 rounded-md px-1 py-1.5 text-xs"
-          :class="tab.active ? 'text-highlighted' : 'text-dimmed'"
-        >
-          <UIcon
-            :name="tab.icon"
-            class="size-3.5 shrink-0"
-          />
-          <span
-            class="select-none text-[11px] font-medium tracking-wide"
-            style="writing-mode: vertical-rl"
-          >
-            {{ tab.label }}
-          </span>
-        </div>
-      </aside>
-
-      <!-- Workspace main panel card (shows adjacency & chunkiness feel) -->
-      <div class="flex min-w-0 flex-1 py-2 pe-2">
-        <div
-          class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
-        >
-          <div class="flex items-center gap-2 border-b border-default px-3 py-2">
-            <UIcon
-              name="i-lucide-message-square"
-              class="size-3.5 text-muted"
-            />
-            <span class="type-micro truncate font-medium text-highlighted">Workspace · Chat</span>
-            <span class="ms-auto type-micro text-dimmed">ws60/integration</span>
-          </div>
-          <div class="flex flex-1 flex-col gap-2.5 p-3 text-xs text-muted">
-            <div class="rounded-lg bg-elevated/60 p-2.5">
-              <div class="font-medium text-default">Hover or click any Familiar</div>
-              <p class="mt-1 leading-relaxed text-muted">
-                Inspects hover-peek trigger geometry, UChip overlap, and rail balance next to the
-                38px Dockview edge rail.
-              </p>
-            </div>
-            <div class="mt-auto space-y-1.5 rounded-lg border border-dashed border-default p-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-dimmed">Strip width</span>
-                <span class="shrink-0 font-mono text-default">{{ variant.railWidthPx }}px</span>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-dimmed">Dockview rail</span>
-                <span class="shrink-0 font-mono text-default">
-                  {{ showDockviewRail ? `${DOCKVIEW_COLLAPSED_RAIL_PX}px` : '0px' }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-2 border-t border-default pt-1.5">
-                <span class="truncate text-dimmed">Avatar</span>
-                <span class="shrink-0 font-mono text-default">
-                  {{ variant.avatarSize }}px
-                  {{ variant.avatarBadge === false ? 'portrait' : 'badge' }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Anchored hover-peek card preview (Option 3 trigger geometry) -->
-      <div
-        v-if="activeFamiliar"
-        class="pointer-events-none absolute bottom-3 z-20 w-64 rounded-xl border border-default bg-default p-3 shadow-lg"
-        :style="{ left: `${variant.railWidthPx + 4}px` }"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-2">
-            <FamiliarAvatar
-              :look="activeFamiliar.look"
-              :expression="activeFamiliar.expression"
-              :size="44"
-              :badge="false"
-              :seed="`peek-${variant.id}-${activeFamiliar.id}`"
-            />
-            <div class="min-w-0">
-              <div class="type-item-title truncate text-highlighted">
-                {{ activeFamiliar.name }}
-              </div>
-              <div class="type-micro truncate text-muted">{{ activeFamiliar.doing }}</div>
-            </div>
-          </div>
-          <UBadge
-            :label="
-              activeFamiliar.state === 'needs-you'
-                ? `${activeFamiliar.askCount} asks`
-                : activeFamiliar.state
-            "
-            :color="
-              activeFamiliar.state === 'needs-you'
-                ? 'warning'
-                : activeFamiliar.state === 'working'
-                  ? 'success'
-                  : 'neutral'
-            "
-            variant="soft"
-            size="xs"
+        <!-- Top menu items (Spaces, File, Edit, View) matching TopMenu.vue -->
+        <div class="flex min-w-0 items-center overflow-hidden">
+          <UButton
+            v-for="item in TOP_MENU_ITEMS"
+            :key="item"
+            :label="item"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :ui="{ label: 'font-light text-xs' }"
             class="shrink-0"
           />
         </div>
-        <p class="mt-2 type-micro text-muted">{{ activeFamiliar.outcome }}</p>
+
+        <!-- Right-side compact mode/settings chrome hint -->
+        <div class="ms-auto flex shrink-0 items-center gap-0.5 text-muted">
+          <UIcon
+            name="i-lucide-settings"
+            class="size-3.5"
+          />
+        </div>
+      </div>
+
+      <!-- Vertical centre-axis guide line (Option 3 + logo alignment check) -->
+      <div
+        v-if="showGuides"
+        class="pointer-events-none absolute inset-y-0 z-30 border-l border-dashed border-primary/70"
+        :style="{ left: `${logoCenterPx}px` }"
+        aria-hidden="true"
+      />
+
+      <!-- Below TopMenu: SpacesStrip + Dockview collapsed edge rail + workspace card -->
+      <div class="relative flex h-[504px] overflow-hidden bg-canvas">
+        <!-- Real SpacesStrip layout geometry -->
+        <nav
+          v-if="stripOpen"
+          :aria-label="`Spaces (${variant.title})`"
+          class="relative flex shrink-0 flex-col items-center gap-1.5 bg-canvas py-2"
+          :class="[variant.railWidthClass, showGuides && 'ring-1 ring-inset ring-primary/35']"
+        >
+          <!-- Hub button with real UTooltip -->
+          <UTooltip
+            text="Hub"
+            :content="{ side: 'right' }"
+          >
+            <UButton
+              aria-label="Hub"
+              color="neutral"
+              variant="ghost"
+              class="justify-center p-0"
+              :class="variant.spaceButtonClass"
+            >
+              <HubGlyph :class="variant.hubGlyphClass" />
+            </UButton>
+          </UTooltip>
+
+          <div
+            class="my-0.5 border-t border-default"
+            :class="variant.dividerClass"
+            aria-hidden="true"
+          />
+
+          <!-- Pinned spaces -->
+          <div class="flex flex-col items-center gap-1.5">
+            <UChip
+              v-for="space in pinnedSpaces"
+              :key="space.id"
+              :show="space.live && spaceChipStatus(space) !== 'idle'"
+              :color="spaceChipStatus(space) === 'needs-you' ? 'warning' : 'success'"
+              size="sm"
+              position="top-right"
+              inset
+              :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+            >
+              <UTooltip
+                :text="space.name"
+                :content="{ side: 'right' }"
+              >
+                <UButton
+                  :aria-label="space.name"
+                  color="neutral"
+                  variant="ghost"
+                  class="justify-center p-0"
+                  :class="[variant.spaceButtonClass, spaceTileClass(space)]"
+                >
+                  <SpaceMark
+                    :space="space"
+                    :size="variant.spaceMarkSize"
+                  />
+                </UButton>
+              </UTooltip>
+            </UChip>
+          </div>
+
+          <div
+            class="my-0.5 border-t border-default"
+            :class="variant.dividerClass"
+            aria-hidden="true"
+          />
+
+          <!-- Unpinned spaces -->
+          <div class="flex flex-col items-center gap-1.5">
+            <UChip
+              v-for="space in unpinnedSpaces"
+              :key="space.id"
+              :show="false"
+              size="sm"
+              position="top-right"
+              inset
+            >
+              <UTooltip
+                :text="space.name"
+                :content="{ side: 'right' }"
+              >
+                <UButton
+                  :aria-label="space.name"
+                  color="neutral"
+                  variant="ghost"
+                  class="justify-center p-0"
+                  :class="[variant.spaceButtonClass, spaceTileClass(space)]"
+                >
+                  <SpaceMark
+                    :space="space"
+                    :size="variant.spaceMarkSize"
+                  />
+                </UButton>
+              </UTooltip>
+            </UChip>
+          </div>
+
+          <div class="flex-1" />
+
+          <div
+            class="my-0.5 border-t border-default"
+            :class="variant.dividerClass"
+            aria-hidden="true"
+          />
+
+          <!-- Familiar tiles with real FamiliarAvatar, UChip, and interactive hover-peek geometry -->
+          <div class="flex flex-col items-center gap-1.5">
+            <UChip
+              v-for="fam in displayedFamiliars"
+              :key="fam.id"
+              :show="
+                activePeekId !== fam.id && (fam.state === 'working' || fam.state === 'needs-you')
+              "
+              :text="fam.state === 'needs-you' ? fam.askCount : undefined"
+              :color="fam.state === 'needs-you' ? 'warning' : 'success'"
+              :size="fam.state === 'needs-you' ? 'xl' : 'sm'"
+              position="top-right"
+              inset
+              :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+            >
+              <UButton
+                :aria-label="`${fam.name}, ${fam.doing}`"
+                color="neutral"
+                variant="ghost"
+                class="justify-center p-0 transition-[box-shadow,background-color,opacity]"
+                :class="[
+                  variant.familiarButtonClass,
+                  fam.state === 'asleep' && activePeekId !== fam.id && 'opacity-50',
+                  activePeekId === fam.id && 'bg-default ring-1 ring-primary/50 shadow-sm',
+                  showGuides && 'outline outline-1 outline-dashed outline-warning/50'
+                ]"
+                @pointerenter="hoverPeekId = fam.id"
+                @pointerleave="hoverPeekId = null"
+                @click="pinnedPeekId = pinnedPeekId === fam.id ? null : fam.id"
+              >
+                <FamiliarAvatar
+                  :look="fam.look"
+                  :expression="fam.expression"
+                  :size="variant.avatarSize"
+                  :badge="variant.avatarBadge"
+                  :gaze="variant.avatarGaze"
+                  :seed="`${variant.id}-${fam.id}`"
+                />
+              </UButton>
+            </UChip>
+          </div>
+        </nav>
+
+        <!-- Dockview collapsed left edge rail (38px bare strip with vertical tabs) -->
+        <aside
+          v-if="showDockviewRail"
+          aria-label="Dockview collapsed left edge rail"
+          class="flex shrink-0 flex-col items-center gap-3 py-3 text-muted"
+          :class="showGuides && 'bg-accented/20 ring-1 ring-inset ring-default'"
+          :style="{ width: `${DOCKVIEW_COLLAPSED_RAIL_PX}px` }"
+        >
+          <div
+            v-for="tab in DOCKVIEW_EDGE_TABS"
+            :key="tab.id"
+            class="flex flex-col items-center gap-1.5 rounded-md px-1 py-1.5 text-xs"
+            :class="tab.active ? 'text-highlighted' : 'text-dimmed'"
+          >
+            <UIcon
+              :name="tab.icon"
+              class="size-3.5 shrink-0"
+            />
+            <span
+              class="select-none text-[11px] font-medium tracking-wide"
+              style="writing-mode: vertical-rl"
+            >
+              {{ tab.label }}
+            </span>
+          </div>
+        </aside>
+
+        <!-- Workspace main panel card (shows adjacency & chunkiness feel) -->
+        <div class="flex min-w-0 flex-1 py-2 pe-2">
+          <div
+            class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
+          >
+            <div class="flex items-center gap-2 border-b border-default px-3 py-2">
+              <UIcon
+                name="i-lucide-message-square"
+                class="size-3.5 text-muted"
+              />
+              <span class="type-micro truncate font-medium text-highlighted">Workspace · Chat</span>
+              <span class="ms-auto type-micro text-dimmed">ws60/integration</span>
+            </div>
+            <div class="flex flex-1 flex-col gap-2.5 p-3 text-xs text-muted">
+              <div class="rounded-lg bg-elevated/60 p-2.5">
+                <div class="font-medium text-default">Hover or click any Familiar</div>
+                <p class="mt-1 leading-relaxed text-muted">
+                  Inspects hover-peek trigger geometry, UChip overlap, and rail balance next to the
+                  38px Dockview edge rail.
+                </p>
+              </div>
+              <div class="mt-auto space-y-1.5 rounded-lg border border-dashed border-default p-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate text-dimmed">Strip width</span>
+                  <span class="shrink-0 font-mono text-default">{{ variant.railWidthPx }}px</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate text-dimmed">Dockview rail</span>
+                  <span class="shrink-0 font-mono text-default">
+                    {{ showDockviewRail ? `${DOCKVIEW_COLLAPSED_RAIL_PX}px` : '0px' }}
+                  </span>
+                </div>
+                <div class="flex items-center justify-between gap-2 border-t border-default pt-1.5">
+                  <span class="truncate text-dimmed">Avatar</span>
+                  <span class="shrink-0 font-mono text-default">
+                    {{ variant.avatarSize }}px
+                    {{ variant.avatarBadge === false ? 'portrait' : 'badge' }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Anchored hover-peek card preview (Option 3 trigger geometry) -->
+        <div
+          v-if="activeFamiliar"
+          class="pointer-events-none absolute bottom-3 z-20 w-64 rounded-xl border border-default bg-default p-3 shadow-lg"
+          :style="{ left: `${variant.railWidthPx + 4}px` }"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+              <FamiliarAvatar
+                :look="activeFamiliar.look"
+                :expression="activeFamiliar.expression"
+                :size="44"
+                :badge="false"
+                :seed="`peek-${variant.id}-${activeFamiliar.id}`"
+              />
+              <div class="min-w-0">
+                <div class="type-item-title truncate text-highlighted">
+                  {{ activeFamiliar.name }}
+                </div>
+                <div class="type-micro truncate text-muted">{{ activeFamiliar.doing }}</div>
+              </div>
+            </div>
+            <UBadge
+              :label="
+                activeFamiliar.state === 'needs-you'
+                  ? `${activeFamiliar.askCount} asks`
+                  : activeFamiliar.state
+              "
+              :color="
+                activeFamiliar.state === 'needs-you'
+                  ? 'warning'
+                  : activeFamiliar.state === 'working'
+                    ? 'success'
+                    : 'neutral'
+              "
+              variant="soft"
+              size="xs"
+              class="shrink-0"
+            />
+          </div>
+          <p class="mt-2 type-micro text-muted">{{ activeFamiliar.outcome }}</p>
+        </div>
       </div>
     </div>
 
@@ -314,6 +381,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import Logo from '@renderer/components/layout/Logo.vue'
 import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
 import SpaceMark from '@renderer/components/hub/SpaceMark.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
@@ -327,16 +395,24 @@ import {
   type RailVariant
 } from './fixtures'
 
+const TOP_MENU_ITEMS = ['Spaces', 'File', 'Edit', 'View'] as const
+
 const props = defineProps<{
   variant: RailVariant
   showDockviewRail: boolean
   showGuides: boolean
   chipPreset: 'mixed' | 'working' | 'needs-you' | 'idle'
   previewPeek: boolean
+  logoAlignment: 'aligned' | 'current'
 }>()
 
+const stripOpen = ref(true)
 const hoverPeekId = ref<string | null>(null)
 const pinnedPeekId = ref<string | null>(null)
+
+const logoCenterPx = computed(() =>
+  props.logoAlignment === 'aligned' ? props.variant.railWidthPx / 2 : 26
+)
 
 const pinnedSpaces = computed(() => MOCK_SPACES.filter((s) => s.pinned))
 const unpinnedSpaces = computed(() => MOCK_SPACES.filter((s) => !s.pinned))

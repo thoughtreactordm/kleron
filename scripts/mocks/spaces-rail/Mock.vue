@@ -37,6 +37,15 @@
         </div>
 
         <UButton
+          :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
+          icon="i-lucide-align-horizontal-distribute-center"
+          size="xs"
+          :color="logoAlignment === 'aligned' ? 'primary' : 'neutral'"
+          :variant="logoAlignment === 'aligned' ? 'soft' : 'outline'"
+          @click="logoAlignment = logoAlignment === 'aligned' ? 'current' : 'aligned'"
+        />
+
+        <UButton
           :label="showDockviewRail ? 'Dockview rail: 38px' : 'Dockview rail: off'"
           icon="i-lucide-panel-left"
           size="xs"
@@ -84,6 +93,7 @@
         :show-guides="showGuides"
         :chip-preset="chipPreset"
         :preview-peek="previewPeek"
+        :logo-alignment="logoAlignment"
       />
     </main>
   </div>
@@ -107,9 +117,10 @@ const mode = ref<'dark' | 'light'>(
   document.documentElement.classList.contains('light') ? 'light' : 'dark'
 )
 const showDockviewRail = ref(true)
-const showGuides = ref(false)
+const showGuides = ref(true)
 const previewPeek = ref(false)
 const chipPreset = ref<'mixed' | 'working' | 'needs-you' | 'idle'>('mixed')
+const logoAlignment = ref<'aligned' | 'current'>('aligned')
 
 function toggleTheme(): void {
   const next = mode.value === 'dark' ? 'light' : 'dark'
