@@ -1,0 +1,118 @@
+/**
+ * Kleron Remote's lifecycle (spec-kleron-remote D12).
+ *
+ * The one place outside this folder that knows the gateway exists. It starts
+ * and stops with `remote.enabled`, and reads the settings the gateway needs so
+ * the gateway itself reads none — which is what lets it be tested without
+ * Electron.
+ *
+ * Nothing in core imports this module; `src/main/index.ts` calls
+ * `initRemoteGateway()` once and never again.
+ */
+import { settingsService } from '../services/SettingsService'
+import { broadcast } from '../services/windowBroadcast'
+import { RemoteGateway } from './RemoteGateway'
+import { appendRemoteAudit } from './audit'
+import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
+
+let gateway: RemoteGateway | null = null
+let unsubscribe: (() => void) | null = null
+
+/** The gateway, created on first use so nothing starts at import time. */
+function instance(): RemoteGateway {
+  if (!gateway) gateway = new RemoteGateway()
+  return gateway
+}
+
+export function remoteGatewayStatus(): RemoteGatewayStatus {
+  const g = instance()
+  const { running, port, error } = g.status()
+  return {
+    running,
+    port,
+    error,
+    devices: g.deviceStore().list(),
+    connectedDeviceIds: g.connectedDeviceIds()
+  }
+}
+
+function notifyStatusChanged(): void {
+  broadcast('remote:status', remoteGatewayStatus())
+}
+
+/** Bring the gateway in line with settings. Safe to call repeatedly. */
+async function reconcile(): Promise<void> {
+  const g = instance()
+  const enabled = settingsService.get('remote.enabled')
+  const port = settingsService.get('remote.port')
+  g.pinTailnetUser = settingsService.get('remote.pinTailnetUser')
+
+  if (!enabled) {
+    if (g.isRunning()) {
+      await g.stop('remote.enabled turned off')
+      notifyStatusChanged()
+    }
+    return
+  }
+  // A port change restarts: the listener can't be moved in place.
+  if (g.isRunning() && g.status().port !== port) {
+    await g.stop('port changed')
+  }
+  if (!g.isRunning()) {
+    try {
+      await g.start(port)
+    } catch (err) {
+      // Reported, not thrown: a busy port must not stop the app from starting.
+      // The error reaches Settings → Remote through the status broadcast.
+      console.error('[remote] could not start gateway', { port, error: String(err) })
+    }
+    notifyStatusChanged()
+  }
+}
+
+/** Called once from `src/main/index.ts` after settings have loaded. */
+export function initRemoteGateway(): void {
+  if (unsubscribe) return
+  unsubscribe = settingsService.onChange(() => {
+    void reconcile()
+  })
+  void reconcile()
+}
+
+export async function stopRemoteGateway(reason: string): Promise<void> {
+  unsubscribe?.()
+  unsubscribe = null
+  if (gateway) await gateway.stop(reason)
+}
+
+// ── Actions the desktop UI takes ───────────────────────────────────────────
+
+export function startRemotePairing(scope: RemoteScope): { code: string; expiresAt: number } {
+  const pending = instance().deviceStore().createPairingCode(scope)
+  return { code: pending.code, expiresAt: pending.expiresAt }
+}
+
+export function cancelRemotePairing(): void {
+  instance().deviceStore().cancelPairing()
+}
+
+export function revokeRemoteDevice(id: string): boolean {
+  const g = instance()
+  const removed = g.deviceStore().revoke(id)
+  if (removed) {
+    // Revoking has to bite now, not at the device's next request.
+    g.disconnectDevice(id)
+    appendRemoteAudit({ deviceId: id, action: 'revoke' })
+    notifyStatusChanged()
+  }
+  return removed
+}
+
+/** "Remote: Disconnect all devices" — the kill switch (§4). */
+export async function disconnectAllRemoteDevices(): Promise<void> {
+  const g = instance()
+  for (const id of g.connectedDeviceIds()) g.disconnectDevice(id)
+  await g.stop('disconnect all')
+  appendRemoteAudit({ deviceId: '*', action: 'disconnect-all' })
+  notifyStatusChanged()
+}
