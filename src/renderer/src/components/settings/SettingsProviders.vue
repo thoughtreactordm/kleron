@@ -52,7 +52,7 @@
 
       <div
         v-show="rowCount"
-        class="mt-8"
+        class="mt-8 @container/providers"
         @dragover="onListDragOver"
         @drop="brandDnd.onDrop"
       >
@@ -93,7 +93,7 @@
               <span
                 :data-brand-drag-handle="row.original.id"
                 draggable="true"
-                class="inline-flex items-center justify-center p-1 text-dimmed hover:text-default cursor-grab active:cursor-grabbing"
+                class="inline-flex items-center justify-center p-0.5 text-dimmed hover:text-default cursor-grab active:cursor-grabbing"
                 title="Drag to reorder"
                 @dragstart="brandDnd.onDragStart($event, row.original.id)"
                 @dragend="brandDnd.endDrag"
@@ -103,28 +103,30 @@
                   class="size-4"
                 />
               </span>
-              <UButton
-                icon="i-lucide-arrow-up"
-                variant="ghost"
-                color="neutral"
-                size="xs"
-                :disabled="reorderIndex(row.original.id) <= 0"
-                :aria-label="`Move ${row.original.name} up`"
-                @click.stop="moveBrandUp(row.original.id)"
-              />
-              <UButton
-                icon="i-lucide-arrow-down"
-                variant="ghost"
-                color="neutral"
-                size="xs"
-                :disabled="reorderIndex(row.original.id) >= reorderableBrandIds.length - 1"
-                :aria-label="`Move ${row.original.name} down`"
-                @click.stop="moveBrandDown(row.original.id)"
-              />
+              <div class="flex flex-col @xl/providers:flex-row items-center">
+                <UButton
+                  icon="i-lucide-arrow-up"
+                  variant="ghost"
+                  color="neutral"
+                  size="2xs"
+                  :disabled="reorderIndex(row.original.id) <= 0"
+                  :aria-label="`Move ${row.original.name} up`"
+                  @click.stop="moveBrandUp(row.original.id)"
+                />
+                <UButton
+                  icon="i-lucide-arrow-down"
+                  variant="ghost"
+                  color="neutral"
+                  size="2xs"
+                  :disabled="reorderIndex(row.original.id) >= reorderableBrandIds.length - 1"
+                  :aria-label="`Move ${row.original.name} down`"
+                  @click.stop="moveBrandDown(row.original.id)"
+                />
+              </div>
             </div>
             <div
               v-else-if="!row.original.reorderable"
-              class="flex items-center pl-1 text-dimmed"
+              class="flex items-center pl-0.5 text-dimmed"
               @click.stop
             >
               <UTooltip text="Always pinned at the bottom">
@@ -158,10 +160,37 @@
               <p class="text-xs text-muted truncate">{{ row.original.access }}</p>
               <p
                 v-if="row.original.notes.length"
-                class="text-xs text-highlighted truncate max-w-sm"
+                class="text-xs text-highlighted truncate"
               >
                 {{ row.original.notes.join(' · ') }}
               </p>
+              <!-- Below @lg/providers the dedicated status column folds inline so the
+                   visibility switch and chevron never get pushed into a horizontal scroll. -->
+              <div
+                v-if="row.original.status"
+                class="mt-1 flex items-center gap-2 @lg/providers:hidden min-w-0"
+              >
+                <StatusDot
+                  :status="row.original.status.dot"
+                  class="shrink-0"
+                />
+                <span class="text-xs text-muted truncate">
+                  {{ row.original.status.text
+                  }}<template v-if="row.original.status.dot === 'ok' && row.original.status.detail">
+                    · {{ row.original.status.detail }}</template
+                  >
+                </span>
+                <UButton
+                  v-if="row.original.status.action"
+                  :label="row.original.status.action"
+                  icon="i-lucide-log-in"
+                  size="2xs"
+                  color="warning"
+                  variant="subtle"
+                  class="shrink-0"
+                  @click.stop="fixRow(row.original, open)"
+                />
+              </div>
             </div>
           </template>
 
@@ -169,7 +198,7 @@
           <template #status-cell="{ row }">
             <div
               v-if="row.original.status"
-              class="flex items-center justify-end gap-3"
+              class="flex items-center justify-end gap-2"
             >
               <UButton
                 v-if="row.original.status.action"
@@ -178,16 +207,20 @@
                 size="xs"
                 color="warning"
                 variant="subtle"
-                @click="fixRow(row.original, open)"
+                class="shrink-0"
+                @click.stop="fixRow(row.original, open)"
               />
               <div class="min-w-0 text-right">
-                <div class="flex items-center justify-end gap-2">
-                  <StatusDot :status="row.original.status.dot" />
+                <div class="flex items-center justify-end gap-1.5">
+                  <StatusDot
+                    :status="row.original.status.dot"
+                    class="shrink-0"
+                  />
                   <span class="text-sm whitespace-nowrap">
                     {{ row.original.status.text
                     }}<span
                       v-if="row.original.status.dot === 'ok' && row.original.status.detail"
-                      class="text-muted"
+                      class="hidden @2xl/providers:inline text-muted"
                     >
                       · {{ row.original.status.detail }}</span
                     >
@@ -195,7 +228,7 @@
                 </div>
                 <p
                   v-if="row.original.status.dot !== 'ok' && row.original.status.detail"
-                  class="text-xs text-muted truncate max-w-64"
+                  class="hidden @2xl/providers:block text-xs text-muted truncate max-w-48"
                 >
                   {{ row.original.status.detail }}
                 </p>
@@ -514,11 +547,11 @@ const groups = computed<InventoryGroup<ProviderRow>[]>(() =>
 const rowCount = computed(() => displayedRows.value.length)
 
 const columns: TableColumn<ProviderRow>[] = [
-  { id: 'order', meta: { class: { td: 'w-24 pr-0' } } },
-  { id: 'glyph', meta: { class: { td: 'w-10 pr-0' } } },
-  { id: 'name' },
-  { id: 'status' },
-  { id: 'visibility', meta: { class: { td: 'w-16 pl-0' } } }
+  { id: 'order', meta: { class: { td: 'w-12 @xl/providers:w-20 pl-2.5 pr-1' } } },
+  { id: 'glyph', meta: { class: { td: 'w-8 px-1' } } },
+  { id: 'name', meta: { class: { td: 'w-full max-w-0 px-2' } } },
+  { id: 'status', meta: { class: { td: 'hidden @lg/providers:table-cell w-px px-2' } } },
+  { id: 'visibility', meta: { class: { td: 'w-12 px-2' } } }
 ]
 
 const brandDnd = useOrderedGroups<'brands'>({
