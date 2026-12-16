@@ -71,7 +71,7 @@ describe('the gateway goes through the IPC handlers', () => {
 })
 
 describe('the gateway binds loopback only (D1)', () => {
-  it("listens on 127.0.0.1 and nothing else", () => {
+  it('listens on 127.0.0.1 and nothing else', () => {
     const gateway = readFileSync(join(REMOTE_DIR, 'RemoteGateway.ts'), 'utf-8')
     const listens = [...gateway.matchAll(/\.listen\(([^)]*)\)/g)].map((m) => m[1])
     expect(listens.length).toBeGreaterThan(0)
