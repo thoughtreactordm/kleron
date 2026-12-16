@@ -64,7 +64,7 @@
       <FamiliarAvatar
         :look="squadLook(familiar)"
         :expression="expression"
-        :size="30"
+        :size="44"
         :badge="false"
       />
       <div class="min-w-0 flex-1">

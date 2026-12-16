@@ -20,7 +20,7 @@ import { DEFAULT_FAMILIAR_AVATAR } from '@shared/familiar/avatar'
 import { useAvatarGaze } from '@renderer/composables/useAvatarGaze'
 import type { FamiliarLook } from './expression'
 import type { FamiliarExpression } from './kit'
-import { renderAvatar } from './renderAvatar'
+import { BADGE_MAX_SIZE, PORTRAIT_MIN_SIZE, renderAvatar, type AvatarOptions } from './renderAvatar'
 import './avatar.css'
 
 const props = withDefaults(
@@ -29,21 +29,35 @@ const props = withDefaults(
     size?: number
     /** Defaults to the shipped look. */
     look?: FamiliarLook
-    /** Crop to a circle at badge sizes (≤ 32px). */
+    /** Crop to a circle at badge sizes (≤ 36px). */
     badge?: boolean
-    /** Enable 2.5D proximity cursor gaze (`true` picks a size-based radius, or pass px). */
+    /** Draw a crisp circular ring + soft disc backdrop in badge mode. */
+    ring?: boolean
+    /** Optional badge backdrop override. */
+    backdrop?: AvatarOptions['backdrop']
+    /** Enable 2.5D proximity cursor gaze (`true` picks a size-based radius, or pass px). Ignored for badges and sizes < 44px. */
     gaze?: boolean | number
     /** Optional deterministic seed for blink phase. */
     seed?: string
   }>(),
-  { size: 32, look: undefined, badge: true, gaze: false, seed: undefined }
+  {
+    size: 32,
+    look: undefined,
+    badge: true,
+    ring: true,
+    backdrop: undefined,
+    gaze: false,
+    seed: undefined
+  }
 )
 
 const hostEl = ref<HTMLElement | null>(null)
+const isBadge = computed(() => props.badge && props.size <= BADGE_MAX_SIZE)
+const isFlat = computed(() => isBadge.value || props.size < PORTRAIT_MIN_SIZE)
 
 useAvatarGaze(hostEl, {
   radius: () => {
-    if (!props.gaze) return 0
+    if (!props.gaze || isFlat.value) return 0
     if (typeof props.gaze === 'number') return props.gaze
     return props.size >= 80 ? 320 : 180
   },
@@ -61,6 +75,8 @@ const svg = computed(() => {
     expression: props.expression,
     size: props.size,
     badge: props.badge,
+    ring: props.ring,
+    backdrop: props.backdrop,
     swap,
     seed: props.seed
   })

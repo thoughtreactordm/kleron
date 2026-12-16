@@ -20,6 +20,12 @@ import {
   type FamiliarTone
 } from './kit'
 
+/** Maximum size (px) that uses the circular zoomed badge crop when `badge` is enabled. */
+export const BADGE_MAX_SIZE = 36
+
+/** Minimum size (px) that enables 2.5D perspective tilt and cursor gaze; smaller sizes stay flat. */
+export const PORTRAIT_MIN_SIZE = 44
+
 export interface AvatarOptions {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
@@ -29,6 +35,8 @@ export interface AvatarOptions {
   size: number
   badge?: boolean
   backdrop?: 'none' | 'dark' | 'pale'
+  /** Draw a crisp circular ring + soft disc backdrop in badge mode (default true). */
+  ring?: boolean
   outline?: boolean
   swap?: boolean
   /** Deterministic seed for blink animation phase so re-renders never jump-cut. */
@@ -60,7 +68,9 @@ export function renderAvatar(o: AvatarOptions): string {
   const t = TONES[o.tone]
   const badgeOn = o.badge ?? true
   const backdrop = o.backdrop ?? 'none'
-  const badge = badgeOn && o.size <= 32
+  const ring = o.ring ?? true
+  const badge = badgeOn && o.size <= BADGE_MAX_SIZE
+  const flat = badge || o.size < PORTRAIT_MIN_SIZE
   const mini = !badge && o.size <= 24
   const tiny = o.size <= 20
   // Dark fur: pale ink, dark mouth interior, forced rim outline (faces on pale masks keep dark ink).
@@ -137,18 +147,29 @@ export function renderAvatar(o: AvatarOptions): string {
     `<g data-layer="extras">${extras}</g>` +
     `</g>`
 
-  const cls = `fam expr-${o.expression}${o.outline ? ' outline' : ''}${c.dark ? ' rim' : ''}${iris ? ' iris' : ''}${accent ? ` acc-${accentPart}` : ''}${mini ? ' mini' : ''}${badge ? ' badge' : ''}${tiny ? ' tiny' : ''}`
+  const cls = `fam expr-${o.expression}${o.outline ? ' outline' : ''}${c.dark ? ' rim' : ''}${iris ? ' iris' : ''}${accent ? ` acc-${accentPart}` : ''}${mini ? ' mini' : ''}${badge ? ' badge' : ''}${flat ? ' flat' : ''}${tiny ? ' tiny' : ''}`
   const head = `width="${o.size}" height="${o.size}" style="${vars}" role="img" aria-label="${sp.label}, ${e.label}"`
   if (!badge) return `<svg class="${cls}" viewBox="-4 -4 108 108" ${head}>${rig}</svg>`
 
   const [cy, r] = sp.crop
   const id = `fam-clip-${++clipSeq}`
   // Dark fur vanishes on a dark UI at badge size, so "none" falls back to a lifted disc behind it.
+  // Non-dark badges with a ring get a soft circular backdrop so the disc reads cleanly on light & dark themes.
   const bd = backdrop === 'none' && c.dark ? 'pale' : backdrop
-  const disc = bd === 'none' ? '' : `<circle class="backdrop-${bd}" cx="50" cy="${cy}" r="${r}"/>`
+  const disc =
+    bd !== 'none'
+      ? `<circle class="backdrop-${bd}" cx="50" cy="${cy}" r="${r}"/>`
+      : ring
+        ? `<circle class="backdrop-soft" cx="50" cy="${cy}" r="${r}"/>`
+        : ''
+  // Inset by 0.5px in SVG units so the 1px non-scaling-stroke ring sits flush inside the circular edge.
+  const ringR = Number((r - r / Math.max(o.size, 1)).toFixed(2))
+  const ringEl = ring
+    ? `<circle class="badge-ring" cx="50" cy="${cy}" r="${ringR}" vector-effect="non-scaling-stroke"/>`
+    : ''
   return (
     `<svg class="${cls}" viewBox="${50 - r} ${cy - r} ${2 * r} ${2 * r}" ${head}>` +
     `<defs><clipPath id="${id}"><circle cx="50" cy="${cy}" r="${r}"/></clipPath></defs>` +
-    `<g clip-path="url(#${id})">${disc}${rig}</g></svg>`
+    `<g clip-path="url(#${id})">${disc}${rig}</g>${ringEl}</svg>`
   )
 }

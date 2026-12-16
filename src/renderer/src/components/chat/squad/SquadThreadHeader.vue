@@ -3,7 +3,7 @@
     <FamiliarAvatar
       :look="squadLook(familiar)"
       :expression="job ? 'working' : familiar.on ? 'idle' : 'asleep'"
-      :size="36"
+      :size="44"
       :badge="false"
       :gaze="180"
       :seed="familiar.id"

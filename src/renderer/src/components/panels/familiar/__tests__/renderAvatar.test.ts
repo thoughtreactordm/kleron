@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { FAMILIAR_SPECIES_IDS, parseFamiliarAvatar } from '@shared/familiar/avatar'
 import * as kit from '../avatar/kit'
-import { renderAvatar, type AvatarOptions } from '../avatar/renderAvatar'
+import {
+  BADGE_MAX_SIZE,
+  PORTRAIT_MIN_SIZE,
+  renderAvatar,
+  type AvatarOptions
+} from '../avatar/renderAvatar'
 
 function norm(svg: string): string {
   return svg.replace(/fam-clip-\d+/g, 'fam-clip')
@@ -42,7 +47,7 @@ describe('familiar avatar kit', () => {
     const expressions = Object.keys(kit.EXPR) as AvatarOptions['expression'][]
     for (const sp of FAMILIAR_SPECIES_IDS) {
       for (const expression of expressions) {
-        for (const size of [96, 72, 32, 22, 16]) {
+        for (const size of [96, 72, 44, 36, 32, 22, 16]) {
           const svg = renderAvatar({
             species: sp,
             color: kit.SPECIES[sp].colors.color,
@@ -59,11 +64,20 @@ describe('familiar avatar kit', () => {
           expect(svg, `${sp}:${expression}:${size}`).toContain('data-layer="detail"')
           expect(svg, `${sp}:${expression}:${size}`).toContain('data-layer="face"')
           expect(svg, `${sp}:${expression}:${size}`).toContain('class="rig"')
-          if (size <= 32) {
+          if (size <= BADGE_MAX_SIZE) {
             expect(svg, `${sp}:${size}`).toContain(' badge')
+            expect(svg, `${sp}:${size}`).toContain(' flat')
             expect(svg, `${sp}:${size}`).toContain('<clipPath ')
+            expect(svg, `${sp}:${size}`).toContain('class="badge-ring"')
           } else {
             expect(svg, `${sp}:${size}`).toContain('viewBox="-4 -4 108 108"')
+            expect(svg, `${sp}:${size}`).not.toContain(' badge')
+            expect(svg, `${sp}:${size}`).not.toContain('class="badge-ring"')
+          }
+          if (size < PORTRAIT_MIN_SIZE) {
+            expect(svg, `${sp}:${size}`).toContain(' flat')
+          } else {
+            expect(svg, `${sp}:${size}`).not.toContain(' flat')
           }
           if (size <= 20) {
             expect(svg, `${sp}:${size}`).toContain(' tiny')
@@ -143,20 +157,94 @@ describe('familiar avatar kit', () => {
     expect(failed).toContain('class="whisk-l"')
   })
 
-  it('applies dark-fur rim, amber iris fallback, and pale badge backdrop on midnight fur', () => {
+  it('applies dark-fur rim, amber iris fallback, pale badge backdrop, and crisp ring on midnight fur', () => {
     const svg = renderAvatar({
       species: 'raven',
       color: 'midnight',
       eye: 'ink',
       tone: 'soft',
       expression: 'idle',
-      size: 32,
+      size: 36,
       badge: true
     })
     expect(svg).toContain(' rim')
     expect(svg).toContain(' iris')
+    expect(svg).toContain(' badge')
+    expect(svg).toContain(' flat')
     expect(svg).toContain(`--eye:${kit.IRIS.amber}`)
     expect(svg).toContain('backdrop-pale')
+    expect(svg).toContain('class="badge-ring"')
+  })
+
+  it('draws a soft backdrop and circular ring for non-dark badges by default, and supports ring=false', () => {
+    const ringed = renderAvatar({
+      species: 'fox',
+      color: 'amber',
+      eye: 'emerald',
+      tone: 'soft',
+      expression: 'idle',
+      size: 36,
+      badge: true
+    })
+    expect(ringed).toContain(' badge')
+    expect(ringed).toContain('backdrop-soft')
+    expect(ringed).toContain('class="badge-ring"')
+    expect(ringed).toContain('vector-effect="non-scaling-stroke"')
+
+    const unringed = renderAvatar({
+      species: 'fox',
+      color: 'amber',
+      eye: 'emerald',
+      tone: 'soft',
+      expression: 'idle',
+      size: 36,
+      badge: true,
+      ring: false
+    })
+    expect(unringed).toContain(' badge')
+    expect(unringed).not.toContain('backdrop-soft')
+    expect(unringed).not.toContain('badge-ring')
+
+    const customBackdrop = renderAvatar({
+      species: 'fox',
+      color: 'amber',
+      eye: 'emerald',
+      tone: 'soft',
+      expression: 'idle',
+      size: 28,
+      badge: true,
+      backdrop: 'dark'
+    })
+    expect(customBackdrop).toContain('backdrop-dark')
+    expect(customBackdrop).not.toContain('backdrop-soft')
+    expect(customBackdrop).toContain('class="badge-ring"')
+  })
+
+  it('marks non-badge avatars below 44px as flat while leaving >=44px portraits transform-eligible', () => {
+    const sub44 = renderAvatar({
+      species: 'cat',
+      color: 'stone',
+      eye: 'amber',
+      tone: 'soft',
+      expression: 'idle',
+      size: 40,
+      badge: false
+    })
+    expect(sub44).not.toContain(' badge')
+    expect(sub44).toContain(' flat')
+    expect(sub44).not.toContain('badge-ring')
+
+    const portrait = renderAvatar({
+      species: 'cat',
+      color: 'stone',
+      eye: 'amber',
+      tone: 'soft',
+      expression: 'idle',
+      size: 44,
+      badge: false
+    })
+    expect(portrait).not.toContain(' badge')
+    expect(portrait).not.toContain(' flat')
   })
 
   describe('accent', () => {

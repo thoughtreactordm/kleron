@@ -23,16 +23,16 @@
             @pointerenter="armed = true"
             @focusin="armed = true"
           >
-            <!-- Familiar thread gutter: 40px avatar on group lead, hover timestamp on follow-ups -->
+            <!-- Familiar thread gutter: 44px portrait on group lead, hover timestamp on follow-ups -->
             <div
               v-if="familiar"
-              class="flex w-10 shrink-0 justify-center"
+              class="flex w-11 shrink-0 justify-center"
             >
               <FamiliarAvatar
                 v-if="!grouped"
                 :look="squadLook(familiar)"
                 :expression="msg.streaming ? 'working' : 'done'"
-                :size="40"
+                :size="44"
                 :badge="false"
                 class="mt-0.5"
               />

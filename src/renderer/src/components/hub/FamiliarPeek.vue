@@ -8,7 +8,7 @@
         <FamiliarAvatar
           :look="squadLook(familiar)"
           :expression="expression"
-          :size="28"
+          :size="44"
           :badge="false"
           :gaze="170"
           :seed="familiar.id"

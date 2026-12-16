@@ -7,12 +7,12 @@
     v-if="familiar"
     class="group/msg flex items-start gap-3"
   >
-    <div class="flex w-10 shrink-0 justify-center">
+    <div class="flex w-11 shrink-0 justify-center">
       <FamiliarAvatar
         v-if="!grouped"
         :look="squadLook(familiar)"
         :expression="avatarExpression"
-        :size="40"
+        :size="44"
         :badge="false"
         class="mt-0.5"
       />

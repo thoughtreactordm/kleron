@@ -43,8 +43,6 @@
             :look="look"
             :expression="expression"
             :size="30"
-            :badge="false"
-            :gaze="160"
             :seed="familiar.id"
           />
         </UButton>
