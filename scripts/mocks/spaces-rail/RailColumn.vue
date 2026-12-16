@@ -48,9 +48,9 @@
         class="relative z-20 flex h-[2.2rem] shrink-0 items-center bg-canvas"
         :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
       >
-        <!-- Logo cell: fixed X position; when drop mode is on, Logo pins its top at y=6px and scales cleanly from origin-top (32px open <-> 24px hidden) -->
+        <!-- Logo cell: aligned to strip width when open; optionally slides back to w-13 (x=26px) in lockstep when hidden -->
         <div
-          class="flex h-full shrink-0 items-center justify-center"
+          class="flex h-full shrink-0 items-center justify-center transition-[width] duration-200 ease-out"
           :class="[logoCellClass, showGuides && 'ring-1 ring-inset ring-primary/40']"
         >
           <UTooltip
@@ -113,7 +113,7 @@
       <div class="relative flex h-[520px] overflow-hidden bg-canvas">
         <!-- Real SpacesStrip layout geometry (smooth width collapse matching App.vue) -->
         <div
-          class="shrink-0 overflow-hidden transition-[width] duration-200"
+          class="shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
           :class="stripOpen ? variant.railWidthClass : 'w-0'"
         >
           <nav
@@ -417,6 +417,7 @@ const props = defineProps<{
   logoAlignment: 'aligned' | 'current'
   logoSize: number
   logoDrop: boolean
+  logoSlideOnHide: boolean
 }>()
 
 const stripOpen = ref(true)
@@ -434,13 +435,17 @@ const logoTransformStyle = computed(() => {
   return { transform: `scale(${tuckedScale})` }
 })
 
-const logoCellClass = computed(() =>
-  props.logoAlignment === 'current' ? 'w-9' : props.variant.railWidthClass
-)
+const logoCellClass = computed(() => {
+  if (props.logoAlignment === 'current') return 'w-9'
+  if (props.logoSlideOnHide && !stripOpen.value) return 'w-13'
+  return props.variant.railWidthClass
+})
 
-const logoCenterPx = computed(() =>
-  props.logoAlignment === 'current' ? 26 : props.variant.railWidthPx / 2
-)
+const logoCenterPx = computed(() => {
+  if (props.logoAlignment === 'current') return 26
+  if (props.logoSlideOnHide && !stripOpen.value) return 26
+  return props.variant.railWidthPx / 2
+})
 
 const pinnedSpaces = computed(() => MOCK_SPACES.filter((s) => s.pinned))
 const unpinnedSpaces = computed(() => MOCK_SPACES.filter((s) => !s.pinned))

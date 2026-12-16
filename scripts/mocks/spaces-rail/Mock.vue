@@ -60,6 +60,15 @@
         />
 
         <UButton
+          :label="logoSlideOnHide ? 'Hide: slide left to x=26' : 'Hide: stay centered'"
+          icon="i-lucide-arrow-left-to-line"
+          size="xs"
+          :color="logoSlideOnHide ? 'primary' : 'neutral'"
+          :variant="logoSlideOnHide ? 'soft' : 'outline'"
+          @click="logoSlideOnHide = !logoSlideOnHide"
+        />
+
+        <UButton
           :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
           icon="i-lucide-align-horizontal-distribute-center"
           size="xs"
@@ -119,6 +128,7 @@
         :logo-alignment="logoAlignment"
         :logo-size="logoSize"
         :logo-drop="logoDrop"
+        :logo-slide-on-hide="logoSlideOnHide"
       />
     </main>
   </div>
@@ -150,6 +160,7 @@ const chipPreset = ref<'mixed' | 'working' | 'needs-you' | 'idle'>('mixed')
 const logoAlignment = ref<'aligned' | 'current'>('aligned')
 const logoSize = ref<number>(32)
 const logoDrop = ref(true)
+const logoSlideOnHide = ref(true)
 
 function toggleTheme(): void {
   const next = mode.value === 'dark' ? 'light' : 'dark'
