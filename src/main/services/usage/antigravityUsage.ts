@@ -16,6 +16,11 @@
 // `agy` is missing, or the sign-in is a Gemini API key or Vertex: those users
 // watch AI Studio or the Cloud Console, and Kleron doesn't call Google APIs on
 // their credentials.
+//
+// WS31-8: older agy has no `usage` subcommand at all (installed 1.5.18:
+// `agy usage --json` → exit 2, `unexpected argument "usage"`; `agy --help`
+// lists no usage). That maps to a stopped-until-restart error below, not a
+// bare exit code every poll.
 
 import {
   clampPercent,
@@ -168,6 +173,20 @@ function ranAgentTurn(raw: unknown): boolean {
   return isRecord(raw) && typeof raw.num_turns === 'number' && raw.num_turns > 0
 }
 
+/**
+ * True when the installed agy predates the `usage` subcommand (WS31-8).
+ * The unknown-command shapes must name `usage` on the same line: an
+ * unrelated failure that merely mentions an unknown command (a typo'd flag
+ * path, a removed subcommand Kleron does not call) must not stop polling.
+ */
+export function isAgyUsageUnsupported(outcome: AgyCommandOutcome): boolean {
+  if (outcome.ok) return false
+  const text = `${outcome.stdout}\n${outcome.stderr}`
+  return /unexpected argument ["']usage["']|(unknown|unrecognized|no such) (?:command|subcommand)[^\n]*\busage\b/i.test(
+    text
+  )
+}
+
 /** agy on the Google sign-in, from a dedicated cwd so nothing it notes lands in a project. */
 const runAgyCommand = cliRunner(AGY_COMMAND, {
   cwdName: 'kleron-agy-usage',
@@ -231,6 +250,16 @@ export function createAntigravityUsageFetcher(
         refused =
           'This agy version ran `agy usage` as an agent turn instead of a command, so Kleron stopped checking Antigravity plan usage until restart. Update agy.'
         ctx.log('agy ran usage as an agent turn; usage checks stopped')
+        return makeUsageSnapshot('antigravity', { ...base, error: refused })
+      }
+      if (!outcome.ok && isAgyUsageUnsupported(outcome)) {
+        // WS31-8: installed agy 1.5.18 has no `usage` subcommand at all
+        // (`Error: unexpected argument "usage"`, exit 2). The argv is right
+        // (verified on 1.5.28); this binary is just too old, and retrying
+        // every poll would spam the same bare exit code forever.
+        refused =
+          'This agy version does not support `agy usage`, so Kleron stopped checking Antigravity plan usage until restart. Update agy (usage is verified on agy 1.5.28).'
+        ctx.log('agy does not support usage; usage checks stopped')
         return makeUsageSnapshot('antigravity', { ...base, error: refused })
       }
       if (!outcome.ok) {

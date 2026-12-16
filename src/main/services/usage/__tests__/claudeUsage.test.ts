@@ -212,4 +212,54 @@ describe('createClaudeUsageFetcher', () => {
     expect(snap.windows).toEqual([])
     expect(snap.error).toMatch(/unrecognised/)
   })
+
+  it('recognises the 2.1.348 contributors report and stops polling it (WS31-8)', async () => {
+    // Captured live on Claude Code 2.1.348 (counts scrubbed): no window lines.
+    const contributors = [
+      'You are currently using your subscription to power your Claude Code usage',
+      '',
+      "What's contributing to your usage?",
+      'Approximate · sessions on this machine only · shares overlap',
+      '',
+      'Last 7d · 100 requests · 5 sessions',
+      '  80%  Start fresh when you switch tasks · run /clear'
+    ].join('\n')
+    const { fetcher, runCommand } = fetcherWith(ok(STATUS), ok(usageReply(contributors)))
+    const first = await fetcher.fetch(ctx())
+    expect(first.error).toMatch(/contributors instead of plan windows/)
+    expect(first.windows).toEqual([])
+    // Stopped for the session: no second probe, same error.
+    expect((await fetcher.fetch(ctx())).error).toMatch(/contributors instead of plan windows/)
+    expect(runCommand).toHaveBeenCalledTimes(2)
+  })
+
+  it('still parses the 2.1.330 window lines (WS31-8)', async () => {
+    const { fetcher } = fetcherWith(ok(STATUS), ok(usageReply()))
+    const snap = await fetcher.fetch(ctx())
+    expect(snap.error ?? undefined).toBeUndefined()
+    expect(snap.windows.length).toBeGreaterThan(0)
+  })
+
+  it('does not stop for session if /usage is not a local command even with contributors text (WS31-8)', async () => {
+    const contributors = [
+      'You are currently using your subscription to power your Claude Code usage',
+      '',
+      "What's contributing to your usage?",
+      'Approximate · sessions on this machine only · shares overlap',
+      '',
+      'Last 7d · 100 requests · 5 sessions',
+      '  80%  Start fresh when you switch tasks · run /clear'
+    ].join('\n')
+    const turn = ok({ type: 'result', num_turns: 0, total_cost_usd: 0.01, result: contributors })
+    const { fetcher, runCommand } = fetcherWith(ok(STATUS), turn)
+    const first = await fetcher.fetch(ctx())
+    expect(first.error).toMatch(/unrecognised/)
+    expect(first.windows).toEqual([])
+    // Should not have stopped for the session.
+    expect(runCommand).toHaveBeenCalledTimes(2)
+    const second = await fetcher.fetch(ctx())
+    expect(second.error).toMatch(/unrecognised/)
+    expect(second.windows).toEqual([])
+    expect(runCommand).toHaveBeenCalledTimes(4)
+  })
 })
