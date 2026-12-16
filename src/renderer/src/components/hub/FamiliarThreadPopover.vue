@@ -80,31 +80,55 @@
         </div>
         <p class="type-micro truncate text-muted">{{ familiar.outcome }}</p>
       </div>
-      <UTooltip
-        v-for="action in actions"
-        :key="action.label"
-        :text="action.label"
-      >
-        <UButton
-          :icon="action.icon"
-          :aria-label="action.label"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          @click="action.run"
-        />
-      </UTooltip>
+      <UTabs
+        v-model="activeTab"
+        :items="TAB_ITEMS"
+        :content="false"
+        variant="pill"
+        color="neutral"
+        size="xs"
+        class="shrink-0"
+        :ui="{ list: 'w-auto', trigger: 'px-2' }"
+        data-familiar-view-tabs
+      />
+      <div class="flex shrink-0 items-center">
+        <UTooltip
+          v-for="action in actions"
+          :key="action.label"
+          :text="action.label"
+        >
+          <UButton
+            :icon="action.icon"
+            :aria-label="action.label"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="action.run"
+          />
+        </UTooltip>
+      </div>
     </header>
 
     <div class="min-h-0 flex-1">
-      <Chat :conversation-id="threadId" />
+      <FamiliarLibraryView
+        v-if="activeTab === 'library'"
+        :familiar="familiar"
+        @close-popover="emit('close')"
+        @ask-update="activeTab = 'chat'"
+      />
+      <Chat
+        v-else
+        :conversation-id="threadId"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { TabsItem } from '@nuxt/ui'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
+import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibraryView.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
@@ -125,6 +149,18 @@ const props = defineProps<{
   side?: 'top' | 'right' | 'left'
 }>()
 const emit = defineEmits<{ close: [] }>()
+
+const TAB_ITEMS: TabsItem[] = [
+  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
+  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+]
+const activeTab = ref<'chat' | 'library'>('chat')
+watch(
+  () => props.familiar.id,
+  () => {
+    activeTab.value = 'chat'
+  }
+)
 
 const {
   resizing,

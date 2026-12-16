@@ -27,6 +27,17 @@
       v-if="job?.chatId && job.spaceId"
       :space-id="job.spaceId"
     />
+    <UTabs
+      v-model="activeTab"
+      :items="TAB_ITEMS"
+      :content="false"
+      variant="pill"
+      color="neutral"
+      size="xs"
+      class="shrink-0"
+      :ui="{ list: 'w-auto', trigger: 'px-2.5' }"
+      data-familiar-view-tabs
+    />
     <UButton
       v-if="job?.chatId"
       label="Open job chat"
@@ -47,6 +58,7 @@
  * working, with a way to the running job.
  */
 import { computed, onMounted, ref } from 'vue'
+import type { TabsItem } from '@nuxt/ui'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { Job } from '@shared/familiar/squad'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -56,7 +68,24 @@ import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import SquadSpaceChip from './SquadSpaceChip.vue'
 
-const props = defineProps<{ familiar: SquadRosterEntry }>()
+const props = withDefaults(
+  defineProps<{
+    familiar: SquadRosterEntry
+    tab?: 'chat' | 'library'
+  }>(),
+  { tab: 'chat' }
+)
+const emit = defineEmits<{ 'update:tab': [value: 'chat' | 'library'] }>()
+
+const TAB_ITEMS: TabsItem[] = [
+  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
+  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+]
+
+const activeTab = computed<'chat' | 'library'>({
+  get: () => props.tab,
+  set: (value) => emit('update:tab', value)
+})
 
 const squad = useSquadThreads()
 const jobs = ref<Job[]>([])
