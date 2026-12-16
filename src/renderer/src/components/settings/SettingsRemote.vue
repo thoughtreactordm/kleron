@@ -1,0 +1,287 @@
+<template>
+  <SettingsSection section="remote">
+    <UCard>
+      <div class="space-y-4">
+        <UFormField
+          v-show="vis('remote.enabled')"
+          :label="label('remote.enabled')"
+          :description="desc('remote.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="remote.enabled" />
+          </template>
+          <USwitch v-model="remoteEnabled" />
+        </UFormField>
+
+        <UAlert
+          v-if="remoteEnabled"
+          icon="i-lucide-shield-alert"
+          color="warning"
+          variant="subtle"
+          title="A paired device can start agent turns"
+          description="That can run code on this machine. The gateway listens on this machine only — it is not reachable from your phone until you put the port on your tailnet yourself. Pair only devices you control, and give a device Read unless it needs to answer."
+        />
+
+        <UFormField
+          v-show="vis('remote.port')"
+          :label="label('remote.port')"
+          :description="desc('remote.port')"
+        >
+          <UInput
+            v-model.number="remotePort"
+            type="number"
+            :min="1024"
+            :max="65535"
+            :step="1"
+            :disabled="!remoteEnabled"
+            class="w-32"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('remote.pinTailnetUser')"
+          :label="label('remote.pinTailnetUser')"
+          :description="desc('remote.pinTailnetUser')"
+        >
+          <USwitch
+            v-model="remotePinTailnetUser"
+            :disabled="!remoteEnabled"
+          />
+        </UFormField>
+      </div>
+    </UCard>
+
+    <UCard v-if="remoteEnabled">
+      <template #header>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="font-medium">Devices</h3>
+            <UBadge
+              :color="status?.running ? 'success' : 'neutral'"
+              variant="subtle"
+              size="sm"
+            >
+              {{ status?.running ? `Listening on ${status.port}` : 'Not running' }}
+            </UBadge>
+          </div>
+          <div class="flex items-center gap-2">
+            <UButton
+              size="sm"
+              icon="i-lucide-qr-code"
+              :loading="pairing"
+              @click="startPairing"
+            >
+              Pair device
+            </UButton>
+            <UButton
+              v-if="(status?.devices.length ?? 0) > 0"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-unplug"
+              @click="disconnectAll"
+            >
+              Disconnect all
+            </UButton>
+          </div>
+        </div>
+      </template>
+
+      <UAlert
+        v-if="status?.error"
+        icon="i-lucide-triangle-alert"
+        color="error"
+        variant="subtle"
+        :description="status.error"
+        class="mb-4"
+      />
+
+      <div
+        v-if="pairingCode"
+        class="mb-4 space-y-2 rounded-lg border border-default p-4 text-center"
+      >
+        <p class="text-sm text-muted">
+          Scan this on the phone, or open the gateway and enter the code. It is good for two minutes
+          and works once.
+        </p>
+        <code class="block font-mono text-lg tracking-widest">{{ pairingCode }}</code>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          @click="cancelPairing"
+        >
+          Cancel
+        </UButton>
+      </div>
+
+      <p
+        v-if="(status?.devices.length ?? 0) === 0"
+        class="text-sm text-muted"
+      >
+        No devices paired yet.
+      </p>
+      <ul
+        v-else
+        class="divide-y divide-default"
+      >
+        <li
+          v-for="device in status?.devices ?? []"
+          :key="device.id"
+          class="flex items-center justify-between gap-3 py-3"
+        >
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="truncate font-medium">{{ device.name }}</span>
+              <UBadge
+                :color="device.scope === 'control' ? 'primary' : 'neutral'"
+                variant="subtle"
+                size="sm"
+              >
+                {{ device.scope }}
+              </UBadge>
+              <UBadge
+                v-if="status?.connectedDeviceIds.includes(device.id)"
+                color="success"
+                variant="subtle"
+                size="sm"
+              >
+                connected
+              </UBadge>
+            </div>
+            <p class="text-xs text-muted">
+              {{ lastSeen(device) }}
+            </p>
+          </div>
+          <UButton
+            size="xs"
+            color="error"
+            variant="ghost"
+            @click="revoke(device)"
+          >
+            Revoke
+          </UButton>
+        </li>
+      </ul>
+    </UCard>
+  </SettingsSection>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
+import { notifyError } from '@renderer/utils/notifyError'
+import type { RemoteDeviceSummary, RemoteGatewayStatus } from '@shared/remote/types'
+import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const { vis, label, desc } = useSettingsFields(props)
+
+const remoteEnabled = settingModel('remote.enabled')
+const remotePort = settingModel('remote.port')
+const remotePinTailnetUser = settingModel('remote.pinTailnetUser')
+
+const status = ref<RemoteGatewayStatus | null>(null)
+const pairingCode = ref<string | null>(null)
+const pairing = ref(false)
+let codeExpiry: ReturnType<typeof setTimeout> | null = null
+let unsubscribe: (() => void) | null = null
+
+async function refresh(): Promise<void> {
+  try {
+    status.value = await window.api.remoteStatus()
+  } catch (err) {
+    notifyError({
+      title: 'Could not read the remote gateway status',
+      error: err,
+      description: 'Settings → Remote may be out of date until you reopen it.'
+    })
+  }
+}
+
+onMounted(() => {
+  void refresh()
+  unsubscribe = window.api.onRemoteStatus((next) => {
+    status.value = next
+  })
+})
+
+onBeforeUnmount(() => {
+  unsubscribe?.()
+  if (codeExpiry) clearTimeout(codeExpiry)
+})
+
+// Turning the gateway on or moving its port restarts it in main; re-read so the
+// badge and the device list aren't showing the old listener.
+watch([remoteEnabled, remotePort], () => {
+  void refresh()
+})
+
+async function startPairing(): Promise<void> {
+  pairing.value = true
+  try {
+    // Read scope: a new device gets the narrower one, and widening it is a
+    // deliberate re-pair. The spec's D11 defaults to control; this is stricter
+    // on purpose until the pairing modal can show the choice properly (R0-3).
+    const { code, expiresAt } = await window.api.remoteStartPairing('read')
+    pairingCode.value = code
+    if (codeExpiry) clearTimeout(codeExpiry)
+    codeExpiry = setTimeout(
+      () => {
+        pairingCode.value = null
+      },
+      Math.max(0, expiresAt - Date.now())
+    )
+    await refresh()
+  } catch (err) {
+    notifyError({
+      title: 'Could not start pairing',
+      error: err,
+      description: 'Check that Kleron Remote is on and its port is free.'
+    })
+  } finally {
+    pairing.value = false
+  }
+}
+
+async function cancelPairing(): Promise<void> {
+  pairingCode.value = null
+  if (codeExpiry) clearTimeout(codeExpiry)
+  try {
+    await window.api.remoteCancelPairing()
+  } catch (err) {
+    notifyError({
+      title: 'Could not cancel pairing',
+      error: err,
+      description: 'The code expires on its own within two minutes.'
+    })
+  }
+}
+
+async function revoke(device: RemoteDeviceSummary): Promise<void> {
+  try {
+    await window.api.remoteRevokeDevice(device.id)
+    await refresh()
+  } catch (err) {
+    notifyError({ title: `Could not revoke ${device.name}`, error: err })
+  }
+}
+
+async function disconnectAll(): Promise<void> {
+  try {
+    await window.api.remoteDisconnectAll()
+    await refresh()
+  } catch (err) {
+    notifyError({ title: 'Could not disconnect devices', error: err })
+  }
+}
+
+function lastSeen(device: RemoteDeviceSummary): string {
+  if (!device.lastSeenAt) return 'Never connected'
+  return `Last seen ${new Date(device.lastSeenAt).toLocaleString()}`
+}
+</script>

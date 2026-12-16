@@ -11,6 +11,7 @@ import { kanbanApi } from './domains/kanban'
 import { modelApi } from './domains/model'
 import { popoutApi } from './domains/popout'
 import { previewPanelApi } from './domains/preview'
+import { remoteApi } from './domains/remote'
 import { settingsApi } from './domains/settings'
 import { speechApi } from './domains/speech'
 import { squadApi } from './domains/squad'
@@ -71,6 +72,7 @@ const api = {
   ...widgetsApi,
   ...modelApi,
   ...popoutApi,
+  ...remoteApi,
 
   // Lazy async getter for user directories
   getUserDirs: () => invokeIpc('platform:userDirs')
