@@ -15,6 +15,7 @@
  * (D15), and this module is the only caller. Nothing here decides what a
  * channel may do.
  */
+import { randomUUID } from 'crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import {
   remoteEventAllowed,
@@ -150,6 +151,11 @@ export class RemoteGateway {
    */
   private seq = 0
   /**
+   * This desktop run, in the id of every frame (`<epoch>:<seq>`). A reconnect
+   * carrying another epoch's id gets the whole ring rather than nothing.
+   */
+  private readonly epoch = randomUUID().slice(0, 8)
+  /**
    * `conversationId → requestId → the request as it went out`, recorded as
    * permission requests are forwarded. A device's "allow" is answered with the
    * input recorded here rather than the one it sent back, so approving a tool
@@ -275,6 +281,7 @@ export class RemoteGateway {
     const safeArgs = applyRemoteEventPolicy(channel, args)
     const frame: RemoteEventFrame = {
       seq: ++this.seq,
+      epoch: this.epoch,
       channel: channel as IpcEventChannel,
       args: safeArgs
     }
@@ -282,6 +289,40 @@ export class RemoteGateway {
     this.replay.push(frame)
     if (this.replay.length > REPLAY_BUFFER) this.replay.shift()
     for (const sub of this.subscribers) this.writeFrame(sub, frame)
+  }
+
+  /**
+   * Where a reconnecting device left off.
+   *
+   * An id from another run of the desktop — or one in any shape this version
+   * doesn't write — resumes from 0, which hands back the whole ring. That is
+   * the safe direction: the alternative is a phone holding a high id from
+   * before a restart and hearing nothing until the new counter passes it.
+   */
+  private parseLastEventId(raw: string): { seq: number; sameRun: boolean } {
+    const [epoch, seqText] = raw.split(':')
+    const seq = Number(seqText)
+    if (epoch !== this.epoch || !Number.isFinite(seq)) return { seq: 0, sameRun: false }
+    return { seq, sameRun: true }
+  }
+
+  /**
+   * Forget the request a dispatched decision answered, so a second call with
+   * the same id finds nothing pending and — for an `allow` — is refused.
+   *
+   * The args have been through the guard, so their shape is already known; a
+   * decision the desktop answered is never retired here and stays answerable
+   * from a phone until the turn ends, which main tolerates because it drops
+   * ids it is no longer holding.
+   */
+  private retireDecision(args: unknown[]): void {
+    const [conversationId, decision] = args
+    const requestId = (decision as { requestId?: unknown } | undefined)?.requestId
+    if (typeof conversationId !== 'string' || typeof requestId !== 'string') return
+    const byRequest = this.pendingPermissions.get(conversationId)
+    if (!byRequest) return
+    byRequest.delete(requestId)
+    if (byRequest.size === 0) this.pendingPermissions.delete(conversationId)
   }
 
   /** Frames after `lastId` that are still in the ring. */
@@ -342,19 +383,15 @@ export class RemoteGateway {
       // outside them is refused, which is the conservative direction.
       allowedRoots: this.host.roots(),
       pendingRequest: (conversationId, requestId) =>
-        this.pendingPermissions.get(conversationId)?.get(requestId),
-      retirePending: (conversationId, requestId) => {
-        const byRequest = this.pendingPermissions.get(conversationId)
-        if (!byRequest) return
-        byRequest.delete(requestId)
-        if (byRequest.size === 0) this.pendingPermissions.delete(conversationId)
-      }
+        this.pendingPermissions.get(conversationId)?.get(requestId)
+      // No `retire` here on purpose: a guard rebuilds arguments and nothing
+      // more. Retiring a request is `retireDecision`, after the dispatch.
     }
   }
 
   private writeFrame(sub: Subscriber, frame: RemoteEventFrame): void {
     try {
-      sub.res.write(`id: ${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
+      sub.res.write(`id: ${frame.epoch}:${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
     } catch {
       // The phone went away mid-write (doze, tunnel drop). The 'close' handler
       // registered in handleEvents removes the subscriber; nothing to do here.
@@ -491,14 +528,20 @@ export class RemoteGateway {
     // ring is filled regardless of connection state, so the frames it missed
     // while it had no socket at all are still there — as many as REPLAY_BUFFER
     // holds. Past that it is told, by the gap in the ids, to re-read.
-    // Presence decides, not the value: `Last-Event-ID: 0` is a device saying it
-    // has seen nothing and wants whatever the ring still holds, which is not
-    // the same as sending no header at all.
+    // Presence decides, not the value: `Last-Event-ID: <epoch>:0` is a device
+    // saying it has seen nothing and wants whatever the ring still holds, which
+    // is not the same as sending no header at all.
     const header = req.headers['last-event-id']
-    const lastId = Number(Array.isArray(header) ? header[0] : header)
-    if (Number.isFinite(lastId)) {
-      const missed = this.missedSince(lastId)
-      rlog('resume', { deviceId: device.id, lastId, replayed: missed.length })
+    const raw = Array.isArray(header) ? header[0] : header
+    if (typeof raw === 'string' && raw.length > 0) {
+      const resume = this.parseLastEventId(raw)
+      const missed = this.missedSince(resume.seq)
+      rlog('resume', {
+        deviceId: device.id,
+        lastId: raw,
+        sameRun: resume.sameRun,
+        replayed: missed.length
+      })
       for (const frame of missed) this.writeFrame(sub, frame)
     }
 
@@ -573,6 +616,9 @@ export class RemoteGateway {
         return
       }
       const result = await this.host.invoke(channel as IpcInvokeChannel, safeArgs)
+      // Only now: a decision that threw on the way to the CLI has to stay
+      // answerable, so the phone can retry it (review).
+      if (channel === 'claudeStream:respondToPermission') this.retireDecision(safeArgs)
       // `settings:getAll` is overlaid before it leaves (review B1).
       this.reply(res, 200, { ok: true, result: applyRemoteResultPolicy(channel, result) ?? null })
     } catch (err) {

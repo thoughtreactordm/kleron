@@ -17,6 +17,7 @@ import type { RemoteConnectionStatus } from './types'
 
 let ipc: RemoteIpc | null = null
 let onStatus: (status: RemoteConnectionStatus) => void = () => {}
+let onUnpaired: () => void = () => {}
 
 /**
  * Point the shim at a desktop. Called by the client's boot before it imports
@@ -27,13 +28,27 @@ let onStatus: (status: RemoteConnectionStatus) => void = () => {}
  * rests on, so the configuration has to arrive some other way.
  */
 export function configureRemoteIpc(config: { baseUrl: string; token: string }): RemoteIpc {
-  ipc = createRemoteIpc({ ...config, onStatus: (status) => onStatus(status) })
+  ipc = createRemoteIpc({
+    ...config,
+    onStatus: (status) => onStatus(status),
+    onUnpaired: () => onUnpaired()
+  })
   return ipc
 }
 
-/** Watch the connection. Replaces any previous watcher; the client has one. */
-export function watchRemoteConnection(listener: (status: RemoteConnectionStatus) => void): void {
+/**
+ * Watch the connection. Replaces any previous watcher; the client has one.
+ *
+ * `unpaired` fires at most once, when the gateway refuses the token outright
+ * (revoked, or the desktop's kill switch). It is separate from a status of
+ * `offline` because it is the one failure retrying cannot fix.
+ */
+export function watchRemoteConnection(
+  listener: (status: RemoteConnectionStatus) => void,
+  unpaired: () => void = () => {}
+): void {
   onStatus = listener
+  onUnpaired = unpaired
 }
 
 /** The live shim, for the client's own screens. Null before `configureRemoteIpc`. */
@@ -90,7 +105,15 @@ export const webUtils = {
   getPathForFile: (): string => ''
 }
 
-/** Nothing in the preload uses these; they exist so a stray import fails loudly. */
+/**
+ * `shell.openExternal`, which the preload re-exports but nothing on the mobile
+ * shell calls today.
+ *
+ * It opens the link in a new tab rather than throwing: on a phone that is what
+ * "open this externally" means, and the alternative — a dead link in a chat
+ * message — is worse than a tab. `noopener` because the opened page must not
+ * reach back into a window holding a paired token.
+ */
 export const shell = {
   openExternal: (url: string): Promise<void> => {
     globalThis.open?.(url, '_blank', 'noopener')

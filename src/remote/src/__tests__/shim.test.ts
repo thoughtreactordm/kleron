@@ -237,7 +237,7 @@ describe('the event stream', () => {
 
     off()
     expect(ipc.subscriptionCount()).toBe(0)
-    push('data: {"seq":2,"channel":"kanban:changed","args":[]}\n\n')
+    push('data: {"seq":2,"epoch":"aaaa1111","channel":"kanban:changed","args":[]}\n\n')
     // Give it the same chance to arrive as the first one had.
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(heard).toHaveBeenCalledTimes(1)
@@ -289,16 +289,16 @@ describe('the event stream', () => {
     const heard = vi.fn()
     ipc.on('kanban:changed', heard)
     push('data: {not json\n\n')
-    push('data: {"seq":2,"channel":"kanban:changed","args":[]}\n\n')
+    push('data: {"seq":2,"epoch":"aaaa1111","channel":"kanban:changed","args":[]}\n\n')
     await vi.waitFor(() => expect(heard).toHaveBeenCalled())
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
   })
 
-  it('resumes with Last-Event-ID after a drop', async () => {
+  it('resumes with Last-Event-ID after a drop, epoch and all', async () => {
     const ipc = await connected()
     ipc.on('kanban:changed', vi.fn())
-    push('data: {"seq":7,"channel":"kanban:changed","args":[]}\n\n')
+    push('data: {"seq":7,"epoch":"aaaa1111","channel":"kanban:changed","args":[]}\n\n')
     await vi.waitFor(() => expect(statuses.at(-1)?.state).toBe('live'))
 
     closeStream()
@@ -307,20 +307,50 @@ describe('the event stream', () => {
       timeout: 3000
     })
     const resume = sent.filter((s) => s.url.endsWith('/events'))[1]
-    expect((resume.init.headers as Record<string, string>)['Last-Event-ID']).toBe('7')
+    // The epoch travels with the position. Sending `7` alone would read, after
+    // a desktop restart, as a position far ahead of a counter starting again
+    // at 1, and nothing would be replayed.
+    expect((resume.init.headers as Record<string, string>)['Last-Event-ID']).toBe('aaaa1111:7')
     ipc.disconnect()
   })
 
-  it('reports a revoked device rather than retrying forever', async () => {
+  it('follows the desktop to a new epoch rather than holding a stale position', async () => {
+    const ipc = await connected()
+    const heard = vi.fn()
+    ipc.on('kanban:changed', heard)
+    push('data: {"seq":812,"epoch":"aaaa1111","channel":"kanban:changed","args":[]}\n\n')
+    // The desktop restarted: its counter starts again, well below 812.
+    push('data: {"seq":1,"epoch":"bbbb2222","channel":"kanban:changed","args":[]}\n\n')
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(2))
+
+    closeStream()
+    await vi.waitFor(() => expect(sent.filter((s) => s.url.endsWith('/events'))).toHaveLength(2), {
+      timeout: 3000
+    })
+    const resume = sent.filter((s) => s.url.endsWith('/events'))[1]
+    expect((resume.init.headers as Record<string, string>)['Last-Event-ID']).toBe('bbbb2222:1')
+    ipc.disconnect()
+  })
+
+  it('treats a revoked device as terminal rather than retrying forever', async () => {
+    const unpaired = vi.fn()
     const ipc = createRemoteIpc({
       baseUrl: BASE,
       token: TOKEN,
       onStatus: (status) => statuses.push({ ...status }),
+      onUnpaired: unpaired,
       fetch: (() => Promise.resolve(jsonResponse(401, { error: 'Not paired' }))) as typeof fetch
     })
     ipc.connect()
-    await vi.waitFor(() => expect(statuses.at(-1)?.error).toBe('This device is not paired'))
+    await vi.waitFor(() => expect(unpaired).toHaveBeenCalledTimes(1))
     expect(statuses.at(-1)?.state).toBe('offline')
+    expect(statuses.at(-1)?.error).toMatch(/no longer paired/)
+
+    // And it stays stopped: a revoked phone retrying every 30s behind a banner
+    // that can never clear is the bug this replaced (review).
+    const before = sent.length
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(sent).toHaveLength(before)
     ipc.disconnect()
   })
 

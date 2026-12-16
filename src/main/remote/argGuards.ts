@@ -62,7 +62,6 @@ export interface RemoteGuardContext {
    * Retire a request once a decision for it has been accepted, so the same
    * `requestId` cannot be answered twice (review, rest of B1).
    */
-  retirePending(conversationId: string, requestId: string): void
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
@@ -348,9 +347,10 @@ export const REMOTE_ARG_GUARDS: {
         ? {}
         : { interrupt: optBool(d.interrupt, 'decision.interrupt') })
     }
-    // One decision per request: a second call finds nothing pending and, for an
-    // allow, is refused (review, rest of B1).
-    if (pending !== undefined) ctx.retirePending(convId, requestId)
+    // Retiring the request — so the same id can't be answered twice — is the
+    // gateway's to do once the decision has actually been dispatched. Doing it
+    // here would drop it on the floor if `respondToPermission` then threw, and
+    // the phone could never retry the allow (review).
     return [convId, out]
   },
 

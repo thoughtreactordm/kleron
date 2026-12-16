@@ -26,7 +26,6 @@ function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
     allowedRoots: [PROJECT],
     pendingRequest: () => undefined,
-    retirePending: () => {},
     ...overrides
   }
 }
@@ -238,17 +237,11 @@ describe('claudeStream:respondToPermission', () => {
     expect(decision.updatedInput).toEqual(recorded)
   })
 
-  it('retires a request once a decision is accepted', () => {
-    const retired: string[] = []
-    const once = ctx({
-      pendingRequest: (conv, req) =>
-        conv === 'c1' && req === 'r1' && !retired.includes(req) ? pending : undefined,
-      retirePending: (_conv, req) => void retired.push(req)
-    })
-    guard(['c1', { requestId: 'r1', behavior: 'allow' }], once)
-    expect(retired).toEqual(['r1'])
-    // The same requestId a second time finds nothing pending.
-    expect(() => guard(['c1', { requestId: 'r1', behavior: 'allow' }], once)).toThrow(
+  it('refuses an allow for a request that is no longer open', () => {
+    // Retirement itself is the gateway's, after the dispatch — see
+    // `gateway.test.ts`. What the guard owns is the refusal that follows.
+    const gone = ctx({ pendingRequest: () => undefined })
+    expect(() => guard(['c1', { requestId: 'r1', behavior: 'allow' }], gone)).toThrow(
       RemoteGuardError
     )
   })

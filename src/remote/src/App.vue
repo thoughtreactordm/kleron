@@ -83,9 +83,16 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
   phase.value = 'bridging'
   bootError.value = null
   try {
-    await bootRemoteBridge(credentials, (next) => {
-      status.value = next
-    })
+    await bootRemoteBridge(
+      credentials,
+      (next) => {
+        status.value = next
+      },
+      // Revoked from the desktop, or its kill switch ran. Retrying can't fix
+      // it, so the saved token goes and the phone asks to pair again rather
+      // than sitting behind a banner that will never clear.
+      () => void signOut()
+    )
     // Wear what the desktop is wearing. Failing to read the theme is not worth
     // blocking the shell over — the client's own dark default is a readable
     // Kleron theme, so a phone that can't read it looks plain, not broken.

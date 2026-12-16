@@ -112,8 +112,11 @@ function rawStream(
   path: string,
   headers: Record<string, string>,
   count: number
-): { frames: Promise<{ seq: number; channel: string; args: unknown[] }[]>; close: () => void } {
-  const collected: { seq: number; channel: string; args: unknown[] }[] = []
+): {
+  frames: Promise<{ seq: number; epoch: string; channel: string; args: unknown[] }[]>
+  close: () => void
+} {
+  const collected: { seq: number; epoch: string; channel: string; args: unknown[] }[] = []
   let done!: (v: typeof collected) => void
   const frames = new Promise<typeof collected>((resolve) => (done = resolve))
   const req = request(
@@ -173,20 +176,23 @@ async function rpc(
 async function readFrames(
   res: Response,
   count: number
-): Promise<{ seq: number; channel: string; args: unknown[] }[]> {
+): Promise<{ seq: number; epoch: string; channel: string; args: unknown[] }[]> {
   const reader = res.body!.getReader()
   const decoder = new TextDecoder()
-  const frames: { seq: number; channel: string; args: unknown[] }[] = []
+  const frames: { seq: number; epoch: string; channel: string; args: unknown[] }[] = []
   let buffer = ''
   const deadline = Date.now() + 4000
   while (frames.length < count && Date.now() < deadline) {
     const { value, done } = await reader.read()
     if (done) break
     buffer += decoder.decode(value, { stream: true })
-    for (const line of buffer.split('\n')) {
+    const lines = buffer.split('\n')
+    // The last piece may be half a line: a `data:` split across two chunks
+    // would otherwise be dropped and the read would wait out its deadline.
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
       if (line.startsWith('data: ')) frames.push(JSON.parse(line.slice(6)))
     }
-    buffer = ''
   }
   await reader.cancel()
   return frames
@@ -549,6 +555,30 @@ describe('permission decisions', () => {
     expect(calls.invoke).toHaveLength(1)
   })
 
+  it('keeps a request answerable when its dispatch fails', async () => {
+    // The reason retirement moved out of the guard and after the dispatch: a
+    // decision that threw on its way to the CLI never reached it, so the phone
+    // has to be able to try again (review).
+    const token = await pair('control')
+    emit('parser:event', [permissionEvent('c1', 'r1')])
+    invokeResult = () => {
+      throw new Error('the CLI went away')
+    }
+    const failed = await rpc(token, 'claudeStream:respondToPermission', [
+      'c1',
+      { requestId: 'r1', behavior: 'allow' }
+    ])
+    expect(failed.body.code).toBe('failed')
+
+    invokeResult = () => null
+    const retried = await rpc(token, 'claudeStream:respondToPermission', [
+      'c1',
+      { requestId: 'r1', behavior: 'allow' }
+    ])
+    expect(retried.body.ok).toBe(true)
+    expect(calls.invoke).toHaveLength(2)
+  })
+
   it('forgets a turn when it ends', async () => {
     const token = await pair('control')
     emit('parser:event', [permissionEvent('c1', 'r1')])
@@ -610,15 +640,57 @@ describe('the event stream', () => {
     const [seen] = await readFrames(first, 1)
     expect(seen.args[0]).toEqual({ n: 1 })
 
-    // Dozing: nobody is listening.
+    // Dozing: nobody is listening. `readFrames` cancels its reader, but the
+    // server learns of the close a tick later — without this wait the first
+    // socket is often still subscribed, the frames are written to it, and the
+    // test passes against the very bug it is named for (review).
+    await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(0))
     emit('kanban:changed', [{ n: 2 }])
     emit('kanban:changed', [{ n: 3 }])
 
     const resumed = await fetch(url('/events'), {
-      headers: { Authorization: `Bearer ${token}`, 'Last-Event-ID': String(seen.seq) }
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Last-Event-ID': `${seen.epoch}:${seen.seq}`
+      }
     })
     const replayed = await readFrames(resumed, 2)
     expect(replayed.map((f) => f.args[0])).toEqual([{ n: 2 }, { n: 3 }])
+  })
+
+  it('replays the whole ring for an id from a previous desktop run', async () => {
+    // A phone's position only ever goes up, so after a restart it holds an id
+    // higher than anything the new run will issue for a while. Without the
+    // epoch the gateway reads that as "ahead of everything" and sends nothing,
+    // and the phone silently misses events (review).
+    const token = await pair('read')
+    emit('kanban:changed', [{ n: 1 }])
+    emit('kanban:changed', [{ n: 2 }])
+
+    const resumed = rawStream(
+      '/events',
+      {
+        Authorization: `Bearer ${token}`,
+        'Last-Event-ID': 'deadbeef:812'
+      },
+      2
+    )
+    const replayed = await resumed.frames
+    expect(replayed.map((f) => f.args[0])).toEqual([{ n: 1 }, { n: 2 }])
+  })
+
+  it('stamps every frame with one epoch, and puts it in the id line', async () => {
+    const token = await pair('read')
+    const stream = rawStream('/events', { Authorization: `Bearer ${token}` }, 2)
+    // The socket has to be registered before the frames go out; nothing is
+    // replayed here because this stream sends no Last-Event-ID.
+    await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(1))
+    emit('kanban:changed', [{ n: 1 }])
+    emit('kanban:changed', [{ n: 2 }])
+    const [one, two] = await stream.frames
+    expect(one.epoch).toEqual(two.epoch)
+    expect(one.epoch).toMatch(/^[0-9a-f]{8}$/)
+    expect(two.seq).toBe(one.seq + 1)
   })
 
   it('gives each frame one id, however many sockets a device holds', async () => {
@@ -634,7 +706,7 @@ describe('the event stream', () => {
 
     // And the ring holds it once, however many sockets it was written to, so a
     // resume replays exactly one frame.
-    const resumed = rawStream('/events', { ...auth, 'Last-Event-ID': '0' }, 2)
+    const resumed = rawStream('/events', { ...auth, 'Last-Event-ID': `${onA.epoch}:0` }, 2)
     const replayed = await resumed.frames
     expect(replayed.map((f) => f.seq)).toEqual([onA.seq])
   })

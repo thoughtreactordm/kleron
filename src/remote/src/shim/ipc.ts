@@ -22,6 +22,8 @@ export interface RemoteIpcConfig {
   baseUrl: string
   token: string
   onStatus(status: RemoteConnectionStatus): void
+  /** Called once if the gateway says this device is no longer paired. */
+  onUnpaired?(): void
   /** Injected in tests; `globalThis.fetch` otherwise. */
   fetch?: typeof fetch
 }

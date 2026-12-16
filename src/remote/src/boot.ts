@@ -25,9 +25,10 @@ export interface RemoteBootResult {
  */
 export async function bootRemoteBridge(
   credentials: RemoteCredentials,
-  onStatus: (status: RemoteConnectionStatus) => void
+  onStatus: (status: RemoteConnectionStatus) => void,
+  onUnpaired: () => void = () => {}
 ): Promise<RemoteBootResult> {
-  watchRemoteConnection(onStatus)
+  watchRemoteConnection(onStatus, onUnpaired)
   const ipc = configureRemoteIpc(credentials)
 
   // Imported for its side effect: it assembles `window.api` from the same

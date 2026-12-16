@@ -12,8 +12,22 @@ import type { RemoteConnectionStatus } from './types'
 /** A frame as the gateway writes it (`RemoteEventFrame`). */
 interface Frame {
   seq: number
+  /** Which run of the desktop issued it; see `lastId`. */
+  epoch: string
   channel: string
   args: unknown[]
+}
+
+/**
+ * Thrown when the gateway says this device is no longer paired, which no amount
+ * of retrying fixes. `RemoteEventStream` stops rather than backing off, and the
+ * app clears its credentials and goes back to the pairing screen.
+ */
+export class RemoteUnpaired extends Error {
+  constructor() {
+    super('This device is no longer paired with that desktop')
+    this.name = 'RemoteUnpaired'
+  }
 }
 
 type Listener = (...args: unknown[]) => void
@@ -24,7 +38,15 @@ const BACKOFF_MS = [500, 1_000, 2_000, 5_000, 10_000, 30_000]
 export class RemoteEventStream {
   private listeners = new Map<string, Set<Listener>>()
   private controller: AbortController | null = null
-  private lastSeq = 0
+  /**
+   * The id of the last frame heard, `<epoch>:<seq>`, sent back on reconnect.
+   *
+   * It is kept whole rather than as a number because the epoch half is what
+   * makes it meaningful across a desktop restart: the gateway's `seq` starts
+   * again at 1, so an id from the previous run has to be recognisable as such
+   * instead of looking like a position far in the future.
+   */
+  private lastId: string | null = null
   private attempt = 0
   private stopped = false
   private status: RemoteConnectionStatus = { state: 'offline', error: null, replayed: 0 }
@@ -34,6 +56,8 @@ export class RemoteEventStream {
       baseUrl: string
       token: string
       onStatus(status: RemoteConnectionStatus): void
+      /** Called when the gateway says the device is no longer paired. */
+      onUnpaired?(): void
       /** Injected in tests; `globalThis.fetch` otherwise. */
       fetch?: typeof fetch
     }
@@ -100,16 +124,18 @@ export class RemoteEventStream {
           Accept: 'text/event-stream'
         }
         // Sent from the second attempt on: on the first there is nothing to
-        // resume, and `0` would ask the gateway to replay its whole ring.
-        if (this.lastSeq > 0) headers['Last-Event-ID'] = String(this.lastSeq)
+        // resume, and the gateway would replay its whole ring.
+        if (this.lastId) headers['Last-Event-ID'] = this.lastId
 
         const res = await doFetch(`${this.config.baseUrl}/events`, {
           headers,
           signal: controller.signal
         })
-        if (!res.ok || !res.body) {
-          throw new Error(res.status === 401 ? 'This device is not paired' : `HTTP ${res.status}`)
-        }
+        // 401 is terminal, not a blip: the device was revoked, or the desktop's
+        // kill switch ran. Backing off and retrying every 30s would leave a dead
+        // phone hammering the gateway behind a banner that never clears.
+        if (res.status === 401) throw new RemoteUnpaired()
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
         this.attempt = 0
         this.setStatus({ state: 'live', error: null })
         await this.read(res.body)
@@ -120,6 +146,13 @@ export class RemoteEventStream {
       } catch (err) {
         if (controller.signal.aborted) return
         const message = err instanceof Error ? err.message : String(err)
+        if (err instanceof RemoteUnpaired) {
+          this.stopped = true
+          this.controller = null
+          this.setStatus({ state: 'offline', error: message })
+          this.config.onUnpaired?.()
+          return
+        }
         this.setStatus({ state: 'offline', error: message })
         await this.pause()
       }
@@ -162,7 +195,9 @@ export class RemoteEventStream {
         console.warn('[remote-client] dropped an unparseable frame')
         continue
       }
-      if (frame.seq > this.lastSeq) this.lastSeq = frame.seq
+      // A frame from another epoch means the desktop restarted while this
+      // client was connected; its ids start again, so the position does too.
+      this.lastId = `${frame.epoch}:${frame.seq}`
       const set = this.listeners.get(frame.channel)
       if (!set) continue
       // A copy: a listener that unsubscribes while being called is ordinary in

@@ -85,8 +85,20 @@ export type RemoteRpcErrorCode = 'forbidden' | 'failed'
 
 /** One `GET /events` frame: a main → renderer push, forwarded (D8). */
 export interface RemoteEventFrame {
-  /** Monotonic per-connection, so a reconnect can replay with `Last-Event-ID`. */
+  /**
+   * Monotonic for as long as the desktop stays up, so a reconnect can replay
+   * with `Last-Event-ID`. It restarts at 1 when the desktop does, which is what
+   * {@link RemoteEventFrame.epoch} is for.
+   */
   seq: number
+  /**
+   * This desktop run. A phone's `lastSeq` only ever goes up, so after a restart
+   * it would hold an id higher than anything the new run will issue for a
+   * while, and silently miss everything until the counter caught up. A frame
+   * from a different epoch means "you were away for a restart": the client
+   * forgets its position and the gateway replays what it still holds.
+   */
+  epoch: string
   channel: IpcEventChannel
   args: unknown[]
 }
