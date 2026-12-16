@@ -1,0 +1,48 @@
+/**
+ * Boot order for the remote client (spec-kleron-remote §3.3).
+ *
+ * The order is the interesting part. `src/preload/index.ts` reads two values
+ * over `sendSync` at module scope and calls `contextBridge.exposeInMainWorld`
+ * as a side effect of being imported, so the transport has to exist *before*
+ * that import runs. Hence the dynamic import: a static one would be hoisted
+ * above `configureRemoteIpc` and every preload domain would throw at startup.
+ */
+import type { KleronApi } from '../../preload'
+import { configureRemoteIpc, watchRemoteConnection } from './shim/electron'
+import type { RemoteIpc } from './shim/ipc'
+import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
+
+export interface RemoteBootResult {
+  api: KleronApi
+  ipc: RemoteIpc
+}
+
+/**
+ * Build `window.api` over a live transport and open the event stream.
+ *
+ * Returns the same object the renderer will read off `window`, so a caller can
+ * use it without going through the global.
+ */
+export async function bootRemoteBridge(
+  credentials: RemoteCredentials,
+  onStatus: (status: RemoteConnectionStatus) => void
+): Promise<RemoteBootResult> {
+  watchRemoteConnection(onStatus)
+  const ipc = configureRemoteIpc(credentials)
+
+  // Imported for its side effect: it assembles `window.api` from the same
+  // domain modules the desktop preload uses, unchanged. Nothing is re-exported
+  // and nothing is reimplemented — that is the whole point (§3.7).
+  await import('../../preload')
+
+  const api = (globalThis as unknown as { api?: KleronApi }).api
+  if (!api) {
+    // The preload's fallback branch assigns the global when context isolation
+    // is off, which is what the stubbed `contextBridge` does. If it is missing,
+    // the build's `process.contextIsolated` define is wrong.
+    throw new Error('window.api was not assembled. Check the contextIsolated define.')
+  }
+
+  ipc.connect()
+  return { api, ipc }
+}
