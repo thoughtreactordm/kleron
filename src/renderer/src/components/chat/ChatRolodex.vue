@@ -25,27 +25,33 @@
       @pointerleave="onPointerLeave"
       @click="onTrackClick"
     >
-      <button
-        v-for="(m, i) in shown"
-        :key="m.key"
-        :ref="(el) => setDotRef(el, i)"
-        type="button"
-        :tabindex="i === tabStop ? 0 : -1"
-        :aria-label="`${ROLODEX_KIND_LABEL[m.kind]}: ${m.label}`"
-        :aria-current="m.key === current ? 'step' : isInView(m) ? 'location' : undefined"
-        class="absolute start-1/2 top-0 rounded-full outline-none will-change-transform focus-visible:ring-2 focus-visible:ring-primary motion-safe:transition-[transform,opacity,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
-        :class="[
-          KIND_CLASS[m.kind],
-          SIZE_CLASS[m.size],
-          dotOpacity(m, i),
-          m.key === current ? 'ring-3 ring-primary/35' : ''
-        ]"
-        :style="{ transform: dotTransform(i) }"
-        @click.stop="reveal(i)"
-        @focus="onDotFocus(i)"
-        @blur="onDotBlur"
-        @keydown="onDotKeydown($event, i)"
-      />
+      <!-- Dots wait for the track's height, so they appear at their own spot
+           instead of sliding down from the top. A new dot zooms in where it sits:
+           `starting:` is its first frame, on the `scale` property, which works
+           in the dot's own space because the position is on `translate`. -->
+      <template v-if="trackHeight > 0">
+        <button
+          v-for="(m, i) in shown"
+          :key="m.key"
+          :ref="(el) => setDotRef(el, i)"
+          type="button"
+          :tabindex="i === tabStop ? 0 : -1"
+          :aria-label="`${ROLODEX_KIND_LABEL[m.kind]}: ${m.label}`"
+          :aria-current="m.key === current ? 'step' : isInView(m) ? 'location' : undefined"
+          class="absolute start-1/2 top-0 rounded-full outline-none will-change-transform focus-visible:ring-2 focus-visible:ring-primary motion-safe:[transition:translate_150ms_ease-out,transform_150ms_ease-out,opacity_150ms_ease-out,box-shadow_150ms_ease-out,scale_320ms_cubic-bezier(0.34,1.4,0.64,1)] motion-safe:starting:opacity-0 motion-safe:starting:[scale:0]"
+          :class="[
+            KIND_CLASS[m.kind],
+            SIZE_CLASS[m.size],
+            dotOpacity(m, i),
+            m.key === current ? 'ring-3 ring-primary/35' : ''
+          ]"
+          :style="dotStyle(i)"
+          @click.stop="reveal(i)"
+          @focus="onDotFocus(i)"
+          @blur="onDotBlur"
+          @keydown="onDotKeydown($event, i)"
+        />
+      </template>
     </div>
     <UTooltip
       v-if="tooltipMark && activeEl"
@@ -229,13 +235,14 @@ const activeIndex = computed<number | null>(() => {
   return best
 })
 
-function dotTransform(i: number): string {
+/** Position on `translate`, magnification on `transform`; `scale` is left to the entrance. */
+function dotStyle(i: number): { translate: string; transform: string } {
   const y = positions.value[i] ?? 0
   const f = focusY.value
   const base = shown.value[i]?.key === props.current ? CURRENT_SCALE : 1
   const scale =
     f === null ? base : Math.max(base, 1 + MAGNIFY * Math.exp(-(((y - f) / MAGNIFY_RADIUS) ** 2)))
-  return `translate(-50%, -50%) translateY(${y}px) scale(${scale.toFixed(3)})`
+  return { translate: `-50% calc(-50% + ${y}px)`, transform: `scale(${scale.toFixed(3)})` }
 }
 
 function isInView(m: RolodexMark): boolean {
