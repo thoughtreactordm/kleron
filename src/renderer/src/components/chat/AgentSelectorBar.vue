@@ -44,13 +44,11 @@
             size="sm"
           />
         </template>
-        <template
-          v-if="tuning.hasTuning.value"
-          #strip
-        >
+        <template #strip="{ previewAgent }">
           <ComposerTuneStrip
             :conversation-id="convId"
             :streaming="props.streaming"
+            :preview-agent="previewAgent"
           />
         </template>
       </AgentSelector>

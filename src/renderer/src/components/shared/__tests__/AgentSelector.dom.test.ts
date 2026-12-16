@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
+import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
@@ -642,5 +645,73 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
 
     expect(findOptionByLabel('GPT 6.3 Astra')).toBeUndefined()
     expect(document.body.textContent).toMatch(/No visible matches — \d+ matches in hidden brands/)
+  })
+
+  it('cycles effort options and permission modes in the tuning strip to match the active rail brand', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const chatStore = useChatStore()
+    const settings = useSettingsStore()
+    await settings.set('chat.showEffortPicker', true)
+
+    // Start committed on Claude with Ultracode effort
+    const { getAgentById } = useAgentConfig()
+    chatStore.setComposerAgent(null, getAgentById('claude-opus-5.5') ?? null)
+    chatStore.setComposerEffort(null, 'ultracode')
+
+    const { wrapper } = mountInApp(AgentSelectorBar, { pinia })
+    activeWrappers.push(wrapper)
+    await settle()
+
+    // Open the picker via trigger button
+    const triggerBtn = wrapper.find<HTMLButtonElement>('button')
+    await triggerBtn.trigger('click')
+    await settle()
+
+    const effortTabLabels = (): string[] =>
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="tab"]')).map(
+        (el) => el.textContent?.trim() ?? ''
+      )
+    const defaultModeTab = (): HTMLButtonElement | undefined => {
+      const tabs = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+      return tabs.filter((el) => el.textContent?.trim() === 'Default').at(-1)
+    }
+
+    // On Claude: Ultracode & Max are offered, and Default permission mode is enabled
+    expect(effortTabLabels()).toContain('Ultracode')
+    expect(effortTabLabels()).toContain('Max')
+    expect(defaultModeTab()?.disabled).toBe(false)
+
+    // Switch rail to OpenAI: Ultracode disappears and Codex permission modes disable Default
+    const openAiBtn = findRailTile('openai')?.querySelector<HTMLButtonElement>('button')
+    expect(openAiBtn).toBeDefined()
+    openAiBtn?.click()
+    await settle()
+
+    expect(effortTabLabels()).not.toContain('Ultracode')
+    expect(effortTabLabels()).toContain('XHigh')
+    expect(defaultModeTab()?.disabled).toBe(true)
+    // Committed Claude effort itself was not mutated while browsing
+    expect(chatStore.effortFor(null)).toBe('ultracode')
+
+    // Switch rail to Cursor (no effort support): Effort row disappears completely
+    const cursorBtn = findRailTile('cursor')?.querySelector<HTMLButtonElement>('button')
+    expect(cursorBtn).toBeDefined()
+    cursorBtn?.click()
+    await settle()
+
+    expect(effortTabLabels()).not.toContain('Ultracode')
+    expect(effortTabLabels()).not.toContain('XHigh')
+    expect(effortTabLabels()).not.toContain('Low')
+
+    // Switch rail back to Anthropic: Claude's Ultracode & Default permission mode return
+    const claudeBtn = findRailTile('claude')?.querySelector<HTMLButtonElement>('button')
+    expect(claudeBtn).toBeDefined()
+    claudeBtn?.click()
+    await settle()
+
+    expect(effortTabLabels()).toContain('Ultracode')
+    expect(effortTabLabels()).toContain('Max')
+    expect(defaultModeTab()?.disabled).toBe(false)
   })
 })

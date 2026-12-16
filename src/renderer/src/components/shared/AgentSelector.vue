@@ -366,7 +366,10 @@
         <!-- Pinned under the list, above the footer (the composer's tuning strip). -->
         <template v-if="$slots.strip">
           <div class="shrink-0 border-t border-default bg-elevated/40 px-3 py-2.5">
-            <slot name="strip" />
+            <slot
+              name="strip"
+              :preview-agent="stripPreviewAgent"
+            />
           </div>
           <div class="shrink-0 border-t border-default px-2 py-1.5">
             <ReuseFooter />
@@ -1127,6 +1130,34 @@ watch(
   },
   { immediate: true }
 )
+
+/**
+ * Agent represented by the picker's current view (for the `#strip` tuning slot).
+ * Tracks the highlighted row when it belongs to the active view, otherwise the
+ * active rail brand (preferring the committed model when it's in that brand),
+ * falling back to the committed model on Quick/search.
+ */
+const stripPreviewAgent = computed<AgentConfig | null>(() => {
+  const highlighted = highlightedId.value ? (getAgentById(highlightedId.value) ?? null) : null
+  const brand = activeBrand.value
+
+  if (searching.value || !railVisible.value || !brand || brand === QUICK_RAIL_KEY) {
+    return highlighted ?? selectedAgent.value ?? null
+  }
+
+  if (highlighted && (highlighted.brand ?? OTHER_BRAND) === brand) {
+    return highlighted
+  }
+  if (selectedAgent.value && (selectedAgent.value.brand ?? OTHER_BRAND) === brand) {
+    return selectedAgent.value
+  }
+  if (!brandAvailable(brand)) return null
+  return brandDisplayAgents(brand)[0] ?? null
+})
+
+watch(activeBrand, () => {
+  highlightedId.value = null
+})
 
 watch(searching, (isSearching) => {
   if (isSearching) {
