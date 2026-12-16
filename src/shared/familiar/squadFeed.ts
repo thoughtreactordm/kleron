@@ -135,11 +135,33 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
       }
     }
 
+    // 2b. When a job finishes (`in-review` or `done`), fold an earlier standalone
+    //     `started` row for the same jobId into this final row's steps so the
+    //     thread reads as one conversational message, not "Started X" + "Finished X" (FP1).
+    let foldedStarted: SquadJobLine[] | undefined
+    if (line && (line.event === 'in-review' || line.event === 'done')) {
+      const startIdx = out.findIndex((candidate) => {
+        const candLine = jobLineOf(candidate.msg)
+        return (
+          candLine !== null &&
+          candLine.jobId === line.jobId &&
+          candLine.event === 'started' &&
+          !candidate.jobSteps
+        )
+      })
+      if (startIdx !== -1) {
+        const [removed] = out.splice(startIdx, 1)
+        const startLine = jobLineOf(removed.msg)
+        if (startLine) foldedStarted = [startLine, line]
+      }
+    }
+
     const answerContext = askAnswerContextOf(row.msg)
     out.push({
       msg: row.msg,
       ...(row.mark !== undefined ? { mark: row.mark } : {}),
       grouped: false,
+      ...(foldedStarted ? { jobSteps: foldedStarted } : {}),
       ...(answerContext ? { userContext: answerContext } : {}),
       ...(hasMemoryWrite(row.msg) ? { memorySaved: true } : {})
     })

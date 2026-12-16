@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentBrand } from '../../../../shared/adapters/types'
-import type { Familiar, Job } from '../../../../shared/familiar/squad'
+import { HUB_JOB_SPACE, type Familiar, type Job } from '../../../../shared/familiar/squad'
 import {
   askNote,
   hubJobVerdict,
   hubSquadSteer,
+  jobLineNote,
   setSquadThreadsBackend,
   squadHubJobOf,
   squadSessionSteer,
@@ -128,6 +129,9 @@ describe('the steers', () => {
     expect(steer).toContain('Fix the build first.')
     expect(steer).toContain('- Dock tabs · in-review · https://x/pull/3')
     expect(steer).toContain('- Lint fix · done')
+    expect(steer).toContain('first-person prose')
+    expect(steer).toContain('`# Summary`')
+    expect(steer).toContain('folds into your final conversational update')
   })
 
   it("loads the thread's memory lines, each space's named, and how to keep notes (U28)", () => {
@@ -172,5 +176,51 @@ describe('askNote', () => {
       'Wants to spend: a paid model'
     )
     expect(askNote({ kind: 'stuck', jobId: 'j', note: 'no' })).toBeNull()
+  })
+})
+
+describe('jobLineNote (WS60-1, FP1)', () => {
+  const baseJob = {
+    spaceId: 'kleron',
+    checkpoint: { summary: 'Fixed the retry race and added a regression test.', at: 1 }
+  }
+
+  it('carries checkpoint.summary on in-review and done card jobs', () => {
+    expect(jobLineNote(baseJob, 'in-review')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+    expect(jobLineNote({ ...baseJob, landedOn: 'ws60/integration' }, 'done')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+  })
+
+  it('falls back to Landed on <branch> on done when no checkpoint summary exists', () => {
+    expect(jobLineNote({ spaceId: 'kleron', landedOn: 'ws60/integration' }, 'done')).toBe(
+      'Landed on ws60/integration'
+    )
+    expect(jobLineNote({ spaceId: 'kleron' }, 'in-review')).toBeUndefined()
+  })
+
+  it('uses the full Hub brief body on done Hub jobs, falling back to checkpoint summary', () => {
+    expect(
+      jobLineNote(
+        { ...baseJob, spaceId: HUB_JOB_SPACE },
+        'done',
+        '## Needs you\n\nNothing waiting.'
+      )
+    ).toBe('## Needs you\n\nNothing waiting.')
+    expect(jobLineNote({ ...baseJob, spaceId: HUB_JOB_SPACE }, 'done')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+  })
+
+  it('passes waitReason for stuck and checks-failed, and keeps started note empty', () => {
+    expect(jobLineNote({ spaceId: 'kleron', waitReason: 'Checks failed' }, 'stuck')).toBe(
+      'Checks failed'
+    )
+    expect(
+      jobLineNote({ spaceId: 'kleron', waitReason: 'Lint failed — retrying' }, 'checks-failed')
+    ).toBe('Lint failed — retrying')
+    expect(jobLineNote(baseJob, 'started')).toBeUndefined()
   })
 })

@@ -13,6 +13,7 @@
       :grouped="grouped"
       :steps="jobSteps"
       :msg="msg"
+      :on-markdown-click="onMarkdownClick"
     />
     <SquadRouteCard
       v-else

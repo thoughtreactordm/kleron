@@ -48,6 +48,7 @@ import type { SquadRouting } from './SquadRouting'
 import {
   AskLineCoalescer,
   hubSquadSteer,
+  jobLineNote,
   setSquadThreadsBackend,
   threadSteer
 } from './squadThreads'
@@ -211,18 +212,8 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       const firstStart = from === 'queued' || before.startedAt === undefined
       const event = jobLineEvent(job.state, from, firstStart)
       if (!event) return
-      const note =
-        event === 'stuck' || event === 'checks-failed'
-          ? job.waitReason
-          : // The brief, whole: the checkpoint is cut short (U36).
-            event === 'done' && isHubJob(job)
-            ? (host.briefOf(job.id)?.body ?? job.checkpoint?.summary)
-            : // A job with no card has nowhere else to show what it found (R30).
-              event === 'done' && !job.cardId
-              ? job.checkpoint?.summary
-              : event === 'done' && job.landedOn
-                ? `Landed on ${job.landedOn}`
-                : undefined
+      const briefBody = event === 'done' && isHubJob(job) ? host.briefOf(job.id)?.body : undefined
+      const note = jobLineNote(job, event, briefBody)
       const detail =
         event === 'checks-failed' && job.verifyFailure?.digest
           ? job.verifyFailure.digest.split('\n').slice(0, 12).join('\n').trim()

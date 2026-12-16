@@ -19,15 +19,21 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import type {
-  Familiar,
-  Job,
-  SquadAsk,
-  SquadAskRecord,
-  SquadMemoryEntry
+import {
+  isHubJob,
+  type Familiar,
+  type Job,
+  type SquadAsk,
+  type SquadAskRecord,
+  type SquadMemoryEntry
 } from '../../../shared/familiar/squad'
 import { askSubKind, batchTitle } from '../../../shared/familiar/squadAskBatch'
-import { askNote, jobLine, type SquadJobLine } from '../../../shared/familiar/squadThread'
+import {
+  askNote,
+  jobLine,
+  type SquadJobLine,
+  type SquadJobLineEvent
+} from '../../../shared/familiar/squadThread'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -41,7 +47,7 @@ import {
   stripPrefixes
 } from '../policy/toolCall'
 import { isReader } from './hardLines'
-import { memoryLines, rememberRules } from './jobBrief'
+import { CONVERSATIONAL_VOICE_GUIDANCE, memoryLines, rememberRules } from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
@@ -144,11 +150,12 @@ export function threadSteer(
     '',
     "This chat is your one ongoing thread with the owner, in Kleron's Hub. Talk with them here: " +
       'answer, plan, and read or look things up across their spaces with the Kleron tools ' +
-      '(name the space on each call).',
+      `(name the space on each call). ${CONVERSATIONAL_VOICE_GUIDANCE}`,
     'Never change code or files from this thread: Kleron refuses it. Anything that changes code ' +
-      'is a job. Call kleron_squad_start_job with the space and what to do (or the card id), say ' +
-      'in a line that it has started, and stop. The job runs on its own branch in a worktree, and ' +
-      'its start, end and asks show up in this thread as job lines.',
+      'is a job. Call kleron_squad_start_job with the space and what to do (or the card id), ' +
+      'give a brief one-line nod that you picked it up, and stop. The job runs on its own branch ' +
+      'in a worktree; its start stays understated while it runs and folds into your final ' +
+      'conversational update once it finishes.',
     "While one of your jobs runs, the owner's messages here steer that job instead of reaching you."
   ]
   const playbook = familiar.playbook.trim()
@@ -299,6 +306,28 @@ export function squadThreadGateFor(
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 export { askNote }
+
+/**
+ * The conversational note attached to a thread job line (spec-familiar-polish-2 FP1).
+ * `in-review` and `done` lead with the Familiar's final prose (`checkpoint.summary`, or
+ * the full Hub brief body for Hub jobs) instead of falling back to robotic status banners.
+ */
+export function jobLineNote(
+  job: Pick<Job, 'spaceId' | 'waitReason' | 'checkpoint' | 'landedOn'>,
+  event: SquadJobLineEvent,
+  briefBody?: string
+): string | undefined {
+  if (event === 'stuck' || event === 'checks-failed') return job.waitReason
+  if (event === 'in-review') return job.checkpoint?.summary?.trim() || undefined
+  if (event === 'done') {
+    // The brief, whole: the checkpoint is cut short (U36).
+    if (isHubJob(job)) return briefBody?.trim() || job.checkpoint?.summary?.trim() || undefined
+    return (
+      job.checkpoint?.summary?.trim() || (job.landedOn ? `Landed on ${job.landedOn}` : undefined)
+    )
+  }
+  return undefined
+}
 
 /** How long rapid `asked` lines from the same `(jobId, kind)` coalesce before posting (SH8). */
 export const ASK_LINE_COALESCE_MS = 5_000

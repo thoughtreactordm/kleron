@@ -181,4 +181,130 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     await settle(3)
     expect(document.body.textContent).not.toContain('Running tests')
   })
+
+  it('leads with conversational prose at AgentMessage rhythm and demotes metadata to a muted receipt line (WS60-1)', async () => {
+    const steps: SquadJobLineData[] = [
+      {
+        jobId: 'job-2',
+        familiar: 'pip',
+        event: 'started',
+        title: 'Soften job line',
+        spaceId: 'kleron',
+        chatId: 'job-chat-2',
+        branch: 'ws60/soft-feed',
+        model: 'Claude Sonnet 5.5',
+        at: 1_700_000_000_000
+      },
+      {
+        jobId: 'job-2',
+        familiar: 'pip',
+        event: 'in-review',
+        title: 'Soften job line',
+        spaceId: 'kleron',
+        prUrl: 'https://github.com/org/repo/pull/88',
+        note: 'Rewrote the Squad prompt rules and softened `SquadJobLine.vue` so updates read like teammate messages.',
+        at: 1_700_000_060_000
+      }
+    ]
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () =>
+          h(SquadJobLine, {
+            line: steps[1],
+            steps,
+            familiar: FAMILIAR
+          })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          SquadFeedbackBar: true
+        }
+      }
+    }))
+    await settle(4)
+
+    // Conversational prose leads at AgentMessage rhythm (text-base, chat-markdown), without card framing
+    const prose = document.querySelector<HTMLElement>('[data-testid="squad-job-prose"]')
+    expect(prose).not.toBeNull()
+    expect(prose!.className).toContain('chat-markdown')
+    expect(prose!.className).toContain('text-base')
+    expect(prose!.textContent).toContain('Rewrote the Squad prompt rules')
+    expect(document.querySelector('[data-testid="squad-job-headline"]')).toBeNull()
+
+    // Receipt line sits underneath as a single muted, borderless inline strip
+    const receipt = document.querySelector<HTMLElement>('[data-testid="squad-job-receipt"]')
+    expect(receipt).not.toBeNull()
+    expect(receipt!.className).toContain('text-xs')
+    expect(receipt!.className).toContain('text-dimmed')
+    expect(receipt!.textContent).toContain('In review')
+    expect(receipt!.textContent).toContain('ws60/soft-feed')
+    expect(receipt!.textContent).toContain('2 steps')
+    expect(receipt!.textContent).toContain('Open job chat')
+
+    // Space chip renders borderless (plain) inside the receipt line
+    expect(receipt!.querySelector('.border')).toBeNull()
+
+    // PR link stays primary & clickable
+    const prLink = receipt!.querySelector<HTMLAnchorElement>(
+      'a[href="https://github.com/org/repo/pull/88"]'
+    )
+    expect(prLink).not.toBeNull()
+    expect(prLink!.className).toContain('text-primary')
+  })
+
+  it('keeps started lines understated with a quiet live pulse while working and clears it on done (WS60-1)', async () => {
+    const activeLine = ref<SquadJobLineData>({
+      jobId: 'job-10',
+      familiar: 'pip',
+      event: 'started',
+      title: 'Check feed polish',
+      spaceId: 'kleron',
+      chatId: 'job-chat-10',
+      at: 1_700_000_000_000
+    })
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () =>
+          h(SquadJobLine, {
+            line: activeLine.value,
+            familiar: FAMILIAR
+          })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true
+        }
+      }
+    }))
+    await settle(4)
+
+    const started = document.querySelector<HTMLElement>('[data-testid="squad-job-started"]')
+    expect(started).not.toBeNull()
+    expect(started!.className).toContain('text-muted')
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).not.toBeNull()
+
+    // Once done with conversational prose, started + pulse disappear and prose takes over
+    activeLine.value = {
+      ...activeLine.value,
+      event: 'done',
+      note: 'All checks passed and the feed polish is ready.'
+    }
+    await settle(3)
+    expect(document.querySelector('[data-testid="squad-job-started"]')).toBeNull()
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).toBeNull()
+    expect(document.querySelector('[data-testid="squad-job-prose"]')?.textContent).toContain(
+      'All checks passed'
+    )
+  })
 })

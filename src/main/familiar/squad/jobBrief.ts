@@ -102,7 +102,7 @@ function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[]
       : "It's time for your scheduled work. Do what your playbook says for this schedule.",
     '',
     `This job covers the space ${s.space} only: each open space gets its own job for this slot.`,
-    'Report what you found in your last message. Open a pull request only if you changed code.'
+    'Share what you found in your last message as a short note to a teammate. Open a pull request only if you changed code.'
   ]
 }
 
@@ -152,23 +152,30 @@ function originSection(origin: JobOrigin): string[] {
 const CHECKS_FIRST_RULE =
   '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs .kleron/checks.json automatically when your card enters In Review and will return any failures to you to fix.'
 
+/** Shared conversational-voice rule for Familiar job updates and thread replies (spec-familiar-polish-2 FP1). */
+export const CONVERSATIONAL_VOICE_GUIDANCE =
+  'Write in concise, natural first-person prose as a teammate catching the owner up (usually 2–4 plain sentences leading with what happened, what you found, or what needs a call). Skip `# Summary` banners, boilerplate `Status: Done` headers, and repeating card titles verbatim.'
+
 function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): string[] {
   const unattended =
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.'
   const checks = hasChecks ? [CHECKS_FIRST_RULE] : []
+  const closing = `- Your last message appears directly in your thread when the job finishes. ${CONVERSATIONAL_VOICE_GUIDANCE}`
   if (base) {
     return [
       unattended,
       `- Your branch was cut from \`${base}\`, this workstream's integration branch. Commit your work on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron moves the card to In Review and runs checks on your branch.`,
       '- Leave nothing uncommitted: work left out of a commit is left behind.',
-      ...checks
+      ...checks,
+      closing
     ]
   }
   return [
     unattended,
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
     '- When the work changes code, open a pull request and put its link in your last message.',
-    ...checks
+    ...checks,
+    closing
   ]
 }
 
@@ -176,14 +183,15 @@ function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): stri
 const READ_ONLY_RULES = [
   '- You run unattended. Nobody answers questions mid-job: decide, or stop and say what you need.',
   '- You never change code or files: Kleron refuses every write. Read the repo, its history and pull requests, the board and the wiki. Write only wiki docs, with the Kleron wiki tools, when your playbook says to.',
-  '- Your last message is what the owner sees in your thread when the job ends, so put your result there, ready to read: not a report of what you did.'
+  `- Your last message is what the owner sees in your thread when the job ends. ${CONVERSATIONAL_VOICE_GUIDANCE}`
 ]
 
 /** A Hub job (the brief): no worktree, no space, and it only reads (U34). */
 const HUB_JOB_RULES = [
   '- You run unattended, in a Hub chat: no space, no worktree and no branch. Nobody answers questions mid-job: decide, or say in your last message what you need.',
   '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.',
-  '- If the owner replies here after the brief and asks for a change, start a job in that space with kleron_squad_start_job (the space, and what to do), and say it has started. A space note takes "space" on kleron_squad_remember.'
+  `- ${CONVERSATIONAL_VOICE_GUIDANCE}`,
+  '- If the owner replies here after the brief and asks for a change, start a job in that space with kleron_squad_start_job (the space, and what to do), and confirm in one short conversational line. A space note takes "space" on kleron_squad_remember.'
 ]
 
 /** The job brief, stored on the job and sent as its first prompt. */
@@ -233,10 +241,7 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
         ]
       : [
           "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
-          `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`,
-          ...(familiar.code === false
-            ? []
-            : ["- End with a short report: what you did, and what's left."])
+          `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`
         ])
   ].join('\n')
 }
