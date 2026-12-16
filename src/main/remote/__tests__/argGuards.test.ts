@@ -21,7 +21,10 @@ import {
 } from '../argGuards'
 
 const PROJECT = '/home/dev/project'
-const WORKTREE = '/home/dev/worktrees/ws1'
+// A worktree lives under its owning folder, so the open project's passes D13
+// and another project's does not.
+const WORKTREE = `${PROJECT}/.claude/worktrees/wt-1`
+const FOREIGN_WORKTREE = '/home/dev/other-project/.claude/worktrees/wt-9'
 
 function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
@@ -56,37 +59,53 @@ describe('every control channel has a guard', () => {
 describe('claudeStream:start', () => {
   const guard = REMOTE_ARG_GUARDS['claudeStream:start']
 
-  it('keeps a cwd inside the project', () => {
+  it('passes the model through for a chat that has a worktree', () => {
     const [opts] = guard(
       [{ conversationId: 'c1', cwd: `${PROJECT}/packages/app`, model: 'opus' }],
-      ctx()
+      ctx({ conversationWorktree: WORKTREE })
     ) as [Record<string, unknown>]
-    expect(opts.cwd).toBe(`${PROJECT}/packages/app`)
+    expect(opts.cwd).toBe(WORKTREE)
     expect(opts.model).toBe('opus')
   })
 
   it('runs in the conversation worktree, whatever cwd the device asked for', () => {
     const [opts] = guard(
       [{ conversationId: 'c1', cwd: `${PROJECT}/packages/app` }],
-      ctx({ conversationWorktree: WORKTREE, allowedRoots: [PROJECT, WORKTREE] })
+      ctx({ conversationWorktree: WORKTREE })
     ) as [Record<string, unknown>]
     expect(opts.cwd).toBe(WORKTREE)
   })
 
-  it('refuses the project root for a chat with no worktree', () => {
+  it('refuses every path for a chat with no worktree, not just the root', () => {
     // A phone can't cut one (`worktree:` is denied), and `resolveStreamCwd`
     // treats that refusal as "git couldn't" and falls back to the root — so the
     // phone would run on the live branch, quietly (review).
-    expect(() => guard([{ conversationId: 'c1', cwd: PROJECT }], ctx())).toThrow(RemoteGuardError)
+    //
+    // Refusing only the bare root was not enough: `projectPath` has already
+    // proved the path is under a root, and everything under a root that isn't a
+    // worktree is the live branch. `<root>/docs` ran there exactly as `<root>`
+    // did, and `<root>/.claude/worktrees/<another chat's>` was a second
+    // isolation failure on top (review, round 6).
+    for (const cwd of [
+      PROJECT,
+      `${PROJECT}/docs`,
+      `${PROJECT}/.claude/worktrees/someone-elses`,
+      WORKTREE
+    ]) {
+      expect(() => guard([{ conversationId: 'c1', cwd }], ctx())).toThrow(RemoteGuardError)
+    }
   })
 
-  it('accepts a subdirectory for a chat with no worktree', () => {
-    // Only the bare root is refused: a chat pinned to a folder inside the
-    // project is already somewhere a device did not choose.
-    const [opts] = guard([{ conversationId: 'c1', cwd: `${PROJECT}/docs` }], ctx()) as [
-      Record<string, unknown>
-    ]
-    expect(opts.cwd).toBe(`${PROJECT}/docs`)
+  it('refuses a bound worktree outside every allowed root', () => {
+    // The records keep a bucket per owning folder and leave folders outside the
+    // open workspace untouched, so a conversation from a project that isn't
+    // open resolves to a path D13 doesn't cover (review, round 6).
+    expect(() =>
+      guard(
+        [{ conversationId: 'c1', cwd: `${PROJECT}/docs` }],
+        ctx({ conversationWorktree: FOREIGN_WORKTREE })
+      )
+    ).toThrow(RemoteGuardError)
   })
 
   it('refuses a cwd outside every allowed root', () => {
@@ -143,18 +162,23 @@ describe('claudeStream:start', () => {
     // Refused, not dropped. Dropping it leaves the renderer believing it
     // resumed, so it skips the history injection and the agent gets a bare
     // prompt — the whole thread, silently gone (review).
+    // Each of these carries a worktree, so the refusal is about the resume and
+    // not about isolation — two rules that both throw `RemoteGuardError`.
     expect(() =>
       guard(
         [{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'someone-elses' }],
-        ctx({ knownSessionIds: ['sess-1'] })
+        ctx({ knownSessionIds: ['sess-1'], conversationWorktree: WORKTREE })
       )
-    ).toThrow(RemoteGuardError)
+    ).toThrow(/does not belong to this conversation/)
   })
 
   it('refuses any resume when the conversation has no sessions to resume', () => {
     expect(() =>
-      guard([{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }], ctx())
-    ).toThrow(RemoteGuardError)
+      guard(
+        [{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }],
+        ctx({ conversationWorktree: WORKTREE })
+      )
+    ).toThrow(/does not belong to this conversation/)
   })
 
   it('ignores forkSession when there is no resume to fork', () => {

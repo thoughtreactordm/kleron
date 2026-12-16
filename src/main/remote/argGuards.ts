@@ -154,11 +154,6 @@ function strArray(value: unknown, what: string): string[] {
 }
 
 /**
- * `cwd` pinned to the open project (D13). A path outside every allowed root is
- * refused rather than silently rewritten, so a mistake shows up as an error on
- * the phone instead of a session in the wrong place.
- */
-/**
  * Where a remotely started turn runs.
  *
  * `projectPath` keeps it inside the open project, which is D13. This adds the
@@ -171,24 +166,43 @@ function strArray(value: unknown, what: string): string[] {
  * what isolation exists to prevent, and it does it quietly (review).
  *
  * So: a conversation with a worktree runs in it, whatever the device asked for;
- * a conversation without one may not take the project root, and is told to
+ * a conversation without one may not start from a device at all, and is told to
  * start at the desk. A device never sets FAFO — `fafoMode` is in-memory
  * renderer state that starts false and the mobile shell has no control for it —
  * so "no worktree" here really means "not isolated yet", not "isolation
  * waived".
+ *
+ * _Round 6:_ the no-worktree case refuses **every** path, not just the project
+ * root. `projectPath` has already proved the asked-for value is somewhere under
+ * a root, and everything under a root that isn't a worktree is the live branch:
+ * `<root>/docs` runs there exactly as `<root>` does, and `<root>/.claude/
+ * worktrees/<another chat's>` is a second isolation failure on top. The only
+ * answer a device gets is the worktree its own conversation owns.
  */
-function streamCwd(value: unknown, ctx: RemoteGuardContext): string {
-  const asked = projectPath(value, ctx, 'opts.cwd')
-  if (ctx.conversationWorktree) return ctx.conversationWorktree
-  if (ctx.allowedRoots.some((root) => resolve(root) === asked)) {
+function streamCwd(ctx: RemoteGuardContext): string {
+  // The asked-for `cwd` is not read at all, not even for shape. A phone's
+  // `resolveStreamCwd` has nothing to resolve — its worktree store is empty and
+  // an evicted conversation has no `cwd` of its own — so it really does send an
+  // empty string, and checking that would refuse every send for a value the
+  // answer never comes from.
+  if (!ctx.conversationWorktree) {
     throw new RemoteGuardError(
       'This chat has no worktree yet, and a device cannot cut one. Start it at the desk; ' +
         'a phone can carry it on once it has one.'
     )
   }
-  return asked
+  // D13 governs the bound worktree too. `worktrees.records` keeps a bucket per
+  // owning folder and leaves folders outside the open workspace untouched, so a
+  // conversation from a project that is not open resolves to a path no device
+  // may reach (review, round 6).
+  return projectPath(ctx.conversationWorktree, ctx, "the chat's worktree")
 }
 
+/**
+ * A path pinned to the open project (D13). One outside every allowed root is
+ * refused rather than silently rewritten, so a mistake shows up as an error on
+ * the phone instead of a session in the wrong place.
+ */
 function projectPath(value: unknown, ctx: RemoteGuardContext, what: string): string {
   const raw = str(value, what)
   if (!isAbsolute(raw)) throw new RemoteGuardError(`${what} must be an absolute path`)
@@ -335,7 +349,7 @@ export const REMOTE_ARG_GUARDS: {
     return [
       {
         conversationId: str(o.conversationId, 'opts.conversationId'),
-        cwd: streamCwd(o.cwd, ctx),
+        cwd: streamCwd(ctx),
         ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
         // Forking is a flag on a resume, so it rides on the same check: with no
         // accepted `resumeSessionId` there is nothing to fork.

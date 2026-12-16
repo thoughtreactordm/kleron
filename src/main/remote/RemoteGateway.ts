@@ -33,6 +33,7 @@ import type {
 } from '@shared/remote/types'
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '@shared/ipc/contract'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
+import { SETTINGS_METADATA } from '@shared/settings/metadata'
 import { RemoteDeviceStore, toSummary } from './devices'
 import { appendRemoteAudit } from './audit'
 import { applyRemoteEventPolicy, applyRemoteResultPolicy } from './policy'
@@ -79,6 +80,20 @@ const ALLOWED_ORIGINS: readonly string[] = [
  * included, which takes no token (review).
  */
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
+
+/**
+ * How `remote.pinTailnetUser` is labelled in Settings › Remote, read from the
+ * metadata the tab itself renders.
+ *
+ * The direct-request refusal tells the user which switch to turn off, so it has
+ * to name the one they will actually see; a literal in this file drifted from
+ * the label the first time it was written (review, round 6). Falling back to
+ * the key rather than a guess keeps a rename honest, and the gateway test
+ * compares the message against this same metadata.
+ */
+const PIN_SETTING_LABEL =
+  SETTINGS_METADATA.find((meta) => meta.key === 'remote.pinTailnetUser')?.label ??
+  'remote.pinTailnetUser'
 
 /**
  * The CORS headers for a request, or none when its origin isn't ours.
@@ -400,8 +415,8 @@ export class RemoteGateway {
 
   /** The guard context: what a device's arguments are checked against. */
   /**
-   * The agent session ids a conversation already owns, for the one guard that
-   * needs them.
+   * The agent session ids a conversation already owns **under the brand this
+   * start is for**, for the one guard that needs them.
    *
    * It goes through the same read handler a device could call itself
    * (`chat:getConversation`, on the read allowlist), so this adds no reach: it
@@ -409,14 +424,26 @@ export class RemoteGateway {
    * conversation that can't be read yields none, and the guard then refuses
    * any `resumeSessionId` — the safe direction, since a start with no resume
    * injects the history instead of losing it.
+   *
+   * `sessionIds` is keyed by brand, with `claude` doubling as the legacy single
+   * slot, and it also holds `<brand>AgentId` markers. Flattening it with
+   * `Object.values` accepted another brand's session — and an agent id — as a
+   * resume for this one (review, round 6), so only the brand's own slot counts.
+   * `resumeSessionFor` picks from exactly that slot, or from a session whose
+   * agent id matches, which is the same brand again.
    */
   private async sessionIdsForStart(args: unknown[]): Promise<string[]> {
-    const conversationId = (args[0] as { conversationId?: unknown } | undefined)?.conversationId
+    const opts = args[0] as { conversationId?: unknown; brand?: unknown } | undefined
+    const conversationId = opts?.conversationId
     if (typeof conversationId !== 'string') return []
+    // The renderer defaults a missing brand to Claude (`useChatSend.ts`), and
+    // `claude` is also where a pre-brand row kept its only session.
+    const brand = typeof opts?.brand === 'string' && opts.brand ? opts.brand : 'claude'
     try {
       const row = (await this.host.invoke('chat:getConversation', [conversationId])) as
         { sessionIds?: Record<string, string> | null } | null | undefined
-      return Object.values(row?.sessionIds ?? {}).filter((v) => typeof v === 'string')
+      const own = row?.sessionIds?.[brand]
+      return typeof own === 'string' && own ? [own] : []
     } catch (err) {
       console.warn('[remote] could not read a conversation before a start', {
         conversationId,
@@ -542,7 +569,7 @@ export class RemoteGateway {
         return {
           error:
             'This request reached the desktop directly rather than over the tailnet. ' +
-            'If you are on the tailnet, turn off "Pin to tailnet user" in Settings › Remote.',
+            `If you are on the tailnet, turn off "${PIN_SETTING_LABEL}" in Settings › Remote.`,
           status: 403
         }
       }

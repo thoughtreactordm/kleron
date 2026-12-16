@@ -17,13 +17,17 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '@shared/streamEvents'
+import { SETTINGS_METADATA } from '@shared/settings/metadata'
 import { RemoteGateway, type RemoteHost } from '../RemoteGateway'
 import { RemoteDeviceStore } from '../devices'
 
 vi.mock('../audit', () => ({ appendRemoteAudit: vi.fn() }))
 
 const PROJECT = '/home/dev/project'
-const WORKTREE = '/home/dev/worktrees/ws1'
+// Where a worktree really lives: under its owning folder, which is what lets
+// the D13 check pass for the open project and refuse everything else.
+const WORKTREE = '/home/dev/project/.claude/worktrees/wt-1'
+const FOREIGN_WORKTREE = '/home/dev/other-project/.claude/worktrees/wt-9'
 
 /** Everything the fake desktop was asked to do, so a test can assert on it. */
 interface Calls {
@@ -335,7 +339,11 @@ describe('the tailnet pin', () => {
     expect(missing.status).toBe(403)
     expect(direct.status).toBe(403)
     expect(direct.body).not.toEqual(missing.body)
-    expect(direct.body).toMatch(/Pin to tailnet user/)
+    // Against the metadata the Settings tab renders, not a literal: the first
+    // version of this message named a switch that doesn't exist (review).
+    const label = SETTINGS_METADATA.find((m) => m.key === 'remote.pinTailnetUser')?.label
+    expect(label).toBeTruthy()
+    expect(direct.body).toContain(label)
   })
 
   it('leaves a device paired without a tailnet identity alone', async () => {
@@ -604,6 +612,33 @@ describe('resuming a session', () => {
     expect(status).toBe(403)
   })
 
+  it("will not resume another brand's session, or an agent id", async () => {
+    // `sessionIds` is keyed by brand and also holds `<brand>AgentId` markers,
+    // so flattening it with `Object.values` accepted both as a resume for the
+    // brand being started (review, round 6).
+    const token = await pair('control')
+    worktrees.set('c1', WORKTREE)
+    conversationWith({ claude: 'sess-claude', kiro: 'sess-kiro', kiroAgentId: 'agent-kiro' })
+
+    for (const resumeSessionId of ['sess-kiro', 'agent-kiro']) {
+      const { status } = await rpc(token, 'claudeStream:start', [
+        { conversationId: 'c1', cwd: PROJECT, brand: 'claude', resumeSessionId }
+      ])
+      expect({ resumeSessionId, status }).toEqual({ resumeSessionId, status: 403 })
+    }
+
+    // Its own brand's slot still resumes, and so does the other brand's under
+    // that brand — the rule is "this brand's slot", not "claude only".
+    const mine = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, brand: 'claude', resumeSessionId: 'sess-claude' }
+    ])
+    expect(mine.body.ok).toBe(true)
+    const theirs = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, brand: 'kiro', resumeSessionId: 'sess-kiro' }
+    ])
+    expect(theirs.body.ok).toBe(true)
+  })
+
   it('starts a fresh conversation without reading anything into it', async () => {
     const token = await pair('control')
     worktrees.set('c1', WORKTREE)
@@ -627,6 +662,45 @@ describe('worktree isolation', () => {
     expect(body.ok).toBe(true)
     const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')!
     expect((start.args[0] as Record<string, unknown>).cwd).toBe(WORKTREE)
+  })
+
+  it('refuses a subdirectory of the root just as firmly as the root', async () => {
+    // `projectPath` has already proved the asked path is under a root, and
+    // everything under a root that isn't a worktree is the live branch — so
+    // refusing only the exact root left `<root>/docs` running on it, and
+    // `<root>/.claude/worktrees/<another chat's>` breaking isolation twice
+    // over (review, round 6).
+    const token = await pair('control')
+    for (const cwd of [
+      PROJECT,
+      `${PROJECT}/docs`,
+      `${PROJECT}/.claude/worktrees/someone-elses`,
+      WORKTREE
+    ]) {
+      const { status, body } = await rpc(token, 'claudeStream:start', [
+        { conversationId: 'c1', cwd }
+      ])
+      expect({ cwd, status, error: body.error }).toEqual({
+        cwd,
+        status: 403,
+        error: expect.stringMatching(/no worktree yet/)
+      })
+    }
+    expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
+  })
+
+  it('refuses a bound worktree that sits outside the open project', async () => {
+    // `worktrees.records` keeps a bucket per owning folder and leaves folders
+    // outside the workspace untouched, so a conversation from a project that
+    // isn't open resolves to a path D13 doesn't cover (review, round 6).
+    const token = await pair('control')
+    worktrees.set('c1', FOREIGN_WORKTREE)
+    const { status, body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT }
+    ])
+    expect(status).toBe(403)
+    expect(body.error).toMatch(/inside the project open on the desktop/)
+    expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
   })
 
   it('refuses the live branch for a chat with no worktree', async () => {

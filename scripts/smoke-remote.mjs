@@ -37,6 +37,10 @@ const MIME = {
 }
 
 const calls = []
+/** Every `claudeStream:start` the client made, so a send can be asserted on. */
+const starts = []
+/** Every prompt the client handed the agent, history injection included. */
+const sent = []
 let pushFrame = null
 
 /** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
@@ -44,6 +48,38 @@ const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
 
 const NOW = Date.now()
 const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
+/** The thread as the desktop's database holds it — appended to on a send. */
+const MESSAGES = [
+  {
+    id: 'm1',
+    conversationId: 'c1',
+    role: 'user',
+    content: 'What does the gateway do?',
+    timestamp: new Date(NOW - 60_000).toISOString(),
+    sortOrder: 0,
+    // `parts` is never null out of the real DB (`toRuntimeMessage` reads
+    // `.length` straight off it), so the stub matches that.
+    parts: []
+  },
+  {
+    id: 'm2',
+    conversationId: 'c1',
+    role: 'assistant',
+    content: 'It serves `/rpc` and `/events` to a paired device.',
+    timestamp: new Date(NOW - 30_000).toISOString(),
+    sortOrder: 1,
+    parts: []
+  }
+]
+
+/** The session this thread left behind at the desk, for the cold-send check. */
+const DESK_SESSION = 'sess-desk-1'
+/**
+ * The agent that session belongs to, which has to be the one the phone's
+ * composer defaults to: `resumeSessionFor` resumes a brand's slot only when its
+ * `<brand>AgentId` marker matches the agent being started.
+ */
+const DESK_AGENT = 'claude-sonnet'
 
 const AVATAR = { species: 'fox', color: 'amber', eye: 'amber', tone: 'soft' }
 const SCOUT = { id: 'scout', name: 'Scout', avatar: AVATAR }
@@ -63,34 +99,66 @@ function reply(channel, args) {
   switch (channel) {
     case 'chat:listConversations':
       return [CONVERSATION]
+    // The chat store reloads from the summaries, and reads `.length` off the
+    // answer, so a stub that leaves this out logs a failure on every reload.
+    case 'chat:listConversationSummaries':
+      return [
+        {
+          ...CONVERSATION,
+          pinned: false,
+          agentIcon: '',
+          createdAt: NOW - 120_000,
+          messageCount: MESSAGES.length,
+          lastMessagePreview: null,
+          titleManuallySet: false
+        }
+      ]
+    case 'chat:listGroups':
+      return []
     case 'chat:getConversation':
-      return { ...CONVERSATION, cwd: null, sessionIds: null, pinned: false, agentIcon: '' }
-    case 'chat:getMessages':
+      // A thread that ran at the desk and has since been evicted from the
+      // desktop renderer's memory: it owns a session, and the phone has never
+      // seen any of it. This is the case the spec's risk list names (R0-6).
       return {
-        messages: [
-          {
-            id: 'm1',
-            conversationId: args[0],
-            role: 'user',
-            content: 'What does the gateway do?',
-            timestamp: new Date(NOW - 60_000).toISOString(),
-            sortOrder: 0,
-            // `parts` is never null out of the real DB (`toRuntimeMessage`
-            // reads `.length` straight off it), so the stub matches that.
-            parts: []
-          },
-          {
-            id: 'm2',
-            conversationId: args[0],
-            role: 'assistant',
-            content: 'It serves `/rpc` and `/events` to a paired device.',
-            timestamp: new Date(NOW - 30_000).toISOString(),
-            sortOrder: 1,
-            parts: []
-          }
-        ],
-        hasMore: false
+        ...CONVERSATION,
+        cwd: null,
+        sessionIds: { claude: DESK_SESSION, claudeAgentId: DESK_AGENT },
+        pinned: false,
+        agentIcon: ''
       }
+    case 'chat:getMessages':
+      // The real handler answers a paged request with a page and a bare one
+      // with the legacy array (`contract.ts`). Context injection makes the bare
+      // call and slices the result, so answering it with a page breaks the
+      // replay this check is about.
+      return args[1] ? { messages: MESSAGES, hasMore: false } : MESSAGES
+    // The send path. These answer the way the real handlers do rather than
+    // falling through to `undefined`: a `null` from `chat:addMessage` means
+    // "dropped because the project closed" to the chat store, which then marks
+    // the thread read-only and the turn never leaves the phone.
+    case 'chat:addMessage': {
+      // Stored, not just acknowledged: context injection re-reads the thread
+      // from the DB, and `historyBeforeCurrentTurn` cuts at the last user row —
+      // so a stub that forgets this message replays nothing.
+      const row = {
+        ...args[0].input,
+        conversationId: args[0].conversationId,
+        sortOrder: MESSAGES.length,
+        parts: args[0].input.parts ?? []
+      }
+      MESSAGES.push(row)
+      return row
+    }
+    case 'chat:updateConversation':
+    case 'chat:setConversationGroup':
+      return true
+    case 'claudeStream:getAgent':
+      return null
+    case 'claudeStream:start':
+      return 'term-1'
+    case 'claudeStream:sendUser':
+      sent.push(args[1])
+      return true
     case 'settings:getAll':
       return { 'appearance.colorMode': 'dark' }
     case 'claudeStream:isAlive':
@@ -221,6 +289,7 @@ const gateway = createServer(async (req, res) => {
       req.on('end', () => done(JSON.parse(text)))
     })
     calls.push(`${body.kind}:${body.channel}`)
+    if (body.channel === 'claudeStream:start') starts.push(body.args[0] ?? {})
     if (REFUSED.has(body.channel)) {
       res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
       return res.end(
@@ -345,6 +414,41 @@ try {
   await page.screenshot({
     path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/thread.png` : undefined
   })
+
+  // A cold-thread send: the case the spec's risk list names (R0-6). The phone
+  // has never held this conversation, so everything the send decides — whether
+  // to resume, and whether to replay the history — it decides from rows it just
+  // read over `/rpc`.
+  if (SCOPE === 'control') {
+    await page.getByPlaceholder('Message').fill('Carry on from the phone')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Carry on from the phone'),
+      undefined,
+      { timeout: 20_000 }
+    )
+    // The turn is handed over after the start (and, when a resume misses, after
+    // a second start), so wait for the prompt rather than the bubble.
+    for (let waited = 0; sent.length === 0 && waited < 20_000; waited += 100) {
+      await page.waitForTimeout(100)
+    }
+    check(
+      'a cold thread resumes the session the desktop kept',
+      starts[0]?.resumeSessionId === DESK_SESSION,
+      starts[0] ? JSON.stringify(starts[0]) : 'no start'
+    )
+    // The stub answers `isAlive` false after the start, which is a resume that
+    // did not land. The phone must then replay the thread it only just read
+    // over `/rpc` rather than send a bare prompt — the case the spec's risk
+    // list calls out, and the reason the transcript has to hydrate first.
+    check(
+      'a resume that did not land replays the hydrated history',
+      starts.length === 2 &&
+        starts[1]?.resumeSessionId === undefined &&
+        sent.at(-1)?.includes('What does the gateway do?'),
+      `${starts.length} start(s), prompt ${JSON.stringify(sent.at(-1)?.slice(0, 80) ?? null)}`
+    )
+  }
 
   // Familiars: the half of the feature the spec says justifies it (D10). A
   // Needs you has to render, and answering it has to reach `squad:act-ask`.

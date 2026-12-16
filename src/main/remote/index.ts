@@ -9,8 +9,10 @@
  * Nothing in core imports this module; `src/main/index.ts` calls
  * `initRemoteGateway()` once and never again.
  */
+import { existsSync } from 'fs'
 import { app } from 'electron'
 import { settingsService } from '../services/SettingsService'
+import { listTaskBindings } from '../services/TaskWorktreeService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
 import { getMainWindow } from '../window/mainWindowRef'
@@ -40,19 +42,58 @@ import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
  * keyed by owning folder). The desktop's own renderer finds it in memory; a
  * device can't, and `worktree:` is denied to it, which is why the gateway has
  * to answer this question on its behalf (review).
+ *
+ * It answers it the way the desktop would. `forConversation` in that store
+ * skips a worktree bound to a kanban card, because those land through Merge,
+ * which drives the card to Done — so the desk would never pick one for a chat
+ * either, and neither does this (review, round 6). Records are reconciled
+ * against git only when a project opens, so a stale one can name a directory
+ * that has since been removed; that is checked too.
  */
 const WORKTREE_RECORDS_KEY = 'worktrees.records'
 
+interface PersistedWorktree {
+  id?: string
+  path?: string
+  conversationId?: string
+}
+
+/**
+ * Worktree ids that belong to a kanban card, across the folders the desktop has
+ * open.
+ *
+ * `null` means the bindings could not be read — the caller then resolves no
+ * worktree at all, rather than risk pinning a device to a card's. Refusing the
+ * start is recoverable (the chat carries on at the desk); running a phone in a
+ * card's worktree is not.
+ */
+function cardBoundWorktreeIds(folder: string): Set<string> | null {
+  try {
+    const ids = new Set<string>()
+    for (const binding of listTaskBindings(folder)) {
+      if (binding.worktreeId) ids.add(binding.worktreeId)
+    }
+    return ids
+  } catch (err) {
+    console.warn('[remote] could not read card worktree bindings', { folder, err })
+    return null
+  }
+}
+
 function worktreePathFor(conversationId: string): string | null {
   const byFolder = store.get(WORKTREE_RECORDS_KEY) as
-    Record<string, { path?: string; conversationId?: string }[]> | undefined
+    Record<string, PersistedWorktree[]> | undefined
   if (!byFolder) return null
-  for (const records of Object.values(byFolder)) {
+  for (const [folder, records] of Object.entries(byFolder)) {
     if (!Array.isArray(records)) continue
     for (const record of records) {
-      if (record?.conversationId === conversationId && typeof record.path === 'string') {
-        return record.path
-      }
+      if (record?.conversationId !== conversationId) continue
+      if (typeof record.path !== 'string' || record.path === '') continue
+      const cardBound = cardBoundWorktreeIds(folder)
+      if (!cardBound) return null
+      if (typeof record.id === 'string' && cardBound.has(record.id)) continue
+      if (!existsSync(record.path)) continue
+      return record.path
     }
   }
   return null
