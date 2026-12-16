@@ -45,31 +45,29 @@
     <div class="relative flex flex-col overflow-hidden bg-canvas">
       <!-- TopMenu bar -->
       <div
-        class="relative flex h-[2.2rem] shrink-0 items-center bg-canvas"
+        class="relative z-20 flex h-[2.2rem] shrink-0 items-center bg-canvas"
         :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
       >
-        <!-- Logo cell: either aligned to strip width or fixed current x=26px (px-2 + size-9) -->
+        <!-- Logo cell: aligned to strip width when open; when drop mode is on & strip hides, tucks up to 24px inside the 35.2px bar -->
         <div
-          class="flex shrink-0 items-center justify-center"
-          :class="[
-            logoAlignment === 'aligned' ? variant.railWidthClass : 'w-9',
-            showGuides && 'ring-1 ring-inset ring-primary/40'
-          ]"
+          class="flex shrink-0 items-center justify-center transition-[width] duration-200"
+          :class="[logoCellClass, showGuides && 'ring-1 ring-inset ring-primary/40']"
         >
           <UTooltip
-            :text="stripOpen ? 'Spaces (click to collapse)' : 'Spaces (click to expand)'"
+            :text="stripOpen ? 'Spaces (click to hide strip)' : 'Spaces (click to show strip)'"
             :content="{ side: 'bottom' }"
           >
             <UButton
               color="neutral"
               variant="link"
               aria-label="Spaces"
-              class="size-9 justify-center rounded-lg p-0 text-primary hover:text-primary active:text-primary"
+              class="size-9 justify-center rounded-lg p-0 text-primary transition-transform duration-200 ease-out hover:text-primary active:text-primary"
+              :style="logoTransformStyle"
               @click="stripOpen = !stripOpen"
             >
               <Logo
-                :width="logoSize"
-                :height="logoSize"
+                :width="effectiveLogoPx"
+                :height="effectiveLogoPx"
               />
             </UButton>
           </UTooltip>
@@ -107,13 +105,17 @@
       />
 
       <!-- Below TopMenu: SpacesStrip + Dockview collapsed edge rail + workspace card -->
-      <div class="relative flex h-[504px] overflow-hidden bg-canvas">
-        <!-- Real SpacesStrip layout geometry -->
+      <div class="relative flex h-[520px] overflow-hidden bg-canvas">
+        <!-- Real SpacesStrip layout geometry (smooth width collapse, extra top padding when logo drops in) -->
         <nav
           v-if="stripOpen"
           :aria-label="`Spaces (${variant.title})`"
-          class="relative flex shrink-0 flex-col items-center gap-1.5 bg-canvas py-2"
-          :class="[variant.railWidthClass, showGuides && 'ring-1 ring-inset ring-primary/35']"
+          class="relative flex shrink-0 flex-col items-center gap-1.5 bg-canvas pb-2 transition-[padding] duration-200"
+          :class="[
+            variant.railWidthClass,
+            isDropped ? 'pt-4' : 'pt-2',
+            showGuides && 'ring-1 ring-inset ring-primary/35'
+          ]"
         >
           <!-- Hub button with real UTooltip -->
           <UTooltip
@@ -405,15 +407,36 @@ const props = defineProps<{
   previewPeek: boolean
   logoAlignment: 'aligned' | 'current'
   logoSize: number
+  logoDrop: boolean
 }>()
 
 const stripOpen = ref(true)
 const hoverPeekId = ref<string | null>(null)
 const pinnedPeekId = ref<string | null>(null)
 
-const logoCenterPx = computed(() =>
-  props.logoAlignment === 'aligned' ? props.variant.railWidthPx / 2 : 26
-)
+const isDropped = computed(() => props.logoDrop && stripOpen.value)
+const effectiveLogoPx = computed(() => props.logoSize)
+
+/** When dropped, the logo shifts down +8px into the strip top (symmetrical 9.6px margin at 32px).
+ *  When the strip is hidden, it smoothly tucks back up into the 35.2px header and scales to 24px. */
+const logoTransformStyle = computed(() => {
+  if (!props.logoDrop) return undefined
+  if (stripOpen.value) return { transform: 'translateY(8px) scale(1)' }
+  const tuckedScale = Number((24 / props.logoSize).toFixed(3))
+  return { transform: `translateY(0px) scale(${tuckedScale})` }
+})
+
+const logoCellClass = computed(() => {
+  if (props.logoAlignment === 'current') return 'w-9'
+  if (props.logoDrop && !stripOpen.value) return 'w-13'
+  return props.variant.railWidthClass
+})
+
+const logoCenterPx = computed(() => {
+  if (props.logoAlignment === 'current') return 26
+  if (props.logoDrop && !stripOpen.value) return 26
+  return props.variant.railWidthPx / 2
+})
 
 const pinnedSpaces = computed(() => MOCK_SPACES.filter((s) => s.pinned))
 const unpinnedSpaces = computed(() => MOCK_SPACES.filter((s) => !s.pinned))

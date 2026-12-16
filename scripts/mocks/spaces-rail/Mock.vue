@@ -51,6 +51,15 @@
         </div>
 
         <UButton
+          :label="logoDrop ? 'Logo drop: +8px (tucks on hide)' : 'Logo drop: off'"
+          icon="i-lucide-arrow-down-to-line"
+          size="xs"
+          :color="logoDrop ? 'primary' : 'neutral'"
+          :variant="logoDrop ? 'soft' : 'outline'"
+          @click="logoDrop = !logoDrop"
+        />
+
+        <UButton
           :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
           icon="i-lucide-align-horizontal-distribute-center"
           size="xs"
@@ -109,6 +118,7 @@
         :preview-peek="previewPeek"
         :logo-alignment="logoAlignment"
         :logo-size="logoSize"
+        :logo-drop="logoDrop"
       />
     </main>
   </div>
@@ -138,7 +148,8 @@ const showGuides = ref(true)
 const previewPeek = ref(false)
 const chipPreset = ref<'mixed' | 'working' | 'needs-you' | 'idle'>('mixed')
 const logoAlignment = ref<'aligned' | 'current'>('aligned')
-const logoSize = ref<number>(28)
+const logoSize = ref<number>(32)
+const logoDrop = ref(true)
 
 function toggleTheme(): void {
   const next = mode.value === 'dark' ? 'light' : 'dark'
