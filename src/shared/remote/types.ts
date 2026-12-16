@@ -57,10 +57,14 @@ export type RemoteRpcResponse =
   { ok: true; result: unknown } | { ok: false; error: string; code: RemoteRpcErrorCode }
 
 /**
- * Why an RPC failed. `forbidden` means the allowlist or the device's scope
- * refused the channel (D15); `failed` means the handler itself threw.
+ * Why an RPC failed.
+ *
+ * `forbidden` covers every refusal: the channel is not on the allowlist, is
+ * outside the device's scope, does not exist at all, or its arguments were
+ * refused by a guard. They share one code on purpose, so the API can't be used
+ * to probe which channels exist. `failed` means the handler itself threw.
  */
-export type RemoteRpcErrorCode = 'forbidden' | 'unknown-channel' | 'failed' | 'no-handler'
+export type RemoteRpcErrorCode = 'forbidden' | 'failed'
 
 /** One `GET /events` frame: a main → renderer push, forwarded (D8). */
 export interface RemoteEventFrame {
