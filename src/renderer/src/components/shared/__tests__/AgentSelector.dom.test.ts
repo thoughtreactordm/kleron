@@ -337,6 +337,41 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     expect(findOptionByLabel('GPT 5.4')).toBeUndefined()
     expect(findOptionByLabel('Haiku')).toBeDefined()
   })
+
+  it('keeps the highlighted row (and scroll) when an unrelated settings broadcast lands', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set(MODEL_PICKER_SETTING_KEYS.favorites, ['claude-opus-5.5'])
+    await settings.set(MODEL_PICKER_SETTING_KEYS.recent, ['codex-gpt-6.3-astra', 'claude-haiku'])
+
+    mountSelector(pinia, { selectedId: 'claude-opus-5.5', open: true })
+    await settle()
+
+    const searchInput = document.body.querySelector<HTMLInputElement>('input')
+    searchInput?.focus()
+    press('ArrowDown', {}, searchInput)
+    press('ArrowDown', {}, searchInput)
+    await settle()
+    const highlightedBefore = document.body
+      .querySelector<HTMLElement>('[role="option"][data-highlighted]')
+      ?.querySelector('[data-favorite-id]')
+      ?.getAttribute('data-favorite-id')
+    expect(highlightedBefore).toBeTruthy()
+    expect(highlightedBefore).not.toBe('claude-opus-5.5')
+
+    // Any settings write makes main broadcast the whole snapshot back, so every
+    // array-valued key arrives with a fresh identity but the same contents.
+    // Re-highlighting the first row here is what yanked the list to the top.
+    settings._applyChanged(JSON.parse(JSON.stringify(settings._data)))
+    await settle()
+
+    const highlightedAfter = document.body
+      .querySelector<HTMLElement>('[role="option"][data-highlighted]')
+      ?.querySelector('[data-favorite-id]')
+      ?.getAttribute('data-favorite-id')
+    expect(highlightedAfter).toBe(highlightedBefore)
+  })
 })
 
 function findRailTiles(): HTMLElement[] {

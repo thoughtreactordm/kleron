@@ -919,7 +919,7 @@ function modelSuffix(agent: AgentConfig): string | undefined {
   return vendor ?? raw
 }
 
-const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
+function buildGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
   if (searching.value) {
     const searchBrands = showHiddenForSearch.value
       ? [...brandKeys.value, ...hiddenBrandKeys.value]
@@ -929,6 +929,18 @@ const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
   if (!railVisible.value || !activeBrand.value) return brandKeys.value.map(buildGroup)
   if (activeBrand.value === QUICK_RAIL_KEY) return buildQuickGroups()
   return [buildGroup(activeBrand.value)]
+}
+
+/**
+ * Keeps the previous array when the rows are unchanged. UCommandPalette
+ * re-highlights its first row (scrolling the list to the top) whenever `groups`
+ * changes identity, and the inputs rebuild with fresh-but-equal values all the
+ * time: every settings write broadcasts the whole snapshot back, and catalogs
+ * and capabilities refresh on their own.
+ */
+const groups = computed((previous?: CommandPaletteGroup<AgentPaletteItem>[]) => {
+  const next = buildGroups()
+  return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
 })
 
 const hiddenMatchesCount = computed(() => {
