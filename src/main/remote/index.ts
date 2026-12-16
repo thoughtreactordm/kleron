@@ -15,6 +15,7 @@ import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
 import { getMainWindow } from '../window/mainWindowRef'
 import { getLivePmRoots, getLiveRoots, getPmRoot } from '../services/projectState'
+import { store } from '../store'
 import { RemoteGateway, type RemoteHost } from './RemoteGateway'
 import { appendRemoteAudit } from './audit'
 import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
@@ -29,6 +30,34 @@ import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
  * a host that reached `settingsService` directly would hand a paired phone
  * every API token on the machine.
  */
+/**
+ * The isolation worktree bound to a conversation, from the records the
+ * renderer persists.
+ *
+ * It reads them here rather than through an IPC handler because there is no
+ * read channel for "the worktree of conversation X" — the renderer holds the
+ * binding in a store it owns (`stores/worktrees.ts`, `worktrees.records`,
+ * keyed by owning folder). The desktop's own renderer finds it in memory; a
+ * device can't, and `worktree:` is denied to it, which is why the gateway has
+ * to answer this question on its behalf (review).
+ */
+const WORKTREE_RECORDS_KEY = 'worktrees.records'
+
+function worktreePathFor(conversationId: string): string | null {
+  const byFolder = store.get(WORKTREE_RECORDS_KEY) as
+    Record<string, { path?: string; conversationId?: string }[]> | undefined
+  if (!byFolder) return null
+  for (const records of Object.values(byFolder)) {
+    if (!Array.isArray(records)) continue
+    for (const record of records) {
+      if (record?.conversationId === conversationId && typeof record.path === 'string') {
+        return record.path
+      }
+    }
+  }
+  return null
+}
+
 const host: RemoteHost = {
   invoke: (channel, args) => callInvokeHandler(channel, args),
   send: (channel, args) => callMessageHandler(channel, args),
@@ -37,6 +66,7 @@ const host: RemoteHost = {
   // else. Live roots cover a multi-folder workspace; a worktree outside them is
   // refused, which is the conservative direction.
   roots: () => [...new Set([...getLiveRoots(), ...getLivePmRoots()])],
+  worktreeFor: (conversationId) => worktreePathFor(conversationId),
   describe: () => {
     const pmRoot = getPmRoot()
     return {

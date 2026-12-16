@@ -120,6 +120,16 @@ export interface RemoteHost {
   subscribe(listener: (channel: string, args: unknown[]) => void): () => void
   /** Absolute directories a remote-started session may run in (D13). */
   roots(): string[]
+  /**
+   * The isolation worktree a conversation is bound to, or null.
+   *
+   * A device cannot work this out for itself: `worktree:` is denied, so its
+   * `worktreesStore` is always empty, and the in-memory session binding lives
+   * in the *desktop's* renderer. Left to itself a phone falls through to
+   * `worktreeCreate`, is refused, and then — because the failure reads as "git
+   * couldn't" rather than "you may not" — runs on the live branch (review).
+   */
+  worktreeFor(conversationId: string): string | null
   /** What `GET /session` reports. */
   describe(): {
     desktopName: string
@@ -403,13 +413,24 @@ export class RemoteGateway {
     }
   }
 
-  private guardContext(knownSessionIds: readonly string[] = []): RemoteGuardContext {
+  /** The conversation's bound worktree, for the one guard that needs it. */
+  private worktreeForStart(args: unknown[]): string | null {
+    const conversationId = (args[0] as { conversationId?: unknown } | undefined)?.conversationId
+    if (typeof conversationId !== 'string') return null
+    return this.host.worktreeFor(conversationId)
+  }
+
+  private guardContext(
+    knownSessionIds: readonly string[] = [],
+    conversationWorktree: string | null = null
+  ): RemoteGuardContext {
     return {
       // D13: a remote session runs in the project open on the desktop, and
       // nowhere else. Live roots cover a multi-folder workspace; a worktree
       // outside them is refused, which is the conservative direction.
       allowedRoots: this.host.roots(),
       knownSessionIds,
+      conversationWorktree,
       pendingRequest: (conversationId, requestId) =>
         this.pendingPermissions.get(conversationId)?.get(requestId)
       // No `retire` here on purpose: a guard rebuilds arguments and nothing
@@ -628,8 +649,10 @@ export class RemoteGateway {
     // guard that rebuilds its arguments field by field.
     let safeArgs: unknown[]
     try {
-      const known = channel === 'claudeStream:start' ? await this.sessionIdsForStart(callArgs) : []
-      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(known))
+      const start = channel === 'claudeStream:start'
+      const known = start ? await this.sessionIdsForStart(callArgs) : []
+      const worktree = start ? this.worktreeForStart(callArgs) : null
+      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(known, worktree))
     } catch (err) {
       if (!(err instanceof RemoteGuardError)) throw err
       console.warn('[remote] arguments refused', { channel, error: err.message })

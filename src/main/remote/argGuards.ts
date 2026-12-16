@@ -68,6 +68,12 @@ export interface RemoteGuardContext {
    * than looked up here, because a guard is synchronous.
    */
   knownSessionIds: readonly string[]
+  /**
+   * The isolation worktree this conversation is bound to, or null when it has
+   * none. Read by the desktop, because a device's own worktree store is always
+   * empty (`worktree:` is denied).
+   */
+  conversationWorktree: string | null
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
@@ -152,6 +158,37 @@ function strArray(value: unknown, what: string): string[] {
  * refused rather than silently rewritten, so a mistake shows up as an error on
  * the phone instead of a session in the wrong place.
  */
+/**
+ * Where a remotely started turn runs.
+ *
+ * `projectPath` keeps it inside the open project, which is D13. This adds the
+ * part a device cannot decide for itself: **isolation**.
+ *
+ * A phone can't see the conversation's worktree (`worktree:` is denied, so its
+ * store is empty) and can't cut a new one. Left alone, `resolveStreamCwd`
+ * reaches `worktreeCreate`, reads the 403 as "git couldn't", warns, and returns
+ * the project root — so the phone runs on the live branch, which is exactly
+ * what isolation exists to prevent, and it does it quietly (review).
+ *
+ * So: a conversation with a worktree runs in it, whatever the device asked for;
+ * a conversation without one may not take the project root, and is told to
+ * start at the desk. A device never sets FAFO — `fafoMode` is in-memory
+ * renderer state that starts false and the mobile shell has no control for it —
+ * so "no worktree" here really means "not isolated yet", not "isolation
+ * waived".
+ */
+function streamCwd(value: unknown, ctx: RemoteGuardContext): string {
+  const asked = projectPath(value, ctx, 'opts.cwd')
+  if (ctx.conversationWorktree) return ctx.conversationWorktree
+  if (ctx.allowedRoots.some((root) => resolve(root) === asked)) {
+    throw new RemoteGuardError(
+      'This chat has no worktree yet, and a device cannot cut one. Start it at the desk; ' +
+        'a phone can carry it on once it has one.'
+    )
+  }
+  return asked
+}
+
 function projectPath(value: unknown, ctx: RemoteGuardContext, what: string): string {
   const raw = str(value, what)
   if (!isAbsolute(raw)) throw new RemoteGuardError(`${what} must be an absolute path`)
@@ -298,7 +335,7 @@ export const REMOTE_ARG_GUARDS: {
     return [
       {
         conversationId: str(o.conversationId, 'opts.conversationId'),
-        cwd: projectPath(o.cwd, ctx, 'opts.cwd'),
+        cwd: streamCwd(o.cwd, ctx),
         ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
         // Forking is a flag on a resume, so it rides on the same check: with no
         // accepted `resumeSessionId` there is nothing to fork.

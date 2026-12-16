@@ -21,11 +21,13 @@ import {
 } from '../argGuards'
 
 const PROJECT = '/home/dev/project'
+const WORKTREE = '/home/dev/worktrees/ws1'
 
 function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
     allowedRoots: [PROJECT],
     knownSessionIds: [],
+    conversationWorktree: null,
     pendingRequest: () => undefined,
     ...overrides
   }
@@ -63,11 +65,28 @@ describe('claudeStream:start', () => {
     expect(opts.model).toBe('opus')
   })
 
-  it('accepts the project root itself', () => {
-    const [opts] = guard([{ conversationId: 'c1', cwd: PROJECT }], ctx()) as [
+  it('runs in the conversation worktree, whatever cwd the device asked for', () => {
+    const [opts] = guard(
+      [{ conversationId: 'c1', cwd: `${PROJECT}/packages/app` }],
+      ctx({ conversationWorktree: WORKTREE, allowedRoots: [PROJECT, WORKTREE] })
+    ) as [Record<string, unknown>]
+    expect(opts.cwd).toBe(WORKTREE)
+  })
+
+  it('refuses the project root for a chat with no worktree', () => {
+    // A phone can't cut one (`worktree:` is denied), and `resolveStreamCwd`
+    // treats that refusal as "git couldn't" and falls back to the root — so the
+    // phone would run on the live branch, quietly (review).
+    expect(() => guard([{ conversationId: 'c1', cwd: PROJECT }], ctx())).toThrow(RemoteGuardError)
+  })
+
+  it('accepts a subdirectory for a chat with no worktree', () => {
+    // Only the bare root is refused: a chat pinned to a folder inside the
+    // project is already somewhere a device did not choose.
+    const [opts] = guard([{ conversationId: 'c1', cwd: `${PROJECT}/docs` }], ctx()) as [
       Record<string, unknown>
     ]
-    expect(opts.cwd).toBe(PROJECT)
+    expect(opts.cwd).toBe(`${PROJECT}/docs`)
   })
 
   it('refuses a cwd outside every allowed root', () => {
@@ -103,7 +122,7 @@ describe('claudeStream:start', () => {
           projectRoot: '/elsewhere'
         }
       ],
-      ctx()
+      ctx({ conversationWorktree: WORKTREE, allowedRoots: [PROJECT, WORKTREE] })
     ) as [Record<string, unknown>]
     expect(opts).not.toHaveProperty('toolGate')
     expect(opts).not.toHaveProperty('permissionHandler')
@@ -114,7 +133,7 @@ describe('claudeStream:start', () => {
   it('resumes a session the conversation already owns', () => {
     const [opts] = guard(
       [{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1', forkSession: true }],
-      ctx({ knownSessionIds: ['sess-1', 'sess-2'] })
+      ctx({ knownSessionIds: ['sess-1', 'sess-2'], conversationWorktree: WORKTREE })
     ) as [Record<string, unknown>]
     expect(opts.resumeSessionId).toBe('sess-1')
     expect(opts.forkSession).toBe(true)
@@ -139,19 +158,26 @@ describe('claudeStream:start', () => {
   })
 
   it('ignores forkSession when there is no resume to fork', () => {
-    const [opts] = guard([{ conversationId: 'c1', cwd: PROJECT, forkSession: true }], ctx()) as [
-      Record<string, unknown>
-    ]
+    const [opts] = guard(
+      [{ conversationId: 'c1', cwd: PROJECT, forkSession: true }],
+      ctx({ conversationWorktree: WORKTREE })
+    ) as [Record<string, unknown>]
     expect(opts).not.toHaveProperty('forkSession')
   })
 
-  it('accepts a worktree root the gateway listed', () => {
-    const worktree = '/home/dev/worktrees/ws1'
+  it('reaches a listed worktree through its binding, not the device', () => {
+    // The gateway may list a worktree among the allowed roots, but the device
+    // asking for one proves nothing: with no binding it is indistinguishable
+    // from a bare root, and refusing is the safe direction. Bound, it is used.
+    expect(() =>
+      guard([{ conversationId: 'c1', cwd: WORKTREE }], ctx({ allowedRoots: [PROJECT, WORKTREE] }))
+    ).toThrow(RemoteGuardError)
+
     const [opts] = guard(
-      [{ conversationId: 'c1', cwd: worktree }],
-      ctx({ allowedRoots: [PROJECT, worktree] })
+      [{ conversationId: 'c1', cwd: PROJECT }],
+      ctx({ allowedRoots: [PROJECT, WORKTREE], conversationWorktree: WORKTREE })
     ) as [Record<string, unknown>]
-    expect(opts.cwd).toBe(worktree)
+    expect(opts.cwd).toBe(WORKTREE)
   })
 })
 
@@ -173,7 +199,7 @@ describe('chat:createConversation', () => {
           pinned: true
         }
       ],
-      ctx()
+      ctx({ conversationWorktree: WORKTREE, allowedRoots: [PROJECT, WORKTREE] })
     ) as [Record<string, unknown>]
     expect(input.cwd).toBe(`${PROJECT}/app`)
     expect(input).not.toHaveProperty('sessionIds')

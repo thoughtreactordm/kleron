@@ -23,6 +23,7 @@ import { RemoteDeviceStore } from '../devices'
 vi.mock('../audit', () => ({ appendRemoteAudit: vi.fn() }))
 
 const PROJECT = '/home/dev/project'
+const WORKTREE = '/home/dev/worktrees/ws1'
 
 /** Everything the fake desktop was asked to do, so a test can assert on it. */
 interface Calls {
@@ -37,6 +38,8 @@ let port: number
 let calls: Calls
 let emit: (channel: string, args: unknown[]) => void
 let invokeResult: (channel: string) => unknown
+/** Conversation → its isolation worktree, as the desktop's records hold it. */
+let worktrees: Map<string, string>
 
 function makeHost(): RemoteHost {
   return {
@@ -52,6 +55,7 @@ function makeHost(): RemoteHost {
       }
     },
     roots: () => [PROJECT],
+    worktreeFor: (conversationId) => worktrees.get(conversationId) ?? null,
     describe: () => ({
       desktopName: 'Kleron',
       appVersion: '0.0.0-test',
@@ -65,6 +69,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'kleron-gw-'))
   calls = { invoke: [], send: [] }
   invokeResult = () => null
+  worktrees = new Map()
   emit = () => {}
   devices = new RemoteDeviceStore(join(dir, 'devices.json'))
   gateway = new RemoteGateway(makeHost(), devices)
@@ -468,6 +473,7 @@ describe('argument guards', () => {
 
   it('strips a toolGate that would displace the squad gate', async () => {
     const token = await pair('control')
+    worktrees.set('c1', WORKTREE)
     const { body } = await rpc(token, 'claudeStream:start', [
       { conversationId: 'c1', cwd: PROJECT, toolGate: { allow: () => true }, fafo: true }
     ])
@@ -507,6 +513,7 @@ describe('resuming a session', () => {
 
   it('resumes a session the conversation owns', async () => {
     const token = await pair('control')
+    worktrees.set('c1', WORKTREE)
     conversationWith({ claude: 'sess-1', claudeAgentId: 'agent-7' })
     const { body } = await rpc(token, 'claudeStream:start', [
       { conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }
@@ -544,6 +551,7 @@ describe('resuming a session', () => {
 
   it('starts a fresh conversation without reading anything into it', async () => {
     const token = await pair('control')
+    worktrees.set('c1', WORKTREE)
     conversationWith(null)
     const { body } = await rpc(token, 'claudeStream:start', [
       { conversationId: 'c1', cwd: PROJECT }
@@ -551,6 +559,32 @@ describe('resuming a session', () => {
     expect(body.ok).toBe(true)
     const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')!
     expect(start.args[0]).not.toHaveProperty('resumeSessionId')
+  })
+})
+
+describe('worktree isolation', () => {
+  it('runs a turn in the conversation worktree, not where the device asked', async () => {
+    const token = await pair('control')
+    worktrees.set('c1', WORKTREE)
+    const { body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT }
+    ])
+    expect(body.ok).toBe(true)
+    const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')!
+    expect((start.args[0] as Record<string, unknown>).cwd).toBe(WORKTREE)
+  })
+
+  it('refuses the live branch for a chat with no worktree', async () => {
+    // A phone can't cut one, and the renderer reads that refusal as "git
+    // couldn't" and falls back to the project root — so without this the phone
+    // would run unisolated and only a toast would say so (review).
+    const token = await pair('control')
+    const { status, body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT }
+    ])
+    expect(status).toBe(403)
+    expect(body.error).toMatch(/no worktree yet/)
+    expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
   })
 })
 
