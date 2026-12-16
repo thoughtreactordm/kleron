@@ -32,7 +32,11 @@ vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor })
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
 vi.mock('../../adapters/antigravity/agySession', () => ({ agyAcpChat: h.antigravity }))
 vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: h.kiro }))
-vi.mock('../windowBroadcast', () => ({ onBroadcast: () => () => {} }))
+vi.mock('../windowBroadcast', () => ({
+  onBroadcast: () => () => {},
+  broadcast: () => {},
+  queueBroadcast: () => {}
+}))
 vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: h.cancelAll } }))
 
 import { AgentSessionService } from '../AgentSessionService'

@@ -9,6 +9,7 @@
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
 //   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
+//   - muse                       → MuseAcpSession             (one `muse acp` process per conversation)
 //   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every
@@ -25,6 +26,7 @@ import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import { agyAcpChat } from '../adapters/antigravity/agySession'
 import { kiroAcpSession } from '../adapters/kiro/session'
+import { museAcpSession } from '../adapters/muse/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -91,7 +93,8 @@ interface AgentSessionImpl {
 const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'claude',
   'kiro',
-  'antigravity'
+  'antigravity',
+  'muse'
 ])
 
 export class AgentSessionService {
@@ -131,6 +134,7 @@ export class AgentSessionService {
     if (brand === 'antigravity') return agyAcpChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
     if (brand === 'kiro') return kiroAcpSession
+    if (brand === 'muse') return museAcpSession
     throw new Error(`Unsupported agent brand: "${String(brand)}"`)
   }
 
@@ -162,6 +166,7 @@ export class AgentSessionService {
 
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
+    this.stopAllDone = false
     const brand = opts.brand ?? this.resolveDefaultBrand()
     if (opts.permissionHandler && !PERMISSION_HANDLER_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route permission requests to a handler`)
@@ -287,13 +292,40 @@ export class AgentSessionService {
     return [...this.brandOf.keys()].filter((id) => this.getActiveTurn(id) !== null)
   }
 
+  private stopAllDone = false
+
   stopAll(): void {
-    claudeStreamSessionService.stopAll()
-    codexExecSession.stopAll()
-    cursorExecSession.stopAll()
-    httpAgenticSession.stopAll()
-    agyAcpChat.stopAll()
-    kiroAcpSession.stopAll()
+    // Window close and will-quit both call this. The second call must be a
+    // no-op: re-stopping re-spawns a taskkill per session and doubles the
+    // shutdown log noise for no benefit. start() re-arms it.
+    if (this.stopAllDone) return
+    this.stopAllDone = true
+    const startedAt = Date.now()
+    // Every brand gets its stop even when an earlier one throws: a wedged
+    // transport must not trap the window close or leak the sessions behind
+    // it (muse's shell children included).
+    const impls: Array<[string, () => void]> = [
+      ['claude', () => claudeStreamSessionService.stopAll()],
+      ['codex', () => codexExecSession.stopAll()],
+      ['cursor', () => cursorExecSession.stopAll()],
+      ['http-agentic', () => httpAgenticSession.stopAll()],
+      ['antigravity', () => agyAcpChat.stopAll()],
+      ['kiro', () => kiroAcpSession.stopAll()],
+      ['muse', () => museAcpSession.stopAll()]
+    ]
+    for (const [brand, stop] of impls) {
+      try {
+        stop()
+      } catch (err) {
+        console.warn(`[AgentSessionService] ${brand} stopAll failed`, err)
+      }
+    }
+    // Shutdown must feel instant. A slow stop is the one line worth having
+    // in the log; a fast one stays silent.
+    const elapsedMs = Date.now() - startedAt
+    if (elapsedMs > 500) {
+      console.warn(`[AgentSessionService] stopAll took ${elapsedMs} ms`)
+    }
   }
 }
 
