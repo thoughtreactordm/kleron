@@ -25,7 +25,8 @@ const PROJECT = '/home/dev/project'
 function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
     allowedRoots: [PROJECT],
-    pendingToolInput: () => undefined,
+    pendingRequest: () => undefined,
+    retirePending: () => {},
     ...overrides
   }
 }
@@ -182,8 +183,9 @@ describe('chat:updateConversation', () => {
 describe('claudeStream:respondToPermission', () => {
   const guard = REMOTE_ARG_GUARDS['claudeStream:respondToPermission']
   const recorded = { command: 'ls -la' }
+  const pending = { toolName: 'Bash', toolInput: recorded }
   const withPending = ctx({
-    pendingToolInput: (conv, req) => (conv === 'c1' && req === 'r1' ? recorded : undefined)
+    pendingRequest: (conv, req) => (conv === 'c1' && req === 'r1' ? pending : undefined)
   })
 
   it('replaces updatedInput with the input the gateway recorded', () => {
@@ -224,13 +226,104 @@ describe('claudeStream:respondToPermission', () => {
     expect(decision).not.toHaveProperty('updatedInput')
   })
 
-  it('keeps optionId and message, which is how interactive kinds answer', () => {
+  it('keeps optionId and message, which is how ExitPlanMode answers', () => {
     const [, decision] = guard(
       ['c1', { requestId: 'r1', behavior: 'allow', optionId: 'opt-2', message: 'go ahead' }],
       withPending
     ) as [string, Record<string, unknown>]
     expect(decision.optionId).toBe('opt-2')
     expect(decision.message).toBe('go ahead')
+    // ExitPlanMode needs no input exception: its answer is behavior + optionId,
+    // so the recorded input still stands unchanged.
+    expect(decision.updatedInput).toEqual(recorded)
+  })
+
+  it('retires a request once a decision is accepted', () => {
+    const retired: string[] = []
+    const once = ctx({
+      pendingRequest: (conv, req) =>
+        conv === 'c1' && req === 'r1' && !retired.includes(req) ? pending : undefined,
+      retirePending: (_conv, req) => void retired.push(req)
+    })
+    guard(['c1', { requestId: 'r1', behavior: 'allow' }], once)
+    expect(retired).toEqual(['r1'])
+    // The same requestId a second time finds nothing pending.
+    expect(() => guard(['c1', { requestId: 'r1', behavior: 'allow' }], once)).toThrow(
+      RemoteGuardError
+    )
+  })
+
+  describe('AskUserQuestion, the one input exception', () => {
+    const asked = {
+      toolName: 'AskUserQuestion',
+      toolInput: { questions: [{ question: 'Ship it?', options: ['yes', 'no'] }] }
+    }
+    const withQuestion = ctx({
+      pendingRequest: (conv, req) => (conv === 'c1' && req === 'q1' ? asked : undefined)
+    })
+
+    it("merges the device's answers onto the recorded input", () => {
+      const [, decision] = guard(
+        [
+          'c1',
+          {
+            requestId: 'q1',
+            behavior: 'allow',
+            updatedInput: {
+              answers: { 'Ship it?': 'yes' },
+              annotations: { 'Ship it?': { notes: 'after the review' } }
+            }
+          }
+        ],
+        withQuestion
+      ) as [string, Record<string, unknown>]
+      expect(decision.updatedInput).toEqual({
+        questions: asked.toolInput.questions,
+        answers: { 'Ship it?': 'yes' },
+        annotations: { 'Ship it?': { notes: 'after the review' } }
+      })
+    })
+
+    it('drops anything else the device puts in updatedInput', () => {
+      const [, decision] = guard(
+        [
+          'c1',
+          {
+            requestId: 'q1',
+            behavior: 'allow',
+            updatedInput: { answers: { 'Ship it?': 'yes' }, command: 'rm -rf /', questions: [] }
+          }
+        ],
+        withQuestion
+      ) as [string, Record<string, unknown>]
+      const input = decision.updatedInput as Record<string, unknown>
+      expect(input).not.toHaveProperty('command')
+      // `questions` came back from the recording, not from the device.
+      expect(input.questions).toEqual(asked.toolInput.questions)
+    })
+
+    it('refuses an answer that is not a string', () => {
+      expect(() =>
+        guard(
+          [
+            'c1',
+            { requestId: 'q1', behavior: 'allow', updatedInput: { answers: { q: { evil: 1 } } } }
+          ],
+          withQuestion
+        )
+      ).toThrow(RemoteGuardError)
+    })
+
+    it('does not grant the exception to any other tool', () => {
+      const [, decision] = guard(
+        [
+          'c1',
+          { requestId: 'r1', behavior: 'allow', updatedInput: { answers: { q: 'injected' } } }
+        ],
+        withPending
+      ) as [string, Record<string, unknown>]
+      expect(decision.updatedInput).toEqual(recorded)
+    })
   })
 
   it('refuses a behavior outside allow and deny', () => {

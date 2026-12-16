@@ -46,14 +46,62 @@ export interface RemoteGuardContext {
    */
   allowedRoots: readonly string[]
   /**
-   * The `toolInput` the gateway recorded when it forwarded a permission
-   * request, by conversation and request id. `undefined` means the gateway
-   * never saw that request, so a decision for it is refused.
+   * The permission request the gateway recorded when it forwarded one, by
+   * conversation and request id. `undefined` means the gateway never saw that
+   * request, or it has already been answered, so a decision for it is refused.
+   *
+   * This is *not* a per-device check and does not claim to be: every device in
+   * scope is sent every request (§10, S3), so any of them may answer one. What
+   * it pins is that the request was really asked, and what it really asked for.
    */
-  pendingToolInput(conversationId: string, requestId: string): Record<string, unknown> | undefined
+  pendingRequest(
+    conversationId: string,
+    requestId: string
+  ): { toolName: string; toolInput: Record<string, unknown> } | undefined
+  /**
+   * Retire a request once a decision for it has been accepted, so the same
+   * `requestId` cannot be answered twice (review, rest of B1).
+   */
+  retirePending(conversationId: string, requestId: string): void
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
+
+/**
+ * The only fields a device may merge into a recorded `toolInput`, and only for
+ * `AskUserQuestion`: the selection the CLI reads back out
+ * (`stores/chat/permissions.ts:518-537`).
+ *
+ * `answers` maps a question's text to the chosen label; `annotations` carries
+ * optional free-text notes per question. Both are rebuilt entry by entry, so a
+ * third key cannot ride along inside either.
+ */
+function questionAnswers(d: Record<string, unknown>): Record<string, unknown> {
+  const updated =
+    d.updatedInput === undefined ? {} : asObject(d.updatedInput, 'decision.updatedInput')
+  const out: Record<string, unknown> = {}
+  if (updated.answers !== undefined) {
+    const answers = asObject(updated.answers, 'decision.updatedInput.answers')
+    const picked: Record<string, string> = {}
+    for (const [question, label] of Object.entries(answers)) {
+      picked[question] = str(label, `decision.updatedInput.answers[${question}]`)
+    }
+    out.answers = picked
+  }
+  if (updated.annotations !== undefined) {
+    const annotations = asObject(updated.annotations, 'decision.updatedInput.annotations')
+    const picked: Record<string, { notes?: string }> = {}
+    for (const [question, note] of Object.entries(annotations)) {
+      const n = asObject(note, `decision.updatedInput.annotations[${question}]`)
+      picked[question] =
+        n.notes === undefined
+          ? {}
+          : { notes: str(n.notes, `decision.updatedInput.annotations[${question}].notes`) }
+    }
+    out.annotations = picked
+  }
+  return out
+}
 
 // ── Field helpers ──────────────────────────────────────────────────────────
 
@@ -148,8 +196,11 @@ export const REMOTE_ARG_GUARDS: {
         // session), origin (would let a device forge where a message came
         // from), composerSelection (desktop UI state), pinned (desktop UI).
       },
-      // A remote device never picks the space a chat lands in (D13): scope is
-      // 'hub' or nothing, and a {spaceId} target is refused.
+      // A remote device never picks *which* space a chat lands in (D13). The
+      // string forms say only where it belongs in the desktop's own grouping:
+      // 'hub' is the Hub's list, 'space' is the space already open there. A
+      // `{ spaceId }` target names another space and is refused, which is the
+      // part D13 is about; neither string can.
       ...(scope === undefined ? [] : [enumOf(scope, ['hub', 'space'] as const, 'scope')])
     ]
   },
@@ -162,7 +213,11 @@ export const REMOTE_ARG_GUARDS: {
         conversationId: str(p.conversationId, 'payload.conversationId'),
         input: {
           id: str(input.id, 'input.id'),
-          role: enumOf(input.role, ['user', 'assistant', 'system'] as const, 'input.role'),
+          // `user` and nothing else. An `assistant` or `system` row from a
+          // phone is a forged transcript entry, and a transcript is replayed
+          // into a later turn's context — so it would be prompt injection with
+          // a role the model trusts. A remote device speaks as the user.
+          role: enumOf(input.role, ['user'] as const, 'input.role'),
           content: str(input.content, 'input.content'),
           timestamp: str(input.timestamp, 'input.timestamp'),
           sortOrder: typeof input.sortOrder === 'number' ? input.sortOrder : 0,
@@ -220,18 +275,19 @@ export const REMOTE_ARG_GUARDS: {
         ...(o.brand === undefined ? {} : { brand: optStr(o.brand, 'opts.brand') }),
         ...(o.agentLabel === undefined
           ? {}
-          : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') }),
-        ...(o.resumeSessionId === undefined
-          ? {}
-          : { resumeSessionId: optStr(o.resumeSessionId, 'opts.resumeSessionId') }),
-        ...(o.forkSession === undefined
-          ? {}
-          : { forkSession: optBool(o.forkSession, 'opts.forkSession') })
+          : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })
         // Dropped on purpose:
         // - toolGate / permissionHandler: AgentSessionService prefers the
         //   caller's gate over the squad's (:176-179), so accepting either
         //   would let a device run ungated inside a squad worktree.
         // - fafo: "live branch, no worktree" is a deliberate desk decision.
+        // - resumeSessionId / forkSession: a type-checked string is not a
+        //   permission. Nothing here ties a session id to this conversation,
+        //   so accepting one would let a device resume or fork any agent
+        //   session on the machine into a chat it controls — the same hole
+        //   createConversation's dropped `sessionIds` closes. Resuming from a
+        //   phone needs the id checked against the conversation through a read
+        //   handler; that is after R0.
         // - anything else the opts type grows later.
       }
     ]
@@ -256,34 +312,45 @@ export const REMOTE_ARG_GUARDS: {
 
   /**
    * A decision may answer a request the gateway actually forwarded, and may not
-   * change what the tool was asked to do: `updatedInput` is replaced with the
-   * input recorded when the request went out, never the device's own copy.
+   * change what the tool was asked to do: `updatedInput` is rebuilt from the
+   * input recorded when the request went out, never taken from the device.
    *
-   * Interactive kinds (`AskUserQuestion`, `ExitPlanMode`) answer *through*
-   * `updatedInput`, so for those the recorded input is absent and the device's
-   * `optionId` and `message` carry the answer instead.
+   * `AskUserQuestion` is the one exception, because its answer *is* its input:
+   * the CLI reads the selection from `toolInput.answers`
+   * (`stores/chat/permissions.ts:518-537`). So for that tool name alone the
+   * device may contribute `answers` and `annotations`, merged onto the recorded
+   * input, each shape-checked. Everything else in the input still comes from
+   * the recording. `ExitPlanMode` needs no exception: it answers through
+   * `behavior` and `optionId`, which are already the device's to set.
    */
   'claudeStream:respondToPermission': ([conversationId, decision], ctx) => {
     const convId = str(conversationId, 'conversationId')
     const d = asObject(decision, 'decision')
     const requestId = str(d.requestId, 'decision.requestId')
     const behavior = enumOf(d.behavior, ['allow', 'deny'] as const, 'decision.behavior')
-    const recorded = ctx.pendingToolInput(convId, requestId)
-    if (behavior === 'allow' && recorded === undefined) {
-      throw new RemoteGuardError(
-        'That permission request is no longer open, or was never sent to this device.'
-      )
+    const pending = ctx.pendingRequest(convId, requestId)
+    if (behavior === 'allow' && pending === undefined) {
+      throw new RemoteGuardError('That permission request is no longer open, or was never asked.')
     }
+    const input =
+      pending === undefined
+        ? undefined
+        : pending.toolName === 'AskUserQuestion'
+          ? { ...pending.toolInput, ...questionAnswers(d) }
+          : pending.toolInput
     const out: PermissionDecision = {
       requestId,
       behavior,
-      ...(recorded === undefined ? {} : { updatedInput: recorded }),
+      ...(input === undefined ? {} : { updatedInput: input }),
       ...(d.optionId === undefined ? {} : { optionId: optStr(d.optionId, 'decision.optionId') }),
       ...(d.message === undefined ? {} : { message: optStr(d.message, 'decision.message') }),
       ...(d.interrupt === undefined
         ? {}
         : { interrupt: optBool(d.interrupt, 'decision.interrupt') })
     }
+    // One decision per request: a second call finds nothing pending and, for an
+    // allow, is refused (review, rest of B1).
+    if (pending !== undefined) ctx.retirePending(convId, requestId)
     return [convId, out]
   },
 
