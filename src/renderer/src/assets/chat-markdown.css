@@ -695,8 +695,9 @@
     box-shadow: 0 0 0 var(--chat-reveal-pad) transparent;
     outline-color: transparent;
   }
-  12%,
-  55% {
+  /* ~0.5s in, ~1.5s hold, ~1.4s out. */
+  15%,
+  58% {
     background-color: var(--chat-reveal-wash);
     box-shadow: 0 0 0 var(--chat-reveal-pad) var(--chat-reveal-wash);
     outline-color: var(--chat-reveal-edge);
@@ -720,7 +721,7 @@
      fill the whole band under the wash, not draw a line. */
   outline: 1px solid transparent;
   outline-offset: var(--chat-reveal-pad);
-  animation: chat-reveal-highlight 1800ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: chat-reveal-highlight 3400ms cubic-bezier(0.45, 0, 0.55, 1) both;
 }
 
 /* The message holding a highlight drops paint containment while it runs:

@@ -43,7 +43,7 @@ const REVEAL_HIGHLIGHT = 'chat-reveal-highlight'
 const REVEAL_HOST = 'chat-reveal-host'
 /** Pending highlight cleanups, so a repeat reveal of one target restarts cleanly. */
 const highlightTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
-const REVEAL_HIGHLIGHT_MS = 1800
+const REVEAL_HIGHLIGHT_MS = 3400
 /** Reveal glide time constant: softer than following the stream. */
 const REVEAL_GLIDE_TAU_MS = 110
 /** Longest a reveal glide chases its target before giving up. */
