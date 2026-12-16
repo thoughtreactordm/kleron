@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import PairScreen from '../PairScreen.vue'
+import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+
+/**
+ * The remote client's first screen, mounted (review round 12).
+ *
+ * `960ffec` shipped a `PairScreen` that threw during `setup` — a module
+ * constant read from a `ref()` initializer above its own declaration — and
+ * lint, typecheck and `test:run` were all green on it. Only the browser smoke
+ * run saw the blank screen. This puts a setup-time throw in CI, and guards the
+ * prefill while it is here.
+ *
+ * It mounts through the renderer's own harness rather than a new one: nothing
+ * about the client's components needs a second way to mount Nuxt UI.
+ */
+describe('PairScreen', () => {
+  beforeEach(() => {
+    stubWindowApi()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('renders its form', async () => {
+    const { wrapper } = mountInApp(PairScreen)
+    await settle()
+    expect(wrapper.text()).toContain('Pair with your desktop')
+    expect(wrapper.find('form').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  /** The address field, by the placeholder the smoke run fills. */
+  function addressValue(wrapper: ReturnType<typeof mountInApp>['wrapper']): string {
+    const input = wrapper.find<HTMLInputElement>(
+      'input[placeholder="https://desktop.tailnet.ts.net"]'
+    )
+    expect(input.exists()).toBe(true)
+    return input.element.value
+  }
+
+  it('prefills the address the dev server proxies: the page’s own origin', async () => {
+    vi.stubGlobal('location', { origin: 'http://192.168.1.50:5173' })
+    const { wrapper } = mountInApp(PairScreen)
+    await settle()
+    expect(addressValue(wrapper)).toBe('http://192.168.1.50:5173')
+    wrapper.unmount()
+  })
+
+  it.each(['https://localhost', 'capacitor://localhost', 'ionic://localhost'])(
+    'leaves the address empty in the packaged shell (%s)',
+    async (origin) => {
+      // There the origin is the app, not a desktop, and there is no proxy: the
+      // tailnet address has to be typed.
+      vi.stubGlobal('location', { origin })
+      const { wrapper } = mountInApp(PairScreen)
+      await settle()
+      expect(addressValue(wrapper)).toBe('')
+      wrapper.unmount()
+    }
+  )
+
+  it('leaves it empty when there is no origin to read', async () => {
+    vi.stubGlobal('location', undefined)
+    const { wrapper } = mountInApp(PairScreen)
+    await settle()
+    expect(addressValue(wrapper)).toBe('')
+    wrapper.unmount()
+  })
+
+  it('cannot be submitted until both the address and the code are there', async () => {
+    vi.stubGlobal('location', { origin: 'http://192.168.1.50:5173' })
+    const { wrapper } = mountInApp(PairScreen)
+    await settle()
+    const button = wrapper.find<HTMLButtonElement>('button[type="submit"]')
+    // Prefilled address, no code yet.
+    expect(button.element.disabled).toBe(true)
+    await wrapper.find('input[placeholder="Paste or type the code"]').setValue('0'.repeat(32))
+    await settle()
+    expect(button.element.disabled).toBe(false)
+    wrapper.unmount()
+  })
+})

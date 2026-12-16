@@ -72,7 +72,9 @@ export default defineConfig(async () => {
           test: {
             name: 'dom',
             environment: 'happy-dom',
-            include: ['src/renderer/**/*.dom.test.ts'],
+            // The remote client mounts the renderer's own components through
+            // the same harness, so its mounted tests run in this project too.
+            include: ['src/renderer/**/*.dom.test.ts', 'src/remote/**/*.dom.test.ts'],
             server: {
               deps: {
                 // Nuxt UI's components import `.vue`/css that only the Vite
