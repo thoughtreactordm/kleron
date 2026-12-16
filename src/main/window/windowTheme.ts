@@ -9,7 +9,6 @@
  * Reduced motion is irrelevant to colour and is not read here.
  */
 
-import { isMac } from '@shared/platform'
 import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
@@ -39,18 +38,89 @@ export function currentWindowChrome(): WindowChrome {
   return windowChrome(resolved)
 }
 
+/** Matches `--ui-header-height: 2.75rem` (44px) in `main.css`, leaving the 1px border uncovered. */
+export const MAIN_TITLEBAR_OVERLAY_HEIGHT = 43
+
+/** Matches `PopoutShell.vue`'s `h-[34px]` titlebar. */
+export const POPOUT_TITLEBAR_OVERLAY_HEIGHT = 34
+
+/** Env vars set exclusively by Linux tiling compositors / WMs (keybind-driven, no window buttons). */
+const TILING_ENV_VARS = [
+  'HYPRLAND_INSTANCE_SIGNATURE',
+  'SWAYSOCK',
+  'NIRI_SOCKET',
+  'I3SOCK',
+  'BSPWM_SOCKET'
+] as const
+
+/** `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` tokens for Linux tiling compositors / WMs. */
+const TILING_DESKTOPS = new Set([
+  'hyprland',
+  'sway',
+  'swayfx',
+  'niri',
+  'river',
+  'i3',
+  'bspwm',
+  'awesome',
+  'dwm',
+  'dwl',
+  'qtile',
+  'xmonad',
+  'herbstluftwm',
+  'leftwm',
+  'spectrwm',
+  'mangowc',
+  'mango'
+])
+
 /**
- * `titleBarOverlay` for a new window, from the current theme. macOS draws its
- * own traffic lights and ignores the colours, but `true` still turns on the
- * Window Controls Overlay env vars that `.titlebar-inset` pads by. Without it
- * the header slides under the traffic lights outside fullscreen.
+ * True on Linux tiling compositors / window managers (Hyprland, Sway, Niri,
+ * River, i3, …) where window management is keybind-driven and Electron's
+ * client-side minimize/maximize/close overlay buttons are unwanted chrome.
  */
-export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarOverlay | boolean {
-  if (isMac()) return true
+export function isLinuxTilingCompositor(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (platform !== 'linux') return false
+  if (TILING_ENV_VARS.some((key) => Boolean(env[key]))) return true
+  const tokens = [env.XDG_CURRENT_DESKTOP, env.XDG_SESSION_DESKTOP]
+    .filter(Boolean)
+    .flatMap((v) => v!.toLowerCase().split(':'))
+    .map((s) => s.trim())
+  return tokens.some((token) => TILING_DESKTOPS.has(token))
+}
+
+/** Whether `BrowserWindow.setTitleBarOverlay` should be called on theme updates. */
+export function supportsDynamicTitleBarOverlay(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  return platform !== 'darwin' && !isLinuxTilingCompositor(env, platform)
+}
+
+/**
+ * `titleBarOverlay` for a new window, from the current theme.
+ * - macOS draws its own traffic lights and ignores colours, but `true` still
+ *   turns on the Window Controls Overlay env vars that `.titlebar-inset` pads by.
+ * - Linux tiling compositors omit the overlay (`false`) so Electron draws no
+ *   redundant minimize/maximize/close buttons and leaves the full top bar free.
+ * - Windows and floating Linux desktops (KDE, GNOME, …) get themed overlay buttons
+ *   sized to the window's own header (`MAIN_TITLEBAR_OVERLAY_HEIGHT` or popout).
+ */
+export function titleBarOverlayOptions(
+  chrome: WindowChrome,
+  height = MAIN_TITLEBAR_OVERLAY_HEIGHT,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): Electron.TitleBarOverlay | boolean {
+  if (platform === 'darwin') return true
+  if (isLinuxTilingCompositor(env, platform)) return false
   return {
     color: chrome.titlebar,
     symbolColor: chrome.titlebarSymbol,
-    height: 42 // matches --ui-header-height: 2.75rem in main.css
+    height
   }
 }
 
