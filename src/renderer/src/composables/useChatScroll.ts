@@ -39,6 +39,10 @@ const GLIDE_MAX_VIEWPORTS = 1.5
 const REVEAL_MAX_PAGES = 20
 /** Class (chat-markdown.css) and length of the arrival highlight. */
 const REVEAL_HIGHLIGHT = 'chat-reveal-highlight'
+/** Class on the highlighted target's message while the highlight runs. */
+const REVEAL_HOST = 'chat-reveal-host'
+/** Pending highlight cleanups, so a repeat reveal of one target restarts cleanly. */
+const highlightTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
 const REVEAL_HIGHLIGHT_MS = 1800
 /** Reveal glide time constant: softer than following the stream. */
 const REVEAL_GLIDE_TAU_MS = 110
@@ -360,18 +364,24 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
 
   /** The arrival highlight: a soft wash that fades in and out (chat-markdown.css). */
   function highlightReveal(el: HTMLElement, tone?: string): void {
+    // The wash reaches past `el`, so its message drops paint containment meanwhile.
+    const host = el.closest<HTMLElement>('.chat-msg-root') ?? el
+    clearTimeout(highlightTimers.get(el))
     el.classList.remove(REVEAL_HIGHLIGHT)
     if (tone) el.style.setProperty('--chat-reveal-tone', tone)
     else el.style.removeProperty('--chat-reveal-tone')
+    host.classList.add(REVEAL_HOST)
     // Restart the animation when the same target is revealed twice in a row.
     void el.offsetWidth
     el.classList.add(REVEAL_HIGHLIGHT)
-    const done = (): void => {
-      el.classList.remove(REVEAL_HIGHLIGHT)
-      el.style.removeProperty('--chat-reveal-tone')
-    }
-    el.addEventListener('animationend', done, { once: true })
-    setTimeout(done, REVEAL_HIGHLIGHT_MS + 200)
+    highlightTimers.set(
+      el,
+      setTimeout(() => {
+        el.classList.remove(REVEAL_HIGHLIGHT)
+        el.style.removeProperty('--chat-reveal-tone')
+        host.classList.remove(REVEAL_HOST)
+      }, REVEAL_HIGHLIGHT_MS + 100)
+    )
   }
 
   /** A message's own element matching `selector`, skipping nested (subagent) transcripts. */
