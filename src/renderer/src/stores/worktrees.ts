@@ -10,18 +10,88 @@ import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
+import { diagEvent } from '@renderer/diagnostics/install'
 
 /**
- * electron-store key holding worktree metadata keyed by their OWNING workspace
- * folder path (WS19-13) — a worktree belongs to one folder, so a multi-folder
- * workspace keeps each folder's records separate. git's `worktree list` can
- * reconstruct a worktree's existence (path/branch/id) but NOT the renderer-owned
- * metadata (conversationId, agentLabel, status), so we persist that here and
- * reconcile against git on `hydrate`.
+ * Worktree metadata persistence (WS19-13, WS31-1). A worktree belongs to one
+ * owning workspace folder; git's `worktree list` can reconstruct a worktree's
+ * existence (path/branch/id) but NOT the renderer-owned metadata
+ * (conversationId, agentLabel, status), so we persist only that metadata,
+ * per folder, and reconcile against git on `hydrate`.
+ *
+ * Each folder lives under its own store key (`worktrees.records.<slug>-<hash>`)
+ * because main caps one store value at 64 KB: measured on this repo (257 live
+ * worktrees, WS31-1), full `WorktreeInfo` records serialize to 82,089 bytes
+ * and even dropping only `terminalId`/`createdAt` leaves 64,209 — one folder
+ * alone busts the cap in the old single-key whole-map shape. Persisting just
+ * the renderer-owned fields (id/branch/path come back from git) is ~37 KB
+ * for the same 257, with headroom.
  */
-const WT_STORE_KEY = 'worktrees.records'
+const WT_STORE_KEY_PREFIX = 'worktrees.records.'
+/** Legacy single-key whole map; migrated (then cleared) on first load. */
+const LEGACY_WT_STORE_KEY = 'worktrees.records'
+
+/** The renderer-owned slice of a worktree record that git cannot rebuild. */
+interface PersistedWorktreeRecord {
+  path: string
+  status: WorktreeStatus
+  agentLabel: string
+  conversationId?: string
+}
 
 type PersistedRecords = Record<string, WorktreeInfo[]>
+
+/** Key-safe per-folder store key: readable folder slug + path hash. */
+export function worktreeStoreKey(folderPath: string): string {
+  const spanned = folderPath.replace(/\\/g, '/').replace(/\/+$/, '')
+  // Windows paths are case-insensitive, so fold case there; POSIX paths are
+  // case-sensitive, so `/home/u/Proj` and `/home/u/proj` are different
+  // folders and must not share a store key.
+  const windowsStyle =
+    /^[a-zA-Z]:\//.test(spanned) || spanned.startsWith('//') || folderPath.includes('\\')
+  const normalized = windowsStyle ? spanned.toLowerCase() : spanned
+  let hash = 0x811c9dc5
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  const slug =
+    (normalized.split('/').pop() ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24) || 'folder'
+  return `${WT_STORE_KEY_PREFIX}${slug}-${(hash >>> 0).toString(16).padStart(8, '0')}`
+}
+
+function toPersisted(w: WorktreeInfo): PersistedWorktreeRecord {
+  return {
+    path: w.path,
+    status: w.status,
+    agentLabel: w.agentLabel,
+    ...(w.conversationId ? { conversationId: w.conversationId } : {})
+  }
+}
+
+const reportedPersistFailures = new Set<string>()
+
+/** Report a persistence failure to diagnostics at most once per cause per session. */
+function reportPersistFailure(cause: string, err: unknown): void {
+  if (reportedPersistFailures.has(cause)) return
+  reportedPersistFailures.add(cause)
+  diagEvent(
+    'worktrees:persist-failed',
+    'could not persist worktree records',
+    { cause, error: errorMessage(err) },
+    'error'
+  )
+}
+
+/** Migration state per store instance; keyed on `this` for test isolation. */
+const migrationState = new WeakMap<
+  { migrateLegacyRecords(): Promise<void> },
+  { promise: Promise<void> | null; cleared: boolean }
+>()
 
 /**
  * The worktrees of live spaces that aren't shown (WS35-11). State holds the
@@ -259,7 +329,7 @@ export const useWorktreesStore = defineStore('worktrees', {
       const folderPaths = folderPathList()
       if (folderPaths.length === 0) return
 
-      const all = await this.readPersisted()
+      await this.migrateLegacyRecords()
       const reconciled: WorktreeInfo[] = []
 
       // Reconcile each owning folder's records against that folder's live git
@@ -269,6 +339,7 @@ export const useWorktreesStore = defineStore('worktrees', {
         try {
           live = await window.api.worktreeList(folderPath)
         } catch (err) {
+          // Failed to list worktrees in folder; continue with other folders.
           console.error('[worktrees] hydrate: worktreeList failed:', err)
           continue
         }
@@ -276,48 +347,135 @@ export const useWorktreesStore = defineStore('worktrees', {
         // as they are rather than dropping them as gone.
         if (!live) continue
 
-        const livePaths = new Set(live.map((w) => w.path))
-        const persisted = all[folderPath] ?? []
-        const kept = persisted.filter((w) => livePaths.has(w.path))
-        const knownPaths = new Set(kept.map((w) => w.path))
+        const persisted = await this.readFolderRecords(folderPath)
+        const byPath = new Map(persisted.map((r) => [r.path, r]))
+        const kept: WorktreeInfo[] = []
         for (const w of live) {
-          if (knownPaths.has(w.path)) continue
+          const meta = byPath.get(w.path)
           kept.push({
             id: w.id,
             branch: w.branch,
             path: w.path,
-            status: 'running',
-            agentLabel: '',
+            status: meta?.status ?? 'running',
+            agentLabel: meta?.agentLabel ?? '',
             terminalId: '',
-            createdAt: new Date().toISOString()
+            createdAt: new Date().toISOString(),
+            ...(meta?.conversationId ? { conversationId: meta.conversationId } : {})
           })
         }
-        // Re-persist so merged/discarded entries don't linger for this folder.
-        all[folderPath] = kept.map((w) => ({ ...w }))
+        // Re-persist this folder only, so merged/discarded entries don't linger.
+        await window.api
+          .storeSet(worktreeStoreKey(folderPath), kept.map(toPersisted))
+          .catch((err: unknown) => reportPersistFailure('hydrate', err))
         reconciled.push(...kept)
       }
 
       this.worktrees = reconciled
-      await window.api.storeSet(WT_STORE_KEY, all).catch((err: unknown) => {
-        // The next load reconciles again, so stale entries only linger until then.
-        console.warn('[worktrees] could not persist reconciled worktrees', err)
-      })
       // Chats kept for later show a pending badge in the sidebar (WS24-13).
       void this.refreshAllConversationChanges()
     },
 
-    /** Read the full project-keyed record map from electron-store. */
-    async readPersisted(): Promise<PersistedRecords> {
+    /** Read one folder's persisted records from its per-folder store key. */
+    async readFolderRecords(folderPath: string): Promise<PersistedWorktreeRecord[]> {
       try {
-        return ((await window.api.storeGet(WT_STORE_KEY)) as PersistedRecords | null) ?? {}
+        return (
+          ((await window.api.storeGet(worktreeStoreKey(folderPath))) as
+            PersistedWorktreeRecord[] | null) ?? []
+        )
       } catch {
-        return {}
+        // Failed to read folder records; return empty list to proceed with hydration.
+        return []
+      }
+    },
+
+    /**
+     * One-time migration (WS31-1): split the legacy single-key whole map into
+     * per-folder keys, then clear the legacy key. Buckets whose folder main
+     * probed and found gone are dropped; folders main cannot judge (outside
+     * the open workspace) are kept. No-ops once the legacy key reads empty;
+     * a failure reports to diagnostics and leaves the legacy key in place.
+     */
+    async migrateLegacyRecords(): Promise<void> {
+      const state = migrationState.get(this) ?? { promise: null, cleared: false }
+      migrationState.set(this, state)
+      if (state.cleared) return
+      if (state.promise) return await state.promise
+
+      const promise = (async () => {
+        let all: PersistedRecords
+        try {
+          all = ((await window.api.storeGet(LEGACY_WT_STORE_KEY)) as PersistedRecords | null) ?? {}
+        } catch {
+          // Failed to read legacy records; leave the key in place for next attempt.
+          return
+        }
+        const folders = Object.keys(all)
+        if (folders.length === 0) {
+          state.cleared = true
+          return
+        }
+
+        // Folders are independent: probe and split them concurrently rather
+        // than serializing two IPC round trips per folder at startup. Each
+        // folder settles independently so one failing folder cannot block or
+        // re-clobber the others on retry.
+        const results = await Promise.allSettled(
+          folders.map(async (folderPath) => {
+            const probe = await window.api.fsExists(folderPath).catch(() => {
+              // Probe failure means we cannot judge existence; keep the legacy entry.
+              return null
+            })
+            // Prune only when main actually probed the disk and found it gone;
+            // an outside-workspace refusal means "cannot judge", not "dead".
+            if (probe && !probe.exists && !probe.reason) return
+            const records = await this.readFolderRecords(folderPath)
+            // Skip writing if folder already has non-empty per-folder records,
+            // to avoid overwriting newer data with stale legacy data.
+            if (records.length > 0) return
+
+            await window.api.storeSet(
+              worktreeStoreKey(folderPath),
+              (all[folderPath] ?? []).map(toPersisted)
+            )
+          })
+        )
+
+        const remaining: PersistedRecords = {}
+        let firstRejection: unknown = null
+        for (let i = 0; i < folders.length; i++) {
+          const r = results[i]
+          if (r.status === 'rejected') {
+            remaining[folders[i]] = all[folders[i]]
+            if (firstRejection === null) firstRejection = r.reason
+          }
+        }
+        if (firstRejection !== null) {
+          reportPersistFailure('migrate', firstRejection)
+        }
+
+        // Write back only the folders that failed to migrate (`{}` when all succeeded).
+        try {
+          await window.api.storeSet(LEGACY_WT_STORE_KEY, remaining)
+          if (Object.keys(remaining).length === 0) {
+            state.cleared = true
+          }
+        } catch (err) {
+          reportPersistFailure('migrate', err)
+        }
+      })()
+
+      state.promise = promise
+      try {
+        await promise
+      } finally {
+        state.promise = null
       }
     },
 
     /**
      * Persist worktrees grouped by owning folder (fire-and-forget): the shown
-     * space's by default, or a hidden space's list with its own folders.
+     * space's by default, or a hidden space's list with its own folders. Each
+     * folder writes only its own key; other folders are never read or carried.
      */
     persist(list?: WorktreeInfo[], folders?: string[]): void {
       const items = list ?? this.worktrees
@@ -327,25 +485,35 @@ export const useWorktreesStore = defineStore('worktrees', {
       // Bucket the in-memory worktrees by the folder that owns each. A worktree
       // lives under its folder (`<folder>/.claude/worktrees/...`), so the longest
       // matching folder path prefix is its owner.
+      // Normalize each folder path once for the whole bucketing pass instead
+      // of re-replacing separators per worktree per folder (O(W×F) → O(F)
+      // setup + O(W×F) prefix compares on precomputed strings).
+      const normalizedFolders = normalizeFolders(folderPaths)
       const byFolder = new Map<string, WorktreeInfo[]>()
       for (const w of items) {
-        const owner = ownerFolder(w.path, folderPaths)
+        const owner = ownerFolderIn(w.path, normalizedFolders)
         if (!owner) continue
-        const list = byFolder.get(owner) ?? []
-        list.push({ ...w })
-        byFolder.set(owner, list)
+        const bucket = byFolder.get(owner) ?? []
+        bucket.push(w)
+        byFolder.set(owner, bucket)
       }
 
-      this.readPersisted()
-        .then((all) => {
-          // Rewrite every current folder's bucket (emptying folders that now own
-          // none); leave folders outside this workspace untouched.
-          for (const folderPath of folderPaths) {
-            all[folderPath] = byFolder.get(folderPath) ?? []
-          }
-          return window.api.storeSet(WT_STORE_KEY, all)
-        })
-        .catch((err) => console.error('[worktrees] persist failed:', err))
+      void (async () => {
+        await this.migrateLegacyRecords()
+        await Promise.all(
+          folderPaths.map((folderPath) =>
+            window.api
+              .storeSet(
+                worktreeStoreKey(folderPath),
+                (byFolder.get(folderPath) ?? []).map(toPersisted)
+              )
+              .catch((err: unknown) => {
+                // Failed to persist; report and continue.
+                reportPersistFailure('persist', err)
+              })
+          )
+        )
+      })()
     }
   }
 })
@@ -367,17 +535,37 @@ export function worktreeOwnerFolder(wt: WorktreeInfo): string | undefined {
   return ownerFolder(wt.path, folderPathList())
 }
 
+interface NormalizedFolder {
+  folderPath: string
+  normalized: string
+  prefix: string
+}
+
+/** Forward-slash forms of the folder paths, computed once per batch. */
+function normalizeFolders(folderPaths: string[]): NormalizedFolder[] {
+  return folderPaths.map((folderPath) => {
+    const normalized = folderPath.replace(/\\/g, '/')
+    return {
+      folderPath,
+      normalized,
+      prefix: normalized.endsWith('/') ? normalized : normalized + '/'
+    }
+  })
+}
+
 /** The longest folder-path prefix that owns `wtPath`. */
 function ownerFolder(wtPath: string, folderPaths: string[]): string | undefined {
+  return ownerFolderIn(wtPath, normalizeFolders(folderPaths))
+}
+
+function ownerFolderIn(wtPath: string, folders: NormalizedFolder[]): string | undefined {
   const target = wtPath.replace(/\\/g, '/')
   let best: string | undefined
   let bestLen = -1
-  for (const folderPath of folderPaths) {
-    const p = folderPath.replace(/\\/g, '/')
-    const prefix = p.endsWith('/') ? p : p + '/'
-    if ((target === p || target.startsWith(prefix)) && p.length > bestLen) {
+  for (const { folderPath, normalized, prefix } of folders) {
+    if ((target === normalized || target.startsWith(prefix)) && normalized.length > bestLen) {
       best = folderPath
-      bestLen = p.length
+      bestLen = normalized.length
     }
   }
   return best

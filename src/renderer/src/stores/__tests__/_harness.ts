@@ -154,8 +154,11 @@ export function createApiMock(): ApiMock {
     })),
     kleronMcpIsInteractionDetached: vi.fn(async () => false),
 
+    fsExists: vi.fn(async () => ({ exists: true })),
+
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),
+    worktreeChanges: vi.fn(async () => ({ files: [] as unknown[] })),
     worktreeChurn: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
     worktreeCreate: vi.fn(async () => ({
       id: 'wt-x',
