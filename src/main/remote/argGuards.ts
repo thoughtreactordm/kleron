@@ -1,0 +1,358 @@
+/**
+ * What arguments may reach a handler from a remote device
+ * (spec-kleron-remote D10, D13, §4).
+ *
+ * The channel allowlist says *which* handlers a device may call. It says
+ * nothing about what it may pass them, and several allowed handlers take
+ * objects wide enough to step outside D10 on their own:
+ *
+ * - `claudeStream:start` is cast to the service's own `AgentSessionStartOpts`
+ *   and forwarded whole (`src/main/ipc/claudeStreamIpc.ts:17-19`). Its `cwd` is
+ *   unvalidated, so a phone could run an agent anywhere on the disk, against
+ *   D13; and `AgentSessionService.start` takes the caller's `toolGate` in
+ *   preference to the squad's (`:176-179`), so a `toolGate` key arriving as
+ *   JSON would displace the gate a squad worktree runs under.
+ * - `chat:createConversation` / `chat:updateConversation` can pin or retarget a
+ *   conversation's `cwd`, which is where a later `claudeStream:start` runs.
+ * - `claudeStream:respondToPermission` passes `updatedInput` straight through
+ *   (`:47-62`), so an "allow" could approve one tool call and run another.
+ *
+ * So every control channel has a guard, and the guard **rebuilds** its
+ * arguments field by field rather than validating in place: a key the guard
+ * does not name cannot reach the handler, including a key added to the
+ * contract later. The table is typed over `REMOTE_CONTROL_INVOKE`, so adding a
+ * channel to the allowlist without a guard is a compile error.
+ *
+ * Read channels need no guards: their arguments are ids and queries, and the
+ * worst a bad one does is return nothing.
+ */
+import { isAbsolute, relative, resolve } from 'path'
+import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
+import type { PermissionDecision } from '@shared/permissions'
+
+/** A guard refused the call. The message reaches the device as the RPC error. */
+export class RemoteGuardError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'RemoteGuardError'
+  }
+}
+
+export interface RemoteGuardContext {
+  /**
+   * Absolute directories a remote-started session may run in: the open PM root,
+   * the live workspace roots, and their worktrees. Supplied by the gateway so
+   * this module reads no project state of its own.
+   */
+  allowedRoots: readonly string[]
+  /**
+   * The `toolInput` the gateway recorded when it forwarded a permission
+   * request, by conversation and request id. `undefined` means the gateway
+   * never saw that request, so a decision for it is refused.
+   */
+  pendingToolInput(conversationId: string, requestId: string): Record<string, unknown> | undefined
+}
+
+export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
+
+// ── Field helpers ──────────────────────────────────────────────────────────
+
+function asObject(value: unknown, what: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RemoteGuardError(`${what} must be an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+function str(value: unknown, what: string): string {
+  if (typeof value !== 'string' || value === '') {
+    throw new RemoteGuardError(`${what} must be a non-empty string`)
+  }
+  return value
+}
+
+function optStr(value: unknown, what: string): string | undefined {
+  if (value === undefined || value === null) return undefined
+  return str(value, what)
+}
+
+function optBool(value: unknown, what: string): boolean | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'boolean') throw new RemoteGuardError(`${what} must be a boolean`)
+  return value
+}
+
+function enumOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
+    throw new RemoteGuardError(`${what} must be one of ${allowed.join(', ')}`)
+  }
+  return value as T
+}
+
+function strArray(value: unknown, what: string): string[] {
+  if (!Array.isArray(value)) throw new RemoteGuardError(`${what} must be an array`)
+  return value.map((v, i) => str(v, `${what}[${i}]`))
+}
+
+/**
+ * `cwd` pinned to the open project (D13). A path outside every allowed root is
+ * refused rather than silently rewritten, so a mistake shows up as an error on
+ * the phone instead of a session in the wrong place.
+ */
+function projectPath(value: unknown, ctx: RemoteGuardContext, what: string): string {
+  const raw = str(value, what)
+  if (!isAbsolute(raw)) throw new RemoteGuardError(`${what} must be an absolute path`)
+  const target = resolve(raw)
+  const inside = ctx.allowedRoots.some((root) => {
+    const rel = relative(resolve(root), target)
+    // '' is the root itself; a '..' segment escapes it; an absolute result means
+    // a different drive on Windows.
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  })
+  if (!inside) {
+    throw new RemoteGuardError(
+      `${what} must be inside the project open on the desktop. Remote can't choose where a session runs.`
+    )
+  }
+  return target
+}
+
+// ── The table ──────────────────────────────────────────────────────────────
+
+/**
+ * One guard per control channel. The mapped type means a channel added to
+ * `REMOTE_CONTROL_INVOKE` without a guard here fails to compile — which is the
+ * point: the allowlist and this table widen together or not at all.
+ */
+export const REMOTE_ARG_GUARDS: {
+  [C in (typeof REMOTE_CONTROL_INVOKE)[number]]: RemoteArgGuard
+} = {
+  // ── Chat rows ────────────────────────────────────────────────────────────
+  'chat:createConversation': ([input, scope], ctx) => {
+    const o = asObject(input, 'input')
+    return [
+      {
+        id: str(o.id, 'input.id'),
+        title: str(o.title, 'input.title'),
+        ...(o.cwd === undefined || o.cwd === null
+          ? {}
+          : { cwd: projectPath(o.cwd, ctx, 'input.cwd') }),
+        ...(o.agentIcon === undefined ? {} : { agentIcon: optStr(o.agentIcon, 'input.agentIcon') }),
+        ...(o.groupId === undefined || o.groupId === null
+          ? {}
+          : { groupId: optStr(o.groupId, 'input.groupId') }),
+        ...(o.titleManuallySet === undefined
+          ? {}
+          : { titleManuallySet: optBool(o.titleManuallySet, 'input.titleManuallySet') })
+        // Dropped on purpose: sessionIds (hands a chat someone else's agent
+        // session), origin (would let a device forge where a message came
+        // from), composerSelection (desktop UI state), pinned (desktop UI).
+      },
+      // A remote device never picks the space a chat lands in (D13): scope is
+      // 'hub' or nothing, and a {spaceId} target is refused.
+      ...(scope === undefined ? [] : [enumOf(scope, ['hub', 'space'] as const, 'scope')])
+    ]
+  },
+
+  'chat:addMessage': ([payload]) => {
+    const p = asObject(payload, 'payload')
+    const input = asObject(p.input, 'payload.input')
+    return [
+      {
+        conversationId: str(p.conversationId, 'payload.conversationId'),
+        input: {
+          id: str(input.id, 'input.id'),
+          role: enumOf(input.role, ['user', 'assistant', 'system'] as const, 'input.role'),
+          content: str(input.content, 'input.content'),
+          timestamp: str(input.timestamp, 'input.timestamp'),
+          sortOrder: typeof input.sortOrder === 'number' ? input.sortOrder : 0,
+          ...(input.displayContent === undefined
+            ? {}
+            : { displayContent: optStr(input.displayContent, 'input.displayContent') }),
+          ...(input.agentLabel === undefined
+            ? {}
+            : { agentLabel: optStr(input.agentLabel, 'input.agentLabel') }),
+          ...(input.agentIcon === undefined
+            ? {}
+            : { agentIcon: optStr(input.agentIcon, 'input.agentIcon') }),
+          // `parts` is passed through: it is the message body the transcript
+          // renders, it is persisted rather than acted on, and rebuilding its
+          // union here would mean a second copy of ChatMessagePart.
+          ...(input.parts === undefined ? {} : { parts: input.parts })
+          // Dropped: terminalId — a remote message belongs to no terminal.
+        }
+      }
+    ]
+  },
+
+  'chat:updateConversation': ([payload]) => {
+    const p = asObject(payload, 'payload')
+    const input = asObject(p.input, 'payload.input')
+    return [
+      {
+        id: str(p.id, 'payload.id'),
+        input: {
+          ...(input.title === undefined ? {} : { title: str(input.title, 'input.title') }),
+          ...(input.titleManuallySet === undefined
+            ? {}
+            : { titleManuallySet: optBool(input.titleManuallySet, 'input.titleManuallySet') }),
+          ...(input.onlyIfNotManual === undefined
+            ? {}
+            : { onlyIfNotManual: optBool(input.onlyIfNotManual, 'input.onlyIfNotManual') })
+          // Dropped: cwd — retargeting where a conversation's sessions run is
+          // exactly what D13 reserves to the desktop, and it is a quieter route
+          // to the same place as claudeStream:start's cwd. Also sessionIds,
+          // composerSelection, pinned, agentIcon (desktop UI state).
+        }
+      }
+    ]
+  },
+
+  // ── Turns ────────────────────────────────────────────────────────────────
+  'claudeStream:start': ([opts], ctx) => {
+    const o = asObject(opts, 'opts')
+    return [
+      {
+        conversationId: str(o.conversationId, 'opts.conversationId'),
+        cwd: projectPath(o.cwd, ctx, 'opts.cwd'),
+        ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
+        ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
+        ...(o.brand === undefined ? {} : { brand: optStr(o.brand, 'opts.brand') }),
+        ...(o.agentLabel === undefined
+          ? {}
+          : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') }),
+        ...(o.resumeSessionId === undefined
+          ? {}
+          : { resumeSessionId: optStr(o.resumeSessionId, 'opts.resumeSessionId') }),
+        ...(o.forkSession === undefined
+          ? {}
+          : { forkSession: optBool(o.forkSession, 'opts.forkSession') })
+        // Dropped on purpose:
+        // - toolGate / permissionHandler: AgentSessionService prefers the
+        //   caller's gate over the squad's (:176-179), so accepting either
+        //   would let a device run ungated inside a squad worktree.
+        // - fafo: "live branch, no worktree" is a deliberate desk decision.
+        // - anything else the opts type grows later.
+      }
+    ]
+  },
+
+  'claudeStream:sendUser': ([conversationId, text, images]) => [
+    str(conversationId, 'conversationId'),
+    str(text, 'text'),
+    // Images are passed through when present: they are content, and the
+    // composer on the phone is where attaching one makes sense.
+    ...(images === undefined ? [] : [images])
+  ],
+
+  'claudeStream:interrupt': ([conversationId, opts]) => [
+    str(conversationId, 'conversationId'),
+    ...(opts === undefined
+      ? []
+      : [{ endCommands: optBool(asObject(opts, 'opts').endCommands, 'opts.endCommands') === true }])
+  ],
+
+  'claudeStream:end': ([conversationId]) => [str(conversationId, 'conversationId')],
+
+  /**
+   * A decision may answer a request the gateway actually forwarded, and may not
+   * change what the tool was asked to do: `updatedInput` is replaced with the
+   * input recorded when the request went out, never the device's own copy.
+   *
+   * Interactive kinds (`AskUserQuestion`, `ExitPlanMode`) answer *through*
+   * `updatedInput`, so for those the recorded input is absent and the device's
+   * `optionId` and `message` carry the answer instead.
+   */
+  'claudeStream:respondToPermission': ([conversationId, decision], ctx) => {
+    const convId = str(conversationId, 'conversationId')
+    const d = asObject(decision, 'decision')
+    const requestId = str(d.requestId, 'decision.requestId')
+    const behavior = enumOf(d.behavior, ['allow', 'deny'] as const, 'decision.behavior')
+    const recorded = ctx.pendingToolInput(convId, requestId)
+    if (behavior === 'allow' && recorded === undefined) {
+      throw new RemoteGuardError(
+        'That permission request is no longer open, or was never sent to this device.'
+      )
+    }
+    const out: PermissionDecision = {
+      requestId,
+      behavior,
+      ...(recorded === undefined ? {} : { updatedInput: recorded }),
+      ...(d.optionId === undefined ? {} : { optionId: optStr(d.optionId, 'decision.optionId') }),
+      ...(d.message === undefined ? {} : { message: optStr(d.message, 'decision.message') }),
+      ...(d.interrupt === undefined
+        ? {}
+        : { interrupt: optBool(d.interrupt, 'decision.interrupt') })
+    }
+    return [convId, out]
+  },
+
+  // ── Familiars ────────────────────────────────────────────────────────────
+  'squad:act-ask': ([input]) => {
+    const o = asObject(input, 'input')
+    return [
+      {
+        id: str(o.id, 'input.id'),
+        action: enumOf(o.action, ['do', 'dismiss'] as const, 'input.action'),
+        ...(o.draft === undefined ? {} : { draft: optStr(o.draft, 'input.draft') })
+      }
+    ]
+  },
+
+  'squad:act-asks': ([input]) => {
+    const o = asObject(input, 'input')
+    return [
+      {
+        ids: strArray(o.ids, 'input.ids'),
+        action: enumOf(o.action, ['do', 'dismiss'] as const, 'input.action')
+      }
+    ]
+  },
+
+  'squad:answer-route': ([input]) => {
+    const o = asObject(input, 'input')
+    return [{ askId: str(o.askId, 'input.askId'), familiar: str(o.familiar, 'input.familiar') }]
+  },
+
+  'squad:retry-job': ([input]) => {
+    const o = asObject(input, 'input')
+    // `hint` is free text that becomes part of a Familiar's prompt. It is
+    // length-capped rather than filtered: a device with `control` is trusted to
+    // talk to an agent, and that is what the composer does too.
+    const hint = str(o.hint, 'input.hint')
+    if (hint.length > 4000) throw new RemoteGuardError('input.hint is too long')
+    return [{ jobId: str(o.jobId, 'input.jobId'), hint }]
+  },
+
+  'squad:stuck-to-todo': ([input]) => [
+    { jobId: str(asObject(input, 'input').jobId, 'input.jobId') }
+  ],
+
+  'squad:stop-job': ([input]) => [{ jobId: str(asObject(input, 'input').jobId, 'input.jobId') }],
+
+  'squad:pause': ([input]) => {
+    const o = asObject(input, 'input')
+    return [
+      {
+        paused: optBool(o.paused, 'input.paused') === true,
+        ...(o.familiar === undefined || o.familiar === null
+          ? {}
+          : { familiar: str(o.familiar, 'input.familiar') })
+      }
+    ]
+  }
+}
+
+/**
+ * Guarded arguments for `channel`, or the arguments unchanged when the channel
+ * is a read. Throws {@link RemoteGuardError} when a device sent something the
+ * guard will not pass on.
+ */
+export function guardRemoteArgs(
+  channel: string,
+  args: unknown[],
+  ctx: RemoteGuardContext
+): unknown[] {
+  const guard = (REMOTE_ARG_GUARDS as Record<string, RemoteArgGuard | undefined>)[channel]
+  return guard ? guard(args, ctx) : args
+}
