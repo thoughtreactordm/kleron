@@ -1,8 +1,9 @@
 import { resolve } from 'path'
-import { defineConfig, type ProxyOptions } from 'vite'
+import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { nuxtUiOptions } from '../../scripts/nuxtUiOptions'
 import { jsonSchemaMarkdownShim } from '../../scripts/viteJsonSchemaMarkdownShim'
+import { GATEWAY_ROUTES, gatewayProxy } from '../../scripts/viteRemoteProxy'
 import { version } from '../../package.json'
 
 /**
@@ -27,13 +28,6 @@ import { version } from '../../package.json'
  * no "type": "module"), so it is loaded with a dynamic import — the same shape
  * `vitest.config.ts` already uses for the same reason.
  */
-/** Whether a socket's peer is this machine. `::ffff:127.0.0.1` is the mapped form. */
-function isLoopbackAddr(address: string | undefined): boolean {
-  if (!address) return false
-  const name = address.replace(/^::ffff:/, '')
-  return name === '::1' || name.startsWith('127.')
-}
-
 export default defineConfig(async () => {
   const { default: ui } = await import('@nuxt/ui/vite')
   return {
@@ -54,26 +48,13 @@ export default defineConfig(async () => {
       // preflight is involved. `changeOrigin` stays off on purpose: the gateway
       // refuses a pinned device whose `Host` is loopback, so the browser's own
       // Host header has to survive the hop.
+      // The gateway's four routes, proxied rather than called cross-origin.
+      // The strip of `Tailscale-User-Login` for a non-loopback peer lives with
+      // the helper, tested: it is what keeps `--host` from bypassing the pin.
       proxy: Object.fromEntries(
-        ['/pair', '/session', '/events', '/rpc'].map((route): [string, ProxyOptions] => [
+        GATEWAY_ROUTES.map((route) => [
           route,
-          {
-            target: `http://127.0.0.1:${process.env.KLERON_REMOTE_PORT ?? 47821}`,
-            // The gateway's tailnet pin trusts `Tailscale-User-Login` because,
-            // until this proxy existed, only a local process could reach the
-            // port at all and a non-loopback `Host` therefore meant Serve. With
-            // `--host` any LAN peer could send both headers itself and walk past
-            // the pin with a stolen token, so a request whose own peer is not
-            // loopback loses the identity header. Serve connects from loopback,
-            // so a genuine tailnet request keeps it.
-            configure: (proxy) => {
-              proxy.on('proxyReq', (outgoing, req) => {
-                if (!isLoopbackAddr(req.socket.remoteAddress)) {
-                  outgoing.removeHeader('tailscale-user-login')
-                }
-              })
-            }
-          }
+          gatewayProxy(`http://127.0.0.1:${process.env.KLERON_REMOTE_PORT ?? 47821}`)
         ])
       )
     },

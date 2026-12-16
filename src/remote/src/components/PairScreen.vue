@@ -96,17 +96,17 @@ const emit = defineEmits<{ paired: [RemoteCredentials] }>()
 
 const store = browserCredentialStore()
 
-const baseUrl = ref(defaultBaseUrl())
-const code = ref('')
-const deviceName = ref(defaultDeviceName())
-const pairing = ref(false)
-const error = ref<string | null>(null)
-
 /**
  * The origins the packaged shell itself is served from, where `location.origin`
  * is the app rather than a desktop (they are the gateway's CORS allowlist).
  */
 const SHELL_ORIGINS = ['https://localhost', 'capacitor://localhost', 'ionic://localhost']
+
+const baseUrl = ref(defaultBaseUrl())
+const code = ref('')
+const deviceName = ref(defaultDeviceName())
+const pairing = ref(false)
+const error = ref<string | null>(null)
 
 /**
  * Served over the dev server, the page's own origin IS the gateway: it proxies
