@@ -86,6 +86,7 @@ import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
+import { chromiumLogLevelOverride } from './services/chromiumLogLevel'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { checkRunner } from './services/checks'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
@@ -168,6 +169,19 @@ installMainDiagnostics()
 const passwordStore = linuxPasswordStoreOverride(process.platform, process.env)
 if (passwordStore && !app.commandLine.hasSwitch('password-store')) {
   app.commandLine.appendSwitch('password-store', passwordStore)
+}
+
+// Under Wayland Chromium floods stderr with compositor timing errors ("Frame
+// latency is negative") on every animated frame; keep its native logs to
+// FATAL there (see chromiumLogLevel.ts). KLERON_CHROMIUM_LOGS=1, an explicit
+// --log-level or a forced X11 backend leave Chromium's default.
+const chromiumLogLevel = chromiumLogLevelOverride(process.platform, process.env)
+if (
+  chromiumLogLevel &&
+  !app.commandLine.hasSwitch('log-level') &&
+  app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
+) {
+  app.commandLine.appendSwitch('log-level', chromiumLogLevel)
 }
 
 // Chromium locks its scheme registry at startup, so the privileged
