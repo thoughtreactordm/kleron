@@ -24,7 +24,24 @@ export interface RemoteDevice {
 }
 
 /** `RemoteDevice` without its secret, for the desktop's device list. */
-export type RemoteDeviceSummary = Omit<RemoteDevice, 'tokenHash'>
+/**
+ * What a device list may carry: spelled out, not `Omit<RemoteDevice,
+ * 'tokenHash'>`.
+ *
+ * `Omit` would put every field added to `RemoteDevice` later into the summary
+ * automatically, which is the opposite of what `toSummary`'s field-by-field
+ * pick is for. Written out, a new field has to be named in two places before it
+ * can leave the desktop, and the compiler asks in both.
+ */
+export interface RemoteDeviceSummary {
+  id: string
+  name: string
+  scope: RemoteScope
+  createdAt: number
+  lastSeenAt: number | null
+  /** The device's own tailnet identity, which is no secret from the device. */
+  tailnetLogin: string | null
+}
 
 /** A pending pairing code: single use, short lived (§3.2). */
 export interface RemotePairingCode {

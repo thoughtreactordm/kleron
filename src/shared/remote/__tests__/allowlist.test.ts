@@ -158,6 +158,7 @@ describe('the allowed sets are exactly these', () => {
         'chat:groups-changed',
         'checks:verify-chat',
         'familiar:changed',
+        'kanban:changed',
         'model:changed',
         'parser:cost',
         'parser:event',

@@ -138,6 +138,9 @@ export const REMOTE_EVENTS = [
   'parser:cost',
   'parser:handoff',
   'stream:idle-end',
+  // The board. D8 named this one and the allowlist left it out, which would
+  // have left a phone able to move a card and never hear that anyone else had.
+  'kanban:changed',
   // Chat and Familiar state.
   'chat:groups-changed',
   'squad:changed',
