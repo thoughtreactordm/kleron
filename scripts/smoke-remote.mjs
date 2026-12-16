@@ -146,16 +146,36 @@ function reply(channel, args) {
  */
 const REFUSED = new Set(['squad:avatar-renders', 'space:get', 'fs:readFile'])
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://127.0.0.1')
-  // The client runs on its own origin in the shipped app (D4), so the stub has
-  // to answer preflights the way `tailscale serve` in front of the gateway
-  // would. Wide open here because the only client is this script.
-  const cors = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': '*',
-    'Access-Control-Allow-Methods': '*'
+/**
+ * The same origin rule `RemoteGateway.applyCors` applies, deliberately no
+ * wider (review, round 4).
+ *
+ * An earlier version of this stub answered every origin with `*`, which made
+ * the run pass while the real gateway sent no CORS headers at all and would
+ * have been blocked by the browser on every call. Matching the gateway is what
+ * stops that happening again; the gateway's own list is covered by tests in
+ * `src/main/remote/__tests__/gateway.test.ts`.
+ */
+const ALLOWED_ORIGINS = ['https://localhost', 'capacitor://localhost', 'ionic://localhost']
+const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
+
+function corsFor(req) {
+  const origin = req.headers.origin
+  if (typeof origin !== 'string') return {}
+  if (!ALLOWED_ORIGINS.includes(origin) && !DEV_ORIGIN.test(origin)) return {}
+  return {
+    'Access-Control-Allow-Origin': origin,
+    Vary: 'Origin',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Last-Event-ID',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Max-Age': '600'
   }
+}
+
+/** The stub desktop: `/pair`, `/rpc` and `/events`, on its own origin. */
+const gateway = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  const cors = corsFor(req)
   if (req.method === 'OPTIONS') return res.writeHead(204, cors).end()
 
   if (url.pathname === '/pair') {
@@ -192,7 +212,20 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: true, result }))
   }
 
-  const rel = url.pathname === '/' ? '/index.html' : url.pathname
+  res.writeHead(404, cors).end('not found')
+})
+
+/**
+ * The client's own origin, a second server on a second port.
+ *
+ * This is the point of the split: in the shipped app the client is served by
+ * Capacitor and the gateway lives on the tailnet, so every call it makes is
+ * cross-origin. Serving both from one port, as this script used to, meant the
+ * browser never ran a CORS check and the run proved less than it looked.
+ */
+const site = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://127.0.0.1').pathname
+  const rel = path === '/' ? '/index.html' : path
   try {
     const file = await readFile(join(OUT, normalize(rel).replace(/^(\.\.[/\\])+/, '')))
     res.writeHead(200, { 'Content-Type': MIME[extname(rel)] ?? 'application/octet-stream' })
@@ -209,8 +242,12 @@ function check(label, ok, detail = '') {
   if (!ok) failures.push(label)
 }
 
-await new Promise((done) => server.listen(0, '127.0.0.1', done))
-const base = `http://127.0.0.1:${server.address().port}`
+await new Promise((done) => gateway.listen(0, '127.0.0.1', done))
+await new Promise((done) => site.listen(0, '127.0.0.1', done))
+/** Where the desktop answers. `127.0.0.1` so it is a different origin to the site. */
+const base = `http://127.0.0.1:${gateway.address().port}`
+/** Where the client is served from: `localhost`, a different origin to `base`. */
+const origin = `http://localhost:${site.address().port}`
 
 // `executablePath` because this container's Chromium build may not match the
 // one the pinned playwright expects; the env provides exactly one.
@@ -226,7 +263,7 @@ if (process.env.SMOKE_VERBOSE) {
 }
 
 try {
-  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.goto(origin, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=Pair with your desktop', { timeout: 20_000 })
   check('the pairing screen renders', true)
 
@@ -308,10 +345,17 @@ try {
     path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/familiars.png` : undefined
   })
 
+  check(
+    'every call was cross-origin, so CORS was really exercised',
+    new URL(origin).host !== new URL(base).host,
+    `${origin} → ${base}`
+  )
+
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join('; '))
 } finally {
   await browser.close()
-  server.close()
+  gateway.close()
+  site.close()
 }
 
 if (failures.length) {

@@ -307,6 +307,79 @@ describe('the tailnet pin', () => {
 
 // ── The allowlist, over HTTP ───────────────────────────────────────────────
 
+describe('cross-origin access', () => {
+  // The client is served from its own origin, always: Vite in `dev:remote`,
+  // the Capacitor scheme in the app. `tailscale serve` is a reverse proxy and
+  // adds no CORS headers, so the gateway has to say yes itself.
+  const CAPACITOR = 'https://localhost'
+
+  it('answers a preflight before asking for a token', async () => {
+    // A preflight carries no Authorization header by definition, so a gateway
+    // that authorised first would 401 every cross-origin call.
+    const res = await fetch(url('/rpc'), {
+      method: 'OPTIONS',
+      headers: {
+        Origin: CAPACITOR,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization, content-type'
+      }
+    })
+    expect(res.status).toBe(204)
+    expect(res.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
+    expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain(
+      'authorization'
+    )
+  })
+
+  it('allows the dev server, which picks its own port', async () => {
+    const res = await fetch(url('/rpc'), {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:5174', 'Access-Control-Request-Method': 'POST' }
+    })
+    expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:5174')
+  })
+
+  it('names the origin rather than reflecting any, and varies on it', async () => {
+    const token = await pair('read')
+    const res = await fetch(url('/session'), {
+      headers: { Authorization: `Bearer ${token}`, Origin: 'https://evil.example' }
+    })
+    // The answer still goes out — CORS is the browser's enforcement, not the
+    // gateway's auth — but without the header no page can read it.
+    expect(res.status).toBe(200)
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+
+    const ours = await fetch(url('/session'), {
+      headers: { Authorization: `Bearer ${token}`, Origin: CAPACITOR }
+    })
+    expect(ours.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
+    expect(ours.headers.get('vary')).toBe('Origin')
+  })
+
+  it('puts the headers on a refusal too, so the client can read the status', async () => {
+    const res = await fetch(url('/session'), { headers: { Origin: CAPACITOR } })
+    expect(res.status).toBe(401)
+    expect(res.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
+  })
+
+  it('never allows credentials: the client holds its own bearer token', async () => {
+    const res = await fetch(url('/rpc'), {
+      method: 'OPTIONS',
+      headers: { Origin: CAPACITOR, 'Access-Control-Request-Method': 'POST' }
+    })
+    expect(res.headers.get('access-control-allow-credentials')).toBeNull()
+  })
+
+  it('puts the headers on the event stream', async () => {
+    const token = await pair('read')
+    const res = await fetch(url('/events'), {
+      headers: { Authorization: `Bearer ${token}`, Origin: CAPACITOR }
+    })
+    expect(res.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
+    await res.body?.cancel()
+  })
+})
+
 describe('the allowlist', () => {
   it('dispatches an allowed read channel', async () => {
     invokeResult = () => [{ id: 'c1' }]
@@ -352,11 +425,12 @@ describe('the allowlist', () => {
     expect(body.code).toBe('failed')
   })
 
-  it('routes a send through the host', async () => {
-    const token = await pair('read')
-    const { body } = await rpc(token, 'diag:report', [{ level: 'warn' }], 'send')
-    expect(body.ok).toBe(true)
-    expect(calls.send.map((c) => c.channel)).toEqual(['diag:report'])
+  it('refuses every send, because REMOTE_SEND is empty in R0', async () => {
+    const token = await pair('control')
+    const { status, body } = await rpc(token, 'diag:report', [{ level: 'warn' }], 'send')
+    expect(status).toBe(403)
+    expect(body.code).toBe('forbidden')
+    expect(calls.send).toEqual([])
   })
 
   it('refuses a body that is not JSON', async () => {

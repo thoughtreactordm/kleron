@@ -47,6 +47,51 @@ const REPLAY_BUFFER = 256
  */
 const MAX_PENDING_PERMISSIONS = 64
 
+/**
+ * Origins the client is served from, which browsers require us to name before
+ * they will let it call us (review, round 4).
+ *
+ * Both real ways to run the client are cross-origin: `npm run dev:remote`
+ * serves from Vite, and the Capacitor app from its own scheme. `tailscale
+ * serve` is a reverse proxy and adds no CORS headers of its own, so saying yes
+ * is the gateway's job.
+ *
+ * It is an exact list rather than `*`, and it is matched, never reflected. The
+ * honest account of what that buys: a bearer token is not sent ambiently the
+ * way a cookie is, so CORS is not what keeps an attacker out — a non-browser
+ * client ignores it entirely. What it does do is stop a page the user happens
+ * to have open from reading this gateway's answers, and keep the list of what
+ * may talk to the desktop written down in one place.
+ */
+const ALLOWED_ORIGINS: readonly string[] = [
+  // Capacitor, Android (`androidScheme: 'https'`) and iOS respectively.
+  'https://localhost',
+  'capacitor://localhost',
+  'ionic://localhost'
+]
+/** Dev servers, allowed on loopback only: `npm run dev:remote` picks a port. */
+const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/
+
+/**
+ * The CORS headers for a request, or none when its origin isn't ours.
+ *
+ * A same-origin or non-browser request has no `Origin` and needs no headers;
+ * an origin we don't know gets none either, which the browser turns into the
+ * block. Credentials are never allowed: the client sends a bearer token it
+ * holds itself, and must not be able to rely on ambient ones.
+ */
+function applyCors(req: IncomingMessage, res: ServerResponse): void {
+  const origin = req.headers.origin
+  if (typeof origin !== 'string') return
+  if (!ALLOWED_ORIGINS.includes(origin) && !DEV_ORIGIN.test(origin)) return
+  res.setHeader('Access-Control-Allow-Origin', origin)
+  // More than one origin can be allowed, so caches must key on which one asked.
+  res.setHeader('Vary', 'Origin')
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Last-Event-ID')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Max-Age', '600')
+}
+
 function rlog(event: string, data?: Record<string, unknown>): void {
   console.info(`[remote] ${event}`, data ?? {})
 }
@@ -156,6 +201,10 @@ export class RemoteGateway {
     this.lastError = null
     await new Promise<void>((resolve, reject) => {
       const server = createServer((req, res) => {
+        // Before anything can answer, so a refusal carries them too: a browser
+        // reads the status of a cross-origin response only if it is allowed to
+        // read the response at all.
+        applyCors(req, res)
         void this.route(req, res).catch((err: unknown) => {
           // A handler that throws must not take the server down.
           console.error('[remote] request failed', err)
@@ -317,6 +366,15 @@ export class RemoteGateway {
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
     const path = url.pathname
+
+    // Before auth, and before the route table: a preflight carries no
+    // `Authorization` header by definition, so answering it after `authorise`
+    // would 401 every cross-origin call the browser is asking about.
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Content-Length': 0 })
+      res.end()
+      return
+    }
 
     if (req.method === 'POST' && path === '/pair') return this.handlePair(req, res)
 

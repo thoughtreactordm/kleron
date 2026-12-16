@@ -18,13 +18,19 @@ export const REMOTE_SYNC_ANSWERS: { [C in IpcSendSyncChannel]: unknown } = {
   /**
    * The renderer's diagnostics installer reads this before it decides whether
    * to run its dock health probes. The phone keeps its own diagnostics off: the
-   * probes check a desktop dock that isn't there, and a phone's reports would
-   * land in the desktop's `diagnostics.jsonl` tagged as if they came from it.
+   * probes check a desktop dock that isn't there, and there is nowhere for a
+   * phone's reports to go (see `diag:reportSync` below, and `REMOTE_SEND`).
    */
   'diagnostics:enabled': false,
   /**
-   * A diagnostics write whose boolean return is advisory. The shim re-sends it
-   * as an ordinary async `send` and answers `true` — see `createRemoteIpc`.
+   * A diagnostics write whose boolean return is advisory, and the only one of
+   * the four that answers with a small lie: nothing is written anywhere.
+   *
+   * It used to be re-sent as an async `diag:report`. That is gone with
+   * `REMOTE_SEND`, which explains why: the desktop's handler stamps a report
+   * with the sending window, the gateway has no window, and so the call threw.
+   * Answering `true` keeps the advisory contract its callers expect; when a
+   * phone's diagnostics get somewhere to go, this is where it reconnects.
    */
   'diag:reportSync': true,
   /**

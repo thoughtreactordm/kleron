@@ -122,19 +122,14 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       })
     },
 
-    sendSync: (channel, ...args) => {
+    sendSync: (channel) => {
       if (!(channel in REMOTE_SYNC_ANSWERS)) {
         // A fifth sendSync channel would reach the renderer as `undefined` and
         // break somewhere far away, so it fails here with its own name.
         throw new Error(`${channel} has no remote answer. Add one in shim/sync.ts.`)
       }
-      // The one that is really a write: answered locally, then sent for real.
-      if (channel === 'diag:reportSync') {
-        void rpc('send', 'diag:report', args).catch(() => {
-          // Diagnostics about diagnostics. The report is best-effort by
-          // definition and reporting its loss would be the same call again.
-        })
-      }
+      // Every one of the four is answered here and nothing goes to the wire;
+      // `shim/sync.ts` carries the reason per channel.
       return REMOTE_SYNC_ANSWERS[channel as keyof typeof REMOTE_SYNC_ANSWERS]
     },
 

@@ -115,15 +115,25 @@ export const REMOTE_CONTROL_INVOKE = [
 ] as const satisfies readonly IpcInvokeChannel[]
 
 /**
- * Fire-and-forget `send` channels. Only diagnostics: the client reports its own
- * errors into the same `diagnostics.jsonl` the desktop writes, which is what
- * makes a remote failure debuggable at all.
+ * Fire-and-forget `send` channels. **Empty, and that is the R0 answer.**
  *
- * `squad:deliver-reply` and `squad:mirror-reply` are deliberately absent: they
- * answer a request main makes *of the desktop renderer*, and a phone answering
- * them would race the desktop for the same job.
+ * It held `diag:report` until the review asked why that one write had no
+ * argument guard. It turned out not to work at all: `registerDiagnosticsHandlers`
+ * records a report as `src: 'renderer'` with `event.sender.id`, and the gateway
+ * dispatches without a window, so the eventless proxy in `typedIpc.ts` throws
+ * on `.sender`. A phone's report could never have reached the file, and had it
+ * reached it, it would have been stamped as the desktop's own.
+ *
+ * Reporting a phone's failures into the desktop's log is still worth having,
+ * but it needs a channel that takes the device as data rather than inferring it
+ * from a window — which is a design, not a line in a list. Until then the
+ * client keeps its diagnostics local (`src/remote/src/shim/sync.ts`).
+ *
+ * `squad:deliver-reply` and `squad:mirror-reply` would be deliberately absent
+ * in any case: they answer a request main makes *of the desktop renderer*, and
+ * a phone answering them would race the desktop for the same job.
  */
-export const REMOTE_SEND = ['diag:report'] as const satisfies readonly IpcSendChannel[]
+export const REMOTE_SEND = [] as const satisfies readonly IpcSendChannel[]
 
 /**
  * Main → renderer pushes forwarded over SSE (D8). Everything the chat and
@@ -202,12 +212,13 @@ export function remoteInvokeAllowed(scope: RemoteScope, channel: string): boolea
 }
 
 /**
- * Whether `scope` may `send` on `channel`. Default deny.
+ * Whether `scope` may `send` on `channel`. Default deny, and with an empty
+ * {@link REMOTE_SEND} that is every channel — a device makes no
+ * fire-and-forget calls in R0.
  *
- * `scope` is accepted and ignored: the only send is diagnostics, and a `read`
- * device must be able to report its own failures too. The parameter stays so
- * callers treat invoke and send alike, and so narrowing a send by scope later
- * doesn't change every call site.
+ * `scope` is accepted and ignored. The parameter stays so callers treat invoke
+ * and send alike, and so narrowing a send by scope later doesn't change every
+ * call site.
  */
 export function remoteSendAllowed(_scope: RemoteScope, channel: string): boolean {
   return SEND.has(channel)

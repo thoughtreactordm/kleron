@@ -135,6 +135,9 @@ describe('invoke', () => {
 describe('send', () => {
   it('posts without returning anything, as Electron does', async () => {
     const ipc = makeIpc()
+    // No channel is on REMOTE_SEND in R0, so this one is refused by the
+    // gateway. What `send` has to get right here is its shape: Electron's
+    // returns nothing and the failure goes to the console, not to a caller.
     expect(ipc.send('diag:report', { level: 'warn' })).toBeUndefined()
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect(JSON.parse(String(sent[0].init.body)).kind).toBe('send')
@@ -169,14 +172,14 @@ describe('sendSync', () => {
     expect(sent).toEqual([])
   })
 
-  it('answers diag:reportSync true, then sends it for real', async () => {
+  it('answers diag:reportSync true without writing anything anywhere', async () => {
     const ipc = makeIpc()
+    // `true` is advisory and its callers only log on `false`. It is not
+    // forwarded: the desktop's handler stamps a report with the sending
+    // window, and the gateway dispatches without one (see REMOTE_SEND).
     expect(ipc.sendSync('diag:reportSync', { level: 'warn' })).toBe(true)
-    await vi.waitFor(() => expect(sent).toHaveLength(1))
-    expect(JSON.parse(String(sent[0].init.body))).toMatchObject({
-      kind: 'send',
-      channel: 'diag:report'
-    })
+    await new Promise((done) => setTimeout(done, 20))
+    expect(sent).toEqual([])
   })
 
   it('fails loudly on a fifth sendSync channel', () => {
