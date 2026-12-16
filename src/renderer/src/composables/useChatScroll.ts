@@ -405,9 +405,12 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
       highlightRuns.delete(el)
       el.classList.remove(REVEAL_HIGHLIGHT, REVEAL_ROUND)
       el.style.removeProperty('--chat-reveal-tone')
-      host.classList.remove(REVEAL_HOST)
+      // Another highlight in the same message (a reply, then an error inside it)
+      // still needs the containment lifted until it ends too.
+      if (!host.matches(`.${REVEAL_HIGHLIGHT}`) && !host.querySelector(`.${REVEAL_HIGHLIGHT}`))
+        host.classList.remove(REVEAL_HOST)
     }
-    // happy-dom (tests) has no Element.animate: the classes alone still mark the target.
+    // Without Element.animate the wash shows flat for the same time, then clears.
     const run: Animation | { cancel: () => void } =
       typeof el.animate === 'function'
         ? el.animate(REVEAL_KEYFRAMES, REVEAL_HIGHLIGHT_MS)
