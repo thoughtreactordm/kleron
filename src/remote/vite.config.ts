@@ -25,6 +25,28 @@ export default defineConfig(async () => {
   return {
     root: __dirname,
     base: './',
+    server: {
+      // Listen on every interface so a phone on the LAN or the tailnet can load
+      // the client. The dev server is the only thing that serves this bundle;
+      // RemoteGateway serves no static files (D16).
+      host: true,
+      // Tailscale MagicDNS names. Vite's host check passes IP literals but
+      // refuses an unknown hostname, which is exactly what Serve hands it.
+      allowedHosts: ['.ts.net'],
+      // Same-origin by proxy. The gateway's CORS allowlist is the Capacitor
+      // origins plus loopback (dev builds only), so a page loaded from a LAN IP
+      // or a tailnet name cannot call it cross-origin. Proxying its four routes
+      // through this server means the client talks to its own origin and no
+      // preflight is involved. `changeOrigin` stays off on purpose: the gateway
+      // refuses a pinned device whose `Host` is loopback, so the browser's own
+      // Host header has to survive the hop.
+      proxy: Object.fromEntries(
+        ['/pair', '/session', '/events', '/rpc'].map((route) => [
+          route,
+          { target: `http://127.0.0.1:${process.env.KLERON_REMOTE_PORT ?? 47821}` }
+        ])
+      )
+    },
     build: {
       outDir: resolve(__dirname, '../../out/remote'),
       emptyOutDir: true,
