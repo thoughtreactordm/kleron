@@ -75,7 +75,15 @@ export default defineConfig(async () => {
       'process.contextIsolated': 'false',
       // Read once, for `api.platform`. The renderer uses it for key labels and
       // path separators; 'android' is honest and matches what Capacitor reports.
-      'process.platform': JSON.stringify('android')
+      'process.platform': JSON.stringify('android'),
+      // Dev only, but fatal there. Vite's dev client replays these defines onto
+      // `globalThis` for pre-bundled deps, so the two keys above create a real
+      // `process` with no `env`. vscode-textmate (under Shiki) guards on
+      // `typeof process !== 'undefined'` and then reads `process.env[...]` at
+      // import, which threw and left `npm run dev:remote` a blank page. Defining
+      // one key under `env` makes the replay create the object. A build is
+      // unaffected either way: there the defines are inlined and no global exists.
+      'process.env.VSCODE_TEXTMATE_DEBUG': 'false'
     },
     resolve: {
       alias: {
