@@ -20,15 +20,20 @@
  * start an agent turn, which can run code on the desktop (§4).
  */
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '../ipc/contract'
-import type { SettingsSchema } from '../settings/types'
 import type { RemoteScope } from './types'
 
 /**
  * Reads. Safe for a `read` device, and inherited by `control`.
  *
  * `settings:getAll` is here because every renderer component reads the settings
- * store, so the client cannot boot without it — but settings hold API tokens,
- * so the gateway redacts {@link REMOTE_REDACTED_SETTINGS} before it answers.
+ * store, so the client cannot boot without it. Settings do hold API tokens, but
+ * the gateway needs no redaction of its own: it calls the same `settings:getAll`
+ * handler the desktop does, and that handler already blanks every
+ * `SECRET_SETTING_KEYS` entry through `redactSecrets`
+ * (`src/main/ipc/settingsHandlers.ts:17`), as `settings:changed` does on the
+ * event path (`:46`). The gateway must therefore keep going through the IPC
+ * handlers rather than reading `settingsService.getAll()` directly — reading the
+ * service would hand a phone every token on the machine. The test pins this.
  */
 export const REMOTE_READ_INVOKE = [
   // Boot: the settings store, and the agent availability the picker reads.
@@ -147,28 +152,6 @@ export const REMOTE_EVENTS = [
 ] as const satisfies readonly IpcEventChannel[]
 
 /**
- * Settings keys the gateway blanks before sending settings to a device, in
- * `settings:getAll` and in the `settings:changed` event alike.
- *
- * These are credentials that live in plain `settings.json` rather than in
- * `SecretsService`, so without this a paired phone could read every API token
- * on the machine. The client never needs any of them: it makes no outbound
- * calls of its own, main does.
- */
-export const REMOTE_REDACTED_SETTINGS = [
-  'trackers.jira.token',
-  'trackers.github.token',
-  'trackers.linear.apiKey',
-  'openrouter.apiKey',
-  'anthropic.apiKey',
-  'vercelGateway.apiKey',
-  'typesafe.apiKey',
-  'antigravity.geminiApiKey',
-  'notifications.ntfy.token',
-  'familiar.connector.discord.token'
-] as const satisfies readonly (keyof SettingsSchema)[]
-
-/**
  * Channel families that must never be reachable, asserted by prefix in the
  * test so a newly added channel in one of them cannot slip through. This is
  * documentation plus a tripwire — the default-deny sets above already refuse
@@ -230,17 +213,4 @@ export function remoteSendAllowed(_scope: RemoteScope, channel: string): boolean
 /** Whether `channel` is forwarded to devices over SSE. Default deny. */
 export function remoteEventAllowed(channel: string): boolean {
   return EVENTS.has(channel)
-}
-
-/**
- * A copy of `settings` with {@link REMOTE_REDACTED_SETTINGS} blanked. Returns a
- * new object; the caller's own settings are untouched.
- */
-export function redactSettingsForRemote(settings: SettingsSchema): SettingsSchema {
-  const copy = { ...settings }
-  for (const key of REMOTE_REDACTED_SETTINGS) {
-    // Every redacted key is a string setting, so '' keeps the schema's shape.
-    if (typeof copy[key] === 'string') (copy as Record<string, unknown>)[key] = ''
-  }
-  return copy
 }

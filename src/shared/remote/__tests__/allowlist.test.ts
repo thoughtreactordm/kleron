@@ -24,14 +24,12 @@ import {
   REMOTE_DENIED_PREFIXES,
   REMOTE_EVENTS,
   REMOTE_READ_INVOKE,
-  REMOTE_REDACTED_SETTINGS,
   REMOTE_SEND,
-  redactSettingsForRemote,
   remoteEventAllowed,
   remoteInvokeAllowed,
   remoteSendAllowed
 } from '../allowlist'
-import { SETTINGS_DEFAULTS } from '../../settings'
+import { SECRET_SETTING_KEYS, SETTINGS_DEFAULTS, isSecretSettingKey } from '../../settings'
 
 const CONTRACT = path.resolve(__dirname, '../../ipc/contract.ts')
 
@@ -79,10 +77,6 @@ describe('every allowed channel exists in the contract', () => {
 
   it.each([...REMOTE_EVENTS])('event %s', (channel) => {
     expect(eventChannels.has(channel)).toBe(true)
-  })
-
-  it.each([...REMOTE_REDACTED_SETTINGS])('redacted setting %s', (key) => {
-    expect(key in SETTINGS_DEFAULTS).toBe(true)
   })
 })
 
@@ -269,46 +263,38 @@ describe('scope split', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Settings redaction. Settings hold API tokens in plain settings.json, and the
-// client cannot boot without reading settings, so the gateway blanks them.
+// Settings credentials.
+//
+// `settings:getAll` is the one read a remote device genuinely needs and that
+// also carries credentials. The gateway adds no redaction of its own: it calls
+// the same IPC handler the desktop does, and that handler blanks secrets with
+// `redactSecrets` (src/main/ipc/settingsHandlers.ts:17, and :46 for the
+// `settings:changed` event). These tests pin the assumption that makes
+// allowing the channel safe, so the day it stops holding, this fails rather
+// than a phone quietly receiving every token on the machine.
 // ---------------------------------------------------------------------------
 
-describe('settings redaction', () => {
-  it('blanks every credential key and leaves the rest alone', () => {
-    const settings = {
-      ...SETTINGS_DEFAULTS,
-      'openrouter.apiKey': 'sk-or-secret',
-      'anthropic.apiKey': 'sk-ant-secret',
-      'notifications.ntfy.token': 'tk_secret',
-      'familiar.connector.discord.token': 'discord-secret',
-      'trackers.jira.token': 'jira-secret',
-      'trackers.github.token': 'gh-secret',
-      'trackers.linear.apiKey': 'lin-secret',
-      'vercelGateway.apiKey': 'vg-secret',
-      'typesafe.apiKey': 'ts-secret',
-      'antigravity.geminiApiKey': 'gem-secret'
-    }
-    const redacted = redactSettingsForRemote(settings)
-
-    for (const key of REMOTE_REDACTED_SETTINGS) expect(redacted[key]).toBe('')
-    // A representative non-secret setting survives untouched.
-    expect(redacted['notifications.ntfy.server']).toBe(settings['notifications.ntfy.server'])
-    // The caller's own object is not mutated.
-    expect(settings['openrouter.apiKey']).toBe('sk-or-secret')
-  })
-
-  it('covers every string setting whose name looks like a credential', () => {
-    // A new API key added to settings must be added to the redaction list.
-    // Catching it by name here is crude, but it fails loudly on the PR that
-    // introduces the key rather than months later on a paired phone.
+describe('settings credentials are covered by the existing secret redaction', () => {
+  it('marks every credential-shaped setting as a secret key', () => {
+    // A new API key added to settings must join SECRET_SETTING_KEYS, or
+    // `redactSecrets` will not blank it and `settings:getAll` will leak it to
+    // every renderer — the remote client included.
     const suspicious = Object.keys(SETTINGS_DEFAULTS).filter(
       (k) =>
         /token|apikey|secret|password/i.test(k) &&
         typeof SETTINGS_DEFAULTS[k as keyof typeof SETTINGS_DEFAULTS] === 'string'
     )
-    const missing = suspicious.filter(
-      (k) => !(REMOTE_REDACTED_SETTINGS as readonly string[]).includes(k)
-    )
-    expect(missing).toEqual([])
+    expect(suspicious.length).toBeGreaterThan(0)
+    expect(suspicious.filter((k) => !isSecretSettingKey(k))).toEqual([])
+  })
+
+  it('keeps settings:getAll the only settings read a device can reach', () => {
+    // settings:get is not allowed, so there is no per-key path that could skip
+    // the snapshot redaction; the writes are refused outright.
+    expect(remoteInvokeAllowed('control', 'settings:get')).toBe(false)
+    expect(remoteInvokeAllowed('read', 'settings:getAll')).toBe(true)
+    for (const key of SECRET_SETTING_KEYS) {
+      expect(isSecretSettingKey(key)).toBe(true)
+    }
   })
 })
