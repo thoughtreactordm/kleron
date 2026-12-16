@@ -33,7 +33,8 @@ export interface AvatarOptions {
   tone: FamiliarTone
   expression: FamiliarExpression
   size: number
-  badge?: boolean
+  /** `true` (default) crops at <= 36px; `false` always renders full portrait; `'always'` forces circular badge at any size. */
+  badge?: boolean | 'always'
   backdrop?: 'none' | 'dark' | 'pale'
   /** Draw a crisp circular ring + soft disc backdrop in badge mode (default true). */
   ring?: boolean
@@ -66,10 +67,10 @@ export function renderAvatar(o: AvatarOptions): string {
   const e = EXPR[o.expression]
   const c = PAL[o.color]
   const t = TONES[o.tone]
-  const badgeOn = o.badge ?? true
+  const badgeMode = o.badge ?? true
   const backdrop = o.backdrop ?? 'none'
   const ring = o.ring ?? true
-  const badge = badgeOn && o.size <= BADGE_MAX_SIZE
+  const badge = badgeMode === 'always' || (badgeMode === true && o.size <= BADGE_MAX_SIZE)
   const flat = badge || o.size < PORTRAIT_MIN_SIZE
   const mini = !badge && o.size <= 24
   const tiny = o.size <= 20

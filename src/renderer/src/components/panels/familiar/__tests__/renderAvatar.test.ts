@@ -245,6 +245,20 @@ describe('familiar avatar kit', () => {
     })
     expect(portrait).not.toContain(' badge')
     expect(portrait).not.toContain(' flat')
+
+    const forcedBadge = renderAvatar({
+      species: 'fox',
+      color: 'amber',
+      eye: 'emerald',
+      tone: 'soft',
+      expression: 'idle',
+      size: 40,
+      badge: 'always'
+    })
+    expect(forcedBadge).toContain(' badge')
+    expect(forcedBadge).toContain(' flat')
+    expect(forcedBadge).toContain('class="badge-ring"')
+    expect(forcedBadge).toContain('backdrop-soft')
   })
 
   describe('accent', () => {

@@ -29,8 +29,8 @@ const props = withDefaults(
     size?: number
     /** Defaults to the shipped look. */
     look?: FamiliarLook
-    /** Crop to a circle at badge sizes (≤ 36px). */
-    badge?: boolean
+    /** Crop to a circle at badge sizes (≤ 36px), or pass `'always'` to force a circular badge at any size. */
+    badge?: boolean | 'always'
     /** Draw a crisp circular ring + soft disc backdrop in badge mode. */
     ring?: boolean
     /** Optional badge backdrop override. */
@@ -52,7 +52,9 @@ const props = withDefaults(
 )
 
 const hostEl = ref<HTMLElement | null>(null)
-const isBadge = computed(() => props.badge && props.size <= BADGE_MAX_SIZE)
+const isBadge = computed(
+  () => props.badge === 'always' || (props.badge === true && props.size <= BADGE_MAX_SIZE)
+)
 const isFlat = computed(() => isBadge.value || props.size < PORTRAIT_MIN_SIZE)
 
 useAvatarGaze(hostEl, {
