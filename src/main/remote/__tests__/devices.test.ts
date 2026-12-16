@@ -94,6 +94,31 @@ describe('pairing codes', () => {
     expect((refused as { error: string }).error).toMatch(/No pairing is open/)
   })
 
+  it('lets the owner pair again right after a lockout', () => {
+    // The jam this closes: a lockout runs longer than a code lives, so a
+    // carried-over lockout meant every code the owner opened next was refused
+    // before it could expire — five junk guesses from any tailnet peer, every
+    // five minutes, and pairing was shut indefinitely.
+    store.createPairingCode('read')
+    for (let i = 0; i < 5; i++) store.redeem('000000', 'Attacker', null)
+    // The window is shut and the lockout is running.
+    expect(store.pairingPending()).toBe(false)
+    const { code } = store.createPairingCode('read')
+    expect(store.redeem(code, 'Pixel', null)).not.toHaveProperty('error')
+  })
+
+  it('does not carry part-spent guesses into the next code', () => {
+    const first = store.createPairingCode('read')
+    for (let i = 0; i < 4; i++) store.redeem('000000', 'Attacker', null)
+    expect(store.pairingPending()).toBe(true)
+    const next = store.createPairingCode('read')
+    expect(next.code).not.toBe(first.code)
+    // One miss against the new code must not be the fifth of the old one.
+    expect(store.redeem('000000', 'Attacker', null)).toHaveProperty('error')
+    expect(store.pairingPending()).toBe(true)
+    expect(store.redeem(next.code, 'Pixel', null)).not.toHaveProperty('error')
+  })
+
   it('never reissues the code it replaces', () => {
     const first = store.createPairingCode('read')
     for (let i = 0; i < 20; i++) {

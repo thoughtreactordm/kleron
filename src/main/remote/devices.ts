@@ -113,6 +113,14 @@ export class RemoteDeviceStore {
       code = String(randomInt(0, 10 ** PAIRING_CODE_DIGITS)).padStart(PAIRING_CODE_DIGITS, '0')
     } while (code === previous) // a replaced code must stop working
     this.pending = { code, scope, expiresAt: Date.now() + PAIRING_TTL_MS }
+    // Opening a code IS the fresh authorisation: only the owner at the desk can
+    // do it. Carrying a lockout across it would hand any tailnet peer a jam —
+    // five junk guesses close the window for five minutes, longer than a code
+    // lives, so every code the owner opened next would be refused before it
+    // expired. Carrying a part-spent counter is the same jam in miniature: four
+    // misses would leave the next code one guess from closing.
+    this.failures = 0
+    this.lockedUntil = 0
     return this.pending
   }
 
@@ -149,8 +157,10 @@ export class RemoteDeviceStore {
       this.failures += 1
       if (this.failures >= PAIRING_MAX_FAILURES) {
         // Closing the window, not just pausing it, is what makes a six-digit
-        // code safe: the lockout outlasts the code anyway, and the owner has
-        // to start pairing again, so the guesses never carry over to a new code.
+        // code safe: the owner has to start pairing again, and the lockout
+        // outlasts the code, so a peer gets no second window to guess into.
+        // `createPairingCode` is what clears both counters, so the guesses
+        // never carry over to a code the owner opens afterwards.
         this.failures = 0
         this.lockedUntil = now + PAIRING_LOCKOUT_MS
         this.pending = null

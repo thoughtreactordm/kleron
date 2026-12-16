@@ -125,6 +125,14 @@
           No QR: Kleron couldn't read this machine's tailnet name from the
           <code>tailscale</code> CLI.
         </p>
+        <p
+          v-else
+          class="text-xs text-muted"
+        >
+          The scan opens <code>{{ pairUrl.replace(/#.*$/, '') }}</code>, which only serves the
+          client while <code>tailscale serve</code> points at the dev client. Pointed at Kleron
+          itself, use the code.
+        </p>
         <UButton
           size="xs"
           color="neutral"
