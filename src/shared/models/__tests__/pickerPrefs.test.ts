@@ -38,12 +38,12 @@ describe('resolveBrandOrder', () => {
 
   it('places customOrder brands first and appends remaining brands in canonical order', () => {
     const result = resolveBrandOrder(
-      ['claude', 'openai', 'ollama', 'kimi', 'cursor'],
-      ['ollama', 'kimi'],
+      ['claude', 'openai', 'ollama', 'kiro', 'cursor'],
+      ['ollama', 'kiro'],
       []
     )
     expect(result).toEqual({
-      visible: ['ollama', 'kimi', 'claude', 'openai', 'cursor'],
+      visible: ['ollama', 'kiro', 'claude', 'openai', 'cursor'],
       hidden: []
     })
   })
@@ -52,7 +52,7 @@ describe('resolveBrandOrder', () => {
     const result = resolveBrandOrder(
       ['claude', 'openai'],
       ['ollama', 'openai', 'nonexistent', 'claude'],
-      ['kimi', 'nonexistent']
+      ['kiro', 'nonexistent']
     )
     expect(result).toEqual({
       visible: ['openai', 'claude'],
@@ -62,13 +62,13 @@ describe('resolveBrandOrder', () => {
 
   it('splits hidden brands out of visible while preserving resolved order', () => {
     const result = resolveBrandOrder(
-      ['claude', 'openai', 'cursor', 'ollama', 'kimi'],
-      ['ollama', 'kimi', 'claude'],
-      ['kimi', 'cursor', 'ollama']
+      ['claude', 'openai', 'cursor', 'ollama', 'kiro'],
+      ['ollama', 'kiro', 'claude'],
+      ['kiro', 'cursor', 'ollama']
     )
     expect(result).toEqual({
       visible: ['claude', 'openai'],
-      hidden: ['ollama', 'kimi', 'cursor']
+      hidden: ['ollama', 'kiro', 'cursor']
     })
   })
 
@@ -180,7 +180,7 @@ describe('buildQuickLists', () => {
     { id: 'claude-opus', brand: 'claude', label: 'Claude Opus' },
     { id: 'claude-sonnet', brand: 'claude', label: 'Claude Sonnet' },
     { id: 'openai-gpt', brand: 'openai', label: 'GPT' },
-    { id: 'kimi-k2', brand: 'kimi', label: 'Kimi K2' },
+    { id: 'kiro-auto', brand: 'kiro', label: 'Kiro Auto' },
     { id: 'custom-local', label: 'Uncategorized Local' }
   ]
 
@@ -188,37 +188,37 @@ describe('buildQuickLists', () => {
     const result = buildQuickLists(
       agents,
       ['openai-gpt', 'missing-model', 'claude-opus'],
-      ['kimi-k2', 'another-missing', 'claude-sonnet'],
+      ['kiro-auto', 'another-missing', 'claude-sonnet'],
       []
     )
     expect(result.favorites.map((a) => a.id)).toEqual(['openai-gpt', 'claude-opus'])
-    expect(result.recent.map((a) => a.id)).toEqual(['kimi-k2', 'claude-sonnet'])
+    expect(result.recent.map((a) => a.id)).toEqual(['kiro-auto', 'claude-sonnet'])
   })
 
   it('deduplicates favorites out of recent so rows never repeat on the Quick page', () => {
     const result = buildQuickLists(
       agents,
       ['claude-opus', 'openai-gpt'],
-      ['openai-gpt', 'claude-sonnet', 'claude-opus', 'kimi-k2'],
+      ['openai-gpt', 'claude-sonnet', 'claude-opus', 'kiro-auto'],
       []
     )
     expect(result.favorites.map((a) => a.id)).toEqual(['claude-opus', 'openai-gpt'])
-    expect(result.recent.map((a) => a.id)).toEqual(['claude-sonnet', 'kimi-k2'])
+    expect(result.recent.map((a) => a.id)).toEqual(['claude-sonnet', 'kiro-auto'])
   })
 
   it('excludes hidden-brand models from recent while keeping explicitly starred favorites visible', () => {
     const result = buildQuickLists(
       agents,
-      ['kimi-k2', 'claude-opus'],
-      ['kimi-k2', 'openai-gpt', 'claude-sonnet'],
-      ['kimi', 'openai']
+      ['kiro-auto', 'claude-opus'],
+      ['kiro-auto', 'openai-gpt', 'claude-sonnet'],
+      ['kiro', 'openai']
     )
-    expect(result.favorites.map((a) => a.id)).toEqual(['kimi-k2', 'claude-opus'])
+    expect(result.favorites.map((a) => a.id)).toEqual(['kiro-auto', 'claude-opus'])
     expect(result.recent.map((a) => a.id)).toEqual(['claude-sonnet'])
   })
 
   it("never hides uncategorized ('other') agents in recent even if 'other' is in hiddenBrands", () => {
-    const result = buildQuickLists(agents, [], ['custom-local', 'kimi-k2'], ['other', 'kimi'])
+    const result = buildQuickLists(agents, [], ['custom-local', 'kiro-auto'], ['other', 'kiro'])
     expect(result.recent.map((a) => a.id)).toEqual(['custom-local'])
   })
 
@@ -256,8 +256,8 @@ describe('mergeBrandOrder', () => {
 
   it("never leaks 'other' or duplicates into the persisted order", () => {
     expect(
-      mergeBrandOrder(['openai', OTHER_BRAND, 'claude', 'openai'], [OTHER_BRAND, 'kimi', 'kimi'])
-    ).toEqual(['kimi', 'openai', 'claude'])
+      mergeBrandOrder(['openai', OTHER_BRAND, 'claude', 'openai'], [OTHER_BRAND, 'kiro', 'kiro'])
+    ).toEqual(['kiro', 'openai', 'claude'])
   })
 })
 

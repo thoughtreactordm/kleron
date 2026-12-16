@@ -328,7 +328,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
-import { AGENT_BRANDS } from '@shared/adapters/types'
 import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
 import {
   MODEL_PICKER_SETTING_KEYS,
@@ -359,7 +358,11 @@ import { useProviderStatus, type ProviderStatus } from '@renderer/composables/us
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import type { StatusDotState } from '@renderer/composables/statusDot'
-import { providerBrandDef, type ProviderBrandDef } from '@renderer/utils/providerBrands'
+import {
+  PROVIDER_BRANDS,
+  providerBrandDef,
+  type ProviderBrandDef
+} from '@renderer/utils/providerBrands'
 import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
@@ -403,13 +406,11 @@ watch(openDef, (d) => {
 
 // ── The list ────────────────────────────────────────────────────────────────
 
-/** All canonical picker brands plus the pinned `'other'` fallback catch-all. */
-const ALL_PICKER_BRANDS: readonly string[] = [...AGENT_BRANDS, OTHER_BRAND]
+/** Supported provider brands plus the pinned `'other'` fallback catch-all. */
+const SUPPORTED_PROVIDER_BRANDS: readonly string[] = PROVIDER_BRANDS.map((d) => d.brand)
+const ALL_PICKER_BRANDS: readonly string[] = [...SUPPORTED_PROVIDER_BRANDS, OTHER_BRAND]
 
-const BRAND_FALLBACK_ACCESS: Record<string, string> = {
-  kimi: 'Moonshot AI',
-  [OTHER_BRAND]: 'Uncategorized models (shown when present)'
-}
+const OTHER_BRAND_ACCESS = 'Uncategorized models (shown when present)'
 
 interface ProviderRow {
   id: string
@@ -432,7 +433,7 @@ const recentIds = computed(() => settingsStore.get(MODEL_PICKER_SETTING_KEYS.rec
 
 const hiddenBrandSet = computed(() => new Set(hiddenBrandsPref.value))
 const visibleAgentBrands = computed(() =>
-  AGENT_BRANDS.filter((brand) => !hiddenBrandSet.value.has(brand))
+  SUPPORTED_PROVIDER_BRANDS.filter((brand) => !hiddenBrandSet.value.has(brand))
 )
 
 const orderedBrandIds = computed(
@@ -494,7 +495,7 @@ const displayedRows = computed<ProviderRow[]>(() => {
       return {
         id: brand,
         name: def?.name ?? (isOther ? 'Other' : agentBrandLabel(brand)),
-        access: def?.access ?? BRAND_FALLBACK_ACCESS[brand] ?? 'Model provider',
+        access: def?.access ?? (isOther ? OTHER_BRAND_ACCESS : 'Model provider'),
         def,
         status: def ? statusFor(def.brand) : null,
         notes: def ? notesFor(brand) : [],

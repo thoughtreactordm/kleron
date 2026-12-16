@@ -21,7 +21,6 @@ export const BRAND_ORDER: readonly string[] = [
   'openrouter',
   'vercel-gateway',
   'ollama',
-  'kimi',
   'antigravity',
   'kiro',
   OTHER_BRAND

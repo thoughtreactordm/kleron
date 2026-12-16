@@ -5,7 +5,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { usePanelCommands } from '@renderer/composables/commands/usePanelCommands'
-import { AGENT_BRANDS } from '@shared/adapters/types'
+import { PROVIDER_BRANDS } from '@renderer/utils/providerBrands'
 import { BRAND_ORDER, MODEL_PICKER_SETTING_KEYS, OTHER_BRAND } from '@shared/models/pickerPrefs'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -69,7 +69,7 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
     document.body.innerHTML = ''
   })
 
-  it('lists every AGENT_BRANDS entry (including kimi) in canonical order with other pinned non-hideable last', async () => {
+  it('lists every supported provider brand in canonical order (without kimi) and pins other non-hideable last', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
 
@@ -78,14 +78,15 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
 
     const order = renderedBrandOrder()
     expect(order).toEqual([...BRAND_ORDER])
-    for (const brand of AGENT_BRANDS) {
-      expect(order).toContain(brand)
+    for (const def of PROVIDER_BRANDS) {
+      expect(order).toContain(def.brand)
     }
+    expect(order).not.toContain('kimi')
     expect(order[order.length - 1]).toBe(OTHER_BRAND)
 
-    // Kimi has drag handle and Show in picker switch; Other has neither reorder controls nor an enabled switch
-    expect(document.body.querySelector('[data-brand-drag-handle="kimi"]')).not.toBeNull()
-    expect(findSwitchByAriaLabel('Show Kimi in picker')?.disabled).toBe(false)
+    // Ollama has drag handle and Show in picker switch; Other has neither reorder controls nor an enabled switch
+    expect(document.body.querySelector('[data-brand-drag-handle="ollama"]')).not.toBeNull()
+    expect(findSwitchByAriaLabel('Show Ollama in picker')?.disabled).toBe(false)
 
     expect(document.body.querySelector('[data-brand-drag-handle="other"]')).toBeNull()
     const otherSwitch = findSwitchByAriaLabel('Show Other in picker')
@@ -119,8 +120,10 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
     ])
     expect(renderedBrandOrder().at(-1)).toBe(OTHER_BRAND)
 
-    // Drag Kimi onto row 0 (Codex)
-    const kimiHandle = document.body.querySelector<HTMLElement>('[data-brand-drag-handle="kimi"]')!
+    // Drag Ollama onto row 0 (Codex)
+    const ollamaHandle = document.body.querySelector<HTMLElement>(
+      '[data-brand-drag-handle="ollama"]'
+    )!
     const firstRow = findTableRows()[0]
     const dataTransfer = {
       effectAllowed: 'none',
@@ -128,17 +131,17 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
       setData: vi.fn(),
       getData: vi.fn()
     }
-    kimiHandle.dispatchEvent(createDragEvent('dragstart', dataTransfer))
+    ollamaHandle.dispatchEvent(createDragEvent('dragstart', dataTransfer))
     await settle()
     firstRow.dispatchEvent(createDragEvent('dragover', dataTransfer))
     await settle()
     firstRow.dispatchEvent(createDragEvent('drop', dataTransfer))
-    kimiHandle.dispatchEvent(createDragEvent('dragend', dataTransfer))
+    ollamaHandle.dispatchEvent(createDragEvent('dragend', dataTransfer))
     await settle()
 
-    expect(renderedBrandOrder().slice(0, 3)).toEqual(['kimi', 'openai', 'claude'])
+    expect(renderedBrandOrder().slice(0, 3)).toEqual(['ollama', 'openai', 'claude'])
     expect(settings.get(MODEL_PICKER_SETTING_KEYS.brandOrder).slice(0, 3)).toEqual([
-      'kimi',
+      'ollama',
       'openai',
       'claude'
     ])
@@ -160,20 +163,22 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
       )
     expect(findResetBtn()).toBeUndefined()
 
-    // Hide Kimi via its Show in picker switch
-    const kimiSwitch = findSwitchByAriaLabel('Show Kimi in picker')!
-    expect(kimiSwitch.getAttribute('aria-checked')).toBe('true')
-    kimiSwitch.click()
+    // Hide Ollama via its Show in picker switch
+    const ollamaSwitch = findSwitchByAriaLabel('Show Ollama in picker')!
+    expect(ollamaSwitch.getAttribute('aria-checked')).toBe('true')
+    ollamaSwitch.click()
     await settle()
 
-    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['kimi'])
-    expect(findSwitchByAriaLabel('Show Kimi in picker')?.getAttribute('aria-checked')).toBe('false')
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['ollama'])
+    expect(findSwitchByAriaLabel('Show Ollama in picker')?.getAttribute('aria-checked')).toBe(
+      'false'
+    )
     expect(findResetBtn()).toBeDefined()
 
-    // Hide all remaining AGENT_BRANDS except Claude -> Claude switch must disable (last visible guard)
-    const allExceptClaude = AGENT_BRANDS.filter((b) => b !== 'claude')
+    // Hide all remaining supported brands except Claude -> Claude switch must disable (last visible guard)
+    const allExceptClaude = PROVIDER_BRANDS.map((d) => d.brand).filter((b) => b !== 'claude')
     await settings.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, [...allExceptClaude])
-    await settings.set(MODEL_PICKER_SETTING_KEYS.brandOrder, ['kimi', 'claude'])
+    await settings.set(MODEL_PICKER_SETTING_KEYS.brandOrder, ['ollama', 'claude'])
     await settle()
 
     const claudeSwitch = findSwitchByAriaLabel('Show Claude in picker')!
