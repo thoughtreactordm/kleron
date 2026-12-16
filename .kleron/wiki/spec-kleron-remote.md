@@ -12,7 +12,7 @@ Workstream: proposed, not created (WS25 and WS26 are taken, so card IDs below us
 1. **The renderer can run in a browser as-is.** WS47-1 moved every channel behind `createIpcClient(ipc: IpcRendererLike)` (`src/shared/ipc/contract.ts:1259`), a five-method structural interface. No file under `src/renderer` imports `electron`; its only host dependency is `window.api` (784 references) plus `window.kleron` (14, preview only), and `window.api` is a flat object of plain functions assembled from `src/preload/domains/*`. Supplying one object backed by HTTP and SSE therefore rebuilds the whole bridge, and the real chat UI renders on the phone. This retires D6 and D9, and with them the `useRemoteBridge` composable (old R1-1, R1-2).
 2. **ntfy already ships.** WS37-25 built `familiar.notify.needsYou/brief/done/stuck` on `src/main/services/notifications/ntfy.ts`, and ntfy has an Android app. This retires the VAPID and `web-push` work (old R2-3).
 
-The client is now a **Capacitor** app rather than a bare PWA (D16), which moves device auth off cookies (D11) and splits the origin (D4). The shim's breadth also moves the security boundary: a channel allowlist in the gateway, not the narrowness of a hand-written intent set (D15).
+The client is now a **Capacitor** app rather than a bare PWA (D16), which moves device auth off cookies (D11) and splits the origin (D4). The shim's breadth also moves the security boundary: a channel allowlist in the gateway, not the narrowness of a hand-written intent set (D15). Because the client imports the renderer directly, it lives in this repo as `src/remote/` rather than getting its own (D12, with the reasoning in §3.7).
 
 **Still open:** this remains a draft with no cards cut. The R0 decision criterion in §6 is unchanged and still governs whether R1 happens at all.
 
@@ -46,7 +46,7 @@ Alternatives considered:
 | D9 | Live rendering | ~~**The phone draws a simplified live view of a running turn** from raw `StreamEvent`s~~ *Amended 2026-12-16, superseded by the shim:* the phone runs the real aggregator and the real components, so a running turn renders exactly as it does on the desktop. Nothing moves to `src/shared/`, and the §7 risk "thin live view" is withdrawn. |
 | D10 | Scope of control | **Remote can:** read chats, send to a chat, start a chat with an agent, model and effort, interrupt, answer permission prompts, read the wiki, and create, move and edit cards. **Remote can't:** use terminals, edit files, run git, change settings, raise a chat's permission mode, or switch the open project. |
 | D11 | Pairing and auth | **Pair by QR code, then use one token per device** (§3.2). Each device has a scope, `read` or `control`, and can be revoked on its own. *Amended 2026-12-16:* the token is a **bearer token in an `Authorization` header**, held in the Android keystore, **not** an `HttpOnly` cookie. D4's split origin means a cookie wouldn't be sent cross-origin at all; a bearer token is also not ambient the way a cookie is, so the `Origin`-match CSRF guard in §3.2 has nothing left to defend and is dropped. Decide this before R0-3 is built, not after. |
-| D12 | Isolation | **Self-contained module `src/main/remote/`**, started only when `remote.enabled` is on. Nothing in core imports it. It's off by default and requires Advanced (`tier: { min: 'advanced' }`). *Amended 2026-12-16:* the client lives in `src/remote/` with its own Vite config and Capacitor project, and imports `src/shared/`, `src/preload/domains/*` and `src/renderer/` — one direction only. Nothing under `src/main/`, `src/preload/` or `src/renderer/` imports `src/remote/`. |
+| D12 | Isolation | **Self-contained module `src/main/remote/`**, started only when `remote.enabled` is on. Nothing in core imports it. It's off by default and requires Advanced (`tier: { min: 'advanced' }`). *Amended 2026-12-16:* the client lives in `src/remote/` **in this repo, not its own**, with its own standalone Vite config (not a fourth `electron.vite.config.ts` target) and a committed Capacitor project. It imports `src/shared/`, `src/preload/domains/*` and `src/renderer/` — one direction only. Nothing under `src/main/`, `src/preload/` or `src/renderer/` imports `src/remote/`. See §3.7 for why one repo. |
 | D13 | Project | **The gateway serves the PM root that is currently open** (main's `projectState`). The phone shows the project name and follows desktop project switches; it can't switch projects itself. |
 | D14 | Naming | **The existing feature is relabelled "Claude Remote Control"** in its UI so it isn't confused with Kleron Remote. |
 | D15 | What the shim may reach | *Added 2026-12-16.* **A channel allowlist in the gateway is the security boundary.** A generic shim would otherwise expose the entire contract — `fs:*` writes, `terminal:*`, `git:*`, settings — to a paired phone. D10's scope list stops being a consequence of hand-written intents and becomes an explicit allowlist over `IpcInvokeMap`, `IpcSendMap` and `IpcEventMap`, with `control` and `read` subsets. Default deny: a channel absent from the list is a 403. `src/preload/__tests__/contract.test.ts` already enumerates every channel, so the test in §10 is cheap. Build this in R0-2, before pairing exists. |
@@ -130,6 +130,30 @@ The request and response types live in `src/shared/remote/types.ts` so the gatew
 - **FCM through Capacitor** is the step up from ntfy: notifications branded as Kleron rather than as ntfy, and tappable straight into a chat. Worth it only after the app exists; ntfy covers the prototype.
 - **Content stays off the push service** either way. Payloads carry only a chat or card id and a generic title. WS37-25 already holds this line (N7: a push names the Familiar and the space, never the job or ask).
 - ~~iOS supports push only for PWAs installed to the home screen (iOS 16.4+).~~ Out of v1 scope (D1).
+
+### 3.7 Why one repo (`src/remote/`, not its own)
+
+*Added 2026-12-16, recording the rationale behind D12 so it isn't relitigated.*
+
+**The repo is already shaped for it.** `tsconfig.web.json` compiles `src/renderer/src/**/*`, `src/shared/**/*` **and** `src/preload/**/*.ts` as one project, with the `@renderer` and `@shared` paths resolved — exactly the three trees the shim imports. Adding `src/remote/**/*` to that `include` gives the client full typechecking against the renderer components and the preload domain modules with no new plumbing. `packages/*` (an npm workspace holding two private packages, each typechecked by `typecheck:packages`) is the existing precedent for a sub-project.
+
+**A separate repo forces one of two bad options.** The shim's whole value is importing the renderer *directly*.
+
+1. **Publish the renderer as a library.** It isn't one: no entry points, no exports map, imports resolved through the `@renderer` alias. This means defining and then maintaining a public API over 58 chat components plus their stores and composables, which permanently constrains refactoring them. What makes the shim cheap is precisely that nothing has to be declared public.
+2. **Duplicate, or use a submodule.** Against golden rule 1, and it admits version skew: rename a channel in `contract.ts` and a client built from an older checkout breaks at runtime instead of at `npm run typecheck`.
+
+**D15's allowlist test settles it.** The test enumerates `IpcInvokeMap`, `IpcSendMap` and `IpcEventMap` and asserts every channel is classified `read`, `control` or denied, so a channel added to the contract cannot become remotely reachable by accident. That test can only exist in the same typecheck as the contract. Since the allowlist is the security boundary (§4), the boundary has to live next to the thing it bounds.
+
+**The Android toolchain is the one real argument the other way**, and two things defuse it:
+
+- `electron-builder.yml` already excludes `src/*` from `files`, so `src/remote/` adds nothing to the desktop installer.
+- eslint ignores whatever git ignores (`includeIgnoreFile(.gitignore)`), so generated native output stays out of lint for free.
+
+**Commit `android/`.** Capacitor generates it, but the customisations live inside it — icons, splash, `AndroidManifest` permissions, plugin registration, and the keyboard and edge-to-edge config §3.5 budgets a day for. Gitignoring it loses those on every regeneration.
+
+**Never commit the signing key.** The keystore and its passwords are gitignored (`*.keystore`, `*.jks`, `keystore.properties`) and referenced from Gradle, alongside the existing `.env.local` patterns. Settle this before the first release build, not after.
+
+**Known cost:** sharing `tsconfig.web.json` means a type error in `src/remote/` fails `npm run typecheck` for desktop work too. That is the right default while the client is young, because it is what catches contract skew. If it turns noisy, the escape hatch is a `tsconfig.remote.json` that references the web project.
 
 ## 4. Security model
 
