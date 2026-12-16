@@ -236,3 +236,90 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(prompt.endsWith('next question')).toBe(true)
   })
 })
+
+/**
+ * The case Kleron Remote's spec calls out (spec-kleron-remote, R0-6): a reply
+ * from a phone to a thread the desktop evicted.
+ *
+ * Nothing about this is remote-specific in the renderer — that is the point of
+ * the shim — so it belongs here rather than in `src/remote/`. What makes it
+ * worth pinning is that the phone decides everything from rows it has only just
+ * read: the session to resume comes out of the conversation's own
+ * `sessionIds`, and whether to replay the thread follows from whether that
+ * resume landed. `smoke:remote` drives the same path through a real browser
+ * against a stub desktop; this is the half that runs in CI.
+ */
+describe('useChatSend: a cold Claude thread, resumed from its stored session', () => {
+  const CLAUDE = {
+    id: 'claude-sonnet',
+    label: 'Sonnet',
+    brand: 'claude',
+    cliCommand: 'claude',
+    shell: 'bash',
+    supportsResume: true
+  } as AgentConfig
+
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+
+  beforeEach(() => {
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    h = setupHarness()
+    h.api.gitHeadSha = vi.fn(async () => 'abc123')
+    h.api.gitDiffNames = vi.fn(async () => [] as string[])
+    h.api.usageActivity = vi.fn()
+    chat = useChatStore()
+    vi.spyOn(chat, 'agentConfigFor').mockReturnValue(CLAUDE)
+    chat.currentConversationId = CONV
+    chat.ensureConvState(CONV)
+    // The thread as it comes back over `/rpc`: messages and a session id, with
+    // no live stream behind either.
+    chat.addMessageTo(CONV, prior('u0', 'user', 'What does the gateway do?'))
+    chat.addMessageTo(CONV, prior('a0', 'agent', 'It serves /rpc and /events.'))
+    h.api.chatGetMessages = vi.fn(async () => [...chat.getMessagesFor(CONV)])
+    const session = chat.getChatSessionFor(CONV)
+    session.sessionIds = { claude: 'sess-desk-1', claudeAgentId: CLAUDE.id }
+  })
+
+  it('asks to resume the session the desktop kept', async () => {
+    // Nothing is running when the phone opens the thread; the session the
+    // start resumes answers alive, so the resume landed.
+    let started = false
+    h.api.claudeStreamIsAlive = vi.fn(async () => started)
+    h.api.claudeStreamStart = vi.fn(async () => {
+      started = true
+      return 'term-1'
+    })
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'Carry on from the phone'))
+
+    expect(h.api.claudeStreamStart).toHaveBeenCalledTimes(1)
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: CONV, resumeSessionId: 'sess-desk-1' })
+    )
+    // Resumed, so the session already holds the thread: sending it again would
+    // duplicate the history rather than restore it.
+    expect(sentPrompt(h)).toBe('Carry on from the phone')
+  })
+
+  it('starts fresh and replays the thread when that resume does not land', async () => {
+    // `isAlive` false after the start is a resume that missed — the session the
+    // desk left behind is gone. Without the replay the agent gets a bare
+    // prompt and the thread is silently lost, which is the failure this whole
+    // row exists for.
+    h.api.claudeStreamIsAlive = vi.fn(async () => false)
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'Carry on from the phone'))
+
+    const starts = (h.api.claudeStreamStart as Mock).mock.calls.map((c) => c[0])
+    expect(starts).toHaveLength(2)
+    expect(starts[0]).toMatchObject({ resumeSessionId: 'sess-desk-1' })
+    expect(starts[1].resumeSessionId).toBeUndefined()
+
+    const prompt = sentPrompt(h)
+    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('What does the gateway do?')
+    expect(prompt).toContain('It serves /rpc and /events.')
+    expect(prompt.endsWith('Carry on from the phone')).toBe(true)
+  })
+})
