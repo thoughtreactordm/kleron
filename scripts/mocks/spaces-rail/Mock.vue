@@ -51,7 +51,7 @@
         </div>
 
         <UButton
-          :label="logoDrop ? 'Logo drop: +8px (tucks on hide)' : 'Logo drop: off'"
+          :label="logoDrop ? 'Logo drop: +6px (vertical only)' : 'Logo drop: off'"
           icon="i-lucide-arrow-down-to-line"
           size="xs"
           :color="logoDrop ? 'primary' : 'neutral'"

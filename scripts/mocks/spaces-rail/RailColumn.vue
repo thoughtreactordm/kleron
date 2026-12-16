@@ -48,9 +48,9 @@
         class="relative z-20 flex h-[2.2rem] shrink-0 items-center bg-canvas"
         :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
       >
-        <!-- Logo cell: aligned to strip width when open; when drop mode is on & strip hides, tucks up to 24px inside the 35.2px bar -->
+        <!-- Logo cell: fixed X position (never jumps horizontally when toggling the strip) -->
         <div
-          class="flex shrink-0 items-center justify-center transition-[width] duration-200"
+          class="flex shrink-0 items-center justify-center"
           :class="[logoCellClass, showGuides && 'ring-1 ring-inset ring-primary/40']"
         >
           <UTooltip
@@ -66,8 +66,8 @@
               @click="stripOpen = !stripOpen"
             >
               <Logo
-                :width="effectiveLogoPx"
-                :height="effectiveLogoPx"
+                :width="logoSize"
+                :height="logoSize"
               />
             </UButton>
           </UTooltip>
@@ -106,157 +106,161 @@
 
       <!-- Below TopMenu: SpacesStrip + Dockview collapsed edge rail + workspace card -->
       <div class="relative flex h-[520px] overflow-hidden bg-canvas">
-        <!-- Real SpacesStrip layout geometry (smooth width collapse, extra top padding when logo drops in) -->
-        <nav
-          v-if="stripOpen"
-          :aria-label="`Spaces (${variant.title})`"
-          class="relative flex shrink-0 flex-col items-center gap-1.5 bg-canvas pb-2 transition-[padding] duration-200"
-          :class="[
-            variant.railWidthClass,
-            isDropped ? 'pt-4' : 'pt-2',
-            showGuides && 'ring-1 ring-inset ring-primary/35'
-          ]"
+        <!-- Real SpacesStrip layout geometry (smooth width collapse matching App.vue) -->
+        <div
+          class="shrink-0 overflow-hidden transition-[width] duration-200"
+          :class="stripOpen ? variant.railWidthClass : 'w-0'"
         >
-          <!-- Hub button with real UTooltip -->
-          <UTooltip
-            text="Hub"
-            :content="{ side: 'right' }"
+          <nav
+            :aria-label="`Spaces (${variant.title})`"
+            class="relative flex h-full flex-col items-center gap-1.5 bg-canvas pb-2 transition-[padding] duration-200"
+            :class="[
+              variant.railWidthClass,
+              isDropped ? 'pt-3.5' : 'pt-2',
+              showGuides && 'ring-1 ring-inset ring-primary/35'
+            ]"
           >
-            <UButton
-              aria-label="Hub"
-              color="neutral"
-              variant="ghost"
-              class="justify-center p-0"
-              :class="variant.spaceButtonClass"
-            >
-              <HubGlyph :class="variant.hubGlyphClass" />
-            </UButton>
-          </UTooltip>
-
-          <div
-            class="my-0.5 border-t border-default"
-            :class="variant.dividerClass"
-            aria-hidden="true"
-          />
-
-          <!-- Pinned spaces -->
-          <div class="flex flex-col items-center gap-1.5">
-            <UChip
-              v-for="space in pinnedSpaces"
-              :key="space.id"
-              :show="space.live && spaceChipStatus(space) !== 'idle'"
-              :color="spaceChipStatus(space) === 'needs-you' ? 'warning' : 'success'"
-              size="sm"
-              position="top-right"
-              inset
-              :ui="{ base: 'ring-0 forced-color-adjust-none' }"
-            >
-              <UTooltip
-                :text="space.name"
-                :content="{ side: 'right' }"
-              >
-                <UButton
-                  :aria-label="space.name"
-                  color="neutral"
-                  variant="ghost"
-                  class="justify-center p-0"
-                  :class="[variant.spaceButtonClass, spaceTileClass(space)]"
-                >
-                  <SpaceMark
-                    :space="space"
-                    :size="variant.spaceMarkSize"
-                  />
-                </UButton>
-              </UTooltip>
-            </UChip>
-          </div>
-
-          <div
-            class="my-0.5 border-t border-default"
-            :class="variant.dividerClass"
-            aria-hidden="true"
-          />
-
-          <!-- Unpinned spaces -->
-          <div class="flex flex-col items-center gap-1.5">
-            <UChip
-              v-for="space in unpinnedSpaces"
-              :key="space.id"
-              :show="false"
-              size="sm"
-              position="top-right"
-              inset
-            >
-              <UTooltip
-                :text="space.name"
-                :content="{ side: 'right' }"
-              >
-                <UButton
-                  :aria-label="space.name"
-                  color="neutral"
-                  variant="ghost"
-                  class="justify-center p-0"
-                  :class="[variant.spaceButtonClass, spaceTileClass(space)]"
-                >
-                  <SpaceMark
-                    :space="space"
-                    :size="variant.spaceMarkSize"
-                  />
-                </UButton>
-              </UTooltip>
-            </UChip>
-          </div>
-
-          <div class="flex-1" />
-
-          <div
-            class="my-0.5 border-t border-default"
-            :class="variant.dividerClass"
-            aria-hidden="true"
-          />
-
-          <!-- Familiar tiles with real FamiliarAvatar, UChip, and interactive hover-peek geometry -->
-          <div class="flex flex-col items-center gap-1.5">
-            <UChip
-              v-for="fam in displayedFamiliars"
-              :key="fam.id"
-              :show="
-                activePeekId !== fam.id && (fam.state === 'working' || fam.state === 'needs-you')
-              "
-              :text="fam.state === 'needs-you' ? fam.askCount : undefined"
-              :color="fam.state === 'needs-you' ? 'warning' : 'success'"
-              :size="fam.state === 'needs-you' ? 'xl' : 'sm'"
-              position="top-right"
-              inset
-              :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+            <!-- Hub button with real UTooltip -->
+            <UTooltip
+              text="Hub"
+              :content="{ side: 'right' }"
             >
               <UButton
-                :aria-label="`${fam.name}, ${fam.doing}`"
+                aria-label="Hub"
                 color="neutral"
                 variant="ghost"
-                class="justify-center p-0 transition-[box-shadow,background-color,opacity]"
-                :class="[
-                  variant.familiarButtonClass,
-                  fam.state === 'asleep' && activePeekId !== fam.id && 'opacity-50',
-                  activePeekId === fam.id && 'bg-default ring-1 ring-primary/50 shadow-sm',
-                  showGuides && 'outline outline-1 outline-dashed outline-warning/50'
-                ]"
-                @pointerenter="hoverPeekId = fam.id"
-                @pointerleave="hoverPeekId = null"
-                @click="pinnedPeekId = pinnedPeekId === fam.id ? null : fam.id"
+                class="justify-center p-0"
+                :class="variant.spaceButtonClass"
               >
-                <FamiliarAvatar
-                  :look="fam.look"
-                  :expression="fam.expression"
-                  :size="variant.avatarSize"
-                  :badge="variant.avatarBadge"
-                  :gaze="variant.avatarGaze"
-                  :seed="`${variant.id}-${fam.id}`"
-                />
+                <HubGlyph :class="variant.hubGlyphClass" />
               </UButton>
-            </UChip>
-          </div>
-        </nav>
+            </UTooltip>
+
+            <div
+              class="my-0.5 border-t border-default"
+              :class="variant.dividerClass"
+              aria-hidden="true"
+            />
+
+            <!-- Pinned spaces -->
+            <div class="flex flex-col items-center gap-1.5">
+              <UChip
+                v-for="space in pinnedSpaces"
+                :key="space.id"
+                :show="space.live && spaceChipStatus(space) !== 'idle'"
+                :color="spaceChipStatus(space) === 'needs-you' ? 'warning' : 'success'"
+                size="sm"
+                position="top-right"
+                inset
+                :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+              >
+                <UTooltip
+                  :text="space.name"
+                  :content="{ side: 'right' }"
+                >
+                  <UButton
+                    :aria-label="space.name"
+                    color="neutral"
+                    variant="ghost"
+                    class="justify-center p-0"
+                    :class="[variant.spaceButtonClass, spaceTileClass(space)]"
+                  >
+                    <SpaceMark
+                      :space="space"
+                      :size="variant.spaceMarkSize"
+                    />
+                  </UButton>
+                </UTooltip>
+              </UChip>
+            </div>
+
+            <div
+              class="my-0.5 border-t border-default"
+              :class="variant.dividerClass"
+              aria-hidden="true"
+            />
+
+            <!-- Unpinned spaces -->
+            <div class="flex flex-col items-center gap-1.5">
+              <UChip
+                v-for="space in unpinnedSpaces"
+                :key="space.id"
+                :show="false"
+                size="sm"
+                position="top-right"
+                inset
+              >
+                <UTooltip
+                  :text="space.name"
+                  :content="{ side: 'right' }"
+                >
+                  <UButton
+                    :aria-label="space.name"
+                    color="neutral"
+                    variant="ghost"
+                    class="justify-center p-0"
+                    :class="[variant.spaceButtonClass, spaceTileClass(space)]"
+                  >
+                    <SpaceMark
+                      :space="space"
+                      :size="variant.spaceMarkSize"
+                    />
+                  </UButton>
+                </UTooltip>
+              </UChip>
+            </div>
+
+            <div class="flex-1" />
+
+            <div
+              class="my-0.5 border-t border-default"
+              :class="variant.dividerClass"
+              aria-hidden="true"
+            />
+
+            <!-- Familiar tiles with real FamiliarAvatar, UChip, and interactive hover-peek geometry -->
+            <div class="flex flex-col items-center gap-1.5">
+              <UChip
+                v-for="fam in displayedFamiliars"
+                :key="fam.id"
+                :show="
+                  activePeekId !== fam.id && (fam.state === 'working' || fam.state === 'needs-you')
+                "
+                :text="fam.state === 'needs-you' ? fam.askCount : undefined"
+                :color="fam.state === 'needs-you' ? 'warning' : 'success'"
+                :size="fam.state === 'needs-you' ? 'xl' : 'sm'"
+                position="top-right"
+                inset
+                :ui="{ base: 'ring-0 forced-color-adjust-none' }"
+              >
+                <UButton
+                  :aria-label="`${fam.name}, ${fam.doing}`"
+                  color="neutral"
+                  variant="ghost"
+                  class="justify-center p-0 transition-[box-shadow,background-color,opacity]"
+                  :class="[
+                    variant.familiarButtonClass,
+                    fam.state === 'asleep' && activePeekId !== fam.id && 'opacity-50',
+                    activePeekId === fam.id && 'bg-default ring-1 ring-primary/50 shadow-sm',
+                    showGuides && 'outline outline-1 outline-dashed outline-warning/50'
+                  ]"
+                  @pointerenter="hoverPeekId = fam.id"
+                  @pointerleave="hoverPeekId = null"
+                  @click="pinnedPeekId = pinnedPeekId === fam.id ? null : fam.id"
+                >
+                  <FamiliarAvatar
+                    :look="fam.look"
+                    :expression="fam.expression"
+                    :size="variant.avatarSize"
+                    :badge="variant.avatarBadge"
+                    :gaze="variant.avatarGaze"
+                    :seed="`${variant.id}-${fam.id}`"
+                  />
+                </UButton>
+              </UChip>
+            </div>
+          </nav>
+        </div>
 
         <!-- Dockview collapsed left edge rail (38px bare strip with vertical tabs) -->
         <aside
@@ -415,28 +419,20 @@ const hoverPeekId = ref<string | null>(null)
 const pinnedPeekId = ref<string | null>(null)
 
 const isDropped = computed(() => props.logoDrop && stripOpen.value)
-const effectiveLogoPx = computed(() => props.logoSize)
 
-/** When dropped, the logo shifts down +8px into the strip top (symmetrical 9.6px margin at 32px).
- *  When the strip is hidden, it smoothly tucks back up into the 35.2px header and scales to 24px. */
+/** Pure vertical +6px settle when open, 0px when hidden — no scale morph, no horizontal shift. */
 const logoTransformStyle = computed(() => {
   if (!props.logoDrop) return undefined
-  if (stripOpen.value) return { transform: 'translateY(8px) scale(1)' }
-  const tuckedScale = Number((24 / props.logoSize).toFixed(3))
-  return { transform: `translateY(0px) scale(${tuckedScale})` }
+  return { transform: stripOpen.value ? 'translateY(6px)' : 'translateY(0px)' }
 })
 
-const logoCellClass = computed(() => {
-  if (props.logoAlignment === 'current') return 'w-9'
-  if (props.logoDrop && !stripOpen.value) return 'w-13'
-  return props.variant.railWidthClass
-})
+const logoCellClass = computed(() =>
+  props.logoAlignment === 'current' ? 'w-9' : props.variant.railWidthClass
+)
 
-const logoCenterPx = computed(() => {
-  if (props.logoAlignment === 'current') return 26
-  if (props.logoDrop && !stripOpen.value) return 26
-  return props.variant.railWidthPx / 2
-})
+const logoCenterPx = computed(() =>
+  props.logoAlignment === 'current' ? 26 : props.variant.railWidthPx / 2
+)
 
 const pinnedSpaces = computed(() => MOCK_SPACES.filter((s) => s.pinned))
 const unpinnedSpaces = computed(() => MOCK_SPACES.filter((s) => !s.pinned))
