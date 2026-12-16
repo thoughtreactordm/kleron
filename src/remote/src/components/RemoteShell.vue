@@ -1,5 +1,16 @@
 <template>
-  <div class="flex flex-col overflow-hidden">
+  <RemoteThread
+    v-if="open"
+    :key="open.id"
+    :conversation-id="open.id"
+    :title="open.title"
+    @back="open = null"
+  />
+
+  <div
+    v-else
+    class="flex flex-col overflow-hidden"
+  >
     <header
       class="flex shrink-0 items-center justify-between gap-2 border-b border-default px-4 py-3"
     >
@@ -17,7 +28,31 @@
       />
     </header>
 
-    <div class="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+    <nav class="flex shrink-0 gap-1 border-b border-default px-2 py-1.5">
+      <UButton
+        v-for="option in TABS"
+        :key="option.id"
+        size="sm"
+        :color="tab === option.id ? 'primary' : 'neutral'"
+        :variant="tab === option.id ? 'subtle' : 'ghost'"
+        :icon="option.icon"
+        class="flex-1 justify-center"
+        @click="tab = option.id"
+      >
+        {{ option.label }}
+      </UButton>
+    </nav>
+
+    <RemoteFamiliars
+      v-if="tab === 'familiars'"
+      class="flex-1 overflow-hidden pb-[env(safe-area-inset-bottom)]"
+      @open-thread="openThread"
+    />
+
+    <div
+      v-else
+      class="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]"
+    >
       <div
         v-if="loading"
         class="flex items-center justify-center py-12"
@@ -58,6 +93,7 @@
           <button
             type="button"
             class="w-full px-4 py-3 text-left hover:bg-elevated"
+            @click="openThread(conversation.id, conversation.title || 'Untitled')"
           >
             <p class="truncate text-sm font-medium">{{ conversation.title || 'Untitled' }}</p>
             <p class="truncate text-xs text-muted">
@@ -86,14 +122,32 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { Conversation } from '@shared/chatDb'
 import type { RemoteSessionInfo } from '@shared/remote/types'
 import { RemoteRefused } from '../shim/ipc'
+import RemoteThread from './RemoteThread.vue'
+import RemoteFamiliars from './RemoteFamiliars.vue'
 
 defineEmits<{ 'sign-out': [] }>()
 
 const conversations = ref<Conversation[]>([])
+/** The thread on screen, or null for the list. A phone shows one at a time. */
+const open = ref<{ id: string; title: string } | null>(null)
+/**
+ * Chats or Familiars. Two tabs and no more: the phone is for picking a thread
+ * back up and answering a Needs you, and D10 reserves the rest to the desk.
+ */
+const tab = ref<'chats' | 'familiars'>('chats')
+
+function openThread(id: string, title: string): void {
+  open.value = { id, title }
+}
 const session = ref<RemoteSessionInfo | null>(null)
 const loadError = ref<string | null>(null)
 const loading = ref(true)
 let stopWatching: (() => void) | null = null
+
+const TABS = [
+  { id: 'chats', label: 'Chats', icon: 'i-lucide-messages-square' },
+  { id: 'familiars', label: 'Familiars', icon: 'i-lucide-sparkles' }
+] as const
 
 const subtitle = computed(() => {
   if (!session.value) return 'Connected'

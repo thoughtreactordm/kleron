@@ -39,6 +39,113 @@ const MIME = {
 const calls = []
 let pushFrame = null
 
+const NOW = Date.now()
+const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
+
+const AVATAR = { species: 'fox', color: 'amber', eye: 'amber', tone: 'soft' }
+const SCOUT = { id: 'scout', name: 'Scout', avatar: AVATAR }
+const ASK = {
+  id: 'ask-1',
+  ask: { kind: 'tool', question: 'Run the migration?' },
+  familiar: SCOUT,
+  spaceId: null,
+  label: 'Run the migration?',
+  job: null,
+  options: [],
+  createdAt: NOW - 120_000
+}
+
+/** Enough of a desktop for a thread to open: a conversation and two messages. */
+function reply(channel, args) {
+  switch (channel) {
+    case 'chat:listConversations':
+      return [CONVERSATION]
+    case 'chat:getConversation':
+      return { ...CONVERSATION, cwd: null, sessionIds: null, pinned: false, agentIcon: '' }
+    case 'chat:getMessages':
+      return {
+        messages: [
+          {
+            id: 'm1',
+            conversationId: args[0],
+            role: 'user',
+            content: 'What does the gateway do?',
+            timestamp: new Date(NOW - 60_000).toISOString(),
+            sortOrder: 0,
+            // `parts` is never null out of the real DB (`toRuntimeMessage`
+            // reads `.length` straight off it), so the stub matches that.
+            parts: []
+          },
+          {
+            id: 'm2',
+            conversationId: args[0],
+            role: 'assistant',
+            content: 'It serves `/rpc` and `/events` to a paired device.',
+            timestamp: new Date(NOW - 30_000).toISOString(),
+            sortOrder: 1,
+            parts: []
+          }
+        ],
+        hasMore: false
+      }
+    case 'settings:getAll':
+      return { 'appearance.colorMode': 'dark' }
+    case 'claudeStream:isAlive':
+      return false
+    // Both are allowlisted and both return arrays on a real desktop; a `null`
+    // here makes the stores that read them throw, which is the stub's fault
+    // rather than the client's.
+    case 'chat:listSubagentRuns':
+    case 'chat:listAgentRuns':
+      return []
+    case 'wiki:getIndex':
+      return { entries: [] }
+    // The Familiars tab reads the squad through the renderer's own store, so
+    // the stub answers every read that store makes (§3.6).
+    case 'squad:list':
+      return { familiars: [{ ...SCOUT, builtIn: true }], broken: [], removedBuiltIns: [] }
+    case 'squad:asks':
+      return [ASK]
+    case 'squad:status':
+      return [
+        {
+          familiar: 'scout',
+          state: 'needs-you',
+          asks: [{ id: ASK.id, label: ASK.label, createdAt: ASK.createdAt }],
+          job: {
+            id: 'j1',
+            title: 'Port the importer',
+            spaceId: null,
+            chatId: 'c1',
+            startedAt: NOW
+          },
+          nextUp: [],
+          tally: { doneToday: 0, inReview: 0, nextUp: 0 },
+          waitReason: null,
+          paused: false,
+          squadPaused: false,
+          lastFinishedAt: null
+        }
+      ]
+    case 'squad:summary':
+      return null
+    case 'squad:list-parked':
+      return []
+    case 'squad:act-ask':
+      return { ok: true }
+    default:
+      return null
+  }
+}
+
+/**
+ * Channels a real gateway refuses but the renderer's stores still call. Refusing
+ * them here is the point: it proves the client degrades the way the desktop code
+ * already expects (each of these is caught at its call site) rather than only
+ * working against a stub that answers everything.
+ */
+const REFUSED = new Set(['squad:avatar-renders', 'space:get', 'fs:readFile'])
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   // The client runs on its own origin in the shipped app (D4), so the stub has
@@ -70,12 +177,17 @@ const server = createServer(async (req, res) => {
       req.on('end', () => done(JSON.parse(text)))
     })
     calls.push(`${body.kind}:${body.channel}`)
-    const result =
-      body.channel === 'chat:listConversations'
-        ? [{ id: 'c1', title: 'Hello from the desktop', updatedAt: Date.now() }]
-        : body.channel === 'settings:getAll'
-          ? { 'appearance.colorMode': 'dark' }
-          : null
+    if (REFUSED.has(body.channel)) {
+      res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
+      return res.end(
+        JSON.stringify({
+          ok: false,
+          error: `${body.channel} is not available remotely`,
+          code: 'forbidden'
+        })
+      )
+    }
+    const result = reply(body.channel, body.args)
     res.writeHead(200, { 'Content-Type': 'application/json', ...cors })
     return res.end(JSON.stringify({ ok: true, result }))
   }
@@ -108,7 +220,10 @@ const browser = await chromium.launch({
 })
 const page = await browser.newPage({ viewport: { width: 412, height: 915 } })
 const pageErrors = []
-page.on('pageerror', (err) => pageErrors.push(err.message))
+page.on('pageerror', (err) => pageErrors.push(`${err.message}\n${err.stack ?? ''}`))
+if (process.env.SMOKE_VERBOSE) {
+  page.on('console', (m) => console.log(`  [page:${m.type()}]`, m.text().slice(0, 300)))
+}
 
 try {
   await page.goto(base, { waitUntil: 'networkidle' })
@@ -155,6 +270,44 @@ try {
   check('an SSE frame reaches a renderer subscription', frame === 'heard:hub', frame)
 
   check('the theme was read from the desktop', calls.includes('invoke:settings:getAll'))
+
+  // The thread view mounts the renderer's own ChatMessageList. This is the
+  // check that says whether finding 1 holds past a list of titles.
+  await page.getByText('Hello from the desktop').click()
+  await page.waitForSelector('text=What does the gateway do?', { timeout: 20_000 })
+  check("the renderer's transcript renders a thread", true)
+  check(
+    'the thread hydrated over /rpc',
+    calls.includes('invoke:chat:getMessages'),
+    calls.join(', ')
+  )
+  await page.screenshot({
+    path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/thread.png` : undefined
+  })
+
+  // Familiars: the half of the feature the spec says justifies it (D10). A
+  // Needs you has to render, and answering it has to reach `squad:act-ask`.
+  await page.getByRole('button', { name: 'Back to chats' }).click()
+  await page.getByRole('button', { name: 'Familiars' }).click()
+  await page.waitForSelector('text=Run the migration?', { timeout: 20_000 })
+  check('a Needs you renders on the Familiars tab', true)
+
+  await page.getByRole('button', { name: 'Do it' }).click()
+  await page.waitForTimeout(500)
+  check(
+    'answering a Needs you reaches squad:act-ask',
+    calls.includes('invoke:squad:act-ask'),
+    calls.filter((c) => c.includes('squad')).join(', ')
+  )
+  check(
+    'a refused channel degrades instead of breaking the screen',
+    calls.includes('invoke:squad:avatar-renders'),
+    'squad:avatar-renders answered 403'
+  )
+  await page.screenshot({
+    path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/familiars.png` : undefined
+  })
+
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join('; '))
 } finally {
   await browser.close()
