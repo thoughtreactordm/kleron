@@ -67,6 +67,40 @@ describe('pairing codes', () => {
     expect('error' in result ? null : result.device.scope).toBe('control')
   })
 
+  it('is six digits, so it can be typed on a phone', () => {
+    for (let i = 0; i < 50; i++) {
+      expect(store.createPairingCode('read').code).toMatch(/^\d{6}$/)
+    }
+  })
+
+  it('redeems with the space or dash a person types between the halves', () => {
+    const { code } = store.createPairingCode('read')
+    const spaced = `${code.slice(0, 3)} ${code.slice(3)}`
+    expect(store.redeem(spaced, 'Pixel', null)).not.toHaveProperty('error')
+    const next = store.createPairingCode('read')
+    const dashed = `${next.code.slice(0, 3)}-${next.code.slice(3)}`
+    expect(store.redeem(dashed, 'Pixel 2', null)).not.toHaveProperty('error')
+  })
+
+  it('closes the window on lockout, so guesses never carry over to a later code', () => {
+    // Six digits are safe only because guessing is capped per code: five
+    // misses spend the code itself, not just the next five minutes.
+    vi.useFakeTimers()
+    const { code } = store.createPairingCode('read')
+    for (let i = 0; i < 5; i++) store.redeem('xxxxxx', 'Attacker', null)
+    expect(store.pairingPending()).toBe(false)
+    vi.advanceTimersByTime(5 * 60 * 1000 + 1)
+    const refused = store.redeem(code, 'Pixel', null)
+    expect((refused as { error: string }).error).toMatch(/No pairing is open/)
+  })
+
+  it('never reissues the code it replaces', () => {
+    const first = store.createPairingCode('read')
+    for (let i = 0; i < 20; i++) {
+      expect(store.createPairingCode('read').code).not.toBe(first.code)
+    }
+  })
+
   it('cancelling closes the window', () => {
     const { code } = store.createPairingCode('read')
     store.cancelPairing()

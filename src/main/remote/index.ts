@@ -21,7 +21,8 @@ import { getLivePmRoots, getLiveRoots, getPmRoot } from '../services/projectStat
 import { store } from '../store'
 import { RemoteGateway, type RemoteHost } from './RemoteGateway'
 import { appendRemoteAudit } from './audit'
-import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
+import { pairingUrl, tailnetHost } from './tailnet'
+import type { RemoteGatewayStatus, RemotePairingStart, RemoteScope } from '@shared/remote/types'
 
 /**
  * The desktop side of the gateway's seam — the only place the two meet.
@@ -216,9 +217,14 @@ export async function stopRemoteGateway(reason: string): Promise<void> {
 
 // ── Actions the desktop UI takes ───────────────────────────────────────────
 
-export function startRemotePairing(scope: RemoteScope): { code: string; expiresAt: number } {
+export async function startRemotePairing(scope: RemoteScope): Promise<RemotePairingStart> {
   const pending = instance().deviceStore().createPairingCode(scope)
-  return { code: pending.code, expiresAt: pending.expiresAt }
+  const host = await tailnetHost()
+  return {
+    code: pending.code,
+    expiresAt: pending.expiresAt,
+    pairUrl: host ? pairingUrl(host, pending.code) : null
+  }
 }
 
 export function cancelRemotePairing(): void {

@@ -50,6 +50,19 @@ export interface RemotePairingCode {
   expiresAt: number
 }
 
+/** What Settings → Remote shows when pairing opens. */
+export interface RemotePairingStart {
+  /** Six digits, typed on the phone when the QR isn't scanned. */
+  code: string
+  expiresAt: number
+  /**
+   * The URL the QR encodes: the client at this machine's tailnet name, code in
+   * the fragment. Null when the tailnet name can't be read, and Settings shows
+   * only the code.
+   */
+  pairUrl: string | null
+}
+
 /** `POST /pair` request body. */
 export interface RemotePairRequest {
   code: string

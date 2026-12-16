@@ -6,7 +6,7 @@
  * bearer token is kept, so the file is not a secret and needs no
  * `SecretsService`: a reader learns which devices exist, not how to be one.
  */
-import { createHash, randomBytes, timingSafeEqual } from 'crypto'
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { app } from 'electron'
@@ -22,6 +22,16 @@ const PAIRING_TTL_MS = 2 * 60 * 1000
 /** Wrong codes allowed before pairing is locked, and for how long. */
 const PAIRING_MAX_FAILURES = 5
 const PAIRING_LOCKOUT_MS = 5 * 60 * 1000
+/** Digits in a pairing code: short enough to type on a phone without a QR. */
+export const PAIRING_CODE_DIGITS = 6
+
+/**
+ * A pairing code as typed: digits only, so `123 456` and `123-456` redeem the
+ * same as `123456`. Anything that isn't exactly six digits is just a wrong code.
+ */
+export function normalisePairingCode(input: string): string {
+  return input.replace(/[\s-]/g, '')
+}
 
 function devicesPath(): string {
   return join(app.getPath('userData'), 'remote', 'devices.json')
@@ -89,13 +99,20 @@ export class RemoteDeviceStore {
   /**
    * Open a pairing window. Replaces any code already pending, so the QR on
    * screen is always the only one that works.
+   *
+   * Six digits, not 128 bits (§3.2, amended): the code is typed on a phone when
+   * the QR isn't scanned. That is safe because guessing is capped rather than
+   * the space being large — the code works once, lives two minutes, and five
+   * wrong attempts close the window outright (see `redeem`), so a tailnet peer
+   * gets five guesses in a million per code the owner opens.
    */
   createPairingCode(scope: RemoteScope): RemotePairingCode {
-    this.pending = {
-      code: randomBytes(16).toString('hex'), // 128 bits (§3.2)
-      scope,
-      expiresAt: Date.now() + PAIRING_TTL_MS
-    }
+    const previous = this.pending?.code
+    let code: string
+    do {
+      code = String(randomInt(0, 10 ** PAIRING_CODE_DIGITS)).padStart(PAIRING_CODE_DIGITS, '0')
+    } while (code === previous) // a replaced code must stop working
+    this.pending = { code, scope, expiresAt: Date.now() + PAIRING_TTL_MS }
     return this.pending
   }
 
@@ -128,11 +145,15 @@ export class RemoteDeviceStore {
       return { error: 'No pairing is open. Start pairing on the desktop and scan again.' }
     }
     // Constant-time: the code is the secret here.
-    if (!hashesEqual(hashToken(code), hashToken(pending.code))) {
+    if (!hashesEqual(hashToken(normalisePairingCode(code)), hashToken(pending.code))) {
       this.failures += 1
       if (this.failures >= PAIRING_MAX_FAILURES) {
+        // Closing the window, not just pausing it, is what makes a six-digit
+        // code safe: the lockout outlasts the code anyway, and the owner has
+        // to start pairing again, so the guesses never carry over to a new code.
         this.failures = 0
         this.lockedUntil = now + PAIRING_LOCKOUT_MS
+        this.pending = null
       }
       return { error: 'That pairing code is not valid.' }
     }

@@ -99,13 +99,32 @@
 
       <div
         v-if="pairingCode"
-        class="mb-4 space-y-2 rounded-lg border border-default p-4 text-center"
+        class="mb-4 flex flex-col items-center gap-2 rounded-lg border border-default p-4 text-center"
       >
         <p class="text-sm text-muted">
-          Scan this on the phone, or open the gateway and enter the code. It is good for two minutes
-          and works once.
+          {{
+            pairUrl
+              ? 'Scan with the phone’s camera, or open the client and enter the code.'
+              : 'Open the client on the phone and enter the code.'
+          }}
+          It is good for two minutes and works once.
         </p>
-        <code class="block font-mono text-lg tracking-widest">{{ pairingCode }}</code>
+        <canvas
+          v-if="pairUrl"
+          ref="qrCanvas"
+          class="rounded-lg"
+          :aria-label="`QR code for ${pairUrl}`"
+        />
+        <code class="block font-mono text-2xl tracking-widest">{{
+          formatPairingCode(pairingCode)
+        }}</code>
+        <p
+          v-if="!pairUrl"
+          class="text-xs text-muted"
+        >
+          No QR: Kleron couldn't read this machine's tailnet name from the
+          <code>tailscale</code> CLI.
+        </p>
         <UButton
           size="xs"
           color="neutral"
@@ -169,9 +188,11 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
+import { drawQrCode } from '@renderer/utils/qrCode'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import type { RemoteDeviceSummary, RemoteGatewayStatus } from '@shared/remote/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -188,6 +209,8 @@ const remotePinTailnetUser = settingModel('remote.pinTailnetUser')
 
 const status = ref<RemoteGatewayStatus | null>(null)
 const pairingCode = ref<string | null>(null)
+const pairUrl = ref<string | null>(null)
+const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const pairing = ref(false)
 let codeExpiry: ReturnType<typeof setTimeout> | null = null
 let unsubscribe: (() => void) | null = null
@@ -222,18 +245,41 @@ watch([remoteEnabled, remotePort], () => {
   void refresh()
 })
 
+/** `123456` → `123 456`: easier to read off a screen. The gateway ignores the space. */
+function formatPairingCode(code: string): string {
+  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code
+}
+
+// Redrawn on a new code, and on a colour-mode flip so the ink stays readable.
+watch([pairUrl, resolvedColorMode], async ([url]) => {
+  if (!url) return
+  await nextTick()
+  if (!qrCanvas.value) return
+  try {
+    await drawQrCode(qrCanvas.value, url)
+  } catch (err) {
+    notifyError({
+      title: 'Could not draw the pairing QR code',
+      error: err,
+      description: 'Enter the code on the phone instead.'
+    })
+  }
+})
+
 async function startPairing(): Promise<void> {
   pairing.value = true
   try {
     // Read scope: a new device gets the narrower one, and widening it is a
     // deliberate re-pair. The spec's D11 defaults to control; this is stricter
     // on purpose until the pairing modal can show the choice properly (R0-3).
-    const { code, expiresAt } = await window.api.remoteStartPairing('read')
+    const { code, expiresAt, pairUrl: url } = await window.api.remoteStartPairing('read')
     pairingCode.value = code
+    pairUrl.value = url
     if (codeExpiry) clearTimeout(codeExpiry)
     codeExpiry = setTimeout(
       () => {
         pairingCode.value = null
+        pairUrl.value = null
       },
       Math.max(0, expiresAt - Date.now())
     )
@@ -251,6 +297,7 @@ async function startPairing(): Promise<void> {
 
 async function cancelPairing(): Promise<void> {
   pairingCode.value = null
+  pairUrl.value = null
   if (codeExpiry) clearTimeout(codeExpiry)
   try {
     await window.api.remoteCancelPairing()
