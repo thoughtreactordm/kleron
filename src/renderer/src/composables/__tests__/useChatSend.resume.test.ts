@@ -259,8 +259,37 @@ describe('useChatSend: a cold Claude thread, resumed from its stored session', (
     supportsResume: true
   } as AgentConfig
 
+  // The thread as the desktop's database holds it. Nothing is seeded into the
+  // store: the conversation starts genuinely absent, and every test below
+  // hydrates it the way `RemoteThread` does on mount, so the rows the send
+  // decides from are rows that came back from a read.
+  const DESK_MESSAGES = [
+    {
+      id: 'm1',
+      conversationId: CONV,
+      role: 'user',
+      content: 'What does the gateway do?',
+      timestamp: '2026-11-10T00:00:00Z',
+      sortOrder: 0,
+      parts: []
+    },
+    {
+      id: 'm2',
+      conversationId: CONV,
+      // `ChatMessageRole` is user | agent | system — the database has no
+      // 'assistant', so a fixture using it is replayed as neither side's turn.
+      role: 'agent',
+      content: 'It serves /rpc and /events.',
+      timestamp: '2026-11-10T00:01:00Z',
+      sortOrder: 1,
+      parts: []
+    }
+  ]
+
   let h: ApiMock
   let chat: ReturnType<typeof useChatStore>
+  /** The desktop's rows, which a send appends to as the real handler does. */
+  let stored: Record<string, unknown>[]
 
   beforeEach(() => {
     vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
@@ -268,20 +297,55 @@ describe('useChatSend: a cold Claude thread, resumed from its stored session', (
     h.api.gitHeadSha = vi.fn(async () => 'abc123')
     h.api.gitDiffNames = vi.fn(async () => [] as string[])
     h.api.usageActivity = vi.fn()
+    stored = DESK_MESSAGES.map((m) => ({ ...m }))
+    // A paged read for the hydrate, the legacy array for the context injection,
+    // exactly as the real handler answers them.
+    h.api.chatGetMessages = vi.fn(async (_id: string, options?: unknown) =>
+      options ? { messages: [...stored], hasMore: false } : [...stored]
+    ) as ApiMock['api']['chatGetMessages']
+    // Stored, not just acknowledged. The injection re-reads the thread from the
+    // database and `historyBeforeCurrentTurn` cuts at the last user row, so a
+    // fixture that forgets this turn replays nothing — which is how a bare
+    // prompt passed for a replay in the first place.
+    h.api.chatAddMessage = vi.fn(async (conversationId: string, input: ChatMessage) => {
+      const row = { ...input, conversationId, sortOrder: stored.length }
+      stored.push(row)
+      return row
+    }) as ApiMock['api']['chatAddMessage']
+    h.api.chatGetConversation = vi.fn(async () => ({
+      id: CONV,
+      title: 'Hello from the desktop',
+      cwd: null,
+      sessionIds: { claude: 'sess-desk-1', claudeAgentId: CLAUDE.id }
+    })) as ApiMock['api']['chatGetConversation']
     chat = useChatStore()
     vi.spyOn(chat, 'agentConfigFor').mockReturnValue(CLAUDE)
     chat.currentConversationId = CONV
-    chat.ensureConvState(CONV)
-    // The thread as it comes back over `/rpc`: messages and a session id, with
-    // no live stream behind either.
-    chat.addMessageTo(CONV, prior('u0', 'user', 'What does the gateway do?'))
-    chat.addMessageTo(CONV, prior('a0', 'agent', 'It serves /rpc and /events.'))
-    h.api.chatGetMessages = vi.fn(async () => [...chat.getMessagesFor(CONV)])
-    const session = chat.getChatSessionFor(CONV)
-    session.sessionIds = { claude: 'sess-desk-1', claudeAgentId: CLAUDE.id }
+  })
+
+  /** What the thread view does on mount, before the composer can be used. */
+  async function openThread(): Promise<void> {
+    await chat.hydrateConversation(CONV)
+  }
+
+  it('reads the thread and its session out of the desktop on open', async () => {
+    // The "hydrate it first" half: the conversation is not in memory at all, so
+    // the transcript and the session to resume both have to come from the
+    // desktop before anything can be sent.
+    expect(chat.getMessagesFor(CONV)).toHaveLength(0)
+
+    await openThread()
+
+    expect(h.api.chatGetMessages).toHaveBeenCalledWith(CONV, expect.objectContaining({ limit: 50 }))
+    expect(chat.getMessagesFor(CONV).map((m) => m.content)).toEqual([
+      'What does the gateway do?',
+      'It serves /rpc and /events.'
+    ])
+    expect(chat.getChatSessionFor(CONV).sessionIds).toMatchObject({ claude: 'sess-desk-1' })
   })
 
   it('asks to resume the session the desktop kept', async () => {
+    await openThread()
     // Nothing is running when the phone opens the thread; the session the
     // start resumes answers alive, so the resume landed.
     let started = false
@@ -307,6 +371,7 @@ describe('useChatSend: a cold Claude thread, resumed from its stored session', (
     // desk left behind is gone. Without the replay the agent gets a bare
     // prompt and the thread is silently lost, which is the failure this whole
     // row exists for.
+    await openThread()
     h.api.claudeStreamIsAlive = vi.fn(async () => false)
 
     await useChatSend().sendMessage(CONV, queued('u1', 'Carry on from the phone'))

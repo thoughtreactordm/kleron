@@ -64,7 +64,10 @@ const MESSAGES = [
   {
     id: 'm2',
     conversationId: 'c1',
-    role: 'assistant',
+    // `ChatMessageRole` is user | agent | system (`src/shared/chat.ts`); an
+    // 'assistant' row is not what the real database holds, and the history
+    // replay below would skip it.
+    role: 'agent',
     content: 'It serves `/rpc` and `/events` to a paired device.',
     timestamp: new Date(NOW - 30_000).toISOString(),
     sortOrder: 1,
@@ -445,7 +448,8 @@ try {
       'a resume that did not land replays the hydrated history',
       starts.length === 2 &&
         starts[1]?.resumeSessionId === undefined &&
-        sent.at(-1)?.includes('What does the gateway do?'),
+        sent.at(-1)?.includes('What does the gateway do?') &&
+        sent.at(-1)?.includes('It serves `/rpc` and `/events` to a paired device.'),
       `${starts.length} start(s), prompt ${JSON.stringify(sent.at(-1)?.slice(0, 80) ?? null)}`
     )
   }
