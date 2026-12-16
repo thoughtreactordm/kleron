@@ -1,0 +1,92 @@
+/**
+ * Wire types shared by the remote gateway (`src/main/remote/`) and the remote
+ * client (`src/remote/`) — spec-kleron-remote §3.4, D12.
+ *
+ * This module stays free of `electron` and of any renderer import so both ends
+ * (and the tests) can load it.
+ */
+import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '../ipc/contract'
+
+/** What a paired device may do. `control` is a superset of `read` (D11). */
+export type RemoteScope = 'read' | 'control'
+
+/** A paired device, as stored in `userData/remote/devices.json`. */
+export interface RemoteDevice {
+  id: string
+  name: string
+  scope: RemoteScope
+  /** SHA-256 of the bearer token. The token itself is never stored (D11). */
+  tokenHash: string
+  createdAt: number
+  lastSeenAt: number | null
+  /** The `Tailscale-User-Login` seen at pairing, when Serve supplied one. */
+  tailnetLogin: string | null
+}
+
+/** `RemoteDevice` without its secret, for the desktop's device list. */
+export type RemoteDeviceSummary = Omit<RemoteDevice, 'tokenHash'>
+
+/** A pending pairing code: single use, short lived (§3.2). */
+export interface RemotePairingCode {
+  code: string
+  scope: RemoteScope
+  expiresAt: number
+}
+
+/** `POST /pair` request body. */
+export interface RemotePairRequest {
+  code: string
+  deviceName: string
+}
+
+/** `POST /pair` response. The token is returned once and never again (D11). */
+export interface RemotePairResponse {
+  token: string
+  device: RemoteDeviceSummary
+}
+
+/** `POST /rpc` request body: one `invoke` or one `send` (§3.3). */
+export interface RemoteRpcRequest {
+  kind: 'invoke' | 'send'
+  channel: IpcInvokeChannel | IpcSendChannel
+  args: unknown[]
+}
+
+/** `POST /rpc` response. `ok: false` carries a message fit for a toast. */
+export type RemoteRpcResponse =
+  { ok: true; result: unknown } | { ok: false; error: string; code: RemoteRpcErrorCode }
+
+/**
+ * Why an RPC failed. `forbidden` means the allowlist or the device's scope
+ * refused the channel (D15); `failed` means the handler itself threw.
+ */
+export type RemoteRpcErrorCode = 'forbidden' | 'unknown-channel' | 'failed' | 'no-handler'
+
+/** One `GET /events` frame: a main → renderer push, forwarded (D8). */
+export interface RemoteEventFrame {
+  /** Monotonic per-connection, so a reconnect can replay with `Last-Event-ID`. */
+  seq: number
+  channel: IpcEventChannel
+  args: unknown[]
+}
+
+/** `GET /session`: what the client needs to render its header. */
+export interface RemoteSessionInfo {
+  device: RemoteDeviceSummary
+  desktopName: string
+  appVersion: string
+  /** The PM root currently open on the desktop (D13), by name only. */
+  projectName: string | null
+  /** False when no Kleron window is open; reads still work (§3.3). */
+  windowOpen: boolean
+}
+
+/** The gateway's own state, for Settings → Remote. */
+export interface RemoteGatewayStatus {
+  running: boolean
+  port: number | null
+  /** Set when the gateway refused to start or stopped itself (e.g. D2). */
+  error: string | null
+  devices: RemoteDeviceSummary[]
+  connectedDeviceIds: string[]
+}
