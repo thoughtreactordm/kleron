@@ -66,6 +66,7 @@ import {
   type PermissionDecision,
   type ToolGate
 } from '../../../shared/permissions'
+import { createRepeatCollapser, type RepeatCollapser } from '../../../shared/diagnostics'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { initialStallState, planStallResponse, type StallState } from './stallWatchdog'
 import type { AcpExit, AcpProcess } from './acpProcess'
@@ -218,6 +219,8 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
   /** The mode steer this session last saw; reset when a new session starts. */
   modeSteerSent: string | undefined
   startedEmitted: boolean
+  /** Per-conversation stderr repeat collapser (WS31-2): isolated across chats and restarts. */
+  stderrCollapse: RepeatCollapser
   startedAt: number
 }
 
@@ -233,6 +236,21 @@ function bump(map: Map<string, number>, key: string): void {
 }
 
 const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Normalize an ACP stderr line into a collapse key (WS31-2): strip leading
+ * ISO/bracketed timestamps and PID prefixes so timestamped repeat floods still
+ * collapse, then bound the key length at 200 chars.
+ */
+export function normalizeStderrCollapseKey(line: string): string {
+  return line
+    .replace(
+      /^\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*/i,
+      ''
+    )
+    .replace(/^(?:\[(?:pid[=:\s]*)?\d+\]|pid[=:\s]*\d+)\s*/i, '')
+    .slice(0, 200)
+}
 
 export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private sessions = new SessionRegistry<AcpEntry<P>>()
@@ -326,6 +344,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       dead: false,
       startedEmitted: false,
       idle: this.idleTimerFor(conversationId),
+      // One collapser per conversation entry (WS31-2): bounded by maxKeys
+      // eviction, isolated across concurrent conversations, and reset fresh
+      // on stop/restart. 60s matches house precedents.
+      stderrCollapse: createRepeatCollapser(60_000),
       startedAt: Date.now()
     }
     this.sessions.set(conversationId, entry)
@@ -437,6 +459,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
     this.sessions.delete(conversationId)
+    this.flushStderrRepeats(entry)
     this.log('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.dead = true
     entry.idle.clear()
@@ -574,7 +597,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const { conversationId } = entry
     const proc = await this.deps.spawn(
       entry.cwd,
-      (line) => this.log('stderr', conversationId, { line }),
+      (line) => {
+        // Collapse repeats per conversation (e.g. Muse's per-tool-batch
+        // host-notification complaints): first line reports, repeats within
+        // the window are held and surface as `repeats` on the next report or
+        // on link-down/stop flush. Leading ISO timestamps and PID prefixes are
+        // stripped from the key so timestamped floods still collapse.
+        const key = normalizeStderrCollapseKey(line)
+        const { report, repeats } = entry.stderrCollapse(key, Date.now())
+        if (report) this.log('stderr', conversationId, repeats > 0 ? { line, repeats } : { line })
+      },
       conversationId
     )
     // Stopped while an async spawn was setting up: nothing will reap this child.
@@ -1160,6 +1192,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return false
   }
 
+  /** Flush any held stderr repeat counts before a link/conversation disappears (WS31-2). */
+  private flushStderrRepeats(entry: AcpEntry<P>): void {
+    for (const { key, repeats } of entry.stderrCollapse.flush()) {
+      this.log('stderr', entry.conversationId, { line: key, repeats, flushed: true })
+    }
+  }
+
   /** Close preserved background cards as abandoned (WS31-13): the work died with the link. */
   private abandonBackgroundCalls(entry: AcpEntry<P>): void {
     const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
@@ -1192,6 +1231,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   private onLinkDown(entry: AcpEntry<P>, link: AcpLink<P>, exit: AcpExit | null): void {
     if (entry.link === link) entry.link = null
+    this.flushStderrRepeats(entry)
     this.log('link-down', entry.conversationId, {
       expected: link.closing,
       code: exit?.code,
