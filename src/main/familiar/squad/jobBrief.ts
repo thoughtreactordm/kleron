@@ -9,6 +9,10 @@ import {
   type Job,
   type SquadMemoryEntry
 } from '../../../shared/familiar/squad'
+import {
+  FAMILIAR_LIBRARY_INDEX_CAP,
+  type FamiliarLibraryIndex
+} from '../../../shared/familiar/library'
 
 /** Where a hand-off card came from (R34): who filed it, from what, and where that job had got to. */
 export interface JobOrigin {
@@ -287,12 +291,49 @@ function cutLine(cut: number): string[] {
   return ['', `${cut} more ${notes} but didn't fit here.`]
 }
 
-/** A job's memory: its matched entries, and its own notes long unused. */
+/** A job's memory: its matched entries, its own notes long unused, and its Library index. */
 export interface JobMemory {
   /** The entries the job matched (`matchMemory`), in brief order. */
   matched: readonly SquadMemoryEntry[]
   /** The Familiar's own notes unused for {@link MEMORY_UNUSED_JOBS} or more of its jobs. */
   unused: readonly SquadMemoryEntry[]
+  /** Compact index of docs & artifacts the Familiar manages (FP4 §6.3). */
+  library?: FamiliarLibraryIndex
+  /** Optional space id → display name resolver for space-scoped Library entries. */
+  spaceName?: (spaceId: string) => string
+}
+
+/**
+ * Compact `## Your Library (N items)` section (spec-familiar-polish-2 §6.3):
+ * lists title and key only for the top 15 pinned/recent items so a Familiar
+ * updates existing docs in place instead of creating duplicates.
+ */
+export function libraryIndexSection(
+  library: FamiliarLibraryIndex | undefined,
+  spaceName?: (spaceId: string) => string
+): string[] {
+  if (!library || library.total === 0 || library.items.length === 0) return []
+  const shown = library.items.slice(0, FAMILIAR_LIBRARY_INDEX_CAP)
+  const noun = library.total === 1 ? 'item' : 'items'
+  const lines = shown.map((item) => {
+    const pin = item.pinned ? '★ ' : ''
+    const where =
+      item.scope === 'space' && item.spaceId
+        ? `${spaceName ? spaceName(item.spaceId) : item.spaceId} · `
+        : 'personal · '
+    return `- ${pin}${item.title} (\`${item.refKey}\` · ${where}${item.kind})`
+  })
+  const more = library.total - shown.length
+  return [
+    `## Your Library (${library.total} ${noun})`,
+    '',
+    'Docs and artifacts you manage. Pass an existing `refKey` to `kleron_familiar_library_save` to update it in place instead of creating a duplicate.',
+    '',
+    ...lines,
+    ...(more > 0
+      ? ['', `(+${more} more — call \`kleron_familiar_library_list\` to browse all)`]
+      : [])
+  ]
 }
 
 /** The brief's Memory section (U25): nothing when nothing matched. */
@@ -342,12 +383,15 @@ function nudgeSection(unused: readonly SquadMemoryEntry[]): string[] {
 }
 
 /**
- * The brief with its memory (U25) and the end-of-job nudge (U24, U26): the
- * Memory section goes before "How this job runs", the nudge at the end.
+ * The brief with its memory (U25), Library index (FP4 §6.3), and the end-of-job
+ * nudge (U24, U26): Memory and Your Library go before "How this job runs", the
+ * nudge at the end.
  */
 export function withMemory(brief: string, memory: JobMemory): string {
+  const withMem = withSection(brief, memorySection(memory.matched))
+  const withLib = withSection(withMem, libraryIndexSection(memory.library, memory.spaceName))
   const nudge = ['', ...nudgeSection(memory.unused)].join('\n')
-  return withSection(brief, memorySection(memory.matched)) + '\n' + nudge
+  return withLib + '\n' + nudge
 }
 
 /**

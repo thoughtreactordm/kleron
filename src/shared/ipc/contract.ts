@@ -89,6 +89,18 @@ import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
 import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
 import type {
+  FamiliarLibraryClaimInput,
+  FamiliarLibraryItem,
+  FamiliarLibraryListFilter,
+  FamiliarLibraryPinInput,
+  FamiliarLibraryPromoteInput,
+  FamiliarLibraryReadResult,
+  FamiliarLibraryRemoveInput,
+  FamiliarLibraryRemoveResult,
+  FamiliarLibrarySaveInput,
+  FamiliarLibrarySaveResult
+} from '../familiar/library'
+import type {
   FamiliarChange,
   FamiliarDraftCheck,
   FamiliarLoginItem,
@@ -604,6 +616,13 @@ export interface IpcInvokeMap {
   'squad:memory': () => SquadMemoryItem[]
 
   'squad:forget-memory': (input: { id: string; scope: SquadMemoryScope }) => void
+  'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
+  'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
+  'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult
+  'squad:library-claim': (input: FamiliarLibraryClaimInput) => FamiliarLibraryItem
+  'squad:library-pin': (input: FamiliarLibraryPinInput) => FamiliarLibraryItem
+  'squad:library-promote': (input: FamiliarLibraryPromoteInput) => FamiliarLibraryItem
+  'squad:library-remove': (input: FamiliarLibraryRemoveInput) => FamiliarLibraryRemoveResult
   'squad:jobs': (familiar: string) => Job[]
   'squad:route-message': (text: string) => SquadMessageRoute
 

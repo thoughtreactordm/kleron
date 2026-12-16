@@ -32,6 +32,7 @@ import type {
 } from '../../kleron-tools/hub'
 import type { BriefAttention } from './crossSpaceBrief'
 import type { LandResult } from './landJob'
+import type { FamiliarLibraryService } from './FamiliarLibraryService'
 import type { SquadMemory } from './SquadMemory'
 import type { DeleteTarget, PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
@@ -189,6 +190,8 @@ export interface SquadHostDeps {
   act?: SquadAskActions
   /** The squad's memory (§9). Without it, remember and recall say memory is off. */
   memory?: SquadMemory
+  /** The Familiar Library (FP4). Feeds the compact `## Your Library` index in briefs & threads. */
+  library?: Pick<FamiliarLibraryService, 'listIndex'>
   /**
    * Where an in-review job's PR stands on GitHub (R27, SH11); null when GitHub can't
    * say. Accepts either a plain `JobPrState` or rich `PrStateInfo` with CI checks.

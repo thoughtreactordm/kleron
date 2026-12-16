@@ -2,6 +2,14 @@ import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type {
+  FamiliarLibraryClaimInput,
+  FamiliarLibraryListFilter,
+  FamiliarLibraryPinInput,
+  FamiliarLibraryPromoteInput,
+  FamiliarLibraryRemoveInput,
+  FamiliarLibrarySaveInput
+} from '@shared/familiar/library'
+import type {
   FamiliarChange,
   JobParkedBy,
   SquadAvatar,
@@ -76,6 +84,16 @@ export const squadApi = {
   squadMemory: () => invokeIpc('squad:memory'),
   squadForgetMemory: (input: { id: string; scope: SquadMemoryScope }) =>
     invokeIpc('squad:forget-memory', input),
+  // Familiar Library (spec-familiar-polish-2 FP4, WS60-5).
+  squadLibraryList: (filter: FamiliarLibraryListFilter) => invokeIpc('squad:library-list', filter),
+  squadLibraryRead: (id: string) => invokeIpc('squad:library-read', id),
+  squadLibrarySave: (input: FamiliarLibrarySaveInput) => invokeIpc('squad:library-save', input),
+  squadLibraryClaim: (input: FamiliarLibraryClaimInput) => invokeIpc('squad:library-claim', input),
+  squadLibraryPin: (input: FamiliarLibraryPinInput) => invokeIpc('squad:library-pin', input),
+  squadLibraryPromote: (input: FamiliarLibraryPromoteInput) =>
+    invokeIpc('squad:library-promote', input),
+  squadLibraryRemove: (input: FamiliarLibraryRemoveInput) =>
+    invokeIpc('squad:library-remove', input),
   squadJobs: (familiar: string) => invokeIpc('squad:jobs', familiar),
   squadRouteMessage: (text: string) => invokeIpc('squad:route-message', text),
   squadSummarizeThread: (input: { name: string; transcript: string }) =>

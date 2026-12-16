@@ -162,7 +162,8 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
           familiar,
           host.jobsOf(familiar.id, STEER_RECENT_JOBS),
           host.threadMemory(familiar.id),
-          (id) => spaces.find((e) => e.id === id)?.name ?? id
+          (id) => spaces.find((e) => e.id === id)?.name ?? id,
+          host.threadLibrary(familiar.id)
         )
       }
       if (!chatDbRouter.isHubChat(conversationId)) return null

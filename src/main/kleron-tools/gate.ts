@@ -195,6 +195,8 @@ export const gateHubDispatch = (g: KleronToolGateInput): boolean =>
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
 /** Squad memory (`kleron_squad_remember`, `kleron_squad_recall`): a job, or a Familiar's thread (U28). */
 export const gateSquadMemory = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
+/** Familiar Library (`kleron_familiar_library_*`): a Familiar's job or thread (FP4). */
+export const gateSquadLibrary = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
 /**
  * Starting a job in a space (`kleron_squad_start_job`): a Familiar's Hub thread,
  * or its Hub job, whose chat can't change code itself either (U34).

@@ -41,10 +41,12 @@ import type {
 import { localDay } from '../../../shared/familiar/wallClock'
 import { AGENT_TODO_STATUS } from '../../../shared/kanban'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
+import type { FamiliarLibraryIndex } from '../../../shared/familiar/library'
 import { BRIEF_LOOKBACK_MS, briefFactsSection, isBriefSlot } from './crossSpaceBrief'
 import {
   MEMORY_UNUSED_JOBS,
   jobBrief,
+  libraryIndexSection,
   withMemory,
   withSection,
   type JobMemory,
@@ -796,6 +798,17 @@ export class SquadHost {
       .sort(briefOrder)
   }
 
+  /** Compact top-15 Library index for a Familiar's thread steer or job brief (FP4 §6.3). */
+  threadLibrary(familiar: FamiliarId): FamiliarLibraryIndex {
+    if (!this.deps.library) return { total: 0, items: [] }
+    try {
+      return this.deps.library.listIndex(familiar)
+    } catch (err) {
+      console.warn('[squad] reading library index failed:', { familiar, err })
+      return { total: 0, items: [] }
+    }
+  }
+
   /**
    * A job's memory as it first launches (U25, U26): the entries matching its
    * card, and the Familiar's own notes unused for {@link MEMORY_UNUSED_JOBS} or
@@ -826,19 +839,22 @@ export class SquadHost {
   }
 
   /**
-   * The brief a job first launches with: its memory joins it then, and a Hub
-   * job's facts across every space (U34). Never throws.
+   * The brief a job first launches with: its memory and Library index join it
+   * then, plus a Hub job's facts across every space (U34, FP4). Never throws.
    */
   private async launchBrief(job: Job): Promise<string> {
     if (job.startedAt !== undefined) return job.brief
     let brief = job.brief
     if (isHubJob(job)) brief = withSection(brief, this.briefFacts())
+    const spaceName = (id: string): string => this.deps.space(id)?.name ?? id
+    const library = this.threadLibrary(job.familiar)
     try {
       const mem = await this.jobMemory(job)
-      return mem ? withMemory(brief, mem) : brief
+      if (mem) return withMemory(brief, { ...mem, library, spaceName })
+      return withSection(brief, libraryIndexSection(library, spaceName))
     } catch (err) {
-      console.warn(`[squad] reading memory for job ${job.id} failed:`, err)
-      return brief
+      console.warn('[squad] reading memory for job failed:', { jobId: job.id, err })
+      return withSection(brief, libraryIndexSection(library, spaceName))
     }
   }
 

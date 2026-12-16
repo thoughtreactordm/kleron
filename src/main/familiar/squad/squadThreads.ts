@@ -46,8 +46,14 @@ import {
   shellCommand,
   stripPrefixes
 } from '../policy/toolCall'
+import type { FamiliarLibraryIndex } from '../../../shared/familiar/library'
 import { isReader } from './hardLines'
-import { CONVERSATIONAL_VOICE_GUIDANCE, memoryLines, rememberRules } from './jobBrief'
+import {
+  CONVERSATIONAL_VOICE_GUIDANCE,
+  libraryIndexSection,
+  memoryLines,
+  rememberRules
+} from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
@@ -137,12 +143,13 @@ function threadMemoryLines(
   ]
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15, U28). */
+/** Who a thread's Familiar is and how its thread works (R25, U15, U28, FP4). */
 export function threadSteer(
   familiar: Familiar,
   recent: readonly Job[],
   memory: readonly SquadMemoryEntry[] = [],
-  spaceName: (spaceId: string) => string = (id) => id
+  spaceName: (spaceId: string) => string = (id) => id,
+  library?: FamiliarLibraryIndex
 ): string {
   const lines = [
     `You are ${familiar.name}, one of the owner's Familiars in Kleron: an autonomous agent that owns one domain.`,
@@ -161,6 +168,8 @@ export function threadSteer(
   const playbook = familiar.playbook.trim()
   if (playbook) lines.push('', 'Your playbook:', '', playbook)
   lines.push('', ...threadMemoryLines(memory, spaceName))
+  const libLines = libraryIndexSection(library, spaceName)
+  if (libLines.length) lines.push('', ...libLines)
   if (recent.length) {
     lines.push(
       '',
