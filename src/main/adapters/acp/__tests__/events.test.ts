@@ -3,10 +3,13 @@ import { agyMcpTool } from '../../../../shared/adapters/antigravity'
 import { formatKleronTool, formatToolMessage } from '../../../services/streamParser/toolMessages'
 import { AGY_EVENT_DIALECT } from '../../antigravity/agyChat'
 import {
+  abandonAcpBackgroundCalls,
   createAcpEventState,
   normalizeAcpUpdate,
+  settleAcpTurn,
   type AcpEvent,
   type AcpEventContext,
+  type AcpEventDialect,
   type AcpUpdate
 } from '../events'
 
@@ -82,6 +85,313 @@ describe('agyMcpTool', () => {
       tool: 'read_resource'
     })
     expect(agyMcpTool('call_mcp_tool', undefined, { ServerName: 'kleron' })).toBeUndefined()
+  })
+})
+
+describe('ACP available_commands_update recording (WS31-6)', () => {
+  it('records commands on state for any brand and emits them for the composer', () => {
+    const state = createAcpEventState()
+    const ctx: AcpEventContext = { cwd: '/ws', dialect: AGY_EVENT_DIALECT }
+    // Names from the Antigravity fixture (agy-acp/apikey-basic.ndjson).
+    const names = ['goal', 'compact', 'schedule', 'browser', 'plan', 'grill-me', 'swarm']
+    const events = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'available_commands_update',
+        availableCommands: names.map((name) => ({ name, description: `${name} command` }))
+      }),
+      state,
+      ctx
+    )
+    expect(events).toEqual([
+      {
+        type: 'agent:commands',
+        message: '',
+        commands: names.map((name) => ({ name, description: `${name} command` }))
+      }
+    ])
+    expect(state.availableCommands.map((c) => c.name)).toEqual(names)
+  })
+
+  it('preserves input.hint verbatim and emits an empty list as a clear', () => {
+    const state = createAcpEventState()
+    const ctx: AcpEventContext = { cwd: '/ws', dialect: AGY_EVENT_DIALECT }
+    const events = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'available_commands_update',
+        availableCommands: [
+          { name: 'import', description: 'Import', input: { hint: 'session id or path' } }
+        ]
+      }),
+      state,
+      ctx
+    )
+    expect(events[0]?.commands).toEqual([
+      { name: 'import', description: 'Import', hint: 'session id or path' }
+    ])
+    const cleared = normalizeAcpUpdate(
+      asUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [] }),
+      state,
+      ctx
+    )
+    expect(cleared[0]?.commands).toEqual([])
+    expect(state.availableCommands).toEqual([])
+  })
+})
+
+describe('ACP settleAcpTurn', () => {
+  const backgroundDialect: AcpEventDialect = {
+    ...AGY_EVENT_DIALECT,
+    patchToolCall(call, update) {
+      AGY_EVENT_DIALECT.patchToolCall?.(call, update, { cwd: '/ws', dialect: backgroundDialect })
+      if ((update as { name?: unknown }).name === 'workflow') call.background = true
+    }
+  }
+  const ctx: AcpEventContext = { cwd: '/ws', dialect: backgroundDialect }
+  const toolCall = {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'bg-1',
+    name: 'workflow',
+    kind: 'other',
+    status: 'in_progress',
+    title: 'Run workflow',
+    rawInput: {}
+  }
+
+  it('preserves a dialect-marked background call across the turn boundary (WS31-13)', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(toolCall), state, ctx)
+    // No informational result, no error: the card stays pending and the
+    // call survives for its late terminal update.
+    expect(settleAcpTurn(state, ctx)).toEqual([])
+    expect(state.tools.size).toBe(1)
+    expect(state.tools.get('bg-1')?.settled).toBe(false)
+  })
+
+  it('merges a late completed terminal into the preserved call as the real result', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(toolCall), state, ctx)
+    settleAcpTurn(state, ctx)
+    const events = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'bg-1',
+        name: 'workflow',
+        status: 'completed',
+        rawOutput: 'late result'
+      }),
+      state,
+      ctx
+    )
+    // Result only: the use was already announced in the launching turn.
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      type: 'agent:tool-result',
+      callId: 'bg-1',
+      content: 'late result',
+      isError: false
+    })
+  })
+
+  it('merges a late failed terminal as an error result, not a silent success', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(toolCall), state, ctx)
+    settleAcpTurn(state, ctx)
+    const events = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'bg-1',
+        name: 'workflow',
+        status: 'failed',
+        rawOutput: 'boom'
+      }),
+      state,
+      ctx
+    )
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'agent:tool-result', callId: 'bg-1', isError: true })
+  })
+
+  it('abandons preserved background calls when the session ends (not error, not spinner)', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(toolCall), state, ctx)
+    settleAcpTurn(state, ctx)
+    const abandoned = abandonAcpBackgroundCalls(state, ctx)
+    expect(abandoned).toHaveLength(1)
+    expect(abandoned[0]).toMatchObject({
+      type: 'agent:tool-result',
+      callId: 'bg-1',
+      isError: false
+    })
+    expect(abandoned[0]?.content).toContain('session ended before this background work finished')
+    expect(state.tools.size).toBe(0)
+    // Idempotent: a second pass (closeLink after onLinkDown) emits nothing.
+    expect(abandonAcpBackgroundCalls(state, ctx)).toEqual([])
+  })
+
+  it('still error-closes an unmarked unsettled call', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate({ ...toolCall, name: 'read_file', toolCallId: 'rd-1' }), state, ctx)
+    const settled = settleAcpTurn(state, ctx)
+    expect(settled).toHaveLength(1)
+    expect(settled[0]).toMatchObject({ callId: 'rd-1', isError: true })
+    expect(settled[0]?.content).toContain('ended the turn before this tool call finished.')
+  })
+
+  it('leaves settled and unannounced calls alone', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(toolCall), state, ctx)
+    normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'bg-1',
+        name: 'workflow',
+        status: 'completed',
+        rawOutput: 'done'
+      }),
+      state,
+      ctx
+    )
+    expect(settleAcpTurn(state, ctx)).toEqual([])
+  })
+})
+
+describe('ACP background task lifecycle (WS31-11)', () => {
+  const taskDialect: AcpEventDialect = {
+    ...AGY_EVENT_DIALECT,
+    patchToolCall(call, update) {
+      AGY_EVENT_DIALECT.patchToolCall?.(call, update, { cwd: '/ws', dialect: taskDialect })
+      const u = update as { name?: unknown; progressLabel?: unknown }
+      if (u.name === 'workflow') {
+        call.background = true
+        call.backgroundTaskId = `wf-${call.callId}`
+        call.backgroundTaskType = 'workflow'
+        call.backgroundLabel =
+          typeof u.progressLabel === 'string' ? u.progressLabel : (call.title ?? 'Workflow')
+      }
+    }
+  }
+  const taskCtx: AcpEventContext = { cwd: '/ws', dialect: taskDialect }
+  const announce = {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'run-1',
+    name: 'workflow',
+    kind: 'other',
+    status: 'in_progress',
+    title: 'Workflow a'
+  }
+  const types = (events: AcpEvent[]): string[] => events.map((e) => e.type)
+
+  it('emits started on announcement, updated only on label change, done on late terminal', () => {
+    const state = createAcpEventState()
+    const started = normalizeAcpUpdate(asUpdate(announce), state, taskCtx)
+    expect(types(started)).toEqual(['agent:tool-use', 'agent:task-started'])
+    const task1 = started[1]?.backgroundTask
+    expect(task1).toMatchObject({
+      id: 'wf-run-1',
+      toolUseId: 'run-1',
+      taskType: 'workflow',
+      label: 'Workflow a',
+      status: 'running'
+    })
+    expect(typeof task1?.startedAt).toBe('number')
+
+    // Same label: no duplicate update event.
+    const silent = normalizeAcpUpdate(
+      asUpdate({ ...announce, sessionUpdate: 'tool_call_update' }),
+      state,
+      taskCtx
+    )
+    expect(silent).toEqual([])
+
+    // Progress changes the label: one updated event, original startedAt.
+    const updated = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'run-1',
+        name: 'workflow',
+        status: 'in_progress',
+        progressLabel: 'Workflow a · 1/2 running'
+      }),
+      state,
+      taskCtx
+    )
+    expect(types(updated)).toEqual(['agent:task-updated'])
+    expect(updated[0]?.backgroundTask).toMatchObject({
+      id: 'wf-run-1',
+      label: 'Workflow a · 1/2 running',
+      startedAt: task1?.startedAt,
+      status: 'running'
+    })
+
+    // Turn ends: preserved (WS31-13), task still live.
+    expect(settleAcpTurn(state, taskCtx)).toEqual([])
+    expect(state.backgroundTasks.get('run-1')?.label).toBe('Workflow a · 1/2 running')
+
+    // Late completed terminal: result + task-done, task registry cleared.
+    const late = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'run-1',
+        name: 'workflow',
+        status: 'completed',
+        rawOutput: 'done'
+      }),
+      state,
+      taskCtx
+    )
+    expect(types(late)).toEqual(['agent:tool-result', 'agent:task-done'])
+    expect(late[1]?.backgroundTask).toMatchObject({
+      id: 'wf-run-1',
+      startedAt: task1?.startedAt,
+      status: 'done'
+    })
+    expect(typeof late[1]?.backgroundTask?.finishedAt).toBe('number')
+    expect(state.backgroundTasks.size).toBe(0)
+  })
+
+  it('marks a late failed terminal as a failed task, never done', () => {
+    const state = createAcpEventState()
+    normalizeAcpUpdate(asUpdate(announce), state, taskCtx)
+    const late = normalizeAcpUpdate(
+      asUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'run-1',
+        name: 'workflow',
+        status: 'failed',
+        rawOutput: 'boom'
+      }),
+      state,
+      taskCtx
+    )
+    expect(types(late)).toEqual(['agent:tool-result', 'agent:task-done'])
+    expect(late[1]?.backgroundTask?.status).toBe('failed')
+    expect(late[0]).toMatchObject({ isError: true })
+  })
+
+  it('abandons the task (never failed) when the session ends mid-run', () => {
+    const state = createAcpEventState()
+    const started = normalizeAcpUpdate(asUpdate(announce), state, taskCtx)
+    settleAcpTurn(state, taskCtx)
+    const abandoned = abandonAcpBackgroundCalls(state, taskCtx)
+    expect(types(abandoned)).toEqual(['agent:task-updated', 'agent:tool-result'])
+    expect(abandoned[0]?.backgroundTask).toMatchObject({
+      id: 'wf-run-1',
+      startedAt: started[1]?.backgroundTask?.startedAt,
+      status: 'abandoned'
+    })
+    expect(typeof abandoned[0]?.backgroundTask?.finishedAt).toBe('number')
+    expect(state.backgroundTasks.size).toBe(0)
+  })
+
+  it('emits no task events for a background call without a stamped identity', () => {
+    const state = createAcpEventState()
+    const events = normalizeAcpUpdate(
+      asUpdate({ ...announce, name: 'powershell', title: 'Run dev server' }),
+      state,
+      taskCtx
+    )
+    expect(types(events)).toEqual(['agent:tool-use'])
+    expect(state.backgroundTasks.size).toBe(0)
   })
 })
 

@@ -70,10 +70,13 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 import { initialStallState, planStallResponse, type StallState } from './stallWatchdog'
 import type { AcpExit, AcpProcess } from './acpProcess'
 import {
+  abandonAcpBackgroundCalls,
   acpConfigOptions,
   createAcpEventState,
+  isLiveBackgroundCall,
   normalizeAcpUpdate,
   settleAcpTurn,
+  type AcpEvent,
   type AcpEventState
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
@@ -667,7 +670,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     } else if (resumeId && init.agentCapabilities?.loadSession) {
       opened = await this.loadSession(entry, link, ctx, common, resumeId)
     }
-    if (opened.sessionId) return opened.sessionId
+    if (opened.sessionId) {
+      this.noticeMcpDeclared(entry, link)
+      return opened.sessionId
+    }
 
     const { profile } = this
     const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }
@@ -681,6 +687,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.recordModels(entry, created)
     profile.onSessionOpened?.(ctx, created)
     this.log('session-new', conversationId, { resumeRequested: !!resumeId })
+    this.noticeMcpDeclared(entry, link)
     if (entry.forkPending && resumeId) {
       this.emit(entry, {
         type: 'agent:warning',
@@ -820,6 +827,19 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     mcp?.release()
   }
 
+  /**
+   * Loud notice for a brand known not to consume the declared MCP bridge
+   * (profile `mcpDeclaredNotice`, WS31-19): the declaration was sent and the
+   * agent will never dial it, so say so in chat instead of letting the tools
+   * be silently absent. Only when a bridge was actually declared.
+   */
+  private noticeMcpDeclared(entry: AcpEntry<P>, link: AcpLink<P>): void {
+    const notice = this.profile.mcpDeclaredNotice
+    if (!notice || !link.mcp || entry.mcpWarned) return
+    entry.mcpWarned = true
+    this.emit(entry, { type: 'agent:warning', message: notice })
+  }
+
   private attachedMcpServerNames(mcp: AcpMcpAttachment | null): string[] | undefined {
     if (!mcp) return undefined
     return [mcp.server.name, ...(mcp.extraServers?.map((s) => s.name) ?? [])]
@@ -883,6 +903,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   }
 
   private kleronMode(mode: ClaudePermissionMode): AcpPermissionMode {
+    const profileMode = this.profile.modeFor?.(mode, this.deps.allowAutoPermission?.() !== false)
+    if (profileMode) return profileMode
     if (mode === 'plan') return 'plan'
     if (mode === 'acceptEdits' || mode === 'bypassPermissions') {
       return this.deps.allowAutoPermission?.() === false ? 'default' : 'auto'
@@ -1007,7 +1029,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       link.replayDropped++
       return
     }
-    if (link.loading && TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
+    if (
+      link.loading &&
+      (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
+        update.sessionUpdate === 'available_commands_update')
+    ) {
+      // A replayed command list must not resurrect a stale menu; the agent
+      // re-advertises live after load.
       link.replayDropped++
       return
     }
@@ -1045,7 +1073,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.deps.onUpdate?.(entry.conversationId, update)
       return
     }
-    if (entry.turn || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
+    // A preserved background call's late updates arrive with no turn active
+    // (WS31-13/12): admit them past the transcript gate so its progress and
+    // terminal merge instead of vanishing until the next prompt.
+    const lateCallId =
+      update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
+        ? update.toolCallId
+        : undefined
+    const knownCall = lateCallId ? entry.events.tools.get(lateCallId) : undefined
+    const lateBackground = !!knownCall && isLiveBackgroundCall(knownCall)
+    if (entry.turn || lateBackground || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
       const resolveMcpResult = this.deps.resolveMcpResult
       const mcpServers = this.attachedMcpServerNames(entry.link?.mcp ?? null)
       const ctx = {
@@ -1060,8 +1097,25 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
         })
       }
-      for (const event of normalizeAcpUpdate(update, entry.events, ctx)) {
+      const emitted = normalizeAcpUpdate(update, entry.events, ctx)
+      for (const event of emitted) {
         this.emit(entry, event)
+      }
+      if (lateBackground && knownCall && !entry.turn) {
+        if (knownCall.backgroundTaskId) {
+          this.emitIdleCompletion(
+            entry,
+            knownCall.callId,
+            knownCall.backgroundLabel ?? knownCall.title,
+            emitted
+          )
+        }
+        if (knownCall.settled) {
+          entry.events.tools.delete(knownCall.callId)
+          if (!this.hasLiveBackgroundCalls(entry)) {
+            entry.idle.reset()
+          }
+        }
       }
     }
     this.deps.onUpdate?.(entry.conversationId, update)
@@ -1071,9 +1125,51 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
    * Close a link on purpose (stop, idle reap, stall recycle, failed connect)
    * and reap its child in the background.
    */
+  /**
+   * Idle completion surfacing (WS31-12): a stamped background run finished
+   * while no turn was active. Muse pushes the terminal update over ACP but
+   * no completion prose (live capture: post-prompt frames are tool updates
+   * only), so Kleron says it itself — one explicit `agent:background-complete`
+   * event, which the renderer appends directly as a completed, frozen bubble
+   * without opening a streaming turn or running post-turn heuristics.
+   * Factual synthesis only: the run's own label and result text, no prompt
+   * is ever sent to the agent, so nothing can double-answer. Lines for
+   * unstamped background calls are left to their launching cards (WS31-13).
+   */
+  private emitIdleCompletion(
+    entry: AcpEntry<P>,
+    callId: string,
+    label: string | undefined,
+    emitted: AcpEvent[]
+  ): void {
+    const result = emitted.find((e) => e.type === 'agent:tool-result' && e.callId === callId)
+    if (!result || result.type !== 'agent:tool-result') return
+    const name = label ?? 'Background work'
+    const content = result.content ?? ''
+    const line = result.isError
+      ? `${name} failed${content ? `: ${content}` : '.'}`
+      : `${name} finished${content ? `: ${content}` : '.'}`
+    this.emit(entry, { type: 'agent:background-complete', content: line, message: line })
+  }
+
+  /** Whether any preserved background call is still unsettled on this session. */
+  private hasLiveBackgroundCalls(entry: AcpEntry<P>): boolean {
+    for (const call of entry.events.tools.values()) {
+      if (isLiveBackgroundCall(call)) return true
+    }
+    return false
+  }
+
+  /** Close preserved background cards as abandoned (WS31-13): the work died with the link. */
+  private abandonBackgroundCalls(entry: AcpEntry<P>): void {
+    const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
+    for (const event of abandonAcpBackgroundCalls(entry.events, ctx)) this.emit(entry, event)
+  }
+
   private closeLink(entry: AcpEntry<P>, link: AcpLink<P>, reason: string): void {
     link.closing = true
     if (entry.link === link) entry.link = null
+    this.abandonBackgroundCalls(entry)
     this.releaseMcp(link)
     link.conn.close()
     this.track(
@@ -1108,6 +1204,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     // Nobody is left to read a reply; free the slot and drop the cards. The
     // endpoint goes too, with any Kleron interaction still waiting on it.
     entry.permissions.cancelAll('link-down')
+    this.abandonBackgroundCalls(entry)
     this.releaseMcp(link)
     this.deps.onProcessExit?.(entry.conversationId)
     if (link.closing) return
@@ -1288,10 +1385,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     turn.watchdog.unref?.()
   }
 
-  /** Unsettled tool calls (running shell commands, subagents, etc.) in the current turn. */
+  /** Unsettled foreground tool calls (running shell commands, subagents, etc.) in the current turn. */
   private activeToolCount(entry: AcpEntry<P>): number {
     let count = 0
     for (const call of entry.events.tools.values()) {
+      // Preserved background calls live across turns and must not permanently
+      // disable the stall watchdog on subsequent turns.
+      if (call.background) continue
       if (!call.settled && call.status !== 'completed' && call.status !== 'failed') {
         count++
       }
@@ -1303,7 +1403,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private finishTurn(entry: AcpEntry<P>, turn: AcpTurn): boolean {
     if (turn.settled) return false
     turn.settled = true
-    entry.events.tools.clear()
+    // Drop this turn's calls except preserved background work (WS31-13):
+    // a live background call keeps its launching card pending across turns.
+    for (const call of [...entry.events.tools.values()]) {
+      if (!isLiveBackgroundCall(call)) entry.events.tools.delete(call.callId)
+    }
     entry.permissions.cancelAll('turn-end')
     entry.client?.endTurn()
     this.reapTerminals(entry)
@@ -1324,7 +1428,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     warning?: string
   ): void {
     if (turn.settled) return
-    // Close any tool card the agent left open, before finishTurn clears the map.
+    // Close any tool card the agent left open (background calls preserved, WS31-13).
     const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
     for (const event of settleAcpTurn(entry.events, ctx)) this.emit(entry, event)
     this.finishTurn(entry, turn)
@@ -1405,7 +1509,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       timeoutMs: () => this.deps.idleTimeoutMs(),
       busy: () => {
         const entry = current()
-        return !!entry?.turn || (entry?.link?.clientRequestsInFlight ?? 0) > 0
+        return (
+          !!entry?.turn ||
+          (entry?.link?.clientRequestsInFlight ?? 0) > 0 ||
+          (entry ? this.hasLiveBackgroundCalls(entry) : false)
+        )
       },
       onExpire: () => {
         const entry = current()
