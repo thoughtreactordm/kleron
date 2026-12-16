@@ -26,6 +26,7 @@ import type { ReasoningEffort } from '../modelCapabilities'
 import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
+import type { MuseModelList } from '../museCatalog'
 import type {
   ArtifactBlockedRequest,
   ArtifactExportResult,
@@ -693,6 +694,8 @@ export interface IpcInvokeMap {
   'antigravity:listModels': (payload: boolean) => AntigravityModelList
 
   'antigravity:isInstalled': () => boolean
+  'muse:listModels': (payload: boolean) => MuseModelList
+  'muse:isInstalled': () => boolean
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {
@@ -809,6 +812,12 @@ export interface IpcInvokeMap {
     conversationId: string
     input: CreateMessageInput
   }) => PersistedChatMessage | null
+  'chat:updateMessage': (payload: {
+    conversationId: string
+    id: string
+    content: string
+    parts?: CreateMessageInput['parts']
+  }) => boolean | null
 
   'chat:getMessages': (
     conversationId: string,

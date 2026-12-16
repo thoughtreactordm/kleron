@@ -23,7 +23,8 @@ export const AGENT_BRANDS = [
   'vercel-gateway',
   'kimi',
   'antigravity',
-  'kiro'
+  'kiro',
+  'muse'
 ] as const
 
 export type AgentBrand = (typeof AGENT_BRANDS)[number]
