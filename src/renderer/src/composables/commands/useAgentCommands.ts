@@ -211,6 +211,25 @@ export function useAgentCommands(): void {
     chatStore.requestShowEarlier(convId)
   })
 
+  registerAction('chat:rolodex-toggle', () => {
+    const on = settingsStore.get('chat.rolodex.enabled') === false
+    void settingsStore.set('chat.rolodex.enabled', on)
+    toast.add({
+      title: on ? 'Chat Rolodex on' : 'Chat Rolodex off',
+      icon: 'i-lucide-gallery-vertical-end'
+    })
+  })
+
+  registerAction('chat:rolodex-next', () => {
+    if (!requireActiveChat()) return
+    chatStore.requestRolodexStep(chatStore.currentConversationId, 1)
+  })
+
+  registerAction('chat:rolodex-previous', () => {
+    if (!requireActiveChat()) return
+    chatStore.requestRolodexStep(chatStore.currentConversationId, -1)
+  })
+
   registerAction('chat:stop-turn', () => {
     if (!requireActiveChat()) return
     // stopCurrentTurn returns the prompt to reinstate, which is '' for a turn

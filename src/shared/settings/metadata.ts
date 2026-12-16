@@ -13,7 +13,10 @@ import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
 import {
   CHAT_DENSITIES,
+  CHAT_ROLODEX_SIZES,
   CHAT_VERBOSITY_MODES,
+  type ChatRolodexKind,
+  type ChatRolodexSize,
   DELEGATE_STOP_POLICIES,
   type SettingMetadata
 } from './types'
@@ -31,6 +34,24 @@ function panelEnabled(id: string, title: string, min: ExperienceMode): SettingMe
     description: `Make the ${title} panel available. Off closes it and removes it from menus, commands and layouts.`,
     group: 'layout',
     tier: { min }
+  }
+}
+
+/** A `chat.rolodex.marks.<kind>` size setting (Chat Rolodex). */
+function rolodexMark(
+  kind: ChatRolodexKind,
+  label: string,
+  def: ChatRolodexSize,
+  description: string
+): SettingMetadata {
+  return {
+    key: `chat.rolodex.marks.${kind}` as SettingMetadata['key'],
+    label: `Rolodex: ${label}`,
+    valueType: 'string',
+    default: def,
+    description,
+    group: 'chat',
+    enum: [...CHAT_ROLODEX_SIZES]
   }
 }
 
@@ -1235,6 +1256,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Tool calls shown per round before the rest fold behind "Show all". Kleron tool calls always show.',
     group: 'chat'
   },
+  {
+    key: 'chat.rolodex.enabled',
+    label: 'Chat Rolodex',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show a strip of dots on the right edge of each chat. Hover to preview a mark, click to jump to it.',
+    group: 'chat',
+    tier: { min: 'lite' } // a navigation aid with no setup, useful in every mode
+  },
+  rolodexMark('user', 'Your Messages', 'medium', 'Mark each message you send.'),
+  rolodexMark('reply', 'Agent Replies', 'small', 'Mark the start of each agent reply.'),
+  rolodexMark(
+    'tools',
+    'Tool Rounds',
+    'off',
+    'Mark each round of tool calls and file edits inside a reply.'
+  ),
+  rolodexMark('error', 'Errors', 'large', 'Mark agent errors and failed tool calls.'),
+  rolodexMark('plan', 'Plans', 'medium', 'Mark plan cards.'),
+  rolodexMark('question', 'Questions', 'medium', 'Mark questions the agent asks you to answer.'),
+  rolodexMark('diff', 'Changes', 'small', 'Mark end-of-turn change summaries.'),
+  rolodexMark('artifact', 'Artifacts', 'small', 'Mark artifact cards.'),
+  rolodexMark('image', 'Images', 'off', 'Mark screenshots and images the agent shows.'),
   {
     key: 'chat.allowMultipleChats',
     label: 'Allow Multiple Open Chats',

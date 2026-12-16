@@ -38,6 +38,10 @@ const GLIDE_MAX_VIEWPORTS = 1.5
 /** Older pages to fetch looking for a revealed message before giving up. */
 const REVEAL_MAX_PAGES = 20
 const REVEAL_FLASH = ['ring-2', 'ring-primary/50', 'rounded-lg']
+/** Clearance kept above a revealed target, clear of the scroller's top fade. */
+const REVEAL_TOP_GAP = 32
+/** Frames a reveal keeps re-placing its target while placeholder rows size. */
+const REVEAL_SETTLE_FRAMES = 12
 
 export interface ChatScrollOptions {
   /** The scroller. */
@@ -62,6 +66,12 @@ export interface ChatScroll {
   followThread: (opts?: { smooth?: boolean }) => void
   showEarlierMessages: () => Promise<void>
   onTranscriptBackfill: () => void
+  /**
+   * Scroll to a message in this thread (paging it in if needed) and flash it;
+   * `seg` lands on one of its segments (`data-chat-seg`). Reports its own
+   * failures.
+   */
+  revealMessage: (messageId: string, seg?: number) => Promise<void>
 }
 
 /** Sticky-bottom scrolling, older-page reveal and search-hit reveal for one chat thread. */
@@ -275,8 +285,62 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     else glideToBottom()
   }
 
-  /** Page older history in until `messageId` is loaded, then centre and flash it. */
-  async function revealMessage(convId: string, messageId: string): Promise<void> {
+  /**
+   * Where a revealed target lands: centred when it fits comfortably, else its
+   * top just below the fade, so a long reply opens at its start rather than
+   * somewhere in its middle.
+   */
+  function placeTarget(el: HTMLElement): void {
+    const scroller = container.value
+    if (!scroller) return
+    if (el.getBoundingClientRect().height <= scroller.clientHeight * 0.6) {
+      el.scrollIntoView({ block: 'center' })
+      return
+    }
+    el.scrollIntoView({ block: 'start' })
+    scroller.scrollTop -= REVEAL_TOP_GAP
+  }
+
+  /**
+   * Rows never shown yet hold `content-visibility` placeholder heights, so the
+   * jump that brings them on screen moves the target as they size. Re-place it
+   * each frame until it holds still (or a short budget runs out).
+   */
+  function settleReveal(el: HTMLElement, token: number, frames = REVEAL_SETTLE_FRAMES): void {
+    const topOf = (): number =>
+      el.getBoundingClientRect().top - (container.value?.getBoundingClientRect().top ?? 0)
+    const startedAt = performance.now()
+    let last = topOf()
+    let still = 0
+    const tick = (left: number): void => {
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = null
+        // A newer reveal, a removed row, or the reader scrolling ends it.
+        if (token !== revealToken || !el.isConnected || userInputAt > startedAt) return
+        if (Math.abs(topOf() - last) < 1) {
+          // Two still frames: sizing has finished.
+          if (++still >= 2) return
+        } else {
+          still = 0
+          placeTarget(el)
+          last = topOf()
+        }
+        if (left > 1) tick(left - 1)
+      })
+    }
+    tick(frames)
+  }
+
+  /** The `seg`-th segment of a message, skipping any nested (subagent) transcripts. */
+  function segmentOf(msgEl: HTMLElement, seg: number): HTMLElement | null {
+    for (const el of msgEl.querySelectorAll<HTMLElement>(`[data-chat-seg="${seg}"]`)) {
+      if (el.closest('[data-message-id]') === msgEl) return el
+    }
+    return null
+  }
+
+  /** Page older history in until `messageId` is loaded, then place and flash it. */
+  async function revealMessage(convId: string, messageId: string, seg?: number): Promise<void> {
     const token = ++revealToken
     pendingReveal = true
     stickToBottom = false
@@ -306,11 +370,14 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
       revealFrame = requestAnimationFrame(() => {
         revealFrame = null
         if (token === revealToken) pendingReveal = false
-        const el = container.value?.querySelector<HTMLElement>(
+        const msgEl = container.value?.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(messageId)}"]`
         )
-        if (!el) return
-        el.scrollIntoView({ block: 'center' })
+        if (!msgEl) return
+        // A segment can be missing (Quiet hides tool rounds): land on the message.
+        const el = (seg !== undefined && segmentOf(msgEl, seg)) || msgEl
+        placeTarget(el)
+        settleReveal(el, token)
         el.classList.add(...REVEAL_FLASH)
         setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
       })
@@ -424,6 +491,15 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     scrolledFromBottom,
     followThread,
     showEarlierMessages,
-    onTranscriptBackfill
+    onTranscriptBackfill,
+    revealMessage: async (messageId, seg) => {
+      const convId = opts.convId.value
+      if (!convId) return
+      try {
+        await revealMessage(convId, messageId, seg)
+      } catch (err) {
+        notifyError({ title: "Couldn't jump to that message", error: err })
+      }
+    }
   }
 }

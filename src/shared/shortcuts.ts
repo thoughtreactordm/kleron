@@ -120,6 +120,8 @@ export type ShortcutAction =
   | 'chat.speech.dictate'
   | 'chat.queue.pushNext'
   | 'chat.stopTurn'
+  | 'chat.rolodex.next'
+  | 'chat.rolodex.previous'
   | 'git.pull'
   | 'git.push'
   | 'git.fetch'
@@ -234,6 +236,8 @@ export const SHORTCUT_SCOPES: Partial<Record<ShortcutAction, ShortcutScope>> = {
   'prose.moveBlockUp': 'prose',
   'prose.moveBlockDown': 'prose',
   'chat.stopTurn': 'chat',
+  'chat.rolodex.next': 'chat',
+  'chat.rolodex.previous': 'chat',
   'kanban.openScopeDeck': 'kanban',
   'kanban.toggleInspectorMode': 'kanban',
   'kanban.prevCard': 'kanban',
@@ -410,6 +414,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // Scoped to the chat panel, and only consumed while a turn is actually
   // streaming — Escape keeps its normal meaning everywhere else.
   'chat.stopTurn': { default: 'escape' },
+  // Chat Rolodex: step to the next/previous mark in the panel's thread.
+  'chat.rolodex.next': { default: 'alt_arrowdown' },
+  'chat.rolodex.previous': { default: 'alt_arrowup' },
   // Git — bindable but unbound by default (see KeyboardShortcutsSettings.vue)
   'git.pull': { default: '' },
   'git.push': { default: '' },

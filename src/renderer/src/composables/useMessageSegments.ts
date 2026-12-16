@@ -481,7 +481,10 @@ function collectDelegateAwaits(parts: ChatMessagePart[]): {
  * of nothing but thinking never forms, and downstream summaries and tool cards
  * never see the hidden thoughts.
  */
-function buildSegments(parts: ChatMessagePart[] | undefined, showThinking: boolean): Segment[] {
+export function buildSegments(
+  parts: ChatMessagePart[] | undefined,
+  showThinking: boolean
+): Segment[] {
   if (!parts || parts.length === 0) return []
   const { awaitResults, droppedIndices } = collectDelegateAwaits(parts)
   const sharedAwaitResults: ReadonlyMap<string, DelegateAwaitResult> | undefined =
