@@ -658,6 +658,24 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-chevron-up'
   },
   {
+    id: 'chat:rolodex-toggle',
+    label: 'Chat: Toggle Rolodex',
+    category: 'Chat',
+    icon: 'i-lucide-gallery-vertical-end'
+  },
+  {
+    id: 'chat:rolodex-next',
+    label: 'Chat: Jump to Next Rolodex Mark',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-down'
+  },
+  {
+    id: 'chat:rolodex-previous',
+    label: 'Chat: Jump to Previous Rolodex Mark',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-up'
+  },
+  {
     id: 'chat:stop-turn',
     label: 'Chat: Stop Current Turn',
     category: 'Chat',
@@ -1640,6 +1658,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:rolodex-next': 'chat.rolodex.next',
+  'chat:rolodex-previous': 'chat.rolodex.previous',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

@@ -37,7 +37,40 @@ const GLIDE_TAU_MS = 90
 const GLIDE_MAX_VIEWPORTS = 1.5
 /** Older pages to fetch looking for a revealed message before giving up. */
 const REVEAL_MAX_PAGES = 20
-const REVEAL_FLASH = ['ring-2', 'ring-primary/50', 'rounded-lg']
+/** Class (chat-markdown.css) holding the arrival highlight's colours and shape. */
+const REVEAL_HIGHLIGHT = 'chat-reveal-highlight'
+/** Class rounding a square target's wash (chat-markdown.css). */
+const REVEAL_ROUND = 'chat-reveal-round'
+/** Class on the highlighted target's message while the highlight runs. */
+const REVEAL_HOST = 'chat-reveal-host'
+/** Running highlights, so a repeat reveal of one target restarts cleanly. */
+const highlightRuns = new WeakMap<HTMLElement, { cancel: () => void }>()
+const REVEAL_HIGHLIGHT_MS = 3400
+/** ~0.5s in, ~1.5s hold, ~1.4s out, in the colours `.chat-reveal-highlight` sets. */
+const REVEAL_OFF: Keyframe = {
+  backgroundColor: 'transparent',
+  boxShadow: '0 0 0 var(--chat-reveal-pad) transparent',
+  outlineColor: 'transparent'
+}
+const REVEAL_ON: Keyframe = {
+  backgroundColor: 'var(--chat-reveal-wash)',
+  boxShadow: '0 0 0 var(--chat-reveal-pad) var(--chat-reveal-wash)',
+  outlineColor: 'var(--chat-reveal-edge)'
+}
+/** Eases each fade on its own, as a CSS keyframes timing function would. */
+const REVEAL_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)'
+const REVEAL_KEYFRAMES: Keyframe[] = [
+  { ...REVEAL_OFF, offset: 0, easing: REVEAL_EASE },
+  { ...REVEAL_ON, offset: 0.15 },
+  { ...REVEAL_ON, offset: 0.58, easing: REVEAL_EASE },
+  { ...REVEAL_OFF, offset: 1 }
+]
+/** Reveal glide time constant: softer than following the stream. */
+const REVEAL_GLIDE_TAU_MS = 110
+/** Longest a reveal glide chases its target before giving up. */
+const REVEAL_GLIDE_MAX_MS = 1500
+/** Clearance kept above a revealed target, clear of the scroller's top fade. */
+const REVEAL_TOP_GAP = 32
 
 export interface ChatScrollOptions {
   /** The scroller. */
@@ -62,6 +95,13 @@ export interface ChatScroll {
   followThread: (opts?: { smooth?: boolean }) => void
   showEarlierMessages: () => Promise<void>
   onTranscriptBackfill: () => void
+  /**
+   * Glide to a message in this thread (paging it in if needed) and highlight
+   * it; `seg` lands on one of its segments (`data-chat-seg`), and `tone` (a
+   * CSS colour, primary by default) tints the highlight. Resolves once it has
+   * landed. Reports its own failures.
+   */
+  revealMessage: (messageId: string, seg?: number, tone?: string) => Promise<void>
 }
 
 /** Sticky-bottom scrolling, older-page reveal and search-hit reveal for one chat thread. */
@@ -275,8 +315,128 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     else glideToBottom()
   }
 
-  /** Page older history in until `messageId` is loaded, then centre and flash it. */
-  async function revealMessage(convId: string, messageId: string): Promise<void> {
+  /**
+   * The scrollTop that lands a revealed target: centred when it fits
+   * comfortably, else its top just below the fade, so a long reply opens at its
+   * start rather than somewhere in its middle. Read live each frame, because
+   * rows that come on screen for the first time resize as they render.
+   */
+  function revealScrollTop(scroller: HTMLElement, el: HTMLElement): number {
+    const view = scroller.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    const delta =
+      box.height <= view.height * 0.6
+        ? box.top + box.height / 2 - (view.top + view.height / 2)
+        : box.top - view.top - REVEAL_TOP_GAP
+    const max = scroller.scrollHeight - scroller.clientHeight
+    return Math.min(max, Math.max(0, scroller.scrollTop + delta))
+  }
+
+  /**
+   * Ease the thread onto a revealed target. Like `glideToBottom` it chases a
+   * live target, so `content-visibility` placeholders sizing mid-flight (rows
+   * never shown yet guess 400px) can't strand it on the wrong message. A long
+   * way off, it jumps to a viewport and a half short first. Resolves true once
+   * the target holds still, false if a newer reveal or the reader cut in.
+   */
+  function glideToReveal(el: HTMLElement, token: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const scroller = container.value
+      if (!scroller) return resolve(false)
+      const reduce = reducedMotion.matches
+      const startedAt = performance.now()
+      const lead = scroller.clientHeight * GLIDE_MAX_VIEWPORTS
+      const gap0 = revealScrollTop(scroller, el) - scroller.scrollTop
+      if (!reduce && Math.abs(gap0) > lead) scroller.scrollTop += gap0 - Math.sign(gap0) * lead
+      let last = startedAt
+      let still = 0
+      const step = (now: number): void => {
+        revealFrame = null
+        const live = container.value
+        if (
+          token !== revealToken ||
+          !live ||
+          !el.isConnected ||
+          userInputAt > startedAt ||
+          now - startedAt > REVEAL_GLIDE_MAX_MS
+        ) {
+          return resolve(
+            token === revealToken && !!live && el.isConnected && userInputAt <= startedAt
+          )
+        }
+        const gap = revealScrollTop(live, el) - live.scrollTop
+        if (Math.abs(gap) < 1) {
+          // Two still frames: the target and the rows above it have settled.
+          if (++still >= 2) return resolve(true)
+        } else {
+          still = 0
+          const ease = reduce ? 1 : 1 - Math.exp(-(now - last) / REVEAL_GLIDE_TAU_MS)
+          // scrollTop rounds to whole pixels, so a sub-pixel step would never
+          // arrive: finish the last stretch in one go.
+          const step = gap * ease
+          live.scrollTop += Math.abs(step) < 1 ? gap : step
+        }
+        last = now
+        revealFrame = requestAnimationFrame(step)
+      }
+      revealFrame = requestAnimationFrame(step)
+    })
+  }
+
+  /**
+   * The arrival highlight: a soft wash that fades in, holds and fades out. It
+   * runs through the Web Animations API, not a CSS `animation`, because the
+   * target may carry its own (`.chat-entrance`'s fade-in): swapping the
+   * `animation` property in and out would replay that fade when the highlight
+   * ends, which reads as a flash.
+   */
+  function highlightReveal(el: HTMLElement, tone?: string): void {
+    // The wash reaches past `el`, so its message drops paint containment meanwhile.
+    const host = el.closest<HTMLElement>('.chat-msg-root') ?? el
+    highlightRuns.get(el)?.cancel()
+    if (tone) el.style.setProperty('--chat-reveal-tone', tone)
+    else el.style.removeProperty('--chat-reveal-tone')
+    host.classList.add(REVEAL_HOST)
+    if (!el.classList.contains(REVEAL_ROUND) && getComputedStyle(el).borderTopLeftRadius === '0px')
+      el.classList.add(REVEAL_ROUND)
+    el.classList.add(REVEAL_HIGHLIGHT)
+    const end = (): void => {
+      if (highlightRuns.get(el) !== run) return
+      highlightRuns.delete(el)
+      el.classList.remove(REVEAL_HIGHLIGHT, REVEAL_ROUND)
+      el.style.removeProperty('--chat-reveal-tone')
+      // Another highlight in the same message (a reply, then an error inside it)
+      // still needs the containment lifted until it ends too.
+      if (!host.matches(`.${REVEAL_HIGHLIGHT}`) && !host.querySelector(`.${REVEAL_HIGHLIGHT}`))
+        host.classList.remove(REVEAL_HOST)
+    }
+    // Without Element.animate the wash shows flat for the same time, then clears.
+    const run: Animation | { cancel: () => void } =
+      typeof el.animate === 'function'
+        ? el.animate(REVEAL_KEYFRAMES, REVEAL_HIGHLIGHT_MS)
+        : { cancel: () => {} }
+    highlightRuns.set(el, run)
+    if ('finished' in run) {
+      // A cancelled run (a repeat reveal of the same target) rejects; the new run owns cleanup.
+      run.finished.then(end, () => {})
+    } else setTimeout(end, REVEAL_HIGHLIGHT_MS)
+  }
+
+  /** A message's own element matching `selector`, skipping nested (subagent) transcripts. */
+  function ownPart(msgEl: HTMLElement, selector: string): HTMLElement | null {
+    for (const el of msgEl.querySelectorAll<HTMLElement>(selector)) {
+      if (el.closest('[data-message-id]') === msgEl) return el
+    }
+    return null
+  }
+
+  /** Page older history in until `messageId` is loaded, then glide to it and highlight it. */
+  async function revealMessage(
+    convId: string,
+    messageId: string,
+    seg?: number,
+    tone?: string
+  ): Promise<void> {
     const token = ++revealToken
     pendingReveal = true
     stickToBottom = false
@@ -302,18 +462,30 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
       stickToBottom = false
       opts.messageList.value?.ensureMounted(messageId)
       await nextTick()
-      if (revealFrame !== null) cancelAnimationFrame(revealFrame)
-      revealFrame = requestAnimationFrame(() => {
-        revealFrame = null
-        if (token === revealToken) pendingReveal = false
-        const el = container.value?.querySelector<HTMLElement>(
-          `[data-message-id="${CSS.escape(messageId)}"]`
-        )
-        if (!el) return
-        el.scrollIntoView({ block: 'center' })
-        el.classList.add(...REVEAL_FLASH)
-        setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
+      await new Promise<void>((resolve) => {
+        if (revealFrame !== null) cancelAnimationFrame(revealFrame)
+        revealFrame = requestAnimationFrame(() => {
+          revealFrame = null
+          resolve()
+        })
       })
+      if (token !== revealToken) return
+      const msgEl = container.value?.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(messageId)}"]`
+      )
+      if (!msgEl) {
+        pendingReveal = false
+        return
+      }
+      // A segment can be missing (Quiet hides tool rounds): land on the message.
+      // A whole message lands on its content (a user's bubble, not the row).
+      const el =
+        (seg !== undefined && ownPart(msgEl, `[data-chat-seg="${seg}"]`)) ||
+        ownPart(msgEl, '[data-slot="content"]') ||
+        msgEl
+      const landed = await glideToReveal(el, token)
+      if (token === revealToken) pendingReveal = false
+      if (landed) highlightReveal(el, tone)
     } catch (err) {
       if (token === revealToken) pendingReveal = false
       throw err
@@ -424,6 +596,15 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     scrolledFromBottom,
     followThread,
     showEarlierMessages,
-    onTranscriptBackfill
+    onTranscriptBackfill,
+    revealMessage: async (messageId, seg, tone) => {
+      const convId = opts.convId.value
+      if (!convId) return
+      try {
+        await revealMessage(convId, messageId, seg, tone)
+      } catch (err) {
+        notifyError({ title: "Couldn't jump to that message", error: err })
+      }
+    }
   }
 }

@@ -107,6 +107,30 @@ export type ChatDensity = (typeof CHAT_DENSITIES)[number]
 export type ChatToolAutoExpandMode = 'active-only' | 'always' | 'never'
 
 /**
+ * What the Chat Rolodex (the quick-jump strip on a chat's right edge) can mark.
+ * Each kind has its own `chat.rolodex.marks.<kind>` size setting.
+ */
+export const CHAT_ROLODEX_KINDS = [
+  'user',
+  'reply',
+  'tools',
+  'error',
+  'plan',
+  'question',
+  'diff',
+  'artifact',
+  'image'
+] as const
+export type ChatRolodexKind = (typeof CHAT_ROLODEX_KINDS)[number]
+
+/**
+ * How a Rolodex mark shows: `off` hides it; small/medium/large set the dot's
+ * size and priority. When the strip is crowded, small marks drop first.
+ */
+export const CHAT_ROLODEX_SIZES = ['off', 'small', 'medium', 'large'] as const
+export type ChatRolodexSize = (typeof CHAT_ROLODEX_SIZES)[number]
+
+/**
  * Default working directory a new chat conversation or terminal pins to.
  * - `activeRepo` — the repo the Picker currently points at (a folder or worktree)
  * - `pmRoot` — the project-management root (the opened project folder)
@@ -460,6 +484,18 @@ export interface SettingsSchema {
   'chat.tools.autoExpandMode': ChatToolAutoExpandMode
   /** Most recent tool calls shown per message round; earlier ones fold behind a toggle (Kleron calls never fold) */
   'chat.tools.maxVisibleCalls': number
+  /** Show the Chat Rolodex: a strip of jump-to dots on the chat's right edge */
+  'chat.rolodex.enabled': boolean
+  /** Rolodex mark size per content kind (off hides the kind) */
+  'chat.rolodex.marks.user': ChatRolodexSize
+  'chat.rolodex.marks.reply': ChatRolodexSize
+  'chat.rolodex.marks.tools': ChatRolodexSize
+  'chat.rolodex.marks.error': ChatRolodexSize
+  'chat.rolodex.marks.plan': ChatRolodexSize
+  'chat.rolodex.marks.question': ChatRolodexSize
+  'chat.rolodex.marks.diff': ChatRolodexSize
+  'chat.rolodex.marks.artifact': ChatRolodexSize
+  'chat.rolodex.marks.image': ChatRolodexSize
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean
   /** Display a chat group's icon and subtle color tint on open chat tabs from that group */

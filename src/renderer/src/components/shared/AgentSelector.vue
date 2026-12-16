@@ -268,23 +268,8 @@
               value-key="id"
               preserve-group-order
               class="flex-1 min-w-0 min-h-0"
-              :fuse="{
-                fuseOptions: {
-                  ignoreLocation: true,
-                  threshold: 0.2,
-                  keys: ['label', 'suffix', 'keywords']
-                },
-                resultLimit: 40,
-                matchAllWhenSearchEmpty: true
-              }"
-              :ui="{
-                root: 'min-h-0',
-                input: '[&>input]:text-sm',
-                content: 'flex-1 min-h-0',
-                viewport: 'min-h-0',
-                item: 'py-2',
-                footer: 'shrink-0 px-2 py-1.5'
-              }"
+              :fuse="paletteFuse"
+              :ui="paletteUi"
               @highlight="onPaletteHighlight"
               @update:model-value="onPaletteSelect"
             >
@@ -442,6 +427,31 @@ const BRAND_RAIL_LABELS: Record<string, string> = {
 
 /** Pinned top rail key for the Favorites & Recent page (never draggable or hideable). */
 const QUICK_RAIL_KEY = '__quick__'
+
+/**
+ * Created once in setup, not as template literals: a dev build re-creates an inline
+ * object on every render, and every highlight re-renders the picker (the
+ * tuning strip follows it). A new `fuse` object makes UCommandPalette re-run
+ * its search and re-highlight row one, so hovering while scrolled snapped the
+ * list back to the top.
+ */
+const paletteFuse = {
+  fuseOptions: {
+    ignoreLocation: true,
+    threshold: 0.2,
+    keys: ['label', 'suffix', 'keywords']
+  },
+  resultLimit: 40,
+  matchAllWhenSearchEmpty: true
+}
+const paletteUi = {
+  root: 'min-h-0',
+  input: '[&>input]:text-sm',
+  content: 'flex-1 min-h-0',
+  viewport: 'min-h-0',
+  item: 'py-2',
+  footer: 'shrink-0 px-2 py-1.5'
+}
 
 const railMenuUi = {
   list: 'gap-0.5',
@@ -919,7 +929,7 @@ function modelSuffix(agent: AgentConfig): string | undefined {
   return vendor ?? raw
 }
 
-const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
+function buildGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
   if (searching.value) {
     const searchBrands = showHiddenForSearch.value
       ? [...brandKeys.value, ...hiddenBrandKeys.value]
@@ -929,6 +939,18 @@ const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
   if (!railVisible.value || !activeBrand.value) return brandKeys.value.map(buildGroup)
   if (activeBrand.value === QUICK_RAIL_KEY) return buildQuickGroups()
   return [buildGroup(activeBrand.value)]
+}
+
+/**
+ * Keeps the previous array when the rows are unchanged. UCommandPalette
+ * re-highlights its first row (scrolling the list to the top) whenever `groups`
+ * changes identity, and the inputs rebuild with fresh-but-equal values all the
+ * time: every settings write broadcasts the whole snapshot back, and catalogs
+ * and capabilities refresh on their own.
+ */
+const groups = computed((previous?: CommandPaletteGroup<AgentPaletteItem>[]) => {
+  const next = buildGroups()
+  return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
 })
 
 const hiddenMatchesCount = computed(() => {

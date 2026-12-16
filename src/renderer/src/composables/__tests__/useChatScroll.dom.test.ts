@@ -320,8 +320,6 @@ describe('useChatScroll (WS53-15)', () => {
     // Add a target message node inside the scroller
     const targetEl = document.createElement('div')
     targetEl.dataset.messageId = 'msg-old'
-    const scrollIntoViewSpy = vi.fn()
-    targetEl.scrollIntoView = scrollIntoViewSpy
     h.content.value!.appendChild(targetEl)
 
     // Space becomes visible while revealMessage is resolving
@@ -332,7 +330,12 @@ describe('useChatScroll (WS53-15)', () => {
     flushRaf()
 
     expect(h.ensureMounted).toHaveBeenCalledWith('msg-old')
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center' })
+    // The glide lands (the target already sits where it should) and highlights it.
+    for (let i = 0; i < 4; i++) {
+      await nextTick()
+      flushRaf()
+    }
+    expect(targetEl.classList.contains('chat-reveal-highlight')).toBe(true)
     // Never snapped to bottom
     expect(scroller.scrollTop).toBe(0)
 
@@ -343,5 +346,56 @@ describe('useChatScroll (WS53-15)', () => {
     await nextTick()
     flushRaf()
     expect(scroller.scrollTop).toBe(0)
+  })
+
+  it('keeps a message unclipped until every highlight inside it has ended', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      mockChatStore.messagesByConv.set('conv-1', [{ id: 'msg-1' }])
+      const h = mountScrollHarness({ convId: 'conv-1', hasMessages: true, visible: true })
+      wrappers.push(h.wrapper)
+      setScrollMetrics(h.container.value!, { scrollHeight: 3000, clientHeight: 500 })
+      h.container.value!.scrollTop = 0
+
+      // A reply, with an error segment inside it.
+      const msgEl = document.createElement('div')
+      msgEl.className = 'chat-msg-root'
+      msgEl.dataset.messageId = 'msg-1'
+      const errEl = document.createElement('div')
+      errEl.dataset.chatSeg = '2'
+      msgEl.appendChild(errEl)
+      h.content.value!.appendChild(msgEl)
+      // happy-dom's animations never finish: take the timed fallback so the ends can be stepped.
+      for (const el of [msgEl, errEl]) Object.defineProperty(el, 'animate', { value: undefined })
+
+      const land = async (reveal: Promise<void>): Promise<void> => {
+        for (let i = 0; i < 6; i++) {
+          await nextTick()
+          flushRaf()
+        }
+        await reveal
+      }
+      const highlighted = (el: HTMLElement): boolean =>
+        el.classList.contains('chat-reveal-highlight')
+      const unclipped = (): boolean => msgEl.classList.contains('chat-reveal-host')
+
+      await land(h.api.revealMessage('msg-1'))
+      expect(highlighted(msgEl)).toBe(true)
+      vi.advanceTimersByTime(1500)
+      await land(h.api.revealMessage('msg-1', 2))
+      expect(highlighted(errEl)).toBe(true)
+
+      // The reply's highlight ends first; the error's wash still reaches past the message.
+      vi.advanceTimersByTime(2000)
+      expect(highlighted(msgEl)).toBe(false)
+      expect(highlighted(errEl)).toBe(true)
+      expect(unclipped()).toBe(true)
+
+      vi.advanceTimersByTime(2000)
+      expect(highlighted(errEl)).toBe(false)
+      expect(unclipped()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

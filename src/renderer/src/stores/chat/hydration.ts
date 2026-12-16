@@ -385,6 +385,17 @@ export function createHydration(c: HydrationContext) {
   }
 
   /**
+   * Palette-driven Rolodex step (next/previous mark). Like `showEarlierSignal`,
+   * the palette can't reach the panel's scroller, so the panel showing `convId`
+   * watches this and steps its own Rolodex. `n` makes repeats re-fire.
+   */
+  const rolodexStepSignal = ref<{ convId: string; dir: 1 | -1; n: number } | null>(null)
+  function requestRolodexStep(convId: string | null, dir: 1 | -1): void {
+    if (!convId) return
+    rolodexStepSignal.value = { convId, dir, n: (rolodexStepSignal.value?.n ?? 0) + 1 }
+  }
+
+  /**
    * "Open this chat at a message" request from a `chat_search` hit. Opening a
    * conversation mounts or swaps its panel asynchronously, so the target waits
    * here until the panel showing `convId` takes it and scrolls to it.
@@ -428,6 +439,8 @@ export function createHydration(c: HydrationContext) {
     loadOlderMessages,
     showEarlierSignal,
     requestShowEarlier,
+    rolodexStepSignal,
+    requestRolodexStep,
     revealMessageRequest,
     requestRevealMessage,
     takeRevealMessage,

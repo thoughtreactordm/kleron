@@ -166,10 +166,25 @@
              measuring the whole thread on every layout: each composer keystroke
              cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
              <1 ms. -->
+        <!-- Chat Rolodex: jump-to dots beside the scroller (not over its scrollbar). -->
+        <ChatRolodex
+          v-if="showRolodex"
+          class="absolute inset-y-0 end-0 z-10"
+          :marks="rolodex.marks.value"
+          :in-view="rolodex.inView.value"
+          :current="rolodex.currentKey.value"
+          :has-more-older="convHasMoreOlder"
+          :loading-older="convLoadingOlder"
+          @reveal="jumpToMark"
+          @load-earlier="showEarlierMessages"
+        />
         <div
           ref="scrollContainerRef"
           class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
-          :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
+          :class="[
+            scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom),
+            showRolodex ? 'me-4' : ''
+          ]"
         >
           <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
@@ -684,6 +699,11 @@ import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgen
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
+import {
+  ROLODEX_KIND_TONE,
+  useChatRolodex,
+  type RolodexMark
+} from '@renderer/composables/useChatRolodex'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -711,6 +731,7 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
+import ChatRolodex from '@renderer/components/chat/ChatRolodex.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AttachPicker from '@renderer/components/chat/AttachPicker.vue'
@@ -1236,7 +1257,8 @@ const {
   scrolledFromBottom,
   followThread,
   showEarlierMessages,
-  onTranscriptBackfill
+  onTranscriptBackfill,
+  revealMessage
 } = useChatScroll({
   container: scrollContainerRef,
   content: scrollContentRef,
@@ -1245,6 +1267,45 @@ const {
   hasMessages: computed(() => convMessages.value.length > 0),
   visible: computed(() => !(spaceGrid?.veiled.value ?? false))
 })
+
+// ── Chat Rolodex ────────────────────────────────────────────────────────
+const toast = useToast()
+const rolodex = useChatRolodex({ messages: convMessages, container: scrollContainerRef })
+// A popover's column is too narrow to spare the strip; one mark has nowhere to jump.
+const showRolodex = computed(() => !popover && rolodex.marks.value.length > 1)
+
+/** Reveal reports its own failures. */
+function jumpToMark(mark: RolodexMark): void {
+  rolodex.noteJump(mark)
+  void revealMessage(mark.messageId, mark.seg, ROLODEX_KIND_TONE[mark.kind]).then(() =>
+    rolodex.noteLanded(mark)
+  )
+}
+
+/** Next/previous mark from the reader's place; false when there is none. */
+function stepRolodex(dir: 1 | -1): boolean {
+  if (!showRolodex.value) return false
+  const mark = rolodex.neighbour(dir)
+  if (!mark) return false
+  jumpToMark(mark)
+  return true
+}
+
+// The palette can't reach this panel's scroller, so it signals the store.
+watch(
+  () => chatStore.rolodexStepSignal,
+  (sig) => {
+    if (!sig || sig.convId !== effectiveConvId.value || stepRolodex(sig.dir)) return
+    toast.add({
+      title: !showRolodex.value
+        ? 'No Rolodex marks in this chat'
+        : sig.dir === 1
+          ? 'Already at the last mark'
+          : 'Already at the first mark',
+      icon: 'i-lucide-info'
+    })
+  }
+)
 
 onMounted(() => {
   loadProjectFiles()
@@ -1448,7 +1509,15 @@ function onStopTurn(): void {
   chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
 }
 
+const ROLODEX_STEP_KEYS = [
+  ['chat.rolodex.next', 1],
+  ['chat.rolodex.previous', -1]
+] as const
+
 /**
+ * Panel-scoped keys. Alt+↑/↓ step this panel's Rolodex (`chat.rolodex.*`),
+ * passing the key on when there's no mark to go to.
+ *
  * Escape stops the turn in the conversation this panel is showing.
  *
  * Deliberately narrow: it only acts while that conversation is streaming, so
@@ -1461,6 +1530,16 @@ function onPanelKeydown(e: KeyboardEvent): void {
     e.stopPropagation()
     chatStore.setSidebarOpen(false)
     return
+  }
+  if (!e.defaultPrevented) {
+    for (const [action, dir] of ROLODEX_STEP_KEYS) {
+      const step = resolveShortcut(action)
+      if (step && matchesNuxtShortcut(e, step) && stepRolodex(dir)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+    }
   }
   const key = resolveShortcut('chat.stopTurn')
   if (!key || !matchesNuxtShortcut(e, key)) return
