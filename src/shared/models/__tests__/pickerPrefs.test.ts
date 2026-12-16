@@ -5,9 +5,14 @@ import {
   MODEL_PICKER_SETTING_KEYS,
   OTHER_BRAND,
   buildQuickLists,
+  canHideBrand,
+  hideBrand,
+  matchesSearchQuery,
+  mergeBrandOrder,
   recordRecentModel,
   resolveBrandOrder,
   toggleFavoriteModel,
+  unhideBrand,
   type PickerAgentLike
 } from '../pickerPrefs'
 
@@ -227,5 +232,63 @@ describe('buildQuickLists', () => {
     expect(result.favorites).toEqual([agents[0]])
     expect(result.recent).toEqual([agents[1]])
     expect(result.favorites[0].label).toBe('Claude Opus')
+  })
+})
+
+describe('mergeBrandOrder', () => {
+  it('returns the reordered visible list when no prior custom order exists', () => {
+    expect(mergeBrandOrder(['cursor', 'claude', 'openai'], [])).toEqual([
+      'cursor',
+      'claude',
+      'openai'
+    ])
+  })
+
+  it('preserves hidden or offline brands from existingOrder while applying the new visible order', () => {
+    const merged = mergeBrandOrder(['cursor', 'claude', 'openai'], ['claude', 'ollama', 'openai'])
+    expect(merged).toEqual(['cursor', 'ollama', 'claude', 'openai'])
+    expect(resolveBrandOrder(['claude', 'openai', 'cursor'], merged, []).visible).toEqual([
+      'cursor',
+      'claude',
+      'openai'
+    ])
+  })
+
+  it("never leaks 'other' or duplicates into the persisted order", () => {
+    expect(
+      mergeBrandOrder(['openai', OTHER_BRAND, 'claude', 'openai'], [OTHER_BRAND, 'kimi', 'kimi'])
+    ).toEqual(['kimi', 'openai', 'claude'])
+  })
+})
+
+describe('canHideBrand / hideBrand / unhideBrand', () => {
+  it('allows hiding a visible brand only when at least one other visible brand remains', () => {
+    expect(canHideBrand(['claude', 'openai'], 'openai')).toBe(true)
+    expect(canHideBrand(['claude'], 'claude')).toBe(false)
+    expect(canHideBrand(['claude', OTHER_BRAND], OTHER_BRAND)).toBe(false)
+    expect(canHideBrand(['claude', 'openai'], 'cursor')).toBe(false)
+  })
+
+  it('appends hideable brands without mutating and guards the last visible brand', () => {
+    const current = ['cursor']
+    expect(hideBrand(current, ['claude', 'openai'], 'openai')).toEqual(['cursor', 'openai'])
+    expect(hideBrand(current, ['claude'], 'claude')).toEqual(['cursor'])
+    expect(hideBrand(current, ['claude', 'openai'], 'cursor')).toEqual(['cursor'])
+    expect(current).toEqual(['cursor'])
+  })
+
+  it('removes a brand on unhide without mutating', () => {
+    const current = ['openai', 'cursor']
+    expect(unhideBrand(current, 'openai')).toEqual(['cursor'])
+    expect(current).toEqual(['openai', 'cursor'])
+  })
+})
+
+describe('matchesSearchQuery', () => {
+  it('matches case-insensitively across all whitespace-separated tokens', () => {
+    expect(matchesSearchQuery('openai astra', ['GPT 6.3 Astra', 'OpenAI · hidden'])).toBe(true)
+    expect(matchesSearchQuery('gpt 6.3', ['GPT 6.3 Astra', 'OpenAI'])).toBe(true)
+    expect(matchesSearchQuery('sonnet', ['GPT 6.3 Astra', 'OpenAI'])).toBe(false)
+    expect(matchesSearchQuery('   ', ['GPT 6.3 Astra'])).toBe(false)
   })
 })

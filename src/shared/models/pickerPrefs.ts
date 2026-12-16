@@ -109,6 +109,99 @@ export function resolveBrandOrder(
 }
 
 /**
+ * Merges a newly reordered list of visible (non-`'other'`) brands back into an existing
+ * `models.brandOrder` preference so hidden or temporarily unavailable brands retain their
+ * relative slots instead of being dropped.
+ */
+export function mergeBrandOrder(
+  visibleOrder: readonly string[],
+  existingOrder: readonly string[]
+): string[] {
+  const cleanVisible: string[] = []
+  const visibleSet = new Set<string>()
+  for (const brand of visibleOrder) {
+    if (!brand || brand === OTHER_BRAND || visibleSet.has(brand)) continue
+    visibleSet.add(brand)
+    cleanVisible.push(brand)
+  }
+
+  const merged: string[] = []
+  const emitted = new Set<string>()
+  let visibleCursor = 0
+
+  for (const brand of existingOrder) {
+    if (!brand || brand === OTHER_BRAND || emitted.has(brand)) continue
+    if (visibleSet.has(brand)) {
+      const next = cleanVisible[visibleCursor++]
+      if (next && !emitted.has(next)) {
+        emitted.add(next)
+        merged.push(next)
+      }
+    } else {
+      emitted.add(brand)
+      merged.push(brand)
+    }
+  }
+
+  while (visibleCursor < cleanVisible.length) {
+    const next = cleanVisible[visibleCursor++]
+    if (next && !emitted.has(next)) {
+      emitted.add(next)
+      merged.push(next)
+    }
+  }
+
+  return merged
+}
+
+/**
+ * True when `brand` is currently visible, not `'other'`, and at least one other
+ * visible brand will remain after hiding it.
+ */
+export function canHideBrand(visibleBrands: readonly string[], brand: string): boolean {
+  if (!brand || brand === OTHER_BRAND) return false
+  if (!visibleBrands.includes(brand)) return false
+  return visibleBrands.length > 1
+}
+
+/**
+ * Adds `brand` to the hidden-brands preference when allowed by {@link canHideBrand}.
+ */
+export function hideBrand(
+  currentHidden: readonly string[],
+  visibleBrands: readonly string[],
+  brand: string
+): string[] {
+  if (!canHideBrand(visibleBrands, brand)) return [...currentHidden]
+  if (currentHidden.includes(brand)) return [...currentHidden]
+  return [...currentHidden, brand]
+}
+
+/** Removes `brand` from the hidden-brands preference. */
+export function unhideBrand(currentHidden: readonly string[], brand: string): string[] {
+  return currentHidden.filter((b) => b !== brand)
+}
+
+/**
+ * Case-insensitive token match for counting hidden-brand search hits without
+ * duplicating Fuse inside the picker. Every whitespace-separated query token
+ * must appear somewhere in the searchable fields.
+ */
+export function matchesSearchQuery(
+  query: string,
+  fields: readonly (string | undefined | null)[]
+): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return false
+  const haystack = fields
+    .filter((f): f is string => typeof f === 'string' && f.length > 0)
+    .join(' ')
+    .toLowerCase()
+  if (!haystack) return false
+  return tokens.every((token) => haystack.includes(token))
+}
+
+/**
  * Records a model selection in the MRU list: moves `modelId` to the front,
  * deduplicates entries, and truncates to `cap` (default 5).
  */

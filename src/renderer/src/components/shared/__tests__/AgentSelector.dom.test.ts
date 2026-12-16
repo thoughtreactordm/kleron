@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -332,5 +333,314 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     // Non-starred hidden-brand recent is excluded, while visible-brand recent stays
     expect(findOptionByLabel('GPT 5.4')).toBeUndefined()
     expect(findOptionByLabel('Haiku')).toBeDefined()
+  })
+})
+
+function findRailTiles(): HTMLElement[] {
+  return Array.from(
+    document.body.querySelectorAll<HTMLElement>('nav[aria-label="Providers"] [data-rail-brand]')
+  )
+}
+
+function railBrandOrder(): string[] {
+  return findRailTiles().map((el) => el.getAttribute('data-rail-brand') ?? '')
+}
+
+function findRailTile(brand: string): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>(
+    `nav[aria-label="Providers"] [data-rail-brand="${brand}"]`
+  )
+}
+
+function createDragEvent(type: string, dataTransfer: Record<string, unknown>): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  return event
+}
+
+function openBrandContextMenu(brand: string): void {
+  const tile = findRailTile(brand)
+  expect(tile).not.toBeNull()
+  tile?.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: 40,
+      clientY: 40
+    })
+  )
+}
+
+function findMenuItem(label: string): HTMLElement | undefined {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+    (el) => el.textContent?.trim() === label
+  )
+}
+
+function setSearchInput(value: string): HTMLInputElement {
+  const input = document.body.querySelector<HTMLInputElement>('input')
+  expect(input).not.toBeNull()
+  input!.value = value
+  input!.dispatchEvent(new Event('input', { bubbles: true }))
+  return input!
+}
+
+/** UCommandPalette throttles Fuse results by 16ms via `refThrottled(..., 16, true)`. */
+async function settleSearch(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  await settle()
+}
+
+describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand search cue (WS58-3)', () => {
+  const activeWrappers: Array<{ unmount: () => void }> = []
+
+  function mountSelector(
+    pinia: ReturnType<typeof createPinia>,
+    props: Record<string, unknown>
+  ): ReturnType<typeof mountInApp>['wrapper'] {
+    const { wrapper } = mountInApp(AgentSelector, { pinia, props })
+    activeWrappers.push(wrapper)
+    return wrapper
+  }
+
+  beforeEach(() => {
+    stubWindowApi({
+      settingsSet: vi.fn(async () => ({ ok: true }))
+    })
+  })
+
+  afterEach(() => {
+    while (activeWrappers.length > 0) {
+      activeWrappers.pop()?.unmount()
+    }
+    document.body.innerHTML = ''
+  })
+
+  it('makes brand rail tiles draggable (never Quick), preserves search focus without blocking dragstart, and persists models.brandOrder on drop', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+
+    mountSelector(pinia, {
+      selectedId: 'claude-opus-5.5',
+      open: true
+    })
+    await settle()
+
+    // Quick rail item must never be draggable
+    const quickNav = document.body.querySelector('nav[aria-label="Quick access"]')
+    expect(quickNav?.querySelector('[draggable="true"]')).toBeNull()
+
+    const initialOrder = railBrandOrder()
+    expect(initialOrder.slice(0, 3)).toEqual(['claude', 'openai', 'cursor'])
+
+    // Every provider tile is draggable and mousedown is NOT prevented (so HTML5 dragstart works)
+    const cursorTile = findRailTile('cursor')!
+    const claudeTile = findRailTile('claude')!
+    expect(cursorTile.getAttribute('draggable')).toBe('true')
+
+    const mousedownEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    cursorTile.dispatchEvent(mousedownEvent)
+    expect(mousedownEvent.defaultPrevented).toBe(false)
+
+    // Clicking a brand tile switches brand and returns focus to the search input
+    const searchInput = document.body.querySelector<HTMLInputElement>('input')!
+    const cursorBtn = cursorTile.querySelector<HTMLButtonElement>('button')!
+    cursorBtn.focus()
+    cursorBtn.click()
+    await settle()
+    expect(document.activeElement).toBe(searchInput)
+
+    // Drag cursor before claude via HTML5 DnD events
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+      getData: vi.fn()
+    }
+    cursorTile.dispatchEvent(createDragEvent('dragstart', dataTransfer))
+    await settle()
+    claudeTile.dispatchEvent(createDragEvent('dragover', dataTransfer))
+    await settle()
+    claudeTile.dispatchEvent(createDragEvent('drop', dataTransfer))
+    cursorTile.dispatchEvent(createDragEvent('dragend', dataTransfer))
+    await settle()
+
+    const nextOrder = railBrandOrder()
+    expect(nextOrder.slice(0, 3)).toEqual(['cursor', 'claude', 'openai'])
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.brandOrder)).toEqual(nextOrder)
+    expect(document.activeElement).toBe(searchInput)
+  })
+
+  it('provides Move up, Move down, Hide <Brand>, and Manage brands… via UContextMenu and guards hiding the last visible brand', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set('experience.mode', 'advanced')
+    const openState = ref(true)
+
+    mountSelector(pinia, {
+      brands: ['claude', 'openai'],
+      selectedId: 'claude-opus-5.5',
+      open: openState.value,
+      'onUpdate:open': (v: boolean) => {
+        openState.value = v
+      }
+    })
+    await settle()
+
+    expect(railBrandOrder()).toEqual(['claude', 'openai'])
+
+    // Context menu on first brand: Move up disabled, Move down enabled, Hide Anthropic enabled
+    openBrandContextMenu('claude')
+    await settle()
+
+    const moveUp = findMenuItem('Move up')
+    const moveDown = findMenuItem('Move down')
+    const hideAnthropic = findMenuItem('Hide Anthropic')
+    const manageBrands = findMenuItem('Manage brands…')
+    expect(moveUp).toBeDefined()
+    expect(moveDown).toBeDefined()
+    expect(hideAnthropic).toBeDefined()
+    expect(manageBrands).toBeDefined()
+    expect(moveUp?.getAttribute('aria-disabled')).toBe('true')
+    expect(moveDown?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(hideAnthropic?.getAttribute('aria-disabled')).not.toBe('true')
+
+    // Move down swaps claude below openai and persists models.brandOrder
+    moveDown?.click()
+    await settle()
+    expect(railBrandOrder()).toEqual(['openai', 'claude'])
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.brandOrder)).toEqual(['openai', 'claude'])
+
+    // Hide OpenAI via context menu
+    openBrandContextMenu('openai')
+    await settle()
+    findMenuItem('Hide OpenAI')?.click()
+    await settle()
+
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['openai'])
+    expect(railBrandOrder()).toEqual(['claude'])
+
+    // Last visible brand guard: Hide Anthropic must be disabled and must not hide claude
+    openBrandContextMenu('claude')
+    await settle()
+    const hideLast = findMenuItem('Hide Anthropic')
+    expect(hideLast).toBeDefined()
+    expect(hideLast?.getAttribute('aria-disabled')).toBe('true')
+    hideLast?.click()
+    await settle()
+
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['openai'])
+    expect(railBrandOrder()).toEqual(['claude'])
+
+    // Manage brands… closes the picker and opens Settings -> Providers
+    openBrandContextMenu('claude')
+    await settle()
+    findMenuItem('Manage brands…')?.click()
+    await settle()
+
+    const settingsNav = useSettingsNavigationStore()
+    expect(openState.value).toBe(false)
+    expect(settingsNav.requestedSection).toBe('providers')
+    expect(settingsNav.isOpen).toBe(true)
+  })
+
+  it('shows a bottom +N hidden trigger on the rail that opens a quick unhide popover', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, ['openai', 'cursor'])
+    const openState = ref(true)
+
+    mountSelector(pinia, {
+      brands: ['claude', 'openai', 'cursor'],
+      selectedId: 'claude-opus-5.5',
+      open: openState.value,
+      'onUpdate:open': (v: boolean) => {
+        openState.value = v
+      }
+    })
+    await settle()
+
+    const hiddenTrigger = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="rail-hidden-trigger"]'
+    )
+    expect(hiddenTrigger).not.toBeNull()
+    expect(hiddenTrigger?.textContent?.trim()).toBe('+2 hidden')
+
+    // Click to open quick unhide popover
+    hiddenTrigger?.click()
+    await settle()
+
+    expect(document.body.textContent).toContain('Hidden brands')
+    const showOpenAi = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show OpenAI"]'
+    )
+    expect(showOpenAi).not.toBeNull()
+
+    // Unhiding OpenAI removes it from hiddenBrands, updates badge to +1 hidden, and keeps picker open
+    showOpenAi?.click()
+    await settle()
+
+    expect(openState.value).toBe(true)
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['cursor'])
+    expect(railBrandOrder()).toEqual(['claude', 'openai'])
+    expect(
+      document.body
+        .querySelector<HTMLButtonElement>('[data-testid="rail-hidden-trigger"]')
+        ?.textContent?.trim()
+    ).toBe('+1 hidden')
+  })
+
+  it('shows hidden-brand search match count in #empty and supports ephemeral Show hidden for this search', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, ['openai'])
+
+    const wrapper = mountSelector(pinia, {
+      brands: ['claude', 'openai'],
+      selectedId: 'claude-opus-5.5',
+      open: true
+    })
+    await settle()
+
+    // Search for a model family present only in hidden OpenAI
+    setSearchInput('GPT')
+    await settleSearch()
+
+    expect(findOptionByLabel('GPT 6.3 Astra')).toBeUndefined()
+    expect(document.body.textContent).toMatch(/No visible matches — \d+ matches in hidden brands/)
+
+    const showHiddenBtn = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('button')
+    ).find((b) => b.textContent?.trim() === 'Show hidden for this search')
+    expect(showHiddenBtn).toBeDefined()
+
+    // Clicking toggles hidden results into this search without modifying models.hiddenBrands
+    showHiddenBtn?.click()
+    await settleSearch()
+
+    const astraRow = findOptionByLabel('GPT 6.3 Astra')
+    expect(astraRow).toBeDefined()
+    expect(astraRow?.textContent).toContain('OpenAI · hidden')
+    expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['openai'])
+
+    // Ephemeral: closing and reopening resets the toggle
+    const triggerBtn = wrapper.find<HTMLButtonElement>('button')
+    await triggerBtn.trigger('click')
+    await settle()
+    expect(document.body.querySelector('input')).toBeNull()
+
+    await triggerBtn.trigger('click')
+    await settle()
+
+    setSearchInput('GPT')
+    await settleSearch()
+
+    expect(findOptionByLabel('GPT 6.3 Astra')).toBeUndefined()
+    expect(document.body.textContent).toMatch(/No visible matches — \d+ matches in hidden brands/)
   })
 })

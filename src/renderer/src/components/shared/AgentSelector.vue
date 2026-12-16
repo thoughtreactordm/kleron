@@ -91,31 +91,137 @@
         <div class="flex items-stretch flex-1 min-h-0">
           <!-- Provider rail. Hidden while searching so a query spans every brand
              (the palette then renders all groups instead of just the active one).
-             mousedown is suppressed so clicking a brand never pulls focus out of
-             the search input — arrow-key navigation survives a rail click. -->
+             Only the non-draggable Quick section suppresses mousedown; brand
+             tiles keep mousedown free for HTML5 dragstart and refocus the
+             search input on click/drop so arrow-key navigation survives. -->
           <div
             v-if="railVisible"
-            class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 overflow-y-auto"
-            @mousedown.prevent
+            class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 flex flex-col min-h-0"
           >
-            <UNavigationMenu
-              orientation="vertical"
-              aria-label="Quick access"
-              :items="quickRailItems"
-              variant="pill"
-              :ui="railMenuUi"
-            />
+            <div class="flex-1 min-h-0 overflow-y-auto">
+              <div @mousedown.prevent>
+                <UNavigationMenu
+                  orientation="vertical"
+                  aria-label="Quick access"
+                  :items="quickRailItems"
+                  variant="pill"
+                  :ui="railMenuUi"
+                />
+              </div>
+              <div
+                class="border-b border-default my-1"
+                aria-hidden="true"
+              />
+              <nav
+                aria-label="Providers"
+                class="flex flex-col gap-0.5"
+                :class="
+                  brandDnd.dropGroup.value === 'rail' &&
+                  brandDnd.dropIndex.value === null &&
+                  !hasOtherBrand &&
+                  'shadow-[inset_0_-2px_0_var(--ui-primary)] bg-primary/5 rounded-md'
+                "
+                @dragover="brandDnd.onGroupOver($event, 'rail')"
+                @drop="onBrandDrop"
+              >
+                <UContextMenu
+                  v-for="brand in brandKeys"
+                  :key="brand"
+                  :items="brandContextMenuItems(brand)"
+                  :modal="false"
+                  :content="{ onCloseAutoFocus: keepSearchFocus }"
+                >
+                  <div
+                    :data-rail-brand="brand"
+                    :draggable="isBrandDraggable(brand)"
+                    class="rounded-md transition-opacity"
+                    :class="[
+                      isBrandDraggable(brand) && 'cursor-grab active:cursor-grabbing',
+                      isDropTargetBefore(brand) && 'shadow-[inset_0_2px_0_var(--ui-primary)]',
+                      brandDnd.dragging.value === brand && 'opacity-40'
+                    ]"
+                    @dragstart="onBrandDragStart($event, brand)"
+                    @dragend="onBrandDragEnd"
+                    @dragover="onBrandDragOver($event, brand)"
+                    @drop="onBrandDrop"
+                  >
+                    <UButton
+                      :icon="brandRailIcon(brand)"
+                      :label="railBrandLabel(brand)"
+                      :variant="brand === activeBrand ? 'soft' : 'ghost'"
+                      :color="brand === activeBrand ? 'primary' : 'neutral'"
+                      block
+                      :aria-current="brand === activeBrand ? 'page' : undefined"
+                      :class="[!brandAvailable(brand) && 'opacity-50']"
+                      :ui="brandRailButtonUi"
+                      @click="selectRailBrand(brand)"
+                    />
+                  </div>
+                </UContextMenu>
+              </nav>
+            </div>
+
             <div
-              class="border-b border-default my-1"
-              aria-hidden="true"
-            />
-            <UNavigationMenu
-              orientation="vertical"
-              aria-label="Providers"
-              :items="brandRailItems"
-              variant="pill"
-              :ui="railMenuUi"
-            />
+              v-if="hiddenBrandKeys.length > 0"
+              class="shrink-0 border-t border-default pt-1 mt-1"
+            >
+              <UPopover
+                v-model:open="hiddenPopoverOpen"
+                :modal="false"
+                :content="{ side: 'right', align: 'end', sideOffset: 6 }"
+              >
+                <UButton
+                  data-testid="rail-hidden-trigger"
+                  :label="`+${hiddenBrandKeys.length} hidden`"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  block
+                  class="justify-center type-micro text-dimmed hover:text-default"
+                />
+                <template #content>
+                  <div class="w-52 p-1.5 flex flex-col gap-1">
+                    <div class="px-2 py-1 text-xs font-medium text-muted">Hidden brands</div>
+                    <div class="flex flex-col gap-0.5">
+                      <div
+                        v-for="brand in hiddenBrandKeys"
+                        :key="brand"
+                        class="flex items-center justify-between gap-2 px-2 py-1 rounded-md hover:bg-elevated/60"
+                      >
+                        <span class="flex items-center gap-2 min-w-0 text-xs text-default">
+                          <UIcon
+                            :name="brandRailIcon(brand)"
+                            class="size-4 shrink-0 text-muted"
+                          />
+                          <span class="truncate">{{ railBrandLabel(brand) }}</span>
+                        </span>
+                        <UButton
+                          label="Show"
+                          variant="ghost"
+                          color="primary"
+                          size="xs"
+                          class="shrink-0"
+                          :aria-label="`Show ${railBrandLabel(brand)}`"
+                          @click="unhideBrandFromPopover(brand)"
+                        />
+                      </div>
+                    </div>
+                    <div class="border-t border-default pt-1 mt-0.5">
+                      <UButton
+                        label="Manage brands…"
+                        icon="i-lucide-sliders-horizontal"
+                        variant="ghost"
+                        color="neutral"
+                        size="xs"
+                        block
+                        class="justify-start"
+                        @click="openManageBrands"
+                      />
+                    </div>
+                  </div>
+                </template>
+              </UPopover>
+            </div>
           </div>
 
           <div class="flex flex-col flex-1 min-w-0 min-h-0">
@@ -134,6 +240,21 @@
                 color="primary"
                 class="shrink-0 p-0"
                 @click="showHiddenSelectedBrand"
+              />
+            </div>
+            <div
+              v-else-if="searching && showHiddenForSearch"
+              role="status"
+              class="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-default bg-elevated/50 text-xs text-muted shrink-0"
+            >
+              <span class="truncate">Showing hidden brands for this search</span>
+              <UButton
+                label="Hide"
+                variant="link"
+                size="xs"
+                color="primary"
+                class="shrink-0 p-0"
+                @click="disableHiddenForSearch"
               />
             </div>
 
@@ -205,6 +326,24 @@
                       Star a model or select one to see it here
                     </span>
                   </template>
+                  <template v-else-if="searching && !showHiddenForSearch && hiddenMatchesCount > 0">
+                    <UIcon
+                      name="i-lucide-eye-off"
+                      class="size-5"
+                    />
+                    <span class="text-sm">
+                      No visible matches — {{ hiddenMatchesCount }}
+                      {{ hiddenMatchesCount === 1 ? 'match' : 'matches' }} in hidden brands
+                    </span>
+                    <UButton
+                      label="Show hidden for this search"
+                      variant="soft"
+                      color="primary"
+                      size="xs"
+                      class="mt-1"
+                      @click="enableHiddenForSearch"
+                    />
+                  </template>
                   <template v-else>
                     <UIcon
                       name="i-lucide-search-x"
@@ -241,8 +380,15 @@
 <script setup lang="ts">
 import { computed, ref, useSlots, watch } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
-import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
+import type {
+  CommandPaletteGroup,
+  CommandPaletteItem,
+  ContextMenuItem,
+  NavigationMenuItem
+} from '@nuxt/ui'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useKiroModels } from '@renderer/composables/useKiroModels'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
@@ -255,9 +401,14 @@ import {
   MODEL_PICKER_SETTING_KEYS,
   OTHER_BRAND,
   buildQuickLists,
+  canHideBrand,
+  hideBrand,
+  matchesSearchQuery,
+  mergeBrandOrder,
   recordRecentModel,
   resolveBrandOrder,
-  toggleFavoriteModel
+  toggleFavoriteModel,
+  unhideBrand
 } from '@shared/models/pickerPrefs'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
@@ -294,6 +445,12 @@ const railMenuUi = {
   link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-xs leading-tight text-center',
   linkLeadingIcon: 'size-6',
   linkLabel: 'truncate w-full'
+} as const
+
+const brandRailButtonUi = {
+  base: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-xs leading-tight text-center font-medium',
+  leadingIcon: 'size-6',
+  label: 'truncate w-full'
 } as const
 
 const props = withDefaults(
@@ -373,6 +530,9 @@ const paletteValue = ref<string | undefined>(undefined)
 const activeBrand = ref<string | null>(null)
 const popoverBodyRef = ref<HTMLElement | null>(null)
 const highlightedId = ref<string | null>(null)
+const hiddenPopoverOpen = ref(false)
+/** Ephemeral override to include hidden brands in the current search; resets on close/clear. */
+const showHiddenForSearch = ref(false)
 
 const searching = computed(() => searchTerm.value.trim().length > 0)
 
@@ -544,7 +704,10 @@ const resolvedBrands = computed(() =>
 
 /** Visible brands in resolved display order (respecting custom order and hidden prefs). */
 const brandKeys = computed(() => resolvedBrands.value.visible)
-const hiddenBrandSet = computed(() => new Set(resolvedBrands.value.hidden))
+const hiddenBrandKeys = computed(() => resolvedBrands.value.hidden)
+const hiddenBrandSet = computed(() => new Set(hiddenBrandKeys.value))
+const reorderableBrandKeys = computed(() => brandKeys.value.filter((b) => b !== OTHER_BRAND))
+const hasOtherBrand = computed(() => brandKeys.value.includes(OTHER_BRAND))
 
 /**
  * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
@@ -754,17 +917,185 @@ function modelSuffix(agent: AgentConfig): string | undefined {
 }
 
 const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
+  if (searching.value) {
+    const searchBrands = showHiddenForSearch.value
+      ? [...brandKeys.value, ...hiddenBrandKeys.value]
+      : brandKeys.value
+    return searchBrands.map(buildGroup)
+  }
   if (!railVisible.value || !activeBrand.value) return brandKeys.value.map(buildGroup)
   if (activeBrand.value === QUICK_RAIL_KEY) return buildQuickGroups()
   return [buildGroup(activeBrand.value)]
 })
 
+const hiddenMatchesCount = computed(() => {
+  if (!searching.value || showHiddenForSearch.value || hiddenBrandKeys.value.length === 0) {
+    return 0
+  }
+  const query = searchTerm.value
+  let count = 0
+  for (const brand of hiddenBrandKeys.value) {
+    const group = buildGroup(brand)
+    for (const item of group.items ?? []) {
+      if (item.disabled) continue
+      if (matchesSearchQuery(query, [item.label, item.keywords])) {
+        count += 1
+      }
+    }
+  }
+  return count
+})
+
 // ── Provider rail ────────────────────────────────────────────────────────
 
-/** Rail earns its space with multiple brands or when Quick has entries to switch to. */
+/**
+ * Rail earns its space with multiple brands, Quick entries to switch to, or
+ * hidden brands (so the bottom `+N hidden` trigger and brand context menu stay
+ * reachable even when only one visible brand remains).
+ */
 const railVisible = computed(
-  () => !searching.value && (brandKeys.value.length > 1 || quickCount.value > 0)
+  () =>
+    !searching.value &&
+    (brandKeys.value.length > 1 || quickCount.value > 0 || hiddenBrandKeys.value.length > 0)
 )
+
+function focusSearchInput(): void {
+  popoverBodyRef.value?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+}
+
+function keepSearchFocus(event: Event): void {
+  event.preventDefault()
+  if (open.value) focusSearchInput()
+}
+
+function railBrandLabel(brand: string): string {
+  return BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand)
+}
+
+function brandRailIcon(brand: string): string {
+  return agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot'
+}
+
+function selectRailBrand(brand: string): void {
+  activeBrand.value = brand
+  focusSearchInput()
+}
+
+function isBrandDraggable(brand: string): boolean {
+  return !props.disabled && brand !== OTHER_BRAND
+}
+
+const brandDnd = useOrderedGroups<'rail'>({
+  groups: () => ({ rail: reorderableBrandKeys.value }),
+  save: (next) => {
+    const merged = mergeBrandOrder(next.rail, brandOrderPref.value)
+    void settingsStore.set(MODEL_PICKER_SETTING_KEYS.brandOrder, merged)
+  },
+  groupLabel: () => 'Providers'
+})
+
+function onBrandDragStart(event: DragEvent, brand: string): void {
+  if (!isBrandDraggable(brand)) return
+  brandDnd.onDragStart(event, brand)
+}
+
+function onBrandDragOver(event: DragEvent, brand: string): void {
+  if (brand === OTHER_BRAND) {
+    event.stopPropagation()
+    brandDnd.onGroupOver(event, 'rail')
+    return
+  }
+  const idx = reorderableBrandKeys.value.indexOf(brand)
+  if (idx !== -1) brandDnd.onRowOver(event, 'rail', idx)
+}
+
+function onBrandDragEnd(): void {
+  brandDnd.endDrag()
+  focusSearchInput()
+}
+
+function onBrandDrop(event: DragEvent): void {
+  brandDnd.onDrop(event)
+  focusSearchInput()
+}
+
+function isDropTargetBefore(brand: string): boolean {
+  if (brandDnd.dropGroup.value !== 'rail') return false
+  if (brand === OTHER_BRAND) return brandDnd.dropIndex.value === null
+  const idx = reorderableBrandKeys.value.indexOf(brand)
+  return idx !== -1 && brandDnd.dropIndex.value === idx
+}
+
+function hideBrandFromRail(brand: string): void {
+  if (props.disabled || !canHideBrand(brandKeys.value, brand)) return
+  const nextHidden = hideBrand(hiddenBrandsPref.value, brandKeys.value, brand)
+  void settingsStore.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, nextHidden)
+}
+
+function unhideBrandFromPopover(brand: string): void {
+  const nextHidden = unhideBrand(hiddenBrandsPref.value, brand)
+  void settingsStore.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, nextHidden)
+  if (hiddenBrandKeys.value.length <= 1) {
+    hiddenPopoverOpen.value = false
+  }
+  focusSearchInput()
+}
+
+function openManageBrands(): void {
+  hiddenPopoverOpen.value = false
+  open.value = false
+  openSettingsAt({ section: 'providers' })
+}
+
+function enableHiddenForSearch(): void {
+  showHiddenForSearch.value = true
+  focusSearchInput()
+}
+
+function disableHiddenForSearch(): void {
+  showHiddenForSearch.value = false
+  focusSearchInput()
+}
+
+function brandContextMenuItems(brand: string): ContextMenuItem[][] {
+  const reorderIdx = reorderableBrandKeys.value.indexOf(brand)
+  const canMoveUp = !props.disabled && reorderIdx > 0
+  const canMoveDown =
+    !props.disabled && reorderIdx !== -1 && reorderIdx < reorderableBrandKeys.value.length - 1
+  const canHide = !props.disabled && canHideBrand(brandKeys.value, brand)
+
+  return [
+    [
+      {
+        label: 'Move up',
+        icon: 'i-lucide-arrow-up',
+        disabled: !canMoveUp,
+        onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx - 1)
+      },
+      {
+        label: 'Move down',
+        icon: 'i-lucide-arrow-down',
+        disabled: !canMoveDown,
+        onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx + 2)
+      }
+    ],
+    [
+      {
+        label: `Hide ${railBrandLabel(brand)}`,
+        icon: 'i-lucide-eye-off',
+        disabled: !canHide,
+        onSelect: () => hideBrandFromRail(brand)
+      }
+    ],
+    [
+      {
+        label: 'Manage brands…',
+        icon: 'i-lucide-sliders-horizontal',
+        onSelect: () => openManageBrands()
+      }
+    ]
+  ]
+}
 
 function defaultBrand(): string | null {
   const keys = brandKeys.value
@@ -782,6 +1113,8 @@ function defaultRailKey(): string | null {
 watch(
   open,
   (isOpen) => {
+    hiddenPopoverOpen.value = false
+    showHiddenForSearch.value = false
     if (isOpen) {
       searchTerm.value = ''
       paletteValue.value = props.selectedId ?? undefined
@@ -794,6 +1127,14 @@ watch(
   },
   { immediate: true }
 )
+
+watch(searching, (isSearching) => {
+  if (isSearching) {
+    hiddenPopoverOpen.value = false
+  } else {
+    showHiddenForSearch.value = false
+  }
+})
 
 /**
  * When the selected model belongs to a hidden brand and isn't already surfaced
@@ -815,7 +1156,7 @@ const hiddenSelectedBrand = computed<string | null>(() => {
 function showHiddenSelectedBrand(): void {
   const brand = hiddenSelectedBrand.value
   if (!brand) return
-  const nextHidden = hiddenBrandsPref.value.filter((b) => b !== brand)
+  const nextHidden = unhideBrand(hiddenBrandsPref.value, brand)
   void settingsStore.set(MODEL_PICKER_SETTING_KEYS.hiddenBrands, nextHidden)
   activeBrand.value = brand
 }
@@ -846,28 +1187,16 @@ const quickRailItems = computed<NavigationMenuItem[][]>(() => [
   ]
 ])
 
-const brandRailItems = computed<NavigationMenuItem[][]>(() => [
-  brandKeys.value.map((brand) => {
-    const available = brandAvailable(brand)
-    return {
-      label: BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand),
-      icon: agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot',
-      active: brand === activeBrand.value,
-      class: available ? undefined : 'opacity-50',
-      onSelect: (event: Event) => {
-        event.preventDefault()
-        activeBrand.value = brand
-      }
-    }
-  })
-])
-
 const searchPlaceholder = computed(() =>
   railVisible.value ? 'Search all models…' : 'Search models…'
 )
 
 const footerHint = computed(() => {
-  if (searching.value) return 'Searching every provider'
+  if (searching.value) {
+    return showHiddenForSearch.value
+      ? 'Searching every provider (including hidden)'
+      : 'Searching every provider'
+  }
   const brand = activeBrand.value
   if (!brand) return ''
   if (brand === QUICK_RAIL_KEY) {
