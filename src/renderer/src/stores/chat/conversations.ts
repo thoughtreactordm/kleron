@@ -20,6 +20,7 @@ export function createConversations(c: ConversationsContext) {
     _hubConvId,
     _spaceConvId,
     agentActivity,
+    agentCommands,
     closedSpaceConvIds,
     convSpace,
     convStates,
@@ -346,6 +347,7 @@ export function createConversations(c: ConversationsContext) {
     useContextCardsStore().dropTray(conversationId)
     sessionEndStates.delete(conversationId)
     agentActivity.delete(conversationId)
+    agentCommands.delete(conversationId)
     conversationTasks.delete(conversationId)
     // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
     // store and the HUD timer keeps ticking from it under a fresh chat.

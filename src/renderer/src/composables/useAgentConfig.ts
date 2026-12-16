@@ -13,12 +13,14 @@ import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useMuseModels } from '@renderer/composables/useMuseModels'
 import type { AntigravityModelVendor } from '@shared/antigravityCatalog'
 import { KIRO_AGENT_PREFIX, useKiroModels } from '@renderer/composables/useKiroModels'
 import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
 import { displayableModel } from '@renderer/composables/useSubagentStatus'
 import { KIRO_ADAPTER } from '@shared/adapters/kiro'
+import { MUSE_ADAPTER } from '@shared/adapters/muse'
 import { ANTIGRAVITY_ADAPTER, ANTIGRAVITY_PLAN_ADAPTER } from '@shared/adapters/antigravity'
 import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCatalog'
 
@@ -413,6 +415,38 @@ function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): Agen
 export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
 
 /**
+ * Synthesize an AgentConfig per discovered Muse model. The chat runs on
+ * `muse acp` through its own session, so `cliCommand` is nominal. Agent ids
+ * keep the static list's shape (`muse-ember-1.1`) so persisted selections
+ * resolve unchanged whether they came from the fallback list or the catalog.
+ */
+function buildMuseAgents(models: { key: string; displayName: string }[]): AgentConfig[] {
+  return models.map((m) => {
+    const label =
+      m.displayName !== m.key
+        ? m.displayName
+        : m.key
+            .replace(/^muse-/, '')
+            .replace(/-/g, ' ')
+            .replace(/^([a-z])/, (c) => c.toUpperCase())
+    return {
+      id: m.key,
+      label,
+      model: m.key,
+      brand: 'muse' as const,
+      adapter: MUSE_ADAPTER,
+      icon: agentBrandIcon('muse'),
+      cliCommand: 'muse',
+      shell: AGENT_SHELL,
+      supportsRemoteControl: false,
+      supportsResume: true,
+      supportsEffort: false,
+      supportsVision: true
+    }
+  })
+}
+
+/**
  * Synthesize an AgentConfig per discovered Antigravity model. The chat runs on
  * `agy acp` through its own session, so `cliCommand` is nominal and unused,
  * same as Ollama/OpenRouter. No API key gate —
@@ -512,6 +546,7 @@ function buildKiroAgents(catalog: KiroCatalog, loaded = true): AgentConfig[] {
  */
 export function ensureLazyCatalogsLoaded(): void {
   useAntigravityModels().ensureModelsLoaded()
+  useMuseModels().ensureModelsLoaded()
   useKiroModels().ensureModelsLoaded()
 }
 
@@ -664,6 +699,7 @@ export function useAgentConfig() {
   const ollama = useOllamaModels()
   const catalogs = catalogBrands().map((brand) => ({ brand, state: useCatalogModels(brand) }))
   const antigravity = useAntigravityModels()
+  const muse = useMuseModels()
   const kiro = useKiroModels()
 
   const antigravityAdapter = computed(() =>
@@ -678,6 +714,7 @@ export function useAgentConfig() {
   const agents = computed(() => {
     return [
       ...PHASE1_AGENTS,
+      ...buildMuseAgents(muse.models.value),
       ...buildOllamaAgents(ollama.installed.value),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
       ...buildAntigravityAgents(antigravity.models.value, antigravityAdapter.value),
@@ -724,6 +761,14 @@ export function useAgentConfig() {
         [{ key: modelKey, displayName: modelKey }],
         antigravityAdapter.value
       )[0]
+    }
+
+    // Same provisional synthesis for a restored Muse selection the loaded
+    // catalog (or the static fallback) doesn't list: the agent id is the
+    // model id, and the ACP session falls back to Muse's default model
+    // when it no longer offers it (chat's forgiving behavior, unchanged).
+    if (id.startsWith('muse-')) {
+      return buildMuseAgents([{ key: id, displayName: id }])[0]
     }
 
     // Same for Kiro, but only until its catalog lists models: after that an

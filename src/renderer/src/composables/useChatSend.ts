@@ -291,12 +291,13 @@ export function useChatSend() {
         // out and replayed the whole history into a session that already had it.
         const confirmsResume = (agent.brand ?? 'claude') === 'claude'
         // Kiro's start() loads the session and reports the id it landed on, so
-        // that event says whether the resume held. Every other brand resumes
-        // inside its first turn and emits nothing until a message is sent:
-        // waiting here always ran out the 30 s, held the conversation's dispatch
-        // claim throughout, and then replayed the history into a session that
+        // that event says whether the resume held. Muse ACP sessions (MuseAcpSession)
+        // extend AcpChatSession with the exact same `start()`-time `loadSession` behavior.
+        // Every other brand resumes inside its first turn and emits nothing until a
+        // message is sent: waiting here always ran out the 30 s, held the conversation's
+        // dispatch claim throughout, and then replayed the history into a session that
         // was about to resume with it.
-        const reportsSessionOnStart = agent.brand === 'kiro'
+        const reportsSessionOnStart = agent.brand === 'kiro' || agent.brand === 'muse'
         const initPromise =
           resumeSessionId && hasHistory && reportsSessionOnStart
             ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)

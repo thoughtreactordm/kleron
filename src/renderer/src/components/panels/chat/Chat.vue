@@ -389,7 +389,7 @@
             <div class="py-1">
               <button
                 v-for="(cmd, idx) in slashMenu.filtered.value"
-                :key="cmd.name"
+                :key="`${cmd.source ?? 'native'}:${cmd.name}`"
                 :ref="
                   (el) => {
                     if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
@@ -1177,7 +1177,19 @@ const {
   fileDisplayName,
   fileDisplayDir,
   onTypeaheadKeydown
-} = useChatTypeaheads({ input, projectFiles, familiars: mentionFamiliars })
+} = useChatTypeaheads({
+  input,
+  projectFiles,
+  familiars: mentionFamiliars,
+  agentCommands: computed(() =>
+    chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
+      name: command.name,
+      description: command.description,
+      ...(command.hint ? { argumentHint: command.hint } : {}),
+      source: 'agent'
+    }))
+  )
+})
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })

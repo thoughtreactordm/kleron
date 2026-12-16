@@ -16,7 +16,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { spaceSlots } from '../../composables/spaceScope'
 import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import type { SpaceId } from '@shared/spaces'
-import type { BackgroundTask, PermissionRequest } from '@shared/streamEvents'
+import type { AgentCommand, BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import { extractSkillSuggestions, type SkillSuggestion } from '../../utils/extractSkillSuggestions'
 import {
   DRAFT_KEY,
@@ -236,6 +236,17 @@ export function createChatState() {
   convStates.set(DRAFT_KEY, newConversationState())
 
   const agentActivity = reactive(new Map<string, AgentActivity>())
+
+  /** Latest agent-advertised slash commands per conversation key (agent:commands). */
+  const agentCommands = reactive(new Map<string, AgentCommand[]>())
+
+  function setAgentCommands(key: string, commands: AgentCommand[]): void {
+    agentCommands.set(key, commands)
+  }
+
+  function agentCommandsFor(key: string | null | undefined): AgentCommand[] {
+    return (key && agentCommands.get(key)) || []
+  }
 
   function ensureConvState(key: string): ConversationState {
     let s = convStates.get(key)
@@ -786,6 +797,9 @@ export function createChatState() {
     convStates,
     terminalOwner,
     agentActivity,
+    agentCommands,
+    setAgentCommands,
+    agentCommandsFor,
     convIdForTerminal,
     ensureConvState,
     ensureViewState,
