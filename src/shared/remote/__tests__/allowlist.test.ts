@@ -103,6 +103,7 @@ describe('the allowed sets are exactly these', () => {
         'claudeStream:getActiveTurn',
         'claudeStream:getAgent',
         'claudeStream:isAlive',
+        'claudeStream:lostResume',
         'httpAgentic:listModels',
         'kiro:listModels',
         'ollama:listModels',

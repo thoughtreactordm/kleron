@@ -461,7 +461,9 @@ describe('argument guards', () => {
       ])
       expect({ cwd, status, code: body.code }).toEqual({ cwd, status: 403, code: 'forbidden' })
     }
-    expect(calls.invoke).toEqual([])
+    // The gateway reads the conversation before guarding a start, so what has
+    // to be absent is the start itself, not every call.
+    expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
   })
 
   it('strips a toolGate that would displace the squad gate', async () => {
@@ -494,6 +496,63 @@ describe('argument guards', () => {
 })
 
 // ── Permission decisions, recorder and guard together (review B3) ──────────
+
+describe('resuming a session', () => {
+  // The gateway reads the conversation's own row before the guard runs, so a
+  // device's `resumeSessionId` is checked rather than taken or quietly dropped.
+  function conversationWith(sessionIds: Record<string, string> | null): void {
+    invokeResult = (channel) =>
+      channel === 'chat:getConversation' ? { id: 'c1', sessionIds } : null
+  }
+
+  it('resumes a session the conversation owns', async () => {
+    const token = await pair('control')
+    conversationWith({ claude: 'sess-1', claudeAgentId: 'agent-7' })
+    const { body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }
+    ])
+    expect(body.ok).toBe(true)
+    const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')!
+    expect((start.args[0] as Record<string, unknown>).resumeSessionId).toBe('sess-1')
+  })
+
+  it('refuses a session id belonging to some other conversation', async () => {
+    const token = await pair('control')
+    conversationWith({ claude: 'sess-1' })
+    const { status, body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-elsewhere' }
+    ])
+    expect(status).toBe(403)
+    expect(body.error).toMatch(/does not belong to this conversation/)
+    // And the agent was never started, so there is nothing to clean up.
+    expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
+  })
+
+  it('refuses a resume when the conversation cannot be read', async () => {
+    const token = await pair('control')
+    invokeResult = (channel) => {
+      if (channel === 'chat:getConversation') throw new Error('database is away')
+      return null
+    }
+    const { status } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }
+    ])
+    // The safe direction: a start with no resume injects the history, which is
+    // recoverable; a start that resumes the wrong session is not.
+    expect(status).toBe(403)
+  })
+
+  it('starts a fresh conversation without reading anything into it', async () => {
+    const token = await pair('control')
+    conversationWith(null)
+    const { body } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT }
+    ])
+    expect(body.ok).toBe(true)
+    const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')!
+    expect(start.args[0]).not.toHaveProperty('resumeSessionId')
+  })
+})
 
 describe('permission decisions', () => {
   it('refuses an allow for a request that was never asked', async () => {

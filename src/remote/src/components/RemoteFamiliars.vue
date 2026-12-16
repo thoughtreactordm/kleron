@@ -40,9 +40,16 @@
             {{ ask.error }}
           </p>
 
+          <p
+            v-if="!canAct"
+            class="mt-2 text-xs text-dimmed"
+          >
+            Answer this at the desk — this phone is paired to read.
+          </p>
+
           <!-- A routing ask offers two Familiars; anything else is do or not. -->
           <div
-            v-if="ask.options.length > 0"
+            v-else-if="ask.options.length > 0"
             class="mt-2 flex flex-wrap gap-2"
           >
             <UButton
@@ -163,6 +170,15 @@ import type { FamiliarExpression } from '@renderer/components/panels/familiar/av
 import { notifyError } from '@renderer/utils/notifyError'
 
 defineEmits<{ 'open-thread': [conversationId: string, title: string] }>()
+
+defineProps<{
+  /**
+   * Whether this device is paired with `control` scope. Pairing hands out
+   * `read` (D11), and on a read device every button here would be a 403 with
+   * a toast, so they are replaced by a line saying why.
+   */
+  canAct: boolean
+}>()
 
 const squad = useSquadStatusStore()
 

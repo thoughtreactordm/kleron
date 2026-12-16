@@ -16,6 +16,7 @@ import type { IpcRendererLike } from '@shared/ipc/contract'
 import type { RemoteRpcResponse } from '@shared/remote/types'
 import { REMOTE_SYNC_ANSWERS } from './sync'
 import { RemoteEventStream } from './events'
+import type { RemoteSessionInfo } from '@shared/remote/types'
 import type { RemoteConnectionStatus } from './types'
 
 export interface RemoteIpcConfig {
@@ -47,6 +48,15 @@ export class RemoteRefused extends Error {
 }
 
 export interface RemoteIpc extends IpcRendererLike {
+  /**
+   * What this device is paired to, from the gateway's own `/session` route.
+   *
+   * Not an IPC channel: the desktop has no notion of "the device asking", so
+   * there is nothing in the contract to carry it. The scope is the part the
+   * client acts on — pairing hands out `read`, and a read device's Do it and
+   * Dismiss buttons would be 403s with a toast each.
+   */
+  session(): Promise<RemoteSessionInfo>
   /** Open the event stream. Called once the client has credentials. */
   connect(): void
   /** Close it, on sign-out or revoke. */
@@ -110,7 +120,28 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
   }
 
   return {
-    invoke: (channel, ...args) => rpc('invoke', channel, args),
+    session: async () => {
+      const res = await doFetch(`${config.baseUrl}/session`, {
+        headers: { Authorization: `Bearer ${config.token}` }
+      })
+      if (!res.ok) throw new Error(`Could not read the desktop's details: HTTP ${res.status}`)
+      return (await res.json()) as RemoteSessionInfo
+    },
+
+    invoke: (channel, ...args) => {
+      // Setting a *fresh* session's mode to the one main has already pinned for
+      // this device is a no-op the gateway would refuse (`setPermissionMode` is
+      // deliberately off the allowlist — D15, review B1). The renderer calls it
+      // on every cold send, so letting the refusal through meant a toast per
+      // send saying the mode could not be changed, about a change that was
+      // never needed. Any *other* mode is a real request to raise this chat's
+      // permissions from a phone, and that still goes to the gateway, which
+      // still says no.
+      if (channel === 'claudeStream:setPermissionMode' && args[1] === 'default') {
+        return Promise.resolve(undefined)
+      }
+      return rpc('invoke', channel, args)
+    },
 
     send: (channel, ...args) => {
       // `send` is fire-and-forget in Electron too, so there is nothing to

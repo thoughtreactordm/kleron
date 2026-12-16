@@ -25,6 +25,7 @@ const PROJECT = '/home/dev/project'
 function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
     allowedRoots: [PROJECT],
+    knownSessionIds: [],
     pendingRequest: () => undefined,
     ...overrides
   }
@@ -108,6 +109,40 @@ describe('claudeStream:start', () => {
     expect(opts).not.toHaveProperty('permissionHandler')
     expect(opts).not.toHaveProperty('fafo')
     expect(opts).not.toHaveProperty('projectRoot')
+  })
+
+  it('resumes a session the conversation already owns', () => {
+    const [opts] = guard(
+      [{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1', forkSession: true }],
+      ctx({ knownSessionIds: ['sess-1', 'sess-2'] })
+    ) as [Record<string, unknown>]
+    expect(opts.resumeSessionId).toBe('sess-1')
+    expect(opts.forkSession).toBe(true)
+  })
+
+  it('refuses a session id the conversation does not own', () => {
+    // Refused, not dropped. Dropping it leaves the renderer believing it
+    // resumed, so it skips the history injection and the agent gets a bare
+    // prompt — the whole thread, silently gone (review).
+    expect(() =>
+      guard(
+        [{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'someone-elses' }],
+        ctx({ knownSessionIds: ['sess-1'] })
+      )
+    ).toThrow(RemoteGuardError)
+  })
+
+  it('refuses any resume when the conversation has no sessions to resume', () => {
+    expect(() =>
+      guard([{ conversationId: 'c1', cwd: PROJECT, resumeSessionId: 'sess-1' }], ctx())
+    ).toThrow(RemoteGuardError)
+  })
+
+  it('ignores forkSession when there is no resume to fork', () => {
+    const [opts] = guard([{ conversationId: 'c1', cwd: PROJECT, forkSession: true }], ctx()) as [
+      Record<string, unknown>
+    ]
+    expect(opts).not.toHaveProperty('forkSession')
   })
 
   it('accepts a worktree root the gateway listed', () => {

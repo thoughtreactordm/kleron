@@ -52,6 +52,11 @@ export const REMOTE_READ_INVOKE = [
   'chat:countSubagentRuns',
   // A running turn: whether one is live, and under which agent.
   'claudeStream:isAlive',
+  // A read despite the name: it asks whether a lazily-resuming brand's session
+  // turned out to be gone. `useChatSend` awaits it with no catch after a start,
+  // so a 403 here threw *after* the agent had already spawned — the composer
+  // reported a failure and a retry spawned a second one (review).
+  'claudeStream:lostResume',
   'claudeStream:getAgent',
   'claudeStream:getActiveTurn',
   // Familiars: the roster, the feed, open asks, a job's detail.

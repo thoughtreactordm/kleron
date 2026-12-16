@@ -59,9 +59,15 @@ export interface RemoteGuardContext {
     requestId: string
   ): { toolName: string; toolInput: Record<string, unknown> } | undefined
   /**
-   * Retire a request once a decision for it has been accepted, so the same
-   * `requestId` cannot be answered twice (review, rest of B1).
+   * The agent session ids this conversation already owns, read from its own
+   * row before the guard runs; empty when the conversation has none or could
+   * not be read.
+   *
+   * It is what lets `claudeStream:start` accept a `resumeSessionId` without
+   * taking a device's word for it. Supplied per request by the gateway rather
+   * than looked up here, because a guard is synchronous.
    */
+  knownSessionIds: readonly string[]
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
@@ -262,13 +268,43 @@ export const REMOTE_ARG_GUARDS: {
     ]
   },
 
-  // ── Turns ────────────────────────────────────────────────────────────────
+  /**
+   * Starting a turn.
+   *
+   * `resumeSessionId` is checked, not dropped. Dropping it looked safe and was
+   * not: the renderer that sent it goes on believing the session resumed
+   * (`useChatSend.ts`: `resumed = confirmsResume && !!resumeSessionId`), the
+   * fresh session main started answers `claudeStreamIsAlive` with `true` so
+   * the fallback never fires, and `needsContextInjection` therefore comes out
+   * false. A phone's reply to a cold Claude thread reached the agent with no
+   * session *and* no history — the whole conversation, silently gone (review).
+   *
+   * So it follows the same rule as `cwd`: refused rather than rewritten. An id
+   * is accepted only if the conversation already owns it, which is every id a
+   * renderer could legitimately send — they are hydrated from that row's
+   * `sessionIds` in the first place (`stores/chat/hydration.ts:290-318`).
+   */
   'claudeStream:start': ([opts], ctx) => {
     const o = asObject(opts, 'opts')
+    const resumeSessionId =
+      o.resumeSessionId === undefined
+        ? undefined
+        : optStr(o.resumeSessionId, 'opts.resumeSessionId')
+    if (resumeSessionId !== undefined && !ctx.knownSessionIds.includes(resumeSessionId)) {
+      throw new RemoteGuardError(
+        'That session does not belong to this conversation, so it cannot be resumed from a device.'
+      )
+    }
     return [
       {
         conversationId: str(o.conversationId, 'opts.conversationId'),
         cwd: projectPath(o.cwd, ctx, 'opts.cwd'),
+        ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+        // Forking is a flag on a resume, so it rides on the same check: with no
+        // accepted `resumeSessionId` there is nothing to fork.
+        ...(resumeSessionId === undefined || o.forkSession === undefined
+          ? {}
+          : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
         ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
         ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
         ...(o.brand === undefined ? {} : { brand: optStr(o.brand, 'opts.brand') }),
@@ -280,13 +316,6 @@ export const REMOTE_ARG_GUARDS: {
         //   caller's gate over the squad's (:176-179), so accepting either
         //   would let a device run ungated inside a squad worktree.
         // - fafo: "live branch, no worktree" is a deliberate desk decision.
-        // - resumeSessionId / forkSession: a type-checked string is not a
-        //   permission. Nothing here ties a session id to this conversation,
-        //   so accepting one would let a device resume or fork any agent
-        //   session on the machine into a chat it controls — the same hole
-        //   createConversation's dropped `sessionIds` closes. Resuming from a
-        //   phone needs the id checked against the conversation through a read
-        //   handler; that is after R0.
         // - anything else the opts type grows later.
       }
     ]

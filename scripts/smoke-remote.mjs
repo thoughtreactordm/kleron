@@ -39,6 +39,9 @@ const MIME = {
 const calls = []
 let pushFrame = null
 
+/** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
+const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
+
 const NOW = Date.now()
 const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
 
@@ -177,6 +180,20 @@ const gateway = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   const cors = corsFor(req)
   if (req.method === 'OPTIONS') return res.writeHead(204, cors).end()
+
+  if (url.pathname === '/session') {
+    calls.push('session')
+    res.writeHead(200, { 'Content-Type': 'application/json', ...cors })
+    return res.end(
+      JSON.stringify({
+        device: { id: 'd1', name: 'Pixel', scope: SCOPE, createdAt: NOW, lastSeenAt: NOW },
+        desktopName: 'Kleron',
+        appVersion: '0.0.0-smoke',
+        projectName: 'kleron',
+        windowOpen: true
+      })
+    )
+  }
 
   if (url.pathname === '/pair') {
     res.writeHead(200, { 'Content-Type': 'application/json', ...cors })
@@ -329,13 +346,26 @@ try {
   await page.waitForSelector('text=Run the migration?', { timeout: 20_000 })
   check('a Needs you renders on the Familiars tab', true)
 
-  await page.getByRole('button', { name: 'Do it' }).click()
-  await page.waitForTimeout(500)
-  check(
-    'answering a Needs you reaches squad:act-ask',
-    calls.includes('invoke:squad:act-ask'),
-    calls.filter((c) => c.includes('squad')).join(', ')
-  )
+  if (SCOPE === 'control') {
+    await page.getByRole('button', { name: 'Do it' }).click()
+    await page.waitForTimeout(500)
+    check(
+      'answering a Needs you reaches squad:act-ask',
+      calls.includes('invoke:squad:act-ask'),
+      calls.filter((c) => c.includes('squad')).join(', ')
+    )
+  } else {
+    // Pairing hands out `read` (D11), so this is the default device: it shows
+    // what is waiting and says where to answer it, rather than offering buttons
+    // the gateway would refuse one toast at a time.
+    const acting = await page.getByRole('button', { name: 'Do it' }).count()
+    const told = await page.getByText('paired to read').count()
+    check(
+      'a read device is told where to answer instead of 403ing',
+      acting === 0 && told > 0,
+      `${acting} buttons, ${told} notes`
+    )
+  }
   check(
     'a refused channel degrades instead of breaking the screen',
     calls.includes('invoke:squad:avatar-renders'),
@@ -344,6 +374,8 @@ try {
   await page.screenshot({
     path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/familiars.png` : undefined
   })
+
+  check('the device scope reached the client', calls.includes('session'), `scope ${SCOPE}`)
 
   check(
     'every call was cross-origin, so CORS was really exercised',

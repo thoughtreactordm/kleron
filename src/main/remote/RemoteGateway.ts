@@ -376,12 +376,40 @@ export class RemoteGateway {
   }
 
   /** The guard context: what a device's arguments are checked against. */
-  private guardContext(): RemoteGuardContext {
+  /**
+   * The agent session ids a conversation already owns, for the one guard that
+   * needs them.
+   *
+   * It goes through the same read handler a device could call itself
+   * (`chat:getConversation`, on the read allowlist), so this adds no reach: it
+   * moves a check the device cannot be trusted to make onto the desktop. A
+   * conversation that can't be read yields none, and the guard then refuses
+   * any `resumeSessionId` — the safe direction, since a start with no resume
+   * injects the history instead of losing it.
+   */
+  private async sessionIdsForStart(args: unknown[]): Promise<string[]> {
+    const conversationId = (args[0] as { conversationId?: unknown } | undefined)?.conversationId
+    if (typeof conversationId !== 'string') return []
+    try {
+      const row = (await this.host.invoke('chat:getConversation', [conversationId])) as
+        { sessionIds?: Record<string, string> | null } | null | undefined
+      return Object.values(row?.sessionIds ?? {}).filter((v) => typeof v === 'string')
+    } catch (err) {
+      console.warn('[remote] could not read a conversation before a start', {
+        conversationId,
+        error: err instanceof Error ? err.message : String(err)
+      })
+      return []
+    }
+  }
+
+  private guardContext(knownSessionIds: readonly string[] = []): RemoteGuardContext {
     return {
       // D13: a remote session runs in the project open on the desktop, and
       // nowhere else. Live roots cover a multi-folder workspace; a worktree
       // outside them is refused, which is the conservative direction.
       allowedRoots: this.host.roots(),
+      knownSessionIds,
       pendingRequest: (conversationId, requestId) =>
         this.pendingPermissions.get(conversationId)?.get(requestId)
       // No `retire` here on purpose: a guard rebuilds arguments and nothing
@@ -600,7 +628,8 @@ export class RemoteGateway {
     // guard that rebuilds its arguments field by field.
     let safeArgs: unknown[]
     try {
-      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext())
+      const known = channel === 'claudeStream:start' ? await this.sessionIdsForStart(callArgs) : []
+      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(known))
     } catch (err) {
       if (!(err instanceof RemoteGuardError)) throw err
       console.warn('[remote] arguments refused', { channel, error: err.message })

@@ -46,6 +46,7 @@
     <RemoteFamiliars
       v-if="tab === 'familiars'"
       class="flex-1 overflow-hidden pb-[env(safe-area-inset-bottom)]"
+      :can-act="canAct"
       @open-thread="openThread"
     />
 
@@ -122,6 +123,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { Conversation } from '@shared/chatDb'
 import type { RemoteSessionInfo } from '@shared/remote/types'
 import { RemoteRefused } from '../shim/ipc'
+import { remoteIpc } from '../shim/electron'
 import RemoteThread from './RemoteThread.vue'
 import RemoteFamiliars from './RemoteFamiliars.vue'
 
@@ -174,10 +176,30 @@ async function load(): Promise<void> {
   }
 }
 
+/**
+ * Whether this device may act, not only read.
+ *
+ * Pairing hands out `read` (D11), so this is false by default and the
+ * Familiars tab shows what is waiting without buttons that would 403.
+ * Unknown until `/session` answers; treated as read until then.
+ */
+const canAct = computed(() => session.value?.device.scope === 'control')
+
 onMounted(async () => {
   await load()
-  // `/session` is the gateway's own route rather than an IPC channel, so it is
-  // read through the transport instead of `window.api`.
+  // `/session` is the gateway's own route rather than an IPC channel: the
+  // desktop has no notion of "the device asking", so nothing in the contract
+  // carries it. Failing to read it is not worth a toast — the subtitle stays
+  // generic and the device is treated as read-only, which is the safe way to
+  // be wrong.
+  remoteIpc()
+    ?.session()
+    .then((info) => {
+      session.value = info
+    })
+    .catch((err: unknown) => {
+      console.warn('[remote-client] could not read the session', err)
+    })
   stopWatching = window.api.onChatGroupsChanged(() => void load())
 })
 
