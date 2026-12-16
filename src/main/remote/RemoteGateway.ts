@@ -34,6 +34,7 @@ import type {
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '@shared/ipc/contract'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
 import { SETTINGS_METADATA } from '@shared/settings/metadata'
+import { isAgentBrand } from '@shared/adapters/types'
 import { RemoteDeviceStore, toSummary } from './devices'
 import { appendRemoteAudit } from './audit'
 import { applyRemoteEventPolicy, applyRemoteResultPolicy } from './policy'
@@ -437,8 +438,14 @@ export class RemoteGateway {
     const conversationId = opts?.conversationId
     if (typeof conversationId !== 'string') return []
     // The renderer defaults a missing brand to Claude (`useChatSend.ts`), and
-    // `claude` is also where a pre-brand row kept its only session.
-    const brand = typeof opts?.brand === 'string' && opts.brand ? opts.brand : 'claude'
+    // `claude` is also where a pre-brand row kept its only session. Anything
+    // that is not a registered brand yields no ids at all: the guard refuses
+    // such a start outright, and until it does this lookup must not be aimed at
+    // a key of the device's choosing — `sessionIds` holds `<brand>AgentId`
+    // markers too (review, round 7).
+    const asked = opts?.brand
+    if (asked !== undefined && !isAgentBrand(asked)) return []
+    const brand = typeof asked === 'string' && asked ? asked : 'claude'
     try {
       const row = (await this.host.invoke('chat:getConversation', [conversationId])) as
         { sessionIds?: Record<string, string> | null } | null | undefined

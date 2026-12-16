@@ -10,6 +10,7 @@
  * `initRemoteGateway()` once and never again.
  */
 import { existsSync } from 'fs'
+import { resolve } from 'path'
 import { app } from 'electron'
 import { settingsService } from '../services/SettingsService'
 import { listTaskBindings } from '../services/TaskWorktreeService'
@@ -80,11 +81,33 @@ function cardBoundWorktreeIds(folder: string): Set<string> | null {
   }
 }
 
-function worktreePathFor(conversationId: string): string | null {
+/** The folders open on the desktop right now, across a multi-folder workspace. */
+function liveRoots(): string[] {
+  return [...new Set([...getLiveRoots(), ...getLivePmRoots()])]
+}
+
+/**
+ * The worktree bound to a conversation, searched **only in the buckets of
+ * folders the desktop currently has open**.
+ *
+ * The narrowing is not just tidiness. `listTaskBindings` opens a project's chat
+ * database through `getChatDatabase`, which creates the directory, creates the
+ * file if it is absent, runs the migrations and caches the handle for the rest
+ * of the process. Reading bindings for a bucket belonging to a closed project
+ * would therefore migrate that project's database as a side effect of a lookup
+ * whose answer D13 was about to refuse anyway (review, round 7). Checking the
+ * folder first is cheap and keeps the read where it belongs.
+ */
+export function worktreePathFor(
+  conversationId: string,
+  roots: string[] = liveRoots()
+): string | null {
   const byFolder = store.get(WORKTREE_RECORDS_KEY) as
     Record<string, PersistedWorktree[]> | undefined
   if (!byFolder) return null
+  const open = new Set(roots.map((root) => resolve(root)))
   for (const [folder, records] of Object.entries(byFolder)) {
+    if (!open.has(resolve(folder))) continue
     if (!Array.isArray(records)) continue
     for (const record of records) {
       if (record?.conversationId !== conversationId) continue
@@ -106,7 +129,7 @@ const host: RemoteHost = {
   // D13: a remote session runs in the project open on the desktop and nowhere
   // else. Live roots cover a multi-folder workspace; a worktree outside them is
   // refused, which is the conservative direction.
-  roots: () => [...new Set([...getLiveRoots(), ...getLivePmRoots()])],
+  roots: () => liveRoots(),
   worktreeFor: (conversationId) => worktreePathFor(conversationId),
   describe: () => {
     const pmRoot = getPmRoot()

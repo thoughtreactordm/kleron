@@ -12,6 +12,7 @@
 // - an `updatedInput` on a permission decision, so an "allow" could approve one
 //   tool call and run another.
 import { describe, expect, it } from 'vitest'
+import { AGENT_BRANDS } from '@shared/adapters/types'
 import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
 import {
   REMOTE_ARG_GUARDS,
@@ -93,6 +94,31 @@ describe('claudeStream:start', () => {
       WORKTREE
     ]) {
       expect(() => guard([{ conversationId: 'c1', cwd }], ctx())).toThrow(RemoteGuardError)
+    }
+  })
+
+  it('refuses a brand this desktop does not know', () => {
+    // Not cosmetic: the gateway reads `sessionIds[brand]` to decide what may be
+    // resumed, and that map holds `<brand>AgentId` markers, so a free-text
+    // brand aimed the lookup at a key of the device's choosing (review, round
+    // 7).
+    for (const brand of ['kiroAgentId', 'claudeAgentId', 'claudeFork', '']) {
+      expect(() =>
+        guard(
+          [{ conversationId: 'c1', cwd: PROJECT, brand }],
+          ctx({ conversationWorktree: WORKTREE })
+        )
+      ).toThrow(RemoteGuardError)
+    }
+
+    // Every registered brand still passes, so this is a check and not a
+    // claude-only allowlist.
+    for (const brand of AGENT_BRANDS) {
+      const [opts] = guard(
+        [{ conversationId: 'c1', cwd: PROJECT, brand }],
+        ctx({ conversationWorktree: WORKTREE })
+      ) as [Record<string, unknown>]
+      expect(opts.brand).toBe(brand)
     }
   })
 

@@ -28,6 +28,7 @@
  */
 import { isAbsolute, relative, resolve } from 'path'
 import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
+import { isAgentBrand } from '@shared/adapters/types'
 import type { PermissionDecision } from '@shared/permissions'
 
 /** A guard refused the call. The message reaches the device as the RPC error. */
@@ -203,6 +204,25 @@ function streamCwd(ctx: RemoteGuardContext): string {
  * refused rather than silently rewritten, so a mistake shows up as an error on
  * the phone instead of a session in the wrong place.
  */
+/**
+ * The brand a remote start names, checked against the registered ones.
+ *
+ * It is not only a label: the gateway reads `sessionIds[brand]` to decide which
+ * sessions this conversation may resume, and that map also holds
+ * `<brand>AgentId` markers. A free-text brand therefore aimed the lookup at a
+ * key of the device's choosing — `brand: 'kiroAgentId'` resolved an **agent
+ * id** and had it accepted as a session to resume, which is the very case the
+ * brand-keyed check was added to close (review, round 7). Refusing an
+ * unregistered brand leaves the lookup only real slots to land on.
+ */
+function streamBrand(value: unknown): string {
+  const brand = str(value, 'opts.brand')
+  if (!isAgentBrand(brand)) {
+    throw new RemoteGuardError(`opts.brand is not an agent brand this desktop knows: ${brand}`)
+  }
+  return brand
+}
+
 function projectPath(value: unknown, ctx: RemoteGuardContext, what: string): string {
   const raw = str(value, what)
   if (!isAbsolute(raw)) throw new RemoteGuardError(`${what} must be an absolute path`)
@@ -337,6 +357,10 @@ export const REMOTE_ARG_GUARDS: {
    */
   'claudeStream:start': ([opts], ctx) => {
     const o = asObject(opts, 'opts')
+    // Before the resume check, because the brand is what decided which sessions
+    // that check compares against: a start naming an unregistered one has to
+    // say so, rather than report the resume it caused to come back empty.
+    const brand = o.brand === undefined ? undefined : streamBrand(o.brand)
     const resumeSessionId =
       o.resumeSessionId === undefined
         ? undefined
@@ -358,7 +382,7 @@ export const REMOTE_ARG_GUARDS: {
           : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
         ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
         ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
-        ...(o.brand === undefined ? {} : { brand: optStr(o.brand, 'opts.brand') }),
+        ...(brand === undefined ? {} : { brand }),
         ...(o.agentLabel === undefined
           ? {}
           : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })

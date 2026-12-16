@@ -627,6 +627,15 @@ describe('resuming a session', () => {
       expect({ resumeSessionId, status }).toEqual({ resumeSessionId, status: 403 })
     }
 
+    // And the brand itself cannot name the marker. `sessionIds['kiroAgentId']`
+    // is a real entry, so a free-text brand aimed the lookup straight at it and
+    // the agent id came back as a resumable session (review, round 7).
+    const asMarker = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', cwd: PROJECT, brand: 'kiroAgentId', resumeSessionId: 'agent-kiro' }
+    ])
+    expect(asMarker.status).toBe(403)
+    expect(asMarker.body.error).toMatch(/not an agent brand/)
+
     // Its own brand's slot still resumes, and so does the other brand's under
     // that brand — the rule is "this brand's slot", not "claude only".
     const mine = await rpc(token, 'claudeStream:start', [
