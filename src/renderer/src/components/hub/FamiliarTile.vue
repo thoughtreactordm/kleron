@@ -27,7 +27,7 @@
           :aria-label="label"
           color="neutral"
           variant="ghost"
-          class="size-13 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
+          class="size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
           :class="[
             tabClass,
             asleep && !sheetOpen && 'opacity-50',
@@ -42,9 +42,9 @@
           <FamiliarAvatar
             :look="look"
             :expression="expression"
-            :size="48"
+            :size="44"
             :badge="false"
-            :gaze="170"
+            :gaze="160"
             :seed="familiar.id"
           />
         </UButton>

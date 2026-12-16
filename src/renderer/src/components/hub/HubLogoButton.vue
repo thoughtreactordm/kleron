@@ -1,10 +1,10 @@
 <template>
-  <!-- Owns the header's left logo cell: w-18 (72px, centred at x=36px straight
-       over the 72px Spaces strip, never shifting horizontally). On macOS,
+  <!-- Owns the header's left logo cell: w-16 (64px, centred at x=32px straight
+       over the 64px Spaces strip, never shifting horizontally). On macOS,
        native traffic lights sit at x=52px so the cell stays at w-13. -->
   <div
     class="flex h-full shrink-0 items-center justify-center"
-    :class="props.alignToStrip ? 'w-18' : 'w-13'"
+    :class="props.alignToStrip ? 'w-16' : 'w-13'"
   >
     <UTooltip
       :text="lit ? 'Spaces · another space needs you' : 'Spaces'"
@@ -62,8 +62,8 @@
             :class="lit && 'animate-logo-glow motion-reduce:animate-none'"
           >
             <Logo
-              width="32"
-              height="32"
+              width="30"
+              height="30"
               :sheen="lit"
             />
           </span>
@@ -80,7 +80,7 @@ import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
 const props = withDefaults(
   defineProps<{
-    /** Centre the logo in a 72px (w-18) cell above the Spaces strip; false on macOS where native traffic lights sit at x=52px. */
+    /** Centre the logo in a 64px (w-16) cell above the Spaces strip; false on macOS where native traffic lights sit at x=52px. */
     alignToStrip?: boolean
   }>(),
   { alignToStrip: true }

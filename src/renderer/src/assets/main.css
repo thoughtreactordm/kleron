@@ -20,7 +20,7 @@
 @custom-variant spaced (&:where([data-panel-spacing='spaced'], [data-panel-spacing='spaced'] *));
 
 :root {
-  --ui-header-height: 3.25rem;
+  --ui-header-height: 2.75rem;
 }
 
 /*

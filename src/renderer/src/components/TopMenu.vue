@@ -3,7 +3,7 @@
     title=""
     :ui="{
       root: headerRootClass,
-      container: 'mx-0 !pl-0 !pr-2 !pt-2 !max-w-none h-full',
+      container: 'mx-0 !pl-0 !pr-2 !pt-1.5 !max-w-none h-full',
       left: 'h-full'
     }"
     :toggle="false"
@@ -14,8 +14,8 @@
         class="flex h-full items-center"
         @pointerdown.capture="captureMenuTarget"
       >
-        <!-- First in the row: owns a fixed w-18 (72px) cell centred straight over
-             the Spaces strip with even corner breathing room (14px top / 20px left) -->
+        <!-- First in the row: owns a fixed w-16 (64px) cell centred straight over
+             the Spaces strip with even corner breathing room (10px top / 10px rail margin) -->
         <HubLogoButton />
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->

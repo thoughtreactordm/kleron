@@ -50,7 +50,7 @@ export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarO
   return {
     color: chrome.titlebar,
     symbolColor: chrome.titlebarSymbol,
-    height: 50 // matches --ui-header-height: 3.25rem in main.css
+    height: 42 // matches --ui-header-height: 2.75rem in main.css
   }
 }
 
