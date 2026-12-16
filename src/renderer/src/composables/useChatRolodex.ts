@@ -71,7 +71,22 @@ export const ROLODEX_KIND_CLASS: Record<ChatRolodexKind, string> = {
   image: 'bg-secondary'
 }
 
+/** Highlight tone per kind, matching the dot (grey dots highlight in primary). */
+export const ROLODEX_KIND_TONE: Record<ChatRolodexKind, string> = {
+  user: 'var(--ui-primary)',
+  reply: 'var(--ui-primary)',
+  tools: 'var(--ui-primary)',
+  error: 'var(--ui-error)',
+  plan: 'var(--ui-info)',
+  question: 'var(--ui-warning)',
+  diff: 'var(--ui-success)',
+  artifact: 'var(--ui-secondary)',
+  image: 'var(--ui-secondary)'
+}
+
 const LABEL_MAX = 80
+/** Scrolling this far from a landed jump lets go of its "current" dot. */
+const LEAVE_PX = 24
 
 /** First meaningful line of markdown-ish text, stripped of its syntax and clipped. */
 export function rolodexLabel(text: string | undefined): string {
@@ -212,8 +227,12 @@ export interface ChatRolodex {
   inView: Ref<RolodexViewRange | null>
   /** The mark one step from the reader's place, or null at either end. */
   neighbour: (dir: 1 | -1) => RolodexMark | null
-  /** Note a jump, so the next step continues from it rather than the viewport. */
+  /** The mark last jumped to, until the reader scrolls away from it. */
+  currentKey: ComputedRef<string | null>
+  /** Note a jump as it starts, so a quick next step continues from it. */
   noteJump: (mark: RolodexMark) => void
+  /** Note where the jump landed; scrolling away from there clears it. */
+  noteLanded: (mark: RolodexMark) => void
 }
 
 export function useChatRolodex(opts: {
@@ -252,6 +271,10 @@ export function useChatRolodex(opts: {
   const inView = shallowRef<RolodexViewRange | null>(null)
   let frame: number | null = null
 
+  /** The last jump; `scrollTop` is NaN until it lands. */
+  const current = shallowRef<{ key: string; scrollTop: number } | null>(null)
+  const currentKey = computed(() => current.value?.key ?? null)
+
   function messageIdNear(x: number, y: number, step: number, limit: number): string | null {
     for (let i = 0; i < 6; i++) {
       const probe = y + i * step
@@ -281,6 +304,14 @@ export function useChatRolodex(opts: {
     }
     const next = { first: first < 0 ? last : first, last: last < 0 ? first : last }
     if (next.first !== inView.value?.first || next.last !== inView.value?.last) inView.value = next
+    const jump = current.value
+    if (
+      jump &&
+      !Number.isNaN(jump.scrollTop) &&
+      Math.abs(el.scrollTop - jump.scrollTop) > LEAVE_PX
+    ) {
+      current.value = null
+    }
   }
 
   function scheduleMeasure(): void {
@@ -309,27 +340,23 @@ export function useChatRolodex(opts: {
   })
 
   // ── Stepping (Alt+↑ / Alt+↓ and the palette) ────────────────────────────
-  let lastJump: { key: string; scrollTop: number } | null = null
-
   function noteJump(mark: RolodexMark): void {
-    // The reveal scrolls after a frame; record once it has landed.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        lastJump = { key: mark.key, scrollTop: opts.container.value?.scrollTop ?? 0 }
-      })
-    )
-    lastJump = { key: mark.key, scrollTop: Number.NaN }
+    current.value = { key: mark.key, scrollTop: Number.NaN }
+  }
+
+  function noteLanded(mark: RolodexMark): void {
+    if (current.value?.key !== mark.key) return
+    current.value = { key: mark.key, scrollTop: opts.container.value?.scrollTop ?? 0 }
   }
 
   function neighbour(dir: 1 | -1): RolodexMark | null {
     const list = marks.value
     if (list.length === 0) return null
     // Continue from the last jump while the reader hasn't scrolled away from it.
-    if (lastJump) {
-      const at = list.findIndex((m) => m.key === lastJump?.key)
-      const top = opts.container.value?.scrollTop ?? 0
-      const stayed = Number.isNaN(lastJump.scrollTop) || Math.abs(top - lastJump.scrollTop) < 4
-      if (at >= 0 && stayed) return list[at + dir] ?? null
+    const jump = current.value
+    if (jump) {
+      const at = list.findIndex((m) => m.key === jump.key)
+      if (at >= 0) return list[at + dir] ?? null
     }
     const range = inView.value
     if (!range) return dir === 1 ? list[0] : list[list.length - 1]
@@ -340,5 +367,5 @@ export function useChatRolodex(opts: {
     return null
   }
 
-  return { enabled, marks, inView, neighbour, noteJump }
+  return { enabled, marks, inView, currentKey, neighbour, noteJump, noteLanded }
 }

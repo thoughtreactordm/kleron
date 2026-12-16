@@ -32,9 +32,14 @@
         type="button"
         :tabindex="i === tabStop ? 0 : -1"
         :aria-label="`${ROLODEX_KIND_LABEL[m.kind]}: ${m.label}`"
-        :aria-current="isInView(m) ? 'location' : undefined"
-        class="absolute start-1/2 top-0 rounded-full outline-none will-change-transform focus-visible:ring-2 focus-visible:ring-primary motion-safe:transition-[transform,opacity] motion-safe:duration-100 motion-safe:ease-out"
-        :class="[KIND_CLASS[m.kind], SIZE_CLASS[m.size], dotOpacity(m, i)]"
+        :aria-current="m.key === current ? 'step' : isInView(m) ? 'location' : undefined"
+        class="absolute start-1/2 top-0 rounded-full outline-none will-change-transform focus-visible:ring-2 focus-visible:ring-primary motion-safe:transition-[transform,opacity,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
+        :class="[
+          KIND_CLASS[m.kind],
+          SIZE_CLASS[m.size],
+          dotOpacity(m, i),
+          m.key === current ? 'ring-3 ring-primary/35' : ''
+        ]"
         :style="{ transform: dotTransform(i) }"
         @click.stop="reveal(i)"
         @focus="onDotFocus(i)"
@@ -95,6 +100,8 @@ import {
 const props = defineProps<{
   marks: RolodexMark[]
   inView: RolodexViewRange | null
+  /** Key of the mark last jumped to, until the reader scrolls away. */
+  current: string | null
   hasMoreOlder: boolean
   loadingOlder: boolean
 }>()
@@ -123,6 +130,8 @@ const MAX_DISTORTION = 8
 /** Dot growth at the pointer (1 = double size) and how quickly it falls off (px). */
 const MAGNIFY = 1.6
 const MAGNIFY_RADIUS = 18
+/** Resting size of the dot last jumped to. */
+const CURRENT_SCALE = 1.5
 /** Track clearance top and bottom. */
 const EDGE = 6
 
@@ -223,7 +232,9 @@ const activeIndex = computed<number | null>(() => {
 function dotTransform(i: number): string {
   const y = positions.value[i] ?? 0
   const f = focusY.value
-  const scale = f === null ? 1 : 1 + MAGNIFY * Math.exp(-(((y - f) / MAGNIFY_RADIUS) ** 2))
+  const base = shown.value[i]?.key === props.current ? CURRENT_SCALE : 1
+  const scale =
+    f === null ? base : Math.max(base, 1 + MAGNIFY * Math.exp(-(((y - f) / MAGNIFY_RADIUS) ** 2)))
   return `translate(-50%, -50%) translateY(${y}px) scale(${scale.toFixed(3)})`
 }
 
@@ -233,7 +244,7 @@ function isInView(m: RolodexMark): boolean {
 }
 
 function dotOpacity(m: RolodexMark, i: number): string {
-  if (i === activeIndex.value || isInView(m)) return 'opacity-100'
+  if (i === activeIndex.value || m.key === props.current || isInView(m)) return 'opacity-100'
   return 'opacity-50'
 }
 

@@ -320,8 +320,6 @@ describe('useChatScroll (WS53-15)', () => {
     // Add a target message node inside the scroller
     const targetEl = document.createElement('div')
     targetEl.dataset.messageId = 'msg-old'
-    const scrollIntoViewSpy = vi.fn()
-    targetEl.scrollIntoView = scrollIntoViewSpy
     h.content.value!.appendChild(targetEl)
 
     // Space becomes visible while revealMessage is resolving
@@ -332,7 +330,12 @@ describe('useChatScroll (WS53-15)', () => {
     flushRaf()
 
     expect(h.ensureMounted).toHaveBeenCalledWith('msg-old')
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center' })
+    // The glide lands (the target already sits where it should) and highlights it.
+    for (let i = 0; i < 4; i++) {
+      await nextTick()
+      flushRaf()
+    }
+    expect(targetEl.classList.contains('chat-reveal-highlight')).toBe(true)
     // Never snapped to bottom
     expect(scroller.scrollTop).toBe(0)
 

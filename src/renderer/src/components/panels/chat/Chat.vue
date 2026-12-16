@@ -172,6 +172,7 @@
           class="absolute inset-y-0 end-0 z-10"
           :marks="rolodex.marks.value"
           :in-view="rolodex.inView.value"
+          :current="rolodex.currentKey.value"
           :has-more-older="convHasMoreOlder"
           :loading-older="convLoadingOlder"
           @reveal="jumpToMark"
@@ -698,7 +699,11 @@ import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgen
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
-import { useChatRolodex, type RolodexMark } from '@renderer/composables/useChatRolodex'
+import {
+  ROLODEX_KIND_TONE,
+  useChatRolodex,
+  type RolodexMark
+} from '@renderer/composables/useChatRolodex'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -1272,7 +1277,9 @@ const showRolodex = computed(() => !popover && rolodex.marks.value.length > 1)
 /** Reveal reports its own failures. */
 function jumpToMark(mark: RolodexMark): void {
   rolodex.noteJump(mark)
-  void revealMessage(mark.messageId, mark.seg)
+  void revealMessage(mark.messageId, mark.seg, ROLODEX_KIND_TONE[mark.kind]).then(() =>
+    rolodex.noteLanded(mark)
+  )
 }
 
 /** Next/previous mark from the reader's place; false when there is none. */
