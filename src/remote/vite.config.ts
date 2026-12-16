@@ -1,5 +1,5 @@
 import { resolve } from 'path'
-import { defineConfig } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { nuxtUiOptions } from '../../scripts/nuxtUiOptions'
 import { jsonSchemaMarkdownShim } from '../../scripts/viteJsonSchemaMarkdownShim'
@@ -14,22 +14,36 @@ import { version } from '../../package.json'
  * process of its own to build alongside.
  *
  *   npm run dev:remote     → desktop Chrome, against a gateway on loopback
+ *   npm run dev:remote -- --host
+ *                          → also reachable from the LAN or a tailnet, for a
+ *                            phone; see the header strip in `server.proxy`
  *   npm run build:remote   → out/remote/, which the Capacitor shell bundles
+ *
+ * The proxy's target port is 47821, the `remote.port` default. The dev server
+ * cannot read Kleron's settings, so a port changed there needs
+ * `KLERON_REMOTE_PORT` set to match or the proxied routes answer 502.
  *
  * `@nuxt/ui/vite` is ESM-only and this config is bundled as CJS (the package has
  * no "type": "module"), so it is loaded with a dynamic import — the same shape
  * `vitest.config.ts` already uses for the same reason.
  */
+/** Whether a socket's peer is this machine. `::ffff:127.0.0.1` is the mapped form. */
+function isLoopbackAddr(address: string | undefined): boolean {
+  if (!address) return false
+  const name = address.replace(/^::ffff:/, '')
+  return name === '::1' || name.startsWith('127.')
+}
+
 export default defineConfig(async () => {
   const { default: ui } = await import('@nuxt/ui/vite')
   return {
     root: __dirname,
     base: './',
     server: {
-      // Listen on every interface so a phone on the LAN or the tailnet can load
-      // the client. The dev server is the only thing that serves this bundle;
-      // RemoteGateway serves no static files (D16).
-      host: true,
+      // LAN binding is deliberately NOT set here: `npm run dev:remote -- --host`
+      // opts in, because a proxy to the gateway reachable from the LAN is a
+      // bigger surface than a dev server (see the header strip below).
+      //
       // Tailscale MagicDNS names. Vite's host check passes IP literals but
       // refuses an unknown hostname, which is exactly what Serve hands it.
       allowedHosts: ['.ts.net'],
@@ -41,9 +55,25 @@ export default defineConfig(async () => {
       // refuses a pinned device whose `Host` is loopback, so the browser's own
       // Host header has to survive the hop.
       proxy: Object.fromEntries(
-        ['/pair', '/session', '/events', '/rpc'].map((route) => [
+        ['/pair', '/session', '/events', '/rpc'].map((route): [string, ProxyOptions] => [
           route,
-          { target: `http://127.0.0.1:${process.env.KLERON_REMOTE_PORT ?? 47821}` }
+          {
+            target: `http://127.0.0.1:${process.env.KLERON_REMOTE_PORT ?? 47821}`,
+            // The gateway's tailnet pin trusts `Tailscale-User-Login` because,
+            // until this proxy existed, only a local process could reach the
+            // port at all and a non-loopback `Host` therefore meant Serve. With
+            // `--host` any LAN peer could send both headers itself and walk past
+            // the pin with a stolen token, so a request whose own peer is not
+            // loopback loses the identity header. Serve connects from loopback,
+            // so a genuine tailnet request keeps it.
+            configure: (proxy) => {
+              proxy.on('proxyReq', (outgoing, req) => {
+                if (!isLoopbackAddr(req.socket.remoteAddress)) {
+                  outgoing.removeHeader('tailscale-user-login')
+                }
+              })
+            }
+          }
         ])
       )
     },

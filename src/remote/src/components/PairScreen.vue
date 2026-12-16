@@ -17,7 +17,7 @@
       >
         <UFormField
           label="Desktop address"
-          description="The tailnet address Kleron's Remote settings shows."
+          description="The address this page came from, or the tailnet address Remote settings shows."
         >
           <UInput
             v-model="baseUrl"
@@ -96,11 +96,30 @@ const emit = defineEmits<{ paired: [RemoteCredentials] }>()
 
 const store = browserCredentialStore()
 
-const baseUrl = ref('')
+const baseUrl = ref(defaultBaseUrl())
 const code = ref('')
 const deviceName = ref(defaultDeviceName())
 const pairing = ref(false)
 const error = ref<string | null>(null)
+
+/**
+ * The origins the packaged shell itself is served from, where `location.origin`
+ * is the app rather than a desktop (they are the gateway's CORS allowlist).
+ */
+const SHELL_ORIGINS = ['https://localhost', 'capacitor://localhost', 'ionic://localhost']
+
+/**
+ * Served over the dev server, the page's own origin IS the gateway: it proxies
+ * /pair, /session, /events and /rpc (see src/remote/vite.config.ts), which is
+ * what keeps a phone same-origin and out of a CORS refusal. Prefilling it means
+ * the address that works is the one already there. In the packaged shell there
+ * is no proxy and the desktop has to be typed, so it stays empty.
+ */
+function defaultBaseUrl(): string {
+  const origin = globalThis.location?.origin ?? ''
+  if (!origin || SHELL_ORIGINS.includes(origin)) return ''
+  return /^https?:/.test(origin) ? origin : ''
+}
 
 /** A name the desktop's device list can be read at a glance. */
 function defaultDeviceName(): string {
