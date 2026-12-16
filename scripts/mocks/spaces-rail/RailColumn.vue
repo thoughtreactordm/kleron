@@ -68,8 +68,8 @@
               @click="stripOpen = !stripOpen"
             >
               <Logo
-                width="24"
-                height="24"
+                :width="logoSize"
+                :height="logoSize"
               />
             </UButton>
           </UTooltip>
@@ -404,6 +404,7 @@ const props = defineProps<{
   chipPreset: 'mixed' | 'working' | 'needs-you' | 'idle'
   previewPeek: boolean
   logoAlignment: 'aligned' | 'current'
+  logoSize: number
 }>()
 
 const stripOpen = ref(true)

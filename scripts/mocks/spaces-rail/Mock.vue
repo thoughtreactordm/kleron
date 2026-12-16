@@ -36,6 +36,20 @@
           />
         </div>
 
+        <!-- Logo size comparison inside fixed 35.2px TopMenu height -->
+        <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/60 p-0.5">
+          <span class="px-1.5 text-xs text-muted">Logo</span>
+          <UButton
+            v-for="sz in LOGO_SIZES"
+            :key="sz"
+            :label="`${sz}px`"
+            size="xs"
+            :color="logoSize === sz ? 'primary' : 'neutral'"
+            :variant="logoSize === sz ? 'soft' : 'ghost'"
+            @click="logoSize = sz"
+          />
+        </div>
+
         <UButton
           :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
           icon="i-lucide-align-horizontal-distribute-center"
@@ -94,6 +108,7 @@
         :chip-preset="chipPreset"
         :preview-peek="previewPeek"
         :logo-alignment="logoAlignment"
+        :logo-size="logoSize"
       />
     </main>
   </div>
@@ -113,6 +128,8 @@ const CHIP_PRESETS = [
   { id: 'idle', label: 'All idle' }
 ] as const
 
+const LOGO_SIZES = [24, 28, 30, 32] as const
+
 const mode = ref<'dark' | 'light'>(
   document.documentElement.classList.contains('light') ? 'light' : 'dark'
 )
@@ -121,6 +138,7 @@ const showGuides = ref(true)
 const previewPeek = ref(false)
 const chipPreset = ref<'mixed' | 'working' | 'needs-you' | 'idle'>('mixed')
 const logoAlignment = ref<'aligned' | 'current'>('aligned')
+const logoSize = ref<number>(28)
 
 function toggleTheme(): void {
   const next = mode.value === 'dark' ? 'light' : 'dark'
