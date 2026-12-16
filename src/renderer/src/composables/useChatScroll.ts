@@ -37,13 +37,34 @@ const GLIDE_TAU_MS = 90
 const GLIDE_MAX_VIEWPORTS = 1.5
 /** Older pages to fetch looking for a revealed message before giving up. */
 const REVEAL_MAX_PAGES = 20
-/** Class (chat-markdown.css) and length of the arrival highlight. */
+/** Class (chat-markdown.css) holding the arrival highlight's colours and shape. */
 const REVEAL_HIGHLIGHT = 'chat-reveal-highlight'
+/** Class rounding a square target's wash (chat-markdown.css). */
+const REVEAL_ROUND = 'chat-reveal-round'
 /** Class on the highlighted target's message while the highlight runs. */
 const REVEAL_HOST = 'chat-reveal-host'
-/** Pending highlight cleanups, so a repeat reveal of one target restarts cleanly. */
-const highlightTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
+/** Running highlights, so a repeat reveal of one target restarts cleanly. */
+const highlightRuns = new WeakMap<HTMLElement, { cancel: () => void }>()
 const REVEAL_HIGHLIGHT_MS = 3400
+/** ~0.5s in, ~1.5s hold, ~1.4s out, in the colours `.chat-reveal-highlight` sets. */
+const REVEAL_OFF: Keyframe = {
+  backgroundColor: 'transparent',
+  boxShadow: '0 0 0 var(--chat-reveal-pad) transparent',
+  outlineColor: 'transparent'
+}
+const REVEAL_ON: Keyframe = {
+  backgroundColor: 'var(--chat-reveal-wash)',
+  boxShadow: '0 0 0 var(--chat-reveal-pad) var(--chat-reveal-wash)',
+  outlineColor: 'var(--chat-reveal-edge)'
+}
+/** Eases each fade on its own, as a CSS keyframes timing function would. */
+const REVEAL_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)'
+const REVEAL_KEYFRAMES: Keyframe[] = [
+  { ...REVEAL_OFF, offset: 0, easing: REVEAL_EASE },
+  { ...REVEAL_ON, offset: 0.15 },
+  { ...REVEAL_ON, offset: 0.58, easing: REVEAL_EASE },
+  { ...REVEAL_OFF, offset: 1 }
+]
 /** Reveal glide time constant: softer than following the stream. */
 const REVEAL_GLIDE_TAU_MS = 110
 /** Longest a reveal glide chases its target before giving up. */
@@ -362,26 +383,40 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     })
   }
 
-  /** The arrival highlight: a soft wash that fades in and out (chat-markdown.css). */
+  /**
+   * The arrival highlight: a soft wash that fades in, holds and fades out. It
+   * runs through the Web Animations API, not a CSS `animation`, because the
+   * target may carry its own (`.chat-entrance`'s fade-in): swapping the
+   * `animation` property in and out would replay that fade when the highlight
+   * ends, which reads as a flash.
+   */
   function highlightReveal(el: HTMLElement, tone?: string): void {
     // The wash reaches past `el`, so its message drops paint containment meanwhile.
     const host = el.closest<HTMLElement>('.chat-msg-root') ?? el
-    clearTimeout(highlightTimers.get(el))
-    el.classList.remove(REVEAL_HIGHLIGHT)
+    highlightRuns.get(el)?.cancel()
     if (tone) el.style.setProperty('--chat-reveal-tone', tone)
     else el.style.removeProperty('--chat-reveal-tone')
     host.classList.add(REVEAL_HOST)
-    // Restart the animation when the same target is revealed twice in a row.
-    void el.offsetWidth
+    if (!el.classList.contains(REVEAL_ROUND) && getComputedStyle(el).borderTopLeftRadius === '0px')
+      el.classList.add(REVEAL_ROUND)
     el.classList.add(REVEAL_HIGHLIGHT)
-    highlightTimers.set(
-      el,
-      setTimeout(() => {
-        el.classList.remove(REVEAL_HIGHLIGHT)
-        el.style.removeProperty('--chat-reveal-tone')
-        host.classList.remove(REVEAL_HOST)
-      }, REVEAL_HIGHLIGHT_MS + 100)
-    )
+    const end = (): void => {
+      if (highlightRuns.get(el) !== run) return
+      highlightRuns.delete(el)
+      el.classList.remove(REVEAL_HIGHLIGHT, REVEAL_ROUND)
+      el.style.removeProperty('--chat-reveal-tone')
+      host.classList.remove(REVEAL_HOST)
+    }
+    // happy-dom (tests) has no Element.animate: the classes alone still mark the target.
+    const run: Animation | { cancel: () => void } =
+      typeof el.animate === 'function'
+        ? el.animate(REVEAL_KEYFRAMES, REVEAL_HIGHLIGHT_MS)
+        : { cancel: () => {} }
+    highlightRuns.set(el, run)
+    if ('finished' in run) {
+      // A cancelled run (a repeat reveal of the same target) rejects; the new run owns cleanup.
+      run.finished.then(end, () => {})
+    } else setTimeout(end, REVEAL_HIGHLIGHT_MS)
   }
 
   /** A message's own element matching `selector`, skipping nested (subagent) transcripts. */

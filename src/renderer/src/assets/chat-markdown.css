@@ -684,26 +684,12 @@
 /* Arrival highlight for a revealed message or segment (Chat Rolodex, chat
    search): a wash in `--chat-reveal-tone` (primary unless the Rolodex passes
    its dot's colour) that reaches past the target's edges, so the content sits
-   inset in it, with a hairline edge. It fades in, holds and fades out. The
-   wash is the background plus a same-colour shadow spread, so nothing
-   reflows. It's colour only, no motion, so it runs under reduced motion too.
-   Length matches REVEAL_HIGHLIGHT_MS. */
-@keyframes chat-reveal-highlight {
-  0%,
-  100% {
-    background-color: transparent;
-    box-shadow: 0 0 0 var(--chat-reveal-pad) transparent;
-    outline-color: transparent;
-  }
-  /* ~0.5s in, ~1.5s hold, ~1.4s out. */
-  15%,
-  58% {
-    background-color: var(--chat-reveal-wash);
-    box-shadow: 0 0 0 var(--chat-reveal-pad) var(--chat-reveal-wash);
-    outline-color: var(--chat-reveal-edge);
-  }
-}
-
+   inset in it, with a hairline edge. The wash is the background plus a
+   same-colour shadow spread, so nothing reflows. The fade in, hold and fade
+   out run from useChatScroll's highlightReveal through the Web Animations
+   API, not a CSS `animation`, which would replay the target's own entrance
+   fade when it ends. It's colour only, no motion, so it runs under reduced
+   motion too. */
 .chat-reveal-highlight {
   --chat-reveal-pad: 10px;
   --chat-reveal-wash: color-mix(
@@ -716,12 +702,17 @@
     var(--chat-reveal-tone, var(--ui-primary)) 30%,
     transparent
   );
-  border-radius: calc(var(--ui-radius) * 2);
   /* The hairline is an outline at the wash's edge: a second spread shadow would
      fill the whole band under the wash, not draw a line. */
   outline: 1px solid transparent;
   outline-offset: var(--chat-reveal-pad);
-  animation: chat-reveal-highlight 3400ms cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+
+/* Rounds a square target's wash. A target with its own radius (a card, the
+   user bubble) keeps it, so its shape doesn't jump when the highlight starts
+   and ends. */
+.chat-reveal-round {
+  border-radius: calc(var(--ui-radius) * 2);
 }
 
 /* The message holding a highlight drops paint containment while it runs:
