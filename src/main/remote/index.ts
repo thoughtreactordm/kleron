@@ -9,18 +9,51 @@
  * Nothing in core imports this module; `src/main/index.ts` calls
  * `initRemoteGateway()` once and never again.
  */
+import { app } from 'electron'
 import { settingsService } from '../services/SettingsService'
-import { broadcast } from '../services/windowBroadcast'
-import { RemoteGateway } from './RemoteGateway'
+import { broadcast, onBroadcast } from '../services/windowBroadcast'
+import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
+import { getMainWindow } from '../window/mainWindowRef'
+import { getLivePmRoots, getLiveRoots, getPmRoot } from '../services/projectState'
+import { RemoteGateway, type RemoteHost } from './RemoteGateway'
 import { appendRemoteAudit } from './audit'
 import type { RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
+
+/**
+ * The desktop side of the gateway's seam — the only place the two meet.
+ *
+ * `invoke` and `send` go through `typedIpc`'s registry, which holds the very
+ * listeners `ipcMain` holds, so a remote call runs the same handler the
+ * renderer's does. That is load-bearing rather than tidy: `settings:getAll`
+ * blanks secrets inside its handler (`src/main/ipc/settingsHandlers.ts:17`), so
+ * a host that reached `settingsService` directly would hand a paired phone
+ * every API token on the machine.
+ */
+const host: RemoteHost = {
+  invoke: (channel, args) => callInvokeHandler(channel, args),
+  send: (channel, args) => callMessageHandler(channel, args),
+  subscribe: (listener) => onBroadcast(listener),
+  // D13: a remote session runs in the project open on the desktop and nowhere
+  // else. Live roots cover a multi-folder workspace; a worktree outside them is
+  // refused, which is the conservative direction.
+  roots: () => [...new Set([...getLiveRoots(), ...getLivePmRoots()])],
+  describe: () => {
+    const pmRoot = getPmRoot()
+    return {
+      desktopName: app.getName(),
+      appVersion: app.getVersion(),
+      projectName: pmRoot ? (pmRoot.split(/[\\/]/).filter(Boolean).pop() ?? null) : null,
+      windowOpen: getMainWindow() !== null
+    }
+  }
+}
 
 let gateway: RemoteGateway | null = null
 let unsubscribe: (() => void) | null = null
 
 /** The gateway, created on first use so nothing starts at import time. */
 function instance(): RemoteGateway {
-  if (!gateway) gateway = new RemoteGateway()
+  if (!gateway) gateway = new RemoteGateway(host)
   return gateway
 }
 
@@ -108,11 +141,26 @@ export function revokeRemoteDevice(id: string): boolean {
   return removed
 }
 
-/** "Remote: Disconnect all devices" — the kill switch (§4). */
+/**
+ * "Turn off remote and disconnect everything" — the kill switch (§4).
+ *
+ * It sets `remote.enabled` to false as well as stopping the server, because
+ * stopping alone does not stay stopped: `reconcile()` runs on *any* settings
+ * change, so the next unrelated edit would start the gateway again and every
+ * phone would reconnect. Writing the setting is also what makes the switch
+ * survive a restart.
+ *
+ * Tokens are deliberately left valid: the switch is "stop now", not "forget my
+ * phones", so turning remote back on does not mean pairing everything again.
+ * Revoke is the separate, per-device action, and the Settings copy says so.
+ */
 export async function disconnectAllRemoteDevices(): Promise<void> {
   const g = instance()
   for (const id of g.connectedDeviceIds()) g.disconnectDevice(id)
   await g.stop('disconnect all')
   appendRemoteAudit({ deviceId: '*', action: 'disconnect-all' })
+  // Last: this fires onChange → reconcile(), which must find enabled already
+  // false and leave the server down.
+  settingsService.set('remote.enabled', false)
   notifyStatusChanged()
 }

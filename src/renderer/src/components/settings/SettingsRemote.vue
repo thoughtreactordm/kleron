@@ -76,12 +76,13 @@
             <UButton
               v-if="(status?.devices.length ?? 0) > 0"
               size="sm"
-              color="neutral"
+              color="error"
               variant="ghost"
               icon="i-lucide-unplug"
+              title="Stops the server, turns remote access off, and closes every open connection. Paired devices keep working when you turn it back on — use Revoke to remove one for good."
               @click="disconnectAll"
             >
-              Disconnect all
+              Turn off and disconnect
             </UButton>
           </div>
         </div>
@@ -276,7 +277,7 @@ async function disconnectAll(): Promise<void> {
     await window.api.remoteDisconnectAll()
     await refresh()
   } catch (err) {
-    notifyError({ title: 'Could not disconnect devices', error: err })
+    notifyError({ title: 'Could not turn remote access off', error: err })
   }
 }
 

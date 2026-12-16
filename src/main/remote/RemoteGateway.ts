@@ -16,7 +16,6 @@
  * channel may do.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
-import { app } from 'electron'
 import {
   remoteEventAllowed,
   remoteInvokeAllowed,
@@ -33,10 +32,6 @@ import type {
 } from '@shared/remote/types'
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '@shared/ipc/contract'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
-import { onBroadcast } from '../services/windowBroadcast'
-import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
-import { getMainWindow } from '../window/mainWindowRef'
-import { getLivePmRoots, getLiveRoots, getPmRoot } from '../services/projectState'
 import { RemoteDeviceStore, toSummary } from './devices'
 import { appendRemoteAudit } from './audit'
 import { applyRemoteEventPolicy, applyRemoteResultPolicy } from './policy'
@@ -62,13 +57,30 @@ interface Subscriber {
 }
 
 /**
- * What a device may replay after a drop. Kept per device, not per connection:
- * a phone that dozes reconnects on a new socket, and a buffer that died with
- * the old one would make `Last-Event-ID` useless (D3, §7).
+ * Everything the gateway needs from the desktop, supplied by `index.ts`.
+ *
+ * The gateway imports no Electron and no main service, which is not only the
+ * vitest constraint in §10 — it is what lets the security surface (401s, scope
+ * refusals, guard refusals, replay) be tested against a real server on a real
+ * port. It also makes the dispatch rule structural rather than a convention:
+ * there is no `settingsService` in scope here to call instead of the handler.
  */
-interface DeviceStream {
-  /** Frames sent to this device, newest last. */
-  buffer: RemoteEventFrame[]
+export interface RemoteHost {
+  /** Dispatch an `invoke`, through the registered IPC handler. */
+  invoke(channel: IpcInvokeChannel, args: unknown[]): Promise<unknown>
+  /** Dispatch a `send`, through the registered IPC handler. */
+  send(channel: IpcSendChannel, args: unknown[]): void
+  /** Tap `broadcast()`. Returns the untap. */
+  subscribe(listener: (channel: string, args: unknown[]) => void): () => void
+  /** Absolute directories a remote-started session may run in (D13). */
+  roots(): string[]
+  /** What `GET /session` reports. */
+  describe(): {
+    desktopName: string
+    appVersion: string
+    projectName: string | null
+    windowOpen: boolean
+  }
 }
 
 export class RemoteGateway {
@@ -76,22 +88,45 @@ export class RemoteGateway {
   private port: number | null = null
   private untap: (() => void) | null = null
   private subscribers = new Set<Subscriber>()
-  private streams = new Map<string, DeviceStream>()
+  /**
+   * Every forwarded frame, newest last, independent of who is connected.
+   *
+   * One ring for the whole gateway, not one per device or per connection
+   * (review S2). A phone that dozes has no subscriber at all during the gap,
+   * so a buffer filled on the way out to a subscriber would hold nothing for
+   * exactly the case `Last-Event-ID` exists to cover; and a device with two
+   * sockets open would have had each frame pushed twice. Every device in scope
+   * sees the same frames (§10, S3), so there is nothing per-device to keep.
+   */
+  private replay: RemoteEventFrame[] = []
   /**
    * Gateway-wide and monotonic, so an id a device reports in `Last-Event-ID`
    * still means the same frame on its next connection.
    */
   private seq = 0
   /**
-   * `conversationId → requestId → toolInput`, recorded as permission requests
-   * go out. A device's "allow" is answered with the input recorded here rather
-   * than the one it sent back, so approving a tool call can't change it
-   * (review B3). Also the check that the request was ever sent at all.
+   * `conversationId → requestId → the request as it went out`, recorded as
+   * permission requests are forwarded. A device's "allow" is answered with the
+   * input recorded here rather than the one it sent back, so approving a tool
+   * call can't change what the tool was asked to do (review B3). The tool name
+   * comes with it because `AskUserQuestion` answers *through* its input and so
+   * needs the one narrow exception (see `argGuards.ts`).
+   *
+   * An entry is removed once a decision for it is accepted, so a `requestId`
+   * cannot be answered twice. It is **not** keyed by device, and does not
+   * pretend to be: every device in scope is sent every request (§10, S3), so
+   * any of them may answer one.
    */
-  private pendingPermissions = new Map<string, Map<string, Record<string, unknown>>>()
+  private pendingPermissions = new Map<
+    string,
+    Map<string, { toolName: string; toolInput: Record<string, unknown> }>
+  >()
   private lastError: string | null = null
 
-  constructor(private readonly devices = new RemoteDeviceStore()) {}
+  constructor(
+    private readonly host: RemoteHost,
+    private readonly devices = new RemoteDeviceStore()
+  ) {}
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -105,6 +140,11 @@ export class RemoteGateway {
 
   deviceStore(): RemoteDeviceStore {
     return this.devices
+  }
+
+  /** Open `/events` streams, however many devices they belong to. For tests. */
+  subscriberCount(): number {
+    return this.subscribers.size
   }
 
   connectedDeviceIds(): string[] {
@@ -132,12 +172,15 @@ export class RemoteGateway {
       })
       server.listen(port, '127.0.0.1', () => {
         this.server = server
-        this.port = port
-        rlog('started', { port })
+        // The bound port, not the requested one: port 0 means "any free port",
+        // which the tests use so parallel files never collide.
+        const address = server.address()
+        this.port = typeof address === 'object' && address ? address.port : port
+        rlog('started', { port: this.port })
         resolve()
       })
     })
-    this.untap = onBroadcast((channel, args) => this.fanOut(channel, args))
+    this.untap = this.host.subscribe((channel, args) => this.fanOut(channel, args))
   }
 
   async stop(reason: string): Promise<void> {
@@ -145,7 +188,7 @@ export class RemoteGateway {
     this.untap = null
     for (const sub of this.subscribers) sub.res.end()
     this.subscribers.clear()
-    this.streams.clear()
+    this.replay = []
     this.pendingPermissions.clear()
     const server = this.server
     this.server = null
@@ -175,7 +218,6 @@ export class RemoteGateway {
     // Permission requests are recorded whether or not anyone is listening: a
     // device can connect mid-turn and answer a card it loaded over HTTP.
     if (channel === 'parser:event') this.recordPermissionRequests(args)
-    if (this.subscribers.size === 0) return
     if (!remoteEventAllowed(channel)) return
 
     // `settings:changed` carries a settings snapshot, which needs the same
@@ -187,21 +229,15 @@ export class RemoteGateway {
       channel: channel as IpcEventChannel,
       args: safeArgs
     }
-    for (const sub of this.subscribers) {
-      const stream = this.streamFor(sub.deviceId)
-      stream.buffer.push(frame)
-      if (stream.buffer.length > REPLAY_BUFFER) stream.buffer.shift()
-      this.writeFrame(sub, frame)
-    }
+    // Buffered whether or not anyone is listening — that is the whole point.
+    this.replay.push(frame)
+    if (this.replay.length > REPLAY_BUFFER) this.replay.shift()
+    for (const sub of this.subscribers) this.writeFrame(sub, frame)
   }
 
-  private streamFor(deviceId: string): DeviceStream {
-    let stream = this.streams.get(deviceId)
-    if (!stream) {
-      stream = { buffer: [] }
-      this.streams.set(deviceId, stream)
-    }
-    return stream
+  /** Frames after `lastId` that are still in the ring. */
+  private missedSince(lastId: number): RemoteEventFrame[] {
+    return this.replay.filter((f) => f.seq > lastId)
   }
 
   /**
@@ -242,7 +278,10 @@ export class RemoteGateway {
         const oldest = byRequest.keys().next().value
         if (oldest !== undefined) byRequest.delete(oldest)
       }
-      byRequest.set(event.permission.requestId, event.permission.toolInput ?? {})
+      byRequest.set(event.permission.requestId, {
+        toolName: event.permission.toolName,
+        toolInput: event.permission.toolInput ?? {}
+      })
     }
   }
 
@@ -252,9 +291,15 @@ export class RemoteGateway {
       // D13: a remote session runs in the project open on the desktop, and
       // nowhere else. Live roots cover a multi-folder workspace; a worktree
       // outside them is refused, which is the conservative direction.
-      allowedRoots: [...new Set([...getLiveRoots(), ...getLivePmRoots()])],
-      pendingToolInput: (conversationId, requestId) =>
-        this.pendingPermissions.get(conversationId)?.get(requestId)
+      allowedRoots: this.host.roots(),
+      pendingRequest: (conversationId, requestId) =>
+        this.pendingPermissions.get(conversationId)?.get(requestId),
+      retirePending: (conversationId, requestId) => {
+        const byRequest = this.pendingPermissions.get(conversationId)
+        if (!byRequest) return
+        byRequest.delete(requestId)
+        if (byRequest.size === 0) this.pendingPermissions.delete(conversationId)
+      }
     }
   }
 
@@ -308,12 +353,27 @@ export class RemoteGateway {
     if (!device) return { error: 'Not paired', status: 401 }
 
     if (this.pinTailnetUser && device.tailnetLogin) {
+      // A *missing* header is not a pass (review S8). Serve strips whatever a
+      // client sends and sets the header itself, so a request that arrived
+      // through Serve always carries one; a request without one did not come
+      // through Serve, which for a device paired over the tailnet means
+      // something else is holding its token.
       const login = tailnetLogin(req)
-      // Only enforced when a proxy supplied the header at all: with no tailnet
-      // in front, there is nothing to compare and the token stands alone.
-      if (login && login !== device.tailnetLogin) {
+      if (!login) {
+        appendRemoteAudit({ deviceId: device.id, action: 'auth:tailnet-missing' })
+        return { error: 'Tailnet identity is required for this device', status: 403 }
+      }
+      if (login !== device.tailnetLogin) {
         appendRemoteAudit({ deviceId: device.id, action: 'auth:tailnet-mismatch', target: login })
         return { error: 'Tailnet identity does not match this device', status: 403 }
+      }
+      // And the header has to have come from Serve rather than from a local
+      // caller that set it by hand. Serve proxies under the tailnet hostname,
+      // so a loopback `Host` means the request reached the port directly and
+      // its identity header is its own invention.
+      if (isLoopbackHost(req)) {
+        appendRemoteAudit({ deviceId: device.id, action: 'auth:direct-loopback', target: login })
+        return { error: 'Tailnet identity is required for this device', status: 403 }
       }
     }
     return { device }
@@ -352,14 +412,7 @@ export class RemoteGateway {
   }
 
   private handleSession(res: ServerResponse, device: RemoteDevice): void {
-    const pmRoot = getPmRoot()
-    const info: RemoteSessionInfo = {
-      device: toSummary(device),
-      desktopName: app.getName(),
-      appVersion: app.getVersion(),
-      projectName: pmRoot ? (pmRoot.split(/[\\/]/).filter(Boolean).pop() ?? null) : null,
-      windowOpen: getMainWindow() !== null
-    }
+    const info: RemoteSessionInfo = { device: toSummary(device), ...this.host.describe() }
     this.json(res, 200, info)
   }
 
@@ -377,12 +430,16 @@ export class RemoteGateway {
     this.subscribers.add(sub)
 
     // A phone that dozed reconnects on a new socket and asks to resume. The
-    // buffer is per device and the ids are gateway-wide, so the frames it
-    // missed are still there — as many as REPLAY_BUFFER holds.
-    const stream = this.streamFor(device.id)
-    const lastId = Number(req.headers['last-event-id'] ?? 0)
-    if (lastId > 0) {
-      const missed = stream.buffer.filter((f) => f.seq > lastId)
+    // ring is filled regardless of connection state, so the frames it missed
+    // while it had no socket at all are still there — as many as REPLAY_BUFFER
+    // holds. Past that it is told, by the gap in the ids, to re-read.
+    // Presence decides, not the value: `Last-Event-ID: 0` is a device saying it
+    // has seen nothing and wants whatever the ring still holds, which is not
+    // the same as sending no header at all.
+    const header = req.headers['last-event-id']
+    const lastId = Number(Array.isArray(header) ? header[0] : header)
+    if (Number.isFinite(lastId)) {
+      const missed = this.missedSince(lastId)
       rlog('resume', { deviceId: device.id, lastId, replayed: missed.length })
       for (const frame of missed) this.writeFrame(sub, frame)
     }
@@ -453,11 +510,11 @@ export class RemoteGateway {
 
     try {
       if (kind === 'send') {
-        callMessageHandler(channel as IpcSendChannel, safeArgs)
+        this.host.send(channel as IpcSendChannel, safeArgs)
         this.reply(res, 200, { ok: true, result: null })
         return
       }
-      const result = await callInvokeHandler(channel as IpcInvokeChannel, safeArgs)
+      const result = await this.host.invoke(channel as IpcInvokeChannel, safeArgs)
       // `settings:getAll` is overlaid before it leaves (review B1).
       this.reply(res, 200, { ok: true, result: applyRemoteResultPolicy(channel, result) ?? null })
     } catch (err) {
@@ -532,6 +589,23 @@ function tailnetLogin(req: IncomingMessage): string | null {
   const value = req.headers['tailscale-user-login']
   if (Array.isArray(value)) return value[0] ?? null
   return typeof value === 'string' && value ? value : null
+}
+
+/**
+ * Whether the request addressed the loopback port directly rather than arriving
+ * through `tailscale serve`, which proxies under the tailnet hostname.
+ *
+ * A caller controls its own `Host`, so this cannot prove a request came through
+ * Serve — but a request that admits to loopback did not, and that is the case
+ * worth refusing when an identity header is being trusted (review S8). An empty
+ * `Host` counts as direct: HTTP/1.1 requires one, so its absence is not Serve.
+ */
+function isLoopbackHost(req: IncomingMessage): boolean {
+  const host = (req.headers.host ?? '').toLowerCase()
+  if (!host) return true
+  // Strip the port, and the brackets an IPv6 literal carries.
+  const name = host.replace(/^\[|\](?::\d+)?$/g, '').replace(/:\d+$/, '')
+  return name === 'localhost' || name === '::1' || name.startsWith('127.')
 }
 
 export type { RemoteScope }
