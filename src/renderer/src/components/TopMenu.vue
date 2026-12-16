@@ -3,7 +3,7 @@
     title=""
     :ui="{
       root: headerRootClass,
-      container: 'mx-0 !pl-0 !pr-2 !max-w-none h-full',
+      container: 'mx-0 !pl-0 !pr-2 !pt-2 !max-w-none h-full',
       left: 'h-full'
     }"
     :toggle="false"
@@ -14,8 +14,8 @@
         class="flex h-full items-center"
         @pointerdown.capture="captureMenuTarget"
       >
-        <!-- First in the row: owns its own w-18 (72px) cell when the Spaces strip
-             is shown and slides smoothly to w-13 (52px, centre at 26px) when hidden -->
+        <!-- First in the row: owns a fixed w-18 (72px) cell centred straight over
+             the Spaces strip with even corner breathing room (14px top / 20px left) -->
         <HubLogoButton />
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
@@ -172,7 +172,7 @@
         v-else
         class="flex h-full items-center"
       >
-        <HubLogoButton :slide-with-strip="false" />
+        <HubLogoButton :align-to-strip="false" />
         <span
           aria-hidden="true"
           class="w-[max(4.25rem,calc(env(titlebar-area-x,0px)_-_3.25rem))] shrink-0"
@@ -632,7 +632,7 @@ const appVersion = __APP_VERSION__
 // header isn't inset past them; its left slot pads after them instead.
 const headerRootClass = computed(
   () =>
-    `titlebar-drag overflow-visible ${isMac() ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
+    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
 )
 
 const openSourcePackages = [

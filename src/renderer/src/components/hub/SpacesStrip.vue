@@ -1,7 +1,7 @@
 <template>
   <nav
     aria-label="Spaces"
-    class="flex w-18 flex-col items-center gap-1.5 bg-transparent pt-3.5 pb-2 spaced:bg-canvas"
+    class="flex w-18 flex-col items-center gap-1.5 bg-transparent py-2 spaced:bg-canvas"
     @pointerenter="hovering = true"
     @pointerleave="hovering = false"
     @focusin="focusWithin = true"
