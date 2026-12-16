@@ -5,6 +5,7 @@
          Both axes, so it holds on vertical rails (writing-mode vertical-rl). -->
     <div
       class="size-full"
+      :data-chat-group-tint="groupTabColor?.semantic ?? undefined"
       @contextmenu.capture="refreshContextKey"
     >
       <UContextMenu
@@ -12,9 +13,17 @@
         class="select-none group/tab"
       >
         <div class="flex items-center size-full">
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="panel-tab-label flex items-center gap-2 min-w-0">
+            <span
+              v-if="groupTabEmoji"
+              class="panel-tab-icon panel-tab-emoji size-3.5 shrink-0 inline-flex items-center justify-center text-xs leading-none"
+              aria-hidden="true"
+              data-panel-tab-emoji
+            >
+              {{ groupTabEmoji }}
+            </span>
             <UIcon
-              v-if="icon"
+              v-else-if="icon"
               :name="icon"
               class="panel-tab-icon size-3.5 shrink-0 transition-colors duration-120"
             />
@@ -89,8 +98,10 @@ import type { EdgeGroupPosition } from 'dockview-core'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
+import { DEFAULT_CHAT_GROUP_ICON, chatGroupColorMeta } from '@renderer/utils/chatGroupPresentation'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 
@@ -105,6 +116,7 @@ const props = defineProps<{
 const layout = useLayoutStore()
 const { autoHideEdges } = storeToRefs(layout)
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')
 const metaId = computed(() => panelKind(panelId.value))
@@ -132,7 +144,23 @@ const caps = computed(() => layout.capabilitiesFor(panelId.value))
 // Widget panels share one generic `widget` kind; the icon is the widget's own.
 const widgetStore = useWidgetStore()
 const widgetId = computed(() => parsePanelId(panelId.value).widgetId)
+const chatGroup = computed(() => {
+  if (!settingsStore.get('chat.showGroupIconOnTabs')) return null
+  return chatConvId.value ? chatStore.groupForConversation(chatConvId.value) : null
+})
+const groupTabColor = computed(() =>
+  chatGroup.value ? chatGroupColorMeta(chatGroup.value.color) : null
+)
+const groupTabEmoji = computed(() =>
+  chatGroup.value?.iconKind === 'emoji' && chatGroup.value.iconValue
+    ? chatGroup.value.iconValue
+    : null
+)
 const icon = computed(() => {
+  if (chatGroup.value) {
+    if (groupTabEmoji.value) return null
+    return chatGroup.value.iconValue || DEFAULT_CHAT_GROUP_ICON
+  }
   return (widgetId.value && widgetStore.widgets[widgetId.value]?.manifest.icon) || meta.value?.icon
 })
 const widgetDevBadge = computed(() => {

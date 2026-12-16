@@ -1245,6 +1245,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { min: 'nimble' }
   },
   {
+    key: 'chat.showGroupIconOnTabs',
+    label: 'Show Group Icon on Tabs',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Display a chat group's icon and subtle color tint on open chat tabs from that group.",
+    group: 'chat',
+    tier: { min: 'lite' }
+  },
+  {
     key: 'chat.allowFafo',
     label: 'Allow FAFO',
     valueType: 'boolean',
@@ -2245,6 +2255,48 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Move deleted cards to .kleron/board/.arch/ instead of removing them.',
     group: 'kanban'
+  },
+
+  // ── Model Picker ──────────────────────────────────────────────────────────
+  {
+    key: 'models.favorites',
+    label: 'Favorite Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Starred models pinned to the top of the model picker Quick page.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.recent',
+    label: 'Recent Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Most recently selected models shown on the model picker Quick page, capped at 5.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.brandOrder',
+    label: 'Brand Order',
+    valueType: 'string[]',
+    default: [],
+    description: 'Custom display order of provider brands in the model picker rail.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.hiddenBrands',
+    label: 'Hidden Brands',
+    valueType: 'string[]',
+    default: [],
+    description: 'Provider brands hidden from the model picker rail and default search.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
   },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────

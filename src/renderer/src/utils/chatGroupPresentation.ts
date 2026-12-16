@@ -31,6 +31,10 @@ export interface ChatGroupColorOption {
   pillClass: string
   /** Left-to-right header accent gradient (20% -> 0%) for colored groups. */
   headerGradientClass: string
+  /** High-contrast color-derived label text for tinted group headers. */
+  headerLabelClass: string
+  /** Subtle color-derived metadata text (chevron / count) for tinted group headers. */
+  headerMetaClass: string
 }
 
 export const DEFAULT_CHAT_GROUP_ICON = 'i-lucide-folder'
@@ -370,7 +374,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-primary',
     textClass: 'text-primary',
     pillClass: 'bg-primary/15 text-primary',
-    headerGradientClass: 'bg-linear-to-r from-primary/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-primary/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-primary)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-primary)_35%,var(--ui-text-muted))]'
   },
   {
     value: 'emerald',
@@ -379,7 +386,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-success',
     textClass: 'text-success',
     pillClass: 'bg-success/15 text-success',
-    headerGradientClass: 'bg-linear-to-r from-success/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-success/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-success)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-success)_35%,var(--ui-text-muted))]'
   },
   {
     value: 'amber',
@@ -388,7 +398,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-warning',
     textClass: 'text-warning',
     pillClass: 'bg-warning/15 text-warning',
-    headerGradientClass: 'bg-linear-to-r from-warning/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-warning/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-warning)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-warning)_35%,var(--ui-text-muted))]'
   },
   {
     value: 'rose',
@@ -397,7 +410,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-error',
     textClass: 'text-error',
     pillClass: 'bg-error/15 text-error',
-    headerGradientClass: 'bg-linear-to-r from-error/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-error/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-error)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-error)_35%,var(--ui-text-muted))]'
   },
   {
     value: 'violet',
@@ -406,7 +422,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-secondary',
     textClass: 'text-secondary',
     pillClass: 'bg-secondary/15 text-secondary',
-    headerGradientClass: 'bg-linear-to-r from-secondary/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-secondary/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-secondary)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-secondary)_35%,var(--ui-text-muted))]'
   },
   {
     value: 'sky',
@@ -415,7 +434,10 @@ export const CHAT_GROUP_COLOR_OPTIONS: readonly ChatGroupColorOption[] = [
     swatchClass: 'bg-info',
     textClass: 'text-info',
     pillClass: 'bg-info/15 text-info',
-    headerGradientClass: 'bg-linear-to-r from-info/20 to-transparent'
+    headerGradientClass: 'bg-linear-to-r from-info/20 to-transparent',
+    headerLabelClass:
+      'text-[color:color-mix(in_oklab,var(--ui-info)_40%,var(--ui-text-highlighted))]',
+    headerMetaClass: 'text-[color:color-mix(in_oklab,var(--ui-info)_35%,var(--ui-text-muted))]'
   }
 ]
 

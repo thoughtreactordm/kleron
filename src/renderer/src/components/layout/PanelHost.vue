@@ -910,14 +910,108 @@ onBeforeUnmount(() => {
   color: var(--ui-text-highlighted);
 }
 
+/* Chat-group tab tint — subtle fade from the outer edge toward the panel seam,
+   reaching transparent before the open foot and scoop flares so the active tab
+   still joins `--ui-bg` seamlessly. */
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='primary']) {
+  --kleron-tab-tint: var(--ui-primary);
+}
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='success']) {
+  --kleron-tab-tint: var(--ui-success);
+}
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='warning']) {
+  --kleron-tab-tint: var(--ui-warning);
+}
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='error']) {
+  --kleron-tab-tint: var(--ui-error);
+}
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='secondary']) {
+  --kleron-tab-tint: var(--ui-secondary);
+}
+.dockview-theme-kleron .dv-tab:has([data-chat-group-tint='info']) {
+  --kleron-tab-tint: var(--ui-info);
+}
+
+.dockview-theme-kleron
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging):has([data-chat-group-tint]) {
+  background-image: linear-gradient(
+    var(--kleron-tab-tint-dir),
+    color-mix(in oklab, var(--kleron-tab-tint) 16%, transparent) 0%,
+    color-mix(in oklab, var(--kleron-tab-tint) 5%, transparent) 45%,
+    transparent 78%
+  );
+}
+.dockview-theme-kleron
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:has([data-chat-group-tint])
+  .panel-tab-icon:not(.panel-tab-emoji) {
+  color: var(--kleron-tab-tint) !important;
+}
+.dockview-theme-kleron
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:not(.dv-tab-dragging):has([data-chat-group-tint]) {
+  background-image: linear-gradient(
+    var(--kleron-tab-tint-dir),
+    color-mix(in oklab, var(--kleron-tab-tint) 11%, transparent) 0%,
+    color-mix(in oklab, var(--kleron-tab-tint) 3%, transparent) 45%,
+    transparent 78%
+  );
+}
+.dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab:not(.dv-tab-dragging):has([data-chat-group-tint]) {
+  background-image: linear-gradient(
+    var(--kleron-tab-tint-dir),
+    color-mix(in oklab, var(--kleron-tab-tint) 10%, transparent) 0%,
+    color-mix(in oklab, var(--kleron-tab-tint) 3%, transparent) 45%,
+    transparent 75%
+  );
+}
+.dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab:not(.dv-tab-dragging):has([data-chat-group-tint]):hover {
+  background-image: linear-gradient(
+    var(--kleron-tab-tint-dir),
+    color-mix(in oklab, var(--kleron-tab-tint) 15%, transparent) 0%,
+    color-mix(in oklab, var(--kleron-tab-tint) 5%, transparent) 45%,
+    transparent 78%
+  );
+}
+.dockview-theme-kleron
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab:has([data-chat-group-tint])
+  .panel-tab-icon:not(.panel-tab-emoji),
+.dockview-theme-kleron
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab:has([data-chat-group-tint])
+  .panel-tab-icon:not(.panel-tab-emoji) {
+  color: color-mix(in oklab, var(--kleron-tab-tint) 70%, var(--ui-text-muted)) !important;
+}
+
 /* ── Tab box and hover close ──────────────────────────────────────────── */
 /* Equal end padding, logical so a vertical rail's tabs pad along their     */
 /* length. PanelTab's row fills the tab and centres the label across the    */
 /* strip (dockview-vue sizes its part to 100%). The close button sits out   */
-/* of flow (the `.dv-tab` is its positioned box). An active tab keeps it    */
-/* showing in a wider end padding, just past the title. Inactive tabs show  */
-/* it on hover or focus only, over the end of the title, on a backdrop that */
-/* fades from transparent to the canvas.                                    */
+/* of flow (the `.dv-tab` is its positioned box), always inside the tab's   */
+/* own edge so it never overhangs a tinted pill or an adjacent tab. Active  */
+/* tabs keep it showing in a wider end padding past the title; inactive     */
+/* tabs reveal it on hover or focus and mask-fade the label beneath it so   */
+/* any tab tint gradient shows through cleanly with zero backdrop notch.    */
 .dockview-theme-kleron .dv-tabs-container > .dv-tab {
   --kleron-tab-close-fade: to right;
   padding-block: 0;
@@ -927,26 +1021,17 @@ onBeforeUnmount(() => {
   --kleron-tab-close-fade: to bottom;
 }
 
-/* Centred on the cross axis by inset + auto margins, sized to the button, so
-   the backdrop never paints over the tab's rounded corner. The 16px button
-   hangs 6px past the tab's end into the gap before the next tab's label, so
-   it and its fade sit in the padding and leave the title clear. Raised over
-   the next tab, which paints later. The tabs container's end padding keeps
-   the last tab's overhang inside its clip. */
+/* Centred on the cross axis by inset + auto margins, sized to the button,
+   kept inside the tab (`inset-inline-end: 6px`) with no opaque backdrop. */
 .dockview-theme-kleron .dv-tab .panel-tab-close {
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  inset-inline-end: -6px;
+  inset-inline-end: 6px;
   block-size: fit-content;
   margin-block: auto;
   display: flex;
-  padding-inline-start: 4px;
-  background: linear-gradient(
-    var(--kleron-tab-close-fade),
-    transparent,
-    var(--kleron-surface-canvas) 4px
-  );
+  background: none;
   opacity: 0;
   pointer-events: none;
   /* The inset glides with the tab's padding, so the close rides out to its
@@ -955,20 +1040,27 @@ onBeforeUnmount(() => {
     opacity 120ms ease-out,
     inset var(--dv-transition-duration) ease-out;
 }
-/* Before the active tab the gap holds its outline and flare, so the close
-   stays inside its own tab there, in a wider end padding that clears the
-   title (button 2..18px from the edge, fade to 22px). */
-.dockview-theme-kleron .dv-tabs-container > .dv-tab:has(+ .dv-tab.dv-active-tab) {
-  padding-inline-end: 22px;
-}
-.dockview-theme-kleron .dv-tab:has(+ .dv-tab.dv-active-tab) .panel-tab-close {
-  inset-inline-end: 2px;
-}
 .dockview-theme-kleron .dv-tab:not(.dv-tab-dragging):hover .panel-tab-close,
 .dockview-theme-kleron .dv-tab:focus-visible .panel-tab-close,
 .dockview-theme-kleron .dv-tab .panel-tab-close:focus-within {
   opacity: 1;
   pointer-events: auto;
+}
+/* Fade the trailing end of an inactive closeable tab's label while the hover
+   close button is visible. The 16px button sits 6..22px from the tab edge
+   (its 12px X glyph starts 20px from the edge = 6px inside the label's end
+   padding), so masking to transparent at calc(100% - 6px) clears the glyph
+   without painting over the tab's background or tint gradient. */
+.dockview-theme-kleron
+  .dv-tab.dv-inactive-tab:not(.dv-tab-dragging):has(.panel-tab-close):hover
+  .panel-tab-label,
+.dockview-theme-kleron .dv-tab.dv-inactive-tab:has(.panel-tab-close):focus-visible .panel-tab-label,
+.dockview-theme-kleron .dv-tab.dv-inactive-tab:has(.panel-tab-close:focus-within) .panel-tab-label {
+  mask-image: linear-gradient(
+    var(--kleron-tab-close-fade),
+    /* raw-colour-ok: mask alpha only */ #000 calc(100% - 22px),
+    transparent calc(100% - 6px)
+  );
 }
 
 /* Active: room for the close past the title, so it never covers it. The X
@@ -979,8 +1071,6 @@ onBeforeUnmount(() => {
 }
 .dockview-theme-kleron .dv-tabs-container > .dv-tab.dv-active-tab .panel-tab-close {
   inset-inline-end: 10px;
-  padding-inline-start: 0;
-  background: none;
   opacity: 1;
   pointer-events: auto;
 }
@@ -1074,6 +1164,7 @@ onBeforeUnmount(() => {
   --kleron-strip-line: 1px 0 0;
   --kleron-tab-border: 1px 1px 0;
   --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
+  --kleron-tab-tint-dir: to bottom;
   --kleron-tab-inner-inset: 0 0 calc(-1 * var(--kleron-hairline)) 0;
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome) var(--ui-bg)
     var(--kleron-tab-chrome);
@@ -1092,6 +1183,7 @@ onBeforeUnmount(() => {
   --kleron-strip-line: 0 0 1px;
   --kleron-tab-border: 0 1px 1px;
   --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
+  --kleron-tab-tint-dir: to top;
   --kleron-tab-inner-inset: calc(-1 * var(--kleron-hairline)) 0 0 0;
   --kleron-tab-inner-color: var(--ui-bg) var(--kleron-tab-chrome) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome);
@@ -1110,6 +1202,7 @@ onBeforeUnmount(() => {
   --kleron-strip-line: 0 0 0 1px;
   --kleron-tab-border: 1px 0 1px 1px;
   --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
+  --kleron-tab-tint-dir: to right;
   --kleron-tab-inner-inset: 0 calc(-1 * var(--kleron-hairline)) 0 0;
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--ui-bg) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome);
@@ -1128,6 +1221,7 @@ onBeforeUnmount(() => {
   --kleron-strip-line: 0 1px 0 0;
   --kleron-tab-border: 1px 1px 1px 0;
   --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
+  --kleron-tab-tint-dir: to left;
   --kleron-tab-inner-inset: 0 0 0 calc(-1 * var(--kleron-hairline));
   --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome)
     var(--kleron-tab-chrome) var(--ui-bg);

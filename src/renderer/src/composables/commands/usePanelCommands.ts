@@ -23,6 +23,7 @@ import {
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { MODE_ORDER } from '@shared/settings/schema'
+import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
 import {
@@ -145,6 +146,12 @@ export function usePanelCommands(): void {
   })
   registerAction('vercel-gateway:refresh-models', () => {
     void useCatalogModels('vercel-gateway').listModels(true)
+  })
+  registerAction('models:manage-visible-brands', () => {
+    openSettingsSection('providers')
+  })
+  registerAction('models:clear-recent', () => {
+    void useSettingsStore().set(MODEL_PICKER_SETTING_KEYS.recent, [])
   })
 
   // Experience modes (WS24-6): each switch goes through the summary modal.

@@ -28,7 +28,7 @@
         :aria-expanded="!isCollapsed"
         :aria-label="toggleAriaLabel"
         data-chat-group-toggle
-        class="shrink-0 p-0 text-dimmed hover:text-default"
+        :class="['shrink-0 p-0 hover:text-default', chevronClass]"
         @click="emit('toggle')"
       >
         <UIcon
@@ -59,12 +59,18 @@
         @click="emit('toggle')"
       >
         <span
-          class="min-w-0 truncate type-section-label text-dimmed [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]"
+          :class="[
+            'min-w-0 truncate type-section-label [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]',
+            headerLabelClass
+          ]"
         >
           {{ group.name }}
         </span>
         <span
-          class="shrink-0 type-section-label tabular-nums text-muted [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]"
+          :class="[
+            'shrink-0 type-section-label tabular-nums [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]',
+            headerMetaClass
+          ]"
           :aria-label="chatCountLabel"
           data-chat-group-count
         >
@@ -192,9 +198,11 @@ const emit = defineEmits<{
 }>()
 
 const iconPickerOpen = ref(false)
-const headerGradientClass = computed(
-  () => chatGroupColorMeta(props.group.color)?.headerGradientClass ?? null
-)
+const colorMeta = computed(() => chatGroupColorMeta(props.group.color))
+const headerGradientClass = computed(() => colorMeta.value?.headerGradientClass ?? null)
+const headerLabelClass = computed(() => colorMeta.value?.headerLabelClass ?? 'text-dimmed')
+const headerMetaClass = computed(() => colorMeta.value?.headerMetaClass ?? 'text-muted')
+const chevronClass = computed(() => colorMeta.value?.headerMetaClass ?? 'text-dimmed')
 
 const isCollapsed = computed(() =>
   props.collapsed !== undefined ? props.collapsed : props.group.collapsed

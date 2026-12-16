@@ -41,7 +41,10 @@
               aria-hidden="true"
             />
             <span
-              class="min-w-0 truncate type-section-label text-dimmed [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]"
+              :class="[
+                'min-w-0 truncate type-section-label [text-box-trim:trim-both] [text-box-edge:cap_alphabetic]',
+                previewLabelColorClass
+              ]"
             >
               {{ name.trim() || 'Group preview' }}
             </span>
@@ -106,6 +109,7 @@ const color = ref<ChatGroupColor | null>(null)
 const colorMeta = computed(() => chatGroupColorMeta(color.value))
 const previewIconColorClass = computed(() => colorMeta.value?.textClass ?? 'text-muted')
 const previewGradientClass = computed(() => colorMeta.value?.headerGradientClass ?? null)
+const previewLabelColorClass = computed(() => colorMeta.value?.headerLabelClass ?? 'text-dimmed')
 
 function onIconSelect(selection: ChatGroupIconSelection): void {
   iconKind.value = selection.iconKind

@@ -462,6 +462,8 @@ export interface SettingsSchema {
   'chat.tools.maxVisibleCalls': number
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean
+  /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
+  'chat.showGroupIconOnTabs': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
@@ -701,6 +703,16 @@ export interface SettingsSchema {
    * false, dependency detection is ignored and every option is enabled.
    */
   'dependencies.gatingEnabled': boolean
+
+  // Model picker preferences (WS58)
+  /** Ordered list of composite agent/model IDs starred in the model picker */
+  'models.favorites': string[]
+  /** MRU list of recently selected agent/model IDs (max 5 persisted) */
+  'models.recent': string[]
+  /** Custom brand key order for the model picker rail */
+  'models.brandOrder': string[]
+  /** Brand keys hidden from the model picker rail and default search */
+  'models.hiddenBrands': string[]
 
   // AI / Local Models
   /** Base URL for the Ollama API */

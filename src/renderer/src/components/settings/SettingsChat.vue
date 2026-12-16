@@ -167,7 +167,14 @@
     </div>
 
     <div
-      v-show="anyVis('chat.allowMultipleChats', 'chat.maxConversations', 'chat.messageWindowSize')"
+      v-show="
+        anyVis(
+          'chat.allowMultipleChats',
+          'chat.showGroupIconOnTabs',
+          'chat.maxConversations',
+          'chat.messageWindowSize'
+        )
+      "
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">History</p>
@@ -181,6 +188,16 @@
             <SettingTierBadge setting-key="chat.allowMultipleChats" />
           </template>
           <USwitch v-model="chatAllowMultipleChats" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.showGroupIconOnTabs')"
+          :label="label('chat.showGroupIconOnTabs')"
+          :description="desc('chat.showGroupIconOnTabs')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showGroupIconOnTabs" />
+          </template>
+          <USwitch v-model="chatShowGroupIconOnTabs" />
         </UFormField>
         <UFormField
           v-show="vis('chat.maxConversations')"
@@ -359,6 +376,7 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
+const chatShowGroupIconOnTabs = settingModel('chat.showGroupIconOnTabs')
 const chatAllowFafo = settingModel('chat.allowFafo')
 const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
 const chatShowEffortPicker = settingModel('chat.showEffortPicker')

@@ -90,6 +90,12 @@
       </div>
       <p class="ps-[4.5rem] text-xs text-dimmed">{{ tuning.activeMode.value.hint }}</p>
     </template>
+    <p
+      v-if="!tuning.hasTuning.value"
+      class="text-xs text-dimmed"
+    >
+      No effort or mode controls for this provider.
+    </p>
   </div>
 </template>
 
@@ -102,14 +108,19 @@ import {
   useComposerTuning,
   type PermissionMode
 } from '@renderer/composables/useComposerTuning'
-import type { EffortLevel } from '@renderer/types'
+import type { AgentConfig, EffortLevel } from '@renderer/types'
 
 const props = defineProps<{
   conversationId?: string | null
   streaming?: boolean
+  /** Previewed brand/model in the picker (overrides the committed agent while browsing). */
+  previewAgent?: AgentConfig | null
 }>()
 
-const tuning = useComposerTuning(toRef(() => props.conversationId ?? null))
+const tuning = useComposerTuning(
+  toRef(() => props.conversationId ?? null),
+  toRef(() => props.previewAgent)
+)
 
 // UTabs values can't be null, so Default (null) rides as 'default'.
 const DEFAULT_EFFORT = 'default'

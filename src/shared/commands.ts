@@ -1274,6 +1274,18 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
     icon: 'i-lucide-download'
+  },
+  {
+    id: 'models:manage-visible-brands',
+    label: 'Models: Manage Visible Brands',
+    category: 'Agent',
+    icon: 'i-lucide-sliders-horizontal'
+  },
+  {
+    id: 'models:clear-recent',
+    label: 'Models: Clear Recent Models',
+    category: 'Agent',
+    icon: 'i-lucide-history'
   }
 ]
 
