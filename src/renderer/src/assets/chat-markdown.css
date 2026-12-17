@@ -178,6 +178,21 @@
   font-size: inherit;
 }
 
+.chat-markdown pre[data-lang="markdown"],
+.chat-markdown pre[data-lang="md"] {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+}
+
+.chat-markdown pre[data-lang="markdown"] code,
+.chat-markdown pre[data-lang="md"] code,
+.chat-markdown pre[data-lang="markdown"] .line,
+.chat-markdown pre[data-lang="md"] .line {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
 /* Inline code inside headings inherits heading size */
 .chat-markdown h1 code,
 .chat-markdown h2 code,
