@@ -32,8 +32,21 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'bug-report': 'Bug Report'
 }
 
+/** Card types whose content renders with syntax highlighting rather than plain prose. */
+export const CODE_CONTEXT_CARD_TYPES: ReadonlySet<ContextCardType> = new Set([
+  'code-selection',
+  'file',
+  'git-diff'
+])
+
+/** True for context card types suitable for the plain-text expand modal. */
+export function isPlainTextContextCardType(type: ContextCardType): boolean {
+  return !CODE_CONTEXT_CARD_TYPES.has(type) && type !== 'image' && type !== 'kanban-card'
+}
+
 const EXCERPT_MAX_LINES = 8
 const EXCERPT_MAX_CHARS = 600
+export const FULL_TEXT_MAX_CHARS = 65_536
 
 function excerptOf(text: string): string {
   // Strip leading blank lines only — code indentation is meaningful.
@@ -65,6 +78,19 @@ export async function contextCardToPart(
       ? undefined
       : excerptOf(rawText)
 
+  // Preserve full raw text for expandable plain-text cards (e.g. pasted text)
+  // only when the full string is longer than the bounded excerpt, capped at
+  // 64 KB so SQLite and transcript loads stay lean.
+  const fullSource =
+    typeof card.content === 'string' && card.content.length > 0 ? card.content : rawText
+  const normalizedFull = fullSource.replace(/^\s*\n/, '').trimEnd()
+  const fullText =
+    !filePath && isPlainTextContextCardType(card.type) && excerpt && normalizedFull !== excerpt
+      ? fullSource.length > FULL_TEXT_MAX_CHARS
+        ? `${fullSource.slice(0, FULL_TEXT_MAX_CHARS)}…`
+        : fullSource
+      : undefined
+
   // Drop summaries that only restate the start of the excerpt (terminal and
   // selection pins summarize with a content prefix).
   const summaryStem = card.summary.replace(/(\.\.\.|…)$/, '').trim()
@@ -83,6 +109,7 @@ export async function contextCardToPart(
     title: card.title,
     summary,
     excerpt,
+    fullText,
     filePath: isDirectory ? undefined : filePath,
     line: typeof meta.startLine === 'number' ? meta.startLine : undefined,
     isDirectory: isDirectory || undefined,

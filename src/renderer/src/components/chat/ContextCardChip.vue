@@ -1,6 +1,7 @@
 <template>
   <div class="group/chip flex flex-col">
     <UPopover
+      v-model:open="popoverOpen"
       :content="{ side: 'top', align: 'center', sideOffset: 8 }"
       :ui="{ content: 'max-w-md' }"
       :disabled="expanded || editingHint"
@@ -66,7 +67,10 @@
       </div>
 
       <template #content>
-        <ContextCardPreview :card="card" />
+        <ContextCardPreview
+          :card="card"
+          @expand="openExpandedText"
+        />
       </template>
     </UPopover>
 
@@ -120,6 +124,12 @@
     >
       {{ previewText }}
     </div>
+
+    <PlainTextPreviewModal
+      v-model:open="expandModalOpen"
+      :title="card.title"
+      :text="fullPlainText"
+    />
   </div>
 </template>
 
@@ -129,6 +139,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { CARD_INTENT_DEFAULTS, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { CONTEXT_CARD_ICONS } from '@renderer/utils/contextCardDisplay'
 import ContextCardPreview from './ContextCardPreview.vue'
+import PlainTextPreviewModal from './PlainTextPreviewModal.vue'
 
 const props = defineProps<{
   card: ContextCard
@@ -171,6 +182,19 @@ const displayHint = computed(() => resolveCardHint(props.card))
 const hasHint = computed(() => displayHint.value.trim().length > 0)
 const isCustom = computed(() => isCustomCardHint(props.card))
 
+const fullPlainText = computed(() => {
+  if (typeof props.card.content === 'string' && props.card.content.length > 0) {
+    return props.card.content
+  }
+  if (props.card.preview) return props.card.preview
+  return typeof props.card.content === 'object' && props.card.content !== null
+    ? JSON.stringify(props.card.content, null, 2)
+    : ''
+})
+
+const popoverOpen = ref(false)
+const expandModalOpen = ref(false)
+
 const editingHint = ref(false)
 const draftHint = ref('')
 const hintInputEl = ref<HTMLInputElement | null>(null)
@@ -196,5 +220,10 @@ function cancelHint(): void {
 
 function clearHint(): void {
   emit('update-hint', props.card.id, '')
+}
+
+function openExpandedText(): void {
+  popoverOpen.value = false
+  expandModalOpen.value = true
 }
 </script>

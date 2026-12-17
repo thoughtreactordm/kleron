@@ -332,6 +332,14 @@
       :open="subagentModalOpen"
       @update:open="subagentModalOpen = $event"
     />
+
+    <WorktreeDiscardDialog
+      :open="discardDialogOpen"
+      :branch-name="discardTarget?.branch ?? ''"
+      @confirm="confirmDiscard"
+      @cancel="cancelDiscard"
+      @update:open="discardDialogOpen = $event"
+    />
   </div>
 </template>
 
@@ -347,7 +355,7 @@ const historyLimit = ref(HISTORY_PAGE_SIZE)
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useResizeObserver, useTimestamp } from '@vueuse/core'
 import { useOverlay, useToast } from '@nuxt/ui/composables'
@@ -359,6 +367,9 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatGroupDnd } from '@renderer/composables/useChatGroupDnd'
 import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useClearRunHistory } from '@renderer/composables/useClearRunHistory'
+import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
+import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
+import { AGENT_WORKTREE_ACTIONS_KEY } from '../agents/worktreeActionsKey'
 import { notifyError } from '@renderer/utils/notifyError'
 import { PROSE_AI_OWNER } from '@shared/prose'
 import type { ConversationRunGroup } from '@shared/agents/run'
@@ -375,6 +386,18 @@ import AgentRunRow from '../agents/AgentRunRow.vue'
 import AgentRunTable from '../agents/AgentRunTable.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
+
+// WS25-20: one panel-level discard dialog + action set shared by every row.
+const {
+  discardDialogOpen,
+  discardTarget,
+  previewWorktree,
+  mergeWorktree,
+  openDiscardDialog,
+  confirmDiscard,
+  cancelDiscard
+} = useWorktreeActions()
+provide(AGENT_WORKTREE_ACTIONS_KEY, { previewWorktree, mergeWorktree, openDiscardDialog })
 
 // D1: wide (analytical) mode from 42rem of panel width, the `@2xl` container size.
 const WIDE_MIN_REM = 42
