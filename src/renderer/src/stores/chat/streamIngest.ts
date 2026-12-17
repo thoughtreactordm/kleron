@@ -16,6 +16,10 @@ import { useAppStore } from '@renderer/stores/app'
 import { useUsageStore } from '@renderer/stores/usage'
 import { DRAFT_KEY, isBareBrandName, STREAM_PREFIX } from './shared'
 import {
+  extractBackgroundTaskId,
+  isBackgroundPendingResult
+} from '@renderer/utils/toolResultAttribution'
+import {
   buildFlatContent,
   enhancePlanContent,
   injectBinaryChoicePart,
@@ -441,7 +445,10 @@ export function createStreamIngest(c: StreamIngestContext) {
           content: event.content ?? event.message,
           isError: event.isError,
           ...(event.exitCode != null && { exitCode: event.exitCode }),
-          ...(event.truncated && { truncated: true })
+          ...(event.truncated && { truncated: true }),
+          ...(event.taskId && { taskId: event.taskId }),
+          ...(event.sourceSummary && { sourceSummary: event.sourceSummary }),
+          ...(event.durationMs != null && { durationMs: event.durationMs })
         })
         break
       case 'agent:artifact':
@@ -565,6 +572,88 @@ export function createStreamIngest(c: StreamIngestContext) {
    * `completeAgentMessage` so a turn never finalizes with parts still buffered.
    */
   /**
+   * Reconcile a late tool-result against candidate messages. Returns the kind
+   * of match found, the index of the existing pending placeholder to replace
+   * (if any), and the origin call id / summary / pending task id for merging.
+   */
+  function reconcileMatch(
+    part: Extract<ChatMessagePart, { type: 'tool-result' }>,
+    incomingTaskId: string | null,
+    msg: ChatMessage
+  ): {
+    matchType: 'append' | 'replace'
+    replaceIdx: number
+    originCallId: string | undefined
+    originSummary: string | undefined
+    pendingTaskId: string | undefined
+  } | null {
+    const callId = part.callId
+    // First: existing callId match where the message has a tool-use with the
+    // same callId and either no matching tool-result OR its matching tool-result
+    // is a background-pending placeholder.
+    if (callId) {
+      const toolUse = msg.parts?.find(
+        (p): p is Extract<ChatMessagePart, { type: 'tool-use' }> =>
+          p.type === 'tool-use' && p.callId === callId
+      )
+      if (toolUse) {
+        const resIdx =
+          msg.parts?.findIndex((p) => p.type === 'tool-result' && p.callId === callId) ?? -1
+        if (resIdx === -1) {
+          return {
+            matchType: 'append',
+            replaceIdx: -1,
+            originCallId: callId,
+            originSummary: toolUse.summary,
+            pendingTaskId: undefined
+          }
+        }
+        const existingResult = msg.parts![resIdx] as Extract<
+          ChatMessagePart,
+          { type: 'tool-result' }
+        >
+        if (isBackgroundPendingResult(existingResult) && !isBackgroundPendingResult(part)) {
+          return {
+            matchType: 'replace',
+            replaceIdx: resIdx,
+            originCallId: callId,
+            originSummary: toolUse.summary,
+            pendingTaskId: extractBackgroundTaskId(existingResult.content) ?? undefined
+          }
+        }
+      }
+    }
+    // Second: background taskId correlation when incomingTaskId is present
+    // (even if part.callId differs or is missing). Find a message containing a
+    // pending tool-result whose extractBackgroundTaskId(content) === incomingTaskId.
+    if (incomingTaskId && !isBackgroundPendingResult(part)) {
+      const resIdx =
+        msg.parts?.findIndex(
+          (p) =>
+            p.type === 'tool-result' &&
+            isBackgroundPendingResult(p) &&
+            extractBackgroundTaskId(
+              (p as Extract<ChatMessagePart, { type: 'tool-result' }>).content
+            ) === incomingTaskId
+        ) ?? -1
+      if (resIdx !== -1 && msg.parts) {
+        const existing = msg.parts[resIdx] as Extract<ChatMessagePart, { type: 'tool-result' }>
+        const toolUse = existing.callId
+          ? msg.parts.find((p) => p.type === 'tool-use' && p.callId === existing.callId)
+          : undefined
+        return {
+          matchType: 'replace',
+          replaceIdx: resIdx,
+          originCallId: existing.callId ?? part.callId,
+          originSummary: toolUse?.type === 'tool-use' ? toolUse.summary : undefined,
+          pendingTaskId: incomingTaskId
+        }
+      }
+    }
+    return null
+  }
+
+  /**
    * Route a late tool result to the message holding its tool-use part
    * (WS31-13): the streaming message when the call launched there, else the
    * completed launching message — whose frozen entry is replaced whole
@@ -578,37 +667,91 @@ export function createStreamIngest(c: StreamIngestContext) {
     part: Extract<ChatMessagePart, { type: 'tool-result' }>
   ): boolean {
     const callId = part.callId
-    if (!callId) return false
-    const hasUse = (m: ChatMessage): boolean =>
-      m.parts?.some((p) => p.type === 'tool-use' && p.callId === callId) ?? false
-    const hasResult = (m: ChatMessage): boolean =>
-      m.parts?.some((p) => p.type === 'tool-result' && p.callId === callId) ?? false
-    if (found && hasUse(found.msg) && !hasResult(found.msg)) {
-      // Soft-stopped turn — remaining output is discarded until turn:end.
-      if (found.state.softStopTerminal === terminalId) return false
-      ;(found.msg.parts ??= []).push(part)
-      return true
+    const incomingTaskId = part.taskId ?? extractBackgroundTaskId(part.content)
+    if (!callId && !incomingTaskId) return false
+
+    // Try the found streaming message first (if not soft-stopped).
+    if (found && found.state.softStopTerminal === terminalId) return false
+    if (found) {
+      const match = reconcileMatch(part, incomingTaskId ?? null, found.msg)
+      if (match) {
+        let reconciledPart = part
+        const targetMsg = found.msg
+        // Build reconciled part by merging attribution onto part.
+        const finalCallId = match.originCallId ?? part.callId
+        const finalTaskId: string | undefined =
+          part.taskId ?? match.pendingTaskId ?? incomingTaskId ?? undefined
+        const finalSourceSummary: string | undefined = part.sourceSummary ?? match.originSummary
+        let finalDurationMs: number | undefined = part.durationMs
+        if (finalDurationMs === undefined && match.matchType === 'replace' && targetMsg.timestamp) {
+          const ts = Date.parse(targetMsg.timestamp)
+          finalDurationMs = Number.isFinite(ts) ? Math.max(0, Date.now() - ts) : undefined
+        }
+        reconciledPart = {
+          ...part,
+          callId: finalCallId,
+          ...(finalTaskId !== undefined && { taskId: finalTaskId }),
+          ...(finalSourceSummary !== undefined && { sourceSummary: finalSourceSummary }),
+          ...(finalDurationMs !== undefined && { durationMs: finalDurationMs })
+        }
+        if (match.matchType === 'replace') {
+          found.msg.parts![match.replaceIdx] = reconciledPart
+        } else {
+          ;(found.msg.parts ??= []).push(reconciledPart)
+        }
+        return true
+      }
     }
-    const searchState = (state: ConversationState): ChatMessage | undefined =>
-      state.messages.find((m) => !m.streaming && hasUse(m) && !hasResult(m))
+
+    // Otherwise search ownerState.messages for !m.streaming matching the helper.
     const owner = ownerKeyOf(terminalId)
     const ownerState = owner ? convStates.get(owner) : undefined
-    const hit = ownerState ? searchState(ownerState) : undefined
-    if (!ownerState || !hit) return false
-    const idx = ownerState.messages.findIndex((m) => m.id === hit.id)
-    if (idx === -1) return false
-    const raw = toRaw(hit)
-    const parts = [...(raw.parts ?? []), part]
-    const updated: ChatMessage = markRaw({ ...raw, parts, content: buildFlatContent(parts) })
-    ownerState.messages[idx] = updated
-    if (owner && owner !== DRAFT_KEY && !isExecutorSessionId(owner)) {
-      const persistChain = c
-        .persistMessageUpdate(owner, updated)
-        .catch(reportPersistFailure('late tool result'))
-      c.trackPersist(updated.id, persistChain)
+    if (!ownerState) return false
+
+    for (let idx = 0; idx < ownerState.messages.length; idx++) {
+      const m = ownerState.messages[idx]
+      if (m.streaming) continue
+      const match = reconcileMatch(part, incomingTaskId ?? null, m)
+      if (!match) continue
+      const targetMsg = m
+      let reconciledPart = part
+      // Build reconciled part by merging attribution onto part.
+      const finalCallId = match.originCallId ?? part.callId
+      const finalTaskId: string | undefined =
+        part.taskId ?? match.pendingTaskId ?? incomingTaskId ?? undefined
+      const finalSourceSummary: string | undefined = part.sourceSummary ?? match.originSummary
+      let finalDurationMs: number | undefined = part.durationMs
+      if (finalDurationMs === undefined && match.matchType === 'replace' && targetMsg.timestamp) {
+        const ts = Date.parse(targetMsg.timestamp)
+        finalDurationMs = Number.isFinite(ts) ? Math.max(0, Date.now() - ts) : undefined
+      }
+      reconciledPart = {
+        ...part,
+        callId: finalCallId,
+        ...(finalTaskId !== undefined && { taskId: finalTaskId }),
+        ...(finalSourceSummary !== undefined && { sourceSummary: finalSourceSummary }),
+        ...(finalDurationMs !== undefined && { durationMs: finalDurationMs })
+      }
+      const raw = toRaw(targetMsg)
+      const parts = [...(raw.parts ?? [])]
+      if (match.matchType === 'replace') {
+        parts[match.replaceIdx] = reconciledPart
+      } else {
+        parts.push(reconciledPart)
+      }
+      const updated: ChatMessage = markRaw({ ...raw, parts, content: buildFlatContent(parts) })
+      ownerState.messages[idx] = updated
+      if (owner && owner !== DRAFT_KEY && !isExecutorSessionId(owner)) {
+        const persistChain = c
+          .persistMessageUpdate(owner, updated)
+          .catch(reportPersistFailure('late tool result'))
+        c.trackPersist(updated.id, persistChain)
+      }
+      if (owner && owner === keyFor(_currentConvId.value)) notifyScroll()
+      return true
     }
-    if (owner && owner === keyFor(_currentConvId.value)) notifyScroll()
-    return true
+
+    return false
   }
 
   function applyBufferedParts(terminalId: string): void {

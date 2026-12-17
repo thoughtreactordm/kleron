@@ -480,10 +480,15 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   const latestPendingTool = findLatestPendingTool(parts)
 
   // 1. Blocked waiting on user approval / question
-  if (
-    input.hasPendingPermission ||
-    (latestPendingTool && isUserPromptTool(latestPendingTool.toolName))
-  ) {
+  if (input.hasPendingPermission) {
+    return {
+      phase: 'waiting-permission',
+      icon: 'i-lucide-circle-help',
+      label: 'Waiting for your approval…',
+      startedAt
+    }
+  }
+  if (latestPendingTool && isUserPromptTool(latestPendingTool.toolName)) {
     return {
       phase: 'waiting-permission',
       icon: 'i-lucide-circle-help',

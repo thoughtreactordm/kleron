@@ -32,6 +32,12 @@ export type ChatMessagePart =
       exitCode?: number
       /** Content was clipped upstream (TOOL_RESULT_MAX_CHARS). */
       truncated?: boolean
+      /** Background task id associated with this tool result (e.g. `task-730`). */
+      taskId?: string
+      /** Originating command/tool summary when rendered standalone or reconciled. */
+      sourceSummary?: string
+      /** Final elapsed duration in ms for a background task completion. */
+      durationMs?: number
     }
   | {
       type: 'multiple-choice'

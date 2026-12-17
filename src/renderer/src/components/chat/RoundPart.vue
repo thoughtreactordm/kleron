@@ -72,12 +72,14 @@
   <UChatTool
     v-else-if="part.type === 'tool-result' && part.content && !quiet"
     class="chat-entrance"
-    :text="part.isError ? 'Error' : 'Result'"
+    :text="formatToolResultHeader(part)"
     :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
     :ui="part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
     <ToolResultBody
       :blocks="parseToolResult(part.content, { toolName: '', truncated: part.truncated })"
+      :is-error="part.isError"
+      :exit-code="extractExitCode(part)"
       class="rounded bg-elevated p-2"
     />
   </UChatTool>
@@ -96,6 +98,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatVerbosityMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
+import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
 import ToolResultBody from './ToolResultBody.vue'
 
 type RoundInnerPart = Extract<

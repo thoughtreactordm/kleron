@@ -309,7 +309,7 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
     call.announced = true
   }
   if (call.announced && !call.settled && terminal) {
-    out.push(toolResultEvent(call, ctx))
+    out.push(toolResultEvent(call, ctx, state.backgroundTasks.get(call.callId)))
     call.settled = true
   }
   out.push(...backgroundTaskEvents(state, call, terminal))
@@ -557,13 +557,22 @@ function editEvent(
   return { type: 'agent:file-edit', toolName, message: `${toolName}: ${path}`, toolInput }
 }
 
-function toolResultEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
+function toolResultEvent(
+  call: AcpToolCall,
+  ctx: AcpEventContext,
+  tracked?: { id: string; label: string; startedAt: number }
+): AcpEvent {
   const output = record(call.rawOutput)
   const code = output.exitCode ?? output.exit_code
-  const exitCode = typeof code === 'number' ? code : undefined
-  let isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   const raw = resultText(call, output)
   const cleaned = raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
+  let exitCode: number | undefined = typeof code === 'number' ? code : undefined
+  if (exitCode === undefined && cleaned) {
+    const m =
+      /(?:command )?exited with code (\d+)/i.exec(cleaned) ?? /^Exit code (\d+)\s*$/m.exec(cleaned)
+    if (m) exitCode = Number(m[1])
+  }
+  let isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   let clipped: { content: string; truncated?: true }
   if (
     !cleaned &&
@@ -577,21 +586,28 @@ function toolResultEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
       if (fallback.isError) isError = true
       clipped = fallback.truncated
         ? { content: fallback.content, truncated: true }
-        : clipToolResult(fallback.content)
+        : clipToolResult(fallback.content, { preferTail: isError })
     } else {
-      clipped = clipToolResult('')
+      clipped = clipToolResult('', { preferTail: isError })
     }
   } else {
     const text = cleaned || (call.status === 'failed' ? 'Tool call failed.' : '')
-    clipped = clipToolResult(text)
+    clipped = clipToolResult(text, { preferTail: isError })
   }
+  const taskId = tracked?.id ?? call.backgroundTaskId
+  const durationMs = tracked ? Math.max(0, Date.now() - tracked.startedAt) : undefined
+  const sourceSummary =
+    call.background || taskId ? (call.backgroundLabel ?? call.summary ?? call.title) : undefined
   return {
     type: 'agent:tool-result',
     message: `Result: ${clip(clipped.content, 100)}`,
     callId: call.callId,
     ...clipped,
     isError,
-    ...(exitCode !== undefined && { exitCode })
+    ...(exitCode !== undefined && { exitCode }),
+    ...(taskId && { taskId }),
+    ...(sourceSummary && { sourceSummary }),
+    ...(durationMs !== undefined && { durationMs })
   }
 }
 

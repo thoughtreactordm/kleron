@@ -140,6 +140,8 @@ interface DelegateJob {
   model: string
   promptHead: string
   status: DelegateJobStatus
+  /** True once an initial `agent:task-started` event was emitted while queued. */
+  queuedEmitted?: boolean
   startedAt: number
   finishedAt?: number
   result?: DelegateRunResult
@@ -265,6 +267,26 @@ export class DelegateJobService {
     }
     this.jobs.set(jobId, job)
     this.pump(params.conversationId, jobId)
+    if (job.status === 'queued') {
+      job.queuedEmitted = true
+      const queue = this.queues.get(params.conversationId) ?? []
+      const pos = queue.indexOf(jobId)
+      job.emit({
+        type: 'agent:task-started',
+        message: `Delegate: ${job.promptHead}`,
+        backgroundTask: {
+          ...this.task(job),
+          status: 'queued',
+          queuePosition: pos >= 0 ? pos + 1 : queue.length,
+          runningSiblings: this.runningCount(params.conversationId),
+          subagent: {
+            source: 'kleron-delegate',
+            prompt: job.params.prompt,
+            model: job.model
+          }
+        }
+      })
+    }
     return jobId
   }
 
@@ -601,7 +623,7 @@ export class DelegateJobService {
     job.status = 'running'
     job.startedAt = Date.now()
     job.emit({
-      type: 'agent:task-started',
+      type: job.queuedEmitted ? 'agent:task-updated' : 'agent:task-started',
       message: `Delegate: ${job.promptHead}`,
       backgroundTask: {
         ...this.task(job),

@@ -80,19 +80,41 @@
             />
             <span
               class="truncate"
-              :class="drawer.isActive(task.id) ? 'text-highlighted' : 'text-default'"
+              :class="
+                drawer.isActive(task.id)
+                  ? 'text-highlighted'
+                  : task.status === 'queued'
+                    ? 'text-muted'
+                    : 'text-default'
+              "
               >{{ task.label }}</span
             >
           </span>
-          <UIcon
-            :name="
-              drawer.isActive(task.id)
-                ? 'i-lucide-panel-bottom-close'
-                : 'i-lucide-panel-bottom-open'
-            "
-            class="size-3.5 shrink-0"
-            :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
-          />
+          <span class="flex shrink-0 items-center gap-1.5">
+            <UBadge
+              :label="
+                task.status === 'queued'
+                  ? task.queuePosition
+                    ? `Queued #${task.queuePosition}`
+                    : 'Queued'
+                  : 'Running'
+              "
+              :color="task.status === 'queued' ? 'neutral' : 'primary'"
+              variant="subtle"
+              size="xs"
+              :leading-icon="task.status === 'queued' ? 'i-lucide-clock' : 'i-lucide-loader-circle'"
+              :ui="task.status === 'queued' ? undefined : { leadingIcon: 'animate-spin' }"
+            />
+            <UIcon
+              :name="
+                drawer.isActive(task.id)
+                  ? 'i-lucide-panel-bottom-close'
+                  : 'i-lucide-panel-bottom-open'
+              "
+              class="size-3.5 shrink-0"
+              :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
+            />
+          </span>
         </UButton>
         <div
           v-else
@@ -104,7 +126,7 @@
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
           <span class="shrink-0 font-mono text-xs tabular-nums text-dimmed">{{
-            formatElapsedTimer(now - task.startedAt)
+            task.status === 'queued' ? 'Queued' : formatElapsedTimer(now - task.startedAt)
           }}</span>
         </div>
         <DelegateRouteBadge
@@ -163,10 +185,18 @@ const now = useSharedNow()
 
 const headline = computed(() => {
   const n = props.tasks.length
+  const queuedCount = props.tasks.filter((t) => t.status === 'queued').length
+  const runningCount = n - queuedCount
   const allSubagents = props.tasks.every((t) => isSubagentTask(t))
   const noun = allSubagents ? 'subagent' : 'background task'
-  const plural = n === 1 ? noun : `${noun}s`
-  return props.parked ? `Waiting on ${n} ${plural}` : `${n} ${plural} running`
+  const pluralize = (count: number): string => (count === 1 ? noun : `${noun}s`)
+  if (props.parked) {
+    const base = `Waiting on ${n} ${pluralize(n)}`
+    return queuedCount > 0 ? `${base} (${queuedCount} queued)` : base
+  }
+  if (queuedCount === 0) return `${n} ${pluralize(n)} running`
+  if (runningCount === 0) return `${queuedCount} ${pluralize(queuedCount)} queued`
+  return `${runningCount} ${pluralize(runningCount)} running, ${queuedCount} queued`
 })
 
 const backgroundTasksStore = useBackgroundTasksStore()

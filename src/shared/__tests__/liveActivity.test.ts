@@ -354,7 +354,7 @@ describe('deriveLiveBusyStatus', () => {
     ).toEqual({
       phase: 'waiting-permission',
       icon: 'i-lucide-circle-help',
-      label: 'Waiting for your response…',
+      label: 'Waiting for your approval…',
       startedAt: START
     })
 

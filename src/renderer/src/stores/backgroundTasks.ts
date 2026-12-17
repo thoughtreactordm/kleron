@@ -147,6 +147,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (entry) {
       const { subagent, route, ...rest } = task
       mergeDefinedInPlace(entry.task, rest)
+      if (task.status !== 'queued') {
+        delete entry.task.queuePosition
+        delete entry.task.runningSiblings
+      }
       // Routed delegates re-send an equal `route` object on every step.
       if (route && JSON.stringify(entry.task.route) !== JSON.stringify(route)) {
         entry.task.route = route
@@ -198,10 +202,11 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!convId) return
     const m = tasksMap(convId)
 
-    // `!== 'running'` (rather than an explicit `'done' | 'failed'` list) so
-    // any non-running status -- including 'abandoned' -- is dropped from this
-    // running-only list, instead of leaking forever.
-    const terminal = event.type === 'agent:task-done' || task.status !== 'running'
+    // Active statuses are `'running'` and `'queued'` (delegate waiting for a
+    // concurrency slot); every other status -- including `'abandoned'` -- is
+    // terminal and dropped from the live list so nothing leaks forever.
+    const active = task.status === 'running' || task.status === 'queued'
+    const terminal = event.type === 'agent:task-done' || !active
 
     // Terminal → drop from the live list; otherwise upsert as running.
     if (terminal) {
@@ -449,7 +454,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       for (const row of rows) {
         if (map.has(row.taskId)) continue // live state wins
         const task: BackgroundTask =
-          row.task.status === 'running' ? { ...row.task, status: 'abandoned' } : row.task
+          row.task.status === 'running' || row.task.status === 'queued'
+            ? { ...row.task, status: 'abandoned' }
+            : row.task
         map.set(row.taskId, { task, steps: row.steps })
       }
       return true
@@ -473,7 +480,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       persistedCounts.set(convId, {
         total: tasks.length,
         failed: tasks.filter((t) => t.status === 'failed').length,
-        interrupted: tasks.filter((t) => t.status === 'running' || t.status === 'abandoned').length
+        interrupted: tasks.filter(
+          (t) => t.status === 'running' || t.status === 'queued' || t.status === 'abandoned'
+        ).length
       })
     }
     byConversation.delete(convId)

@@ -8,6 +8,11 @@ import { grammarEpoch, themeEpoch } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
 import {
+  extractBackgroundTaskId,
+  isBackgroundPendingResult,
+  isPermissionDenialResult
+} from '@renderer/utils/toolResultAttribution'
+import {
   delegateJobIdFromToolResult,
   isDelegateToolName,
   subagentSpecsFromToolUse
@@ -38,6 +43,10 @@ export type DiffSliceSegment = {
   kind: 'diff-slice'
   files: [EditSliceFile]
   toolName: string
+  /** True when the edit tool call was denied at the permission prompt and never applied. */
+  rejected?: boolean
+  /** Denial text from the tool-result, when rejected. */
+  rejectionReason?: string
 }
 
 export type Segment =
@@ -466,6 +475,119 @@ function collectDelegateAwaits(parts: ChatMessagePart[]): {
 }
 
 /**
+ * Reconcile cross-round `tool-use` + `tool-result` pairs inside a single
+ * message. Interim assistant text splits rounds, so a `run_command` tool-use
+ * can land in round 1 while its completion `tool-result` arrives in round 2;
+ * a background-pending placeholder result can also be superseded by a later
+ * terminal result. Returns the attributed result per tool-use index (keyed by
+ * that use's part index) and the part indices to drop as redundant.
+ */
+function reconcileCrossRoundResults(
+  parts: ChatMessagePart[],
+  droppedIndices: Set<number>
+): {
+  pairedByUseIndex: Map<number, Extract<ChatMessagePart, { type: 'tool-result' }>>
+  skipIndices: Set<number>
+} {
+  const pairedByUseIndex = new Map<number, Extract<ChatMessagePart, { type: 'tool-result' }>>()
+  const skipIndices = new Set<number>()
+  const useByCallId = new Map<string, { index: number; roundId: number; summary: string }>()
+  const pendingByCallId = new Map<
+    string,
+    { resultIndex: number; useIndex: number; taskId: string | null }
+  >()
+  const pendingByTaskId = new Map<
+    string,
+    { resultIndex: number; useIndex: number; callId?: string }
+  >()
+  const settledCallIds = new Set<string>()
+
+  let roundId = 0
+  for (let i = 0; i < parts.length; i++) {
+    if (droppedIndices.has(i)) continue
+    const part = parts[i]
+    if (
+      part.type === 'text' ||
+      part.type === 'error' ||
+      part.type === 'multiple-choice' ||
+      part.type === 'binary-choice' ||
+      part.type === 'plan' ||
+      part.type === 'diff-card' ||
+      part.type === 'artifact' ||
+      part.type === 'image'
+    ) {
+      roundId++
+      continue
+    }
+    if (part.type === 'tool-use' && part.callId) {
+      if (!useByCallId.has(part.callId)) {
+        useByCallId.set(part.callId, { index: i, roundId, summary: part.summary })
+      }
+      continue
+    }
+    if (part.type === 'tool-result') {
+      if (isBackgroundPendingResult(part)) {
+        const taskId = part.taskId ?? extractBackgroundTaskId(part.content)
+        const useInfo = part.callId ? useByCallId.get(part.callId) : undefined
+        if (useInfo && part.callId) {
+          pendingByCallId.set(part.callId, { resultIndex: i, useIndex: useInfo.index, taskId })
+        }
+        if (taskId && useInfo) {
+          pendingByTaskId.set(taskId, {
+            resultIndex: i,
+            useIndex: useInfo.index,
+            callId: part.callId
+          })
+        }
+        continue
+      }
+      const useInfo = part.callId ? useByCallId.get(part.callId) : undefined
+      const pending = part.callId ? pendingByCallId.get(part.callId) : undefined
+      if (pending && part.callId) {
+        skipIndices.add(pending.resultIndex)
+        skipIndices.add(i)
+        pairedByUseIndex.set(pending.useIndex, {
+          ...part,
+          taskId: part.taskId ?? pending.taskId ?? undefined,
+          sourceSummary: part.sourceSummary ?? useByCallId.get(part.callId)?.summary
+        })
+        settledCallIds.add(part.callId)
+      } else if (useInfo && useInfo.roundId < roundId && !settledCallIds.has(part.callId ?? '')) {
+        skipIndices.add(i)
+        pairedByUseIndex.set(useInfo.index, {
+          ...part,
+          sourceSummary: part.sourceSummary ?? useInfo.summary
+        })
+        settledCallIds.add(part.callId ?? '')
+      } else if (!part.callId || !useByCallId.has(part.callId)) {
+        const taskId = part.taskId ?? extractBackgroundTaskId(part.content)
+        const pendingByTask = taskId ? pendingByTaskId.get(taskId) : undefined
+        if (taskId && pendingByTask) {
+          skipIndices.add(pendingByTask.resultIndex)
+          skipIndices.add(i)
+          const usePart = parts[pendingByTask.useIndex]
+          pairedByUseIndex.set(pendingByTask.useIndex, {
+            ...part,
+            callId: pendingByTask.callId ?? part.callId,
+            taskId,
+            sourceSummary:
+              part.sourceSummary ?? (usePart?.type === 'tool-use' ? usePart.summary : undefined)
+          })
+          if (pendingByTask.callId) settledCallIds.add(pendingByTask.callId)
+        } else if (part.callId) {
+          settledCallIds.add(part.callId)
+        }
+      } else if (part.callId) {
+        settledCallIds.add(part.callId)
+      }
+      continue
+    }
+  }
+
+  return { pairedByUseIndex, skipIndices }
+}
+
+/**
  * Group the message parts into segments suitable for rendering.
  *
  * - `text` / `multiple-choice` parts pass through as their own segments.
@@ -487,6 +609,7 @@ export function buildSegments(
 ): Segment[] {
   if (!parts || parts.length === 0) return []
   const { awaitResults, droppedIndices } = collectDelegateAwaits(parts)
+  const { pairedByUseIndex, skipIndices } = reconcileCrossRoundResults(parts, droppedIndices)
   const sharedAwaitResults: ReadonlyMap<string, DelegateAwaitResult> | undefined =
     awaitResults.size > 0 ? awaitResults : undefined
   const out: Segment[] = []
@@ -497,6 +620,11 @@ export function buildSegments(
   // slice already shows the outcome. Error results still flow through so a
   // failed edit is visible.
   const slicedCallIds = new Set<string>()
+  const rejectedSliceCallIds = new Set<string>()
+  const resultByCallId = new Map<string, Extract<ChatMessagePart, { type: 'tool-result' }>>()
+  for (const p of parts) {
+    if (p.type === 'tool-result' && p.callId) resultByCallId.set(p.callId, p)
+  }
 
   const flushRound = (): void => {
     if (currentRound && currentRound.length > 0) {
@@ -510,7 +638,7 @@ export function buildSegments(
   }
 
   for (let i = 0; i < parts.length; i++) {
-    if (droppedIndices.has(i)) continue
+    if (droppedIndices.has(i) || skipIndices.has(i)) continue
     const part = parts[i]
     if (part.type === 'text') {
       flushRound()
@@ -574,16 +702,29 @@ export function buildSegments(
       const files = cachedSliceFiles(part)
       if (files) {
         flushRound()
-        out.push({ kind: 'diff-slice', files, toolName: part.toolName })
-        if (part.callId) slicedCallIds.add(part.callId)
+        const pairedResult = part.callId
+          ? resultByCallId.get(part.callId)
+          : parts[i + 1]?.type === 'tool-result'
+            ? (parts[i + 1] as Extract<ChatMessagePart, { type: 'tool-result' }>)
+            : undefined
+        const rejected = isPermissionDenialResult(pairedResult)
+        out.push({
+          kind: 'diff-slice',
+          files,
+          toolName: part.toolName,
+          ...(rejected ? { rejected: true, rejectionReason: pairedResult?.content } : {})
+        })
+        if (part.callId) {
+          slicedCallIds.add(part.callId)
+          if (rejected) rejectedSliceCallIds.add(part.callId)
+        }
         continue
       }
     }
     if (
       part.type === 'tool-result' &&
-      !part.isError &&
       part.callId &&
-      slicedCallIds.has(part.callId)
+      ((!part.isError && slicedCallIds.has(part.callId)) || rejectedSliceCallIds.has(part.callId))
     ) {
       continue
     }
@@ -595,7 +736,9 @@ export function buildSegments(
       // Nor subagent spawns: three parallel `Agent` calls are three cards,
       // each keyed to its own callId, not one "Agent ×3" chip that can only
       // ever correlate the first child (observed live 2026-09-22).
+      const pairedResult = pairedByUseIndex.get(i)
       const sameTool =
+        !pairedResult &&
         prev?.type === 'tool-use' &&
         prev.toolName === part.toolName &&
         !prev.filePath &&
@@ -607,6 +750,7 @@ export function buildSegments(
         continue
       }
       currentRound.push({ ...part, count: 1 })
+      if (pairedResult) currentRound.push(pairedResult)
       continue
     }
     currentRound.push(part)
