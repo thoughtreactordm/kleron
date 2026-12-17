@@ -89,3 +89,18 @@ export function extractFailureTail(
   const tail = lines.slice(-maxLines)
   return tail.join('\n')
 }
+
+const PERMISSION_DENIAL_RE =
+  /\b(?:the user doesn't want to proceed|user (?:rejected|declined|denied)|permission denied|denied by (?:the )?user|rejected at permission|tool use was rejected|action was declined)\b/i
+
+/**
+ * True when a tool-result represents a user/policy permission denial rather
+ * than an applied execution failure (e.g. Claude "The user doesn't want to
+ * proceed with this tool use").
+ */
+export function isPermissionDenialResult(
+  part: Pick<ToolResultPartLike, 'content' | 'isError'> | undefined
+): boolean {
+  if (!part || !part.isError || !part.content) return false
+  return PERMISSION_DENIAL_RE.test(part.content)
+}

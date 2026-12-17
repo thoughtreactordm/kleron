@@ -9,7 +9,8 @@ import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
 import {
   extractBackgroundTaskId,
-  isBackgroundPendingResult
+  isBackgroundPendingResult,
+  isPermissionDenialResult
 } from '@renderer/utils/toolResultAttribution'
 import {
   delegateJobIdFromToolResult,
@@ -42,6 +43,10 @@ export type DiffSliceSegment = {
   kind: 'diff-slice'
   files: [EditSliceFile]
   toolName: string
+  /** True when the edit tool call was denied at the permission prompt and never applied. */
+  rejected?: boolean
+  /** Denial text from the tool-result, when rejected. */
+  rejectionReason?: string
 }
 
 export type Segment =
@@ -615,6 +620,11 @@ export function buildSegments(
   // slice already shows the outcome. Error results still flow through so a
   // failed edit is visible.
   const slicedCallIds = new Set<string>()
+  const rejectedSliceCallIds = new Set<string>()
+  const resultByCallId = new Map<string, Extract<ChatMessagePart, { type: 'tool-result' }>>()
+  for (const p of parts) {
+    if (p.type === 'tool-result' && p.callId) resultByCallId.set(p.callId, p)
+  }
 
   const flushRound = (): void => {
     if (currentRound && currentRound.length > 0) {
@@ -692,16 +702,29 @@ export function buildSegments(
       const files = cachedSliceFiles(part)
       if (files) {
         flushRound()
-        out.push({ kind: 'diff-slice', files, toolName: part.toolName })
-        if (part.callId) slicedCallIds.add(part.callId)
+        const pairedResult = part.callId
+          ? resultByCallId.get(part.callId)
+          : parts[i + 1]?.type === 'tool-result'
+            ? (parts[i + 1] as Extract<ChatMessagePart, { type: 'tool-result' }>)
+            : undefined
+        const rejected = isPermissionDenialResult(pairedResult)
+        out.push({
+          kind: 'diff-slice',
+          files,
+          toolName: part.toolName,
+          ...(rejected ? { rejected: true, rejectionReason: pairedResult?.content } : {})
+        })
+        if (part.callId) {
+          slicedCallIds.add(part.callId)
+          if (rejected) rejectedSliceCallIds.add(part.callId)
+        }
         continue
       }
     }
     if (
       part.type === 'tool-result' &&
-      !part.isError &&
       part.callId &&
-      slicedCallIds.has(part.callId)
+      ((!part.isError && slicedCallIds.has(part.callId)) || rejectedSliceCallIds.has(part.callId))
     ) {
       continue
     }

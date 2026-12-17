@@ -168,6 +168,8 @@
       class="chat-entrance"
       variant="slice"
       :files="seg.files"
+      :rejected="seg.rejected"
+      :rejection-reason="seg.rejectionReason"
     />
 
     <!-- Inline artifact reference (WS14-7) -->
