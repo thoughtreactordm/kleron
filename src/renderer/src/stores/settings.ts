@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { errorMessage } from '@shared/errorStrategy'
 import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
 import { settingLabel } from '@renderer/composables/useSettingsFields'
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import {
   MODE_SETTING_KEYS,
   SETTINGS_DEFAULTS,
@@ -76,18 +76,19 @@ export const useSettingsStore = defineStore('settings', () => {
     value: SettingsSchema[K],
     options: SetOptions = {}
   ): Promise<boolean> {
+    const plain = toPlain(value)
     const debounceMs = options.debounceMs ?? 0
     const queued = pending.get(key)
-    const previous = (queued ? queued.previous : _data.value[key]) as SettingsSchema[K]
-    _data.value[key] = value
+    const previous = (queued ? queued.previous : toPlain(_data.value[key])) as SettingsSchema[K]
+    _data.value[key] = plain
 
     if (debounceMs <= 0 && !queued) {
       try {
-        await window.api.settingsSet(key, value)
+        await window.api.settingsSet(key, plain)
         return true
       } catch (err) {
         _data.value[key] = previous
-        reportSetFailure(key, err, options.errorTitle, recoveryFor(key, value))
+        reportSetFailure(key, err, options.errorTitle, recoveryFor(key, plain, options.errorTitle))
         return false
       }
     }
@@ -96,7 +97,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (queued) clearTimeout(queued.timer)
     return new Promise<boolean>((resolve) => {
       pending.set(key, {
-        value,
+        value: plain,
         previous,
         errorTitle: options.errorTitle ?? queued?.errorTitle,
         waiters: [...(queued?.waiters ?? []), resolve],
@@ -115,14 +116,14 @@ export const useSettingsStore = defineStore('settings', () => {
       for (const waiter of entry.waiters) waiter(true)
     } catch (err) {
       // Only revert if nothing newer has replaced the value since.
-      if (_data.value[key] === entry.value) {
+      if (toRaw(_data.value[key]) === entry.value) {
         _data.value[key] = entry.previous as never
       }
       reportSetFailure(
         key,
         err,
         entry.errorTitle,
-        recoveryFor(key, entry.value as SettingsSchema[typeof key])
+        recoveryFor(key, entry.value as SettingsSchema[typeof key], entry.errorTitle)
       )
       for (const waiter of entry.waiters) waiter(false)
     }
@@ -131,14 +132,15 @@ export const useSettingsStore = defineStore('settings', () => {
   /** Retry the failed write, or give up on it and go back to the default. */
   function recoveryFor<K extends keyof SettingsSchema>(
     key: K,
-    value: SettingsSchema[K]
+    value: SettingsSchema[K],
+    errorTitle?: string
   ): NotifyErrorAction[] {
     return [
       {
         label: 'Retry',
         icon: 'i-lucide-rotate-ccw',
         // set() reports its own failure, so a failed retry toasts again.
-        onClick: () => void set(key, value)
+        onClick: () => void set(key, value, { errorTitle })
       },
       { label: 'Reset to default', icon: 'i-lucide-undo-2', onClick: () => reset(key) }
     ]
@@ -217,6 +219,27 @@ function reportSetFailure(
     description: `${errorMessage(error)}. The previous value is back. Try again, or check settings.json is writable.`,
     actions
   })
+}
+
+/**
+ * Deeply unwrap Vue reactive proxies into plain objects/arrays before sending
+ * a setting across Electron's structured-clone IPC boundary.
+ */
+function toPlain<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) {
+    return raw.map((item) => toPlain(item)) as unknown as T
+  }
+  const proto = Object.getPrototypeOf(raw)
+  if (proto === Object.prototype || proto === null) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      out[k] = toPlain(v)
+    }
+    return out as T
+  }
+  return raw
 }
 
 // ── Settings file path ─────────────────────────────────────────────────────

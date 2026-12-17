@@ -58,4 +58,71 @@ describe('settings store — set()', () => {
     expect(settingsSet).toHaveBeenCalledOnce()
     expect(notifyError).toHaveBeenCalledOnce()
   })
+
+  it('unwraps nested Vue reactive proxies before IPC structured cloning', async () => {
+    settingsSet.mockImplementation(async (_key: string, value: unknown): Promise<void> => {
+      structuredClone(value)
+    })
+    const store = useSettingsStore()
+    await store.set('theme.overrides', {
+      'color.primary': { mode: 'seed', seed: '#3b82f6' }
+    })
+    await expect(
+      store.set('theme.overrides', {
+        ...store.get('theme.overrides'),
+        'shape.panelGap': '6px'
+      })
+    ).resolves.toBe(true)
+    expect(notifyError).not.toHaveBeenCalled()
+    expect(settingsSet).toHaveBeenNthCalledWith(2, 'theme.overrides', {
+      'color.primary': { mode: 'seed', seed: '#3b82f6' },
+      'shape.panelGap': '6px'
+    })
+  })
+
+  it('unwraps nested Vue reactive proxies on debounced writes', async () => {
+    vi.useFakeTimers()
+    settingsSet.mockImplementation(async (_key: string, value: unknown): Promise<void> => {
+      structuredClone(value)
+    })
+    const store = useSettingsStore()
+    store._applyChanged({
+      'theme.overrides': { 'color.primary': { mode: 'palette', palette: 'indigo' } }
+    })
+    const saved = store.set(
+      'theme.overrides',
+      { ...store.get('theme.overrides'), 'shape.panelGap': '6px' },
+      { debounceMs: 100 }
+    )
+    await vi.advanceTimersByTimeAsync(100)
+    await expect(saved).resolves.toBe(true)
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it('reverts an object setting when a debounced write fails', async () => {
+    vi.useFakeTimers()
+    settingsSet.mockRejectedValue(new Error('EACCES'))
+    const store = useSettingsStore()
+    store._applyChanged({ 'theme.overrides': { 'shape.panelGap': '8px' } })
+    const saved = store.set('theme.overrides', { 'shape.panelGap': '6px' }, { debounceMs: 100 })
+    await vi.advanceTimersByTimeAsync(100)
+    await expect(saved).resolves.toBe(false)
+    expect(store.get('theme.overrides')).toEqual({ 'shape.panelGap': '8px' })
+  })
+
+  it('preserves the caller errorTitle when clicking Retry', async () => {
+    settingsSet.mockRejectedValue(new Error('EACCES'))
+    const store = useSettingsStore()
+    await store.set(
+      'theme.overrides',
+      { 'shape.panelGap': '6px' },
+      { errorTitle: "Couldn't set panel spacing to Snug" }
+    )
+    const firstToast = vi.mocked(notifyError).mock.calls[0][0]
+    const retry = firstToast.actions?.find((a) => a.label === 'Retry')
+    expect(retry).toBeDefined()
+    retry?.onClick()
+    await vi.waitFor(() => expect(notifyError).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(notifyError).mock.calls[1][0].title).toBe("Couldn't set panel spacing to Snug")
+  })
 })
