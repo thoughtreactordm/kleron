@@ -91,7 +91,7 @@ export function extractFailureTail(
 }
 
 const PERMISSION_DENIAL_RE =
-  /\b(?:the user doesn['’]t want to proceed|user (?:rejected|declined|denied)|permission denied|denied by (?:the )?user|rejected at permission|tool use was rejected|action was declined)\b/i
+  /\b(?:the user doesn['’]t want to proceed|user (?:rejected|declined|denied)|denied by (?:the )?user|rejected at permission|tool use was rejected|action was declined)\b/i
 
 /**
  * True when a tool-result represents a user/policy permission denial rather

@@ -110,4 +110,18 @@ describe('Rejected file edit diff card (WS21-22)', (): void => {
     expect(status.label).toBe('Waiting for your approval…')
     expect(status.label).not.toBe('Editing files…')
   })
+
+  it('does not mark an OS filesystem error (EACCES: permission denied) as a rejected diff-slice', (): void => {
+    const osDeniedResult: ChatMessagePart = {
+      type: 'tool-result',
+      callId: 'e1',
+      isError: true,
+      content: 'EACCES: permission denied, open /protected/file.ts'
+    }
+    const segments = buildSegments([toolUse, osDeniedResult], false)
+    const slice = segments.find((s): s is DiffSliceSegment => s.kind === 'diff-slice')
+    expect(slice).toBeDefined()
+    expect(slice?.rejected).toBeUndefined()
+    expect(segments.some((s): boolean => s.kind === 'round')).toBe(true)
+  })
 })
