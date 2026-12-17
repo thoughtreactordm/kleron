@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../utils/notifyError', () => ({ notifyError: vi.fn() }))
 vi.mock('../../utils/clipboard', () => ({ copyToClipboard: vi.fn() }))
 
-import { diagEvent } from '../install'
+import { diagEvent, startStartupSpan, startupSpans } from '../install'
 
 type TestWindow = {
   api?: Record<string, unknown>
@@ -49,5 +49,37 @@ describe('diagEvent', () => {
     win.api = { ...savedApi, diagnosticsEnabled: false, diagReport }
     diagEvent('git:checkout-confirm', 'shown')
     expect(diagReport).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup spans (WS31-10)', () => {
+  it('records a span once, with start offset and duration', () => {
+    win.api = { ...savedApi, diagnosticsEnabled: true, diagReport }
+    const end = startStartupSpan('test.span')
+    end({ folders: 2 })
+    end()
+    const recorded = startupSpans().filter((s) => s.label === 'test.span')
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0].startMs).toBeGreaterThanOrEqual(0)
+    expect(recorded[0].durationMs).toBeGreaterThanOrEqual(0)
+  })
+
+  it('only self-reports spans at or above the long-task threshold', () => {
+    win.api = { ...savedApi, diagnosticsEnabled: true, diagReport }
+    startStartupSpan('test.quick')()
+    expect(
+      diagReport.mock.calls.filter(([r]) => (r as { tag: string }).tag === 'perf:startup-span')
+    ).toEqual([])
+  })
+
+  it('bounds the startup-span ring buffer at 32 entries, keeping the newest spans', () => {
+    win.api = { ...savedApi, diagnosticsEnabled: true, diagReport }
+    for (let i = 0; i < 40; i++) {
+      startStartupSpan(`test.ring.${i}`)()
+    }
+    const spans = startupSpans()
+    expect(spans).toHaveLength(32)
+    expect(spans[0].label).toBe('test.ring.8')
+    expect(spans[spans.length - 1].label).toBe('test.ring.39')
   })
 })

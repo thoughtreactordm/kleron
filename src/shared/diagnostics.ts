@@ -143,12 +143,15 @@ export function createReportBudget(limit: number, windowMs: number): (now: numbe
  * with `repeats` = how many were held back in between. Keys are evicted
  * oldest-first past `maxKeys` so an unbounded key space can't grow forever.
  */
-export function createRepeatCollapser(
-  windowMs: number,
-  maxKeys = 200
-): (key: string, now: number) => { report: boolean; repeats: number } {
+export interface RepeatCollapser {
+  (key: string, now: number): { report: boolean; repeats: number }
+  /** Drain and return any keys holding suppressed repeats > 0 (e.g. on process exit). */
+  flush(): Array<{ key: string; repeats: number }>
+}
+
+export function createRepeatCollapser(windowMs: number, maxKeys = 200): RepeatCollapser {
   const seen = new Map<string, { at: number; held: number }>()
-  return (key, now) => {
+  const collapse = ((key: string, now: number) => {
     const entry = seen.get(key)
     if (entry && now - entry.at < windowMs) {
       entry.held++
@@ -162,7 +165,18 @@ export function createRepeatCollapser(
       if (oldest !== undefined) seen.delete(oldest)
     }
     return { report: true, repeats }
+  }) as RepeatCollapser
+  collapse.flush = () => {
+    const flushed: Array<{ key: string; repeats: number }> = []
+    for (const [key, entry] of seen) {
+      if (entry.held > 0) {
+        flushed.push({ key, repeats: entry.held })
+        entry.held = 0
+      }
+    }
+    return flushed
   }
+  return collapse
 }
 
 const LEVELS: ReadonlySet<string> = new Set<DiagLevel>(['debug', 'info', 'warn', 'error'])
