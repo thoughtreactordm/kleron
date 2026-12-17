@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, type Component } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import type { FamiliarLibraryItem } from '@shared/familiar/library'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 
+import AgentMessage from '@renderer/components/chat/AgentMessage.vue'
 import FamiliarPeek from '../FamiliarPeek.vue'
 import FamiliarThreadPopover from '../FamiliarThreadPopover.vue'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -142,5 +145,42 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     await settle()
 
     expect(wrapper.findComponent(SquadThreadHeader).emitted('update:tab')).toEqual([['library']])
+  })
+
+  it('hides per-message Familiar avatars in popover embed while keeping them in Hub/chats', async () => {
+    stubSquadApi()
+    const msg = {
+      id: 'm1',
+      role: 'assistant' as const,
+      content: 'All set.',
+      timestamp: Date.now()
+    }
+    const baseProps = { msg, familiar: FAMILIAR, onMarkdownClick: () => {} }
+    const stubs = {
+      FamiliarAvatar: { template: '<span data-stub-fam-avatar />' },
+      SquadFeedbackBar: true,
+      MessageParts: true
+    }
+
+    // Default (Hub / normal chat): keeps the per-message Familiar avatar gutter.
+    const hubMount = mountInApp(AgentMessage, { props: baseProps, global: { stubs } })
+    wrapper = hubMount.wrapper
+    await settle()
+    expect(wrapper.find('[data-stub-fam-avatar]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Vivi')
+    wrapper.unmount()
+
+    // Popover embed (`hideFamiliarAvatars: true`): hides repeated avatars, keeps name header.
+    const PopoverHost = defineComponent({
+      setup() {
+        provideChatEmbed({ embedded: true, popover: true, hideFamiliarAvatars: true })
+        return () => h(AgentMessage as unknown as Component, baseProps)
+      }
+    })
+    const popMount = mountInApp(PopoverHost, { global: { stubs } })
+    wrapper = popMount.wrapper
+    await settle()
+    expect(wrapper.find('[data-stub-fam-avatar]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Vivi')
   })
 })

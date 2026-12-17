@@ -19,13 +19,13 @@
           <div
             ref="bodyRef"
             class="group/msg"
-            :class="familiar ? 'flex items-start gap-3' : contentSpacingClass"
+            :class="showFamiliarGutter ? 'flex items-start gap-3' : contentSpacingClass"
             @pointerenter="armed = true"
             @focusin="armed = true"
           >
             <!-- Familiar thread gutter: 44px portrait on group lead, hover timestamp on follow-ups -->
             <div
-              v-if="familiar"
+              v-if="familiar && !hideFamiliarAvatars"
               class="flex w-11 shrink-0 justify-center"
             >
               <FamiliarAvatar
@@ -230,6 +230,7 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import SquadFeedbackBar from './squad/SquadFeedbackBar.vue'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -249,6 +250,8 @@ const props = defineProps<{
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
+const { hideFamiliarAvatars = false } = useChatEmbed()
+const showFamiliarGutter = computed(() => Boolean(props.familiar && !hideFamiliarAvatars))
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(
   () =>

@@ -278,6 +278,7 @@
                     class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
                   >
                     <FamiliarAvatar
+                      v-if="!hideFamiliarAvatars"
                       :look="squadLook(threadFamiliar)"
                       expression="idle"
                       :size="56"
@@ -361,7 +362,8 @@
             color="neutral"
             variant="outline"
             aria-label="Jump to latest"
-            class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
+            class="absolute bottom-full z-10 mb-2 rounded-full bg-default shadow-sm"
+            :class="showPerchedCompanion ? 'right-4' : 'left-1/2 -translate-x-1/2'"
             @click="followThread({ smooth: true })"
           />
           <ContextCardStrip
@@ -584,6 +586,22 @@
             class="mb-2"
           />
 
+          <!-- Perched Familiar companion centered on the composer in the popover (WS60-6). -->
+          <div
+            v-if="showPerchedCompanion && threadFamiliar"
+            class="pointer-events-none relative z-10 -mb-3.5 flex justify-center"
+            data-familiar-perched-companion
+          >
+            <FamiliarAvatar
+              :look="squadLook(threadFamiliar)"
+              :expression="perchedExpression"
+              :size="64"
+              :badge="false"
+              :gaze="260"
+              :seed="threadFamiliar.id"
+            />
+          </div>
+
           <UChatPrompt
             v-model="input"
             :maxrows="COMPOSER_MAX_ROWS"
@@ -728,6 +746,7 @@ import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReport
 import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -788,7 +807,12 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
-const { embedded, popover = false } = useChatEmbed()
+const {
+  embedded,
+  popover = false,
+  hideFamiliarAvatars = false,
+  familiarExpression
+} = useChatEmbed()
 
 /** Global chat spacing density (tight = 1×, cozy = 1.5×, spacious = 2×). */
 const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
@@ -1180,6 +1204,12 @@ const threadTab = ref<'chat' | 'library'>('chat')
 const showThreadLibrary = computed(() =>
   Boolean(threadFamiliar.value && !popover && threadTab.value === 'library')
 )
+const showPerchedCompanion = computed(() => Boolean(popover && threadFamiliar.value))
+const perchedExpression = computed<FamiliarExpression>(() => {
+  if (convIsStreaming.value) return 'working'
+  if (familiarExpression?.value) return familiarExpression.value
+  return threadFamiliar.value?.on ? 'idle' : 'asleep'
+})
 watch(
   () => threadFamiliar.value?.id,
   () => {

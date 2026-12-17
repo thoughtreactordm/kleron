@@ -1,4 +1,5 @@
-import { inject, provide, type InjectionKey } from 'vue'
+import { inject, provide, type ComputedRef, type InjectionKey } from 'vue'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 
 /**
  * Context describing how the chat component is embedded.
@@ -15,6 +16,13 @@ export interface ChatEmbedContext {
    * draws the thread's header, and the messages get a narrow column's padding.
    */
   popover?: boolean
+  /**
+   * Suppress repeated per-message Familiar avatars inside the thread (used in
+   * the popover where a larger companion perches centrally on the composer).
+   */
+  hideFamiliarAvatars?: boolean
+  /** Live expression for a popover's perched Familiar companion. */
+  familiarExpression?: ComputedRef<FamiliarExpression>
 }
 
 const CHAT_EMBED_KEY: InjectionKey<ChatEmbedContext> = Symbol('chatEmbed')
