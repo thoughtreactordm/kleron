@@ -47,11 +47,18 @@ export function preloadBudgetBytes(numCtx?: number): number {
  * a refused tool. Tool-less models (`useMarkers`) are also taught the core marker
  * grammar — the only way they can act — with the write verbs omitted when read-only.
  */
+/** Append steering clauses (the engine's per-kind rules) to a system prompt. */
+export function withSteeringClauses(base: string, clauses?: readonly string[]): string {
+  if (!clauses || clauses.length === 0) return base
+  return `${base} ${clauses.join(' ')}`
+}
+
 export function delegateSystemPrompt(
   allowBash: boolean,
   useMarkers = false,
   allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  writable = false
+  writable = false,
+  steeringClauses?: readonly string[]
 ): string {
   const files = writable
     ? 'You may read, create and edit files, but only inside the project directory — paths ' +
@@ -71,8 +78,9 @@ export function delegateSystemPrompt(
       ? governedShellSummary(allowlist)
       : 'You cannot run shell commands — do not attempt it.') +
     closing
-  if (!useMarkers) return base
-  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash, writable })].join('\n')
+  const withClauses = withSteeringClauses(base, steeringClauses)
+  if (!useMarkers) return withClauses
+  return [withClauses, '', ...coreMarkerGrammarLines({ bash: allowBash, writable })].join('\n')
 }
 
 /**

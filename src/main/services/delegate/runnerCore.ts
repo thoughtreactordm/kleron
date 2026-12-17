@@ -3,6 +3,7 @@
 // logger, and the non-answer rules. Electron-free (see `runners.ts`).
 
 import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
+import type { SteeringGate, SteeringPlan } from '../../../shared/delegate/steering'
 
 /** Local-model throughput for a run, from Ollama's own timing. */
 export interface DelegatePerf {
@@ -51,6 +52,15 @@ export interface DelegateRunResult {
   perf?: DelegatePerf
   /** The per-job Ollama override the run applied (`kleron_delegate`'s `runtime`). */
   runtime?: OllamaRuntimeOverride
+  /** The steering plan the job ran under (rides from `DelegateJobParams`). */
+  steering?: SteeringPlan
+  /** Post-write gate outcomes (A5); absent when no gates ran. */
+  gates?: SteeringGate[]
+  /**
+   * A5 first-pass, computed from perf + gates (never `success` alone).
+   * Present only on steered jobs.
+   */
+  firstPass?: boolean
 }
 
 /** A named blob preloaded into the delegate's context before the prompt. */
