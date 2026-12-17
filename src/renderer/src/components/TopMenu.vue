@@ -632,11 +632,12 @@ const appVersion = __APP_VERSION__
 // header isn't inset past them; its left slot pads after them instead.
 // The shell chrome (header, Spaces strip, bottom bar) sits on the canvas in
 // both modes, like Dockview's rails and tab bars; flush adds hairlines between
-// chrome and grid where spaced uses the gap. Spaced also drops the content
+// chrome and grid where spaced uses the gap. The Hub is floating cards in
+// both modes, so it never takes the hairline. Spaced also drops the content
 // 6px so it centres over the header plus the gap above the panels.
 const headerRootClass = computed(
   () =>
-    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none spaced:border-b-0`
+    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
 )
 
 const openSourcePackages = [
