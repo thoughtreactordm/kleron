@@ -7,6 +7,7 @@ import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 
 import AgentMessage from '@renderer/components/chat/AgentMessage.vue'
+import SquadJobLine from '@renderer/components/chat/squad/SquadJobLine.vue'
 import FamiliarPeek from '../FamiliarPeek.vue'
 import FamiliarThreadPopover from '../FamiliarThreadPopover.vue'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
@@ -179,6 +180,40 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     })
     const popMount = mountInApp(PopoverHost, { global: { stubs } })
     wrapper = popMount.wrapper
+    await settle()
+    expect(wrapper.find('[data-stub-fam-avatar]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Vivi')
+    wrapper.unmount()
+
+    // SquadJobLine inside popover embed also hides the repeated Familiar avatar.
+    const jobLineProps = {
+      line: {
+        jobId: 'job-1',
+        familiar: 'vivi',
+        spaceId: 'space-a',
+        title: 'Monday hygiene',
+        event: 'started' as const,
+        at: Date.now()
+      },
+      familiar: FAMILIAR
+    }
+    const JobLinePopoverHost = defineComponent({
+      setup() {
+        provideChatEmbed({ embedded: true, popover: true, hideFamiliarAvatars: true })
+        return () => h(SquadJobLine as unknown as Component, jobLineProps)
+      }
+    })
+    const jobMount = mountInApp(JobLinePopoverHost, {
+      global: {
+        stubs: {
+          FamiliarAvatar: { template: '<span data-stub-fam-avatar />' },
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true,
+          SquadAskQuickActions: true
+        }
+      }
+    })
+    wrapper = jobMount.wrapper
     await settle()
     expect(wrapper.find('[data-stub-fam-avatar]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Vivi')

@@ -5,9 +5,12 @@
        muted borderless receipt line underneath. -->
   <div
     v-if="familiar"
-    class="group/msg flex items-start gap-3"
+    :class="hideFamiliarAvatars ? 'group/msg' : 'group/msg flex items-start gap-3'"
   >
-    <div class="flex w-11 shrink-0 justify-center">
+    <div
+      v-if="!hideFamiliarAvatars"
+      class="flex w-11 shrink-0 justify-center"
+    >
       <FamiliarAvatar
         v-if="!grouped"
         :look="squadLook(familiar)"
@@ -263,6 +266,7 @@ import type {
 } from '@shared/familiar/squadThread'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useFamiliarLiveActivity } from '@renderer/composables/useFamiliarLiveActivity'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
@@ -289,6 +293,7 @@ const props = defineProps<{
 const squad = useSquadThreads()
 const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
+const { hideFamiliarAvatars = false } = useChatEmbed()
 
 /** Match AgentMessage.vue vertical rhythm; keep understated `started` rows compact. */
 const columnSpacingClass = computed(() => {
