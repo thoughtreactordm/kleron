@@ -46,7 +46,13 @@ import {
 } from '../../../shared/artifacts'
 
 export class ArtifactStoreService {
-  constructor(private readonly resolveRoot: () => string | null = getPmRoot) {}
+  constructor(
+    private readonly resolveRoot: () => string | null = getPmRoot,
+    private readonly options?: {
+      /** When true, `resolveRoot()` is the artifacts directory itself (e.g. Familiar personal library). */
+      directRoot?: boolean
+    }
+  ) {}
 
   // ── Path helpers ─────────────────────────────────────────────────────────
 
@@ -57,9 +63,11 @@ export class ArtifactStoreService {
     return root
   }
 
-  /** `<project>/.kleron/artifacts` (no existence guarantee). */
+  /** `<project>/.kleron/artifacts`, or the root directly when `options.directRoot` is set. */
   artifactsRoot(): string {
-    return path.join(this.root(), KLERON_DIR, ARTIFACTS_DIR)
+    return this.options?.directRoot
+      ? this.root()
+      : path.join(this.root(), KLERON_DIR, ARTIFACTS_DIR)
   }
 
   /**
@@ -185,11 +193,33 @@ export class ArtifactStoreService {
     return input.id ? this.addVersion(input.id, input) : this.create(input)
   }
 
+  /**
+   * Ingest in-memory `content` — minting a new artifact, or appending a version
+   * to `input.id` when one is supplied (used by FamiliarLibraryService).
+   */
+  ingestContent(
+    input: Omit<ArtifactIngestInput, 'path'> & { content: string | Buffer }
+  ): ArtifactIngestResult {
+    const bytes = Buffer.isBuffer(input.content)
+      ? input.content
+      : Buffer.from(input.content, 'utf8')
+    return input.id ? this.addVersionBytes(input.id, input, bytes) : this.createBytes(input, bytes)
+  }
+
   /** Mint a new artifact whose v1 is a copy of `input.path`. */
   create(input: ArtifactIngestInput): ArtifactIngestResult {
+    assertType(input.type)
+    const bytes = this.readSource(input.path)
+    return this.createBytes(input, bytes)
+  }
+
+  private createBytes(
+    input: Omit<ArtifactIngestInput, 'path'>,
+    bytes: Buffer
+  ): ArtifactIngestResult {
     const type = assertType(input.type)
     const title = (input.title ?? '').trim() || 'Untitled artifact'
-    const bytes = this.readSource(input.path)
+    const managedBy = input.managedBy?.trim() || undefined
 
     const id = `${ulid().toLowerCase()}-${slugify(title)}`
     const now = new Date().toISOString()
@@ -202,7 +232,8 @@ export class ArtifactStoreService {
       created: now,
       updated: now,
       versions: [{ version: 1, file, created: now, bytes: bytes.byteLength }],
-      ...(input.network?.length ? { network: [...input.network] } : {})
+      ...(input.network?.length ? { network: [...input.network] } : {}),
+      ...(managedBy ? { managedBy } : {})
     }
 
     atomicWrite(this.versionFilePath(id, file), bytes)
@@ -221,6 +252,22 @@ export class ArtifactStoreService {
   addVersion(id: string, input: Omit<ArtifactIngestInput, 'id'>): ArtifactIngestResult {
     const existing = this.get(id)
     if (!existing) throw new Error(`Artifact not found: ${id}`)
+    if (input.type && assertType(input.type) !== existing.type) {
+      throw new Error(
+        `Artifact ${id} is type '${existing.type}'; cannot add a '${input.type}' version.`
+      )
+    }
+    const bytes = this.readSource(input.path)
+    return this.addVersionBytes(id, input, bytes)
+  }
+
+  private addVersionBytes(
+    id: string,
+    input: Omit<ArtifactIngestInput, 'id' | 'path'>,
+    bytes: Buffer
+  ): ArtifactIngestResult {
+    const existing = this.get(id)
+    if (!existing) throw new Error(`Artifact not found: ${id}`)
 
     if (input.type && assertType(input.type) !== existing.type) {
       throw new Error(
@@ -228,7 +275,6 @@ export class ArtifactStoreService {
       )
     }
 
-    const bytes = this.readSource(input.path)
     const latest = this.resolveVersion(existing, 'latest')
     const contentChanged = !latest || !this.versionBytesMatch(id, latest, bytes)
 
@@ -238,6 +284,11 @@ export class ArtifactStoreService {
     if (input.network) {
       if (input.network.length) next.network = [...input.network]
       else delete next.network
+    }
+    if (input.managedBy !== undefined) {
+      const managedBy = input.managedBy.trim()
+      if (managedBy) next.managedBy = managedBy
+      else delete next.managedBy
     }
 
     if (contentChanged) {
@@ -262,6 +313,31 @@ export class ArtifactStoreService {
     }
 
     return { id, version: latest?.version ?? 0, meta: existing, changed: false }
+  }
+
+  /**
+   * Update only the `managedBy` metadata on an existing artifact without
+   * creating a new content version. Returns null when the artifact is missing.
+   */
+  setManagedBy(id: string, managedBy: string | undefined): ArtifactMeta | null {
+    const existing = this.get(id)
+    if (!existing) return null
+    const next: ArtifactMeta = { ...existing }
+    const trimmed = managedBy?.trim()
+    if (trimmed) next.managedBy = trimmed
+    else delete next.managedBy
+    if (metaContentSignature(next) === metaContentSignature(existing)) return existing
+    next.updated = new Date().toISOString()
+    atomicWrite(this.metaPath(id), serializeMeta(next))
+    return next
+  }
+
+  /** Remove an artifact directory confined under `artifactsRoot()`. Returns true if it existed. */
+  delete(id: string): boolean {
+    const dir = this.artifactDir(id)
+    if (!fs.existsSync(dir)) return false
+    fs.rmSync(dir, { recursive: true, force: true })
+    return true
   }
 
   // ── Internals ────────────────────────────────────────────────────────────
@@ -316,6 +392,8 @@ function normalizeMeta(raw: unknown, dirId: string): ArtifactMeta {
     )
     .sort((a, b) => a.version - b.version)
   const created = typeof meta.created === 'string' ? meta.created : ''
+  const managedBy =
+    typeof meta.managedBy === 'string' && meta.managedBy.trim() ? meta.managedBy.trim() : undefined
   return {
     // The directory name is authoritative — a hand-edited `id` must not be able
     // to point reads at a different directory.
@@ -325,7 +403,8 @@ function normalizeMeta(raw: unknown, dirId: string): ArtifactMeta {
     created,
     updated: typeof meta.updated === 'string' ? meta.updated : created,
     versions,
-    ...(Array.isArray(meta.network) ? { network: meta.network } : {})
+    ...(Array.isArray(meta.network) ? { network: meta.network } : {}),
+    ...(managedBy ? { managedBy } : {})
   }
 }
 

@@ -1,18 +1,21 @@
 <template>
-  <!-- Conversational Familiar job update (spec-familiar-conversational-feed CF1, CF2, CF4, CF6, CF7):
-       40px FamiliarAvatar + Name · time header (suppressed when grouped under the
-       previous Familiar post), readable update text, ephemeral live one-liner
-       while working, and a clean borderless metadata strip with expandable steps. -->
+  <!-- Conversational Familiar job update (spec-familiar-conversational-feed CF1–CF7,
+       spec-familiar-polish-2 FP1): leads with Familiar prose at AgentMessage rhythm
+       and tucks status, space, branch, PR, steps, and job-chat link into a single
+       muted borderless receipt line underneath. -->
   <div
     v-if="familiar"
-    class="group/msg flex items-start gap-3 px-2"
+    :class="hideFamiliarAvatars ? 'group/msg' : 'group/msg flex items-start gap-3'"
   >
-    <div class="flex w-10 shrink-0 justify-center">
+    <div
+      v-if="!hideFamiliarAvatars"
+      class="flex w-11 shrink-0 justify-center"
+    >
       <FamiliarAvatar
         v-if="!grouped"
         :look="squadLook(familiar)"
         :expression="avatarExpression"
-        :size="40"
+        :size="44"
         :badge="false"
         class="mt-0.5"
       />
@@ -25,7 +28,10 @@
       </span>
     </div>
 
-    <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div
+      class="min-w-0 flex-1"
+      :class="columnSpacingClass"
+    >
       <div
         v-if="!grouped"
         class="flex flex-wrap items-baseline gap-2"
@@ -39,31 +45,51 @@
         </span>
       </div>
 
-      <!-- Conversational headline / result prose -->
+      <!-- Conversational prose at full AgentMessage rhythm (no card framing when resultHtml is present) -->
+      <!-- eslint-disable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- renderMarkdown as in AgentMessage; delegated clicks on rendered markdown links -->
+      <div
+        v-if="resultHtml"
+        data-testid="squad-job-prose"
+        class="chat-markdown chat-entrance max-w-none text-base leading-relaxed text-default"
+        @click="onMarkdownClick?.($event)"
+        v-html="resultHtml"
+      />
+      <!-- eslint-enable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -->
+
+      <!-- Understated working line while a job is in flight (FP1) -->
+      <div
+        v-else-if="line.event === 'started'"
+        data-testid="squad-job-started"
+        class="flex flex-wrap items-center gap-2 text-sm leading-relaxed text-muted"
+      >
+        <span
+          v-if="isWorking"
+          data-testid="squad-live-pulse"
+          class="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-primary/70"
+          aria-hidden="true"
+        />
+        <span>{{ headline }}</span>
+      </div>
+
+      <!-- Fallback conversational line when no markdown result is present -->
       <p
-        v-if="!resultHtml"
-        class="text-sm leading-relaxed text-default"
+        v-else
+        data-testid="squad-job-headline"
+        class="text-base leading-relaxed text-default"
       >
         {{ headline }}
       </p>
-      <!-- eslint-disable vue/no-v-html -- renderMarkdown, as the thread renders a reply -->
-      <div
-        v-else
-        class="chat-markdown max-w-none text-sm leading-relaxed text-default"
-        v-html="resultHtml"
-      />
-      <!-- eslint-enable vue/no-v-html -->
 
-      <!-- Ephemeral deterministic live activity one-liner while actively working (CF6) -->
+      <!-- Ephemeral deterministic live activity one-liner while actively working (CF6, FP1) -->
       <div
         v-if="liveActivity"
-        class="flex items-center gap-1.5 text-xs text-muted"
+        class="flex items-center gap-1.5 text-xs text-dimmed"
       >
         <UIcon
           :name="liveActivity.icon"
-          class="size-3.5 shrink-0 text-primary"
+          class="size-3.5 shrink-0 animate-pulse text-primary"
         />
-        <span class="italic">{{ liveActivity.text }}</span>
+        <span>{{ liveActivity.text }}</span>
       </div>
 
       <!-- Expandable failure digest for checks-failed (SH10, SH11) -->
@@ -94,54 +120,63 @@
         :line="line"
       />
 
-      <!-- Clean, borderless inline job metadata strip (CF4) -->
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs">
-        <UBadge
-          :label="look.badge"
-          :color="look.color"
-          :icon="look.icon"
-          variant="subtle"
-          size="xs"
-          :ui="isWorking ? { leadingIcon: 'animate-spin' } : undefined"
-        />
-        <SquadSpaceChip
-          v-if="line.spaceId"
-          :space-id="line.spaceId"
-        />
-        <span
-          v-if="effectiveBranch"
-          class="max-w-48 truncate font-mono text-dimmed"
-          >{{ effectiveBranch }}</span
-        >
-        <ULink
-          v-if="effectivePrUrl"
-          :href="effectivePrUrl"
-          target="_blank"
-          class="font-medium text-primary"
-        >
-          PR
-        </ULink>
-        <button
-          v-if="steps && steps.length > 1"
-          type="button"
-          :aria-expanded="stepsOpen"
-          class="inline-flex items-center gap-0.5 rounded-sm text-dimmed transition-colors hover:text-muted focus-visible:text-default focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-          @click="stepsOpen = !stepsOpen"
-        >
+      <!-- Single muted, borderless inline receipt line (FP1) -->
+      <div
+        data-testid="squad-job-receipt"
+        class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-dimmed"
+      >
+        <span class="inline-flex items-center gap-1">
           <UIcon
-            :name="stepsOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-            class="size-3"
+            :name="look.icon"
+            class="size-3 shrink-0"
+            :class="receiptIconClass"
           />
-          <span>{{ steps.length }} steps</span>
-        </button>
+          <span>{{ look.badge }}</span>
+        </span>
+        <template v-if="line.spaceId">
+          <span aria-hidden="true">·</span>
+          <SquadSpaceChip
+            :space-id="line.spaceId"
+            plain
+          />
+        </template>
+        <template v-if="effectiveBranch">
+          <span aria-hidden="true">·</span>
+          <span class="max-w-48 truncate font-mono">{{ effectiveBranch }}</span>
+        </template>
+        <template v-if="effectivePrUrl">
+          <span aria-hidden="true">·</span>
+          <ULink
+            :href="effectivePrUrl"
+            target="_blank"
+            class="font-medium text-primary hover:underline"
+          >
+            PR
+          </ULink>
+        </template>
+        <template v-if="steps && steps.length > 1">
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            :aria-expanded="stepsOpen"
+            class="inline-flex items-center gap-0.5 rounded-sm text-dimmed transition-colors hover:text-muted focus-visible:text-default focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            @click="stepsOpen = !stepsOpen"
+          >
+            <span>{{ steps.length }} steps</span>
+            <UIcon
+              :name="stepsOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+              class="size-3"
+            />
+          </button>
+        </template>
         <template v-if="effectiveChatId">
-          <span class="text-dimmed">·</span>
+          <span aria-hidden="true">·</span>
           <UButton
             label="Open job chat"
             variant="link"
             color="neutral"
             size="xs"
-            class="p-0 text-xs text-muted hover:text-primary"
+            class="p-0 text-xs text-dimmed hover:text-primary"
             @click="squad.openJobChat(line.spaceId, effectiveChatId)"
           />
         </template>
@@ -150,15 +185,15 @@
       <!-- Expanded lifecycle steps timeline -->
       <div
         v-if="steps && steps.length > 1 && stepsOpen"
-        class="flex flex-col gap-1 pt-0.5 text-xs text-muted"
+        class="flex flex-col gap-0.5 text-xs text-dimmed"
       >
         <div
           v-for="(step, idx) in steps"
           :key="`${step.event}-${step.at}-${idx}`"
           class="flex items-center gap-2"
         >
-          <span class="w-14 shrink-0 tabular-nums text-dimmed">{{ clockTime(step.at) }}</span>
-          <span>{{ stepLabel(step) }}</span>
+          <span class="w-14 shrink-0 tabular-nums">{{ clockTime(step.at) }}</span>
+          <span class="text-muted">{{ stepLabel(step) }}</span>
         </div>
       </div>
 
@@ -174,31 +209,43 @@
   <!-- Fallback when rendered without a Familiar context -->
   <div
     v-else
-    class="ms-10 flex max-w-2xl flex-col gap-1 py-1 text-sm"
+    class="ms-10 flex max-w-2xl flex-col gap-1 py-1"
   >
-    <div class="flex items-center gap-2">
+    <!-- eslint-disable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- renderMarkdown as in AgentMessage -->
+    <div
+      v-if="resultHtml"
+      data-testid="squad-job-prose"
+      class="chat-markdown chat-entrance max-w-none text-base leading-relaxed text-default"
+      @click="onMarkdownClick?.($event)"
+      v-html="resultHtml"
+    />
+    <!-- eslint-enable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -->
+    <div
+      v-else
+      class="flex items-center gap-2 text-sm"
+    >
       <UIcon
         :name="look.icon"
         class="size-4 shrink-0"
-        :class="look.iconClass"
+        :class="receiptIconClass"
       />
       <span
         class="min-w-0 flex-1 truncate text-default"
         :title="headline"
         >{{ headline }}</span
       >
+    </div>
+    <div
+      data-testid="squad-job-receipt"
+      class="flex flex-wrap items-center gap-x-1.5 text-xs text-dimmed"
+    >
+      <span>{{ look.badge }}</span>
+      <span aria-hidden="true">·</span>
       <span
-        class="shrink-0 text-xs tabular-nums text-dimmed"
+        class="tabular-nums"
         :title="fullDateTime(line.at)"
         >{{ clockTime(line.at) }}</span
       >
-      <UBadge
-        :label="look.badge"
-        :color="look.color"
-        variant="subtle"
-        size="sm"
-        class="shrink-0"
-      />
     </div>
   </div>
 </template>
@@ -219,10 +266,13 @@ import type {
 } from '@shared/familiar/squadThread'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useFamiliarLiveActivity } from '@renderer/composables/useFamiliarLiveActivity'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import type { ChatDensity } from '@shared/settings/schema'
 import type { ChatMessage } from '@renderer/types'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
@@ -236,99 +286,81 @@ const props = defineProps<{
   grouped?: boolean
   steps?: SquadJobLine[]
   msg?: ChatMessage
+  /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
+  onMarkdownClick?: (event: MouseEvent) => void
 }>()
 
 const squad = useSquadThreads()
+const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
+const { hideFamiliarAvatars = false } = useChatEmbed()
+
+/** Match AgentMessage.vue vertical rhythm; keep understated `started` rows compact. */
+const columnSpacingClass = computed(() => {
+  if (props.line.event === 'started' && !resultHtml.value) return 'flex flex-col gap-1'
+  const density = (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy'
+  if (density === 'spacious') return 'flex flex-col gap-4'
+  if (density === 'cozy') return 'flex flex-col gap-3'
+  return 'flex flex-col gap-2'
+})
 
 watch(
   () => props.line.event,
   (event) => {
-    if (event === 'asked') squadStatus.ensureLoaded()
+    if (event === 'asked' || event === 'started') squadStatus.ensureLoaded()
   },
   { immediate: true }
 )
 
 const openAsks = computed(() => matchingOpenAsksForLine(props.line, squadStatus.asks))
 
-type BadgeColor = 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info'
-
-const LOOK: Record<
-  SquadJobLineEvent,
-  { icon: string; iconClass: string; badge: string; color: BadgeColor }
-> = {
-  started: {
-    icon: 'i-lucide-loader-circle',
-    iconClass: 'text-success',
-    badge: 'Working',
-    color: 'success'
-  },
-  'in-review': {
-    icon: 'i-lucide-git-pull-request',
-    iconClass: 'text-info',
-    badge: 'In review',
-    color: 'info'
-  },
-  done: {
-    icon: 'i-lucide-circle-check',
-    iconClass: 'text-success',
-    badge: 'Done',
-    color: 'success'
-  },
-  stuck: {
-    icon: 'i-lucide-octagon-alert',
-    iconClass: 'text-error',
-    badge: 'Stuck',
-    color: 'error'
-  },
-  asked: {
-    icon: 'i-lucide-circle-alert',
-    iconClass: 'text-warning',
-    badge: 'Waiting on you',
-    color: 'warning'
-  },
-  steered: {
-    icon: 'i-lucide-corner-down-right',
-    iconClass: 'text-muted',
-    badge: 'Steered',
-    color: 'neutral'
-  },
-  'taken-over': {
-    icon: 'i-lucide-hand',
-    iconClass: 'text-muted',
-    badge: 'You took over',
-    color: 'neutral'
-  },
-  'checks-failed': {
-    icon: 'i-lucide-rotate-ccw',
-    iconClass: 'text-warning',
-    badge: 'Checks failed',
-    color: 'warning'
-  }
+const LOOK: Record<SquadJobLineEvent, { icon: string; badge: string }> = {
+  started: { icon: 'i-lucide-loader-circle', badge: 'Working' },
+  'in-review': { icon: 'i-lucide-git-pull-request', badge: 'In review' },
+  done: { icon: 'i-lucide-circle-check', badge: 'Done' },
+  stuck: { icon: 'i-lucide-octagon-alert', badge: 'Stuck' },
+  asked: { icon: 'i-lucide-circle-alert', badge: 'Waiting on you' },
+  steered: { icon: 'i-lucide-corner-down-right', badge: 'Steered' },
+  'taken-over': { icon: 'i-lucide-hand', badge: 'You took over' },
+  'checks-failed': { icon: 'i-lucide-rotate-ccw', badge: 'Checks failed' }
 }
 
 const isWorking = computed(() => {
   if (props.line.event !== 'started') return false
   const running = squadStatus.statusFor(props.line.familiar)?.job
-  return !running || running.id === props.line.jobId
+  return running?.id === props.line.jobId
+})
+
+const parkedJob = computed(() => {
+  if (props.line.event !== 'started' || isWorking.value) return null
+  return squadStatus.parkedFor(props.line.familiar).find((j) => j.id === props.line.jobId) ?? null
 })
 
 const look = computed(() => {
   if (props.line.event === 'started' && !isWorking.value) {
-    return {
-      icon: 'i-lucide-play',
-      iconClass: 'text-success',
-      badge: 'Started',
-      color: 'success' as BadgeColor
+    if (parkedJob.value) {
+      return {
+        icon: 'i-lucide-pause',
+        badge: parkedJob.value.parkedBy === 'pause' ? 'Paused' : 'Parked'
+      }
     }
+    return { icon: 'i-lucide-play', badge: 'Started' }
   }
   return LOOK[props.line.event]
+})
+
+const receiptIconClass = computed(() => {
+  if (isWorking.value) return 'animate-spin text-dimmed'
+  if (parkedJob.value) return 'text-warning'
+  if (props.line.event === 'stuck') return 'text-error'
+  if (props.line.event === 'asked' || props.line.event === 'checks-failed') return 'text-warning'
+  return 'text-dimmed'
 })
 
 const avatarExpression = computed((): FamiliarExpression => {
   switch (props.line.event) {
     case 'started':
-      return isWorking.value ? 'working' : 'idle'
+      return isWorking.value ? 'working' : parkedJob.value ? 'asleep' : 'idle'
     case 'done':
     case 'in-review':
       return 'done'
@@ -379,9 +411,11 @@ const liveActivity = useFamiliarLiveActivity(
   () => isWorking.value
 )
 
-/** What a job with no card found, in the thread where you read it (R30). */
+/** Conversational markdown reply for completed or in-review jobs (R30, FP1). */
 const resultHtml = computed(() =>
-  props.line.event === 'done' && props.line.note ? renderMarkdown(props.line.note) : ''
+  (props.line.event === 'done' || props.line.event === 'in-review') && props.line.note?.trim()
+    ? renderMarkdown(props.line.note)
+    : ''
 )
 
 /** Expandable failure digest for `checks-failed` lines (SH10, SH11). */
@@ -393,23 +427,26 @@ const failureHeadline = computed(() => failureDetail.value.split('\n')[0] || 'Sh
 
 const headline = computed(() => {
   const { event, title, note } = props.line
-  if (event === 'started') return `Picked up “${title}” — working on it now.`
+  if (event === 'started') {
+    if (isWorking.value) return `Working on ${title}…`
+    if (parkedJob.value) {
+      return parkedJob.value.parkedBy === 'pause' ? `Paused ${title}.` : `Parked ${title}.`
+    }
+    return `Started ${title}.`
+  }
   if (event === 'in-review') {
     return effectivePrUrl.value
-      ? `Wrapped up “${title}” and opened a PR for your review.`
-      : `Wrapped up “${title}” and moved it to review.`
+      ? `Ready for review — opened a PR for ${title}.`
+      : `Ready for review on ${title}.`
   }
-  if (event === 'done') return `Finished “${title}”.`
+  if (event === 'done') return `Wrapped up ${title}.`
   if (event === 'asked') return note ?? title
-  if (event === 'steered') return `Steered “${title}”: ${note ?? ''}`
-  if (event === 'stuck')
-    return note ? `Hit a snag on “${title}”: ${note}` : `Got stuck on “${title}”.`
+  if (event === 'steered') return `Steered ${title}: ${note ?? ''}`
+  if (event === 'stuck') return note ? `Hit a snag on ${title}: ${note}` : `Got stuck on ${title}.`
   if (event === 'checks-failed') {
-    return note
-      ? `Checks failed on “${title}” — ${note}`
-      : `Checks failed on “${title}” — retrying.`
+    return note ? `Checks failed on ${title} — ${note}` : `Checks failed on ${title} — retrying.`
   }
-  if (event === 'taken-over') return `Handed “${title}” over to you.`
+  if (event === 'taken-over') return `Handed ${title} over to you.`
   return title
 })
 

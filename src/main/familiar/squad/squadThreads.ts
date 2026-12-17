@@ -19,15 +19,20 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import type {
-  Familiar,
-  Job,
-  SquadAsk,
-  SquadAskRecord,
-  SquadMemoryEntry
+import {
+  isHubJob,
+  type Familiar,
+  type Job,
+  type SquadAsk,
+  type SquadAskRecord
 } from '../../../shared/familiar/squad'
 import { askSubKind, batchTitle } from '../../../shared/familiar/squadAskBatch'
-import { askNote, jobLine, type SquadJobLine } from '../../../shared/familiar/squadThread'
+import {
+  askNote,
+  jobLine,
+  type SquadJobLine,
+  type SquadJobLineEvent
+} from '../../../shared/familiar/squadThread'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
 import { parseShell } from '../policy/shell'
 import { classifyGh, classifyGit } from '../policy/git'
@@ -40,8 +45,10 @@ import {
   shellCommand,
   stripPrefixes
 } from '../policy/toolCall'
+import type { FamiliarLibraryIndex } from '../../../shared/familiar/library'
+import { formatAboutYouForPrompt } from './aboutYou'
 import { isReader } from './hardLines'
-import { memoryLines, rememberRules } from './jobBrief'
+import { CONVERSATIONAL_VOICE_GUIDANCE, libraryIndexSection } from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
@@ -105,38 +112,28 @@ function recentLine(job: Job): string {
 }
 
 /**
- * The thread's memory (U28): the same scoped lines a job's brief lists, every
- * space's labelled with its name, and how to keep what the owner says.
+ * Shared owner context (`you.md`) and concise edit-proposal guidance for a
+ * Familiar's Hub thread (spec-familiar-polish-2 §7.1, FP5).
  */
-function threadMemoryLines(
-  memory: readonly SquadMemoryEntry[],
-  spaceName: (spaceId: string) => string
-): string[] {
-  const { lines, cut } = memoryLines(memory, spaceName)
+function threadAboutYouLines(aboutYou: string): string[] {
+  const body = formatAboutYouForPrompt(aboutYou)
   return [
-    'Your memory:',
-    ...(lines.length
-      ? [
-          "What the squad remembers: about the owner, your own notes, and each space's (named after it). " +
-            "One line per note: `id · type · summary`. When one bears on what you're doing, read " +
-            'the full note with `kleron_squad_recall` and its id.',
-          ...lines,
-          ...(cut ? [`${cut} more ${cut === 1 ? 'note' : 'notes'} didn't fit here.`] : [])
-        ]
-      : ['Nothing remembered yet.']),
-    '',
-    'When the owner tells you something to remember, keep it now with `kleron_squad_remember`. ' +
-      'Something for one space ("here", "in this repo") is a `space` note: pass its space.',
-    ...rememberRules('to the owner here')
+    ...(body ? ['About the owner:', '', body, ''] : []),
+    'When the owner teaches a lasting preference or workflow rule, call `kleron_squad_propose_edit` ' +
+      '(`target: "playbook"` for your own behavior; `target: "you"` for cross-squad owner preferences). ' +
+      'Proposals wait for the owner to apply in Needs you.',
+    'For living docs and artifacts, use `kleron_familiar_library_save`. ' +
+      'For repo conventions, propose an edit to `AGENTS.md` or `CLAUDE.md`.'
   ]
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15, U28). */
+/** Who a thread's Familiar is and how its thread works (R25, U15, FP4, FP5). */
 export function threadSteer(
   familiar: Familiar,
   recent: readonly Job[],
-  memory: readonly SquadMemoryEntry[] = [],
-  spaceName: (spaceId: string) => string = (id) => id
+  aboutYou = '',
+  spaceName: (spaceId: string) => string = (id) => id,
+  library?: FamiliarLibraryIndex
 ): string {
   const lines = [
     `You are ${familiar.name}, one of the owner's Familiars in Kleron: an autonomous agent that owns one domain.`,
@@ -144,16 +141,19 @@ export function threadSteer(
     '',
     "This chat is your one ongoing thread with the owner, in Kleron's Hub. Talk with them here: " +
       'answer, plan, and read or look things up across their spaces with the Kleron tools ' +
-      '(name the space on each call).',
+      `(name the space on each call). ${CONVERSATIONAL_VOICE_GUIDANCE}`,
     'Never change code or files from this thread: Kleron refuses it. Anything that changes code ' +
-      'is a job. Call kleron_squad_start_job with the space and what to do (or the card id), say ' +
-      'in a line that it has started, and stop. The job runs on its own branch in a worktree, and ' +
-      'its start, end and asks show up in this thread as job lines.',
+      'is a job. Call kleron_squad_start_job with the space and what to do (or the card id), ' +
+      'give a brief one-line nod that you picked it up, and stop. The job runs on its own branch ' +
+      'in a worktree; its start stays understated while it runs and folds into your final ' +
+      'conversational update once it finishes.',
     "While one of your jobs runs, the owner's messages here steer that job instead of reaching you."
   ]
   const playbook = familiar.playbook.trim()
   if (playbook) lines.push('', 'Your playbook:', '', playbook)
-  lines.push('', ...threadMemoryLines(memory, spaceName))
+  lines.push('', ...threadAboutYouLines(aboutYou))
+  const libLines = libraryIndexSection(library, spaceName)
+  if (libLines.length) lines.push('', ...libLines)
   if (recent.length) {
     lines.push(
       '',
@@ -299,6 +299,28 @@ export function squadThreadGateFor(
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 export { askNote }
+
+/**
+ * The conversational note attached to a thread job line (spec-familiar-polish-2 FP1).
+ * `in-review` and `done` lead with the Familiar's final prose (`checkpoint.summary`, or
+ * the full Hub brief body for Hub jobs) instead of falling back to robotic status banners.
+ */
+export function jobLineNote(
+  job: Pick<Job, 'spaceId' | 'waitReason' | 'checkpoint' | 'landedOn'>,
+  event: SquadJobLineEvent,
+  briefBody?: string
+): string | undefined {
+  if (event === 'stuck' || event === 'checks-failed') return job.waitReason
+  if (event === 'in-review') return job.checkpoint?.summary?.trim() || undefined
+  if (event === 'done') {
+    // The brief, whole: the checkpoint is cut short (U36).
+    if (isHubJob(job)) return briefBody?.trim() || job.checkpoint?.summary?.trim() || undefined
+    return (
+      job.checkpoint?.summary?.trim() || (job.landedOn ? `Landed on ${job.landedOn}` : undefined)
+    )
+  }
+  return undefined
+}
 
 /** How long rapid `asked` lines from the same `(jobId, kind)` coalesce before posting (SH8). */
 export const ASK_LINE_COALESCE_MS = 5_000

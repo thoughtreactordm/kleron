@@ -145,6 +145,8 @@ export interface WikiDocCreate {
 export interface WikiDocUpdate {
   title?: string
   body?: string
+  /** Partial merge into foreign frontmatter keys (`undefined` values remove a key). */
+  extra?: Record<string, unknown>
 }
 
 // ── Link index ──────────────────────────────────────────────────────────────

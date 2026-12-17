@@ -14,7 +14,7 @@ const PNG_SIZE = 256
 /** Base64 PNG, without the data: prefix. */
 export async function rasterizeAvatar(look: FamiliarLook, size = PNG_SIZE): Promise<string> {
   // Drawn at badge size (the face cropped to a disc), then scaled as a vector.
-  const drawn = renderAvatar({ ...look, expression: 'idle', size: 32, badge: true })
+  const drawn = renderAvatar({ ...look, expression: 'idle', size: 32, badge: true, ring: false })
   const open = drawn.indexOf('>') + 1
   const svg =
     drawn

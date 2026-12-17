@@ -216,8 +216,8 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-/** Where macOS draws the traffic lights; TopMenu.vue's macOS branch pads past them. */
-const TRAFFIC_LIGHTS = { x: 52, y: 12 }
+/** Where macOS draws the traffic lights (centred on the 44px / pt-1.5 header's y=25px midline). */
+const TRAFFIC_LIGHTS = { x: 52, y: 19 }
 
 /** `hidden` loads the app without showing it: a login start (D10). */
 export function createWindow(opts: { hidden?: boolean } = {}): void {

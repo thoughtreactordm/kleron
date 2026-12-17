@@ -123,3 +123,40 @@ describe('Checks-first prompts (SH2)', () => {
     expect(readOnly).not.toContain('.kleron/checks.json')
   })
 })
+
+describe('Conversational voice prompt rules (WS60-1, FP1)', () => {
+  it('instructs code jobs (with or without base) to reply in teammate prose without report banners', () => {
+    for (const brief of [
+      jobBrief(pip, card),
+      jobBrief(pip, { ...card, base: 'ws60/integration' })
+    ]) {
+      expect(brief).toContain('first-person prose')
+      expect(brief).toContain('`# Summary`')
+      expect(brief).toContain('`Status: Done`')
+      expect(brief).toContain('repeating card titles verbatim')
+      expect(brief).not.toContain("End with a short report: what you did, and what's left.")
+    }
+  })
+
+  it('instructs read-only and Hub brief jobs to use conversational teammate prose', () => {
+    const readOnly = jobBrief(sage, {
+      kind: 'schedule',
+      schedule: 'weekdays 12:30',
+      section: 'Daily questions',
+      space: 'Kleron'
+    })
+    expect(readOnly).toContain('Your last message is what the owner sees')
+    expect(readOnly).toContain('first-person prose')
+    expect(readOnly).toContain('`# Summary`')
+    expect(readOnly).toContain('short note to a teammate')
+
+    const hub = jobBrief(orin, {
+      kind: 'brief',
+      schedule: 'weekdays 08:00',
+      section: 'Morning pass'
+    })
+    expect(hub).toContain('first-person prose')
+    expect(hub).toContain('`Status: Done`')
+    expect(hub).toContain('one short conversational line')
+  })
+})

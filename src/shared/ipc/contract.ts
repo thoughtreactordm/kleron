@@ -90,6 +90,18 @@ import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
 import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
 import type {
+  FamiliarLibraryClaimInput,
+  FamiliarLibraryItem,
+  FamiliarLibraryListFilter,
+  FamiliarLibraryPinInput,
+  FamiliarLibraryPromoteInput,
+  FamiliarLibraryReadResult,
+  FamiliarLibraryRemoveInput,
+  FamiliarLibraryRemoveResult,
+  FamiliarLibrarySaveInput,
+  FamiliarLibrarySaveResult
+} from '../familiar/library'
+import type {
   FamiliarChange,
   FamiliarDraftCheck,
   FamiliarLoginItem,
@@ -99,9 +111,7 @@ import type {
   SquadAvatar,
   SquadCardView,
   SquadEventTrigger,
-  SquadList,
-  SquadMemoryItem,
-  SquadMemoryScope
+  SquadList
 } from '../familiar/squad'
 import type {
   SquadAskView,
@@ -603,9 +613,14 @@ export interface IpcInvokeMap {
   'squad:add-familiar': (file: string) => SquadList
 
   'squad:domain-file': (familiar: string) => string
-  'squad:memory': () => SquadMemoryItem[]
-
-  'squad:forget-memory': (input: { id: string; scope: SquadMemoryScope }) => void
+  'squad:about-you-file': () => string
+  'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
+  'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
+  'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult
+  'squad:library-claim': (input: FamiliarLibraryClaimInput) => FamiliarLibraryItem
+  'squad:library-pin': (input: FamiliarLibraryPinInput) => FamiliarLibraryItem
+  'squad:library-promote': (input: FamiliarLibraryPromoteInput) => FamiliarLibraryItem
+  'squad:library-remove': (input: FamiliarLibraryRemoveInput) => FamiliarLibraryRemoveResult
   'squad:jobs': (familiar: string) => Job[]
   'squad:route-message': (text: string) => SquadMessageRoute
 

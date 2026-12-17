@@ -54,14 +54,13 @@ import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearc
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
+import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
-  squadAsk,
-  squadFileCard,
-  squadMessage,
-  squadRecall,
-  squadRemember,
-  squadStartJob
-} from './squad'
+  familiarLibraryList,
+  familiarLibrarySave,
+  familiarLibraryClaim,
+  familiarLibraryRemove
+} from './familiarLibrary'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 
 export {
@@ -146,13 +145,16 @@ export const KLERON_TOOLS: KleronTool[] = [
   spacesList,
   spaceDispatch,
   spaceResult,
-  // Squad jobs only (spec-familiar-squad §6.2).
+  // Squad jobs & threads (spec-familiar-squad §6.2, spec-familiar-polish-2 FP4–FP5).
   squadAsk,
   squadFileCard,
-  squadRemember,
-  squadRecall,
+  squadProposeEdit,
   squadStartJob,
   squadMessage,
+  familiarLibraryList,
+  familiarLibrarySave,
+  familiarLibraryClaim,
+  familiarLibraryRemove,
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,

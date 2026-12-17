@@ -1,7 +1,7 @@
 <template>
   <nav
     aria-label="Spaces"
-    class="flex w-13 flex-col items-center gap-1.5 bg-transparent py-2 spaced:bg-canvas"
+    class="flex w-16 flex-col items-center gap-1.5 bg-canvas pt-1.5 pb-2"
     @pointerenter="hovering = true"
     @pointerleave="hovering = false"
     @focusin="focusWithin = true"
@@ -16,7 +16,7 @@
         aria-label="Hub"
         :color="atHub ? 'primary' : 'neutral'"
         :variant="atHub ? 'soft' : 'ghost'"
-        class="size-10 justify-center rounded-lg p-0"
+        class="size-11 justify-center rounded-lg p-0"
         @click="emit('hub')"
       >
         <HubGlyph class="size-5" />
@@ -24,7 +24,7 @@
     </UTooltip>
 
     <div
-      class="my-0.5 w-5 border-t border-default"
+      class="my-0.5 w-6 border-t border-default"
       aria-hidden="true"
     />
 
@@ -60,7 +60,7 @@
 
     <div
       v-if="pinned.length && others.length"
-      class="my-0.5 w-5 border-t border-default"
+      class="my-0.5 w-6 border-t border-default"
       aria-hidden="true"
     />
 

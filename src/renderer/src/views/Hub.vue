@@ -134,7 +134,9 @@ import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
 
 // The Hub chat runs in the streamlined, project-less chrome the Welcome chat used.
-provideChatEmbed({ embedded: true })
+// Familiar threads share the popover's perched composer companion, so repeated
+// per-message Familiar avatars stay hidden.
+provideChatEmbed({ embedded: true, hideFamiliarAvatars: true })
 
 const strip = useSpacesStrip()
 const onboarding = useOnboardingStore()

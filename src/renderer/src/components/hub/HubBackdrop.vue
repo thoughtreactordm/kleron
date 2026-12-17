@@ -4,7 +4,7 @@
        is a step closer: the marks grow past the frame and fade while the grid
        rises over them; coming home pulls back to the full view. -->
   <div
-    class="pointer-events-none overflow-hidden spaced:bg-canvas"
+    class="pointer-events-none overflow-hidden bg-canvas"
     aria-hidden="true"
   >
     <div

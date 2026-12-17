@@ -15,7 +15,7 @@
     <template #bottom>
       <FamiliarTiles>
         <div
-          class="my-0.5 w-5 border-t border-default"
+          class="my-0.5 w-6 border-t border-default"
           aria-hidden="true"
         />
       </FamiliarTiles>

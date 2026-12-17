@@ -19,20 +19,20 @@
           <div
             ref="bodyRef"
             class="group/msg"
-            :class="familiar ? 'flex items-start gap-3' : contentSpacingClass"
+            :class="showFamiliarGutter ? 'flex items-start gap-3' : contentSpacingClass"
             @pointerenter="armed = true"
             @focusin="armed = true"
           >
-            <!-- Familiar thread gutter: 40px avatar on group lead, hover timestamp on follow-ups -->
+            <!-- Familiar thread gutter: 44px portrait on group lead, hover timestamp on follow-ups -->
             <div
-              v-if="familiar"
-              class="flex w-10 shrink-0 justify-center"
+              v-if="familiar && !hideFamiliarAvatars"
+              class="flex w-11 shrink-0 justify-center"
             >
               <FamiliarAvatar
                 v-if="!grouped"
                 :look="squadLook(familiar)"
                 :expression="msg.streaming ? 'working' : 'done'"
-                :size="40"
+                :size="44"
                 :badge="false"
                 class="mt-0.5"
               />
@@ -122,16 +122,27 @@
                 v-html="fallbackContentHtml"
               />
 
-              <!-- Quiet inline confirmation when the Familiar compiled a memory (CF7) -->
+              <!-- Quiet inline chip + apply ask when the Familiar proposed a playbook / you.md edit (FP5) -->
               <div
-                v-if="familiar && memorySaved && !msg.streaming"
-                class="flex items-center gap-1.5 text-xs text-muted"
+                v-if="familiar && editProposed && !msg.streaming"
+                class="flex flex-col gap-1.5"
               >
-                <UIcon
-                  name="i-lucide-sparkles"
-                  class="size-3.5 text-primary"
+                <div
+                  data-testid="edit-proposed-chip"
+                  class="flex items-center gap-1.5 text-xs text-muted"
+                >
+                  <UIcon
+                    name="i-lucide-file-pen-line"
+                    class="size-3.5 text-primary"
+                  />
+                  <span>{{
+                    editProposed === 'you' ? 'Proposed About you edit' : 'Proposed playbook edit'
+                  }}</span>
+                </div>
+                <SquadAskQuickActions
+                  v-if="proposedOpenAsks.length"
+                  :asks="proposedOpenAsks"
                 />
-                <span>Saved to {{ familiar.name }}'s memory</span>
               </div>
 
               <!-- The user cut this reply short. -->
@@ -229,9 +240,13 @@ import MessageParts from './MessageParts.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import SquadAskQuickActions from './squad/SquadAskQuickActions.vue'
 import SquadFeedbackBar from './squad/SquadFeedbackBar.vue'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
+import type { SquadDocEditTarget } from '@shared/familiar/squad'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
 
@@ -243,12 +258,14 @@ const props = defineProps<{
   familiar?: SquadRosterEntry | null
   /** True when this Familiar reply continues the previous Familiar item on the same model. */
   grouped?: boolean
-  /** True when this Familiar reply compiled a memory via `kleron_squad_remember`. */
-  memorySaved?: boolean
+  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply (FP5). */
+  editProposed?: SquadDocEditTarget
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
+const { hideFamiliarAvatars = false } = useChatEmbed()
+const showFamiliarGutter = computed(() => Boolean(props.familiar && !hideFamiliarAvatars))
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(
   () =>
@@ -269,7 +286,35 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 const backgroundTasksStore = useBackgroundTasksStore()
 const settingsStore = useSettingsStore()
+const squadStatus = useSquadStatusStore()
 const entranceClass = useMountEntrance()
+
+const proposedAskIds = computed(() => {
+  const ids = new Set<string>()
+  for (const part of props.msg.parts ?? []) {
+    if (part.type !== 'tool-result' || part.isError || typeof part.content !== 'string') continue
+    try {
+      const parsed = JSON.parse(part.content) as { askId?: unknown }
+      if (typeof parsed?.askId === 'string' && parsed.askId) ids.add(parsed.askId)
+    } catch {
+      // non-JSON tool result
+    }
+  }
+  return ids
+})
+
+const proposedOpenAsks = computed(() => {
+  if (!props.familiar || !props.editProposed || props.msg.streaming) return []
+  const famId = props.familiar.id
+  const docEdits = squadStatus.asks.filter(
+    (a) => a.ask.kind === 'doc-edit' && a.familiar?.id === famId
+  )
+  if (proposedAskIds.value.size > 0) {
+    return docEdits.filter((a) => proposedAskIds.value.has(a.id))
+  }
+  if (!isLastAssistantMessage.value) return []
+  return docEdits.filter((a) => a.ask.kind === 'doc-edit' && a.ask.target === props.editProposed)
+})
 
 // Retry belongs to the thread this message is rendered in — the panel that owns
 // it, not whichever conversation currently has focus.

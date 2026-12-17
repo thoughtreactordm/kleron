@@ -23,8 +23,12 @@ import type {
 } from '../../../shared/familiar/squad'
 import { BUILT_IN_FAMILIARS, builtInFile } from './builtIns'
 import { migrateBuiltInFamiliars } from './migrateBuiltIns'
+import { ABOUT_YOU_FILENAME, applyMarkdownEdit, type MarkdownDocEdit } from './aboutYou'
+import { atomicWriteFile } from '../../util/atomicWrite'
 import {
+  joinFamiliarFile,
   parseFamiliarFile,
+  splitFamiliarFile,
   withAgent,
   withAvatar,
   withEffort,
@@ -68,7 +72,9 @@ export class SquadRoster {
     if (!this.watcher) {
       this.watcher = chokidar.watch(this.dir, { ignoreInitial: true, depth: 0 })
       const onFile = (file: string): void => {
-        if (file.endsWith('.md')) this.reloadSoon()
+        if (file.endsWith('.md') && path.basename(file) !== ABOUT_YOU_FILENAME) {
+          this.reloadSoon()
+        }
       }
       this.watcher.on('add', onFile).on('change', onFile).on('unlink', onFile)
       // Edits made before the initial scan finishes would go unseen.
@@ -212,6 +218,46 @@ export class SquadRoster {
     return this.rewrite(id, (raw) => withEffort(raw, effort))
   }
 
+  /**
+   * Apply a body-only markdown edit to `id`'s playbook (`<id>.md`).
+   * Splits YAML frontmatter from body so frontmatter keys (`on`, `triggers`,
+   * `agent`, `effort`, `code`, etc.) can never be modified, validates with
+   * `parseFamiliarFile`, writes atomically, and reloads the roster.
+   */
+  async editPlaybook(id: FamiliarId, edit: MarkdownDocEdit): Promise<SquadSnapshot> {
+    const file = this.fileFor(id)
+    let raw: string
+    try {
+      raw = await fs.readFile(file, 'utf8')
+    } catch (err) {
+      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      throw err
+    }
+    const { head, body } = splitFamiliarFile(raw)
+    const { next: nextBody } = applyMarkdownEdit(body, edit, {
+      targetLabel: `${id}.md`,
+      drift: true
+    })
+    const next = joinFamiliarFile(head, nextBody)
+    const parsed = parseFamiliarFile(id, next)
+    if (!parsed.ok) throw new Error(`${id}.md wouldn't load after that: ${parsed.error}`)
+    await atomicWriteFile(file, next)
+    return this.reload()
+  }
+
+  /** Read the current markdown body of `id`'s playbook (excluding YAML frontmatter). */
+  async readPlaybookBody(id: FamiliarId): Promise<string> {
+    const file = this.fileFor(id)
+    let raw: string
+    try {
+      raw = await fs.readFile(file, 'utf8')
+    } catch (err) {
+      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      throw err
+    }
+    return splitFamiliarFile(raw).body
+  }
+
   /** The squad list's view (U7, U9): each Familiar marked built-in or not, and what can be restored. */
   list(): SquadList {
     const builtIn = new Set(BUILT_IN_FAMILIARS.map((b) => b.id))
@@ -225,8 +271,9 @@ export class SquadRoster {
     }
   }
 
-  /** The domain file of `id`. Throws on an id that would leave the folder. */
+  /** The domain file of `id`. Throws on an id that would leave the folder or collide with `you.md`. */
   fileFor(id: FamiliarId): string {
+    if (id === 'you') throw new Error(`'${id}' is reserved for ${ABOUT_YOU_FILENAME}`)
     const file = path.join(this.dir, `${id}.md`)
     if (path.dirname(file) !== this.dir) throw new Error(`'${id}' isn't a Familiar id`)
     return file
@@ -289,7 +336,9 @@ export class SquadRoster {
     const broken: BrokenFamiliar[] = []
     let names: string[] = []
     try {
-      names = (await fs.readdir(this.dir)).filter((n) => n.endsWith('.md') && !n.startsWith('.'))
+      names = (await fs.readdir(this.dir)).filter(
+        (n) => n.endsWith('.md') && !n.startsWith('.') && n !== ABOUT_YOU_FILENAME
+      )
     } catch (err) {
       if (!isMissing(err)) console.warn(`[squad] couldn't list ${this.dir}:`, err)
     }

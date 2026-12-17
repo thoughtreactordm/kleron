@@ -7,7 +7,6 @@
         :look="look"
         expression="failed"
         :size="24"
-        :badge="false"
       />
       <div class="rounded-lg bg-elevated px-3 py-2 text-sm text-default">
         {{ explanation }}

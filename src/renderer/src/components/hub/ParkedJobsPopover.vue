@@ -32,7 +32,6 @@
               :look="lookFor(job.familiar)"
               expression="idle"
               :size="20"
-              :badge="false"
               class="mt-0.5 shrink-0"
             />
             <div class="min-w-0 flex-1">

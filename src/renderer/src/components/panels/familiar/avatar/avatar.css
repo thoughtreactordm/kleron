@@ -12,13 +12,12 @@
 svg.fam {
   display: block;
   overflow: visible;
-  transform: perspective(260px) rotateY(calc(var(--lx) * 14deg)) rotateX(calc(var(--ly) * -11deg))
-    translate(calc(var(--lx) * 1.8px), calc(var(--ly) * 1.4px));
   transform-origin: center center;
 }
-svg.fam.badge {
-  /* Badge circle clips cleanly: keep tilt subtler so circle edges stay crisp. */
-  transform: perspective(220px) rotateY(calc(var(--lx) * 9deg)) rotateX(calc(var(--ly) * -7deg));
+/* 3D perspective tilt only on full portraits (>= 44px, non-badge): avoids Chromium 3D-layer raster blur at small sizes. */
+svg.fam:not(.badge):not(.flat) {
+  transform: perspective(260px) rotateY(calc(var(--lx) * 14deg)) rotateX(calc(var(--ly) * -11deg))
+    translate(calc(var(--lx) * 1.8px), calc(var(--ly) * 1.4px));
 }
 
 /* Semantic palette paint */
@@ -197,29 +196,42 @@ svg.fam .backdrop-pale {
 svg.fam .backdrop-dark {
   fill: #0b0d12; /* raw-colour-ok: avatar prototype */
 }
+svg.fam .backdrop-soft {
+  fill: color-mix(in srgb, var(--light) 38%, var(--ui-bg-elevated, var(--light)));
+}
+svg.fam .badge-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--line) 65%, var(--ui-border-accented, var(--line)));
+  stroke-width: 1px;
+  stroke-opacity: 0.72;
+}
+svg.fam.rim .badge-ring {
+  stroke: var(--line);
+  stroke-opacity: 0.85;
+}
 
-/* ── 2.5D Layer Parallax (driven by --lx, --ly from useAvatarGaze) ───────── */
-svg.fam .px-ears {
+/* ── 2.5D Layer Parallax (driven by --lx, --ly from useAvatarGaze; portraits >= 44px only) ── */
+svg.fam:not(.badge):not(.flat) .px-ears {
   transform: translate(calc(var(--lx) * -3px), calc(var(--ly) * -2.2px));
 }
-svg.fam .px-detail {
+svg.fam:not(.badge):not(.flat) .px-detail {
   transform: translate(calc(var(--lx) * 3.2px), calc(var(--ly) * 2.2px));
 }
-svg.fam .px-blush {
+svg.fam:not(.badge):not(.flat) .px-blush {
   transform: translate(calc(var(--lx) * 3.8px), calc(var(--ly) * 2.5px));
 }
-svg.fam .px-face {
+svg.fam:not(.badge):not(.flat) .px-face {
   transform: translate(calc(var(--lx) * 4.4px), calc(var(--ly) * 3px));
 }
-svg.fam .eye-track {
+svg.fam:not(.badge):not(.flat) .eye-track {
   transform: translate(calc(var(--lx) * 1.65px), calc(var(--ly) * 1.45px));
 }
-svg.fam .eye-persp-l {
+svg.fam:not(.badge):not(.flat) .eye-persp-l {
   transform-box: fill-box;
   transform-origin: center;
   transform: scaleX(calc(1 - var(--lx) * 0.055)) scaleY(calc(1 - var(--lx) * 0.02));
 }
-svg.fam .eye-persp-r {
+svg.fam:not(.badge):not(.flat) .eye-persp-r {
   transform-box: fill-box;
   transform-origin: center;
   transform: scaleX(calc(1 + var(--lx) * 0.055)) scaleY(calc(1 + var(--lx) * 0.02));

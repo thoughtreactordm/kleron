@@ -14,12 +14,31 @@
 // =============================================================================
 
 import { protocol, type Session } from 'electron'
-import { ARTIFACT_SCHEME } from '../../../shared/artifacts'
+import { ARTIFACT_ID_PATTERN, ARTIFACT_SCHEME } from '../../../shared/artifacts'
 import {
   artifactStoreService,
   parseVersionRef,
   type ArtifactStoreService
 } from './ArtifactStoreService'
+
+/** Additional artifact stores consulted when the primary store misses (e.g. Familiar personal libraries). */
+let extraStoresProvider: (() => ArtifactStoreService[]) | null = null
+
+export function setExtraArtifactStoresProvider(
+  provider: (() => ArtifactStoreService[]) | null
+): void {
+  extraStoresProvider = provider
+}
+
+export function getExtraArtifactStores(): ArtifactStoreService[] {
+  if (!extraStoresProvider) return []
+  try {
+    return extraStoresProvider()
+  } catch (err) {
+    console.warn('[squad] resolving personal artifact stores failed:', err)
+    return []
+  }
+}
 
 /**
  * Declare the scheme as privileged. MUST run before `app.whenReady()` —
@@ -72,18 +91,29 @@ export function serveArtifactRequest(
   }
 
   const id = parsed.hostname
+  if (!ARTIFACT_ID_PATTERN.test(id)) return text(400, 'Invalid artifact id')
+
   const segments = parsed.pathname.split('/').filter(Boolean)
   if (segments.length > 1) return text(404, 'Not found')
 
   const ref = parseVersionRef(segments[0])
   if (ref === null) return text(400, 'Malformed artifact version')
 
-  let found: ReturnType<ArtifactStoreService['readVersionBytes']>
+  let found: ReturnType<ArtifactStoreService['readVersionBytes']> = null
   try {
     found = store.readVersionBytes(id, ref)
   } catch {
-    // Invalid / traversing id, or no project open.
-    return text(400, 'Invalid artifact id')
+    // No project open in the primary store: fall through to extra stores (e.g. personal library).
+  }
+  if (!found) {
+    for (const extra of getExtraArtifactStores()) {
+      try {
+        found = extra.readVersionBytes(id, ref)
+        if (found) break
+      } catch {
+        // Unreadable extra store: keep checking remaining candidates.
+      }
+    }
   }
   if (!found) return text(404, 'Not found')
 

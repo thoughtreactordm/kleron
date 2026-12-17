@@ -200,16 +200,18 @@ export function describeLiveToolActivity(
       text: familiar ? 'Running project checks and tests…' : 'Running project checks…'
     }
   }
-  if (lower.includes('kleron_squad_remember')) {
+  if (lower.includes('kleron_squad_propose_edit')) {
+    const target = typeof input?.target === 'string' ? input.target.trim().toLowerCase() : ''
+    const isYou = target === 'you'
     return {
-      icon: 'i-lucide-sparkles',
-      text: familiar ? 'Saving a note to memory…' : 'Saving memory note…'
-    }
-  }
-  if (lower.includes('kleron_squad_recall')) {
-    return {
-      icon: 'i-lucide-book-open',
-      text: familiar ? 'Checking my memory notes…' : 'Checking memory notes…'
+      icon: 'i-lucide-file-pen-line',
+      text: isYou
+        ? familiar
+          ? 'Proposing an update to About you…'
+          : 'Proposing About you update…'
+        : familiar
+          ? 'Proposing a playbook edit…'
+          : 'Proposing playbook edit…'
     }
   }
   if (lower.includes('kleron_task_in_review')) {

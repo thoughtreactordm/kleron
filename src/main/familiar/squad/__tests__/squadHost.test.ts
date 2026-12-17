@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'fs/promises'
+import { mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
@@ -42,8 +42,9 @@ import {
   formatCiDigest,
   parsePrViewOutput
 } from '../squadReviews'
-import { SquadMemory } from '../SquadMemory'
-import { MEMORY_BRIEF_CHARS, jobPrompt } from '../jobBrief'
+import { ABOUT_YOU_MAX_CHARS, SquadAboutYou } from '../aboutYou'
+import { SquadRoster } from '../SquadRoster'
+import { jobPrompt } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
 import type { LandResult } from '../landJob'
 
@@ -134,8 +135,10 @@ interface Harness {
   cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
   /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
   cardUpdateError?: Error
-  /** The squad's memory; unset, the host has none. */
-  memory?: SquadMemory
+  /** Shared owner preferences (`you.md`); unset, the host has none. */
+  aboutYou?: SquadAboutYou
+  /** Playbook editor bridge (`SquadRoster`); unset, the host has none. */
+  playbooks?: SquadRoster
   /** Why automatic runs skip SPACE; unset, they run there. */
   skip?: FamiliarsSkip | null
   make(): SquadHost
@@ -248,7 +251,8 @@ function harness(db = openDb()): Harness {
         },
         ...(self.prCiDigest ? { prCiDigest: self.prCiDigest } : {}),
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
-        ...(self.memory ? { memory: self.memory } : {}),
+        ...(self.aboutYou ? { aboutYou: self.aboutYou } : {}),
+        ...(self.playbooks ? { playbooks: self.playbooks } : {}),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -1403,191 +1407,166 @@ describe('local Checks & GitHub Actions CI bounce-back (WS52-6, SH10, SH11)', ()
   })
 })
 
-describe('memory (WS37-19)', () => {
+describe('shared you.md & doc-edit proposals (WS60-7, FP5)', () => {
   let dir: string
+  let roster: SquadRoster
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'squad-host-memory-'))
-    h.memory = new SquadMemory(dir, () => clock)
+    dir = await mkdtemp(join(tmpdir(), 'squad-host-about-you-'))
+    roster = new SquadRoster(dir)
+    await writeFile(
+      join(dir, 'pip.md'),
+      [
+        '---',
+        'id: pip',
+        'name: Pip',
+        'avatar: { species: frog, color: orange }',
+        'outcome: Pip keeps things moving.',
+        'on: true',
+        'triggers: [agent-todo]',
+        'agent: null',
+        '---',
+        '',
+        '## Rules',
+        '',
+        '- Run tests before pushing.',
+        ''
+      ].join('\n')
+    )
+    await roster.reload()
+    h.aboutYou = new SquadAboutYou(dir)
+    h.playbooks = roster
     h.host = h.make()
   })
   afterEach(async () => {
+    roster.stop()
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('a job remembers a note, recalls it, and sees usedAt move', async () => {
-    const j = await queue()
-    const out = await h.host.remember(j.id, {
-      op: 'add',
-      scope: 'familiar',
-      type: 'lesson',
-      summary: 'Run the squad tests before lint',
-      body: 'They catch the SQL drift.'
-    })
-    if (!('landed' in out)) throw new Error('expected the note to land')
-    expect(out.landed.usedAt).toBeUndefined()
-
-    clock += 60_000
-    const recalled = await h.host.recall(j.id, [out.landed.id])
-    expect(recalled.entries).toEqual([{ ...out.landed, usedAt: clock }])
-    expect((await h.memory!.list())[0].usedAt).toBe(clock)
-    expect(h.host.asks()).toEqual([])
-  })
-
-  it('an "about you" write lands only when you accept its ask', async () => {
-    const j = await queue()
-    const out = await h.host.remember(j.id, {
-      op: 'add',
-      scope: 'you',
-      type: 'preference',
-      summary: 'Prefers short PR descriptions'
-    })
-    if (!('asked' in out)) throw new Error('expected an ask')
-    expect(out.asked).toMatchObject({
-      familiar: 'pip',
-      state: 'open',
-      ask: { kind: 'memory', op: 'add', entry: { scope: { kind: 'you' } } }
-    })
-    expect(await h.memory!.list()).toEqual([])
-
-    await h.host.actOnAsk(out.asked.id, 'do')
-    expect(await h.memory!.list()).toEqual([out.entry])
-
-    // Retiring it asks again; dismissing keeps it.
-    const retire = await h.host.remember(j.id, { op: 'retire', id: out.entry.id })
-    if (!('asked' in retire)) throw new Error('expected an ask')
-    await h.host.actOnAsk(retire.asked.id, 'dismiss')
-    expect(await h.memory!.list()).toHaveLength(1)
-  })
-
-  it('a Hub job names the space its space note is about, as a thread does (U34)', async () => {
-    const j = await h.host.startJob({
-      familiar: 'orin',
-      spaceId: HUB_JOB_SPACE,
-      schedule: {
-        trigger: { schedule: 'weekdays 08:00', section: 'Morning pass' },
-        slot: Date.parse('2026-11-23T08:00:00Z')
-      }
-    })
-    const note = {
-      op: 'add',
-      scope: 'space',
-      type: 'preference',
-      summary: 'PRs go to the public repo'
-    } as const
-    await expect(h.host.remember(j.id, note)).rejects.toThrow(/needs its space/)
-    const out = await h.host.remember(j.id, note, SPACE.id)
-    if (!('landed' in out)) throw new Error('expected the note to land')
-    expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
-
-    // A space job's notes stay about its own space, whatever it passes.
-    const own = await queue()
-    const mine = await h.host.remember(own.id, { ...note, summary: 'Mine' }, 'elsewhere')
-    if (!('landed' in mine)) throw new Error('expected the note to land')
-    expect(mine.landed.scope).toEqual({ kind: 'space', spaceId: own.spaceId })
-  })
-
-  it("a thread's space note reaches the next job's brief, before the job's rules (U25, U28)", async () => {
-    const out = await h.host.threadRemember('pip', SPACE.id, {
-      op: 'add',
-      scope: 'space',
-      type: 'preference',
-      summary: 'Always use pnpm here'
-    })
-    if (!('landed' in out)) throw new Error('expected the note to land')
-    expect(out.landed.scope).toEqual({ kind: 'space', spaceId: SPACE.id })
-    expect(h.host.threadMemory('pip').map((e) => e.id)).toEqual([out.landed.id])
-
+  it('injects ## About you into job briefs and omits ## Memory and ## Before you finish', async () => {
+    await writeFile(join(dir, 'you.md'), '# About you\n\n- Keep PR descriptions under 5 lines.\n')
     const j = await queue()
     const prompt = h.dispatched[0].prompt
-    const line = `- ${out.landed.id} · preference · Always use pnpm here`
-    expect(prompt).toContain('## Memory')
-    expect(prompt).toContain(line)
-    expect(prompt.indexOf(line)).toBeLessThan(prompt.indexOf('## How this job runs'))
-    expect(prompt).toContain('kleron_squad_recall')
-    expect(prompt).toContain('## Before you finish')
-    // The job chat's brief is what it ran on.
+    expect(prompt).toContain('## About you')
+    expect(prompt).toContain('- Keep PR descriptions under 5 lines.')
+    expect(prompt.indexOf('## About you')).toBeLessThan(prompt.indexOf('## How this job runs'))
+    expect(prompt).not.toContain('## Memory')
+    expect(prompt).not.toContain('## Before you finish')
+    expect(prompt).not.toContain('kleron_squad_recall')
+    expect(prompt).not.toContain('kleron_squad_remember')
     expect(j.brief).toBe(prompt)
   })
 
-  it('the nudge lists its own notes unused for 20 of its jobs, counted by jobs (U26)', async () => {
-    const stale = await h.host.threadRemember('pip', null, {
-      op: 'add',
-      scope: 'familiar',
-      type: 'fact',
-      summary: 'The old CI runner'
-    })
-    const fresh = await h.host.threadRemember('pip', null, {
-      op: 'add',
-      scope: 'familiar',
-      type: 'fact',
-      summary: 'The new CI runner'
-    })
-    if (!('landed' in stale) || !('landed' in fresh)) throw new Error('expected notes')
-    clock += 1_000
-    // 20 of Pip's jobs ran since; the fresh one was recalled after the first of them.
-    for (let i = 0; i < 20; i++) {
-      h.store.insertJob({
-        id: `past-${i}`,
-        familiar: 'pip',
-        spaceId: SPACE.id,
-        trigger: 'message',
-        title: `Past job ${i}`,
-        brief: '# Job brief',
-        branch: `pip/past-${i}`,
-        worktree: null,
-        chatId: null,
-        state: 'done',
-        costUsd: 0,
-        costBaseUsd: 0,
-        paid: false,
-        tries: 0,
-        verifyTries: 0,
-        createdAt: clock + i,
-        startedAt: clock + i
-      })
-      if (i === 0) {
-        clock += 10
-        await h.host.threadRecall('pip', [fresh.landed.id])
-      }
-    }
-    clock += 1_000
+  it('omits ## About you when you.md is missing or starter-only', async () => {
+    const first = await queue()
+    expect(h.dispatched[0].prompt).not.toContain('## About you')
+    await h.host.stopJob(first.id)
+
+    await h.aboutYou!.ensureFile()
     await queue()
-    const nudge = h.dispatched[0].prompt.split('## Before you finish')[1]
-    expect(nudge).toContain(`${stale.landed.id} · fact · The old CI runner`)
-    expect(nudge).not.toContain(fresh.landed.id)
-    expect(nudge).toContain("don't ask")
-    expect(h.host.asks()).toEqual([])
+    expect(h.dispatched[1].prompt).not.toContain('## About you')
   })
 
-  it('cuts the Memory section at about 1.5k tokens, and counts the rest', async () => {
-    for (let i = 0; i < 40; i++) {
-      await h.host.threadRemember('pip', null, {
-        op: 'add',
-        scope: 'familiar',
-        type: 'lesson',
-        summary: `Lesson ${i}: ${'x'.repeat(200)}`
-      })
-      clock += 1
-    }
+  it('caps ## About you at ABOUT_YOU_MAX_CHARS with a clean truncation notice', async () => {
+    const big = `# About you\n\n${Array.from({ length: 120 }, (_, i) => `- Preference ${i}: ${'x'.repeat(50)}`).join('\n')}\n`
+    await writeFile(join(dir, 'you.md'), big)
     await queue()
     const prompt = h.dispatched[0].prompt
     const section = prompt.slice(
-      prompt.indexOf('## Memory'),
+      prompt.indexOf('## About you'),
       prompt.indexOf('## How this job runs')
     )
-    const listed = section.split('\n').filter((l) => l.startsWith('- ')).length
-    expect(listed).toBeGreaterThan(20)
-    expect(listed).toBeLessThan(40)
-    expect(section).toContain(`${40 - listed} more notes match but didn't fit here.`)
-    expect(section.length).toBeLessThan(MEMORY_BRIEF_CHARS + 1_000)
+    expect(section).toContain(`truncated at ${ABOUT_YOU_MAX_CHARS} chars`)
+    expect(section.length).toBeLessThanOrEqual(ABOUT_YOU_MAX_CHARS + 40)
   })
 
-  it('says memory is off without a store', async () => {
-    h.memory = undefined
+  it('proposes approval-gated you.md and playbook edits and applies on accept', async () => {
+    const j = await queue()
+    const youAsk = await h.host.proposeDocEdit(j.id, {
+      target: 'you',
+      op: 'append',
+      summary: 'Prefer short PR descriptions',
+      content: '- Prefer short PR descriptions'
+    })
+    expect(youAsk).toMatchObject({
+      familiar: 'pip',
+      state: 'open',
+      ask: {
+        kind: 'doc-edit',
+        target: 'you',
+        op: 'append',
+        summary: 'Prefer short PR descriptions',
+        after: '- Prefer short PR descriptions'
+      }
+    })
+    expect(await h.aboutYou!.read()).toBe('')
+
+    await h.host.actOnAsk(youAsk.id, 'do')
+    expect(await h.aboutYou!.read()).toContain('- Prefer short PR descriptions')
+
+    // Playbook edit from thread: replace a rule, apply on accept, never touches frontmatter.
+    const pbAsk = await h.host.threadProposeDocEdit('pip', {
+      target: 'playbook',
+      op: 'replace',
+      summary: 'Run lint and tests before pushing',
+      find: '- Run tests before pushing.',
+      content: '- Run lint and tests before pushing.'
+    })
+    expect(pbAsk.ask).toMatchObject({
+      kind: 'doc-edit',
+      target: 'playbook',
+      op: 'replace',
+      before: '- Run tests before pushing.',
+      after: '- Run lint and tests before pushing.'
+    })
+
+    await h.host.actOnAsk(pbAsk.id, 'do')
+    const pip = roster.squad.familiars.find((f) => f.id === 'pip')!
+    expect(pip.playbook).toContain('- Run lint and tests before pushing.')
+    expect(pip.on).toBe(true)
+    expect(pip.triggers).toEqual(['agent-todo'])
+  })
+
+  it('fails cleanly on drift when the file changed before accept', async () => {
+    const ask = await h.host.threadProposeDocEdit('pip', {
+      target: 'playbook',
+      op: 'replace',
+      summary: 'Update test rule',
+      find: '- Run tests before pushing.',
+      content: '- Run vitest before pushing.'
+    })
+    // Simulate hand edit after proposal was filed.
+    await roster.editPlaybook('pip', {
+      op: 'replace',
+      find: '- Run tests before pushing.',
+      content: '- Run full checks before pushing.'
+    })
+    await expect(h.host.actOnAsk(ask.id, 'do')).rejects.toThrow(/changed since this proposal/i)
+    // Ask stays open with the drift error recorded.
+    expect(h.host.asks()[0].error).toMatch(/changed since this proposal/i)
+  })
+
+  it('reports when aboutYou or playbooks backend is unavailable', async () => {
+    h.aboutYou = undefined
+    h.playbooks = undefined
     h.host = h.make()
     const j = await queue()
-    await expect(h.host.recall(j.id, ['x'])).rejects.toThrow(/memory isn't open/)
+    await expect(
+      h.host.proposeDocEdit(j.id, {
+        target: 'you',
+        op: 'append',
+        summary: 'Pref',
+        content: '- Pref'
+      })
+    ).rejects.toThrow(/About you file isn't open/)
+    await expect(
+      h.host.proposeDocEdit(j.id, {
+        target: 'playbook',
+        op: 'append',
+        summary: 'Rule',
+        content: '- Rule'
+      })
+    ).rejects.toThrow(/playbook editor isn't open/)
   })
 })
 

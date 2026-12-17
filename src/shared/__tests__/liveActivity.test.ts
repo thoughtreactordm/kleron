@@ -85,9 +85,18 @@ describe('describeLiveToolActivity (Familiar re-export)', () => {
     expect(
       describeFamiliarLiveToolActivity({
         type: 'agent:tool-use',
-        toolName: 'kleron_squad_remember'
+        toolName: 'kleron_squad_propose_edit',
+        toolInput: { target: 'playbook' }
       })?.text
-    ).toBe('Saving a note to memory…')
+    ).toBe('Proposing a playbook edit…')
+
+    expect(
+      describeFamiliarLiveToolActivity({
+        type: 'agent:tool-use',
+        toolName: 'kleron_squad_propose_edit',
+        toolInput: { target: 'you' }
+      })?.text
+    ).toBe('Proposing an update to About you…')
   })
 
   it('returns null for non-tool events without toolName', () => {
