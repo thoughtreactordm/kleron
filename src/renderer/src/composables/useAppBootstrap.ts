@@ -12,7 +12,7 @@ import { pathBasename, sameLocalPath } from '@shared/platform'
 import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
-import { diagEvent } from '@renderer/diagnostics/install'
+import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
@@ -317,24 +317,34 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
 
     // Settings first: the startup project open below goes through the experience
     // mode gate (WS24-5), which reads `experience.mode`.
+    // WS31-10: named spans around the startup suspects, for perf correlation.
+    const endSettingsSpan = startStartupSpan('settings.hydrate')
     await settingsStore.hydrate()
+    endSettingsSpan()
     const settingsMs = elapsed()
 
     // The spaces main brought back from the last quit (WS35-18, H26). On a
     // failure the app boots to the Hub with whatever did come back.
+    const endSpacesSpan = startStartupSpan('spaces.restore')
     try {
       await store.restoreLiveSpaces()
     } catch (err) {
       notifyError({ title: "Couldn't reopen your spaces", error: err })
     }
+    endSpacesSpan()
 
     const spacesMs = elapsed()
     const spaceId = shownSpaceId.value
+    const endGridSpan =
+      window.api.diagnosticsEnabled && spaceId ? startStartupSpan('dock.grid-restore') : null
     initStdoutParser()
+    const endLayoutSpan = startStartupSpan('layout.hydrate')
     await Promise.all([wellbeingStore.hydrate(), layoutStore.hydrate()])
+    endLayoutSpan()
     const layoutMs = elapsed()
 
     // Let the saved chat's database reads overlap the visible panel imports.
+    const endChatSpan = startStartupSpan('chat.init')
     const chatReady = inAppContext(() =>
       chatStore.init().then(elapsed, (error) => {
         notifyError({
@@ -421,9 +431,26 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     )
     unsubscribers.push(() => window.cancelIdleCallback(probe))
 
+    if (chatReady) {
+      void chatReady.then(
+        () => endChatSpan(),
+        () => endChatSpan()
+      )
+    }
     // Measure the asynchronous finishes without gating the splash on either one.
     if (window.api.diagnosticsEnabled) {
-      const gridReady = spaceId ? layoutStore.whenGridRestored(spaceId).then(elapsed) : null
+      const gridReady = spaceId
+        ? layoutStore.whenGridRestored(spaceId).then(
+            () => {
+              endGridSpan?.()
+              return elapsed()
+            },
+            () => {
+              endGridSpan?.()
+              return elapsed()
+            }
+          )
+        : null
       const [chatMs, gridMs] = await Promise.all([chatReady, gridReady])
       diagEvent('perf:startup', 'renderer startup milestones', {
         timeOrigin: Math.round(performance.timeOrigin),

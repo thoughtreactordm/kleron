@@ -27,7 +27,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse
 } from '@agentclientprotocol/sdk'
-import type { PermissionHandler, ToolGate } from '../../../shared/permissions'
+import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../../../shared/permissions'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AcpExit, AcpProcess } from './acpProcess'
 import type { AcpEvent, AcpMcpFallbackResult } from './events'
@@ -115,6 +115,14 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
   onSessionOpened?(ctx: AcpLinkContext<P>, result: unknown): void
   /** A `session/load` replay the agent marks as such. Unmarked replay is caught regardless. */
   isReplay?(update: SessionNotification['update']): boolean
+  /**
+   * Map Kleron's composer mode onto this profile's ACP mode, replacing the
+   * shared `acceptEdits`/`bypassPermissions` → `auto` collapse when the
+   * brand's auto mode grants more than the composer name promises (WS31-4,
+   * Muse only). Receives whether auto-permission is allowed at all, so the
+   * global setting keeps its meaning. Absent: the shared mapping.
+   */
+  modeFor?(mode: ClaudePermissionMode, allowAuto: boolean): AcpPermissionMode
   /** The config the session should run with, in the order to set it. */
   configFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]>
   /** The Kleron model ids this session offers, or undefined before it says. */
@@ -151,6 +159,14 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    * rejected (agy, WS40-8). The chat then says so instead of looking stalled.
    */
   rejectionEndsTurn?: boolean
+  /**
+   * Shown once per opened session as an `agent:warning` when a Kleron MCP
+   * bridge was declared for it but this agent is known not to consume ACP
+   * `mcpServers` declarations (Muse, WS31-19: live probe saw zero connection
+   * attempts). Absent: no notice (the agent consumes the declaration, or
+   * there is nothing to declare).
+   */
+  mcpDeclaredNotice?: string
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {

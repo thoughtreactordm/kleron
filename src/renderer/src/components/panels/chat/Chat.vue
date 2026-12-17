@@ -389,7 +389,7 @@
             <div class="py-1">
               <button
                 v-for="(cmd, idx) in slashMenu.filtered.value"
-                :key="cmd.name"
+                :key="`${cmd.source ?? 'native'}:${cmd.name}`"
                 :ref="
                   (el) => {
                     if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
@@ -687,6 +687,12 @@
   </div>
 </template>
 
+<script lang="ts">
+// WS31-10: record `chat.mount` only once during initial startup so later chat
+// panel mounts do not evict cold-startup spans from the 32-entry ring buffer.
+let firstChatMountSpanRecorded = false
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
@@ -730,6 +736,7 @@ import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { startStartupSpan } from '@renderer/diagnostics/install'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatRolodex from '@renderer/components/chat/ChatRolodex.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
@@ -764,6 +771,12 @@ const props = defineProps<{
   conversationId?: string | null
   showSidebar?: boolean
 }>()
+
+// WS31-10: setup → mounted duration, so startup perf bursts can attribute
+// time to a chat transcript's first mount (recorded once per app boot).
+const endMountSpan = firstChatMountSpanRecorded
+  ? null
+  : ((firstChatMountSpanRecorded = true), startStartupSpan('chat.mount'))
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
@@ -1177,7 +1190,19 @@ const {
   fileDisplayName,
   fileDisplayDir,
   onTypeaheadKeydown
-} = useChatTypeaheads({ input, projectFiles, familiars: mentionFamiliars })
+} = useChatTypeaheads({
+  input,
+  projectFiles,
+  familiars: mentionFamiliars,
+  agentCommands: computed(() =>
+    chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
+      name: command.name,
+      description: command.description,
+      ...(command.hint ? { argumentHint: command.hint } : {}),
+      source: 'agent'
+    }))
+  )
+})
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })
@@ -1308,6 +1333,7 @@ watch(
 )
 
 onMounted(() => {
+  endMountSpan?.({ conversationId: props.conversationId ?? null })
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {

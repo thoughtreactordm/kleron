@@ -23,6 +23,7 @@ export const PROVIDER_BRANDS: readonly ProviderBrandDef[] = [
   { brand: 'cursor', name: 'Cursor', access: 'Cursor Agent CLI', group: 'cli' },
   { brand: 'antigravity', name: 'Antigravity', access: 'Antigravity CLI (agy)', group: 'cli' },
   { brand: 'kiro', name: 'Kiro', access: 'Kiro CLI', group: 'cli' },
+  { brand: 'muse', name: 'Muse', access: 'Muse CLI', group: 'cli' },
   { brand: 'openrouter', name: 'OpenRouter', access: 'API key', group: 'gateway' },
   { brand: 'vercel-gateway', name: 'Vercel AI Gateway', access: 'API key', group: 'gateway' },
   { brand: 'ollama', name: 'Ollama', access: 'Local server', group: 'local', linksTo: 'ollama' }

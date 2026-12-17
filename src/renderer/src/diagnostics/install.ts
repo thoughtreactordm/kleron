@@ -216,7 +216,63 @@ function longTaskContext(): Record<string, unknown> {
     hidden: document.visibilityState === 'hidden',
     // Page size: layout and style cost scale with it (sampled once per report).
     domElements: document.getElementsByTagName('*').length,
+    // WS31-10: recent startup spans, so a long-task/long-frame burst can be
+    // correlated with the milestone running at its `atMs` offsets.
+    startupSpans: startupSpanLog.slice(-8),
     ...runProbes()
+  }
+}
+
+// ── Startup spans (WS31-10) ──────────────────────────────────────────────────
+// Named durations for the startup suspects (worktree hydrate, chat mount,
+// dock restore, settings/layout/chat init). Long tasks carry no attribution
+// of their own, so these spans are the correlation record: each perf burst
+// report includes the recent spans, and a span of 50 ms or more (the long-task
+// threshold) also reports itself as `perf:startup-span`.
+
+export interface StartupSpan {
+  label: string
+  /** `performance.now()` offset of the span start. */
+  startMs: number
+  durationMs: number
+}
+
+const MAX_STARTUP_SPANS = 32
+/** Spans at or above the browser's long-task threshold report themselves. */
+const STARTUP_SPAN_REPORT_MS = 50
+const startupSpanLog: StartupSpan[] = []
+
+/** The startup spans recorded so far, oldest first. */
+export function startupSpans(): readonly StartupSpan[] {
+  return startupSpanLog
+}
+
+/**
+ * Start a named startup span; call the returned function to end it (extra
+ * data rides the self-report). Ending twice records once.
+ */
+export function startStartupSpan(label: string): (data?: Record<string, unknown>) => void {
+  const start = performance.now()
+  let ended = false
+  return (data) => {
+    if (ended) return
+    ended = true
+    const durationMs = performance.now() - start
+    startupSpanLog.push({
+      label,
+      startMs: Math.round(start),
+      durationMs: Math.round(durationMs)
+    })
+    if (startupSpanLog.length > MAX_STARTUP_SPANS) {
+      startupSpanLog.splice(0, startupSpanLog.length - MAX_STARTUP_SPANS)
+    }
+    if (durationMs >= STARTUP_SPAN_REPORT_MS) {
+      diagEvent('perf:startup-span', label, {
+        atMs: Math.round(start),
+        ms: Math.round(durationMs),
+        ...data
+      })
+    }
   }
 }
 

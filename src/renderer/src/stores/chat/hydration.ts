@@ -21,6 +21,7 @@ export function createHydration(c: HydrationContext) {
     _currentConvId,
     _hubConvId,
     agentActivity,
+    agentCommands,
     convStates,
     conversationTasks,
     ensureConvState,
@@ -92,6 +93,7 @@ export function createHydration(c: HydrationContext) {
       convStates.delete(key)
       useContextCardsStore().dropTray(key)
       agentActivity.delete(key)
+      agentCommands.delete(key)
       conversationTasks.delete(key)
       skillSuggestionsByConv.delete(key)
       // Retained subagent history is the heavy part. `dropConversation` also
@@ -149,6 +151,34 @@ export function createHydration(c: HydrationContext) {
 
   function persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
     return trackPersist(msg.id, writeMessage(conversationId, msg))
+  }
+
+  /**
+   * Persist an in-place update to an already-created message (e.g. a late
+   * background tool result landing after turn end). Chains behind any in-flight
+   * insert for the same message id so the row exists before UPDATE runs, and
+   * updates `updatedAt` / `lastMessagePreview` without bumping `messageCount`.
+   */
+  function persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean> {
+    const prev = inflightPersist.get(msg.id)
+    const run = async (): Promise<boolean> => {
+      if (prev) {
+        await prev.catch(() => {
+          // Prior insert failure is already reported by its own chain.
+        })
+      }
+      if (isExecutorSessionId(conversationId)) return true
+      const rawMsg = toRaw(msg)
+      const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
+      const res = await runConvWrite(conversationId, 'Updating message', () =>
+        window.api.chatUpdateMessage(conversationId, rawMsg.id, rawMsg.content, rawParts)
+      )
+      if (res === null) return false
+      const summary = summaryOf(conversationId)
+      if (summary) summary.updatedAt = Date.now()
+      return true
+    }
+    return trackPersist(msg.id, run())
   }
 
   async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
@@ -431,6 +461,7 @@ export function createHydration(c: HydrationContext) {
     inflightPersist,
     trackPersist,
     persistMessage,
+    persistMessageUpdate,
     writeMessage,
     messageWindowSize,
     settleWritesFor,

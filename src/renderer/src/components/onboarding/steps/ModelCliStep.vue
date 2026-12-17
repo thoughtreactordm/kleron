@@ -228,7 +228,8 @@ const brands = computed<BrandRow[]>(() => {
     { key: 'claude', icon: 'simple-icons:claude' },
     { key: 'openai', icon: 'simple-icons:openai' },
     { key: 'cursor', icon: 'simple-icons:cursor' },
-    { key: 'kiro', icon: AGENT_BRAND_ICONS.kiro }
+    { key: 'kiro', icon: AGENT_BRAND_ICONS.kiro },
+    { key: 'muse', icon: AGENT_BRAND_ICONS.muse }
   ]
   const rows: BrandRow[] = cliBrands.map(({ key, icon }) => {
     const cap = BRAND_CAPABILITY[key]

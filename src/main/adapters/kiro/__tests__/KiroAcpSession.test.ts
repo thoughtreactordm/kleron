@@ -1280,6 +1280,33 @@ describe('KiroAcpSession model and effort', () => {
     expect(reported.length).toBeGreaterThanOrEqual(3)
   })
 
+  it('warns and logs exactly once for a stale model across repeated syncs (WS31-18)', async () => {
+    const h = (current = harness([
+      {
+        fixture: withConfigSteps(loadFixture('concurrent-a'), [
+          ['model', 'auto'],
+          ['autopilot', 'off']
+        ])
+      }
+    ]))
+    await h.session.start({ conversationId: 'k', cwd: '/tmp/k', model: 'retired-model' })
+    // Repeated config syncs must not re-log or re-warn (generic recoverStaleModel).
+    h.session.setPermissionMode('k', 'plan')
+    h.session.setPermissionMode('k', 'default')
+    h.session.sendUser('k', 'hi')
+    await until(() => turnEnds(h, 'k') === 1)
+
+    const warnings = h.events.filter((e) => e.type === 'agent:warning')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.message).toMatch(/no longer offers the model "retired-model"/)
+    expect(h.logs.filter((l) => l.event === 'model-unavailable')).toEqual([
+      expect.objectContaining({
+        conversationId: 'k',
+        meta: { model: 'retired-model', fallback: 'auto' }
+      })
+    ])
+  })
+
   it('applies an advertised model without a warning', async () => {
     const h = (current = harness([
       {

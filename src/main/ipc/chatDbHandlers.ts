@@ -7,6 +7,7 @@ import {
   deleteConversation,
   pruneConversations,
   createMessage,
+  updateMessage,
   getMessagesByConversation,
   deleteMessage,
   searchMessages,
@@ -129,6 +130,28 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
       const projectKey = projectFor(conversationId)
       if (!projectKey) return dropped('addMessage', conversationId)
       return createMessage(projectKey, conversationId, input)
+    }
+  )
+
+  handleIpc(
+    'chat:updateMessage',
+    (
+      _event,
+      {
+        conversationId,
+        id,
+        content,
+        parts
+      }: {
+        conversationId: string
+        id: string
+        content: string
+        parts?: CreateMessageInput['parts']
+      }
+    ) => {
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('updateMessage', conversationId)
+      return updateMessage(projectKey, conversationId, { id, content, parts })
     }
   )
 

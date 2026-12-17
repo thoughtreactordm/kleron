@@ -25,7 +25,8 @@ export const AGENT_BRAND_LABELS: Record<AgentBrand, string> = {
   'vercel-gateway': 'Vercel AI Gateway',
   kimi: 'Kimi',
   antigravity: 'Google',
-  kiro: 'Kiro'
+  kiro: 'Kiro',
+  muse: 'Muse'
 }
 
 /** Brand glyph, for surfaces that show an icon next to the group heading. */
@@ -39,7 +40,9 @@ export const AGENT_BRAND_ICONS: Record<AgentBrand, string> = {
   kimi: 'i-lucide-bot',
   antigravity: 'simple-icons:google',
   // simple-icons has no Kiro glyph; the ghost is Kiro's mascot.
-  kiro: 'i-lucide-ghost'
+  kiro: 'i-lucide-ghost',
+  // simple-icons has no Muse glyph either.
+  muse: 'i-lucide-sparkles'
 }
 
 /** Label for a brand key that may not be a known {@link AgentBrand} (e.g. `'other'`). */

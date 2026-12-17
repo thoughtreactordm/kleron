@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isReactive } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
@@ -516,5 +517,207 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       'Stack?': 'Vue 3'
     })
     expect(needsResume).toBe(false)
+  })
+
+  it('appends a late tool result into the completed launching message (WS31-13)', async () => {
+    const convId = 'conv-A'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
+
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'sess-1' }))
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', term, {
+        toolName: 'workflow',
+        callId: 'run-1',
+        message: 'Workflow trivial-return-one'
+      })
+    )
+    await flushFrame()
+    // Launching turn ends with the background call unsettled: the message
+    // completes (and freezes) with a dangling tool-use.
+    h.emitParserEvent(streamEvent('turn:end', term, {}))
+    await flushFrame()
+    const launched = chat.messages.find((m) => m.id === msgId)!
+    expect(launched.streaming).toBe(false)
+    expect(launched.parts?.map((p) => p.type)).toEqual(['tool-use'])
+
+    // The run's terminal update arrives out-of-turn: no streaming message
+    // exists, but the result belongs to the launching card by callId.
+    h.emitParserEvent(
+      streamEvent('agent:tool-result', term, { callId: 'run-1', content: 'late outcome' })
+    )
+    await flushFrame()
+
+    const settled = chat.messages.find((m) => m.id === msgId)!
+    expect(settled.streaming).toBe(false)
+    expect(settled.parts?.map((p) => p.type)).toEqual(['tool-use', 'tool-result'])
+    expect((settled.parts![1] as { content: string }).content).toBe('late outcome')
+    // Still exactly one message — no orphan bubble was created.
+    expect(chat.messages.filter((m) => m.id === msgId)).toHaveLength(1)
+  })
+
+  it('regression: ignores trailing reasoning after turn:end and stopCurrentTurn', async () => {
+    const convId = 'conv-A'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'sess-1' }))
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'launching' }))
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', term, {}))
+    await flushFrame()
+
+    // Should not create a new message
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'late trailing text' }))
+    await flushFrame()
+    expect(chat.messages).toHaveLength(1)
+    expect(chat.isStreaming).toBe(false)
+
+    // Start a new turn and stop it
+    chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
+    chat.stopCurrentTurn(convId)
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'trailing after stop' }))
+    await flushFrame()
+
+    // Should not create a new message or start streaming
+    expect(chat.messages).toHaveLength(2) // original + new message from startAgentMessage
+    expect(chat.isStreaming).toBe(false)
+  })
+
+  it('regression: handles late tool result with cross-conversation isolation (WS31-13)', async () => {
+    const convA = 'conv-A'
+    const convB = 'conv-B'
+    const termA = streamTerminal(convA)
+    const termB = streamTerminal(convB)
+
+    // Setup conversation A
+    chat.currentConversationId = convA
+    const msgIdA = chat.startAgentMessage(termA, 'Muse', 'simple-icons:muse')
+    h.emitParserEvent(streamEvent('turn:start', termA, { sessionId: 'sess-A' }))
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', termA, {
+        toolName: 'workflow',
+        callId: 'call_1',
+        message: 'Workflow A'
+      })
+    )
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', termA, {}))
+    await flushFrame()
+
+    // Setup conversation B with same callId
+    chat.currentConversationId = convB
+    const msgIdB = chat.startAgentMessage(termB, 'Muse', 'simple-icons:muse')
+    h.emitParserEvent(streamEvent('turn:start', termB, { sessionId: 'sess-B' }))
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', termB, {
+        toolName: 'workflow',
+        callId: 'call_1',
+        message: 'Workflow B'
+      })
+    )
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', termB, {}))
+    await flushFrame()
+
+    // Verify both messages are complete and have only tool-use
+    const msgA = chat.getMessagesFor(convA).find((m) => m.id === msgIdA)!
+    const msgB = chat.getMessagesFor(convB).find((m) => m.id === msgIdB)!
+    expect(msgA.streaming).toBe(false)
+    expect(msgB.streaming).toBe(false)
+    expect(msgA.parts?.map((p) => p.type)).toEqual(['tool-use'])
+    expect(msgB.parts?.map((p) => p.type)).toEqual(['tool-use'])
+
+    // Send late tool result for call_1 to conv-A (should not affect conv-B)
+    h.emitParserEvent(
+      streamEvent('agent:tool-result', termA, { callId: 'call_1', content: 'late outcome' })
+    )
+    await flushFrame()
+
+    // Verify message in conv-A is updated and remains markRaw-frozen
+    const updatedMsgA = chat.getMessagesFor(convA).find((m) => m.id === msgIdA)!
+    expect(updatedMsgA.parts?.map((p) => p.type)).toEqual(['tool-use', 'tool-result'])
+    expect((updatedMsgA.parts![1] as { content: string }).content).toBe('late outcome')
+    expect(isReactive(updatedMsgA)).toBe(false)
+
+    // Verify message in conv-B is unchanged
+    const unchangedMsgB = chat.getMessagesFor(convB).find((m) => m.id === msgIdB)!
+    expect(unchangedMsgB.parts?.map((p) => p.type)).toEqual(['tool-use'])
+
+    // Also verify a late result on conv-C (no matching call) never touches conv-B
+    h.emitParserEvent(
+      streamEvent('agent:tool-result', streamTerminal('conv-C'), {
+        callId: 'call_1',
+        content: 'other conv outcome'
+      })
+    )
+    await flushFrame()
+    expect(
+      chat
+        .getMessagesFor(convB)
+        .find((m) => m.id === msgIdB)!
+        .parts?.map((p) => p.type)
+    ).toEqual(['tool-use'])
+
+    // Verify persistence for updated message
+    await vi.waitFor(() => expect(h.api.chatUpdateMessage).toHaveBeenCalled())
+    const calls = (h.api.chatUpdateMessage as ReturnType<typeof vi.fn>).mock.calls
+    expect(calls.some((call) => call[0] === convA && call[1] === msgIdA)).toBe(true)
+  })
+
+  it('handles agent:background-complete for out-of-turn completion (WS31-12)', async () => {
+    const convId = 'conv-A'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'sess-1' }))
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'launching' }))
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', term, {}))
+    await flushFrame()
+
+    // Background completion line (no turn active): a new bubble opens for it.
+    const backgroundComplete = streamEvent('agent:background-complete', term, {
+      content: 'Workflow trivial-return-one finished: workflow result: 1',
+      message: 'Workflow completed'
+    })
+    h.emitParserEvent(backgroundComplete)
+    await flushFrame()
+
+    // Should be a standalone completed bubble
+    expect(chat.messages).toHaveLength(2) // original + background complete
+    const completion = chat.messages[chat.messages.length - 1]!
+    expect(completion.id).not.toBe(msgId)
+    expect(completion.streaming).toBe(false)
+    expect(completion.parts?.map((p) => p.type)).toEqual(['text'])
+    expect((completion.parts![0] as { text: string }).text).toContain(
+      'Workflow trivial-return-one finished'
+    )
+
+    // Verify it's frozen
+    const { isReactive } = await import('vue')
+    expect(isReactive(completion)).toBe(false)
+
+    // Verify persistence
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
+    expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+
+    // Should not be streaming anymore
+    expect(chat.isStreaming).toBe(false)
+
+    // MCQ injection should NOT occur for background complete
+    const mcqContent = 'Which option do you prefer?\nA) First\nB) Second\nC) Third'
+    h.emitParserEvent(
+      streamEvent('agent:background-complete', term, {
+        content: mcqContent,
+        message: 'MCQ test'
+      })
+    )
+    await flushFrame()
+
+    const mcqCompletion = chat.messages[chat.messages.length - 1]!
+    expect(mcqCompletion.parts?.map((p) => p.type)).toEqual(['text'])
+    expect((mcqCompletion.parts![0] as { text: string }).text).toBe(mcqContent)
   })
 })

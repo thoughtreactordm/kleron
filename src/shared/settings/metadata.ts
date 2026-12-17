@@ -2606,6 +2606,41 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'kiro'
   },
   {
+    key: 'muse.turnTimeoutMs',
+    label: 'Turn Timeout (seconds)',
+    valueType: 'number',
+    default: 120_000,
+    min: 30_000,
+    max: 600_000,
+    step: 10_000,
+    description:
+      'How long a Muse prompt may stall with its process alive before Kleron cancels it.',
+    group: 'providers',
+    item: 'muse'
+  },
+  {
+    key: 'muse.suspendTimeoutDuringTools',
+    label: 'Keep Turn Alive During Running Tools',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pause the turn timeout while a Muse tool runs, so long builds and tests are not cancelled.',
+    group: 'providers',
+    item: 'muse'
+  },
+  {
+    key: 'muse.idleTimeoutMinutes',
+    label: 'Idle Timeout (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 480,
+    description:
+      'Minutes an idle Muse process may sit before Kleron stops it. The next message resumes the session.',
+    group: 'providers',
+    item: 'muse'
+  },
+  {
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',

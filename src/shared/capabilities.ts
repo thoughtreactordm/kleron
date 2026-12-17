@@ -11,7 +11,13 @@
  */
 
 export type CapabilityId =
-  'cli.claude' | 'cli.cursor' | 'cli.codex' | 'cli.kiro' | 'speech.piper' | 'speech.whisper'
+  | 'cli.claude'
+  | 'cli.cursor'
+  | 'cli.codex'
+  | 'cli.kiro'
+  | 'cli.muse'
+  | 'speech.piper'
+  | 'speech.whisper'
 
 export interface CapabilityResult {
   id: CapabilityId
@@ -36,11 +42,15 @@ export type CapabilityMap = Record<CapabilityId, CapabilityResult>
  * `AgentConfig.brand` → the capability that gates it. `ollama` is intentionally
  * absent: it is already gated by `chatStore.ollamaModels.length`.
  */
-export const BRAND_CAPABILITY: Record<'claude' | 'cursor' | 'openai' | 'kiro', CapabilityId> = {
+export const BRAND_CAPABILITY: Record<
+  'claude' | 'cursor' | 'openai' | 'kiro' | 'muse',
+  CapabilityId
+> = {
   claude: 'cli.claude',
   cursor: 'cli.cursor',
   openai: 'cli.codex',
-  kiro: 'cli.kiro'
+  kiro: 'cli.kiro',
+  muse: 'cli.muse'
 }
 
 /** Human-facing label + install hint shown in the disabled-state tooltip. */
@@ -51,6 +61,10 @@ export const CAPABILITY_META: Record<CapabilityId, { label: string; hint: string
   'cli.kiro': {
     label: 'Kiro',
     hint: 'Requires the `kiro-cli` CLI on your PATH, signed in with `kiro-cli login`.'
+  },
+  'cli.muse': {
+    label: 'Muse',
+    hint: "Requires the `muse` CLI (Windows install: `irm https://dev.meta.ai/install.ps1 | iex`), signed in with `muse login`. Kleron also checks Muse's default install folder when PATH misses it."
   },
   'speech.piper': { label: 'Piper TTS', hint: 'Bundled Piper binary not found.' },
   'speech.whisper': { label: 'Whisper STT', hint: 'Bundled whisper-cli binary not found.' }
