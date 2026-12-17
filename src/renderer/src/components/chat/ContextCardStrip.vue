@@ -1,10 +1,8 @@
 <template>
   <div
-    class="relative transition-all duration-200"
+    class="transition-all duration-200"
     :class="{
-      'z-30 rounded-md bg-default ring-2 ring-primary/50': isDragOver,
-      'z-30 bg-default': !isDragOver && convCardCount > 0,
-      'z-0': !isDragOver && convCardCount === 0
+      'ring-2 ring-primary/50 bg-primary/5 rounded-md': isDragOver
     }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
@@ -14,11 +12,9 @@
     <!-- Empty state: subtle drop zone hint (no cards, not dragging) -->
     <div
       v-if="convCardCount === 0 && !isDragOver"
-      class="mx-1 mb-2 flex h-7 items-center justify-center rounded border border-dashed border-default/30"
+      class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
     >
-      <span
-        v-if="!hideFamiliarAvatars"
-        class="type-micro text-dimmed select-none"
+      <span class="type-micro text-dimmed select-none"
         >Drop items or files here to add context</span
       >
     </div>
@@ -95,7 +91,6 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
-import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import ContextCardChip from './ContextCardChip.vue'
@@ -110,7 +105,6 @@ const props = defineProps<{
 
 const store = useContextCardsStore()
 const settingsStore = useSettingsStore()
-const { hideFamiliarAvatars = false } = useChatEmbed()
 
 const convCards = computed(() => store.pinnedCardsFor(props.conversationId))
 const convCardCount = computed(() => convCards.value.length)

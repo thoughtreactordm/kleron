@@ -349,32 +349,49 @@
           </div>
         </div>
 
+        <!-- Perched Familiar companion: sits above the entire pin + composer dock
+             with a soft fading backdrop over scrolled messages and its bottom
+             partially tucked behind the dock so pinned chips push it up cleanly. -->
+        <div
+          v-if="showPerchedCompanion && threadFamiliar"
+          class="pointer-events-none relative z-0 -mb-6 flex shrink-0 justify-center pt-3"
+          data-familiar-perched-companion
+        >
+          <div
+            class="pointer-events-none absolute inset-x-0 -top-8 bottom-0 bg-gradient-to-t from-default via-default/80 to-transparent"
+            aria-hidden="true"
+          />
+          <FamiliarAvatar
+            class="relative z-10"
+            :look="squadLook(threadFamiliar)"
+            :expression="perchedExpression"
+            :size="88"
+            :badge="false"
+            :gaze="320"
+            :seed="threadFamiliar.id"
+          />
+        </div>
+
         <!-- Sticky prompt area -->
         <div
-          class="shrink-0 w-full px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+          class="shrink-0 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
           :class="
             showPerchedCompanion
-              ? 'bg-default pt-4'
+              ? 'z-10 border-t border-default/60 bg-default pt-2.5'
               : embedded
-                ? 'py-3'
-                : 'border-t border-default bg-default py-3'
+                ? ''
+                : 'border-t border-default bg-default'
           "
           data-tour-id="chat-bar"
           @paste="onPaste"
         >
-          <!-- Soft fading backdrop over scrolled chat contents behind the perched Familiar -->
-          <div
-            v-if="showPerchedCompanion"
-            class="pointer-events-none absolute inset-x-0 bottom-full h-14 bg-gradient-to-t from-default via-default/80 to-transparent"
-            aria-hidden="true"
-          />
           <UButton
             v-if="showJumpToLatest"
             icon="i-lucide-arrow-down"
             color="neutral"
             variant="outline"
             aria-label="Jump to latest"
-            class="absolute bottom-full z-30 mb-2 rounded-full bg-default shadow-sm"
+            class="absolute bottom-full z-20 mb-2 rounded-full bg-default shadow-sm"
             :class="showPerchedCompanion ? 'right-4' : 'left-1/2 -translate-x-1/2'"
             @click="followThread({ smooth: true })"
           />
@@ -598,129 +615,108 @@
             class="mb-2"
           />
 
-          <div class="relative">
-            <!-- Perched Familiar companion: rises over the drop area with its bottom
-                 tucked behind the opaque composer (WS60-6). -->
-            <div
-              v-if="showPerchedCompanion && threadFamiliar"
-              class="pointer-events-none absolute inset-x-0 bottom-full z-10 -mb-5 flex justify-center"
-              data-familiar-perched-companion
-            >
-              <FamiliarAvatar
-                :look="squadLook(threadFamiliar)"
-                :expression="perchedExpression"
-                :size="84"
-                :badge="false"
-                :gaze="320"
-                :seed="threadFamiliar.id"
-              />
-            </div>
-
-            <div :class="showPerchedCompanion ? 'relative z-20 rounded-lg bg-default' : ''">
-              <UChatPrompt
-                v-model="input"
-                :maxrows="COMPOSER_MAX_ROWS"
-                :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
-                :autoresize="composerAutoresize"
-                :placeholder="promptPlaceholder"
-                aria-label="Message"
-                variant="subtle"
-                class="w-full"
-                :disabled="chatStore.isReplayingHistory || convReadOnly"
-                @submit="onSubmit"
-                @keydown="onPromptKeydown"
+          <UChatPrompt
+            v-model="input"
+            :maxrows="COMPOSER_MAX_ROWS"
+            :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
+            :autoresize="composerAutoresize"
+            :placeholder="promptPlaceholder"
+            aria-label="Message"
+            variant="subtle"
+            class="w-full"
+            :disabled="chatStore.isReplayingHistory || convReadOnly"
+            @submit="onSubmit"
+            @keydown="onPromptKeydown"
+          >
+            <template #footer>
+              <AgentSelectorBar
+                :streaming="convIsStreaming"
+                :conversation-id="composerKey"
+                @agent-change="onAgentChange"
+                @clear-chat="clearChatThread"
               >
-                <template #footer>
-                  <AgentSelectorBar
-                    :streaming="convIsStreaming"
-                    :conversation-id="composerKey"
-                    @agent-change="onAgentChange"
-                    @clear-chat="clearChatThread"
+                <template #leading>
+                  <AttachPicker
+                    :conversation-id="effectiveConvId"
+                    :disabled="chatStore.isReplayingHistory || convReadOnly"
+                    @browse="openFilePicker"
+                  />
+                </template>
+                <template #actions>
+                  <UTooltip
+                    v-if="dictation.isEnabled()"
+                    :text="micTitle"
                   >
-                    <template #leading>
-                      <AttachPicker
-                        :conversation-id="effectiveConvId"
-                        :disabled="chatStore.isReplayingHistory || convReadOnly"
-                        @browse="openFilePicker"
-                      />
-                    </template>
-                    <template #actions>
-                      <UTooltip
-                        v-if="dictation.isEnabled()"
-                        :text="micTitle"
-                      >
-                        <UButton
-                          :icon="
-                            dictation.state.status === 'recording'
-                              ? 'i-lucide-mic'
-                              : dictation.state.status === 'transcribing' ||
-                                  dictation.state.status === 'installing'
-                                ? 'i-lucide-loader-circle'
-                                : dictation.state.status === 'error'
-                                  ? 'i-lucide-mic-off'
-                                  : 'i-lucide-mic'
-                          "
-                          :color="
-                            dictation.state.status === 'recording'
-                              ? 'error'
-                              : dictation.state.status === 'error'
-                                ? 'warning'
-                                : 'neutral'
-                          "
-                          :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                          :class="{
-                            'animate-pulse': dictation.state.status === 'recording',
-                            'animate-spin':
-                              dictation.state.status === 'transcribing' ||
+                    <UButton
+                      :icon="
+                        dictation.state.status === 'recording'
+                          ? 'i-lucide-mic'
+                          : dictation.state.status === 'transcribing' ||
                               dictation.state.status === 'installing'
-                          }"
-                          :disabled="
-                            convReadOnly ||
-                            convIsStreaming ||
-                            dictation.state.status === 'transcribing' ||
-                            dictation.state.status === 'installing'
-                          "
-                          size="sm"
-                          :aria-label="micTitle"
-                          @click="dictation.toggle()"
-                        />
-                      </UTooltip>
-                      <UTooltip
-                        v-if="convIsStreaming"
-                        text="Stop generation"
-                      >
-                        <UButton
-                          icon="i-lucide-square"
-                          color="error"
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Stop generation"
-                          @click="onStopTurn"
-                        />
-                      </UTooltip>
-                      <!--
+                            ? 'i-lucide-loader-circle'
+                            : dictation.state.status === 'error'
+                              ? 'i-lucide-mic-off'
+                              : 'i-lucide-mic'
+                      "
+                      :color="
+                        dictation.state.status === 'recording'
+                          ? 'error'
+                          : dictation.state.status === 'error'
+                            ? 'warning'
+                            : 'neutral'
+                      "
+                      :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                      :class="{
+                        'animate-pulse': dictation.state.status === 'recording',
+                        'animate-spin':
+                          dictation.state.status === 'transcribing' ||
+                          dictation.state.status === 'installing'
+                      }"
+                      :disabled="
+                        convReadOnly ||
+                        convIsStreaming ||
+                        dictation.state.status === 'transcribing' ||
+                        dictation.state.status === 'installing'
+                      "
+                      size="sm"
+                      :aria-label="micTitle"
+                      @click="dictation.toggle()"
+                    />
+                  </UTooltip>
+                  <UTooltip
+                    v-if="convIsStreaming"
+                    text="Stop generation"
+                  >
+                    <UButton
+                      icon="i-lucide-square"
+                      color="error"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Stop generation"
+                      @click="onStopTurn"
+                    />
+                  </UTooltip>
+                  <!--
                   Submit stays available mid-turn — it queues rather than sends.
                   Status is left at `ready` on purpose: the streaming state is
                   carried by the separate Stop button above, so this one never
                   turns into a second stop control.
                 -->
-                      <UTooltip :text="submitTooltip">
-                        <UChatPromptSubmit
-                          type="button"
-                          :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
-                          :color="convIsStreaming ? 'neutral' : 'primary'"
-                          :variant="convIsStreaming ? 'soft' : 'solid'"
-                          :aria-label="submitTooltip"
-                          :disabled="!canSubmit"
-                          @click="onSubmit"
-                        />
-                      </UTooltip>
-                    </template>
-                  </AgentSelectorBar>
+                  <UTooltip :text="submitTooltip">
+                    <UChatPromptSubmit
+                      type="button"
+                      :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                      :color="convIsStreaming ? 'neutral' : 'primary'"
+                      :variant="convIsStreaming ? 'soft' : 'solid'"
+                      :aria-label="submitTooltip"
+                      :disabled="!canSubmit"
+                      @click="onSubmit"
+                    />
+                  </UTooltip>
                 </template>
-              </UChatPrompt>
-            </div>
-          </div>
+              </AgentSelectorBar>
+            </template>
+          </UChatPrompt>
         </div>
       </template>
     </div>
