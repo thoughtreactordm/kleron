@@ -80,19 +80,41 @@
             />
             <span
               class="truncate"
-              :class="drawer.isActive(task.id) ? 'text-highlighted' : 'text-default'"
+              :class="
+                drawer.isActive(task.id)
+                  ? 'text-highlighted'
+                  : task.status === 'queued'
+                    ? 'text-muted'
+                    : 'text-default'
+              "
               >{{ task.label }}</span
             >
           </span>
-          <UIcon
-            :name="
-              drawer.isActive(task.id)
-                ? 'i-lucide-panel-bottom-close'
-                : 'i-lucide-panel-bottom-open'
-            "
-            class="size-3.5 shrink-0"
-            :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
-          />
+          <span class="flex shrink-0 items-center gap-1.5">
+            <UBadge
+              :label="
+                task.status === 'queued'
+                  ? task.queuePosition
+                    ? `Queued #${task.queuePosition}`
+                    : 'Queued'
+                  : 'Running'
+              "
+              :color="task.status === 'queued' ? 'neutral' : 'primary'"
+              variant="subtle"
+              size="xs"
+              :leading-icon="task.status === 'queued' ? 'i-lucide-clock' : 'i-lucide-loader-circle'"
+              :ui="task.status === 'queued' ? undefined : { leadingIcon: 'animate-spin' }"
+            />
+            <UIcon
+              :name="
+                drawer.isActive(task.id)
+                  ? 'i-lucide-panel-bottom-close'
+                  : 'i-lucide-panel-bottom-open'
+              "
+              class="size-3.5 shrink-0"
+              :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
+            />
+          </span>
         </UButton>
         <div
           v-else

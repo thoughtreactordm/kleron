@@ -17,16 +17,31 @@
         :model-value="taskId ?? undefined"
         :items="tabItems"
         :content="false"
-        variant="pill"
+        variant="link"
+        color="neutral"
         size="xs"
-        class="border-b border-default px-2 pt-2"
+        class="border-b border-default px-2 pt-1"
         :ui="{
-          list: 'overflow-x-auto flex-nowrap',
-          trigger: 'shrink-0 max-w-48',
+          list: 'overflow-x-auto flex-nowrap border-b-0 gap-1',
+          indicator: 'hidden',
+          trigger:
+            'shrink-0 max-w-48 rounded-t border-b-2 border-transparent text-muted hover:text-default data-[state=active]:border-primary data-[state=active]:bg-default/60 data-[state=active]:text-highlighted',
           label: 'truncate'
         }"
         @update:model-value="$emit('select', String($event))"
       >
+        <template #leading="{ item }">
+          <UIcon
+            :name="item.icon"
+            class="size-3.5 shrink-0"
+            :class="{
+              'animate-spin text-primary': item.status === 'running',
+              'text-success': item.status === 'done',
+              'text-error': item.status === 'failed'
+            }"
+          />
+        </template>
+
         <template #default="{ item }">
           <UTooltip :text="`${item.label} — ${item.detail}`">
             <span class="truncate">{{ item.label }}</span>
@@ -197,7 +212,8 @@ const tabItems = computed(() =>
     value: t.id,
     label: subagentTitle(t),
     detail: subagentTabDetail(t, chatStore.modelLabel),
-    icon: SUBAGENT_STATUS_ICONS[t.status]
+    icon: SUBAGENT_STATUS_ICONS[t.status],
+    status: t.status
   }))
 )
 const historyOpen = ref(false)
