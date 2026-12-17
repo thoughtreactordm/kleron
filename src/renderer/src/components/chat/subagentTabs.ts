@@ -30,7 +30,11 @@ export function splitSubagentTabs(
 
   const queued = tasks
     .filter((t) => t.status === 'queued')
-    .sort((a, b) => a.startedAt - b.startedAt)
+    .sort(
+      (a, b) =>
+        (a.queuePosition ?? Number.POSITIVE_INFINITY) -
+          (b.queuePosition ?? Number.POSITIVE_INFINITY) || a.startedAt - b.startedAt
+    )
 
   const active = [...running, ...queued]
 

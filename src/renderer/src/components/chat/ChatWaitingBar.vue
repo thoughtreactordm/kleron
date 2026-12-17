@@ -104,7 +104,7 @@
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
           <span class="shrink-0 font-mono text-xs tabular-nums text-dimmed">{{
-            formatElapsedTimer(now - task.startedAt)
+            task.status === 'queued' ? 'Queued' : formatElapsedTimer(now - task.startedAt)
           }}</span>
         </div>
         <DelegateRouteBadge
