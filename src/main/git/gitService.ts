@@ -24,10 +24,20 @@ import { captureDiffFiles } from './diffCapture'
 // own git never uses it.
 const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 
+// `GIT_OPTIONAL_LOCKS=0` (the env form of `git --no-optional-locks`): `status`
+// and `diff` otherwise take `.git/index.lock` for a moment to write back a
+// refreshed index. The panel polls status often enough that a user's own
+// `git pull`/`merge`/`commit` in a terminal keeps losing that race and fails
+// with "index.lock: File exists". The opt-out only drops that optional
+// write-back; commands that change the index still take the lock.
+const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+
 export function createGit(projectPath: string): SimpleGit {
   // simple-git refuses any `core.fsmonitor` value, `false` included, unless the
   // key is allowed. Kleron only ever sets it to `false`, above.
-  return simpleGit(projectPath, { config: GIT_CONFIG, allowConfig: ['core.fsmonitor'] })
+  return simpleGit(projectPath, { config: GIT_CONFIG, allowConfig: ['core.fsmonitor'] }).env(
+    GIT_ENV
+  )
 }
 
 // getGit() resolves through the workspace's active repo (WS19-13) — a folder or a

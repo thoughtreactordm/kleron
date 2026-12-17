@@ -12,7 +12,8 @@ const h = vi.hoisted(() => ({
     push: vi.fn(),
     diffSummary: vi.fn(),
     diff: vi.fn()
-  }
+  },
+  env: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -21,7 +22,14 @@ vi.mock('electron', () => ({
   }
 }))
 // The handlers run the real git/gitService operations against this fake repo.
-vi.mock('simple-git', () => ({ simpleGit: () => h.git }))
+vi.mock('simple-git', () => ({
+  simpleGit: () => ({
+    env: (env: NodeJS.ProcessEnv) => {
+      h.env(env)
+      return h.git
+    }
+  })
+}))
 vi.mock('../../services/projectState', () => ({
   getActiveRepoPath: () => '/repo'
 }))
@@ -32,6 +40,7 @@ vi.mock('../../git/repoHealth', () => ({
 
 import { BINARY_SNIFF_BYTES, MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
 import { registerGitHandlers } from '../gitHandlers'
+import { createGit } from '../../git/gitService'
 
 const invoke = <T = unknown>(channel: string, payload?: unknown): Promise<T> =>
   h.handlers.get(channel)!({}, payload) as Promise<T>
@@ -41,6 +50,13 @@ describe('registerGitHandlers review fixes', () => {
     h.handlers.clear()
     vi.clearAllMocks()
     registerGitHandlers()
+  })
+
+  // A terminal `git pull` must not lose the index.lock race to the panel's
+  // status polling, so Kleron's git never takes the optional lock.
+  it('runs git with optional locks off', () => {
+    createGit('/repo')
+    expect(h.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_OPTIONAL_LOCKS: '0' }))
   })
 
   describe('git:fileStatuses', () => {
