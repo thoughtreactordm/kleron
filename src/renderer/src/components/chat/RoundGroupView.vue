@@ -38,7 +38,7 @@
   <UChatTool
     v-else-if="group.kind === 'tool-result' && group.part.content"
     class="chat-entrance"
-    :text="group.part.isError ? 'Error' : 'Result'"
+    :text="formatToolResultHeader(group.part)"
     :icon="group.part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
     :ui="group.part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
@@ -46,6 +46,8 @@
       :blocks="
         parseToolResult(group.part.content, { toolName: '', truncated: group.part.truncated })
       "
+      :is-error="group.part.isError"
+      :exit-code="extractExitCode(group.part)"
       class="rounded bg-elevated p-2"
     />
   </UChatTool>
@@ -64,6 +66,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
+import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
 import ChatToolCard from './ChatToolCard.vue'
 import ToolResultBody from './ToolResultBody.vue'
 import ChatSubagentCard from './ChatSubagentCard.vue'

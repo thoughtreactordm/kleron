@@ -123,11 +123,31 @@ export function isDetachedTaskOwner(agentId: string): boolean {
  */
 export const TOOL_RESULT_MAX_CHARS = 8000
 
-/** Clip tool-result text to {@link TOOL_RESULT_MAX_CHARS}, flagging the cut. */
-export function clipToolResult(text: string): { content: string; truncated?: true } {
-  return text.length > TOOL_RESULT_MAX_CHARS
-    ? { content: text.slice(0, TOOL_RESULT_MAX_CHARS), truncated: true }
-    : { content: text }
+/**
+ * Clip tool-result text to {@link TOOL_RESULT_MAX_CHARS}, flagging the cut.
+ * When `preferTail` is true (e.g. error/failed command output), keep a short
+ * leading excerpt plus the trailing failure lines so compiler/test errors at
+ * the bottom of long logs are never dropped.
+ */
+export function clipToolResult(
+  text: string,
+  opts?: { preferTail?: boolean }
+): { content: string; truncated?: true } {
+  if (text.length <= TOOL_RESULT_MAX_CHARS) return { content: text }
+  if (opts?.preferTail) {
+    const headLen = 1500
+    const approxOmitted = text.length - TOOL_RESULT_MAX_CHARS
+    const marker = `\n… [clipped ${approxOmitted.toLocaleString()} characters] …\n`
+    const tailLen = Math.max(0, TOOL_RESULT_MAX_CHARS - headLen - marker.length)
+    const omitted = text.length - headLen - tailLen
+    const finalMarker = `\n… [clipped ${omitted.toLocaleString()} characters] …\n`
+    const finalTailLen = Math.max(0, TOOL_RESULT_MAX_CHARS - headLen - finalMarker.length)
+    return {
+      content: `${text.slice(0, headLen)}${finalMarker}${text.slice(text.length - finalTailLen)}`,
+      truncated: true
+    }
+  }
+  return { content: text.slice(0, TOOL_RESULT_MAX_CHARS), truncated: true }
 }
 
 /** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type
@@ -248,6 +268,12 @@ export interface StreamEvent {
   exitCode?: number
   /** Tool result content was clipped to TOOL_RESULT_MAX_CHARS. */
   truncated?: boolean
+  /** Background task id associated with a tool-result completion (e.g. `task-730`). */
+  taskId?: string
+  /** Originating command or tool summary for an attributed tool-result. */
+  sourceSummary?: string
+  /** Final duration in ms for a background task completion. */
+  durationMs?: number
   /** Cost in USD (session-wide). */
   costUsd?: number
   /** Brand/source that produced this usage snapshot. */

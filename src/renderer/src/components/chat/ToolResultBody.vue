@@ -1,5 +1,31 @@
 <template>
   <div class="flex flex-col gap-2">
+    <!-- Failure tail preview when error -->
+    <div
+      v-if="failureTail"
+      data-testid="tool-result-failure-tail"
+      class="rounded-md border border-error/30 bg-error/5 p-2"
+    >
+      <div class="mb-1 flex items-center gap-1.5 text-xs font-medium text-error">
+        <UIcon
+          name="i-lucide-triangle-alert"
+          class="size-3.5 shrink-0"
+        />
+        <span>Last lines</span>
+        <UBadge
+          v-if="exitCode !== undefined"
+          :label="`exit ${exitCode}`"
+          color="error"
+          variant="subtle"
+          size="xs"
+          class="font-mono"
+        />
+      </div>
+      <pre
+        class="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-normal text-error"
+        >{{ failureTail }}</pre>
+    </div>
+
     <template
       v-for="(block, i) in blocks"
       :key="i"
@@ -87,13 +113,28 @@ import type { ResultBlock } from '@renderer/utils/toolResultBlocks'
 import { knownShikiLanguage } from '@renderer/utils/shiki'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
+import { extractFailureTail } from '@renderer/utils/toolResultAttribution'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 import ToolResultJsonTree from './ToolResultJsonTree.vue'
+import { computed } from 'vue'
 
-defineProps<{ blocks: ResultBlock[] }>()
+const props = defineProps<{
+  blocks: ResultBlock[]
+  isError?: boolean
+  exitCode?: number
+}>()
 
 const { openChatFile } = useFileOpen()
 const fileRoots = useChatFileRoots()
+
+const failureTail = computed<string | null>(() => {
+  if (!props.isError) return null
+  const text = props.blocks
+    .filter((b): b is Extract<ResultBlock, { kind: 'text' }> => b.kind === 'text')
+    .map((b) => b.text)
+    .join('\n')
+  return extractFailureTail(text, 8)
+})
 
 // openChatFile reports its own failures (editor panel / notifyError).
 function openFile(path: string): void {
