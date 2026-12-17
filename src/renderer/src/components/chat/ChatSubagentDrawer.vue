@@ -25,7 +25,7 @@
           list: 'overflow-x-auto flex-nowrap border-b-0 gap-1.5',
           indicator: 'hidden',
           trigger:
-            'shrink-0 max-w-48 rounded-md border border-default/60 bg-default/25 px-2 py-1 text-muted hover:bg-default/55 hover:text-default data-[state=active]:border-primary data-[state=active]:bg-default data-[state=active]:text-highlighted',
+            'shrink-0 max-w-48 rounded-md ring ring-inset ring-accented bg-elevated/60 px-2 py-1 text-muted hover:bg-elevated hover:text-default data-[state=active]:ring-primary data-[state=active]:bg-default data-[state=active]:text-highlighted',
           label: 'truncate'
         }"
         @update:model-value="$emit('select', String($event))"
