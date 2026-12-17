@@ -12,6 +12,7 @@ import {
   agyDelegateMode,
   agyModelsOf,
   agyPermissionAnswer,
+  agySpawnEnv,
   agySplitModelId,
   agySubscriptionTier,
   agyToolPaths,
@@ -68,6 +69,23 @@ describe('agy argv', () => {
   it('never identifies as something else or skips permissions', () => {
     expect(AGY_ACP_ARGV).toEqual(['acp', '--disable-telemetry'])
     expect(AGY_ACP_ARGV.join(' ')).not.toMatch(/override_user_agent_name|dangerously/)
+  })
+})
+
+describe('agySpawnEnv', () => {
+  it('disables agy background auto-updater across every sign-in kind', () => {
+    expect(agySpawnEnv({ kind: 'google' })).toEqual({
+      env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GEMINI_API_KEY: undefined },
+      secrets: []
+    })
+    expect(agySpawnEnv({ kind: 'vertex' })).toEqual({
+      env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GEMINI_API_KEY: undefined },
+      secrets: []
+    })
+    expect(agySpawnEnv({ kind: 'api-key', apiKey: 'AIza-secret' })).toEqual({
+      env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GEMINI_API_KEY: 'AIza-secret' },
+      secrets: ['AIza-secret']
+    })
   })
 })
 
