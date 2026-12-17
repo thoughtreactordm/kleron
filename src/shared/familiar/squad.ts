@@ -389,44 +389,40 @@ export function worktreeDirFor(branch: string): string {
   return branch.replace(/\//g, '-')
 }
 
-// ── Memory (§9, R19, U23–U25) ───────────────────────────────────────────────
+// ── Playbook & you.md edit proposals (spec-familiar-polish-2 §7, FP5) ───────
 
+export const SQUAD_DOC_EDIT_TARGETS = ['playbook', 'you'] as const
+export type SquadDocEditTarget = (typeof SQUAD_DOC_EDIT_TARGETS)[number]
+
+export const SQUAD_DOC_EDIT_OPS = ['append', 'replace'] as const
+export type SquadDocEditOp = (typeof SQUAD_DOC_EDIT_OPS)[number]
+
+// ── Legacy Memory types (read-only fallback for closed `kind: 'memory'` rows in squad.db) ──
+
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export const SQUAD_MEMORY_TYPES = ['preference', 'convention', 'fact', 'lesson'] as const
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export type SquadMemoryType = (typeof SQUAD_MEMORY_TYPES)[number]
 
-/** Whose an entry is: the shared "about you", one space's, or one Familiar's own. */
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export type SquadMemoryScope =
   { kind: 'you' } | { kind: 'space'; spaceId: string } | { kind: 'familiar'; familiar: FamiliarId }
 
-/**
- * One memory entry: a markdown file at `~/.kleron/familiars/memory/<scope>/<id>.md`
- * (U23). The frontmatter holds everything but `id` (the file stem) and `body`.
- */
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export interface SquadMemoryEntry {
   id: string
   type: SquadMemoryType
   scope: SquadMemoryScope
-  /** Paths, workstream tags, labels. None: it always matches within its scope (U25). */
   keys?: string[]
-  /** One line: what a job brief lists. */
   summary: string
-  /** Short, capped; `kleron_squad_recall` returns it. */
   body?: string
   usedAt?: number
   createdAt: number
 }
 
-/** An entry as Settings → Squad lists it (U27), with the file the editor opens. */
-export interface SquadMemoryItem extends SquadMemoryEntry {
-  file: string
-}
-
-/** How many entries one Familiar keeps before it must merge or retire one (U24). */
-export const SQUAD_MEMORY_CAP = 50
-/** The longest body `kleron_squad_remember` writes, in characters. */
-export const SQUAD_MEMORY_BODY_MAX = 2000
-
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export const SQUAD_MEMORY_OPS = ['add', 'update', 'retire'] as const
+/** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export type SquadMemoryOp = (typeof SQUAD_MEMORY_OPS)[number]
 
 /**
@@ -461,8 +457,25 @@ export type SquadAsk =
   /** A new domain to accept (R11). */
   | { kind: 'domain'; draft: Familiar }
   /**
-   * An "about you" write to accept (§9, R3): accepting it writes `entry`, or
-   * removes it for `retire`. `entry` is the file as it would land.
+   * A proposed edit to a Familiar's playbook body or shared `you.md`
+   * (spec-familiar-polish-2 §7.2, FP5). Always approval-gated.
+   */
+  | {
+      kind: 'doc-edit'
+      target: SquadDocEditTarget
+      op: SquadDocEditOp
+      summary: string
+      section?: string
+      find?: string
+      content: string
+      /** Concise snippet shown in diff preview (`replace`). */
+      before?: string
+      /** Concise snippet shown in diff preview. */
+      after: string
+    }
+  /**
+   * @deprecated Retired by FP5; kept for read-only display of historical
+   * closed `kind: 'memory'` rows in `squad.db`.
    */
   | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
 

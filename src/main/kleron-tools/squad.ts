@@ -12,27 +12,26 @@
 import { z } from 'zod'
 import {
   SQUAD_DELETE_TARGETS,
+  SQUAD_DOC_EDIT_OPS,
+  SQUAD_DOC_EDIT_TARGETS,
   SQUAD_JOB_ASK_KINDS,
-  SQUAD_MEMORY_BODY_MAX,
-  SQUAD_MEMORY_CAP,
-  SQUAD_MEMORY_OPS,
-  SQUAD_MEMORY_TYPES,
   SQUAD_POST_TARGETS,
-  isHubJob,
   type FamiliarId,
   type Job,
-  type SquadAskRecord,
-  type SquadMemoryEntry
+  type SquadAskRecord
 } from '../../shared/familiar/squad'
 import type { SquadRouteOutcome } from '../../shared/familiar/squadThread'
 import { AGENT_TODO_STATUS } from '../../shared/kanban'
-import type { HandoffInput, HandoffOutcome, JobAskInput } from '../familiar/squad/SquadHost'
-import type { MemoryWrite } from '../familiar/squad/SquadMemory'
+import type {
+  DocEditProposalInput,
+  HandoffInput,
+  HandoffOutcome,
+  JobAskInput
+} from '../familiar/squad/SquadHost'
 import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { squadThreadOf } from '../familiar/squad/squadThreads'
 import { defineTool, errMessage, textResult } from './core'
-import { gateSquadJob, gateSquadMemory, gateSquadMessage, gateSquadThread } from './gate'
-import { resolveHubSpace } from './spaces'
+import { gateSquadDocEdit, gateSquadJob, gateSquadMessage, gateSquadThread } from './gate'
 
 /** The squad host's side of the tool. */
 export interface SquadAsksBackend {
@@ -43,16 +42,8 @@ export interface SquadAsksBackend {
   /** Dismiss an open ask; throws when it is gone or no longer open. */
   actOnAsk(id: string, action: 'dismiss'): Promise<SquadAskRecord>
   fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome>
-  /** `spaceId` is where a Hub job's space note goes; other jobs write to their own space. */
-  remember(
-    jobId: string,
-    input: MemoryWrite,
-    spaceId?: string
-  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }>
-  recall(
-    jobId: string,
-    ids: readonly string[]
-  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }>
+  /** Propose an approval-gated edit to the Familiar's playbook body or `you.md` (FP5). */
+  proposeDocEdit(jobId: string, input: DocEditProposalInput): Promise<SquadAskRecord>
 }
 
 let backend: SquadAsksBackend | null = null
@@ -236,22 +227,18 @@ export const squadFileCard = defineTool({
   }
 })
 
-// ── Memory (§9, U24, U25, U28) ───────────────────────────────────────────────
+// ── Playbook & you.md edit proposals (spec-familiar-polish-2 §7.2, FP5) ─────
 
-const MEMORY_OFF = {
-  off: 'The squad is off, so nothing was remembered. Say it in your final report instead.',
-  notJob:
-    "This chat is not a squad job or a Familiar's thread, so it has no squad memory. Use your " +
-    "CLI's own memory."
+const DOC_EDIT_OFF = {
+  off: 'The squad is off, so no edit proposal was filed. Mention it in your reply instead.',
+  notJob: "This chat is not a squad job or a Familiar's thread, so it cannot propose squad edits."
 }
 
-type MemoryResult = Awaited<ReturnType<SquadAsksBackend['remember']>>
-
 /**
- * Who calls a memory tool: a squad job, or a Familiar's Hub thread (U28),
- * which goes through the thread backend.
+ * Who calls `kleron_squad_propose_edit`: a squad job, or a Familiar's Hub
+ * thread, which goes through the thread backend.
  */
-function memoryCaller(
+function docEditCaller(
   ctx: { cwd?: string; conversationId?: string },
   why: { off: string; notJob: string }
 ): { job: Job } | { thread: string } | { error: string } {
@@ -264,157 +251,89 @@ function memoryCaller(
   return { error: backend ? why.notJob : why.off }
 }
 
-export const squadRemember = defineTool({
-  name: 'kleron_squad_remember',
+export const squadProposeEdit = defineTool({
+  name: 'kleron_squad_propose_edit',
   description:
-    'Keep a short note for your future jobs: add one, update one, or retire one. Your brief ' +
-    "lists the notes that match a job, by id and summary. Keep each to one thing you'd want " +
-    'to know next time: a preference, a convention, a fact, or a lesson. Never copy what ' +
-    'AGENTS.md or CLAUDE.md already say: propose an edit to them instead. Scope "familiar" ' +
-    `is your own notes, which land at once; you keep at most ${SQUAD_MEMORY_CAP}, so at the ` +
-    'cap merge or retire one first. Scope "space" is for every Familiar working in one ' +
-    'space (a job\'s own; from your thread or a Hub job, pass "space"), and lands at once. Scope ' +
-    '"you" is what the whole squad knows about the owner: it waits in Needs you for their ' +
-    "OK, and so do updates and retires of those. Don't wait for it. Keys (repo paths, " +
-    'workstream tags, labels) narrow which jobs see the note; leave them out for one every ' +
-    'job should see. In a job, use it near the end.',
+    'Propose an edit to your own Playbook markdown body or to shared owner preferences (`you.md`). ' +
+    'Every proposal is gated by owner approval in Needs you (never writes directly) and never ' +
+    'modifies Playbook YAML frontmatter (`on`, `triggers`, `agent`, `code`, etc.).\n' +
+    '- target "playbook": a lasting rule or workflow adjustment for YOUR own behavior.\n' +
+    '- target "you": a cross-squad preference about the owner (read by every Familiar).\n' +
+    '- op "append": add `content` under `## <section>` (created at end if absent for playbook; ' +
+    'omit `section` for `you.md` to append to the end).\n' +
+    '- op "replace": replace an exact existing substring (`find`, must match once) with `content` ' +
+    '(pass empty `content` to delete the matched snippet).\n' +
+    'For living docs use `kleron_familiar_library_save`; for repo conventions propose edits to ' +
+    '`AGENTS.md` or `CLAUDE.md` instead.',
   inputSchema: {
+    target: z
+      .enum(SQUAD_DOC_EDIT_TARGETS)
+      .describe(
+        '"playbook" edits your own playbook body; "you" edits shared ~/.kleron/familiars/you.md'
+      ),
     op: z
-      .enum(SQUAD_MEMORY_OPS)
-      .describe('add a note, update one, or retire one you no longer need'),
-    id: z.string().optional().describe("update and retire: the note's id, from your brief"),
-    scope: z
-      .enum(['familiar', 'space', 'you'])
-      .optional()
-      .describe(
-        'add: "familiar" (yours, the default), "space" (for any Familiar in the space) or ' +
-          '"you" (about the owner, which they OK)'
-      ),
-    space: z
+      .enum(SQUAD_DOC_EDIT_OPS)
+      .describe('"append" adds content; "replace" substitutes an exact existing substring'),
+    summary: z
+      .string()
+      .min(1)
+      .describe('One-line description shown in Needs you, thread lines, and chat-app mirrors'),
+    section: z
       .string()
       .optional()
       .describe(
-        'Your thread or a Hub job only: the id or name of the space a "space" note is about. ' +
-          "A space job's notes are about its own space."
+        'append (playbook): heading name (without ##) to append under, created at the end if absent. Omit for you.md.'
       ),
-    type: z
-      .enum(SQUAD_MEMORY_TYPES)
-      .optional()
-      .describe('add (required) and update: what kind of note'),
-    summary: z.string().optional().describe('add (required) and update: the note in one line'),
-    body: z
+    find: z
       .string()
       .optional()
+      .describe('replace: exact existing substring to replace (must match exactly once)'),
+    content: z
+      .string()
       .describe(
-        `add and update: more detail in markdown, under ${SQUAD_MEMORY_BODY_MAX} characters`
-      ),
-    keys: z
-      .array(z.string())
-      .optional()
-      .describe('add and update: repo paths, workstream tags or labels the note is about')
-  },
-  gate: gateSquadMemory,
-  async handler(args, ctx) {
-    const caller = memoryCaller(ctx, MEMORY_OFF)
-    if ('error' in caller) return textResult(caller.error, true)
-    let input: MemoryWrite
-    if (args.op === 'add') {
-      if (!args.type || !args.summary?.trim()) {
-        return textResult('An add needs "type" and "summary".', true)
-      }
-      input = {
-        op: 'add',
-        scope: args.scope ?? 'familiar',
-        type: args.type,
-        summary: args.summary,
-        ...(args.body !== undefined ? { body: args.body } : {}),
-        ...(args.keys ? { keys: args.keys } : {})
-      }
-    } else {
-      const id = args.id?.trim()
-      if (!id) return textResult(`An ${args.op} needs the note's "id".`, true)
-      input =
-        args.op === 'retire'
-          ? { op: 'retire', id }
-          : {
-              op: 'update',
-              id,
-              ...(args.type ? { type: args.type } : {}),
-              ...(args.summary !== undefined ? { summary: args.summary } : {}),
-              ...(args.body !== undefined ? { body: args.body } : {}),
-              ...(args.keys ? { keys: args.keys } : {})
-            }
-    }
-    // A Hub job has no space of its own: like a thread, it names the one a space note is about.
-    let hubSpace: string | undefined
-    if ('job' in caller && isHubJob(caller.job) && args.space?.trim()) {
-      const resolved = resolveHubSpace(args.space, 'read')
-      if ('error' in resolved) return textResult(`Nothing was remembered: ${resolved.error}`, true)
-      hubSpace = resolved.entry.id
-    }
-    try {
-      const out: MemoryResult =
-        'job' in caller
-          ? await backend!.remember(caller.job.id, input, hubSpace)
-          : await threads!.remember({
-              conversationId: caller.thread,
-              ...(args.space?.trim() ? { space: args.space.trim() } : {}),
-              input
-            })
-      if ('asked' in out) {
-        return textResult(
-          `Not written yet: notes about the owner wait for their OK. It is in Needs you (ask ` +
-            `${out.asked.id}). Don't wait for it, and don't write it another way.`
-        )
-      }
-      const verb = args.op === 'add' ? 'Added' : args.op === 'update' ? 'Updated' : 'Retired'
-      return textResult(
-        JSON.stringify({ id: out.landed.id, note: `${verb}: ${out.landed.summary}` })
+        'Markdown text to append or replace with (empty string with op "replace" deletes the matched snippet)'
       )
-    } catch (err) {
-      // surfaced: becomes the tool's error result
-      return textResult(`Nothing was remembered: ${errMessage(err)}`, true)
-    }
-  }
-})
-
-export const squadRecall = defineTool({
-  name: 'kleron_squad_recall',
-  description:
-    'Read the full notes behind the memory lines in your brief or thread, by id. Pull the ones that ' +
-    'bear on what you are doing now, not all of them.',
-  inputSchema: {
-    ids: z.array(z.string()).min(1).describe('The ids of the notes to read, from your brief')
   },
-  gate: gateSquadMemory,
+  gate: gateSquadDocEdit,
   async handler(args, ctx) {
-    const caller = memoryCaller(ctx, {
-      off: 'The squad is off, so its memory is closed.',
-      notJob: MEMORY_OFF.notJob
-    })
+    const caller = docEditCaller(ctx, DOC_EDIT_OFF)
     if ('error' in caller) return textResult(caller.error, true)
-    const ids = args.ids.map((id) => id.trim()).filter(Boolean)
+    const summary = args.summary.trim()
+    if (!summary) return textResult('A proposal needs a one-line "summary".', true)
+    if (args.op === 'append' && !args.content.trim()) {
+      return textResult('An "append" proposal needs non-empty "content".', true)
+    }
+    if (args.op === 'replace' && !args.find) {
+      return textResult('A "replace" proposal needs an exact "find" substring.', true)
+    }
+    const input: DocEditProposalInput = {
+      target: args.target,
+      op: args.op,
+      summary,
+      ...(args.section?.trim() ? { section: args.section.trim() } : {}),
+      ...(args.find !== undefined ? { find: args.find } : {}),
+      content: args.content
+    }
     try {
-      const out =
+      const rec =
         'job' in caller
-          ? await backend!.recall(caller.job.id, ids)
-          : await threads!.recall({ conversationId: caller.thread, ids })
+          ? await backend!.proposeDocEdit(caller.job.id, input)
+          : await threads!.proposeEdit({ conversationId: caller.thread, input })
+      const label = args.target === 'you' ? 'About you (you.md)' : 'your playbook'
       return textResult(
         JSON.stringify({
-          entries: out.entries.map((e) => ({
-            id: e.id,
-            type: e.type,
-            scope: e.scope.kind,
-            ...(e.keys ? { keys: e.keys } : {}),
-            summary: e.summary,
-            body: e.body ?? ''
-          })),
-          ...(out.missing.length ? { missing: out.missing } : {})
+          askId: rec.id,
+          target: args.target,
+          op: args.op,
+          summary,
+          note:
+            `Proposed edit to ${label} is waiting in Needs you for the owner's OK (ask ${rec.id}). ` +
+            "Don't wait for it and don't edit the file directly."
         })
       )
     } catch (err) {
-      // surfaced: becomes the tool's error result
-      return textResult(`Couldn't read memory: ${errMessage(err)}`, true)
+      // surfaced: becomes the tool's error result so the Familiar can re-read and refine
+      return textResult(`Edit proposal rejected: ${errMessage(err)}`, true)
     }
   }
 })
@@ -435,20 +354,11 @@ export interface SquadThreadToolsBackend {
   }): Promise<Job>
   /** Deliver a message to the squad through the window; resolves with where it went. */
   deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
-  /**
-   * The thread's memory write (U28). `space` (an id or name) is where a space
-   * note goes; throws with what to fix.
-   */
-  remember(input: {
+  /** Propose an approval-gated edit to the thread Familiar's playbook body or `you.md` (FP5). */
+  proposeEdit(input: {
     conversationId: string
-    space?: string
-    input: MemoryWrite
-  }): Promise<MemoryResult>
-  /** The thread's memory read, across every space (U28). */
-  recall(input: {
-    conversationId: string
-    ids: readonly string[]
-  }): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }>
+    input: DocEditProposalInput
+  }): Promise<SquadAskRecord>
 }
 
 let threads: SquadThreadToolsBackend | null = null

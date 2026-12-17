@@ -3,7 +3,11 @@
        schedule slot fires in each live space), so a job link names its space. -->
   <UTooltip :text="`In ${name}`">
     <span
-      class="inline-flex max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-md border border-default px-1.5 py-0.5 text-xs text-toned"
+      :class="
+        plain
+          ? 'inline-flex max-w-40 min-w-0 shrink-0 items-center gap-1 text-xs text-dimmed'
+          : 'inline-flex max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-md border border-default px-1.5 py-0.5 text-xs text-toned'
+      "
     >
       <SpaceMark
         v-if="space"
@@ -26,7 +30,7 @@ import { computed } from 'vue'
 import SpaceMark from '@renderer/components/hub/SpaceMark.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
-const props = defineProps<{ spaceId: string }>()
+const props = defineProps<{ spaceId: string; plain?: boolean }>()
 
 const strip = useSpacesStrip()
 

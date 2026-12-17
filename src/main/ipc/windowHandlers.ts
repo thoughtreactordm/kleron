@@ -7,12 +7,13 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { isMac, isWindows } from '@shared/platform'
+import { isWindows } from '@shared/platform'
 import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron'
 import os from 'os'
 import path from 'path'
 import type { EditCommand } from '@shared/contextMenu'
 import { getMainWindow, setSpacesMenu } from '../window/WindowManager'
+import { supportsDynamicTitleBarOverlay } from '../window/windowTheme'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
@@ -48,7 +49,7 @@ export function registerWindowHandlers(): void {
   })
 
   handleIpc('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
-    if (isMac()) return
+    if (!supportsDynamicTitleBarOverlay()) return
     const overlay = symbolColor ? { color, symbolColor } : { color }
     const targets: BrowserWindow[] = []
     const main = getMainWindow()

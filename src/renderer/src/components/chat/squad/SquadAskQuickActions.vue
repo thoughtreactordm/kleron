@@ -14,6 +14,13 @@
       >
         {{ quote }}
       </blockquote>
+      <SquadDocEditPreview
+        v-else-if="single.ask.kind === 'doc-edit'"
+        :ask="single.ask"
+        :familiar-name="single.familiar?.name"
+        show-heading
+        class="max-w-xl"
+      />
       <span
         v-if="single.ask.kind === 'delete'"
         class="max-w-xl truncate font-mono text-xs text-muted"
@@ -142,6 +149,34 @@
           />
         </template>
 
+        <template v-else-if="single.ask.kind === 'doc-edit'">
+          <UButton
+            icon="i-lucide-check"
+            :label="single.ask.target === 'you' ? 'Update About you' : 'Apply to playbook'"
+            size="xs"
+            color="primary"
+            variant="soft"
+            :loading="busy === 'do'"
+            :disabled="!!busy"
+            @click="
+              actSingle(
+                single,
+                'do',
+                single.ask.target === 'you' ? 'Update About you' : 'Apply to playbook'
+              )
+            "
+          />
+          <UButton
+            label="Dismiss"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :loading="busy === 'dismiss'"
+            :disabled="!!busy"
+            @click="actSingle(single, 'dismiss', 'Dismiss')"
+          />
+        </template>
+
         <template v-else-if="single.ask.kind === 'memory'">
           <UButton
             :icon="single.ask.op === 'retire' ? 'i-lucide-eraser' : 'i-lucide-check'"
@@ -226,10 +261,11 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import type { ChatMessage } from '@renderer/types'
 import { notifyError } from '@renderer/utils/notifyError'
+import SquadDocEditPreview from './SquadDocEditPreview.vue'
 
 const props = defineProps<{
   asks: SquadAskView[]
-  line: SquadJobLine
+  line?: SquadJobLine
 }>()
 
 const squadStatus = useSquadStatusStore()
@@ -259,12 +295,16 @@ const VERB: Record<string, string> = {
   spend: 'allow that spend',
   stuck: 'dismiss that',
   handoff: 'file that card',
+  'doc-edit': 'apply that edit',
   memory: 'save that memory'
 }
 
 const answerContext = computed(() => {
-  const label = props.line.title?.trim() || props.line.note?.trim() || 'ask'
-  return `Answered ${label}`
+  const fromLine = props.line?.title?.trim() || props.line?.note?.trim()
+  if (fromLine) return `Answered ${fromLine}`
+  const first = props.asks[0]?.ask
+  if (first?.kind === 'doc-edit') return `Answered ${first.summary}`
+  return `Answered ${props.asks[0]?.label || 'ask'}`
 })
 
 async function recordAnswer(

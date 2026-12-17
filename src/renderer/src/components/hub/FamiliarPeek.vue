@@ -8,7 +8,7 @@
         <FamiliarAvatar
           :look="squadLook(familiar)"
           :expression="expression"
-          :size="28"
+          :size="44"
           :badge="false"
           :gaze="170"
           :seed="familiar.id"
@@ -121,6 +121,20 @@
       </div>
     </div>
 
+    <div
+      v-if="libraryCount > 0"
+      class="flex items-center"
+    >
+      <UBadge
+        :label="`Library · ${libraryCount} ${libraryCount === 1 ? 'doc' : 'docs'}`"
+        icon="i-lucide-book-marked"
+        color="neutral"
+        variant="soft"
+        size="sm"
+        data-familiar-library-pill
+      />
+    </div>
+
     <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
       <span class="type-micro text-dimmed">Click the tile to open the thread</span>
       <div class="flex items-center gap-1">
@@ -144,12 +158,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { swallowTransient } from '@shared/errorStrategy'
+import type { FamiliarLibraryItem } from '@shared/familiar/library'
 import { batchSummary, groupAsks } from '@shared/familiar/squadAskBatch'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
+import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
@@ -167,6 +184,23 @@ const chat = useChatStore()
 const squad = useSquadStatusStore()
 const parkedCount = computed(() => squad.parkedFor(props.familiar.id).length)
 const clearingParked = ref(false)
+const libraryCount = ref(0)
+
+let librarySeq = 0
+async function refreshLibraryCount(): Promise<void> {
+  const seq = ++librarySeq
+  const items = await window.api
+    .squadLibraryList({ familiarId: props.familiar.id })
+    .catch(swallowTransient([] as FamiliarLibraryItem[], 'familiar peek: library'))
+  if (seq === librarySeq) libraryCount.value = items.length
+}
+
+watch(
+  () => props.familiar.id,
+  () => void refreshLibraryCount()
+)
+useIpcListener(window.api.onSquadChanged, () => void refreshLibraryCount())
+onMounted(() => void refreshLibraryCount())
 
 /** Max ask summary rows shown in the hover peek before "+N more in Needs you" (SH8). */
 const MAX_PEEK_ASKS = 3

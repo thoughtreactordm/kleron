@@ -1,7 +1,7 @@
 // familiar/squad/squadListMain.ts — the squad list (spec-familiar-squad U7,
 // U9), the first-run card (U10), new Familiars from a sentence (R11, U19) and
-// Settings → Squad's Memory (U27). They work whether or not the squad is on:
-// with it off, the list reads a cold roster of the domain files.
+// the shared `~/.kleron/familiars/you.md` file (FP5). They work whether or not
+// the squad is on: with it off, the list reads a cold roster of the domain files.
 
 import { app } from 'electron'
 import fs from 'fs'
@@ -15,9 +15,7 @@ import {
   type FamiliarId,
   type SquadAvatar,
   type SquadEventTrigger,
-  type SquadList,
-  type SquadMemoryItem,
-  type SquadMemoryScope
+  type SquadList
 } from '../../../shared/familiar/squad'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
 import { settingsService } from '../../services/SettingsService'
@@ -27,8 +25,8 @@ import { handleIpc } from '../../ipc/typedIpc'
 import { BUILT_IN_FAMILIARS, ORIN_BRIEF_SECTION } from './builtIns'
 import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from './draftFamiliar'
 import { withOn } from './familiarFile'
+import { SquadAboutYou } from './aboutYou'
 import type { SquadHost } from './SquadHost'
-import { SquadMemory } from './SquadMemory'
 import { SquadRoster } from './SquadRoster'
 import { familiarsDir } from './squadGate'
 
@@ -41,21 +39,19 @@ export interface ListedSquad {
 /** The running squad, or null while it is off. Set by {@link installListIpc}. */
 let running: () => ListedSquad | null = () => null
 
-let memoryStore: SquadMemory | null = null
+let aboutYouStore: SquadAboutYou | null = null
 
 /**
- * The squad's memory, one instance for the host and Settings (U27). Every write
- * tells the windows on `squad:changed`, whoever made it, so the list follows.
+ * Shared owner preferences (`~/.kleron/familiars/you.md`, FP5), one instance
+ * for the host and Settings. Every write notifies windows on `squad:changed`.
  */
-export function squadMemory(): SquadMemory {
-  if (!memoryStore) {
-    memoryStore = new SquadMemory(path.join(familiarsDir(), 'memory'), Date.now, () =>
-      broadcast(SQUAD_CHANGED_CHANNEL)
-    )
-    // Warm the async cache on startup so synchronous thread-steer reads see existing entries.
-    void memoryStore.list()
+export function squadAboutYou(): SquadAboutYou {
+  if (!aboutYouStore) {
+    aboutYouStore = new SquadAboutYou(familiarsDir(), () => broadcast(SQUAD_CHANGED_CHANNEL))
+    // Warm the async cache on startup so synchronous thread-steer reads see existing content.
+    void aboutYouStore.read()
   }
-  return memoryStore
+  return aboutYouStore
 }
 
 /** The roster the squad list reads while the squad is off (U7, U10). Never watched. */
@@ -199,16 +195,8 @@ export function installListIpc(current: () => ListedSquad | null): void {
   handleIpc('squad:domain-file', async (_e, familiar: FamiliarId): Promise<string> =>
     (await listRoster()).fileFor(familiar)
   )
-  // Settings → Squad's Memory section (U27): every entry with its file, and your delete.
-  handleIpc('squad:memory', async (): Promise<SquadMemoryItem[]> => {
-    const memory = squadMemory()
-    return (await memory.list()).map((e) => ({ ...e, file: memory.fileFor(e) }))
-  })
-  handleIpc(
-    'squad:forget-memory',
-    (_e, input: { id: string; scope: SquadMemoryScope }): Promise<void> =>
-      squadMemory().forget(input)
-  )
+  // Shared `~/.kleron/familiars/you.md` (FP5 §7.1): lazily creates starter file and returns its path.
+  handleIpc('squad:about-you-file', (): Promise<string> => squadAboutYou().ensureFile())
 }
 
 /**

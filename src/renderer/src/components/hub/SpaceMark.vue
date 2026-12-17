@@ -36,10 +36,12 @@
 import { computed } from 'vue'
 import { monogram, svgMask, type StripSpace } from '@renderer/composables/useSpacesStrip'
 
-const props = withDefaults(defineProps<{ space: StripSpace; size?: 'sm' | 'md' }>(), {
+const props = withDefaults(defineProps<{ space: StripSpace; size?: 'sm' | 'md' | 'lg' }>(), {
   size: 'md'
 })
 
 const mask = computed(() => svgMask(props.space.icon))
-const sizeClass = computed(() => (props.size === 'sm' ? 'size-4' : 'size-6'))
+const sizeClass = computed(() =>
+  props.size === 'sm' ? 'size-4' : props.size === 'lg' ? 'size-7' : 'size-6'
+)
 </script>

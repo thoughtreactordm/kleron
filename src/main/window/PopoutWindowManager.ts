@@ -4,7 +4,11 @@ import path from 'path'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
 import { getMainWindow } from './mainWindowRef'
 import { settingsService } from '../services/SettingsService'
-import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
+import {
+  currentWindowChrome,
+  POPOUT_TITLEBAR_OVERLAY_HEIGHT,
+  titleBarOverlayOptions
+} from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
@@ -67,7 +71,7 @@ export function createPopoutWindow(
     frame: false,
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlayOptions(chrome),
+    titleBarOverlay: titleBarOverlayOptions(chrome, POPOUT_TITLEBAR_OVERLAY_HEIGHT),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,

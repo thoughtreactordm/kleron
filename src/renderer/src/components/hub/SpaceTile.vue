@@ -33,7 +33,7 @@
           :aria-current="current ? 'page' : undefined"
           color="neutral"
           variant="ghost"
-          class="size-10 justify-center rounded-lg p-0 text-sm"
+          class="size-11 justify-center rounded-lg p-0 text-sm"
           :class="[tileClass, tabClass]"
           @click="emit('select')"
         >

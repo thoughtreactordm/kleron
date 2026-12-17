@@ -104,7 +104,11 @@ export class WikiService {
   /** The link cache of a root no watcher keeps fresh, held for that root alone. */
   private own: { root: string; cache: LinkCache } | null = null
 
-  constructor(private readonly resolveRoot: () => string | null = getPmRoot) {
+  constructor(
+    private readonly resolveRoot: () => string | null = getPmRoot,
+    /** Subdirectory under the root; pass `''` when the root IS the vault (e.g. Familiar personal library). */
+    private readonly vaultSubdir: string = WIKI_DIR
+  ) {
     this.kanban = new KanbanService(resolveRoot)
   }
 
@@ -140,9 +144,9 @@ export class WikiService {
     return root
   }
 
-  /** `<project>/.kleron/wiki` for the open project (no existence guarantee). */
+  /** `<project>/.kleron/wiki` for the open project, or the root directly when `vaultSubdir` is empty. */
   vaultDir(): string {
-    return path.join(this.root(), WIKI_DIR)
+    return this.vaultSubdir ? path.join(this.root(), this.vaultSubdir) : this.root()
   }
 
   private boardDir(): string {
@@ -290,6 +294,15 @@ export class WikiService {
       doc.title = title
     }
     if (patch.body !== undefined) doc.body = patch.body
+    if (patch.extra !== undefined) {
+      const nextExtra = { ...doc.extra }
+      for (const [k, v] of Object.entries(patch.extra)) {
+        if (KNOWN_FRONTMATTER_KEYS.has(k)) continue
+        if (v === undefined) delete nextExtra[k]
+        else nextExtra[k] = v
+      }
+      doc.extra = nextExtra
+    }
 
     // Idempotent write: a patch that changes nothing material (e.g. a re-save
     // with identical title/body) keeps the existing `updated` timestamp and

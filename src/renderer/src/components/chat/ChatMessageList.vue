@@ -23,7 +23,7 @@
       :grouped="row.grouped"
       :job-steps="row.jobSteps"
       :user-context="row.userContext"
-      :memory-saved="row.memorySaved"
+      :edit-proposed="row.editProposed"
       @select-choice="(part, key) => emit('selectChoice', part, key)"
       @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
       @approve-plan="(part) => emit('approvePlan', part)"

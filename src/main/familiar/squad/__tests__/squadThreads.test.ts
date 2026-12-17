@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentBrand } from '../../../../shared/adapters/types'
-import type { Familiar, Job } from '../../../../shared/familiar/squad'
+import { HUB_JOB_SPACE, type Familiar, type Job } from '../../../../shared/familiar/squad'
 import {
   askNote,
   hubJobVerdict,
   hubSquadSteer,
+  jobLineNote,
   setSquadThreadsBackend,
   squadHubJobOf,
   squadSessionSteer,
@@ -128,32 +129,31 @@ describe('the steers', () => {
     expect(steer).toContain('Fix the build first.')
     expect(steer).toContain('- Dock tabs · in-review · https://x/pull/3')
     expect(steer).toContain('- Lint fix · done')
+    expect(steer).toContain('first-person prose')
+    expect(steer).toContain('`# Summary`')
+    expect(steer).toContain('folds into your final conversational update')
   })
 
-  it("loads the thread's memory lines, each space's named, and how to keep notes (U28)", () => {
-    const memory = [
-      {
-        id: 'm1',
-        type: 'preference' as const,
-        scope: { kind: 'space' as const, spaceId: 's1' },
-        summary: 'Always use pnpm here',
-        createdAt: 1
-      },
-      {
-        id: 'm2',
-        type: 'fact' as const,
-        scope: { kind: 'familiar' as const, familiar: 'pip' },
-        summary: 'CI runs on Linux',
-        createdAt: 2
-      }
-    ]
-    const steer = threadSteer(PIP, [], memory, (id) => (id === 's1' ? 'kleron' : id))
-    expect(steer).toContain('- m1 · preference · Always use pnpm here (kleron)')
-    expect(steer).toContain('- m2 · fact · CI runs on Linux')
-    expect(steer).toContain('kleron_squad_recall')
-    expect(steer).toContain('kleron_squad_remember')
+  it('loads About the owner from you.md and instructs kleron_squad_propose_edit (FP5 §7.1)', () => {
+    const steer = threadSteer(
+      PIP,
+      [],
+      '# About you\n\n- Keep replies concise.\n- Always use pnpm in Kleron.\n',
+      (id) => (id === 's1' ? 'kleron' : id)
+    )
+    expect(steer).toContain('About the owner:')
+    expect(steer).toContain('- Keep replies concise.')
+    expect(steer).toContain('- Always use pnpm in Kleron.')
+    expect(steer).toContain('kleron_squad_propose_edit')
+    expect(steer).toContain('kleron_familiar_library_save')
     expect(steer).toContain('AGENTS.md')
-    expect(threadSteer(PIP, [])).toContain('Nothing remembered yet.')
+    expect(steer).not.toContain('kleron_squad_recall')
+    expect(steer).not.toContain('kleron_squad_remember')
+
+    // Starter-only or empty you.md omits the About the owner heading.
+    const emptySteer = threadSteer(PIP, [], '# About you\n')
+    expect(emptySteer).not.toContain('About the owner:')
+    expect(emptySteer).toContain('kleron_squad_propose_edit')
   })
 
   it('names the squad to a plain Hub chat, and nothing with none on', () => {
@@ -172,5 +172,51 @@ describe('askNote', () => {
       'Wants to spend: a paid model'
     )
     expect(askNote({ kind: 'stuck', jobId: 'j', note: 'no' })).toBeNull()
+  })
+})
+
+describe('jobLineNote (WS60-1, FP1)', () => {
+  const baseJob = {
+    spaceId: 'kleron',
+    checkpoint: { summary: 'Fixed the retry race and added a regression test.', at: 1 }
+  }
+
+  it('carries checkpoint.summary on in-review and done card jobs', () => {
+    expect(jobLineNote(baseJob, 'in-review')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+    expect(jobLineNote({ ...baseJob, landedOn: 'ws60/integration' }, 'done')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+  })
+
+  it('falls back to Landed on <branch> on done when no checkpoint summary exists', () => {
+    expect(jobLineNote({ spaceId: 'kleron', landedOn: 'ws60/integration' }, 'done')).toBe(
+      'Landed on ws60/integration'
+    )
+    expect(jobLineNote({ spaceId: 'kleron' }, 'in-review')).toBeUndefined()
+  })
+
+  it('uses the full Hub brief body on done Hub jobs, falling back to checkpoint summary', () => {
+    expect(
+      jobLineNote(
+        { ...baseJob, spaceId: HUB_JOB_SPACE },
+        'done',
+        '## Needs you\n\nNothing waiting.'
+      )
+    ).toBe('## Needs you\n\nNothing waiting.')
+    expect(jobLineNote({ ...baseJob, spaceId: HUB_JOB_SPACE }, 'done')).toBe(
+      'Fixed the retry race and added a regression test.'
+    )
+  })
+
+  it('passes waitReason for stuck and checks-failed, and keeps started note empty', () => {
+    expect(jobLineNote({ spaceId: 'kleron', waitReason: 'Checks failed' }, 'stuck')).toBe(
+      'Checks failed'
+    )
+    expect(
+      jobLineNote({ spaceId: 'kleron', waitReason: 'Lint failed — retrying' }, 'checks-failed')
+    ).toBe('Lint failed — retrying')
+    expect(jobLineNote(baseJob, 'started')).toBeUndefined()
   })
 })

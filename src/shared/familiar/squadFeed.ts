@@ -11,13 +11,16 @@
 //   updates) as `grouped: true` unless a user message intervenes or the model
 //   changes.
 
-import type { SquadAsk } from './squad'
+import type { SquadAsk, SquadDocEditTarget } from './squad'
 import { askNote, type SquadAskView, type SquadJobLine } from './squadThread'
 
 export interface SquadFeedPartLike {
   type: string
   line?: unknown
   toolName?: string
+  callId?: string
+  toolInput?: Record<string, unknown>
+  content?: string
   isError?: boolean
   reaction?: 'up' | 'down'
   context?: string
@@ -51,10 +54,11 @@ export interface SquadFeedRow<T extends SquadFeedMessageLike, M = unknown> {
    */
   userContext?: string
   /**
-   * For a Familiar reply that called `kleron_squad_remember` successfully:
-   * a quiet confirmation label shown below the reply.
+   * For a Familiar reply that called `kleron_squad_propose_edit` successfully:
+   * the proposed target (`'playbook'` or `'you'`), surfaced as a quiet chip
+   * above the inline Apply ask (spec-familiar-polish-2 §7.3, FP5).
    */
-  memorySaved?: boolean
+  editProposed?: SquadDocEditTarget
 }
 
 function jobLineOf(msg: SquadFeedMessageLike): SquadJobLine | null {
@@ -65,15 +69,47 @@ function jobLineOf(msg: SquadFeedMessageLike): SquadJobLine | null {
   return (part?.line as SquadJobLine | undefined) ?? null
 }
 
-function hasMemoryWrite(msg: SquadFeedMessageLike): boolean {
-  if (msg.role !== 'agent' || !msg.parts) return false
-  return msg.parts.some(
-    (p) =>
+function targetOfProposalPart(part: SquadFeedPartLike): SquadDocEditTarget {
+  const inputTarget = part.toolInput?.target
+  if (inputTarget === 'you' || inputTarget === 'playbook') return inputTarget
+  if (typeof part.content === 'string') {
+    try {
+      const parsed = JSON.parse(part.content) as { target?: unknown }
+      if (parsed?.target === 'you' || parsed?.target === 'playbook') return parsed.target
+    } catch {
+      // non-JSON tool result text: default to playbook below
+    }
+  }
+  return 'playbook'
+}
+
+function proposedEditTarget(msg: SquadFeedMessageLike): SquadDocEditTarget | undefined {
+  if (msg.role !== 'agent' || !msg.parts) return undefined
+  const errorCallIds = new Set<string>()
+  const resultByCallId = new Map<string, SquadFeedPartLike>()
+  for (const p of msg.parts) {
+    if (p.type === 'tool-result' && p.callId) {
+      resultByCallId.set(p.callId, p)
+      if (p.isError) errorCallIds.add(p.callId)
+    }
+  }
+  for (const p of msg.parts) {
+    if (
       (p.type === 'tool-use' || p.type === 'tool-result') &&
       typeof p.toolName === 'string' &&
-      p.toolName.toLowerCase().includes('kleron_squad_remember') &&
+      p.toolName.toLowerCase().includes('kleron_squad_propose_edit') &&
       !p.isError
-  )
+    ) {
+      if (p.callId && errorCallIds.has(p.callId)) continue
+      const linkedResult = p.callId ? resultByCallId.get(p.callId) : undefined
+      if (p.toolInput?.target === 'you' || p.toolInput?.target === 'playbook') {
+        return p.toolInput.target
+      }
+      if (linkedResult) return targetOfProposalPart(linkedResult)
+      return targetOfProposalPart(p)
+    }
+  }
+  return undefined
 }
 
 function askAnswerContextOf(msg: SquadFeedMessageLike): string | undefined {
@@ -135,13 +171,36 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
       }
     }
 
+    // 2b. When a job finishes (`in-review` or `done`), fold an earlier standalone
+    //     `started` row for the same jobId into this final row's steps so the
+    //     thread reads as one conversational message, not "Started X" + "Finished X" (FP1).
+    let foldedStarted: SquadJobLine[] | undefined
+    if (line && (line.event === 'in-review' || line.event === 'done')) {
+      const startIdx = out.findIndex((candidate) => {
+        const candLine = jobLineOf(candidate.msg)
+        return (
+          candLine !== null &&
+          candLine.jobId === line.jobId &&
+          candLine.event === 'started' &&
+          !candidate.jobSteps
+        )
+      })
+      if (startIdx !== -1) {
+        const [removed] = out.splice(startIdx, 1)
+        const startLine = jobLineOf(removed.msg)
+        if (startLine) foldedStarted = [startLine, line]
+      }
+    }
+
     const answerContext = askAnswerContextOf(row.msg)
+    const editProposed = proposedEditTarget(row.msg)
     out.push({
       msg: row.msg,
       ...(row.mark !== undefined ? { mark: row.mark } : {}),
       grouped: false,
+      ...(foldedStarted ? { jobSteps: foldedStarted } : {}),
       ...(answerContext ? { userContext: answerContext } : {}),
-      ...(hasMemoryWrite(row.msg) ? { memorySaved: true } : {})
+      ...(editProposed ? { editProposed } : {})
     })
   }
 

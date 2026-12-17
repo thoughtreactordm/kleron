@@ -1,14 +1,14 @@
 // familiar/squad/jobBrief.ts — the prompt a job runs on (spec-familiar-squad
 // §4, U16): the Familiar's playbook, then the card, message or schedule slot.
-// Its memory lines and the end-of-job memory nudge join it when the job first
-// launches (§9, U24–U26). The job chat shows it as the collapsed job brief (WS37-13).
+// Shared `you.md` (`## About you`, FP5) and the Familiar Library index (`## Your Library`, FP4)
+// join it when the job first launches. The job chat shows it as the collapsed job brief (WS37-13).
 
+import { HANDOFF_MAX_DEPTH, type Familiar, type Job } from '../../../shared/familiar/squad'
 import {
-  HANDOFF_MAX_DEPTH,
-  type Familiar,
-  type Job,
-  type SquadMemoryEntry
-} from '../../../shared/familiar/squad'
+  FAMILIAR_LIBRARY_INDEX_CAP,
+  type FamiliarLibraryIndex
+} from '../../../shared/familiar/library'
+import { formatAboutYouForPrompt } from './aboutYou'
 
 /** Where a hand-off card came from (R34): who filed it, from what, and where that job had got to. */
 export interface JobOrigin {
@@ -102,7 +102,7 @@ function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[]
       : "It's time for your scheduled work. Do what your playbook says for this schedule.",
     '',
     `This job covers the space ${s.space} only: each open space gets its own job for this slot.`,
-    'Report what you found in your last message. Open a pull request only if you changed code.'
+    'Share what you found in your last message as a short note to a teammate. Open a pull request only if you changed code.'
   ]
 }
 
@@ -152,23 +152,30 @@ function originSection(origin: JobOrigin): string[] {
 const CHECKS_FIRST_RULE =
   '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs .kleron/checks.json automatically when your card enters In Review and will return any failures to you to fix.'
 
+/** Shared conversational-voice rule for Familiar job updates and thread replies (spec-familiar-polish-2 FP1). */
+export const CONVERSATIONAL_VOICE_GUIDANCE =
+  'Write in concise, natural first-person prose as a teammate catching the owner up (usually 2–4 plain sentences leading with what happened, what you found, or what needs a call). Skip `# Summary` banners, boilerplate `Status: Done` headers, and repeating card titles verbatim.'
+
 function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): string[] {
   const unattended =
     '- You run unattended, in your own git worktree on your own branch. Nobody answers questions mid-job: decide, or stop and say what you need.'
   const checks = hasChecks ? [CHECKS_FIRST_RULE] : []
+  const closing = `- Your last message appears directly in your thread when the job finishes. ${CONVERSATIONAL_VOICE_GUIDANCE}`
   if (base) {
     return [
       unattended,
       `- Your branch was cut from \`${base}\`, this workstream's integration branch. Commit your work on your branch: don't push, don't open a pull request, and don't merge, whatever your playbook says about pull requests. When you finish, Kleron moves the card to In Review and runs checks on your branch.`,
       '- Leave nothing uncommitted: work left out of a commit is left behind.',
-      ...checks
+      ...checks,
+      closing
     ]
   }
   return [
     unattended,
     `- Push only your own \`${familiar.id}/*\` branches. Never push to main.`,
     '- When the work changes code, open a pull request and put its link in your last message.',
-    ...checks
+    ...checks,
+    closing
   ]
 }
 
@@ -176,14 +183,15 @@ function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): stri
 const READ_ONLY_RULES = [
   '- You run unattended. Nobody answers questions mid-job: decide, or stop and say what you need.',
   '- You never change code or files: Kleron refuses every write. Read the repo, its history and pull requests, the board and the wiki. Write only wiki docs, with the Kleron wiki tools, when your playbook says to.',
-  '- Your last message is what the owner sees in your thread when the job ends, so put your result there, ready to read: not a report of what you did.'
+  `- Your last message is what the owner sees in your thread when the job ends. ${CONVERSATIONAL_VOICE_GUIDANCE}`
 ]
 
 /** A Hub job (the brief): no worktree, no space, and it only reads (U34). */
 const HUB_JOB_RULES = [
   '- You run unattended, in a Hub chat: no space, no worktree and no branch. Nobody answers questions mid-job: decide, or say in your last message what you need.',
   '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.',
-  '- If the owner replies here after the brief and asks for a change, start a job in that space with kleron_squad_start_job (the space, and what to do), and say it has started. A space note takes "space" on kleron_squad_remember.'
+  `- ${CONVERSATIONAL_VOICE_GUIDANCE}`,
+  '- If the owner replies here after the brief and asks for a change, start a job in that space with kleron_squad_start_job (the space, and what to do), and confirm in one short conversational line.'
 ]
 
 /** The job brief, stored on the job and sent as its first prompt. */
@@ -233,121 +241,60 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
         ]
       : [
           "- Work you find for another domain goes on the board, never to another Familiar: file it with `kleron_squad_file_card`, with the context its job needs in the body. Routing picks who takes it, so don't name anyone. There is no one to ask mid-job: read the board, the wiki, PRs and other jobs' chats instead.",
-          `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`,
-          ...(familiar.code === false
-            ? []
-            : ["- End with a short report: what you did, and what's left."])
+          `- Posting as the user (comments, issues, email), deleting (remote branches, cards, docs, files outside your worktree) and spending past the squad's allowance wait for the user: hand them back with \`kleron_squad_ask\` and carry on. ${merging}`
         ])
   ].join('\n')
 }
 
-// ── Memory (§9, U24–U26, U28) ───────────────────────────────────────────────
-
-/** About 1.5k tokens of memory lines (U25), at roughly four characters a token. */
-export const MEMORY_BRIEF_CHARS = 6_000
-
-/** A Familiar's own note unused for this many of its jobs is offered for retirement (U26). */
-export const MEMORY_UNUSED_JOBS = 20
-
-const RECALL_LINE =
-  "One line per note: `id · type · summary`. When one bears on what you're doing, read the " +
-  'full note with `kleron_squad_recall` and its id.'
+// ── About you & Library index (FP4 §6.3, FP5 §7.1) ──────────────────────────
 
 /**
- * The entries as `id · type · summary` lines, in the order given, until about
- * 1.5k tokens: the rest are counted in `cut`, not listed. `spaceName` labels a
- * space's entry, for a reader that spans spaces (a thread).
+ * The brief's `## About you` section from shared `~/.kleron/familiars/you.md`
+ * (spec-familiar-polish-2 §7.1). Omitted when empty or starter-only; capped at
+ * `ABOUT_YOU_MAX_CHARS` with a clean truncation notice.
  */
-export function memoryLines(
-  entries: readonly SquadMemoryEntry[],
-  spaceName?: (spaceId: string) => string,
-  budget = MEMORY_BRIEF_CHARS
-): { lines: string[]; cut: number } {
-  const lines: string[] = []
-  let used = 0
-  for (const e of entries) {
-    const where = spaceName && e.scope.kind === 'space' ? ` (${spaceName(e.scope.spaceId)})` : ''
-    const line = `- ${e.id} · ${e.type} · ${e.summary}${where}`
-    if (used + line.length + 1 > budget) break
-    lines.push(line)
-    used += line.length + 1
-  }
-  return { lines, cut: entries.length - lines.length }
+export function aboutYouSection(raw: string): string[] {
+  const body = formatAboutYouForPrompt(raw)
+  if (!body) return []
+  return ['## About you', '', body]
 }
 
-/** How many entries didn't fit, said once. */
-function cutLine(cut: number): string[] {
-  if (!cut) return []
-  const notes = cut === 1 ? 'note matches' : 'notes match'
-  return ['', `${cut} more ${notes} but didn't fit here.`]
-}
-
-/** A job's memory: its matched entries, and its own notes long unused. */
-export interface JobMemory {
-  /** The entries the job matched (`matchMemory`), in brief order. */
-  matched: readonly SquadMemoryEntry[]
-  /** The Familiar's own notes unused for {@link MEMORY_UNUSED_JOBS} or more of its jobs. */
-  unused: readonly SquadMemoryEntry[]
-}
-
-/** The brief's Memory section (U25): nothing when nothing matched. */
-function memorySection(matched: readonly SquadMemoryEntry[]): string[] {
-  if (!matched.length) return []
-  const { lines, cut } = memoryLines(matched)
+/**
+ * Compact `## Your Library (N items)` section (spec-familiar-polish-2 §6.3):
+ * lists title and key only for the top 15 pinned/recent items so a Familiar
+ * updates existing docs in place instead of creating duplicates.
+ */
+export function libraryIndexSection(
+  library: FamiliarLibraryIndex | undefined,
+  spaceName?: (spaceId: string) => string
+): string[] {
+  if (!library || library.total === 0 || library.items.length === 0) return []
+  const shown = library.items.slice(0, FAMILIAR_LIBRARY_INDEX_CAP)
+  const noun = library.total === 1 ? 'item' : 'items'
+  const lines = shown.map((item) => {
+    const pin = item.pinned ? '★ ' : ''
+    const where =
+      item.scope === 'space' && item.spaceId
+        ? `${spaceName ? spaceName(item.spaceId) : item.spaceId} · `
+        : 'personal · '
+    return `- ${pin}${item.title} (\`${item.refKey}\` · ${where}${item.kind})`
+  })
+  const more = library.total - shown.length
   return [
-    '## Memory',
+    `## Your Library (${library.total} ${noun})`,
     '',
-    `What the squad remembers that bears on this job. ${RECALL_LINE}`,
+    'Docs and artifacts you manage. Pass an existing `refKey` to `kleron_familiar_library_save` to update it in place instead of creating a duplicate.',
     '',
     ...lines,
-    ...cutLine(cut)
-  ]
-}
-
-/**
- * What a Familiar is told about writing memory, in a job or its thread (U24,
- * §9): one thing per note, and never a copy of the repo's own conventions.
- * `propose` is where a harness-memory edit is proposed.
- */
-export function rememberRules(propose: string): string[] {
-  return [
-    "- Keep what you'd want to know next time with `kleron_squad_remember`: a preference, a fact or a lesson, one per note. Update a note you already have rather than add a near-copy. What the owner asks of any Familiar working in a space is a `space` note.",
-    "- Never copy into squad memory what `AGENTS.md`, `CLAUDE.md` or your CLI's own memory already say: they load in every job. A repo convention they don't say yet belongs in them: propose that edit " +
-      propose +
-      '.'
-  ]
-}
-
-/** The end-of-job nudge (U24, U26): remember what you learned, and retire what went unused. */
-function nudgeSection(unused: readonly SquadMemoryEntry[]): string[] {
-  const { lines, cut } = memoryLines(unused)
-  return [
-    '## Before you finish',
-    '',
-    ...rememberRules('in your last message'),
-    ...(lines.length
-      ? [
-          `- These notes of yours went unused for ${MEMORY_UNUSED_JOBS} or more of your jobs. Merge each into another note or retire it with \`kleron_squad_remember\`, unless it still earns its place. It's yours to decide: don't ask.`,
-          '',
-          ...lines,
-          ...cutLine(cut)
-        ]
+    ...(more > 0
+      ? ['', `(+${more} more — call \`kleron_familiar_library_list\` to browse all)`]
       : [])
   ]
 }
 
 /**
- * The brief with its memory (U25) and the end-of-job nudge (U24, U26): the
- * Memory section goes before "How this job runs", the nudge at the end.
- */
-export function withMemory(brief: string, memory: JobMemory): string {
-  const nudge = ['', ...nudgeSection(memory.unused)].join('\n')
-  return withSection(brief, memorySection(memory.matched)) + '\n' + nudge
-}
-
-/**
- * The brief with a section joined before "How this job runs": its memory, or
- * the brief job's facts.
+ * The brief with a section joined before "How this job runs": `## About you`,
+ * `## Your Library`, or the brief job's facts.
  */
 export function withSection(brief: string, section: readonly string[]): string {
   if (!section.length) return brief

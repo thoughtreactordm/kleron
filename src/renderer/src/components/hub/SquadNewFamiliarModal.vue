@@ -40,7 +40,7 @@
           <FamiliarAvatar
             :look="squadLook(preview)"
             expression="idle"
-            :size="40"
+            :size="44"
             :badge="false"
             :gaze="200"
             :seed="preview.id"

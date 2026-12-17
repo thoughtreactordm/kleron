@@ -4,9 +4,9 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { stripReserved, useSpacesStrip } from './useSpacesStrip'
 import { recentlyShown, warmSpaceIds } from './spaceGrids'
 
-// 3.25rem = the strip's w-13, which centres its tiles under the header logo;
-// 18.75rem = the Hub's Spaces column (w-75).
-const STRIP_W = '3.25rem'
+// 4rem = the strip's w-16 (64px, WS60-4 Option 1a), which aligns under the
+// header logo cell; 18.75rem = the Hub's Spaces column (w-75).
+const STRIP_W = '4rem'
 const COLUMN_W = '18.75rem'
 
 export interface ShellLayout {

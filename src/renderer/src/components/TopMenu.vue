@@ -3,19 +3,19 @@
     title=""
     :ui="{
       root: headerRootClass,
-      container: 'mx-0 !px-2 !max-w-none'
+      container: 'mx-0 !pl-0 !pr-2 spaced:!pt-1.5 !max-w-none h-full',
+      left: 'h-full'
     }"
     :toggle="false"
   >
     <template #left>
       <div
         v-if="!isMac()"
-        class="flex items-center gap-2"
+        class="flex h-full items-center"
         @pointerdown.capture="captureMenuTarget"
       >
-        <!-- First in the row, ahead of the collapsed menu, so its centre (px-2 +
-             half of 36px = 26px) never moves; the Spaces strip is sized to that
-             centre rather than the header reserving a cell for the strip -->
+        <!-- First in the row: owns a fixed w-16 (64px) cell centred straight over
+             the Spaces strip with even corner breathing room (10px top / 10px rail margin) -->
         <HubLogoButton />
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
@@ -164,19 +164,18 @@
           </template>
         </div>
       </div>
-      <!-- macOS uses the native menu bar, so only the logo sits here, first at
-           26px like Windows and Linux, with the traffic lights to its right
-           (trafficLightPosition, WindowManager.ts). The pad clears the lights:
-           a fixed 4.75rem past the logo's 2.75rem, or the overlay's own inset
-           if Chromium reports one further right. -->
+      <!-- macOS uses the native menu bar, so only the logo sits here, centred in
+           w-13 (26px) with the traffic lights to its right (x=52px in
+           WindowManager.ts). The pad clears the lights: 4.25rem past the logo's
+           3.25rem cell (7.5rem total), or the overlay's own inset if wider. -->
       <span
         v-else
-        class="flex items-center"
+        class="flex h-full items-center"
       >
-        <HubLogoButton />
+        <HubLogoButton :align-to-strip="false" />
         <span
           aria-hidden="true"
-          class="w-[max(4.75rem,calc(env(titlebar-area-x,0px)_-_2.75rem))] shrink-0"
+          class="w-[max(4.25rem,calc(env(titlebar-area-x,0px)_-_3.25rem))] shrink-0"
         />
       </span>
     </template>
@@ -631,9 +630,14 @@ const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 // macOS keeps the corner for the logo (H20): the lights sit after it, so the
 // header isn't inset past them; its left slot pads after them instead.
+// The shell chrome (header, Spaces strip, bottom bar) sits on the canvas in
+// both modes, like Dockview's rails and tab bars; flush adds hairlines between
+// chrome and grid where spaced uses the gap. The Hub is floating cards in
+// both modes, so it never takes the hairline. Spaced also drops the content
+// 6px so it centres over the header plus the gap above the panels.
 const headerRootClass = computed(
   () =>
-    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} spaced:bg-canvas spaced:backdrop-blur-none spaced:border-b-0`
+    `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
 )
 
 const openSourcePackages = [
