@@ -28,6 +28,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
 import {
   openFindInFiles,
+  openReplaceInFiles,
   requestExplorerAction,
   revealActiveInExplorer,
   runExplorerCommand
@@ -178,6 +179,7 @@ export function usePanelCommands(): void {
     registerAction(`explorer:${action}`, () => runExplorerCommand(action))
   }
   registerAction('explorer:find-in-files', openFindInFiles)
+  registerAction('explorer:replace-in-files', openReplaceInFiles)
   registerAction('explorer:reveal-active', () => {
     if (!revealActiveInExplorer()) {
       notifyError({

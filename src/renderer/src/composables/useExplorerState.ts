@@ -2,7 +2,11 @@ import { ref, watch } from 'vue'
 import { panelKind } from '@shared/panelId'
 import type { WorkspaceFolder } from '@shared/workspace'
 import { toPosixDir } from '@renderer/composables/useDirListings'
-import { prefillFind, requestFindFocus } from '@renderer/composables/useFindInFiles'
+import {
+  focusReplaceInFiles,
+  prefillFind,
+  requestFindFocus
+} from '@renderer/composables/useFindInFiles'
 import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
 import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -144,6 +148,19 @@ export function openFindInFiles(): void {
   const text = selected.split('\n')[0].trim()
   if (text) prefillFind(text)
   else requestFindFocus()
+}
+
+/** Replace in Files (WS29-13): show the Search tab with the Replace input expanded. */
+export function openReplaceInFiles(): void {
+  const card = useCodeStore().getActiveSelectionCard()
+  const selected =
+    (typeof card?.content === 'string' ? card.content : null) ??
+    window.getSelection()?.toString() ??
+    ''
+  useLayoutStore().ensurePanel('explorer')
+  explorerTab.value = 'search'
+  const text = selected.split('\n')[0].trim()
+  focusReplaceInFiles(text || undefined)
 }
 
 /** Reveal the active editor or Prose file in the Explorer tree. */
