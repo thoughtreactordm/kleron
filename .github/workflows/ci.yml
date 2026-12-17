@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  gate:
+  gate-matrix:
     name: Gate (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,3 +62,17 @@ jobs:
       - run: npm run typecheck
 
       - run: npm run test:run
+
+  # Stable check-run name (`gate`) for branch rulesets so matrix Node version
+  # changes never orphan required status checks.
+  gate:
+    name: gate
+    needs: [gate-matrix]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check gate matrix result
+        if: needs.gate-matrix.result != 'success'
+        run: |
+          echo "gate-matrix finished with result: ${{ needs.gate-matrix.result }}" >&2
+          exit 1
