@@ -7,7 +7,7 @@
 // remote state back, and how (or whether) to stop it.
 // =============================================================================
 
-import { execFile } from 'child_process'
+import { execFile } from '../../platform/process'
 import { promisify } from 'util'
 import { ulid } from 'ulid'
 import type {

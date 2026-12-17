@@ -23,7 +23,7 @@
 //     in `widgetDevLog.ts` tagged `source: 'backend'`.
 // =============================================================================
 
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../../platform/process'
 import * as fs from 'fs'
 import * as os from 'os'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'

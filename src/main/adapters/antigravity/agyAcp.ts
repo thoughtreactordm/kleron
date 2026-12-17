@@ -63,10 +63,14 @@ export const AGY_AUTHENTICATE_TIMEOUT_MS = 15_000
 
 /** The env and secrets a sign-in spawns `agy` with. */
 export function agySpawnEnv(signIn: AgySignIn): Pick<AcpSpawnOptions, 'env' | 'secrets'> {
+  // Suppress agy's detached `--bg-updater` child (which flashes a visible
+  // Windows Terminal window on Windows and can replace the binary mid-session).
+  // agy strictly checks for the literal string `'true'`.
+  const base = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
   return signIn.kind === 'api-key'
-    ? { env: { GEMINI_API_KEY: signIn.apiKey }, secrets: [signIn.apiKey] }
+    ? { env: { ...base, GEMINI_API_KEY: signIn.apiKey }, secrets: [signIn.apiKey] }
     : // An inherited key would make agy's own sign-in ambiguous; only the key sign-in sets one.
-      { env: { GEMINI_API_KEY: undefined }, secrets: [] }
+      { env: { ...base, GEMINI_API_KEY: undefined }, secrets: [] }
 }
 
 /** Remedy for `agy` missing from PATH. */

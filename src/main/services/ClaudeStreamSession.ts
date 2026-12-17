@@ -2,7 +2,7 @@
 // keyed by conversationId. Spawns `claude` with streamInputFlags, attaches
 // StreamParserService, and keeps stdin open for multi-turn NDJSON input.
 
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService } from './StreamParserService'
 import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
