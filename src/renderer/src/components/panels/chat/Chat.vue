@@ -200,7 +200,10 @@
              height (see the auto-scroll block in <script>). -->
             <div
               ref="scrollContentRef"
-              :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
+              :class="[
+                showHubWelcome ? 'flex min-h-full flex-col' : '',
+                showPerchedCompanion ? 'pb-16' : ''
+              ]"
             >
               <!-- WS20-9: only the tail window is mounted; older pages load on
                demand, anchored so the viewport doesn't jump. -->
@@ -349,42 +352,33 @@
           </div>
         </div>
 
-        <!-- Perched Familiar companion: sits above the entire pin + composer dock
-             with a soft fading backdrop over scrolled messages and its bottom
-             partially tucked behind the dock so pinned chips push it up cleanly. -->
-        <div
-          v-if="showPerchedCompanion && threadFamiliar"
-          class="pointer-events-none relative z-0 -mb-6 flex shrink-0 justify-center pt-3"
-          data-familiar-perched-companion
-        >
-          <div
-            class="pointer-events-none absolute inset-x-0 -top-8 bottom-0 bg-gradient-to-t from-default via-default/80 to-transparent"
-            aria-hidden="true"
-          />
-          <FamiliarAvatar
-            class="relative z-10"
-            :look="squadLook(threadFamiliar)"
-            :expression="perchedExpression"
-            :size="88"
-            :badge="false"
-            :gaze="320"
-            :seed="threadFamiliar.id"
-          />
-        </div>
-
         <!-- Sticky prompt area -->
         <div
-          class="shrink-0 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
-          :class="
-            showPerchedCompanion
-              ? 'z-10 border-t border-default/60 bg-default pt-2.5'
-              : embedded
-                ? ''
-                : 'border-t border-default bg-default'
-          "
+          class="relative shrink-0 w-full"
           data-tour-id="chat-bar"
           @paste="onPaste"
         >
+          <!-- Perched Familiar companion + tight soft fade anchored to the dock's top edge -->
+          <div
+            v-if="showPerchedCompanion && threadFamiliar"
+            class="pointer-events-none absolute inset-x-0 bottom-full z-0 flex justify-center"
+            data-familiar-perched-companion
+          >
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-default via-default/70 to-transparent"
+              aria-hidden="true"
+            />
+            <FamiliarAvatar
+              class="relative z-10 -mb-6"
+              :look="squadLook(threadFamiliar)"
+              :expression="perchedExpression"
+              :size="88"
+              :badge="false"
+              :gaze="320"
+              :seed="threadFamiliar.id"
+            />
+          </div>
+
           <UButton
             v-if="showJumpToLatest"
             icon="i-lucide-arrow-down"
@@ -395,328 +389,340 @@
             :class="showPerchedCompanion ? 'right-4' : 'left-1/2 -translate-x-1/2'"
             @click="followThread({ smooth: true })"
           />
-          <ContextCardStrip
-            :conversation-id="effectiveConvId"
-            @action="onContextCardAction"
-          />
-          <ChatUsageHUD :conversation-id="effectiveConvId" />
-          <!-- Session timed-out indicator -->
-          <div
-            v-if="currentSessionStatus === 'timed-out'"
-            class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
-          >
-            <UIcon
-              name="i-lucide-clock"
-              class="size-3.5 shrink-0"
-            />
-            <span
-              >Session timed out — send a message to resume with
-              <code class="font-mono">--resume</code></span
-            >
-          </div>
-          <!-- Slash command typeahead -->
-          <Transition
-            enter-active-class="transition duration-100 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-75 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1"
-          >
-            <div
-              v-if="slashMenu.isOpen.value"
-              class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
-            >
-              <div class="py-1">
-                <button
-                  v-for="(cmd, idx) in slashMenu.filtered.value"
-                  :key="cmd.name"
-                  :ref="
-                    (el) => {
-                      if (idx === slashMenu.selectedIndex.value)
-                        scrollItemIntoView(el as HTMLElement)
-                    }
-                  "
-                  class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-                  :class="
-                    idx === slashMenu.selectedIndex.value
-                      ? 'bg-elevated text-highlighted'
-                      : 'text-default hover:bg-elevated/50'
-                  "
-                  @mousedown.prevent="slashMenu.select(idx)"
-                  @mouseenter="slashMenu.selectedIndex.value = idx"
-                  @focus="slashMenu.selectedIndex.value = idx"
-                >
-                  <UIcon
-                    :name="commandIcon(cmd)"
-                    class="size-4 shrink-0 text-muted"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2">
-                      <span class="font-medium">/{{ cmd.name }}</span>
-                      <span
-                        v-if="cmd.argumentHint"
-                        class="text-xs text-dimmed"
-                        >{{ cmd.argumentHint }}</span
-                      >
-                    </div>
-                    <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
-                  </div>
-                </button>
-                <div
-                  v-if="slashMenu.filtered.value.length === 0"
-                  class="px-3 py-4 text-center text-sm text-muted"
-                >
-                  No matching commands
-                </div>
-              </div>
-            </div>
-          </Transition>
 
-          <!-- @ File mention typeahead -->
-          <Transition
-            enter-active-class="transition duration-100 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-75 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1"
+          <div
+            class="relative z-10 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            :class="
+              showPerchedCompanion
+                ? 'border-t border-default/60 bg-default pt-2.5'
+                : embedded
+                  ? ''
+                  : 'border-t border-default bg-default'
+            "
           >
+            <ContextCardStrip
+              :conversation-id="effectiveConvId"
+              @action="onContextCardAction"
+            />
+            <ChatUsageHUD :conversation-id="effectiveConvId" />
+            <!-- Session timed-out indicator -->
             <div
-              v-if="mentionMenu.isOpen.value"
-              class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+              v-if="currentSessionStatus === 'timed-out'"
+              class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
             >
-              <div class="py-1">
-                <button
-                  v-for="(item, idx) in mentionMenu.filtered.value"
-                  :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
-                  :ref="
-                    (el) => {
-                      if (idx === mentionMenu.selectedIndex.value)
-                        scrollItemIntoView(el as HTMLElement)
-                    }
-                  "
-                  class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-                  :class="
-                    idx === mentionMenu.selectedIndex.value
-                      ? 'bg-elevated text-highlighted'
-                      : 'text-default hover:bg-elevated/50'
-                  "
-                  @mousedown.prevent="mentionMenu.select(idx)"
-                  @mouseenter="mentionMenu.selectedIndex.value = idx"
-                  @focus="mentionMenu.selectedIndex.value = idx"
-                >
-                  <template v-if="item.kind === 'familiar'">
-                    <FamiliarAvatar
-                      :look="squadLook(item.familiar)"
-                      expression="idle"
-                      :size="16"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-baseline gap-2">
-                        <span class="font-medium">{{ item.familiar.name }}</span>
-                        <span class="text-xs text-dimmed truncate">{{
-                          item.familiar.outcome
-                        }}</span>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-else>
+              <UIcon
+                name="i-lucide-clock"
+                class="size-3.5 shrink-0"
+              />
+              <span
+                >Session timed out — send a message to resume with
+                <code class="font-mono">--resume</code></span
+              >
+            </div>
+            <!-- Slash command typeahead -->
+            <Transition
+              enter-active-class="transition duration-100 ease-out"
+              enter-from-class="opacity-0 translate-y-1"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition duration-75 ease-in"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <div
+                v-if="slashMenu.isOpen.value"
+                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+              >
+                <div class="py-1">
+                  <button
+                    v-for="(cmd, idx) in slashMenu.filtered.value"
+                    :key="cmd.name"
+                    :ref="
+                      (el) => {
+                        if (idx === slashMenu.selectedIndex.value)
+                          scrollItemIntoView(el as HTMLElement)
+                      }
+                    "
+                    class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+                    :class="
+                      idx === slashMenu.selectedIndex.value
+                        ? 'bg-elevated text-highlighted'
+                        : 'text-default hover:bg-elevated/50'
+                    "
+                    @mousedown.prevent="slashMenu.select(idx)"
+                    @mouseenter="slashMenu.selectedIndex.value = idx"
+                    @focus="slashMenu.selectedIndex.value = idx"
+                  >
                     <UIcon
-                      name="i-lucide-file"
+                      :name="commandIcon(cmd)"
                       class="size-4 shrink-0 text-muted"
                     />
                     <div class="min-w-0 flex-1">
                       <div class="flex items-baseline gap-2">
-                        <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
-                        <span class="text-xs text-dimmed truncate">{{
-                          fileDisplayDir(item.path)
-                        }}</span>
+                        <span class="font-medium">/{{ cmd.name }}</span>
+                        <span
+                          v-if="cmd.argumentHint"
+                          class="text-xs text-dimmed"
+                          >{{ cmd.argumentHint }}</span
+                        >
                       </div>
+                      <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
                     </div>
-                  </template>
-                </button>
-                <div
-                  v-if="mentionMenu.filtered.value.length === 0"
-                  class="px-3 py-4 text-center text-sm text-muted"
-                >
-                  {{
-                    input.trimStart().startsWith('!')
-                      ? 'No Familiar by that name'
-                      : 'No matching files'
-                  }}
+                  </button>
+                  <div
+                    v-if="slashMenu.filtered.value.length === 0"
+                    class="px-3 py-4 text-center text-sm text-muted"
+                  >
+                    No matching commands
+                  </div>
                 </div>
               </div>
-            </div>
-          </Transition>
+            </Transition>
 
-          <ChatTaskChecklist :tasks="convTasks" />
-
-          <ChatWaitingBar
-            :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
-            :parked="convWaitingTasks.length > 0"
-            :conversation-id="effectiveConvId"
-            @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
-          />
-
-          <ChatPermissionPrompt
-            :requests="convPermissions"
-            :conversation-id="effectiveConvId"
-            @resume="resumeAfterInteraction"
-          />
-
-          <SkillSuggestionBar
-            :suggestions="convSkillSuggestions"
-            @run="onSkillSuggestionRun"
-          />
-
-          <ChatQueueBar
-            :messages="convQueue"
-            :hold="convQueueHold"
-            :streaming="convIsStreaming"
-            @push="pushQueued"
-            @remove="removeQueued"
-            @resume="resumeQueue"
-            @clear="clearQueue"
-          />
-
-          <ChatChangesCard
-            v-if="effectiveConvId"
-            :conversation-id="effectiveConvId"
-            :streaming="convIsStreaming"
-          />
-
-          <UAlert
-            v-if="convReadOnly"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-lock"
-            title="This chat is read-only"
-            description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
-            class="mb-2"
-          />
-
-          <UAlert
-            v-if="projectGit.isolationBlocked"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-git-branch"
-            title="Chat needs git in this project"
-            description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
-            :actions="[
-              {
-                label: 'Initialize git',
-                color: 'warning',
-                variant: 'solid',
-                loading: projectGit.initializing,
-                onClick: () => void projectGit.initialize()
-              }
-            ]"
-            class="mb-2"
-          />
-
-          <UChatPrompt
-            v-model="input"
-            :maxrows="COMPOSER_MAX_ROWS"
-            :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
-            :autoresize="composerAutoresize"
-            :placeholder="promptPlaceholder"
-            aria-label="Message"
-            variant="subtle"
-            class="w-full"
-            :disabled="chatStore.isReplayingHistory || convReadOnly"
-            @submit="onSubmit"
-            @keydown="onPromptKeydown"
-          >
-            <template #footer>
-              <AgentSelectorBar
-                :streaming="convIsStreaming"
-                :conversation-id="composerKey"
-                @agent-change="onAgentChange"
-                @clear-chat="clearChatThread"
+            <!-- @ File mention typeahead -->
+            <Transition
+              enter-active-class="transition duration-100 ease-out"
+              enter-from-class="opacity-0 translate-y-1"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition duration-75 ease-in"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <div
+                v-if="mentionMenu.isOpen.value"
+                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
               >
-                <template #leading>
-                  <AttachPicker
-                    :conversation-id="effectiveConvId"
-                    :disabled="chatStore.isReplayingHistory || convReadOnly"
-                    @browse="openFilePicker"
-                  />
-                </template>
-                <template #actions>
-                  <UTooltip
-                    v-if="dictation.isEnabled()"
-                    :text="micTitle"
+                <div class="py-1">
+                  <button
+                    v-for="(item, idx) in mentionMenu.filtered.value"
+                    :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
+                    :ref="
+                      (el) => {
+                        if (idx === mentionMenu.selectedIndex.value)
+                          scrollItemIntoView(el as HTMLElement)
+                      }
+                    "
+                    class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+                    :class="
+                      idx === mentionMenu.selectedIndex.value
+                        ? 'bg-elevated text-highlighted'
+                        : 'text-default hover:bg-elevated/50'
+                    "
+                    @mousedown.prevent="mentionMenu.select(idx)"
+                    @mouseenter="mentionMenu.selectedIndex.value = idx"
+                    @focus="mentionMenu.selectedIndex.value = idx"
                   >
-                    <UButton
-                      :icon="
-                        dictation.state.status === 'recording'
-                          ? 'i-lucide-mic'
-                          : dictation.state.status === 'transcribing' ||
-                              dictation.state.status === 'installing'
-                            ? 'i-lucide-loader-circle'
+                    <template v-if="item.kind === 'familiar'">
+                      <FamiliarAvatar
+                        :look="squadLook(item.familiar)"
+                        expression="idle"
+                        :size="16"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-baseline gap-2">
+                          <span class="font-medium">{{ item.familiar.name }}</span>
+                          <span class="text-xs text-dimmed truncate">{{
+                            item.familiar.outcome
+                          }}</span>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <UIcon
+                        name="i-lucide-file"
+                        class="size-4 shrink-0 text-muted"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-baseline gap-2">
+                          <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
+                          <span class="text-xs text-dimmed truncate">{{
+                            fileDisplayDir(item.path)
+                          }}</span>
+                        </div>
+                      </div>
+                    </template>
+                  </button>
+                  <div
+                    v-if="mentionMenu.filtered.value.length === 0"
+                    class="px-3 py-4 text-center text-sm text-muted"
+                  >
+                    {{
+                      input.trimStart().startsWith('!')
+                        ? 'No Familiar by that name'
+                        : 'No matching files'
+                    }}
+                  </div>
+                </div>
+              </div>
+            </Transition>
+
+            <ChatTaskChecklist :tasks="convTasks" />
+
+            <ChatWaitingBar
+              :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
+              :parked="convWaitingTasks.length > 0"
+              :conversation-id="effectiveConvId"
+              @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
+            />
+
+            <ChatPermissionPrompt
+              :requests="convPermissions"
+              :conversation-id="effectiveConvId"
+              @resume="resumeAfterInteraction"
+            />
+
+            <SkillSuggestionBar
+              :suggestions="convSkillSuggestions"
+              @run="onSkillSuggestionRun"
+            />
+
+            <ChatQueueBar
+              :messages="convQueue"
+              :hold="convQueueHold"
+              :streaming="convIsStreaming"
+              @push="pushQueued"
+              @remove="removeQueued"
+              @resume="resumeQueue"
+              @clear="clearQueue"
+            />
+
+            <ChatChangesCard
+              v-if="effectiveConvId"
+              :conversation-id="effectiveConvId"
+              :streaming="convIsStreaming"
+            />
+
+            <UAlert
+              v-if="convReadOnly"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-lock"
+              title="This chat is read-only"
+              description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
+              class="mb-2"
+            />
+
+            <UAlert
+              v-if="projectGit.isolationBlocked"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-git-branch"
+              title="Chat needs git in this project"
+              description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
+              :actions="[
+                {
+                  label: 'Initialize git',
+                  color: 'warning',
+                  variant: 'solid',
+                  loading: projectGit.initializing,
+                  onClick: () => void projectGit.initialize()
+                }
+              ]"
+              class="mb-2"
+            />
+
+            <UChatPrompt
+              v-model="input"
+              :maxrows="COMPOSER_MAX_ROWS"
+              :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
+              :autoresize="composerAutoresize"
+              :placeholder="promptPlaceholder"
+              aria-label="Message"
+              variant="subtle"
+              class="w-full"
+              :disabled="chatStore.isReplayingHistory || convReadOnly"
+              @submit="onSubmit"
+              @keydown="onPromptKeydown"
+            >
+              <template #footer>
+                <AgentSelectorBar
+                  :streaming="convIsStreaming"
+                  :conversation-id="composerKey"
+                  @agent-change="onAgentChange"
+                  @clear-chat="clearChatThread"
+                >
+                  <template #leading>
+                    <AttachPicker
+                      :conversation-id="effectiveConvId"
+                      :disabled="chatStore.isReplayingHistory || convReadOnly"
+                      @browse="openFilePicker"
+                    />
+                  </template>
+                  <template #actions>
+                    <UTooltip
+                      v-if="dictation.isEnabled()"
+                      :text="micTitle"
+                    >
+                      <UButton
+                        :icon="
+                          dictation.state.status === 'recording'
+                            ? 'i-lucide-mic'
+                            : dictation.state.status === 'transcribing' ||
+                                dictation.state.status === 'installing'
+                              ? 'i-lucide-loader-circle'
+                              : dictation.state.status === 'error'
+                                ? 'i-lucide-mic-off'
+                                : 'i-lucide-mic'
+                        "
+                        :color="
+                          dictation.state.status === 'recording'
+                            ? 'error'
                             : dictation.state.status === 'error'
-                              ? 'i-lucide-mic-off'
-                              : 'i-lucide-mic'
-                      "
-                      :color="
-                        dictation.state.status === 'recording'
-                          ? 'error'
-                          : dictation.state.status === 'error'
-                            ? 'warning'
-                            : 'neutral'
-                      "
-                      :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                      :class="{
-                        'animate-pulse': dictation.state.status === 'recording',
-                        'animate-spin':
+                              ? 'warning'
+                              : 'neutral'
+                        "
+                        :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                        :class="{
+                          'animate-pulse': dictation.state.status === 'recording',
+                          'animate-spin':
+                            dictation.state.status === 'transcribing' ||
+                            dictation.state.status === 'installing'
+                        }"
+                        :disabled="
+                          convReadOnly ||
+                          convIsStreaming ||
                           dictation.state.status === 'transcribing' ||
                           dictation.state.status === 'installing'
-                      }"
-                      :disabled="
-                        convReadOnly ||
-                        convIsStreaming ||
-                        dictation.state.status === 'transcribing' ||
-                        dictation.state.status === 'installing'
-                      "
-                      size="sm"
-                      :aria-label="micTitle"
-                      @click="dictation.toggle()"
-                    />
-                  </UTooltip>
-                  <UTooltip
-                    v-if="convIsStreaming"
-                    text="Stop generation"
-                  >
-                    <UButton
-                      icon="i-lucide-square"
-                      color="error"
-                      variant="ghost"
-                      size="sm"
-                      aria-label="Stop generation"
-                      @click="onStopTurn"
-                    />
-                  </UTooltip>
-                  <!--
+                        "
+                        size="sm"
+                        :aria-label="micTitle"
+                        @click="dictation.toggle()"
+                      />
+                    </UTooltip>
+                    <UTooltip
+                      v-if="convIsStreaming"
+                      text="Stop generation"
+                    >
+                      <UButton
+                        icon="i-lucide-square"
+                        color="error"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Stop generation"
+                        @click="onStopTurn"
+                      />
+                    </UTooltip>
+                    <!--
                   Submit stays available mid-turn — it queues rather than sends.
                   Status is left at `ready` on purpose: the streaming state is
                   carried by the separate Stop button above, so this one never
                   turns into a second stop control.
                 -->
-                  <UTooltip :text="submitTooltip">
-                    <UChatPromptSubmit
-                      type="button"
-                      :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
-                      :color="convIsStreaming ? 'neutral' : 'primary'"
-                      :variant="convIsStreaming ? 'soft' : 'solid'"
-                      :aria-label="submitTooltip"
-                      :disabled="!canSubmit"
-                      @click="onSubmit"
-                    />
-                  </UTooltip>
-                </template>
-              </AgentSelectorBar>
-            </template>
-          </UChatPrompt>
+                    <UTooltip :text="submitTooltip">
+                      <UChatPromptSubmit
+                        type="button"
+                        :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                        :color="convIsStreaming ? 'neutral' : 'primary'"
+                        :variant="convIsStreaming ? 'soft' : 'solid'"
+                        :aria-label="submitTooltip"
+                        :disabled="!canSubmit"
+                        @click="onSubmit"
+                      />
+                    </UTooltip>
+                  </template>
+                </AgentSelectorBar>
+              </template>
+            </UChatPrompt>
+          </div>
         </div>
       </template>
     </div>
