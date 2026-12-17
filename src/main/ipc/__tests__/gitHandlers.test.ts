@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
     diffSummary: vi.fn(),
     diff: vi.fn()
   },
+  simpleGit: vi.fn(),
   env: vi.fn()
 }))
 
@@ -23,12 +24,15 @@ vi.mock('electron', () => ({
 }))
 // The handlers run the real git/gitService operations against this fake repo.
 vi.mock('simple-git', () => ({
-  simpleGit: () => ({
-    env: (env: NodeJS.ProcessEnv) => {
-      h.env(env)
-      return h.git
+  simpleGit: (...args: unknown[]) => {
+    h.simpleGit(...args)
+    return {
+      env: (env: NodeJS.ProcessEnv) => {
+        h.env(env)
+        return h.git
+      }
     }
-  })
+  }
 }))
 vi.mock('../../services/projectState', () => ({
   getActiveRepoPath: () => '/repo'
@@ -53,10 +57,26 @@ describe('registerGitHandlers review fixes', () => {
   })
 
   // A terminal `git pull` must not lose the index.lock race to the panel's
-  // status polling, so Kleron's git never takes the optional lock.
-  it('runs git with optional locks off', () => {
-    createGit('/repo')
-    expect(h.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_OPTIONAL_LOCKS: '0' }))
+  // status polling, so Kleron's git never takes the optional lock, while
+  // stripping ambient guarded env vars that simple-git rejects when passed via .env().
+  it('runs git with optional locks off and strips guarded ambient env vars', () => {
+    vi.stubEnv('EDITOR', 'vim')
+    vi.stubEnv('GIT_EDITOR', 'nano')
+    try {
+      createGit('/repo')
+      expect(h.simpleGit).toHaveBeenCalledWith(
+        '/repo',
+        expect.objectContaining({
+          allowEnvironment: ['GIT_OPTIONAL_LOCKS']
+        })
+      )
+      const passedEnv = h.env.mock.calls[0][0] as NodeJS.ProcessEnv
+      expect(passedEnv.GIT_OPTIONAL_LOCKS).toBe('0')
+      expect(passedEnv.EDITOR).toBeUndefined()
+      expect(passedEnv.GIT_EDITOR).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   describe('git:fileStatuses', () => {
