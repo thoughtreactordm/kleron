@@ -84,14 +84,20 @@ function preflightGateHook(
       timeout: 15_000
     })
     let out = ''
+    let errOut = ''
     child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
+    child.stderr?.on('data', (c: Buffer) => (errOut += c.toString('utf8')))
     child.on('error', reject)
     child.on('close', (code) => {
       if (out === shellHookRefusal(wire)) resolvePromise()
-      else
+      else {
+        const detail = [out.trim(), errOut.trim()].filter(Boolean).join(' | ')
         reject(
-          new Error(`hook preflight failed (exit ${code}): ${out.slice(0, 200) || '(no output)'}`)
+          new Error(
+            `hook preflight failed (exit ${code}): ${detail.slice(0, 200) || '(no output)'}`
+          )
         )
+      }
     })
     child.stdin?.on('error', () => {})
     child.stdin?.end('{}')
