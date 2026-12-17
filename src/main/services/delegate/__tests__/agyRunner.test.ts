@@ -233,7 +233,10 @@ describe('runAgyDelegate on a Gemini API key', () => {
     })
     expect(spawned?.command).toBe('agy')
     expect(spawned?.args).toEqual(['acp', '--disable-telemetry'])
-    expect(spawned?.env).toEqual({ GEMINI_API_KEY: KEY.apiKey })
+    expect(spawned?.env).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      GEMINI_API_KEY: KEY.apiKey
+    })
     expect(spawned?.secrets).toEqual([KEY.apiKey])
     expect(sent('authenticate')).toEqual([{ methodId: 'gemini-api-key' }])
     expect(sent('session/set_config_option')).toEqual([
@@ -257,7 +260,10 @@ describe('runAgyDelegate on a Gemini API key', () => {
     const res = await run({ turn: [say('done')] }, { writable: true, signIn: { kind: 'vertex' } })
     expect(res.success).toBe(true)
     expect(sent('authenticate')).toEqual([{ methodId: 'agent-platform' }])
-    expect(spawned?.env).toEqual({})
+    expect(spawned?.env).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      GEMINI_API_KEY: undefined
+    })
     expect(sent('session/set_config_option').at(-1)).toMatchObject({
       configId: 'mode',
       value: 'accept-edits'
@@ -296,7 +302,10 @@ describe('the subscription gate', () => {
     )
     expect(res).toMatchObject({ success: true, text: 'pong', model: 'gemini-3.1-pro-low' })
     expect(sent('authenticate')).toEqual([{ methodId: 'oauth-personal' }])
-    expect(spawned?.env).toEqual({})
+    expect(spawned?.env).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      GEMINI_API_KEY: undefined
+    })
     expect(spawned?.secrets).toEqual([])
     expect(cachedAgyCatalog({ kind: 'google' })?.tier).toEqual({
       name: 'Google AI Pro',
