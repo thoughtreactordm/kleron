@@ -1,54 +1,63 @@
 <template>
-  <header class="flex items-center gap-3 border-b border-default px-4 py-2.5">
-    <FamiliarAvatar
-      :look="squadLook(familiar)"
-      :expression="job ? 'working' : familiar.on ? 'idle' : 'asleep'"
-      :size="44"
-      :badge="false"
-      :gaze="180"
-      :seed="familiar.id"
-    />
-    <div class="min-w-0 flex-1">
-      <div class="flex min-w-0 items-center gap-2">
-        <h2 class="type-item-title shrink-0 text-highlighted">{{ familiar.name }}</h2>
-        <UBadge
-          :label="state.label"
-          :color="state.color"
-          :icon="state.icon"
-          variant="subtle"
-          size="sm"
-          class="min-w-0"
-          :ui="{ leadingIcon: job ? 'animate-spin' : undefined, label: 'truncate' }"
+  <header class="flex flex-col border-b border-default">
+    <div class="flex items-center justify-between gap-2 border-b border-default px-3">
+      <UTabs
+        v-model="activeTab"
+        :items="TAB_ITEMS"
+        :content="false"
+        variant="link"
+        color="primary"
+        size="xs"
+        aria-label="Familiar view"
+        class="min-w-0"
+        :ui="{ list: 'border-b-0', trigger: 'px-2 py-1.5 gap-1' }"
+        data-familiar-view-tabs
+      />
+      <div
+        v-if="job?.chatId"
+        class="flex shrink-0 items-center gap-1.5 py-1"
+      >
+        <SquadSpaceChip
+          v-if="job.spaceId"
+          :space-id="job.spaceId"
+        />
+        <UButton
+          label="Open job chat"
+          icon="i-lucide-arrow-up-right"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          class="shrink-0"
+          @click="squad.openJobChat(job.spaceId, job.chatId)"
         />
       </div>
-      <p class="type-supporting truncate text-muted">{{ familiar.outcome }}</p>
     </div>
-    <SquadSpaceChip
-      v-if="job?.chatId && job.spaceId"
-      :space-id="job.spaceId"
-    />
-    <UTabs
-      v-model="activeTab"
-      :items="TAB_ITEMS"
-      :content="false"
-      variant="link"
-      color="primary"
-      size="xs"
-      aria-label="Familiar view"
-      class="shrink-0"
-      :ui="{ list: 'border-b-0', trigger: 'px-2 py-1 gap-1' }"
-      data-familiar-view-tabs
-    />
-    <UButton
-      v-if="job?.chatId"
-      label="Open job chat"
-      icon="i-lucide-arrow-up-right"
-      color="neutral"
-      variant="ghost"
-      size="sm"
-      class="shrink-0"
-      @click="squad.openJobChat(job.spaceId, job.chatId)"
-    />
+
+    <div class="flex items-center gap-3 px-4 py-2.5">
+      <FamiliarAvatar
+        :look="squadLook(familiar)"
+        :expression="job ? 'working' : familiar.on ? 'idle' : 'asleep'"
+        :size="44"
+        :badge="false"
+        :gaze="180"
+        :seed="familiar.id"
+      />
+      <div class="min-w-0 flex-1">
+        <div class="flex min-w-0 items-center gap-2">
+          <h2 class="type-item-title shrink-0 text-highlighted">{{ familiar.name }}</h2>
+          <UBadge
+            :label="state.label"
+            :color="state.color"
+            :icon="state.icon"
+            variant="subtle"
+            size="sm"
+            class="min-w-0"
+            :ui="{ leadingIcon: job ? 'animate-spin' : undefined, label: 'truncate' }"
+          />
+        </div>
+        <p class="type-supporting truncate text-muted">{{ familiar.outcome }}</p>
+      </div>
+    </div>
   </header>
 </template>
 

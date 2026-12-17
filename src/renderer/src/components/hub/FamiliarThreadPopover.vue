@@ -60,26 +60,7 @@
       />
     </div>
 
-    <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
-      <FamiliarAvatar
-        :look="squadLook(familiar)"
-        :expression="expression"
-        :size="44"
-        :badge="false"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex min-w-0 items-center gap-2">
-          <h2 class="type-item-title truncate text-highlighted">{{ familiar.name }}</h2>
-          <UBadge
-            :label="controls.badge.value.label"
-            :color="controls.badge.value.color"
-            variant="soft"
-            size="sm"
-            class="shrink-0"
-          />
-        </div>
-        <p class="type-micro truncate text-muted">{{ familiar.outcome }}</p>
-      </div>
+    <div class="flex shrink-0 items-center justify-between gap-2 border-b border-default px-2.5">
       <UTabs
         v-model="activeTab"
         :items="TAB_ITEMS"
@@ -88,11 +69,11 @@
         color="primary"
         size="xs"
         aria-label="Familiar view"
-        class="shrink-0"
-        :ui="{ list: 'border-b-0', trigger: 'px-2 py-1 gap-1' }"
+        class="min-w-0"
+        :ui="{ list: 'border-b-0', trigger: 'px-2 py-1.5 gap-1' }"
         data-familiar-view-tabs
       />
-      <div class="flex shrink-0 items-center">
+      <div class="flex shrink-0 items-center gap-0.5 py-1">
         <UTooltip
           v-for="action in actions"
           :key="action.label"
@@ -107,6 +88,30 @@
             @click="action.run"
           />
         </UTooltip>
+      </div>
+    </div>
+
+    <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
+      <FamiliarAvatar
+        :look="squadLook(familiar)"
+        :expression="expression"
+        :size="44"
+        :badge="false"
+        :gaze="180"
+        :seed="familiar.id"
+      />
+      <div class="min-w-0 flex-1">
+        <div class="flex min-w-0 items-center gap-2">
+          <h2 class="type-item-title truncate text-highlighted">{{ familiar.name }}</h2>
+          <UBadge
+            :label="controls.badge.value.label"
+            :color="controls.badge.value.color"
+            variant="soft"
+            size="sm"
+            class="shrink-0"
+          />
+        </div>
+        <p class="type-micro truncate text-muted">{{ familiar.outcome }}</p>
       </div>
     </header>
 
