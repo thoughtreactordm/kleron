@@ -163,10 +163,18 @@ const now = useSharedNow()
 
 const headline = computed(() => {
   const n = props.tasks.length
+  const queuedCount = props.tasks.filter((t) => t.status === 'queued').length
+  const runningCount = n - queuedCount
   const allSubagents = props.tasks.every((t) => isSubagentTask(t))
   const noun = allSubagents ? 'subagent' : 'background task'
-  const plural = n === 1 ? noun : `${noun}s`
-  return props.parked ? `Waiting on ${n} ${plural}` : `${n} ${plural} running`
+  const pluralize = (count: number): string => (count === 1 ? noun : `${noun}s`)
+  if (props.parked) {
+    const base = `Waiting on ${n} ${pluralize(n)}`
+    return queuedCount > 0 ? `${base} (${queuedCount} queued)` : base
+  }
+  if (queuedCount === 0) return `${n} ${pluralize(n)} running`
+  if (runningCount === 0) return `${queuedCount} ${pluralize(queuedCount)} queued`
+  return `${runningCount} ${pluralize(runningCount)} running, ${queuedCount} queued`
 })
 
 const backgroundTasksStore = useBackgroundTasksStore()

@@ -19,6 +19,7 @@ import type { DelegateAwaitResult } from './useMessageSegments'
 export type SubagentStatus = BackgroundTask['status'] | 'untracked'
 
 export const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
+  queued: 'Queued',
   running: 'Running',
   done: 'Done',
   failed: 'Failed',
@@ -30,6 +31,7 @@ export const SUBAGENT_STATUS_COLORS: Record<
   SubagentStatus,
   'primary' | 'success' | 'error' | 'neutral'
 > = {
+  queued: 'neutral',
   running: 'primary',
   done: 'success',
   failed: 'error',
@@ -38,6 +40,7 @@ export const SUBAGENT_STATUS_COLORS: Record<
 }
 
 export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
+  queued: 'i-lucide-clock',
   running: 'i-lucide-loader-circle',
   done: 'i-lucide-check',
   failed: 'i-lucide-circle-x',
@@ -142,7 +145,7 @@ export function subagentTitle(
 
 /** Takes `nowMs` so a list of rows can share one clock instead of one interval each. */
 export function subagentDuration(task: BackgroundTask | undefined, nowMs: number): string {
-  if (!task?.startedAt) return ''
+  if (!task?.startedAt || task.status === 'queued') return ''
   const endMs = task.status === 'running' ? nowMs : (task.finishedAt ?? task.startedAt)
   return formatDuration(new Date(task.startedAt).toISOString(), new Date(endMs).toISOString())
 }

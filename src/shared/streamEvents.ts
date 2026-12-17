@@ -81,11 +81,16 @@ export interface BackgroundTask {
   label: string
   /** Unix epoch (ms) when the task started, from the parser's clock. */
   startedAt: number
-  /** `'abandoned'` is terminal like `'done'`/`'failed'`, but means neither: Kleron
-   *  stopped waiting on the task (a max-wait deadline, an interrupt, or a session
-   *  stop) without the task itself reporting anything — it may still be running
-   *  server-side (a daemon/dev server). Never repurpose `'failed'` for this. */
-  status: 'running' | 'done' | 'failed' | 'abandoned'
+  /** `'queued'` = accepted by the delegate engine and waiting for a concurrency
+   *  slot. `'abandoned'` is terminal like `'done'`/`'failed'`, but means neither:
+   *  Kleron stopped waiting on the task (a max-wait deadline, an interrupt, or a
+   *  session stop) without the task itself reporting anything — it may still be
+   *  running server-side (a daemon/dev server). Never repurpose `'failed'` for this. */
+  status: 'queued' | 'running' | 'done' | 'failed' | 'abandoned'
+  /** 1-based queue position while `status === 'queued'`. */
+  queuePosition?: number
+  /** Number of sibling jobs running in this conversation when queued. */
+  runningSiblings?: number
   /** Unix epoch (ms) when the task reached a terminal status. */
   finishedAt?: number
   /** `task_notification.output_file` — path to the captured task output. */
