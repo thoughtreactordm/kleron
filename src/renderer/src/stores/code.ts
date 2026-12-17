@@ -506,6 +506,23 @@ export const useCodeStore = defineStore('code', () => {
    * overwriting it would trade one kind of data loss for another. The caller
    * decides how to say so.
    */
+  /** Replace a mounted CodeMirror view's full document while keeping undo, caret, and scroll. */
+  function dispatchFullContent(tabId: string, content: string): void {
+    const view = editorRefs.get(tabId)
+    if (!view) return
+    const { anchor, head } = view.state.selection.main
+    const scroll = view.scrollSnapshot()
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: content },
+      selection: {
+        anchor: Math.min(anchor, content.length),
+        head: Math.min(head, content.length)
+      },
+      effects: scroll,
+      scrollIntoView: false
+    })
+  }
+
   function adoptExternalWrite(
     filepath: string,
     content: string
@@ -538,26 +555,7 @@ export const useCodeStore = defineStore('code', () => {
           continue
         }
 
-        const view = editorRefs.get(tab.id)
-        if (view) {
-          // A changeset rather than a fresh state, so undo history and scroll
-          // survive; the caret is clamped because the new text may be shorter.
-          // The scroll snapshot is captured before the replace and applied in the
-          // same transaction — a bare whole-document changeset otherwise resets the
-          // viewport to the document start (a direct scrollTop restore clamps
-          // silently against CM's momentarily-shrunken scrollHeight).
-          const { anchor, head } = view.state.selection.main
-          const scroll = view.scrollSnapshot()
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: content },
-            selection: {
-              anchor: Math.min(anchor, content.length),
-              head: Math.min(head, content.length)
-            },
-            effects: scroll,
-            scrollIntoView: false
-          })
-        }
+        dispatchFullContent(tab.id, content)
 
         // After the dispatch, not before: the view's update listener runs
         // synchronously and calls `markDirty`, which would compare against the
@@ -577,6 +575,33 @@ export const useCodeStore = defineStore('code', () => {
     }
 
     return { updated, conflicted }
+  }
+
+  /**
+   * Apply a programmatic edit (e.g. Replace in Files) to any open *dirty* tab
+   * matching `filepath`, updating both the CodeMirror view (preserving undo
+   * history, caret, and scroll) and `tab.content` while keeping `tab.isDirty`
+   * true so unsaved edits are never silently flushed to disk.
+   * Returns true if at least one dirty tab was updated.
+   */
+  function applyBufferEdit(filepath: string, content: string): boolean {
+    const target = normalizePath(filepath)
+    let updated = false
+
+    for (const inst of instances.value) {
+      for (const tab of inst.tabs) {
+        if (normalizePath(tab.filepath) !== target) continue
+        if (!tab.isDirty) continue
+
+        if (tab.content !== content) {
+          dispatchFullContent(tab.id, content)
+          tab.content = content
+        }
+        updated = true
+      }
+    }
+
+    return updated
   }
 
   // ── Review in place (an outside change to an open file) ─────────────
@@ -1031,6 +1056,8 @@ export const useCodeStore = defineStore('code', () => {
     markDirty,
     markSaved,
     adoptExternalWrite,
+    applyBufferEdit,
+    unsavedBufferFor,
     registerEditor,
     unregisterEditor,
     registerSaveFn,

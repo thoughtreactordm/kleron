@@ -438,6 +438,12 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-text-search'
   },
   {
+    id: 'explorer:replace-in-files',
+    label: 'Explorer: Replace in Files',
+    category: 'Panels',
+    icon: 'i-lucide-replace-all'
+  },
+  {
     id: 'explorer:reveal-active',
     label: 'Explorer: Reveal Active File',
     category: 'Panels',
