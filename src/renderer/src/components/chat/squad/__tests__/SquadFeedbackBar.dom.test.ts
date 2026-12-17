@@ -107,6 +107,7 @@ describe('SquadFeedbackBar reactions and inline Teach flow (WS54-6)', () => {
 
     let input = document.querySelector<HTMLInputElement>('input[aria-label="Feedback for Pip"]')
     expect(input).not.toBeNull()
+    expect(input!.placeholder).toBe('Tell Pip what to do differently or add to its playbook…')
 
     // Pressing Escape closes the Teach input
     input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

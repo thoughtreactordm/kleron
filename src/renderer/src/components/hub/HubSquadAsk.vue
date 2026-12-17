@@ -20,7 +20,7 @@
         />
       </span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span class="line-clamp-2 text-sm text-default">{{ ask.label }}</span>
+        <span class="line-clamp-2 text-sm text-default">{{ heading }}</span>
         <span class="truncate text-xs text-muted">{{ context }}</span>
       </span>
     </component>
@@ -45,6 +45,11 @@
       >
         {{ quote }}
       </blockquote>
+      <SquadDocEditPreview
+        v-else-if="ask.ask.kind === 'doc-edit'"
+        :ask="ask.ask"
+        class="me-1.5"
+      />
       <span
         v-if="ask.ask.kind === 'delete'"
         class="truncate font-mono text-xs text-muted"
@@ -209,6 +214,28 @@
           @click="act('do')"
         />
 
+        <template v-else-if="ask.ask.kind === 'doc-edit'">
+          <UButton
+            icon="i-lucide-check"
+            :label="ask.ask.target === 'you' ? 'Update About you' : 'Apply to playbook'"
+            size="xs"
+            color="primary"
+            variant="soft"
+            :loading="busy === 'do'"
+            :disabled="!!busy"
+            @click="act('do')"
+          />
+          <UButton
+            label="Dismiss"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :loading="busy === 'dismiss'"
+            :disabled="!!busy"
+            @click="act('dismiss')"
+          />
+        </template>
+
         <template v-else-if="ask.ask.kind === 'memory'">
           <UButton
             :icon="ask.ask.op === 'retire' ? 'i-lucide-eraser' : 'i-lucide-check'"
@@ -275,6 +302,7 @@ import type { SquadFamiliarRef } from '@shared/familiar/squad'
 import type { SquadAskView } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import RaiseAllowancePopover from './RaiseAllowancePopover.vue'
+import SquadDocEditPreview from '@renderer/components/chat/squad/SquadDocEditPreview.vue'
 import SquadStuckActions from '@renderer/components/chat/squad/SquadStuckActions.vue'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
@@ -291,6 +319,16 @@ const squadBoard = useSquadBoardStore()
 const threads = useSquadThreads()
 
 const routing = computed(() => props.ask.ask.kind === 'route')
+const heading = computed(() => {
+  const a = props.ask.ask
+  if (a.kind === 'doc-edit') {
+    if (a.target === 'you') return 'Update About you'
+    return props.ask.familiar?.name
+      ? `Update ${props.ask.familiar.name}'s playbook`
+      : 'Update playbook'
+  }
+  return props.ask.label
+})
 const context = computed(() =>
   [
     props.spaceName,
@@ -323,6 +361,7 @@ const VERB: Record<string, string> = {
   spend: 'allow that spend',
   stuck: 'dismiss that',
   handoff: 'file that card',
+  'doc-edit': 'apply that edit',
   memory: 'save that memory'
 }
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
+import SquadAskQuickActions from '../SquadAskQuickActions.vue'
 import SquadJobLine from '../SquadJobLine.vue'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'
@@ -150,5 +151,87 @@ describe('SquadJobLine inline ask quick-reply chips (WS54-5)', () => {
     const labels = Array.from(document.querySelectorAll('button')).map((b) => b.textContent?.trim())
     expect(labels).not.toContain('Delete')
     expect(labels).not.toContain('Keep')
+  })
+
+  it('renders doc-edit diff preview, Apply/Dismiss chips, and batched Apply all (N) (WS60-8)', async () => {
+    const playbookAsk: SquadAskView = {
+      id: 'ask-pb',
+      ask: {
+        kind: 'doc-edit',
+        target: 'playbook',
+        op: 'replace',
+        summary: 'Run lint before commit',
+        section: 'Checks',
+        find: '- Run unit tests.',
+        content: '- Run lint and unit tests.',
+        before: '- Run unit tests.',
+        after: '- Run lint and unit tests.'
+      },
+      familiar: { id: 'pip', name: 'Pip', avatar: { species: 'fox', color: 'amber' } },
+      spaceId: null,
+      label: 'Update playbook: Run lint before commit',
+      job: null,
+      options: [],
+      createdAt: 1_700_000_000_000
+    }
+    openAsks = [playbookAsk]
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () => h(SquadAskQuickActions, { asks: [playbookAsk] })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host))
+    await useSquadStatusStore().refresh()
+    await settle(4)
+
+    const text = document.body.textContent ?? ''
+    expect(text).toContain("Update Pip's playbook")
+    expect(text).toContain('Run lint before commit')
+    expect(text).toContain('## Checks')
+    expect(text).toContain('- - Run unit tests.')
+    expect(text).toContain('+ - Run lint and unit tests.')
+
+    const applyBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Apply to playbook'
+    )!
+    expect(applyBtn).toBeDefined()
+    applyBtn.click()
+    await settle(6)
+
+    expect(actAskSpy).toHaveBeenCalledWith({ id: 'ask-pb', action: 'do' })
+    wrapper.unmount()
+
+    // Batched doc-edit asks render Apply all (2) and Dismiss all
+    const actManySpy = vi.fn(async () => ({ succeeded: ['ask-1', 'ask-2'], failed: [] }))
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      squadActAsks: actManySpy,
+      chatSaveMessage: persistSpy
+    })
+    const batchAsks: SquadAskView[] = [
+      { ...playbookAsk, id: 'ask-1' },
+      { ...playbookAsk, id: 'ask-2' }
+    ]
+    const BatchHost = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () => h(SquadAskQuickActions, { asks: batchAsks })
+      }
+    })
+    ;({ wrapper } = mountInApp(BatchHost))
+    await settle(4)
+
+    const batchBtns = Array.from(document.querySelectorAll('button')).map((b) =>
+      b.textContent?.trim()
+    )
+    expect(batchBtns).toContain('Apply all (2)')
+    expect(batchBtns).toContain('Dismiss all')
   })
 })
