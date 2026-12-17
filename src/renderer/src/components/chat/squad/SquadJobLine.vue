@@ -307,7 +307,7 @@ const columnSpacingClass = computed(() => {
 watch(
   () => props.line.event,
   (event) => {
-    if (event === 'asked') squadStatus.ensureLoaded()
+    if (event === 'asked' || event === 'started') squadStatus.ensureLoaded()
   },
   { immediate: true }
 )
@@ -328,11 +328,22 @@ const LOOK: Record<SquadJobLineEvent, { icon: string; badge: string }> = {
 const isWorking = computed(() => {
   if (props.line.event !== 'started') return false
   const running = squadStatus.statusFor(props.line.familiar)?.job
-  return !running || running.id === props.line.jobId
+  return running?.id === props.line.jobId
+})
+
+const parkedJob = computed(() => {
+  if (props.line.event !== 'started' || isWorking.value) return null
+  return squadStatus.parkedFor(props.line.familiar).find((j) => j.id === props.line.jobId) ?? null
 })
 
 const look = computed(() => {
   if (props.line.event === 'started' && !isWorking.value) {
+    if (parkedJob.value) {
+      return {
+        icon: 'i-lucide-pause',
+        badge: parkedJob.value.parkedBy === 'pause' ? 'Paused' : 'Parked'
+      }
+    }
     return { icon: 'i-lucide-play', badge: 'Started' }
   }
   return LOOK[props.line.event]
@@ -340,6 +351,7 @@ const look = computed(() => {
 
 const receiptIconClass = computed(() => {
   if (isWorking.value) return 'animate-spin text-dimmed'
+  if (parkedJob.value) return 'text-warning'
   if (props.line.event === 'stuck') return 'text-error'
   if (props.line.event === 'asked' || props.line.event === 'checks-failed') return 'text-warning'
   return 'text-dimmed'
@@ -348,7 +360,7 @@ const receiptIconClass = computed(() => {
 const avatarExpression = computed((): FamiliarExpression => {
   switch (props.line.event) {
     case 'started':
-      return isWorking.value ? 'working' : 'idle'
+      return isWorking.value ? 'working' : parkedJob.value ? 'asleep' : 'idle'
     case 'done':
     case 'in-review':
       return 'done'
@@ -415,7 +427,13 @@ const failureHeadline = computed(() => failureDetail.value.split('\n')[0] || 'Sh
 
 const headline = computed(() => {
   const { event, title, note } = props.line
-  if (event === 'started') return isWorking.value ? `Working on ${title}…` : `Started ${title}.`
+  if (event === 'started') {
+    if (isWorking.value) return `Working on ${title}…`
+    if (parkedJob.value) {
+      return parkedJob.value.parkedBy === 'pause' ? `Paused ${title}.` : `Parked ${title}.`
+    }
+    return `Started ${title}.`
+  }
   if (event === 'in-review') {
     return effectivePrUrl.value
       ? `Ready for review — opened a PR for ${title}.`

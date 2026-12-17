@@ -111,9 +111,25 @@
         </UChip>
       </DefineSidebarTrigger>
 
-      <!-- Optional chat header strip: integrates the Chats trigger at its leading edge. -->
+      <!-- A Familiar's Hub thread owns its full-width tab/action bar + identity strip,
+           hosting the Chats trigger on the leading edge of the tab bar (WS37-8, WS60-6). -->
+      <SquadThreadHeader
+        v-if="hasSquadThreadHeader && threadFamiliar"
+        :key="threadFamiliar.id"
+        v-model:tab="threadTab"
+        :familiar="threadFamiliar"
+      >
+        <template
+          v-if="showSidebar"
+          #leading
+        >
+          <ReuseSidebarTrigger :integrated="true" />
+        </template>
+      </SquadThreadHeader>
+
+      <!-- Optional single-row chat header strip: integrates the Chats trigger at its leading edge. -->
       <div
-        v-if="hasCustomHeader"
+        v-else-if="hasCustomHeader"
         class="flex shrink-0 items-center border-b border-default"
         :class="hasTintedHeader && 'bg-elevated/30'"
       >
@@ -124,15 +140,9 @@
           <ReuseSidebarTrigger :integrated="true" />
         </div>
         <div class="min-w-0 flex-1 [&>*]:border-b-0 [&>*]:bg-transparent">
-          <!-- A Familiar's thread names who you're talking to (WS37-8, WS60-6). -->
-          <SquadThreadHeader
-            v-if="threadFamiliar && !popover"
-            v-model:tab="threadTab"
-            :familiar="threadFamiliar"
-          />
           <!-- A squad job's chat says whose job it is (WS37-13). -->
           <SquadJobHeader
-            v-else-if="jobChat"
+            v-if="jobChat"
             :key="jobChat.jobId"
             :job-chat="jobChat"
           />
@@ -756,7 +766,8 @@ import {
   type RolodexMark
 } from '@renderer/composables/useChatRolodex'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { squadLook } from '@renderer/composables/useSquadCard'
+import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibraryView.vue'
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
@@ -819,6 +830,7 @@ const props = defineProps<{
 }>()
 
 const chatStore = useChatStore()
+const squadStatus = useSquadStatusStore()
 const layoutStore = useLayoutStore()
 const { workspaceMode } = storeToRefs(layoutStore)
 const contextCardsStore = useContextCardsStore()
@@ -846,15 +858,17 @@ const densitySpacingOffset = computed(() => {
   }
 })
 const densityMessagesRootClass = computed(() => {
-  // A popover's narrow column keeps the density's gaps but not its side air.
-  const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
+  // A popover's narrow column keeps the density's gaps but not its side air;
+  // custom headers replace the floating Chats trigger so less top air is needed.
+  const pad = (wide: string, withHeader: string): string =>
+    popover ? 'px-4 pt-4' : hasCustomHeader.value ? withHeader : wide
   switch (chatDensity.value) {
     case 'spacious':
-      return `${pad('px-8 pt-12')} gap-7 chat-density-spacious`
+      return `${pad('px-8 pt-12', 'px-8 pt-6')} gap-7 chat-density-spacious`
     case 'cozy':
-      return `${pad('px-8 pt-10')} gap-4 chat-density-cozy`
+      return `${pad('px-8 pt-10', 'px-8 pt-5')} gap-4 chat-density-cozy`
     default:
-      return `${pad('px-8 pt-8')} gap-2 chat-density-tight`
+      return `${pad('px-8 pt-8', 'px-8 pt-4')} gap-2 chat-density-tight`
   }
 })
 
@@ -1028,8 +1042,9 @@ const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.val
 const hasTintedHeader = computed(
   () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
 )
+const hasSquadThreadHeader = computed(() => !!(threadFamiliar.value && !popover))
 const hasCustomHeader = computed(
-  () => !!(threadFamiliar.value && !popover) || !!jobChat.value || hasTintedHeader.value
+  () => hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value
 )
 
 const sidebarScopedConvIds = computed(() => {
@@ -1223,17 +1238,22 @@ const threadTab = ref<'chat' | 'library'>('chat')
 const showThreadLibrary = computed(() =>
   Boolean(threadFamiliar.value && !popover && threadTab.value === 'library')
 )
-const showPerchedCompanion = computed(() => Boolean(popover && threadFamiliar.value))
+const showPerchedCompanion = computed(() => Boolean(embedded && threadFamiliar.value))
 const perchedExpression = computed<FamiliarExpression>(() => {
   if (convIsStreaming.value) return 'working'
   if (familiarExpression?.value) return familiarExpression.value
-  return threadFamiliar.value?.on ? 'idle' : 'asleep'
+  const f = threadFamiliar.value
+  if (!f) return 'idle'
+  const status = squadStatus.statusFor(f.id)
+  return squadExpression(status?.state ?? (f.on ? 'idle' : 'off'))
 })
 watch(
   () => threadFamiliar.value?.id,
-  () => {
+  (id) => {
     threadTab.value = 'chat'
-  }
+    if (id) squadStatus.ensureLoaded()
+  },
+  { immediate: true }
 )
 
 /** Familiars `!name` can address: the switched-on ones, in a Hub chat (WS37-8). */

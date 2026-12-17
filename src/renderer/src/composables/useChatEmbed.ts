@@ -18,7 +18,7 @@ export interface ChatEmbedContext {
   popover?: boolean
   /**
    * Suppress repeated per-message Familiar avatars inside the thread (used in
-   * the popover where a larger companion perches centrally on the composer).
+   * Familiar threads where a larger companion perches centrally on the composer).
    */
   hideFamiliarAvatars?: boolean
   /** Live expression for a popover's perched Familiar companion. */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, type Component } from 'vue'
+import { defineComponent, h, ref, type Component } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import type { FamiliarLibraryItem } from '@shared/familiar/library'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -127,17 +127,69 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     expect(wrapper.find('[data-stub-chat]').exists()).toBe(false)
   })
 
-  it('renders Chat | Library toggle in SquadThreadHeader and emits update:tab', async () => {
+  it('renders Chat | Library toggle, leading slot, popover actions, and Library-only avatar in SquadThreadHeader', async () => {
     stubSquadApi({
-      squadJobs: vi.fn(async () => [])
+      squadStatus: vi.fn(async () => [
+        {
+          familiar: 'vivi',
+          state: 'working',
+          asks: [],
+          job: {
+            id: 'job-1',
+            title: 'Ship clean fixes',
+            spaceId: 'space-a',
+            chatId: 'job-chat-1',
+            startedAt: 1000
+          },
+          nextUp: [],
+          tally: { doneToday: 0, inReview: 0, nextUp: 0 },
+          waitReason: null,
+          paused: false,
+          squadPaused: false,
+          lastFinishedAt: null
+        }
+      ])
     })
 
-    const mounted = mountInApp(SquadThreadHeader, {
-      props: { familiar: FAMILIAR, tab: 'chat' },
-      global: { stubs: { FamiliarAvatar: true, SquadSpaceChip: true } }
+    const tab = ref<'chat' | 'library'>('chat')
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(
+            SquadThreadHeader,
+            {
+              familiar: FAMILIAR,
+              tab: tab.value,
+              'onUpdate:tab': (next: 'chat' | 'library') => {
+                tab.value = next
+              }
+            },
+            {
+              leading: () => h('button', { 'data-stub-sidebar-trigger': '' }, 'Chats')
+            }
+          )
+      }
+    })
+    const mounted = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: { template: '<span data-stub-header-avatar />' },
+          SquadSpaceChip: true
+        }
+      }
     })
     wrapper = mounted.wrapper
-    await settle()
+    await settle(4)
+
+    // Leading slot sits in the top bar alongside tabs and Familiar actions
+    expect(wrapper.find('[data-stub-sidebar-trigger]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Working')
+    expect(wrapper.text()).toContain('Open job chat')
+    expect(wrapper.find('button[aria-label="Pause"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Domain file"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Settings"]').exists()).toBe(true)
+    // Chat tab hides the identity avatar because the perched companion owns it
+    expect(wrapper.find('[data-stub-header-avatar]').exists()).toBe(false)
 
     const libraryTab = wrapper.findAll('[role="tab"]').find((el) => el.text().trim() === 'Library')
     expect(libraryTab).toBeDefined()
@@ -146,6 +198,10 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     await settle()
 
     expect(wrapper.findComponent(SquadThreadHeader).emitted('update:tab')).toEqual([['library']])
+    expect(tab.value).toBe('library')
+
+    // Library tab shows the compact 24px identity avatar (no perched companion)
+    expect(wrapper.find('[data-stub-header-avatar]').exists()).toBe(true)
   })
 
   it('hides per-message Familiar avatars in popover embed while keeping them in Hub/chats', async () => {

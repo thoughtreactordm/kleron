@@ -5,9 +5,11 @@ import SquadJobLine from '../SquadJobLine.vue'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import type {
+  SquadFamiliarStatus,
   SquadJobLine as SquadJobLineData,
   SquadRosterEntry
 } from '@shared/familiar/squadThread'
+import type { Job } from '@shared/familiar/squad'
 
 const CONV_ID = 'thread-pip'
 
@@ -18,6 +20,22 @@ const FAMILIAR: SquadRosterEntry = {
   outcome: 'Ship fixes',
   on: true,
   agent: null
+}
+
+function makeStatus(overrides: Partial<SquadFamiliarStatus> = {}): SquadFamiliarStatus {
+  return {
+    familiar: 'pip',
+    state: 'idle',
+    asks: [],
+    job: null,
+    nextUp: [],
+    tally: { doneToday: 0, inReview: 0, nextUp: 0 },
+    waitReason: null,
+    paused: false,
+    squadPaused: false,
+    lastFinishedAt: null,
+    ...overrides
+  }
 }
 
 describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6)', () => {
@@ -120,6 +138,32 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
   })
 
   it('shows ephemeral deterministic live activity while working and clears it when finished', async () => {
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [
+        makeStatus({
+          state: 'working',
+          job: {
+            id: 'job-9',
+            title: 'Run checks',
+            spaceId: 'kleron',
+            chatId: 'job-chat-9',
+            startedAt: 1_700_000_000_000
+          }
+        })
+      ],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      onParserEvent: (cb: (event: Record<string, unknown>) => void) => {
+        parserListeners.push(cb)
+        return () => {
+          parserListeners = parserListeners.filter((l) => l !== cb)
+        }
+      }
+    })
+
     const activeLine = ref<SquadJobLineData>({
       jobId: 'job-9',
       familiar: 'pip',
@@ -258,6 +302,32 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
   })
 
   it('keeps started lines understated with a quiet live pulse while working and clears it on done (WS60-1)', async () => {
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [
+        makeStatus({
+          state: 'working',
+          job: {
+            id: 'job-10',
+            title: 'Check feed polish',
+            spaceId: 'kleron',
+            chatId: 'job-chat-10',
+            startedAt: 1_700_000_000_000
+          }
+        })
+      ],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      onParserEvent: (cb: (event: Record<string, unknown>) => void) => {
+        parserListeners.push(cb)
+        return () => {
+          parserListeners = parserListeners.filter((l) => l !== cb)
+        }
+      }
+    })
+
     const activeLine = ref<SquadJobLineData>({
       jobId: 'job-10',
       familiar: 'pip',
@@ -305,6 +375,134 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(document.querySelector('[data-testid="squad-live-pulse"]')).toBeNull()
     expect(document.querySelector('[data-testid="squad-job-prose"]')?.textContent).toContain(
       'All checks passed'
+    )
+  })
+
+  it('does not show stale Working spinner or pulse on a started line when Familiar is idle', async () => {
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [makeStatus({ state: 'idle', job: null })],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      onParserEvent: (cb: (event: Record<string, unknown>) => void) => {
+        parserListeners.push(cb)
+        return () => {
+          parserListeners = parserListeners.filter((l) => l !== cb)
+        }
+      }
+    })
+
+    const line: SquadJobLineData = {
+      jobId: 'job-stale',
+      familiar: 'pip',
+      event: 'started',
+      title: 'Monday hygiene',
+      spaceId: 'squad-sandbox',
+      chatId: 'job-chat-stale',
+      at: 1_700_000_000_000
+    }
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () => h(SquadJobLine, { line, familiar: FAMILIAR })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true
+        }
+      }
+    }))
+    await settle(4)
+
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).toBeNull()
+    expect(document.querySelector('.animate-spin')).toBeNull()
+    expect(document.querySelector('[data-testid="squad-job-started"]')?.textContent).toContain(
+      'Started Monday hygiene.'
+    )
+    expect(document.querySelector('[data-testid="squad-job-receipt"]')?.textContent).toContain(
+      'Started'
+    )
+    expect(document.querySelector('[data-testid="squad-job-receipt"]')?.textContent).not.toContain(
+      'Working'
+    )
+  })
+
+  it('shows Paused/Parked state on a started line when the job is currently parked', async () => {
+    const parked: Job = {
+      id: 'job-parked',
+      familiar: 'pip',
+      title: 'Monday hygiene',
+      brief: 'Monday hygiene',
+      trigger: 'message',
+      branch: 'pip/monday-hygiene',
+      worktree: null,
+      spaceId: 'squad-sandbox',
+      state: 'parked',
+      parkedBy: 'pause',
+      chatId: 'job-chat-parked',
+      costUsd: 0,
+      costBaseUsd: 0,
+      paid: false,
+      tries: 0,
+      verifyTries: 0,
+      createdAt: 1_700_000_000_000
+    }
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [makeStatus({ state: 'paused', paused: true, job: null })],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [parked],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      onParserEvent: (cb: (event: Record<string, unknown>) => void) => {
+        parserListeners.push(cb)
+        return () => {
+          parserListeners = parserListeners.filter((l) => l !== cb)
+        }
+      }
+    })
+
+    const line: SquadJobLineData = {
+      jobId: 'job-parked',
+      familiar: 'pip',
+      event: 'started',
+      title: 'Monday hygiene',
+      spaceId: 'squad-sandbox',
+      chatId: 'job-chat-parked',
+      at: 1_700_000_000_000
+    }
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () => h(SquadJobLine, { line, familiar: FAMILIAR })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true
+        }
+      }
+    }))
+    await settle(4)
+
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).toBeNull()
+    expect(document.querySelector('.animate-spin')).toBeNull()
+    expect(document.querySelector('[data-testid="squad-job-started"]')?.textContent).toContain(
+      'Paused Monday hygiene.'
+    )
+    expect(document.querySelector('[data-testid="squad-job-receipt"]')?.textContent).toContain(
+      'Paused'
     )
   })
 })
