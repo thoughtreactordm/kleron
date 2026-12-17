@@ -135,26 +135,5 @@ export function hasAsarSegment(filePath: string): boolean {
   return filePath.split(/[/\\]/).some((segment) => segment.toLowerCase().endsWith('.asar'))
 }
 
-/**
- * Run `fn` with Electron's asar `fs` patching disabled, restoring the previous
- * value afterwards.
- *
- * Use this around code that STATS arbitrary project paths. A stat of a `.asar`
- * path is what pins the archive (see the module header); with the shim off, the
- * same call reports the archive as the plain file it is on disk and opens
- * nothing.
- *
- * Deliberately narrow and synchronous: `process.noAsar` is process-global, so
- * holding it across an `await` would expose unrelated main-process code — the
- * language-server loader reading out of Kleron's own `app.asar`, for one — to a
- * window where its reads fail.
- */
-export function withoutAsar<T>(fn: () => T): T {
-  const previous = process.noAsar
-  process.noAsar = true
-  try {
-    return fn()
-  } finally {
-    process.noAsar = previous
-  }
-}
+/** Lives in pathConfinement (the leaf of the pair) — re-exported here. */
+export { withoutAsar } from './pathConfinement'
