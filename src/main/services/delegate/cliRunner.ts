@@ -1,7 +1,7 @@
 // cliRunner.ts — the one-shot CLI spawn every CLI delegate (Claude, Codex,
 // Cursor) runs on: prompt on stdin, NDJSON stdout framed into lines and
 // scanned for tool steps, bounded by the run budget. Electron-free.
-import { spawn } from 'child_process'
+import { spawn } from '../../platform/process'
 import { LineFramer } from '../../util/ndjson'
 import { resolveLoginShellPATH } from '../../platform'
 import { resolveSpawnTarget } from '../../platform/executable'

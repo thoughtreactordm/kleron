@@ -4,7 +4,7 @@
  * Linux uses a logind inhibitor: Electron's prevent-app-suspension makes no
  * D-Bus call there (spec-familiar §14.3).
  */
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from './process'
 
 export interface KeepAwakeDeps {
   platform: NodeJS.Platform
@@ -12,7 +12,7 @@ export interface KeepAwakeDeps {
   startBlocker(): number
   stopBlocker(id: number): void
   /** Linux: spawns the logind inhibitor child (see below). */
-  spawnInhibitor(why: string): import('child_process').ChildProcess
+  spawnInhibitor(why: string): ChildProcess
   warn(message: string): void
 }
 

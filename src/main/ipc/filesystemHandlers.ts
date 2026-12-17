@@ -126,7 +126,7 @@ async function writeTempFile(folder: string, ext: string, data: string): Promise
 async function listProjectFiles(rootDir: string): Promise<string[]> {
   // Prefer git ls-files — it respects .gitignore automatically
   try {
-    const { execFile } = await import('child_process')
+    const { execFile } = await import('../platform/process')
     const { promisify } = await import('util')
     const execFileAsync = promisify(execFile)
     const { stdout } = await execFileAsync(

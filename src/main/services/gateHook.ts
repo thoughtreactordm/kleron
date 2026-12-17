@@ -11,7 +11,7 @@
 // again on close (`util/workspaceFiles`).
 
 import { app } from 'electron'
-import { spawn } from 'child_process'
+import { spawn } from '../platform/process'
 import { promises as fs } from 'fs'
 import { dirname, join } from 'path'
 import { placeWorkspaceFiles } from '../util/workspaceFiles'

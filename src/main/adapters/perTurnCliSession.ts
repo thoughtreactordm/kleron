@@ -15,7 +15,7 @@
 // Subclasses supply argv, resume-id capture, and optional hooks.
 
 import { LineFramer, parseJsonLine } from '../util/ndjson'
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService, type StreamErrorOverride } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
 import { bindCliSessionMcp, releaseSessionMcp } from '../services/sessionMcp'

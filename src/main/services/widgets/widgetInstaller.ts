@@ -19,7 +19,7 @@
 // in Vitest without an Electron runtime.
 // =============================================================================
 
-import { execFile } from 'child_process'
+import { execFile } from '../../platform/process'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'

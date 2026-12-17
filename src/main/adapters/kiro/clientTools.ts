@@ -15,7 +15,7 @@
  * instance per conversation.
  */
 import { isWindows } from '@shared/platform'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from '../../platform/process'
 import { wrapAgentSpawn } from '../../platform/agentContainment'
 import fs from 'node:fs/promises'
 import path from 'node:path'

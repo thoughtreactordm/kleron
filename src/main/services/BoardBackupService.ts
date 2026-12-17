@@ -24,7 +24,7 @@
 // =============================================================================
 
 import { createHash } from 'crypto'
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import fsSync from 'fs'
 import fs from 'fs/promises'
 import path from 'path'

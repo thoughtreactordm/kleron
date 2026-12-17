@@ -10,7 +10,7 @@
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import { spawn } from 'child_process'
+import { spawn } from '../../platform/process'
 import { isWindows } from '@shared/platform'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../../shared/streamEvents'
 import { buildAgentSpawnEnv } from '../../platform/environment'
