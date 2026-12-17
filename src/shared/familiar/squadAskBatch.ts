@@ -24,11 +24,13 @@ export function deleteTargetInfo(target: string): { kind: DeleteTargetKind; disp
 /**
  * The secondary grouping discriminator within an ask kind (SH8):
  * - `delete`: target kind (`branch` | `card` | `doc` | `file`)
- * - `memory`: memory op (`add` | `update` | `retire`)
+ * - `doc-edit`: target (`playbook` | `you`)
+ * - `memory` (legacy): memory op (`add` | `update` | `retire`)
  * - otherwise: `ask.kind`
  */
 export function askSubKind(ask: SquadAsk): string {
   if (ask.kind === 'delete') return deleteTargetInfo(ask.target).kind
+  if (ask.kind === 'doc-edit') return ask.target
   if (ask.kind === 'memory') return ask.op
   return ask.kind
 }
@@ -130,6 +132,10 @@ export function batchSummary(askKind: SquadAsk['kind'], subKind: string, count: 
       return `Delete ${count} ${deleteNoun(subKind, count)}`
     case 'handoff':
       return `File ${count} card${s} for other Familiars`
+    case 'doc-edit':
+      return subKind === 'you'
+        ? `Update About you (${count} edit${s})`
+        : `Update playbook (${count} edit${s})`
     case 'memory':
       if (subKind === 'retire') return `Forget ${count} note${s} about you`
       if (subKind === 'update') return `Update ${count} note${s} about you`
@@ -153,6 +159,10 @@ export function batchTitle(askKind: SquadAsk['kind'], subKind: string, count: nu
       return `Wants to delete ${count} ${deleteNoun(subKind, count)}`
     case 'handoff':
       return `Wants to file ${count} card${s} for other Familiars`
+    case 'doc-edit':
+      return subKind === 'you'
+        ? `Wants to update About you (${count} edit${s})`
+        : `Wants to update its playbook (${count} edit${s})`
     case 'memory':
       if (subKind === 'retire') return `Wants to forget ${count} note${s} about you`
       if (subKind === 'update') return `Wants to update ${count} note${s} about you`
@@ -200,6 +210,17 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         doColor: 'primary',
         doIcon: 'i-lucide-file-plus',
         doneVerb: 'Filed',
+        dismissVerb: 'Dismissed'
+      }
+    case 'doc-edit':
+      return {
+        doAll: (n) => `Apply all (${n})`,
+        doSelected: (n) => `Apply selected (${n})`,
+        dismissAll: 'Dismiss all',
+        dismissUnselected: 'Dismiss unselected',
+        doColor: 'primary',
+        doIcon: 'i-lucide-check',
+        doneVerb: 'Applied',
         dismissVerb: 'Dismissed'
       }
     case 'memory':
@@ -268,6 +289,8 @@ export function askItemTargetLabel(ask: SquadAsk): string {
       return deleteTargetInfo(ask.target).display
     case 'handoff':
       return ask.title
+    case 'doc-edit':
+      return ask.summary
     case 'memory':
       return ask.entry.summary
     case 'post':

@@ -122,10 +122,7 @@ beforeEach(async () => {
     fileHandoff: async () => {
       throw new Error('unused')
     },
-    remember: async () => {
-      throw new Error('unused')
-    },
-    recall: async () => {
+    proposeDocEdit: async () => {
       throw new Error('unused')
     }
   }

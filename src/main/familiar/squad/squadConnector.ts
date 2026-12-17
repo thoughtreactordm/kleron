@@ -710,6 +710,15 @@ export class SquadConnector {
           ? [{ id: id('todo'), label: 'Move to To Do', style: 'secondary' }]
           : [{ id: id('do'), label: 'Dismiss', style: 'secondary' }]
       }
+      case 'doc-edit':
+        return [
+          {
+            id: id('do'),
+            label: a.target === 'you' ? 'Update About you' : 'Apply to playbook',
+            style: 'primary'
+          },
+          dismiss()
+        ]
       case 'memory':
         return [
           { id: id('do'), label: a.op === 'retire' ? 'Forget it' : 'Keep it', style: 'primary' },
@@ -741,6 +750,8 @@ export class SquadConnector {
         return 'Allowed once'
       case 'handoff':
         return 'Filed'
+      case 'doc-edit':
+        return 'Applied'
       case 'memory':
         return a.op === 'retire' ? 'Forgotten' : 'Kept'
       default:
@@ -764,11 +775,17 @@ export class SquadConnector {
   }
 }
 
-/** A post's draft, a hand-off's body, or a memory's text: long-form, shown as an embed. */
+/** A post's draft, a hand-off's body, a doc-edit diff, or a legacy memory's text: shown as an embed. */
 function quoteOf(rec: SquadAskRecord): string | null {
   const a = rec.ask
   if (a.kind === 'post') return a.draft
   if (a.kind === 'handoff') return a.body
+  if (a.kind === 'doc-edit') {
+    const lines: string[] = []
+    if (a.before) lines.push(...a.before.split('\n').map((l) => `- ${l}`))
+    if (a.after) lines.push(...a.after.split('\n').map((l) => `+ ${l}`))
+    return lines.length ? `\`\`\`diff\n${lines.join('\n')}\n\`\`\`` : null
+  }
   if (a.kind === 'memory') return a.entry.body ?? null
   return null
 }

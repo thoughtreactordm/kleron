@@ -24,8 +24,7 @@ import {
   type Familiar,
   type Job,
   type SquadAsk,
-  type SquadAskRecord,
-  type SquadMemoryEntry
+  type SquadAskRecord
 } from '../../../shared/familiar/squad'
 import { askSubKind, batchTitle } from '../../../shared/familiar/squadAskBatch'
 import {
@@ -47,13 +46,9 @@ import {
   stripPrefixes
 } from '../policy/toolCall'
 import type { FamiliarLibraryIndex } from '../../../shared/familiar/library'
+import { formatAboutYouForPrompt } from './aboutYou'
 import { isReader } from './hardLines'
-import {
-  CONVERSATIONAL_VOICE_GUIDANCE,
-  libraryIndexSection,
-  memoryLines,
-  rememberRules
-} from './jobBrief'
+import { CONVERSATIONAL_VOICE_GUIDANCE, libraryIndexSection } from './jobBrief'
 
 /** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
@@ -117,37 +112,26 @@ function recentLine(job: Job): string {
 }
 
 /**
- * The thread's memory (U28): the same scoped lines a job's brief lists, every
- * space's labelled with its name, and how to keep what the owner says.
+ * Shared owner context (`you.md`) and concise edit-proposal guidance for a
+ * Familiar's Hub thread (spec-familiar-polish-2 §7.1, FP5).
  */
-function threadMemoryLines(
-  memory: readonly SquadMemoryEntry[],
-  spaceName: (spaceId: string) => string
-): string[] {
-  const { lines, cut } = memoryLines(memory, spaceName)
+function threadAboutYouLines(aboutYou: string): string[] {
+  const body = formatAboutYouForPrompt(aboutYou)
   return [
-    'Your memory:',
-    ...(lines.length
-      ? [
-          "What the squad remembers: about the owner, your own notes, and each space's (named after it). " +
-            "One line per note: `id · type · summary`. When one bears on what you're doing, read " +
-            'the full note with `kleron_squad_recall` and its id.',
-          ...lines,
-          ...(cut ? [`${cut} more ${cut === 1 ? 'note' : 'notes'} didn't fit here.`] : [])
-        ]
-      : ['Nothing remembered yet.']),
-    '',
-    'When the owner tells you something to remember, keep it now with `kleron_squad_remember`. ' +
-      'Something for one space ("here", "in this repo") is a `space` note: pass its space.',
-    ...rememberRules('to the owner here')
+    ...(body ? ['About the owner:', '', body, ''] : []),
+    'When the owner teaches a lasting preference or workflow rule, call `kleron_squad_propose_edit` ' +
+      '(`target: "playbook"` for your own behavior; `target: "you"` for cross-squad owner preferences). ' +
+      'Proposals wait for the owner to apply in Needs you.',
+    'For living docs and artifacts, use `kleron_familiar_library_save`. ' +
+      'For repo conventions, propose an edit to `AGENTS.md` or `CLAUDE.md`.'
   ]
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15, U28, FP4). */
+/** Who a thread's Familiar is and how its thread works (R25, U15, FP4, FP5). */
 export function threadSteer(
   familiar: Familiar,
   recent: readonly Job[],
-  memory: readonly SquadMemoryEntry[] = [],
+  aboutYou = '',
   spaceName: (spaceId: string) => string = (id) => id,
   library?: FamiliarLibraryIndex
 ): string {
@@ -167,7 +151,7 @@ export function threadSteer(
   ]
   const playbook = familiar.playbook.trim()
   if (playbook) lines.push('', 'Your playbook:', '', playbook)
-  lines.push('', ...threadMemoryLines(memory, spaceName))
+  lines.push('', ...threadAboutYouLines(aboutYou))
   const libLines = libraryIndexSection(library, spaceName)
   if (libLines.length) lines.push('', ...libLines)
   if (recent.length) {

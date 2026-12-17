@@ -20,7 +20,7 @@ import {
   serveArtifactRequest,
   setExtraArtifactStoresProvider
 } from '../../../services/artifacts/artifactProtocol'
-import { jobBrief, withMemory } from '../jobBrief'
+import { jobBrief, libraryIndexSection, withSection } from '../jobBrief'
 import { threadSteer } from '../squadThreads'
 import type { Familiar } from '../../../../shared/familiar/squad'
 
@@ -389,12 +389,10 @@ describe('FamiliarLibraryService & migration 017', () => {
 
     const fam = makeFamiliar('vivi')
     const baseBrief = jobBrief(fam, { kind: 'message', text: 'Check docs' })
-    const brief = withMemory(baseBrief, {
-      matched: [],
-      unused: [],
-      library: index,
-      spaceName: (id) => (id === 'space-a' ? 'Kleron' : id)
-    })
+    const brief = withSection(
+      baseBrief,
+      libraryIndexSection(index, (id) => (id === 'space-a' ? 'Kleron' : id))
+    )
 
     expect(brief).toContain('## Your Library (17 items)')
     expect(brief).toContain('- ★ Doc 1 (`doc-1` · personal · wiki)')
@@ -404,7 +402,7 @@ describe('FamiliarLibraryService & migration 017', () => {
       brief.indexOf('## How this job runs')
     )
 
-    const steer = threadSteer(fam, [], [], (id) => (id === 'space-a' ? 'Kleron' : id), index)
+    const steer = threadSteer(fam, [], '', (id) => (id === 'space-a' ? 'Kleron' : id), index)
     expect(steer).toContain('## Your Library (17 items)')
     expect(steer).toContain('- ★ Doc 1 (`doc-1` · personal · wiki)')
     expect(steer).toContain('(+2 more — call `kleron_familiar_library_list` to browse all)')

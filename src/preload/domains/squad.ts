@@ -13,8 +13,7 @@ import type {
   FamiliarChange,
   JobParkedBy,
   SquadAvatar,
-  SquadEventTrigger,
-  SquadMemoryScope
+  SquadEventTrigger
 } from '@shared/familiar/squad'
 import type {
   SquadDeliverReply,
@@ -80,10 +79,7 @@ export const squadApi = {
   squadCheckFamiliar: (file: string) => invokeIpc('squad:check-familiar', file),
   squadAddFamiliar: (file: string) => invokeIpc('squad:add-familiar', file),
   squadDomainFile: (familiar: string) => invokeIpc('squad:domain-file', familiar),
-  // Settings → Squad's Memory section (U27).
-  squadMemory: () => invokeIpc('squad:memory'),
-  squadForgetMemory: (input: { id: string; scope: SquadMemoryScope }) =>
-    invokeIpc('squad:forget-memory', input),
+  squadAboutYouFile: () => invokeIpc('squad:about-you-file'),
   // Familiar Library (spec-familiar-polish-2 FP4, WS60-5).
   squadLibraryList: (filter: FamiliarLibraryListFilter) => invokeIpc('squad:library-list', filter),
   squadLibraryRead: (id: string) => invokeIpc('squad:library-read', id),

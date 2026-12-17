@@ -126,15 +126,51 @@ describe('foldSquadFeedRows', () => {
     ])
   })
 
-  it('flags replies that called kleron_squad_remember', () => {
+  it('flags replies that called kleron_squad_propose_edit with its target', () => {
     const rows = foldSquadFeedRows([
       {
         msg: agentMsg('a1', 'Claude Sonnet 5.5', [
-          { type: 'tool-result', toolName: 'kleron_squad_remember', isError: false }
+          {
+            type: 'tool-use',
+            callId: 'c1',
+            toolName: 'kleron_squad_propose_edit',
+            toolInput: { target: 'playbook', op: 'append', summary: 'Add rule', content: '- Rule' }
+          },
+          { type: 'tool-result', callId: 'c1', content: '{"askId":"a1","target":"playbook"}' }
+        ])
+      },
+      {
+        msg: agentMsg('a2', 'Claude Sonnet 5.5', [
+          {
+            type: 'tool-use',
+            callId: 'c2',
+            toolName: 'kleron_squad_propose_edit',
+            toolInput: { target: 'you', op: 'append', summary: 'Pref', content: '- Pref' }
+          },
+          { type: 'tool-result', callId: 'c2', content: '{"askId":"a2","target":"you"}' }
+        ])
+      },
+      {
+        msg: agentMsg('a3', 'Claude Sonnet 5.5', [
+          {
+            type: 'tool-use',
+            callId: 'c3',
+            toolName: 'kleron_squad_propose_edit',
+            toolInput: {
+              target: 'playbook',
+              op: 'replace',
+              summary: 'Bad',
+              find: 'missing',
+              content: 'x'
+            }
+          },
+          { type: 'tool-result', callId: 'c3', content: 'Edit proposal rejected', isError: true }
         ])
       }
     ])
-    expect(rows[0].memorySaved).toBe(true)
+    expect(rows[0].editProposed).toBe('playbook')
+    expect(rows[1].editProposed).toBe('you')
+    expect(rows[2].editProposed).toBeUndefined()
   })
 
   it('extracts userContext from squad-ask-answer user bubbles and breaks grouping', () => {

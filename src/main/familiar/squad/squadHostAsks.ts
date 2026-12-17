@@ -13,9 +13,7 @@ import {
   type SquadAsk,
   type SquadAskBulkResult,
   type SquadAskRecord,
-  type SquadAskState,
-  type SquadMemoryEntry,
-  type SquadMemoryOp
+  type SquadAskState
 } from '../../../shared/familiar/squad'
 import type { SquadAskView } from '../../../shared/familiar/squadThread'
 import type { JobOrigin } from './jobBrief'
@@ -137,17 +135,18 @@ export class SquadAskFlow {
   }
 
   /**
-   * Look up an existing open ask matching `ask` to avoid duplicate rows (SH8):
+   * Look up an existing open ask matching `ask` to avoid duplicate rows (SH8, FP5):
    * - `delete`: same `(spaceId, canonicalTarget)`
    * - `handoff`: same `(spaceId, title)`
-   * - `memory`: same `(op, entry.id)`
+   * - `doc-edit`: same `(familiar, target, op, section ?? '', content.trim())`
    */
   private findOpenDuplicate(
     ask: SquadAsk,
     spaceId?: string,
-    openAsks?: readonly SquadAskRecord[]
+    openAsks?: readonly SquadAskRecord[],
+    familiar?: FamiliarId
   ): SquadAskRecord | null {
-    if (ask.kind !== 'delete' && ask.kind !== 'handoff' && ask.kind !== 'memory') return null
+    if (ask.kind !== 'delete' && ask.kind !== 'handoff' && ask.kind !== 'doc-edit') return null
     const open = openAsks ?? this.deps.store.listAsks(['open'])
     const spaceOf = (rec: SquadAskRecord): string | undefined =>
       'jobId' in rec.ask ? this.deps.store.getJob(rec.ask.jobId)?.spaceId : undefined
@@ -171,10 +170,17 @@ export class SquadAskFlow {
         ) ?? null
       )
     }
+    const section = ask.section?.trim() ?? ''
+    const content = ask.content.trim()
     return (
       open.find(
         (rec) =>
-          rec.ask.kind === 'memory' && rec.ask.op === ask.op && rec.ask.entry.id === ask.entry.id
+          rec.familiar === (familiar ?? null) &&
+          rec.ask.kind === 'doc-edit' &&
+          rec.ask.target === ask.target &&
+          rec.ask.op === ask.op &&
+          (rec.ask.section?.trim() ?? '') === section &&
+          rec.ask.content.trim() === content
       ) ?? null
     )
   }
@@ -239,15 +245,16 @@ export class SquadAskFlow {
     return results
   }
 
-  /** File an "about you" memory ask, deduplicating open asks by `(op, entry.id)` (SH8). */
-  fileMemoryAsk(
-    op: SquadMemoryOp,
-    entry: SquadMemoryEntry,
+  /**
+   * File a `doc-edit` ask (FP5 §7.2), deduplicating open asks on
+   * `(familiar, target, op, section ?? '', content.trim())`.
+   */
+  fileDocEditAsk(
+    ask: Extract<SquadAsk, { kind: 'doc-edit' }>,
     familiar: FamiliarId,
     job?: Job
   ): SquadAskRecord {
-    const ask: SquadAsk = { kind: 'memory', op, entry }
-    const existing = this.findOpenDuplicate(ask)
+    const existing = this.findOpenDuplicate(ask, undefined, undefined, familiar)
     if (existing) return existing
     const rec = this.open(ask, { familiar }, 'job')
     this.record(rec, job)
@@ -296,7 +303,10 @@ export class SquadAskFlow {
     if (action === 'dismiss') return close('dismissed')
     try {
       const edited = draft?.trim()
-      await this.run(rec.ask.kind === 'post' && edited ? { ...rec.ask, draft: edited } : rec.ask)
+      await this.run(
+        rec.ask.kind === 'post' && edited ? { ...rec.ask, draft: edited } : rec.ask,
+        rec.familiar
+      )
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.deps.store.setAskState(id, 'open', this.core.now(), message)
@@ -332,7 +342,7 @@ export class SquadAskFlow {
         continue
       }
       try {
-        await this.run(rec.ask)
+        await this.run(rec.ask, rec.familiar)
         this.deps.store.setAskState(id, 'done', this.core.now())
         succeeded.push(id)
         changed = true
@@ -347,7 +357,7 @@ export class SquadAskFlow {
     return { succeeded, failed }
   }
 
-  private async run(ask: SquadAsk): Promise<void> {
+  private async run(ask: SquadAsk, familiar: FamiliarId | null): Promise<void> {
     const job = 'jobId' in ask ? this.deps.store.getJob(ask.jobId) : null
     if ('jobId' in ask && !job) throw new Error('The job that asked is gone.')
     switch (ask.kind) {
@@ -387,11 +397,31 @@ export class SquadAskFlow {
           this.depthFrom(job!)
         )
         return
-      case 'memory':
-        // Your OK lands the "about you" write (§9, R3).
-        if (!this.deps.memory) throw new Error("Kleron's squad memory isn't open.")
-        await this.deps.memory.apply({ op: ask.op, entry: ask.entry })
+      case 'doc-edit':
+        if (ask.target === 'playbook') {
+          if (!this.deps.playbooks) throw new Error("Kleron's playbook editor isn't open.")
+          if (!familiar) throw new Error("This playbook edit isn't attached to a Familiar.")
+          await this.deps.playbooks.editPlaybook(familiar, {
+            op: ask.op,
+            ...(ask.section ? { section: ask.section } : {}),
+            ...(ask.find !== undefined ? { find: ask.find } : {}),
+            content: ask.content
+          })
+          return
+        }
+        if (!this.deps.aboutYou) throw new Error("Kleron's About you file isn't open.")
+        await this.deps.aboutYou.applyEdit({
+          op: ask.op,
+          ...(ask.section ? { section: ask.section } : {}),
+          ...(ask.find !== undefined ? { find: ask.find } : {}),
+          content: ask.content
+        })
         return
+      case 'memory':
+        // Retired by FP5; historical closed rows stay readable, open ones can only be dismissed.
+        throw new Error(
+          'Squad memory was retired in favor of you.md and Playbook edits. Dismiss this item.'
+        )
       case 'route':
         // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.
         throw new Error('Pick the Familiar that should take it.')

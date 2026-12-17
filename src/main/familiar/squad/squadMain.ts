@@ -69,7 +69,7 @@ import {
   spaceRootOf,
   updateBoardCard
 } from './squadHostIo'
-import { carryBriefSchedule, installListIpc, listRoster, squadMemory } from './squadListMain'
+import { carryBriefSchedule, installListIpc, listRoster, squadAboutYou } from './squadListMain'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting } from './SquadRouting'
 import { SQUAD_ROUTE_MIN_TIMEOUT_MS } from './squadRouteJev'
@@ -340,7 +340,8 @@ function startSquad(): Running {
     card: readCard,
     verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     updateCard: updateBoardCard,
-    memory: squadMemory(),
+    aboutYou: squadAboutYou(),
+    playbooks: roster,
     library,
     fileCard: async (spaceId, input) => {
       const card = await fileBoardCard(spaceId, input)

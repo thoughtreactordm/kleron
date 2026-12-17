@@ -110,9 +110,7 @@ import type {
   SquadAvatar,
   SquadCardView,
   SquadEventTrigger,
-  SquadList,
-  SquadMemoryItem,
-  SquadMemoryScope
+  SquadList
 } from '../familiar/squad'
 import type {
   SquadAskView,
@@ -613,9 +611,7 @@ export interface IpcInvokeMap {
   'squad:add-familiar': (file: string) => SquadList
 
   'squad:domain-file': (familiar: string) => string
-  'squad:memory': () => SquadMemoryItem[]
-
-  'squad:forget-memory': (input: { id: string; scope: SquadMemoryScope }) => void
+  'squad:about-you-file': () => string
   'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
   'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
   'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult

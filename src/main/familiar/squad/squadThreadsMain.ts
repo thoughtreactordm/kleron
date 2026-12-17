@@ -161,7 +161,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
         return threadSteer(
           familiar,
           host.jobsOf(familiar.id, STEER_RECENT_JOBS),
-          host.threadMemory(familiar.id),
+          host.threadAboutYou(),
           (id) => spaces.find((e) => e.id === id)?.name ?? id,
           host.threadLibrary(familiar.id)
         )
@@ -189,21 +189,10 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       }
       return askWindow(text, familiar)
     },
-    remember: ({ conversationId, space, input }) => {
+    proposeEdit: ({ conversationId, input }) => {
       const familiar = threadFamiliar(roster, conversationId)
       if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
-      let spaceId: string | null = null
-      if (space) {
-        const resolved = resolveHubSpace(space, 'read')
-        if ('error' in resolved) throw new Error(resolved.error)
-        spaceId = resolved.entry.id
-      }
-      return host.threadRemember(familiar.id, spaceId, input)
-    },
-    recall: ({ conversationId, ids }) => {
-      const familiar = threadFamiliar(roster, conversationId)
-      if (!familiar) throw new Error("This chat isn't a Familiar's thread.")
-      return host.threadRecall(familiar.id, ids)
+      return host.threadProposeDocEdit(familiar.id, input)
     }
   })
   const askLines = new AskLineCoalescer((line) => broadcast(SQUAD_THREAD_LINE_CHANNEL, line))

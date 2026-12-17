@@ -134,30 +134,26 @@ describe('the steers', () => {
     expect(steer).toContain('folds into your final conversational update')
   })
 
-  it("loads the thread's memory lines, each space's named, and how to keep notes (U28)", () => {
-    const memory = [
-      {
-        id: 'm1',
-        type: 'preference' as const,
-        scope: { kind: 'space' as const, spaceId: 's1' },
-        summary: 'Always use pnpm here',
-        createdAt: 1
-      },
-      {
-        id: 'm2',
-        type: 'fact' as const,
-        scope: { kind: 'familiar' as const, familiar: 'pip' },
-        summary: 'CI runs on Linux',
-        createdAt: 2
-      }
-    ]
-    const steer = threadSteer(PIP, [], memory, (id) => (id === 's1' ? 'kleron' : id))
-    expect(steer).toContain('- m1 · preference · Always use pnpm here (kleron)')
-    expect(steer).toContain('- m2 · fact · CI runs on Linux')
-    expect(steer).toContain('kleron_squad_recall')
-    expect(steer).toContain('kleron_squad_remember')
+  it('loads About the owner from you.md and instructs kleron_squad_propose_edit (FP5 §7.1)', () => {
+    const steer = threadSteer(
+      PIP,
+      [],
+      '# About you\n\n- Keep replies concise.\n- Always use pnpm in Kleron.\n',
+      (id) => (id === 's1' ? 'kleron' : id)
+    )
+    expect(steer).toContain('About the owner:')
+    expect(steer).toContain('- Keep replies concise.')
+    expect(steer).toContain('- Always use pnpm in Kleron.')
+    expect(steer).toContain('kleron_squad_propose_edit')
+    expect(steer).toContain('kleron_familiar_library_save')
     expect(steer).toContain('AGENTS.md')
-    expect(threadSteer(PIP, [])).toContain('Nothing remembered yet.')
+    expect(steer).not.toContain('kleron_squad_recall')
+    expect(steer).not.toContain('kleron_squad_remember')
+
+    // Starter-only or empty you.md omits the About the owner heading.
+    const emptySteer = threadSteer(PIP, [], '# About you\n')
+    expect(emptySteer).not.toContain('About the owner:')
+    expect(emptySteer).toContain('kleron_squad_propose_edit')
   })
 
   it('names the squad to a plain Hub chat, and nothing with none on', () => {

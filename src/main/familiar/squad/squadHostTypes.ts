@@ -20,6 +20,8 @@ import {
   type ParsedFamiliarAgent,
   type SquadAskRecord,
   type SquadColumnTrigger,
+  type SquadDocEditOp,
+  type SquadDocEditTarget,
   type SquadScheduleTrigger,
   type SquadSnapshot
 } from '../../../shared/familiar/squad'
@@ -33,7 +35,8 @@ import type {
 import type { BriefAttention } from './crossSpaceBrief'
 import type { LandResult } from './landJob'
 import type { FamiliarLibraryService } from './FamiliarLibraryService'
-import type { SquadMemory } from './SquadMemory'
+import type { SquadAboutYou } from './aboutYou'
+import type { SquadRoster } from './SquadRoster'
 import type { DeleteTarget, PostTarget } from './squadAsks'
 import type { JobPatch, SquadStore } from './SquadStore'
 
@@ -188,8 +191,10 @@ export interface SquadHostDeps {
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs (§6.2). Without it, Send and Delete fail with why. */
   act?: SquadAskActions
-  /** The squad's memory (§9). Without it, remember and recall say memory is off. */
-  memory?: SquadMemory
+  /** Shared owner preferences `~/.kleron/familiars/you.md` (FP5). */
+  aboutYou?: SquadAboutYou
+  /** Body-only playbook reader/editor backed by `SquadRoster` (FP5). */
+  playbooks?: Pick<SquadRoster, 'readPlaybookBody' | 'editPlaybook'>
   /** The Familiar Library (FP4). Feeds the compact `## Your Library` index in briefs & threads. */
   library?: Pick<FamiliarLibraryService, 'listIndex'>
   /**
@@ -229,6 +234,16 @@ export type JobAskInput =
   | { kind: 'delete'; what: string; target: string }
   | { kind: 'spend'; why: string; usd?: number }
   | { kind: 'stuck'; note: string }
+
+/** A proposed edit to a Familiar's playbook body or `you.md` (`kleron_squad_propose_edit`, FP5). */
+export interface DocEditProposalInput {
+  target: SquadDocEditTarget
+  op: SquadDocEditOp
+  summary: string
+  section?: string
+  find?: string
+  content: string
+}
 
 /** A click on an ask: its action (Send, Delete, Allow once, or OK for a stuck note), or Dismiss. */
 export type AskAction = 'do' | 'dismiss'

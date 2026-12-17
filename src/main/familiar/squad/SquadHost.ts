@@ -30,8 +30,7 @@ import {
   type SquadAskBulkResult,
   type SquadAskRecord,
   type SquadAskState,
-  type SquadBrief,
-  type SquadMemoryEntry
+  type SquadBrief
 } from '../../../shared/familiar/squad'
 import type {
   SquadAskView,
@@ -42,18 +41,15 @@ import { localDay } from '../../../shared/familiar/wallClock'
 import { AGENT_TODO_STATUS } from '../../../shared/kanban'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { FamiliarLibraryIndex } from '../../../shared/familiar/library'
+import { ABOUT_YOU_FILENAME, applyMarkdownEdit } from './aboutYou'
 import { BRIEF_LOOKBACK_MS, briefFactsSection, isBriefSlot } from './crossSpaceBrief'
 import {
-  MEMORY_UNUSED_JOBS,
+  aboutYouSection,
   jobBrief,
   libraryIndexSection,
-  withMemory,
   withSection,
-  type JobMemory,
   type JobSubject
 } from './jobBrief'
-import { ANY_SPACE, briefOrder, memoryInScope, type MemorySpace } from './memoryFile'
-import type { MemoryWrite, SquadMemory } from './SquadMemory'
 import type { JobPatch } from './SquadStore'
 import { SquadAllowance } from './squadAllowance'
 import { SquadAskFlow } from './squadHostAsks'
@@ -63,6 +59,7 @@ import {
   truncate,
   ulid,
   type AskAction,
+  type DocEditProposalInput,
   type HandoffInput,
   type HandoffOutcome,
   type HostCore,
@@ -95,6 +92,7 @@ export {
   type SquadModelDefaults,
   type SquadRoutedModel,
   type StartJobInput,
+  type DocEditProposalInput,
   type VerifyFailedOptions
 } from './squadHostTypes'
 export { jobRouteReason, resolveJobModel, type ResolvedJobModel } from './squadPump'
@@ -102,9 +100,6 @@ export { nextWeekStart, weekStart } from './squadAllowance'
 export { PR_POLL_MS, findPrUrl } from './squadReviews'
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
-
-/** The space a job reads memory in: its own, or every space's for a Hub job, as a thread does. */
-const memorySpaceOf = (job: Job): MemorySpace => (isHubJob(job) ? ANY_SPACE : job.spaceId)
 
 export class SquadHost {
   private readonly core: HostCore
@@ -719,83 +714,82 @@ export class SquadHost {
     return !job || this.allowance.maySpend(job)
   }
 
-  // ── Memory (§9, U24–U26, U28) ─────────────────────────────────────────────
-
-  private openMemory(): SquadMemory {
-    if (!this.deps.memory) throw new Error("The squad's memory isn't open.")
-    return this.deps.memory
-  }
+  // ── Playbook & you.md edit proposals (FP5 §7.1–7.2) ──────────────────────
 
   /**
-   * A job's memory write (`kleron_squad_remember`). Its own and its space's
-   * entries land at once, its own under the cap; an "about you" write becomes
-   * a `memory` ask, and lands when you accept it. A Hub job has no space, so,
-   * as a thread does, it names the space a space note is about (`spaceId`); any
-   * other job's notes are about its own. Throws with what to do instead.
+   * Propose an approval-gated edit to the job's Familiar playbook body or
+   * shared `you.md` (`kleron_squad_propose_edit`). Validates `find` at proposal
+   * time and files a deduplicated `doc-edit` ask in Needs you.
    */
-  async remember(
-    jobId: string,
-    input: MemoryWrite,
-    spaceId?: string
-  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
+  async proposeDocEdit(jobId: string, input: DocEditProposalInput): Promise<SquadAskRecord> {
     const job = this.jobOf(jobId)
-    const space = isHubJob(job) && spaceId ? spaceId : memorySpaceOf(job)
-    return this.rememberAs(job.familiar, space, input, job)
+    return this.proposeDocEditAs(job.familiar, input, job)
   }
 
-  /**
-   * A thread's memory write (U28): as a job's, but a space add names its space
-   * (`spaceId`), and anything else sees every space's entries.
-   */
-  async threadRemember(
+  /** Propose an approval-gated edit from a Familiar's Hub thread (FP5 §7.2). */
+  async threadProposeDocEdit(
     familiar: FamiliarId,
-    spaceId: string | null,
-    input: MemoryWrite
-  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
-    return this.rememberAs(familiar, spaceId ?? ANY_SPACE, input)
+    input: DocEditProposalInput
+  ): Promise<SquadAskRecord> {
+    return this.proposeDocEditAs(familiar, input)
   }
 
-  private async rememberAs(
+  private async proposeDocEditAs(
     familiar: FamiliarId,
-    spaceId: MemorySpace,
-    input: MemoryWrite,
+    input: DocEditProposalInput,
     job?: Job
-  ): Promise<{ landed: SquadMemoryEntry } | { asked: SquadAskRecord; entry: SquadMemoryEntry }> {
-    const memory = this.openMemory()
-    const change = await memory.plan({ ...input, familiar, spaceId })
-    if (change.entry.scope.kind !== 'you') return { landed: await memory.apply(change) }
-    const rec = this.askFlow.fileMemoryAsk(change.op, change.entry, familiar, job)
-    return { asked: rec, entry: change.entry }
+  ): Promise<SquadAskRecord> {
+    const summary = input.summary.replace(/\s+/g, ' ').trim()
+    if (!summary) throw new Error('summary is required')
+    const section =
+      input.section
+        ?.trim()
+        .replace(/^#+\s*/, '')
+        .trim() || undefined
+
+    let current: string
+    let targetLabel: string
+    if (input.target === 'playbook') {
+      if (!this.deps.playbooks) throw new Error("Kleron's playbook editor isn't open.")
+      current = await this.deps.playbooks.readPlaybookBody(familiar)
+      targetLabel = `${familiar}.md`
+    } else {
+      if (!this.deps.aboutYou) throw new Error("Kleron's About you file isn't open.")
+      current = await this.deps.aboutYou.read()
+      targetLabel = ABOUT_YOU_FILENAME
+    }
+
+    const { preview } = applyMarkdownEdit(
+      current,
+      {
+        op: input.op,
+        ...(section ? { section } : {}),
+        ...(input.find !== undefined ? { find: input.find } : {}),
+        content: input.content
+      },
+      { targetLabel, drift: false }
+    )
+
+    return this.askFlow.fileDocEditAsk(
+      {
+        kind: 'doc-edit',
+        target: input.target,
+        op: input.op,
+        summary,
+        ...(section ? { section } : {}),
+        ...(input.op === 'replace' && input.find !== undefined ? { find: input.find } : {}),
+        content: input.content,
+        ...(preview.before !== undefined ? { before: preview.before } : {}),
+        after: preview.after
+      },
+      familiar,
+      job
+    )
   }
 
-  /** Entry bodies by id for a job (`kleron_squad_recall`); each one's `usedAt` moves to now. */
-  async recall(
-    jobId: string,
-    ids: readonly string[]
-  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
-    const job = this.jobOf(jobId)
-    return this.openMemory().recall(job.familiar, memorySpaceOf(job), ids)
-  }
-
-  /** Entry bodies by id for a Familiar's thread, which sees every space's (U28). */
-  async threadRecall(
-    familiar: FamiliarId,
-    ids: readonly string[]
-  ): Promise<{ entries: SquadMemoryEntry[]; missing: string[] }> {
-    return this.openMemory().recall(familiar, ANY_SPACE, ids)
-  }
-
-  /**
-   * What a Familiar's thread loads on each session start (U28): the entries in
-   * its scope (about you, its own, and every space's), in brief order. Keys
-   * narrow a job to its card; a thread has none, so it sees them all.
-   */
-  threadMemory(familiar: FamiliarId): SquadMemoryEntry[] {
-    if (!this.deps.memory) return []
-    return this.deps.memory
-      .listCached()
-      .filter((e) => memoryInScope(e.scope, familiar, ANY_SPACE))
-      .sort(briefOrder)
+  /** Synchronous snapshot of shared `you.md` for a Familiar's Hub thread steer (FP5 §7.1). */
+  threadAboutYou(): string {
+    return this.deps.aboutYou ? this.deps.aboutYou.readCached() : ''
   }
 
   /** Compact top-15 Library index for a Familiar's thread steer or job brief (FP4 §6.3). */
@@ -810,37 +804,9 @@ export class SquadHost {
   }
 
   /**
-   * A job's memory as it first launches (U25, U26): the entries matching its
-   * card, and the Familiar's own notes unused for {@link MEMORY_UNUSED_JOBS} or
-   * more of its jobs. Unused counts the Familiar's jobs started since the note
-   * was last recalled (or written), not time.
-   */
-  private async jobMemory(job: Job): Promise<JobMemory | null> {
-    const { memory } = this.deps
-    if (!memory) return null
-    const card = job.cardId ? await this.deps.card(job.spaceId, job.cardId) : null
-    const matched = await memory.match({
-      familiar: job.familiar,
-      spaceId: memorySpaceOf(job),
-      ...(card ? { card: { workstream: card.workstream, labels: card.labels } } : {})
-    })
-    const started = this.deps.store
-      .listJobs()
-      .filter((j) => j.familiar === job.familiar && j.startedAt !== undefined)
-      .map((j) => j.startedAt!)
-    const unused = (await memory.list())
-      .filter((e) => e.scope.kind === 'familiar' && e.scope.familiar === job.familiar)
-      .filter((e) => {
-        const since = e.usedAt ?? e.createdAt
-        return started.filter((t) => t > since).length >= MEMORY_UNUSED_JOBS
-      })
-      .sort((a, b) => (a.usedAt ?? a.createdAt) - (b.usedAt ?? b.createdAt))
-    return { matched, unused }
-  }
-
-  /**
-   * The brief a job first launches with: its memory and Library index join it
-   * then, plus a Hub job's facts across every space (U34, FP4). Never throws.
+   * The brief a job first launches with: shared `you.md` (`## About you`),
+   * Library index (`## Your Library`), and a Hub job's cross-space facts join
+   * it then (U34, FP4, FP5). Never throws.
    */
   private async launchBrief(job: Job): Promise<string> {
     if (job.startedAt !== undefined) return job.brief
@@ -848,14 +814,15 @@ export class SquadHost {
     if (isHubJob(job)) brief = withSection(brief, this.briefFacts())
     const spaceName = (id: string): string => this.deps.space(id)?.name ?? id
     const library = this.threadLibrary(job.familiar)
-    try {
-      const mem = await this.jobMemory(job)
-      if (mem) return withMemory(brief, { ...mem, library, spaceName })
-      return withSection(brief, libraryIndexSection(library, spaceName))
-    } catch (err) {
-      console.warn('[squad] reading memory for job failed:', { jobId: job.id, err })
-      return withSection(brief, libraryIndexSection(library, spaceName))
+    if (this.deps.aboutYou) {
+      try {
+        const raw = await this.deps.aboutYou.read()
+        brief = withSection(brief, aboutYouSection(raw))
+      } catch (err) {
+        console.warn('[squad] reading you.md for job failed:', { jobId: job.id, err })
+      }
     }
+    return withSection(brief, libraryIndexSection(library, spaceName))
   }
 
   /** What the squad saw across every space since the last brief (U35). Never throws. */

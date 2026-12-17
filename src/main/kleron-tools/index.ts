@@ -54,14 +54,7 @@ import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearc
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
-import {
-  squadAsk,
-  squadFileCard,
-  squadMessage,
-  squadRecall,
-  squadRemember,
-  squadStartJob
-} from './squad'
+import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
   familiarLibraryList,
   familiarLibrarySave,
@@ -152,11 +145,10 @@ export const KLERON_TOOLS: KleronTool[] = [
   spacesList,
   spaceDispatch,
   spaceResult,
-  // Squad jobs & threads (spec-familiar-squad §6.2, spec-familiar-polish-2 FP4).
+  // Squad jobs & threads (spec-familiar-squad §6.2, spec-familiar-polish-2 FP4–FP5).
   squadAsk,
   squadFileCard,
-  squadRemember,
-  squadRecall,
+  squadProposeEdit,
   squadStartJob,
   squadMessage,
   familiarLibraryList,

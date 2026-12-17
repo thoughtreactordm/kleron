@@ -105,6 +105,26 @@ function frontmatterSpan(raw: string): { start: number; end: number } {
   return { start: open[0].length, end: open[0].length - 1 + close.index }
 }
 
+/**
+ * Split a Familiar file into its verbatim YAML frontmatter header (including
+ * `---` delimiters) and markdown playbook body. Throws when the file has no
+ * frontmatter.
+ */
+export function splitFamiliarFile(raw: string): { head: string; body: string } {
+  const open = raw.match(/^---\r?\n/)
+  const close = open && /\r?\n---(?:\r?\n|$)/.exec(raw.slice(open[0].length - 1))
+  if (!open || !close) throw new Error('the file has no frontmatter')
+  const bodyStart = open[0].length - 1 + close.index + close[0].length
+  return { head: raw.slice(0, bodyStart), body: raw.slice(bodyStart) }
+}
+
+/** Reassemble a split Familiar file, keeping frontmatter verbatim. */
+export function joinFamiliarFile(head: string, body: string): string {
+  const cleanHead = head.endsWith('\n') ? head : `${head}\n`
+  const cleanBody = body.replace(/^\n+/, '')
+  return cleanBody ? `${cleanHead}\n${cleanBody}` : cleanHead
+}
+
 /** `raw`'s frontmatter lines passed through `edit`, the rest as written. */
 function editFrontmatter(raw: string, edit: (lines: string) => string): string {
   const { start, end } = frontmatterSpan(raw)
