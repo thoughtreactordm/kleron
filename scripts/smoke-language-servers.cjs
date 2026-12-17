@@ -107,7 +107,7 @@ function assertNoAncestorNodeModules(dir) {
     if (fs.existsSync(modules)) {
       throw new Error(
         `${modules} sits above the staging directory — module resolution would escape into it ` +
-          'and every check would false-pass. Set TMPDIR somewhere outside any package.'
+          'and every check would false-pass. Set KLERON_SMOKE_TMPDIR, TEMP, or TMPDIR to a directory outside any package.'
       )
     }
     const parent = path.dirname(current)
@@ -117,8 +117,17 @@ function assertNoAncestorNodeModules(dir) {
 }
 
 function stagePackagedTree(unpackedTree) {
-  const stagingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-lsp-smoke-'))
-  assertNoAncestorNodeModules(stagingRoot)
+  // Windows Node ignores TMPDIR (os.tmpdir() reads TEMP/TMP there), so honor an
+  // explicit TMPDIR first — otherwise a home-directory node_modules above TEMP
+  // trips the guard below even when the user pointed TMPDIR elsewhere. Guard
+  // TMPDIR with existsSync: POSIX shells on Windows export TMPDIR=/tmp even
+  // when C:\tmp does not exist. KLERON_SMOKE_TMPDIR wins over everything.
+  const tmpBase =
+    process.env.KLERON_SMOKE_TMPDIR ||
+    (process.env.TMPDIR && fs.existsSync(process.env.TMPDIR) ? process.env.TMPDIR : os.tmpdir())
+  assertNoAncestorNodeModules(tmpBase)
+
+  const stagingRoot = fs.mkdtempSync(path.join(tmpBase, 'kleron-lsp-smoke-'))
 
   const destination = path.join(stagingRoot, 'app.asar.unpacked')
   fs.cpSync(unpackedTree, destination, { recursive: true, verbatimSymlinks: true })
