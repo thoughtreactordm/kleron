@@ -116,6 +116,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.colorMode': 'dark',
   'theme.name': DEFAULT_THEME_ID,
   'theme.colorSource': 'kleron',
+  'theme.systemAccent': false,
   'theme.darkSurface': 'default',
   'theme.overrides': {},
   'appearance.terminalAnsiPalette': 'default',
@@ -204,7 +205,18 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.subagents.expandByDefault': false,
   'chat.tools.autoExpandMode': 'active-only',
   'chat.tools.maxVisibleCalls': 4,
+  'chat.rolodex.enabled': true,
+  'chat.rolodex.marks.user': 'medium',
+  'chat.rolodex.marks.reply': 'small',
+  'chat.rolodex.marks.tools': 'off',
+  'chat.rolodex.marks.error': 'large',
+  'chat.rolodex.marks.plan': 'medium',
+  'chat.rolodex.marks.question': 'medium',
+  'chat.rolodex.marks.diff': 'small',
+  'chat.rolodex.marks.artifact': 'small',
+  'chat.rolodex.marks.image': 'off',
   'chat.allowMultipleChats': true,
+  'chat.showGroupIconOnTabs': true,
   'chat.allowFafo': true,
   'chat.showEffortPicker': true,
   'chat.effortCeiling': 'unlimited',
@@ -243,6 +255,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',
   'agents.delegator.assertiveness': 'insist',
+  'agents.delegator.playbookWikiDoc': '',
   'agents.delegator.allowBash': false,
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
   'agents.delegator.timeoutMinutes': 30,
@@ -328,6 +341,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 
+  // Model picker preferences
+  'models.favorites': [],
+  'models.recent': [],
+  'models.brandOrder': [],
+  'models.hiddenBrands': [],
+
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'gemma3:4b',
@@ -347,10 +366,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'typesafe.apiKey': '',
   'antigravity.enabled': false,
   'antigravity.turnTimeoutMs': 120_000,
+  'antigravity.suspendTimeoutDuringTools': true,
+  'antigravity.taskLogMaxMb': 10,
   'antigravity.apiAuth': 'google',
   'antigravity.geminiApiKey': '',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,
+  'muse.turnTimeoutMs': 120_000,
+  'muse.suspendTimeoutDuringTools': true,
+  'muse.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': false,
 
   // Decision service

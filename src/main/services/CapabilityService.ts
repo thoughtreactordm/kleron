@@ -2,7 +2,12 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 
 import { resolveLoginShellPATH } from '../platform'
-import { resolveExecutable, resolveSpawnTarget } from '../platform/executable'
+import {
+  clearExecutableCache,
+  resolveExecutable,
+  resolveSpawnTarget,
+  wellKnownExecutableDirs
+} from '../platform/executable'
 import { resolvePiperBinary } from './speech/piperPaths'
 import { resolveWhisperBinary } from './speech/whisperPaths'
 import {
@@ -48,15 +53,17 @@ const CODEX_CMD = 'codex'
  */
 async function runCli(
   command: string,
-  args: string[] = ['--version']
+  args: string[] = ['--version'],
+  opts?: { extraDirs?: string[] }
 ): Promise<{ found: boolean; output: string }> {
   // GUI-launched Electron does not inherit the user's shell PATH — resolve it.
   const loginPath = resolveLoginShellPATH() ?? process.env.PATH
   // Node throws EINVAL for any `.cmd` spawn before checking it exists, so an
   // uninstalled `codex.cmd` never produced ENOENT and always read as present.
-  if (!resolveExecutable(command, { pathEnv: loginPath })) return { found: false, output: '' }
+  if (!resolveExecutable(command, { pathEnv: loginPath, extraDirs: opts?.extraDirs }))
+    return { found: false, output: '' }
   try {
-    const target = resolveSpawnTarget(command, args)
+    const target = resolveSpawnTarget(command, args, { extraDirs: opts?.extraDirs })
     const { stdout, stderr } = await execFileAsync(target.command, target.args, {
       env: { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) },
       timeout: 8000,
@@ -108,6 +115,21 @@ async function probeKiro(): Promise<
   return { available: true, version }
 }
 
+/**
+ * Muse's installer puts `muse.cmd` in `%LOCALAPPDATA%\Programs\muse` and adds
+ * that dir to the *user* PATH — which a GUI launched from Explorer (whose
+ * environment froze at logon) may never see. Probe the well-known install
+ * dirs as well, and keep the version for the Settings status line.
+ */
+async function probeMuse(): Promise<Pick<CapabilityResult, 'available' | 'version'>> {
+  const { found, output } = await runCli('muse', ['--version'], {
+    extraDirs: wellKnownExecutableDirs('muse')
+  })
+  if (!found) return { available: false }
+  const version = /(\d+)\.(\d+)\.(\d+)/.exec(output)?.[0]
+  return { available: true, version }
+}
+
 /** Bundled binaries resolve synchronously via `fs.existsSync`; throw = absent. */
 function probeBundled(resolve: () => string): { available: boolean; detail?: string } {
   try {
@@ -120,6 +142,10 @@ function probeBundled(resolve: () => string): { available: boolean; detail?: str
 
 export async function detectCapabilities(force = false): Promise<CapabilityMap> {
   if (_cache && !force) return _cache
+  // A forced re-probe is the "I just installed a CLI" path: drop the
+  // resolution cache too, or a lookup cached as missing under the app's
+  // launch-time PATH would survive the refresh untouched.
+  if (force) clearExecutableCache()
 
   const checkedAt = Date.now()
   const result = (id: CapabilityId, available: boolean, detail?: string): CapabilityResult => ({
@@ -132,11 +158,12 @@ export async function detectCapabilities(force = false): Promise<CapabilityMap> 
   // CLI probes each spawn a process — run them in parallel so total latency is
   // ~the slowest probe, not the sum. resolveLoginShellPATH is internally cached,
   // so the costly login-shell spawn happens at most once across all of them.
-  const [claude, cursor, codex, kiro] = await Promise.all([
+  const [claude, cursor, codex, kiro, muse] = await Promise.all([
     probeCli('claude'),
     probeCli('agent'),
     probeCli(CODEX_CMD),
-    probeKiro()
+    probeKiro(),
+    probeMuse()
   ])
 
   const piper = probeBundled(resolvePiperBinary)
@@ -151,6 +178,7 @@ export async function detectCapabilities(force = false): Promise<CapabilityMap> 
       version: kiro.version,
       hint: kiro.hint
     },
+    'cli.muse': { ...result('cli.muse', muse.available), version: muse.version },
     'speech.piper': result('speech.piper', piper.available, piper.detail),
     'speech.whisper': result('speech.whisper', whisper.available, whisper.detail)
   }

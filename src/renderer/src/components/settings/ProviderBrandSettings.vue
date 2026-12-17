@@ -219,6 +219,26 @@
           class="w-32"
         />
       </UFormField>
+      <UFormField
+        :id="settingRowId('antigravity.suspendTimeoutDuringTools')"
+        :label="label('antigravity.suspendTimeoutDuringTools')"
+        :description="desc('antigravity.suspendTimeoutDuringTools')"
+      >
+        <USwitch v-model="antigravitySuspendTimeoutDuringTools" />
+      </UFormField>
+      <UFormField
+        :id="settingRowId('antigravity.taskLogMaxMb')"
+        :label="label('antigravity.taskLogMaxMb')"
+        :description="desc('antigravity.taskLogMaxMb')"
+      >
+        <UInputNumber
+          v-model="antigravityTaskLogMaxMb"
+          :min="0"
+          :max="500"
+          :step="5"
+          class="w-32"
+        />
+      </UFormField>
     </template>
 
     <!-- ── Kiro ───────────────────────────────────────────────────────────── -->
@@ -242,6 +262,41 @@
       >
         <UInputNumber
           v-model="kiroIdleMinutes"
+          :min="1"
+          :max="480"
+          class="w-32"
+        />
+      </UFormField>
+    </template>
+
+    <!-- ── Muse ───────────────────────────────────────────────────────────── -->
+    <template v-else-if="brand === 'muse'">
+      <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
+      <UFormField
+        :id="settingRowId('muse.turnTimeoutMs')"
+        :label="label('muse.turnTimeoutMs')"
+        :description="desc('muse.turnTimeoutMs')"
+      >
+        <UInputNumber
+          v-model="museTurnTimeoutSec"
+          v-bind="TURN_TIMEOUT_SECONDS"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
+        :id="settingRowId('muse.suspendTimeoutDuringTools')"
+        :label="label('muse.suspendTimeoutDuringTools')"
+        :description="desc('muse.suspendTimeoutDuringTools')"
+      >
+        <USwitch v-model="museSuspendDuringTools" />
+      </UFormField>
+      <UFormField
+        :id="settingRowId('muse.idleTimeoutMinutes')"
+        :label="label('muse.idleTimeoutMinutes')"
+        :description="desc('muse.idleTimeoutMinutes')"
+      >
+        <UInputNumber
+          v-model="museIdleMinutes"
           :min="1"
           :max="480"
           class="w-32"
@@ -388,7 +443,7 @@ const toast = useToast()
 const def = computed(() => providerBrandDef(props.brand))
 const status = computed(() => statusFor(props.brand))
 
-type MsKey = 'antigravity.turnTimeoutMs' | 'kiro.turnTimeoutMs'
+type MsKey = 'antigravity.turnTimeoutMs' | 'kiro.turnTimeoutMs' | 'muse.turnTimeoutMs'
 
 /** PR11: turn timeouts are stored in ms but shown and edited in seconds. */
 const TURN_TIMEOUT_SECONDS = { min: 30, max: 600, step: 10 } as const
@@ -412,6 +467,7 @@ const ACCOUNT_NOTE: Partial<Record<AgentBrand, string>> = {
   antigravity:
     'agy owns your Google sign-in; Kleron never sees a token. To sign in, run `agy` in a terminal, or `agy acp --login`.',
   kiro: "Signs in with `kiro-cli login`. Kleron never reads Kiro's tokens.",
+  muse: 'Signs in with `muse login`. Kleron never reads Muse tokens.',
   openrouter: 'Uses the API key below.',
   'vercel-gateway': 'Uses the API key below.'
 }
@@ -500,6 +556,8 @@ const codexSandbox = settingModel('chat.codexSandbox')
 const antigravityEnabled = settingModel('antigravity.enabled')
 const readLoginAntigravity = settingModel('usage.readLogin.antigravity')
 const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
+const antigravitySuspendTimeoutDuringTools = settingModel('antigravity.suspendTimeoutDuringTools')
+const antigravityTaskLogMaxMb = settingModel('antigravity.taskLogMaxMb')
 const antigravityApiAuth = settingModel('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [
@@ -521,6 +579,12 @@ const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
 
 const kiroTurnTimeoutSec = secondsOf('kiro.turnTimeoutMs')
 const kiroIdleMinutes = settingModel('kiro.idleTimeoutMinutes')
+
+// ── Muse ────────────────────────────────────────────────────────────────────
+
+const museTurnTimeoutSec = secondsOf('muse.turnTimeoutMs')
+const museSuspendDuringTools = settingModel('muse.suspendTimeoutDuringTools')
+const museIdleMinutes = settingModel('muse.idleTimeoutMinutes')
 
 // ── Cursor ──────────────────────────────────────────────────────────────────
 

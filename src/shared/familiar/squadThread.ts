@@ -209,7 +209,11 @@ export function askNote(ask: SquadAsk): string | null {
       return `Wants to spend: ${ask.why}`
     case 'handoff':
       return `Wants to file "${ask.title}" for another Familiar`
-    // The stuck line says it; routes, domains and memory aren't a job's.
+    case 'doc-edit':
+      return ask.target === 'you'
+        ? `Wants to update About you: ${ask.summary}`
+        : `Wants to update its playbook: ${ask.summary}`
+    // The stuck line says it; routes, domains and legacy memory aren't a job's.
     default:
       return null
   }

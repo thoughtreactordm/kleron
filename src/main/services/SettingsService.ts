@@ -158,6 +158,17 @@ export class SettingsService extends EventEmitter {
   private fileWatcher: fs.FSWatcher | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
 
+  constructor() {
+    super()
+    // WS31-7: 14 legitimate 'changed' subscribers are registered once at
+    // startup (settings/widget IPC, theme/accent/zoom sync, squad, uptime,
+    // LSP, preview, secrets, usage, widget backends/capabilities) — growth
+    // past Node's default of 10, not a leak (audited: no per-window or
+    // per-session re-subscription). Allow the counted set + headroom, but
+    // keep a finite cap so the warning still catches the next real leak.
+    this.setMaxListeners(25)
+  }
+
   /**
    * Resolved on each use, not in the constructor: the singleton below is built
    * at import time, before the dev build re-paths userData to `<name>-dev`.

@@ -13,6 +13,7 @@ import type { createStreamIngest } from './streamIngest'
 import type { createHydration } from './hydration'
 import type { createTurns } from './turns'
 import type { createConversations } from './conversations'
+import type { createChatGroups } from './groups'
 import type { createChatLifecycle } from './lifecycle'
 
 /**
@@ -39,6 +40,7 @@ export interface LateBound {
     planDecision?: 'approved' | 'rejected'
   ): void
   persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   loadConversations(): Promise<void>
@@ -53,6 +55,7 @@ export type StreamIngestApi = ReturnType<typeof createStreamIngest>
 export type HydrationApi = ReturnType<typeof createHydration>
 export type TurnsApi = ReturnType<typeof createTurns>
 export type ConversationsApi = ReturnType<typeof createConversations>
+export type ChatGroupsApi = ReturnType<typeof createChatGroups>
 export type ChatLifecycleApi = ReturnType<typeof createChatLifecycle>
 
 export type ComposerContext = ChatStateApi & LateBound
@@ -89,6 +92,16 @@ export type ConversationsContext = ChatStateApi &
   HydrationApi &
   TurnsApi &
   LateBound
+export type ChatGroupsContext = ChatStateApi &
+  ComposerApi &
+  AutoTitleApi &
+  QueueApi &
+  PermissionsApi &
+  StreamIngestApi &
+  HydrationApi &
+  TurnsApi &
+  ConversationsApi &
+  LateBound
 export type ChatLifecycleContext = ChatStateApi &
   ComposerApi &
   AutoTitleApi &
@@ -98,6 +111,7 @@ export type ChatLifecycleContext = ChatStateApi &
   HydrationApi &
   TurnsApi &
   ConversationsApi &
+  ChatGroupsApi &
   LateBound
 
 export type ChatContext = ChatStateApi &
@@ -109,4 +123,5 @@ export type ChatContext = ChatStateApi &
   HydrationApi &
   TurnsApi &
   ConversationsApi &
+  ChatGroupsApi &
   ChatLifecycleApi

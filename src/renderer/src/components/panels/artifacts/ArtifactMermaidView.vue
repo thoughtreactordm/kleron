@@ -34,7 +34,7 @@
 import { ref, watch } from 'vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import ArtifactSvgView from './ArtifactSvgView.vue'
-import { currentTheme } from '@renderer/utils/shiki'
+import { themeEpoch } from '@renderer/utils/shiki'
 import { renderMermaid } from '@renderer/utils/mermaid'
 
 /**
@@ -77,5 +77,5 @@ async function render(): Promise<void> {
 }
 
 watch(() => props.source, render, { immediate: true })
-watch(currentTheme, render)
+watch(themeEpoch, render)
 </script>

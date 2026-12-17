@@ -34,7 +34,8 @@ describe('chat store — agent reports', () => {
     await chat.applyAgentTitle(streamTerminal('c1'), '  Edit notes and verify  ')
     expect(chat.conversations.find((c) => c.id === 'c1')?.title).toBe('Edit notes and verify')
     expect(h.api.chatUpdateConversation).toHaveBeenCalledWith('c1', {
-      title: 'Edit notes and verify'
+      title: 'Edit notes and verify',
+      onlyIfNotManual: true
     })
   })
 

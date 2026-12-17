@@ -29,7 +29,7 @@ import type { PreviewSession } from '../../../shared/preview/preview'
 import { settingsService } from '../SettingsService'
 import { getLivePmRoots, getPmRoot } from '../projectState'
 import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
-import { registerArtifactProtocolHandler } from './artifactProtocol'
+import { getExtraArtifactStores, registerArtifactProtocolHandler } from './artifactProtocol'
 import { applyArtifactNetworkPolicy } from './artifactNetworkPolicy'
 import { ArtifactStoreService, artifactStoreService } from './ArtifactStoreService'
 import { artifactConsoleLog } from './artifactConsoleLog'
@@ -54,12 +54,11 @@ export class ArtifactViewService {
   /** artifactId → the artifact's own `meta.network` additions. */
   private readonly extraOrigins = new Map<string, string[]>()
   /**
-   * artifactId → owning space's PM root. Warm spaces keep their artifact views
-   * alive while another space is visible, so protocol reads and recoveries must
-   * resolve against the artifact's own space rather than whichever space happens
-   * to be visible at that instant.
+   * artifactId → owning artifact store (a space PM root or a Familiar personal
+   * library store). Warm spaces keep their artifact views alive while another
+   * space is visible, and personal artifacts live outside any space root.
    */
-  private readonly artifactRoots = new Map<string, string>()
+  private readonly artifactStores = new Map<string, ArtifactStoreService>()
   /** Serializes open/close transitions per artifact so rapid switches never race. */
   private readonly pendingOps = new Map<string, Promise<unknown>>()
 
@@ -82,30 +81,36 @@ export class ArtifactViewService {
   }
 
   /**
-   * Resolve the store that owns `artifactId`: its remembered PM root first,
-   * then the visible space's PM root, then any other live space's PM root.
+   * Resolve the store that owns `artifactId`: its remembered store first, then
+   * the visible space's PM root, then any other live space's PM root, then any
+   * registered extra stores (e.g. Familiar personal libraries).
    */
   private resolveStoreFor(artifactId: string): {
     store: ArtifactStoreService
-    root: string | null
   } {
-    const candidates: Array<string | null> = []
-    const remembered = this.artifactRoots.get(artifactId)
-    if (remembered) candidates.push(remembered)
+    const remembered = this.artifactStores.get(artifactId)
+    if (remembered?.get(artifactId)) return { store: remembered }
+
+    const candidates: string[] = []
     const visible = getPmRoot()
-    if (visible && !candidates.includes(visible)) candidates.push(visible)
+    if (visible) candidates.push(visible)
     for (const root of getLivePmRoots()) {
       if (!candidates.includes(root)) candidates.push(root)
     }
     for (const root of candidates) {
-      if (!root) continue
       const store = new ArtifactStoreService(() => root)
       if (store.get(artifactId)) {
-        this.artifactRoots.set(artifactId, root)
-        return { store, root }
+        this.artifactStores.set(artifactId, store)
+        return { store }
       }
     }
-    return { store: artifactStoreService, root: visible }
+    for (const extra of getExtraArtifactStores()) {
+      if (extra.get(artifactId)) {
+        this.artifactStores.set(artifactId, extra)
+        return { store: extra }
+      }
+    }
+    return { store: artifactStoreService }
   }
 
   /** Report cancelled requests to the panel so a broken CDN fetch is visible. */
@@ -206,9 +211,8 @@ export class ArtifactViewService {
     if (cached) return cached
 
     const target = electronSession.fromPartition(partition)
-    const pinnedStore = new ArtifactStoreService(
-      () => this.artifactRoots.get(artifactId) ?? getPmRoot()
-    )
+    const pinnedStore =
+      this.artifactStores.get(artifactId) ?? new ArtifactStoreService(() => getPmRoot())
     registerArtifactProtocolHandler(target, pinnedStore)
     applyArtifactNetworkPolicy(
       target,

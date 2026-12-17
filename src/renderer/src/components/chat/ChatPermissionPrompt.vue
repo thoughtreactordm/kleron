@@ -195,8 +195,21 @@
         <p class="px-3 pb-1 text-xs text-muted">
           {{ req.policyDenied?.reason }}
         </p>
+        <div
+          v-if="shellExtraFields(req).length > 0"
+          class="flex flex-wrap gap-x-3 gap-y-0.5 px-3 pb-1.5 font-mono text-xs text-muted"
+        >
+          <span
+            v-for="field in shellExtraFields(req)"
+            :key="field.key"
+            class="wrap-break-word"
+          >
+            <span class="text-dimmed">{{ field.key }}:</span> {{ field.value }}
+          </span>
+        </div>
         <pre
-          class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
+          tabindex="0"
+          class="mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
           >{{ inputPreview(req) }}</pre>
         <div class="flex gap-2 border-t border-default px-3 py-2">
           <UButton
@@ -225,13 +238,26 @@
           >
         </div>
         <p
-          v-if="req.description"
+          v-if="showDescription(req)"
           class="px-3 pb-1 text-xs text-muted"
         >
           {{ req.description }}
         </p>
+        <div
+          v-if="shellExtraFields(req).length > 0"
+          class="flex flex-wrap gap-x-3 gap-y-0.5 px-3 pb-1.5 font-mono text-xs text-muted"
+        >
+          <span
+            v-for="field in shellExtraFields(req)"
+            :key="field.key"
+            class="wrap-break-word"
+          >
+            <span class="text-dimmed">{{ field.key }}:</span> {{ field.value }}
+          </span>
+        </div>
         <pre
-          class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
+          tabindex="0"
+          class="mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
           >{{ inputPreview(req) }}</pre>
         <div
           v-if="optionActions(req)"
@@ -563,7 +589,55 @@ function resumePrompt(req: PermissionRequest): string {
 }
 
 // ── Generic tools ──────────────────────────────────────────────────────
+/** The raw shell command for shell-ish tools, or null when absent. */
+function shellCommand(req: PermissionRequest): string | null {
+  return typeof req.toolInput.command === 'string' ? req.toolInput.command : null
+}
+
+/** Hide the description when it adds nothing beyond the command itself. */
+function showDescription(req: PermissionRequest): boolean {
+  if (!req.description || !req.description.trim()) return false
+  const cmd = shellCommand(req)
+  if (cmd !== null && req.description.trim() === cmd.trim()) return false
+  return true
+}
+
+/**
+ * Non-command toolInput entries worth surfacing next to a shell command
+ * (e.g. `cwd`). Strings are formatted as-is, primitives via String(), and
+ * objects/arrays via JSON.stringify (empty ones skipped).
+ */
+function shellExtraFields(req: PermissionRequest): Array<{ key: string; value: string }> {
+  if (shellCommand(req) === null) return []
+  const fields: Array<{ key: string; value: string }> = []
+  for (const [key, val] of Object.entries(req.toolInput)) {
+    if (key === 'command') continue
+    if (val === undefined || val === null || val === '') continue
+    if (typeof val === 'string') {
+      if (val.trim() === '') continue
+      fields.push({ key, value: val })
+      continue
+    }
+    if (typeof val === 'object') {
+      const json = JSON.stringify(val)
+      if (json === '{}' || json === '[]') continue
+      fields.push({ key, value: json.length > 200 ? `${json.slice(0, 199)}…` : json })
+      continue
+    }
+    fields.push({ key, value: String(val) })
+  }
+  // Surface `cwd` first when present — it's the field users scan for.
+  const cwd = fields.find((f) => f.key === 'cwd')
+  if (cwd) {
+    fields.splice(fields.indexOf(cwd), 1)
+    fields.unshift(cwd)
+  }
+  return fields
+}
+
 function inputPreview(req: PermissionRequest): string {
+  const cmd = shellCommand(req)
+  if (cmd !== null) return cmd
   try {
     return JSON.stringify(req.toolInput, null, 2)
   } catch {

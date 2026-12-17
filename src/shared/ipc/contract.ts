@@ -26,6 +26,7 @@ import type { ReasoningEffort } from '../modelCapabilities'
 import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
+import type { MuseModelList } from '../museCatalog'
 import type {
   ArtifactBlockedRequest,
   ArtifactExportResult,
@@ -52,12 +53,15 @@ import type {
 import type { CapabilityMap } from '../capabilities'
 import type {
   ChatCreateTarget,
+  ChatGroup,
   ChatScope,
   ChatSearchResult,
   Conversation,
   ConversationSummary,
+  CreateChatGroupInput,
   CreateConversationInput,
   CreateMessageInput,
+  UpdateChatGroupInput,
   PersistedAgentRun,
   PersistedChatMessage,
   PersistedSubagentRun,
@@ -86,6 +90,18 @@ import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
 import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
 import type {
+  FamiliarLibraryClaimInput,
+  FamiliarLibraryItem,
+  FamiliarLibraryListFilter,
+  FamiliarLibraryPinInput,
+  FamiliarLibraryPromoteInput,
+  FamiliarLibraryReadResult,
+  FamiliarLibraryRemoveInput,
+  FamiliarLibraryRemoveResult,
+  FamiliarLibrarySaveInput,
+  FamiliarLibrarySaveResult
+} from '../familiar/library'
+import type {
   FamiliarChange,
   FamiliarDraftCheck,
   FamiliarLoginItem,
@@ -95,9 +111,7 @@ import type {
   SquadAvatar,
   SquadCardView,
   SquadEventTrigger,
-  SquadList,
-  SquadMemoryItem,
-  SquadMemoryScope
+  SquadList
 } from '../familiar/squad'
 import type {
   SquadAskView,
@@ -268,6 +282,7 @@ import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../
 
 export interface IpcInvokeMap {
   // system
+  'platform:userDirs': () => UserDirs
   'dialog:openFolder': (opts?: { title?: string; defaultPath?: string }) => string | null
   'shell:openExternal': (url: string) => void
   'clipboard:writeText': (text: string) => boolean
@@ -485,6 +500,8 @@ export interface IpcInvokeMap {
   'theme:noctaliaStatus': () => NoctaliaStatus
   'theme:noctaliaRetry': () => NoctaliaStatus
   'theme:noctaliaSetup': (version: NoctaliaVersion) => NoctaliaSetupResult
+  'theme:matugenSetup': () => { message: string }
+  'theme:systemAccent': () => string | null
   'storage:usage': () => StorageUsage
   'storage:chatDetail': (hash: string) => ChatDbDetail
 
@@ -596,9 +613,14 @@ export interface IpcInvokeMap {
   'squad:add-familiar': (file: string) => SquadList
 
   'squad:domain-file': (familiar: string) => string
-  'squad:memory': () => SquadMemoryItem[]
-
-  'squad:forget-memory': (input: { id: string; scope: SquadMemoryScope }) => void
+  'squad:about-you-file': () => string
+  'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
+  'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
+  'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult
+  'squad:library-claim': (input: FamiliarLibraryClaimInput) => FamiliarLibraryItem
+  'squad:library-pin': (input: FamiliarLibraryPinInput) => FamiliarLibraryItem
+  'squad:library-promote': (input: FamiliarLibraryPromoteInput) => FamiliarLibraryItem
+  'squad:library-remove': (input: FamiliarLibraryRemoveInput) => FamiliarLibraryRemoveResult
   'squad:jobs': (familiar: string) => Job[]
   'squad:route-message': (text: string) => SquadMessageRoute
 
@@ -687,6 +709,8 @@ export interface IpcInvokeMap {
   'antigravity:listModels': (payload: boolean) => AntigravityModelList
 
   'antigravity:isInstalled': () => boolean
+  'muse:listModels': (payload: boolean) => MuseModelList
+  'muse:isInstalled': () => boolean
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {
@@ -803,6 +827,12 @@ export interface IpcInvokeMap {
     conversationId: string
     input: CreateMessageInput
   }) => PersistedChatMessage | null
+  'chat:updateMessage': (payload: {
+    conversationId: string
+    id: string
+    content: string
+    parts?: CreateMessageInput['parts']
+  }) => boolean | null
 
   'chat:getMessages': (
     conversationId: string,
@@ -820,6 +850,21 @@ export interface IpcInvokeMap {
   'chat:listSubagentRuns': (conversationId: string) => PersistedSubagentRun[]
 
   'chat:countSubagentRuns': () => Record<string, SubagentRunCounts>
+
+  // chat groups (WS57-1)
+  'chat:listGroups': (scope?: ChatScope) => ChatGroup[]
+  'chat:createGroup': (input: CreateChatGroupInput, scope?: ChatScope) => ChatGroup
+  'chat:updateGroup': (payload: {
+    id: string
+    input: UpdateChatGroupInput
+    scope?: ChatScope
+  }) => ChatGroup
+  'chat:reorderGroups': (orderedIds: string[], scope?: ChatScope) => void
+  'chat:deleteGroup': (id: string, scope?: ChatScope) => void
+  'chat:setConversationGroup': (payload: {
+    conversationId: string
+    groupId: string | null
+  }) => void | null
 
   'claudeStream:start': (opts: {
     conversationId: string
@@ -1147,12 +1192,14 @@ export interface IpcEventMap {
   'settings:openFile': (filePath: string, content: string) => void
   'secrets:changed': (status: SecretsStatus) => void
   'theme:noctaliaChanged': (status: NoctaliaStatus) => void
+  'theme:systemAccentChanged': (accent: string | null) => void
   // chat
   /** One event, or a batch flushed together. */
   'parser:event': (data: StreamEvent | StreamEvent[]) => void
   'parser:cost': (data: AgentCostData) => void
   'parser:handoff': (data: HandoffData) => void
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
+  'chat:groups-changed': () => void
   // agents
   'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void
@@ -1204,6 +1251,13 @@ export interface IpcEventMap {
   'popout:closed': (panelId: string) => void
   'popout:dockBack': (panelId: string, params?: Record<string, unknown>) => void
   'popout:dispatch': (payload: PopoutDispatch) => void
+}
+
+/** The user's own directories, for expanding home-relative paths (WS31-9). */
+export interface UserDirs {
+  home: string
+  appData: string
+  localAppData: string
 }
 
 export interface IpcSendSyncMap {

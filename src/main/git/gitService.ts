@@ -24,10 +24,40 @@ import { captureDiffFiles } from './diffCapture'
 // own git never uses it.
 const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 
+// `GIT_OPTIONAL_LOCKS=0` (the env form of `git --no-optional-locks`): `status`
+// and `diff` otherwise take `.git/index.lock` for a moment to write back a
+// refreshed index. The panel polls status often enough that a user's own
+// `git pull`/`merge`/`commit` in a terminal keeps losing that race and fails
+// with "index.lock: File exists". The opt-out only drops that optional
+// write-back; commands that change the index still take the lock.
+//
+// `.env()` replaces `process.env` and makes simple-git's environment guard
+// treat every key in the object as explicitly supplied (throwing on `EDITOR`,
+// `PAGER`, `GIT_*`, etc. that simple-git otherwise strips silently from the
+// ambient environment). Strip those same guarded keys before adding
+// `GIT_OPTIONAL_LOCKS=0`, and allowlist `GIT_OPTIONAL_LOCKS` explicitly.
+const GUARDED_AMBIENT_ENV = new Set(['editor', 'visual', 'pager', 'prefix', 'ssh_askpass'])
+
+function buildGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue
+    const normalized = key.trim().toLowerCase()
+    if (normalized.startsWith('git_') || GUARDED_AMBIENT_ENV.has(normalized)) continue
+    env[key] = value
+  }
+  env.GIT_OPTIONAL_LOCKS = '0'
+  return env
+}
+
 export function createGit(projectPath: string): SimpleGit {
   // simple-git refuses any `core.fsmonitor` value, `false` included, unless the
-  // key is allowed. Kleron only ever sets it to `false`, above.
-  return simpleGit(projectPath, { config: GIT_CONFIG, allowConfig: ['core.fsmonitor'] })
+  // key is allowed, and refuses any explicit `GIT_*` env var unless allowlisted.
+  return simpleGit(projectPath, {
+    config: GIT_CONFIG,
+    allowConfig: ['core.fsmonitor'],
+    allowEnvironment: ['GIT_OPTIONAL_LOCKS']
+  }).env(buildGitEnv())
 }
 
 // getGit() resolves through the workspace's active repo (WS19-13) — a folder or a

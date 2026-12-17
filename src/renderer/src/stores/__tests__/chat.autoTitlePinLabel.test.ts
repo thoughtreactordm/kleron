@@ -48,14 +48,18 @@ describe('auto-title first pass', () => {
   it('uses the send label for a pin-only message', async () => {
     const { chat, id } = await pinOnlyChat()
     await chat.maybeAutoTitle(id, 'reference this')
-    expect(h.api.chatUpdateConversation).toHaveBeenCalledWith(id, { title: 'reference this' })
+    expect(h.api.chatUpdateConversation).toHaveBeenCalledWith(id, {
+      title: 'reference this',
+      onlyIfNotManual: true
+    })
   })
 
   it('falls back to the prompt without a label', async () => {
     const { chat, id } = await pinOnlyChat()
     await chat.maybeAutoTitle(id)
     expect(h.api.chatUpdateConversation).toHaveBeenCalledWith('c1', {
-      title: expect.stringMatching(/^\[Context: 1 item pinned\]/)
+      title: expect.stringMatching(/^\[Context: 1 item pinned\]/),
+      onlyIfNotManual: true
     })
   })
 
@@ -63,7 +67,8 @@ describe('auto-title first pass', () => {
     const { chat, id } = await pinOnlyChat()
     await chat.maybeAutoTitle(id, '   ')
     expect(h.api.chatUpdateConversation).toHaveBeenCalledWith('c1', {
-      title: expect.stringMatching(/^\[Context: 1 item pinned\]/)
+      title: expect.stringMatching(/^\[Context: 1 item pinned\]/),
+      onlyIfNotManual: true
     })
   })
 })
@@ -98,7 +103,8 @@ describe('auto-title Ollama pass', () => {
     expect(prompt).not.toContain('[Context:')
     expect(prompt).toContain('--- pasted text: Spec ---')
     expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
-      title: 'Runtime controls spec'
+      title: 'Runtime controls spec',
+      onlyIfNotManual: true
     })
   })
 
@@ -109,7 +115,10 @@ describe('auto-title Ollama pass', () => {
       result: '[Context: 1 item pinned]'
     })
     await chat.maybeAutoTitle(id, 'Spec')
-    expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', { title: 'Spec' })
+    expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('c1', {
+      title: 'Spec',
+      onlyIfNotManual: true
+    })
   })
 
   it('sends a pinned image to the title model', async () => {

@@ -29,7 +29,7 @@
         />
         <div class="flex flex-col gap-1">
           <span
-            class="font-mono text-base leading-none font-semibold tracking-tight text-highlighted"
+            class="font-brand text-base leading-none font-semibold tracking-tight text-highlighted"
           >
             Kleron
           </span>

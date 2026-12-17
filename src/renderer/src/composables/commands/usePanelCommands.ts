@@ -23,10 +23,12 @@ import {
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { MODE_ORDER } from '@shared/settings/schema'
+import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
 import {
   openFindInFiles,
+  openReplaceInFiles,
   requestExplorerAction,
   revealActiveInExplorer,
   runExplorerCommand
@@ -146,6 +148,12 @@ export function usePanelCommands(): void {
   registerAction('vercel-gateway:refresh-models', () => {
     void useCatalogModels('vercel-gateway').listModels(true)
   })
+  registerAction('models:manage-visible-brands', () => {
+    openSettingsSection('providers')
+  })
+  registerAction('models:clear-recent', () => {
+    void useSettingsStore().set(MODEL_PICKER_SETTING_KEYS.recent, [])
+  })
 
   // Experience modes (WS24-6): each switch goes through the summary modal.
   const { requestModeSwitch } = useModeSwitch()
@@ -171,6 +179,7 @@ export function usePanelCommands(): void {
     registerAction(`explorer:${action}`, () => runExplorerCommand(action))
   }
   registerAction('explorer:find-in-files', openFindInFiles)
+  registerAction('explorer:replace-in-files', openReplaceInFiles)
   registerAction('explorer:reveal-active', () => {
     if (!revealActiveInExplorer()) {
       notifyError({
@@ -189,6 +198,10 @@ export function usePanelCommands(): void {
     const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
     void settingsStore.set('appearance.colorMode', next)
   })
+  registerAction(
+    'theme:toggle-system-accent',
+    () => void settingsStore.set('theme.systemAccent', !settingsStore.get('theme.systemAccent'))
+  )
   for (const theme of BUILT_IN_THEMES) {
     registerAction(themeCommandId(theme.id), () => void settingsStore.set('theme.name', theme.id))
   }

@@ -1,6 +1,6 @@
 import { isLinux } from '@shared/platform'
 import { watch, onScopeDispose, ref, shallowRef } from 'vue'
-import { useColorMode, useMediaQuery, useThrottleFn } from '@vueuse/core'
+import { useColorMode, useDevicePixelRatio, useMediaQuery, useThrottleFn } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
@@ -20,7 +20,7 @@ import {
   windowChrome,
   type SelectedTheme
 } from '@shared/theme'
-import { syncShikiTheme } from '@renderer/utils/shiki'
+import { loadShikiTheme, publishShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import {
   isLightColorMode,
@@ -28,12 +28,21 @@ import {
   selectEditorTheme
 } from '@renderer/codemirror/theme/selection'
 import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
-import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
+import {
+  syncsDesktopPalette,
+  withNoctaliaColors,
+  type NoctaliaStatus
+} from '@shared/theme/noctalia'
+import { withSystemAccent } from '@shared/theme/systemAccent'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
+import { hairlinePx } from '@renderer/composables/useTabJoin'
 
 /** Desktop palette snapshot shared by theme application and the Appearance control. */
 export const noctaliaStatus = shallowRef<NoctaliaStatus | null>(null)
+
+/** The OS accent while `theme.systemAccent` is on; null when off or not reported. */
+export const systemAccent = shallowRef<string | null>(null)
 
 /**
  * Last resolved light/dark after settings + OS. Components that need to branch
@@ -129,9 +138,11 @@ async function syncEditorTheme(): Promise<void> {
 
   const tokens = theme.resolved.tokens
   selectEditorTheme({ paletteId, variant, tokens })
-  await syncShikiTheme(paletteId, variant, tokens)
-  // The Shiki theme registration just changed underneath markdown-it.
-  await syncMarkdownTheme()
+  const shikiTheme = await loadShikiTheme(paletteId, variant, tokens)
+  // Re-register markdown-it before publishing: consumers re-render on publish,
+  // and must not cache HTML still drawn with the previous theme.
+  await syncMarkdownTheme(shikiTheme)
+  publishShikiTheme(shikiTheme)
 }
 
 // ── xterm sync ────────────────────────────────────────────────────────────
@@ -206,7 +217,7 @@ export function useThemeSync(): void {
       noctaliaPending.value = false
       noctaliaStatus.value = status
       if (status.state === 'error' && status.message !== lastError) {
-        notifyError({ title: 'Noctalia theme sync failed', description: status.message })
+        notifyError({ title: 'Desktop color sync failed', description: status.message })
       }
       lastError = status.state === 'error' ? status.message : ''
     }
@@ -221,7 +232,35 @@ export function useThemeSync(): void {
       })
       .catch((error) => {
         noctaliaPending.value = false
-        if (!disposed) notifyError({ title: 'Could not read Noctalia theme status', error })
+        if (!disposed) notifyError({ title: 'Could not read desktop color sync status', error })
+      })
+    onScopeDispose(() => {
+      disposed = true
+      unsubscribe()
+    })
+  }
+
+  // Held like the Noctalia palette: repainting before main reports the accent
+  // would flash the theme's own primary over the cached vars.
+  const systemAccentPending = ref(true)
+  {
+    let disposed = false
+    let receivedUpdate = false
+    const unsubscribe = window.api.onSystemAccentChanged((accent) => {
+      receivedUpdate = true
+      systemAccentPending.value = false
+      systemAccent.value = accent
+    })
+    window.api
+      .systemAccent()
+      .then((accent) => {
+        if (disposed || receivedUpdate) return
+        systemAccentPending.value = false
+        systemAccent.value = accent
+      })
+      .catch((error) => {
+        systemAccentPending.value = false
+        if (!disposed) notifyError({ title: 'Could not read the system accent color', error })
       })
     onScopeDispose(() => {
       disposed = true
@@ -251,15 +290,17 @@ export function useThemeSync(): void {
   )
 
   function repaint(): void {
-    if (noctaliaPending.value && settings.get('theme.colorSource') === 'noctalia') return
+    if (noctaliaPending.value && syncsDesktopPalette(settings.get('theme.colorSource'))) return
+    if (systemAccentPending.value && settings.get('theme.systemAccent')) return
     currentTheme.value = selectTheme({
       themeId: settings.get('theme.name'),
       mode: resolvedColorMode.value,
       darkSurface: settings.get('theme.darkSurface'),
       // One validation gate between whatever is on disk and the resolver.
+      // Noctalia goes last: while syncing, it owns every color, primary included.
       overrides: withNoctaliaColors(
-        parseOverrides(settings.get('theme.overrides')),
-        isLinux() && settings.get('theme.colorSource') === 'noctalia'
+        withSystemAccent(parseOverrides(settings.get('theme.overrides')), systemAccent.value),
+        syncsDesktopPalette(settings.get('theme.colorSource'))
           ? (noctaliaStatus.value?.palette ?? null)
           : null,
         resolvedColorMode.value
@@ -318,6 +359,8 @@ export function useThemeSync(): void {
       settings.get('theme.colorSource'),
       noctaliaStatus.value?.palette,
       noctaliaPending.value,
+      systemAccent.value,
+      systemAccentPending.value,
       settings.get('theme.darkSurface'),
       settings.get('theme.overrides'),
       reducedMotion.value
@@ -335,6 +378,25 @@ export function useThemeSync(): void {
   watch(
     () => settings.get('appearance.terminalAnsiPalette'),
     () => syncXtermTheme()
+  )
+
+  // ── Device hairline ─────────────────────────────────────────────────────
+  //
+  // `--kleron-hairline` is one rendered border stroke in CSS px (`hairlinePx`):
+  // 1px at 100%/200%, 0.8px at 125%, 0.667px at 150%. Chromium snaps border
+  // widths to whole device pixels but not offsets, so the tab chrome's
+  // translates, insets and margins use this unit to land on the borders they
+  // cover at fractional OS scales and UI Scale zoom steps. Rounded up at the
+  // fourth decimal so a doubled hairline used as a border width (0.6666… × 2 at
+  // 150%) cannot land a hair under two device pixels and floor to one.
+  const { pixelRatio } = useDevicePixelRatio()
+  watch(
+    pixelRatio,
+    (dpr) => {
+      const hairline = Math.ceil(hairlinePx(dpr) * 1e4) / 1e4
+      document.documentElement.style.setProperty('--kleron-hairline', `${hairline}px`)
+    },
+    { immediate: true }
   )
 
   // UI scale (`appearance.uiScale`) is not applied here: it is the window's

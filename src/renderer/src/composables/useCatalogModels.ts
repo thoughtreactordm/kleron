@@ -8,10 +8,11 @@
 // State is a module-level singleton per brand; it refreshes when secrets:changed
 // reports that brand's key (CATALOG_BRANDS[brand].secretKey) flipping on or off.
 
-import { ref, type Ref } from 'vue'
-import { CATALOG_BRANDS, type CatalogModelInfo } from '@shared/httpAgentic'
+import { ref, watch, type Ref } from 'vue'
+import { CATALOG_BRANDS, catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import type { AgentBrand } from '@shared/adapters/types'
 import { createModelCatalogStore } from './createModelCatalogStore'
+import { useSecretsStatus } from './useSecretsStatus'
 
 interface CatalogState {
   models: Ref<CatalogModelInfo[]>
@@ -21,23 +22,27 @@ interface CatalogState {
 }
 
 const states = new Map<AgentBrand, CatalogState>()
-let secretsUnsub: (() => void) | null = null
 
-function ensureSecretsSubscription(): void {
-  if (secretsUnsub) return
-  if (typeof window === 'undefined' || !window.api?.onSecretsChanged) return
-  secretsUnsub = window.api.onSecretsChanged((status) => {
-    for (const [brand, state] of states) {
-      const secretKey = CATALOG_BRANDS[brand]?.secretKey
-      if (!secretKey) continue
-      if (status.configured[secretKey]) {
-        void state.listModels()
-      } else {
-        state.models.value = []
-        state.error.value = null
+/** Once per window. Share the account UI's initial status read and subsequent key changes. */
+export function useCatalogSync(): void {
+  // Replacing one key with another keeps its configured flag true.
+  watch(
+    useSecretsStatus(),
+    (status) => {
+      if (!status) return
+      for (const brand of catalogBrands()) {
+        const key = CATALOG_BRANDS[brand]?.secretKey
+        if (!key) continue
+        const state = useCatalogModels(brand)
+        if (status.configured[key]) void state.listModels()
+        else {
+          state.models.value = []
+          state.error.value = null
+        }
       }
-    }
-  })
+    },
+    { immediate: true }
+  )
 }
 
 function createState(brand: AgentBrand): CatalogState {
@@ -46,12 +51,14 @@ function createState(brand: AgentBrand): CatalogState {
 
   const { loading, load } = createModelCatalogStore({
     name: `${brand} model catalog`,
-    before: ensureSecretsSubscription,
     fetch: (force) => {
       error.value = null
       return window.api.httpAgenticListModels(brand, force)
     },
     apply: (res) => {
+      // The key may have been removed while this request was in flight.
+      const key = CATALOG_BRANDS[brand]?.secretKey
+      if (key && useSecretsStatus().value?.configured[key] === false) return
       if (res.ok) {
         models.value = res.result
       } else {
@@ -69,7 +76,6 @@ function createState(brand: AgentBrand): CatalogState {
 }
 
 export function useCatalogModels(brand: AgentBrand): CatalogState {
-  ensureSecretsSubscription()
   let state = states.get(brand)
   if (!state) {
     state = createState(brand)

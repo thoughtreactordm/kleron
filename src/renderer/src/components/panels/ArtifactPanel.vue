@@ -1,6 +1,10 @@
 <template>
   <DockviewProviders>
-    <div class="flex h-full w-full flex-col overflow-hidden">
+    <div
+      class="flex h-full w-full flex-col overflow-hidden"
+      tabindex="-1"
+      @keydown="onDeckKey"
+    >
       <!-- Artifact directory is gone / store read failed -->
       <PanelEmpty
         v-if="entry?.error"
@@ -25,11 +29,20 @@
              the native view's rect, measured from the view area below. -->
         <PanelHeader>
           <div class="flex flex-1 items-center gap-2 min-w-0">
-            <UIcon
-              name="i-lucide-shapes"
-              class="size-4 shrink-0 text-muted"
+            <!-- The title is the Scope Deck trigger: switch to another artifact here. -->
+            <PanelScopeDeck
+              v-model:open="deckOpen"
+              :deck-id="instanceId"
+              icon="i-lucide-shapes"
+              :label="entry.meta.title"
+              :aria-label="`Artifact: ${entry.meta.title}. Open the Artifacts Scope Deck`"
+              placeholder="Search artifacts…"
+              search-label="Artifacts"
+              :recent-groups="deckGroups"
+              :items="deckItems"
+              :shortcut="deckKeyHint"
+              @open="openFromDeck"
             />
-            <span class="truncate text-sm text-highlighted">{{ entry.meta.title }}</span>
             <UBadge
               :label="entry.meta.type"
               size="sm"
@@ -359,6 +372,7 @@ import CommandPickerModal from '../shared/CommandPickerModal.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
+import PanelScopeDeck from './_shared/PanelScopeDeck.vue'
 import ArtifactEmptyState from './artifacts/ArtifactEmptyState.vue'
 import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
@@ -381,6 +395,8 @@ import { unsupportedArtifactTypeMessage, type ArtifactRefineTarget } from '@shar
 import { useWidgetCreation } from '@renderer/composables/useWidgetCreation'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useArtifactDeckSource } from '@renderer/composables/useArtifactDeckSource'
+import { useScopeDeckKey } from '@renderer/composables/useScopeDeck'
 
 const props = defineProps<{
   params: {
@@ -396,6 +412,20 @@ const { startWidgetCreation } = useWidgetCreation()
 
 const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getArtifactEntry(instanceId.value))
+
+const deckOpen = ref(false)
+const {
+  groups: deckGroups,
+  items: deckItems,
+  open: openFromDeck
+} = useArtifactDeckSource(
+  () => instanceId.value,
+  () => deckOpen.value
+)
+const { onKeydown: onDeckKey, hint: deckKeyHint } = useScopeDeckKey(
+  'artifacts.openScopeDeck',
+  () => instanceId.value
+)
 const hydrating = ref(false)
 
 /** Only `html` mounts a web view; the rest render in the renderer (WS14-6). */

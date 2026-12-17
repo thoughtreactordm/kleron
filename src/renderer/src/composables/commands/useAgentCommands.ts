@@ -4,6 +4,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { agentBrandLabel } from '@shared/agentBrands'
 import {
   CHAT_DENSITIES,
@@ -17,6 +18,8 @@ import { useKiroModels } from '../useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
+import { atHub } from '../hubState'
+import type { ChatGroup } from '@shared/chatDb'
 
 const DENSITY_CYCLE = CHAT_DENSITIES
 const DENSITY_TOAST: Record<ChatDensity, { label: string; icon: string }> = {
@@ -97,6 +100,11 @@ export function useAgentCommands(): void {
   registerAction('chat:select-agent', () => {
     if (!requireActiveChat()) return
     chatStore.requestAgentPicker(chatStore.currentConversationId)
+  })
+
+  registerAction('chat:attach', () => {
+    if (!requireActiveChat()) return
+    useContextCardsStore().requestAttachPicker(chatStore.currentConversationId)
   })
 
   function cycleEffort(step: 1 | -1): void {
@@ -201,6 +209,25 @@ export function useAgentCommands(): void {
       return
     }
     chatStore.requestShowEarlier(convId)
+  })
+
+  registerAction('chat:rolodex-toggle', () => {
+    const on = settingsStore.get('chat.rolodex.enabled') === false
+    void settingsStore.set('chat.rolodex.enabled', on)
+    toast.add({
+      title: on ? 'Chat Rolodex on' : 'Chat Rolodex off',
+      icon: 'i-lucide-gallery-vertical-end'
+    })
+  })
+
+  registerAction('chat:rolodex-next', () => {
+    if (!requireActiveChat()) return
+    chatStore.requestRolodexStep(chatStore.currentConversationId, 1)
+  })
+
+  registerAction('chat:rolodex-previous', () => {
+    if (!requireActiveChat()) return
+    chatStore.requestRolodexStep(chatStore.currentConversationId, -1)
   })
 
   registerAction('chat:stop-turn', () => {
@@ -403,5 +430,83 @@ export function useAgentCommands(): void {
         })
       )
       .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
+  })
+
+  // ── Chat groups & sidebar (WS57-2) ───────────────────────────────────────
+  registerAction('chat:toggle-sidebar', () => {
+    chatStore.toggleSidebar()
+  })
+
+  registerAction('chat:new-group', async () => {
+    try {
+      const { default: NewChatGroupModal } =
+        await import('@renderer/components/chat/NewChatGroupModal.vue')
+      const result = (await useOverlay()
+        .create(NewChatGroupModal, { destroyOnClose: true })
+        .open()) as
+        import('@renderer/components/chat/NewChatGroupModal.vue').NewChatGroupResult | null
+      if (!result?.name.trim()) return
+      const scope = atHub.value ? 'hub' : 'space'
+      const created = await chatStore.createGroup(
+        {
+          name: result.name.trim(),
+          iconKind: result.iconKind,
+          iconValue: result.iconValue,
+          color: result.color
+        },
+        scope
+      )
+      if (created) {
+        toast.add({
+          title: `Created group "${created.name}"`,
+          icon: 'i-lucide-folder-plus',
+          color: 'success'
+        })
+      }
+    } catch (e) {
+      notifyError({ title: "Couldn't create chat group", error: e })
+    }
+  })
+
+  registerAction('chat:open-group', async () => {
+    try {
+      if (atHub.value) {
+        toast.add({
+          title: 'Open a space to dock a chat group',
+          icon: 'i-lucide-folder-open',
+          color: 'neutral'
+        })
+        return
+      }
+      const items = chatStore.chatGroups.map((group) => ({
+        group,
+        count: chatStore.conversationsInGroup(group.id).length
+      }))
+      if (items.length === 0) {
+        toast.add({
+          title: 'No chat groups yet',
+          description: 'Run "Chat: New Group" to create one.',
+          icon: 'i-lucide-folder',
+          color: 'neutral'
+        })
+        return
+      }
+      const { default: OpenChatGroupModal } =
+        await import('@renderer/components/chat/OpenChatGroupModal.vue')
+      const picked = (await useOverlay()
+        .create(OpenChatGroupModal, { destroyOnClose: true, props: { groups: items } })
+        .open()) as ChatGroup | null
+      if (!picked) return
+      const opened = await layout.openChatGroup(picked.id)
+      if (opened.length === 0 && chatStore.conversationsInGroup(picked.id).length === 0) {
+        toast.add({
+          title: `No chats in "${picked.name}"`,
+          icon: 'i-lucide-folder',
+          color: 'neutral'
+        })
+      }
+    } catch (e) {
+      notifyError({ title: "Couldn't open chat group", error: e })
+    }
   })
 }

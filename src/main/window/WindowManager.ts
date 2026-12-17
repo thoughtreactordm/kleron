@@ -7,7 +7,7 @@
 // reads the active window via getMainWindow().
 // =============================================================================
 
-import { isMac, isPrimaryModifier } from '@shared/platform'
+import { isMac, isPrimaryModifier, isWindows } from '@shared/platform'
 import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
 import { getDefaultShortcut, shortcutToAccelerator } from '@shared/shortcuts'
 import {
@@ -38,7 +38,8 @@ import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
   : path.join(__dirname, '../../resources')
-const icon = path.join(resourcesDir, 'icon.png')
+// Windows decodes this synchronously during both window creation and show.
+const icon = path.join(resourcesDir, isWindows() ? 'icons/256x256.png' : 'icon.png')
 
 /** The app icon, for windows, the tray and OS notifications. */
 export const appIconPath = icon
@@ -215,8 +216,8 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-/** Where macOS draws the traffic lights; TopMenu.vue's macOS branch pads past them. */
-const TRAFFIC_LIGHTS = { x: 52, y: 12 }
+/** Where macOS draws the traffic lights (centred on the 44px / pt-1.5 header's y=25px midline). */
+const TRAFFIC_LIGHTS = { x: 52, y: 19 }
 
 /** `hidden` loads the app without showing it: a login start (D10). */
 export function createWindow(opts: { hidden?: boolean } = {}): void {

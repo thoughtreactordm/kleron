@@ -7,11 +7,13 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { isMac, isWindows } from '@shared/platform'
-import { BrowserWindow, clipboard, nativeTheme, shell } from 'electron'
+import { isWindows } from '@shared/platform'
+import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron'
 import os from 'os'
+import path from 'path'
 import type { EditCommand } from '@shared/contextMenu'
 import { getMainWindow, setSpacesMenu } from '../window/WindowManager'
+import { supportsDynamicTitleBarOverlay } from '../window/windowTheme'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
@@ -27,13 +29,27 @@ export function registerWindowHandlers(): void {
     isWindows() ? Number(os.release().split('.').pop()) || 0 : 0
   )
 
+  // The user's own directories (WS31-9): the renderer expands home-relative
+  // chat paths (`~/…`, `%APPDATA%\…`) before asking main to read anything;
+  // main's outside-workspace refusal still decides whether it may open.
+  handleIpc('platform:userDirs', () => {
+    const home = app.getPath('home')
+    const appData = app.getPath('appData')
+    return {
+      home,
+      appData,
+      localAppData:
+        process.env.LOCALAPPDATA ?? (isWindows() ? path.join(home, 'AppData', 'Local') : appData)
+    }
+  })
+
   handleIpc('window:setTitle', (_event, title: string) => {
     const mainWindow = getMainWindow()
     if (mainWindow) mainWindow.setTitle(title)
   })
 
   handleIpc('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
-    if (isMac()) return
+    if (!supportsDynamicTitleBarOverlay()) return
     const overlay = symbolColor ? { color, symbolColor } : { color }
     const targets: BrowserWindow[] = []
     const main = getMainWindow()

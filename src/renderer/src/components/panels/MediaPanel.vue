@@ -19,6 +19,8 @@
           'fixed inset-0 z-1000 bg-black': isFullscreen,
           'ring-2 ring-inset ring-primary/50': isDragOver
         }"
+        tabindex="-1"
+        @keydown="onDeckKey"
         @dragenter="onDragEnter"
         @dragover="onDragOver"
         @dragleave="onDragLeave"
@@ -50,10 +52,28 @@
 
         <!-- Loaded — render the appropriate element with rich controls -->
         <template v-else-if="entry?.url">
-          <!-- Image: zoom toolbar. PanelHeader has no background of its own,
-               so it reads as part of the tab above it. -->
-          <PanelHeader v-if="entry.kind === 'image'">
-            <div class="flex items-center gap-1">
+          <!-- The file name is the Scope Deck trigger; images add the zoom
+               toolbar. PanelHeader has no background of its own, so it reads
+               as part of the tab above it. Hidden in fullscreen video. -->
+          <PanelHeader v-if="!isFullscreen">
+            <PanelScopeDeck
+              v-model:open="deckOpen"
+              :deck-id="instanceId"
+              :icon="MEDIA_KIND_ICONS[entry.kind]"
+              :label="entry.name"
+              :aria-label="`Media: ${entry.name}. Open the Media Scope Deck`"
+              placeholder="Search media…"
+              search-label="Media"
+              :recent-groups="deckGroups"
+              :items="deckItems"
+              :loading="deckLoading"
+              :shortcut="deckKeyHint"
+              @open="openFromDeck"
+            />
+            <div
+              v-if="entry.kind === 'image'"
+              class="flex items-center gap-1"
+            >
               <IconButton
                 label="Zoom out"
                 icon="i-lucide-zoom-out"
@@ -240,6 +260,7 @@ import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
+import PanelScopeDeck from './_shared/PanelScopeDeck.vue'
 import MediaEmptyState from './media/MediaEmptyState.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
@@ -247,8 +268,11 @@ import {
   getMediaEntry,
   ensureMediaLoaded,
   isMediaPath,
-  openMediaIn
+  openMediaIn,
+  type MediaKind
 } from '@renderer/composables/useMediaPanel'
+import { useMediaDeckSource } from '@renderer/composables/useMediaDeckSource'
+import { useScopeDeckKey } from '@renderer/composables/useScopeDeck'
 import { CONTEXT_CARD_MIME, type ContextCard } from '@shared/contextCards'
 import { notifyError } from '@renderer/utils/notifyError'
 
@@ -263,6 +287,27 @@ const settingsStore = useSettingsStore()
 
 const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getMediaEntry(instanceId.value))
+
+const MEDIA_KIND_ICONS: Record<MediaKind, string> = {
+  image: 'i-lucide-image',
+  video: 'i-lucide-film',
+  audio: 'i-lucide-audio-lines'
+}
+
+const deckOpen = ref(false)
+const {
+  groups: deckGroups,
+  items: deckItems,
+  loading: deckLoading,
+  open: openFromDeck
+} = useMediaDeckSource(
+  () => instanceId.value,
+  () => deckOpen.value
+)
+const { onKeydown: onDeckKey, hint: deckKeyHint } = useScopeDeckKey(
+  'media.openScopeDeck',
+  () => instanceId.value
+)
 const failed = ref(false)
 const hydrating = ref(false)
 

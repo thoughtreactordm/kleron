@@ -242,6 +242,22 @@ describe('overrides', () => {
     expect(tokens.get('color.primary-500')).toBe(base.get('color.primary-500'))
   })
 
+  it('lets chat fonts follow the interface fonts until set', () => {
+    const family = 'Georgia, serif'
+    const followed = resolve(DEFAULT_THEME_ID, 'dark', {
+      'type.body.family': family
+    }).tokens
+    expect(followed.get('type.chatBody.family')).toBe(family)
+    expect(followed.get('type.chatHeading.family')).toBe(followed.get('type.heading.family'))
+
+    const pinned = resolve(DEFAULT_THEME_ID, 'dark', {
+      'type.body.family': family,
+      'type.chatBody.family': 'Inter, sans-serif'
+    }).tokens
+    expect(pinned.get('type.chatBody.family')).toBe('Inter, sans-serif')
+    expect(pinned.get('type.body.family')).toBe(family)
+  })
+
   it('survives a theme switch', () => {
     const overrides = { 'shape.radius': '0px', 'motion.duration': '80ms' }
     for (const theme of BUILT_IN_THEMES) {
@@ -279,13 +295,18 @@ describe('dark surfaces', () => {
     expect(oled.get('surface.elevated')).toBe(dark.get('surface.elevated'))
   })
 
-  it('puts the canvas one stop below the window, except under oled', () => {
+  it('puts the canvas below the window, except under oled', () => {
     const light = withSurface(DEFAULT_THEME_ID, 'light', 'default')
     const dark = withSurface(DEFAULT_THEME_ID, 'dark', 'default')
     const dim = withSurface(DEFAULT_THEME_ID, 'dark', 'dim')
     const oled = withSurface(DEFAULT_THEME_ID, 'dark', 'oled')
     expect(light.get('surface.canvas')).toBe(light.get('color.neutral-100'))
-    expect(dark.get('surface.canvas')).toBe(dark.get('color.neutral-950'))
+    const darkCanvas = parseColor(dark.get('surface.canvas')!)!
+    const dark950 = parseColor(dark.get('color.neutral-950')!)!
+    const darkBase = parseColor(dark.get('surface.base')!)!
+    expect(darkCanvas.l).toBeGreaterThan(dark950.l)
+    expect(darkCanvas.l).toBeLessThan(darkBase.l)
+    expect(darkCanvas.c).toBeGreaterThan(0)
     expect(dim.get('surface.canvas')).toBe('oklch(0% 0 0)')
     // A lifted canvas would turn the flush strip into a grey band over black.
     expect(oled.get('surface.canvas')).toBe(oled.get('surface.base'))

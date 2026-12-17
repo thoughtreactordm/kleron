@@ -167,7 +167,14 @@
     </div>
 
     <div
-      v-show="anyVis('chat.allowMultipleChats', 'chat.maxConversations', 'chat.messageWindowSize')"
+      v-show="
+        anyVis(
+          'chat.allowMultipleChats',
+          'chat.showGroupIconOnTabs',
+          'chat.maxConversations',
+          'chat.messageWindowSize'
+        )
+      "
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">History</p>
@@ -181,6 +188,16 @@
             <SettingTierBadge setting-key="chat.allowMultipleChats" />
           </template>
           <USwitch v-model="chatAllowMultipleChats" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.showGroupIconOnTabs')"
+          :label="label('chat.showGroupIconOnTabs')"
+          :description="desc('chat.showGroupIconOnTabs')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showGroupIconOnTabs" />
+          </template>
+          <USwitch v-model="chatShowGroupIconOnTabs" />
         </UFormField>
         <UFormField
           v-show="vis('chat.maxConversations')"
@@ -285,6 +302,48 @@
     </div>
 
     <div
+      v-show="anyVis('chat.rolodex.enabled', ...ROLODEX_MARK_KEYS)"
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Rolodex</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.rolodex.enabled')"
+          :label="label('chat.rolodex.enabled')"
+          :description="desc('chat.rolodex.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.rolodex.enabled" />
+          </template>
+          <USwitch v-model="chatRolodexEnabled" />
+        </UFormField>
+        <UFormField
+          v-for="row in rolodexMarkRows"
+          v-show="vis(row.key)"
+          :key="row.key"
+          :description="desc(row.key)"
+        >
+          <template #label>
+            <span class="flex items-center gap-2">
+              <span
+                class="size-2 shrink-0 rounded-full"
+                :class="ROLODEX_KIND_CLASS[row.kind]"
+              />
+              {{ label(row.key) }}
+            </span>
+          </template>
+          <USelect
+            v-model="row.model.value"
+            :items="ROLODEX_SIZE_ITEMS"
+            value-key="value"
+            :disabled="!chatRolodexEnabled"
+            class="w-32"
+          />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
       v-show="
         anyVis(
           'chat.queue.autoSend',
@@ -340,11 +399,14 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
-import type {
-  ChatDensity,
-  ChatVerbosityMode,
-  ChatEffortCeiling,
-  LastComposerSelection
+import { ROLODEX_KIND_CLASS } from '@renderer/composables/useChatRolodex'
+import {
+  SETTINGS_METADATA,
+  type ChatDensity,
+  type ChatRolodexKind,
+  type ChatVerbosityMode,
+  type ChatEffortCeiling,
+  type LastComposerSelection
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -359,6 +421,7 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
+const chatShowGroupIconOnTabs = settingModel('chat.showGroupIconOnTabs')
 const chatAllowFafo = settingModel('chat.allowFafo')
 const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
 const chatShowEffortPicker = settingModel('chat.showEffortPicker')
@@ -440,9 +503,10 @@ const densityItems: Array<{ label: string; value: ChatDensity }> = [
 ]
 
 const DENSITY_DESCRIPTIONS: Record<ChatDensity, string> = {
-  tight: 'Compact baseline spacing (1×) — fits the most content on screen.',
-  cozy: 'Balanced breathing room (1.5× Tight) across messages, paragraphs, and tool rounds.',
-  spacious: 'Generous, airy spacing (2× Tight) for long-form reading and review.'
+  tight: 'Compact baseline spacing (1×) and line height — fits the most content on screen.',
+  cozy: 'Balanced breathing room (1.5× Tight) across messages, paragraphs, tool rounds and lines of text.',
+  spacious:
+    'Generous, airy spacing (2× Tight) and open line height for long-form reading and review.'
 }
 
 const chatDensity = settingModel('chat.density')
@@ -482,6 +546,23 @@ const TOOL_EXPAND_MODE_ITEMS = [
 
 const chatToolsAutoExpandMode = settingModel('chat.tools.autoExpandMode')
 const chatToolsMaxVisibleCalls = settingModel('chat.tools.maxVisibleCalls')
+
+const chatRolodexEnabled = settingModel('chat.rolodex.enabled')
+const ROLODEX_SIZE_ITEMS = [
+  { label: 'Off', value: 'off' },
+  { label: 'Small', value: 'small' },
+  { label: 'Medium', value: 'medium' },
+  { label: 'Large', value: 'large' }
+]
+// One row per kind, generated from the metadata in its order.
+const rolodexMarkRows = SETTINGS_METADATA.filter((m) =>
+  m.key.startsWith('chat.rolodex.marks.')
+).map((m) => {
+  const key = m.key as `chat.rolodex.marks.${ChatRolodexKind}`
+  const kind = key.slice('chat.rolodex.marks.'.length) as ChatRolodexKind
+  return { kind, key, model: settingModel(key) }
+})
+const ROLODEX_MARK_KEYS = rolodexMarkRows.map((row) => row.key)
 
 // ── Context cards ─────────────────────────────────────────────────────────────
 

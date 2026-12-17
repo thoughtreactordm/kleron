@@ -3,18 +3,22 @@ productName: kleron
 directories:
   buildResources: resources
   output: dist/${version}
+beforePack: scripts/electron-builder-before-pack.cjs
 afterPack: scripts/electron-builder-after-pack.cjs
 # Both native modules (better-sqlite3, node-pty) ship Node-API prebuilds; skip node-gyp rebuild.
 npmRebuild: false
 files:
-  # Preserve versioned release folders without packing prior artifacts into future builds.
-  - '!dist/**'
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # Allowlist: only app code ships. Because `files:` is an allowlist (not an
+  # ignore-only denylist), app-builder-lib's file walker already prunes every
+  # non-`out` top-level directory (including `.claude/`, local worktrees,
+  # `docs/`, `dist/`). Production node_modules are added by electron-builder's
+  # collector, not by these patterns. afterPack audits the packed archive
+  # against this allowlist and fails the build on drift.
+  - out/**
+  - package.json
+  - LICENSE
+  - '!**/*.map'
+  - '!**/.vscode/**'
   # node-pty prebuilds are arch-specific and conflict when merging universal builds.
   # scripts/stage-native-prebuilds.cjs copies the target prebuild into build/Release/ before packaging.
   - '!**/node_modules/node-pty/prebuilds/**'
@@ -35,6 +39,9 @@ win:
   # Bundle the Windows Piper binary + default voice (offline TTS). Each
   # installer carries only its own platform binary; voices are shared.
   extraResources:
+    # Small runtime icon for BrowserWindow, tray and notifications.
+    - from: resources/icons/256x256.png
+      to: icons/256x256.png
     - from: resources/piper/win32-x64
       to: piper
     - from: resources/voices
@@ -43,10 +50,12 @@ win:
     # on demand at runtime.
     - from: resources/whisper/win32-x64
       to: whisper
+# productName stays lowercase so install folders do (Programs\kleron, /opt/kleron);
+# places that show the name to people spell it "Kleron" explicitly.
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
+  shortcutName: Kleron
+  uninstallDisplayName: Kleron
   createDesktopShortcut: always
 mac:
   target:
@@ -78,9 +87,11 @@ linux:
     - snap
     - deb
   icon: resources/icons
-  description: Hybrid IDE for solo devs
-  maintainer: electronjs.org
+  maintainer: Thought Reactor <thoughtreactor@gmail.com>
   category: Utility
+  desktop:
+    entry:
+      Name: Kleron
   # Bundle the Linux (x64) Piper binary + default voice for offline TTS.
   extraResources:
     - from: resources/piper/linux-x64
@@ -90,6 +101,8 @@ linux:
     # Bundle the Linux (x64) whisper-cli for offline STT.
     - from: resources/whisper/linux-x64
       to: whisper
+snap:
+  summary: A development engine for you and your agents
 appImage:
   artifactName: ${name}-${version}.${ext}
 publish:

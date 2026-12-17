@@ -333,7 +333,7 @@ describe('normalizeKiroUpdate', () => {
     expect(mcp[0].toolInput).not.toHaveProperty('_meta')
   })
 
-  it('ignores plans, command lists and unknown kinds without failing', () => {
+  it('ignores plans and unknown kinds without failing; command lists surface', () => {
     const state = createKiroEventState()
     const ctx = { cwd: '/ws' }
     for (const u of [
@@ -341,15 +341,22 @@ describe('normalizeKiroUpdate', () => {
         sessionUpdate: 'plan',
         entries: [{ content: 'step', priority: 'high', status: 'pending' }]
       },
-      { sessionUpdate: 'available_commands_update', availableCommands: [] },
       { sessionUpdate: 'brand_new_kind', anything: true },
       { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'focus_update' } } }
     ]) {
       expect(normalizeKiroUpdate(update(u), state, ctx)).toEqual([])
     }
+    // Since the composer surface landed, an (empty) command list is an
+    // agent:commands clear, not a drop.
+    expect(
+      normalizeKiroUpdate(
+        update({ sessionUpdate: 'available_commands_update', availableCommands: [] }),
+        state,
+        ctx
+      )
+    ).toEqual([{ type: 'agent:commands', message: '', commands: [] }])
     expect(Object.fromEntries(state.ignored)).toEqual({
       plan: 1,
-      available_commands_update: 1,
       brand_new_kind: 1,
       'session_info_update:focus_update': 1
     })

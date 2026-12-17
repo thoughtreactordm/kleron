@@ -8,6 +8,7 @@ import { VERCEL_GATEWAY_ADAPTER } from './vercelGateway'
 import { KIMI_ADAPTER } from './kimi'
 import { ANTIGRAVITY_ADAPTER } from './antigravity'
 import { KIRO_ADAPTER } from './kiro'
+import { MUSE_ADAPTER } from './muse'
 
 export * from './types'
 export * from './markerGrammar'
@@ -21,7 +22,8 @@ export {
   VERCEL_GATEWAY_ADAPTER,
   KIMI_ADAPTER,
   ANTIGRAVITY_ADAPTER,
-  KIRO_ADAPTER
+  KIRO_ADAPTER,
+  MUSE_ADAPTER
 }
 
 export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
@@ -33,7 +35,8 @@ export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
   'vercel-gateway': VERCEL_GATEWAY_ADAPTER,
   kimi: KIMI_ADAPTER,
   antigravity: ANTIGRAVITY_ADAPTER,
-  kiro: KIRO_ADAPTER
+  kiro: KIRO_ADAPTER,
+  muse: MUSE_ADAPTER
 }
 
 export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
@@ -78,11 +81,11 @@ export function isHttpAgenticBrand(brand: AgentBrand | undefined): boolean {
 
 /**
  * Brands with no one-shot CLI transport — they drive an RPC client or session
- * directly (Antigravity's and Kiro's ACP processes) and must never
+ * directly (the ACP sessions: Antigravity, Kiro, Muse) and must never
  * fall through to a one-shot terminal spawn, which would shell out a
  * nonexistent or wrong `cliCommand`.
  */
-export const NO_CLI_BRANDS: ReadonlySet<AgentBrand> = new Set(['antigravity', 'kiro'])
+export const NO_CLI_BRANDS: ReadonlySet<AgentBrand> = new Set(['antigravity', 'kiro', 'muse'])
 
 /** Whether a brand has no CLI fallback and must always route through a stream session. */
 export function hasNoCliTransport(brand: AgentBrand | undefined): boolean {

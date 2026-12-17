@@ -27,7 +27,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse
 } from '@agentclientprotocol/sdk'
-import type { PermissionHandler, ToolGate } from '../../../shared/permissions'
+import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../../../shared/permissions'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AcpExit, AcpProcess } from './acpProcess'
 import type { AcpEvent, AcpMcpFallbackResult } from './events'
@@ -115,6 +115,14 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
   onSessionOpened?(ctx: AcpLinkContext<P>, result: unknown): void
   /** A `session/load` replay the agent marks as such. Unmarked replay is caught regardless. */
   isReplay?(update: SessionNotification['update']): boolean
+  /**
+   * Map Kleron's composer mode onto this profile's ACP mode, replacing the
+   * shared `acceptEdits`/`bypassPermissions` → `auto` collapse when the
+   * brand's auto mode grants more than the composer name promises (WS31-4,
+   * Muse only). Receives whether auto-permission is allowed at all, so the
+   * global setting keeps its meaning. Absent: the shared mapping.
+   */
+  modeFor?(mode: ClaudePermissionMode, allowAuto: boolean): AcpPermissionMode
   /** The config the session should run with, in the order to set it. */
   configFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]>
   /** The Kleron model ids this session offers, or undefined before it says. */
@@ -151,6 +159,14 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    * rejected (agy, WS40-8). The chat then says so instead of looking stalled.
    */
   rejectionEndsTurn?: boolean
+  /**
+   * Shown once per opened session as an `agent:warning` when a Kleron MCP
+   * bridge was declared for it but this agent is known not to consume ACP
+   * `mcpServers` declarations (Muse, WS31-19: live probe saw zero connection
+   * attempts). Absent: no notice (the agent consumes the declaration, or
+   * there is nothing to declare).
+   */
+  mcpDeclaredNotice?: string
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
@@ -163,6 +179,24 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   /** Renderer broadcast for non-parser channels (`terminal:exit`). */
   broadcast(channel: string, payload: unknown): void
   turnTimeoutMs(): number
+  /** Suspend the turn inactivity watchdog while a tool call or background task is active. Defaults to true. */
+  suspendTimeoutDuringTools?(): boolean
+  /** Optional liveness check (e.g. growing on-disk task log) while a turn is in flight. */
+  activeWorkCheck?(ctx: {
+    conversationId: string
+    sessionId: string | undefined
+    cwd: string
+  }): boolean
+  /**
+   * Optional per-turn hook started once `sessionId` is known (e.g. Antigravity's
+   * task-log size watchdog). Return a cleanup callback invoked when the turn settles.
+   */
+  onTurnStart?(ctx: {
+    conversationId: string
+    sessionId: string
+    cwd: string
+    cancel(warning: string): void
+  }): (() => void) | void
   idleTimeoutMs(): number
   resolveCwd(cwd: string | undefined): string
   clientVersion(): string
@@ -181,7 +215,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     projectRoot?: string
   }): Promise<AcpMcpAttachment | null>
   /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
-  modeSteer?(cwd: string, conversationId: string): string | null
+  modeSteer?(cwd: string, conversationId: string, projectRoot?: string): string | null
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */

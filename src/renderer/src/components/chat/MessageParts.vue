@@ -7,6 +7,7 @@
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
     <div
       v-if="seg.kind === 'text'"
+      :data-chat-seg="idx"
       class="chat-markdown chat-entrance text-base leading-relaxed"
       :class="textSpacingClass(idx)"
       @click="onMarkdownClick"
@@ -43,6 +44,7 @@
     <!-- Multiple choice -->
     <div
       v-else-if="seg.kind === 'choice'"
+      :data-chat-seg="idx"
       class="chat-entrance flex flex-col gap-1.5 pt-1"
     >
       <button
@@ -78,6 +80,7 @@
     <!-- Binary choice (Yes / No) -->
     <div
       v-else-if="seg.kind === 'binary-choice'"
+      :data-chat-seg="idx"
       class="chat-entrance flex gap-2 pt-1"
     >
       <button
@@ -113,6 +116,7 @@
     <!-- Plan card -->
     <ChatPlanCard
       v-else-if="seg.kind === 'plan'"
+      :data-chat-seg="idx"
       class="chat-entrance"
       :content="seg.part.content"
       :status="seg.part.status"
@@ -130,6 +134,7 @@
     <!-- Agent error -->
     <div
       v-else-if="seg.kind === 'error'"
+      :data-chat-seg="idx"
       class="chat-entrance rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error"
     >
       <div class="flex items-start gap-2">
@@ -146,6 +151,7 @@
     <!-- End-of-turn net/summary diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"
+      :data-chat-seg="idx"
       class="chat-entrance"
       variant="summary"
       :baseline-sha="seg.part.baselineSha"
@@ -158,14 +164,18 @@
     <!-- Mid-stream per-edit slice (WS10-7) -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff-slice'"
+      :data-chat-seg="idx"
       class="chat-entrance"
       variant="slice"
       :files="seg.files"
+      :rejected="seg.rejected"
+      :rejection-reason="seg.rejectionReason"
     />
 
     <!-- Inline artifact reference (WS14-7) -->
     <ChatArtifactCard
       v-else-if="seg.kind === 'artifact'"
+      :data-chat-seg="idx"
       class="chat-entrance"
       :artifact-id="seg.part.artifactId"
       :artifact-type="seg.part.artifactType"
@@ -176,6 +186,7 @@
     <!-- Inline preview screenshot (WS18-3) — visible proof of the agent's capture -->
     <figure
       v-else-if="seg.kind === 'image'"
+      :data-chat-seg="idx"
       class="chat-entrance my-1 inline-block overflow-hidden rounded-lg border border-default bg-elevated"
     >
       <img
@@ -203,6 +214,7 @@
         <UCollapsible
           v-if="autoCollapseRounds"
           :key="'collapsed-' + idx"
+          :data-chat-seg="idx"
           class="group chat-density-round"
           :class="roundPaddingClass"
         >
@@ -234,6 +246,7 @@
         <div
           v-else
           :key="'expanded-' + idx"
+          :data-chat-seg="idx"
           class="chat-density-round"
           :class="[roundPartsGapClass, roundPaddingClass]"
         >

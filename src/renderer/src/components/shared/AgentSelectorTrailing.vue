@@ -52,6 +52,24 @@
       name="i-lucide-check"
       class="size-3.5 text-primary shrink-0"
     />
+    <UButton
+      v-if="itemId"
+      icon="i-lucide-star"
+      variant="ghost"
+      size="2xs"
+      :color="favorite ? 'warning' : 'neutral'"
+      :aria-label="favorite ? 'Remove from favorites' : 'Favorite model'"
+      :aria-pressed="!!favorite"
+      :data-favorite-id="itemId"
+      :class="
+        favorite
+          ? 'opacity-100 [&_svg_*]:fill-current'
+          : 'opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-muted hover:text-default transition-opacity'
+      "
+      @click.stop.prevent="onToggleFavorite"
+      @keydown.space.stop
+      @keydown.enter.stop
+    />
   </div>
 </template>
 
@@ -83,9 +101,17 @@ export interface AgentSelectorTrailingMeta {
 const props = defineProps<{
   meta?: AgentSelectorTrailingMeta
   selected?: boolean
+  /** Model ID for the inline favorite toggle; omit on non-model placeholder rows. */
+  itemId?: string
+  favorite?: boolean
+}>()
+
+const emit = defineEmits<{
+  'toggle-favorite': [id: string]
 }>()
 
 const visible = computed(() => {
+  if (props.itemId) return true
   const meta = props.meta
   if (!meta) return false
   return (
@@ -96,4 +122,8 @@ const visible = computed(() => {
     !!props.selected
   )
 })
+
+function onToggleFavorite(): void {
+  if (props.itemId) emit('toggle-favorite', props.itemId)
+}
 </script>

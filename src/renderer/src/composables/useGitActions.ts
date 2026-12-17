@@ -13,6 +13,7 @@ import {
   readWorkingTreeSide
 } from '@renderer/utils/readWorkingTreeSide'
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
+import { FOLDER_NOT_FILE_REASON } from '@shared/fileOps'
 
 // HEAD content of each changed file, valid for one HEAD commit. Review diffs are
 // re-queued after every git refresh, and each re-queue used to spawn one
@@ -219,6 +220,10 @@ export function useGitActions(): UseGitActions {
       let leftOut = 0
       for (const entry of ordered) {
         if (pass !== reviewPass || currentProjectPath() !== projectPath) return
+        // Collapsed untracked folders (`ws31-wt/`): no diff to queue, and a
+        // watcher pass runs on every change — reading one would toast the
+        // same folder error on every pass (the WS31 screenshot flood).
+        if (entry.path.endsWith('/') || entry.path.endsWith('\\')) continue
         const abs = join(projectPath, entry.path)
         try {
           const modifiedContent = entry.status === 'D' ? '' : await readForReviewQueue(abs)
@@ -243,6 +248,9 @@ export function useGitActions(): UseGitActions {
             modifiedContent
           })
         } catch (err) {
+          // A folder that slipped past the suffix check (no trailing slash):
+          // same silent skip — a watcher pass would repeat the toast forever.
+          if (String(err).includes(FOLDER_NOT_FILE_REASON)) continue
           // Unreadable (no permission, outside the workspace): leave it out of
           // the review queue rather than queue a diff against a blank file.
           notifyError({

@@ -17,8 +17,7 @@ const EMBEDDED_SECTION: Record<string, string> = {
   'SettingsMcpLibrary.vue': 'bridge',
   'SquadChatApp.vue': 'squad',
   'SquadFamiliarPage.vue': 'squad',
-  'SquadFamiliarMenu.vue': 'squad',
-  'SquadMemoryList.vue': 'squad'
+  'SquadFamiliarMenu.vue': 'squad'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
@@ -151,7 +150,14 @@ describe('settings search registry', () => {
     ]) {
       const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
       expect(matchedEntries.value?.has(key)).toBe(true)
-      expect(matchedSections.value).toEqual(new Set(['general']))
+      expect(matchedSections.value?.has('general')).toBe(true)
     }
+  })
+
+  it('finds About you (you.md) under squad and no longer lists retired squad.memory (WS60-8)', () => {
+    const { matchedEntries, matchedSections } = useSettingsSearch(ref('you.md'))
+    expect(matchedEntries.value?.has('squad.aboutYou')).toBe(true)
+    expect(matchedSections.value?.has('squad')).toBe(true)
+    expect(SEARCH_REGISTRY.some((e) => e.id === 'squad.memory')).toBe(false)
   })
 })

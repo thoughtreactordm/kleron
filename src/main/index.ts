@@ -19,6 +19,7 @@ import { disposeSquad, installSquad } from './familiar/squad/squadMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
+import { registerMuseHandlers } from './ipc/museHandlers'
 import { registerKiroHandlers } from './ipc/kiroHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
@@ -86,6 +87,7 @@ import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
+import { chromiumLogLevelOverride } from './services/chromiumLogLevel'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { checkRunner } from './services/checks'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
@@ -110,6 +112,7 @@ import {
 import { HIDDEN_FLAG } from './platform'
 import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
+import { installSystemAccentSync, stopSystemAccentSync } from './theme/systemAccent'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import {
@@ -167,6 +170,19 @@ installMainDiagnostics()
 const passwordStore = linuxPasswordStoreOverride(process.platform, process.env)
 if (passwordStore && !app.commandLine.hasSwitch('password-store')) {
   app.commandLine.appendSwitch('password-store', passwordStore)
+}
+
+// Under Wayland Chromium floods stderr with compositor timing errors ("Frame
+// latency is negative") on every animated frame; keep its native logs to
+// FATAL there (see chromiumLogLevel.ts). KLERON_CHROMIUM_LOGS=1, an explicit
+// --log-level or a forced X11 backend leave Chromium's default.
+const chromiumLogLevel = chromiumLogLevelOverride(process.platform, process.env)
+if (
+  chromiumLogLevel &&
+  !app.commandLine.hasSwitch('log-level') &&
+  app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
+) {
+  app.commandLine.appendSwitch('log-level', chromiumLogLevel)
 }
 
 // Chromium locks its scheme registry at startup, so the privileged
@@ -259,6 +275,7 @@ app.whenReady().then(() => {
   settingsService.load()
   settingsService.watchFile()
   installNoctaliaThemeSync()
+  installSystemAccentSync()
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
@@ -279,6 +296,7 @@ app.whenReady().then(() => {
   installFamiliarUptime()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
+  registerMuseHandlers()
   registerKiroHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
@@ -434,6 +452,7 @@ app.on('before-quit', () => {
   // swept into the OS trash at next launch.
   void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
+  stopSystemAccentSync()
   settingsService.stopWatching()
   disposeLspWatchers()
   languageServerManager.shutdownAll()
@@ -451,6 +470,17 @@ app.on('before-quit', () => {
     }
     ptyRegistry.delete(id)
   }
+})
+
+// Backstop agent teardown at will-quit: by then every window has actually
+// closed, so no close prompt can still cancel the quit. (Stopping sessions
+// in before-quit instead would kill them even when the user cancels the
+// unapplied-changes prompt and keeps working.) The window-close handler
+// normally stops sessions first; this covers a quit whose window was
+// already destroyed and never ran that handler. Idempotent: stopped
+// sessions are gone from the registries.
+app.on('will-quit', () => {
+  agentSessionService.stopAll()
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

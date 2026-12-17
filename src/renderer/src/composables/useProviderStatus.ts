@@ -1,6 +1,7 @@
 import type { AgentBrand } from '@shared/adapters/types'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAntigravityModels } from './useAntigravityModels'
+import { useMuseModels } from './useMuseModels'
 import { useOllamaModels } from './useOllamaModels'
 import { useProviderAccounts, type AccountState, type ProviderAccount } from './useProviderAccounts'
 import type { StatusDotState } from './statusDot'
@@ -49,7 +50,36 @@ export function useProviderStatus(): { statusFor: (brand: AgentBrand) => Provide
   const { accountFor } = useProviderAccounts()
   const capStore = useCapabilitiesStore()
   const agy = useAntigravityModels()
+  const muse = useMuseModels()
   const ollama = useOllamaModels()
+
+  function museStatus(): ProviderStatus {
+    // The catalog read a real `muse acp` session: its health is the sign-in
+    // truth. The capability probe below only covers "not loaded yet".
+    const health = muse.health.value
+    if (health.state === 'degraded' && health.reason === 'not-signed-in') {
+      return {
+        dot: 'attention',
+        text: 'Signed out',
+        detail: health.detail ?? 'Run `muse login`, then retry.'
+      }
+    }
+    if (!capStore.result('cli.muse')) return { dot: 'busy', text: 'Checking…', detail: null }
+    if (capStore.isAvailable('cli.muse')) {
+      const version = capStore.result('cli.muse')?.version
+      const count = muse.models.value.length
+      return {
+        dot: 'ok',
+        text: 'Installed',
+        detail: count
+          ? `${count} model${count === 1 ? '' : 's'} offered${version ? ` — muse ${version}` : ''}, sign-in is Muse's own (\`muse login\`)`
+          : version
+            ? `muse ${version} — sign-in is Muse's own (\`muse login\`)`
+            : null
+      }
+    }
+    return { dot: 'off', text: 'Not installed', detail: capStore.hintFor('cli.muse') ?? null }
+  }
 
   function cursorStatus(): ProviderStatus {
     if (!capStore.result('cli.cursor')) return { dot: 'busy', text: 'Checking…', detail: null }
@@ -100,6 +130,7 @@ export function useProviderStatus(): { statusFor: (brand: AgentBrand) => Provide
   }
 
   function statusFor(brand: AgentBrand): ProviderStatus {
+    if (brand === 'muse') return museStatus()
     if (brand === 'cursor') return cursorStatus()
     if (brand === 'antigravity') return antigravityStatus()
     if (brand === 'ollama') return ollamaStatus()

@@ -44,7 +44,8 @@ window.__kleronDiag.health()             // run the dock probe now
 | Tag | Source | When |
 | --- | --- | --- |
 | `console` | main / window | any `console.*` call (main tees log/info/warn/error; windows forward info and up). Delegate runs arrive here as `[delegate-runner] {…}` lines: one JSON object per event (`start`, `tool`, `end`, plus `markers-fallback` and `error-event` on some runners), with `brand`, `model`, `jobId` (the id on the job's card) and `ms`. They carry counts, names and paths, never prompt or reply text. |
-| `startup` | main | log opened; carries pid, version, packaged flag |
+| `startup` | main | log opened, with pid, version, packaged flag and Node uptime in `uptimeMs` |
+| `perf:startup` | renderer | Main window milestones in milliseconds since navigation. Add each offset to `timeOrigin` (Unix ms) for comparison with main. |
 | `process:uncaughtException`, `process:unhandledRejection` | main | Node-side failures |
 | `main:stall` | main | the main process was blocked: a 250 ms probe timer fired more than 100 ms late (at most 12 entries a minute). `data.ms` is the delay. When IPC ran in that interval, `data.ipc` holds `calls`, `top` (up to 5 busiest channels with their synchronous time) and `pending` (up to 5 async handlers still open, with their age). |
 | `window:created`, `window:navigation`, `window:did-finish-load` | window | page lifecycle. `window:navigation` is the reload marker. |
@@ -58,6 +59,18 @@ window.__kleronDiag.health()             // run the dock probe now
 | `hmr:invalidate`, `hmr:ws`, `vite:error` | renderer (dev) | module invalidation, dev-server socket drops, compile errors |
 | `dock:health` | renderer | DOM probe \~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
 | `chat-zone` | renderer | Chat Mode chat-zone role (the chat with the history sidebar). `sync:*` entries fire only when the role moves; the rest record the actions that can move it: `openConversationPanel`, `replaceChatZoneConversation`, `safety-net:re-add`, `group:add` / `group:remove`, `deleteConversation`, `sidebar:*`, `history:gained` / `history:lost`. Every entry carries Dockview's group order in `msg` and `data.groups`. See below. |
+
+### Reading startup timings
+
+The renderer records cumulative offsets for Vue mount (`mountedMs`), settings,
+space restore, layout and wellbeing, visible panel preloading (`prewarmMs`),
+shell setup (`shellMs`) and the start of the splash fade (`splashMs`).
+Subtract consecutive offsets to measure each phase. Chat initialization
+(`chatMs`) overlaps panel preloading. Grid restore (`gridMs`) can finish after
+the splash starts fading. A failed chat restore or absent grid has a null
+offset. These marks measure application work. Screen presentation can follow later.
+For slow frames and tasks use `data.context.firstAt` since the burst report
+itself is written after two quiet seconds.
 
 ## Logging conventions (for contributors)
 
@@ -93,9 +106,10 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - kanban recovery: `[kanban:recovery]` and `[kanban:mirror]` prefixed console lines (auto-restoring or mirroring locally-excluded board/workstream files across git checkouts and merges; carry `pmRoot`, `restoredBoard`, `restoredWorkstreams`, and `restoredCards` in `data`)
 - bug report diagnosis: `[bugReport:diagnosis]` prefixed console lines (workspace preparation and Draft PR creation metadata; carry `issueNumber`, `branch`, `workspacePath`, and `prUrl` in `data`)
 - widgets: `[widgets]`, `[widgets:call]`, and `[widget-backend]` prefixed console lines (carry `widgetId` in `data`; covers discovery, trust revocation, dev links, one-click installer, delegate quotas/cancellation, and companion RPC/MCP process lifecycle; crash-loop, transport, and restart-backoff warnings are budgeted via `createRepeatCollapser` / `createReportBudget`)
+- worktrees: `worktrees:persist-failed` (renderer, when persisting slimmed worktree records to the per-folder store key fails)
 - ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
 - renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`
-- renderer layout and perf: `dock:health`, `chat-zone`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
+- renderer layout and perf: `dock:health`, `chat-zone`, `perf:startup`, `perf:startup-span`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
 - dev only: `hmr:update`, `hmr:full-reload`, `hmr:invalidate`, `hmr:ws`, `vite:error`
 
 **Repeats.** Write one line per distinct cause, with a count, not one per call. B0 QA logged 311 error lines in about a second from one cause (dubious ownership).

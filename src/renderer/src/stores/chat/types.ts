@@ -72,7 +72,7 @@ export interface ConversationState {
    * leak loading chrome across threads. Guaranteed to reset on every exit
    * path of `hydrateConversation` (try/finally).
    */
-  hydrating: boolean
+  hydrating: Promise<void> | null
   messages: ChatMessage[]
   chatSession: ChatSession
   /**

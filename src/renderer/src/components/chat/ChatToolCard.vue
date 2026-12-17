@@ -53,6 +53,25 @@
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
+        <UBadge
+          v-if="running"
+          :label="runningBadgeLabel"
+          icon="i-lucide-loader-circle"
+          color="primary"
+          variant="subtle"
+          size="sm"
+          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
+          class="shrink-0 self-center font-mono tabular-nums"
+        />
+        <UBadge
+          v-else-if="terminalBadge"
+          :label="terminalBadge.label"
+          :icon="terminalBadge.icon"
+          :color="terminalBadge.color"
+          variant="subtle"
+          size="sm"
+          class="shrink-0 self-center font-mono tabular-nums"
+        />
         <template
           v-for="(fact, i) in facts"
           :key="i"
@@ -76,7 +95,7 @@
           </span>
         </template>
         <UBadge
-          v-if="result?.isError && !facts.some((f) => f.color === 'error')"
+          v-if="result?.isError && !terminalBadge && !facts.some((f) => f.color === 'error')"
           label="Error"
           size="sm"
           variant="subtle"
@@ -182,7 +201,11 @@
             result.isError ? 'Error' : widget ? 'Raw' : 'Result'
           }}</span>
         </div>
-        <ToolResultBody :blocks="resultBlocks" />
+        <ToolResultBody
+          :blocks="resultBlocks"
+          :is-error="result.isError"
+          :exit-code="resultExitCode"
+        />
         <p
           v-if="result.truncated"
           class="mt-1.5 text-xs text-dimmed"
@@ -210,8 +233,11 @@ import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
+import { extractExitCode, isBackgroundPendingResult } from '@renderer/utils/toolResultAttribution'
 import { resolveKleronWidget } from '@renderer/utils/kleronToolWidget'
 import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
+import { formatElapsedTimer } from '@shared/chat/liveActivity'
+import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
@@ -249,13 +275,57 @@ const hue = computed(() =>
   props.result?.isError ? 'var(--ui-error)' : toolHue(props.toolUse.toolName)
 )
 /** Text facts lead and badges trail, so the status icon lands rightmost. */
+const isPendingBackground = computed(() => isBackgroundPendingResult(props.result))
+const resultExitCode = computed(() => extractExitCode(props.result))
+
 const facts = computed(() => {
+  if (isPendingBackground.value) return []
   const all = toolFacts(props.toolUse, props.result, chatStore.modelLabel)
   return [...all.filter((f) => f.kind === 'text'), ...all.filter((f) => f.kind === 'badge')]
 })
 
-/** Still waiting on its result while the turn streams. */
-const running = computed(() => !!props.streaming && !props.result)
+/** Still waiting on its result while the turn streams or backgrounded. */
+const running = computed(() => (!!props.streaming && !props.result) || isPendingBackground.value)
+
+/** Explicit terminal badge when a backgrounded tool call reconciles to Done or Failed. */
+const terminalBadge = computed<{
+  label: string
+  color: 'success' | 'error'
+  icon: string
+} | null>(() => {
+  if (!props.result || isPendingBackground.value) return null
+  if (!props.result.taskId && props.result.durationMs === undefined) return null
+  const duration =
+    typeof props.result.durationMs === 'number' && props.result.durationMs >= 0
+      ? formatElapsedTimer(props.result.durationMs)
+      : undefined
+  if (props.result.isError) {
+    const status =
+      resultExitCode.value !== undefined ? `Failed · exit ${resultExitCode.value}` : 'Failed'
+    return {
+      label: [status, duration].filter(Boolean).join(' · '),
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    }
+  }
+  return {
+    label: ['Done', duration].filter(Boolean).join(' · '),
+    color: 'success',
+    icon: 'i-lucide-check-circle'
+  }
+})
+const runningStartedAt = ref(Date.now())
+const now = useSharedNow()
+watch(
+  running,
+  (isRunning, wasRunning) => {
+    if (isRunning && !wasRunning) runningStartedAt.value = Date.now()
+  },
+  { immediate: true }
+)
+const runningBadgeLabel = computed(
+  () => `Running · ${formatElapsedTimer(now.value - runningStartedAt.value)}`
+)
 /** Parsed lazily — only evaluated once the body is expanded and rendered. */
 const resultBlocks = computed(() =>
   props.result

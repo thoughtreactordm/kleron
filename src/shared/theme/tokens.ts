@@ -71,6 +71,11 @@ export interface TokenDescriptor {
   readonly order: number
   /** False keeps it out of the editor and out of the stability promise. */
   readonly public: boolean
+  /**
+   * A token this one takes its value from when neither the theme nor the user
+   * sets it, read after overrides — so changing the source moves both.
+   */
+  readonly follows?: string
 }
 
 /** The six semantic colour roles plus the neutral ramp everything greys against. */
@@ -463,6 +468,39 @@ function fontDescriptors(): TokenDescriptor[] {
 }
 
 /**
+ * Chat's own font faces, for message prose (`.chat-markdown`). Family only:
+ * weight and slant stay with the interface roles. Each follows its interface
+ * role until set, so a theme or override that changes the UI font still
+ * reaches chat by default.
+ */
+const CHAT_FONTS: readonly TokenDescriptor[] = [
+  {
+    id: 'type.chatHeading.family',
+    cssVar: '--kleron-type-chat-heading-family',
+    kind: 'fontFamily',
+    group: 'type',
+    label: 'Chat headings — font',
+    help: 'Headings inside chat messages. Follows Headings until set.',
+    keywords: ['font', 'family', 'typeface', 'chat', 'message', 'heading'],
+    order: 50,
+    public: true,
+    follows: 'type.heading.family'
+  },
+  {
+    id: 'type.chatBody.family',
+    cssVar: '--kleron-type-chat-body-family',
+    kind: 'fontFamily',
+    group: 'type',
+    label: 'Chat text — font',
+    help: 'The prose of chat messages. Follows General text until set.',
+    keywords: ['font', 'family', 'typeface', 'chat', 'message', 'body', 'prose'],
+    order: 51,
+    public: true,
+    follows: 'type.body.family'
+  }
+]
+
+/**
  * Every token, public and internal. Order within a group is `order`; group
  * order is `TOKEN_GROUPS`.
  */
@@ -471,6 +509,7 @@ export const TOKENS: readonly TokenDescriptor[] = [
   ...accentDescriptors(),
   ...SEMANTIC_COLORS.map((t) => ({ ...t, kind: 'color' as const, public: true })),
   ...fontDescriptors(),
+  ...CHAT_FONTS,
   ...STRUCTURAL
 ]
 

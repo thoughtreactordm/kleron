@@ -19,8 +19,9 @@ import {
 import type { SquadJobLine } from '../../../../shared/familiar/squadThread'
 import type { SpaceEntry } from '../../../../shared/spaces'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
+import { SquadAboutYou } from '../aboutYou'
 import { SquadHost } from '../SquadHost'
-import { SquadMemory } from '../SquadMemory'
+import { SquadRoster } from '../SquadRoster'
 import { SquadStore, type FamiliarDb } from '../SquadStore'
 import { ASK_LINE_COALESCE_MS, AskLineCoalescer } from '../squadThreads'
 
@@ -68,7 +69,8 @@ const SPACE_B = {
 
 function makeHost(opts?: {
   remove?: (targetName: string) => Promise<void>
-  memory?: SquadMemory
+  aboutYou?: SquadAboutYou
+  playbooks?: SquadRoster
 }): {
   host: SquadHost
   store: SquadStore
@@ -98,7 +100,8 @@ function makeHost(opts?: {
     dispatch: async () => ({ ok: false, error: 'unused' }),
     readChat: () => null,
     stopChat: () => {},
-    memory: opts?.memory,
+    aboutYou: opts?.aboutYou,
+    playbooks: opts?.playbooks,
     act: {
       post: async () => {},
       remove: async (_job, target) => {
@@ -255,38 +258,49 @@ describe('open-ask deduplication (SH8)', () => {
     expect(host.asks()).toHaveLength(1)
   })
 
-  it('deduplicates open memory asks on (op, entry.id)', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kleron-squad-mem-dedupe-'))
+  it('deduplicates open doc-edit asks on (familiar, target, op, section, content.trim())', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kleron-squad-doc-edit-dedupe-'))
     try {
-      const memory = new SquadMemory(dir)
-      const landed = await memory.apply(
-        await memory.plan({
-          op: 'add',
-          scope: 'you',
-          familiar: 'pip',
-          type: 'preference',
-          summary: 'Prefer short PR descriptions'
-        })
-      )
-      const { host } = makeHost({ memory })
+      const aboutYou = new SquadAboutYou(dir)
+      const { host } = makeHost({ aboutYou })
       const j = await host.startJob({ familiar: 'pip', spaceId: SPACE_A.id, message: 'Work' })
 
-      const first = await host.remember(j.id, { op: 'retire', id: landed.id })
-      const second = await host.remember(j.id, { op: 'retire', id: landed.id })
-      expect('asked' in first && 'asked' in second).toBe(true)
-      if ('asked' in first && 'asked' in second) {
-        expect(second.asked.id).toBe(first.asked.id)
-      }
+      const first = await host.proposeDocEdit(j.id, {
+        target: 'you',
+        op: 'append',
+        summary: 'Prefer short PR descriptions',
+        content: '- Prefer short PR descriptions'
+      })
+      const second = await host.proposeDocEdit(j.id, {
+        target: 'you',
+        op: 'append',
+        summary: 'Short PR descriptions (re-proposed)',
+        content: '  - Prefer short PR descriptions  '
+      })
+      expect(second.id).toBe(first.id)
       expect(host.asks()).toHaveLength(1)
 
-      // A different op (update vs retire) on the same id is distinct.
-      const update = await host.remember(j.id, {
-        op: 'update',
-        id: landed.id,
-        summary: 'Prefer crisp PR descriptions'
+      // Different content is distinct.
+      const distinct = await host.proposeDocEdit(j.id, {
+        target: 'you',
+        op: 'append',
+        summary: 'Prefer strict TypeScript',
+        content: '- Prefer strict TypeScript'
       })
-      expect('asked' in update).toBe(true)
+      expect(distinct.id).not.toBe(first.id)
       expect(host.asks()).toHaveLength(2)
+
+      // Group doc-edit asks by target.
+      const grouped = groupAsks(host.asks(), (r) => ({ familiar: r.familiar, ask: r.ask }))
+      expect(grouped).toHaveLength(1)
+      expect(grouped[0].kind).toBe('batch')
+      if (grouped[0].kind === 'batch') {
+        expect(grouped[0].askKind).toBe('doc-edit')
+        expect(grouped[0].subKind).toBe('you')
+        expect(batchSummary(grouped[0].askKind, grouped[0].subKind, grouped[0].items.length)).toBe(
+          'Update About you (2 edits)'
+        )
+      }
     } finally {
       await fs.rm(dir, { recursive: true, force: true })
     }

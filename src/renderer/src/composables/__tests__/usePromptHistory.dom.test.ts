@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { canCyclePromptHistory } from '../usePromptHistory'
 
 function makeTextarea(value: string, start: number, end = start): HTMLTextAreaElement {
@@ -81,6 +81,50 @@ describe('canCyclePromptHistory', () => {
     const onEmptySecond = makeTextarea(text, text.length)
     expect(canCyclePromptHistory('up', onEmptySecond, text)).toBe(false)
     expect(canCyclePromptHistory('down', onEmptySecond, text)).toBe(true)
+  })
+
+  describe('soft-wrapped lines', () => {
+    // jsdom has no layout: wrap every 10 characters, 20px per line.
+    const WRAP = 10
+    const original = Range.prototype.getClientRects
+    beforeEach(() => {
+      Range.prototype.getClientRects = function (this: Range) {
+        const top = Math.floor(this.startOffset / WRAP) * 20
+        return [{ top }] as unknown as DOMRectList
+      }
+    })
+    afterEach(() => {
+      Range.prototype.getClientRects = original
+    })
+
+    function wrapped(value: string, pos: number): HTMLTextAreaElement {
+      const el = makeTextarea(value, pos)
+      Object.defineProperty(el, 'clientWidth', { value: 200 })
+      return el
+    }
+
+    // Three visual lines: [0,10) [10,20) [20,25].
+    const text = 'aaaa bbbb cccc dddd eeeee'
+
+    it('moves the caret, not history, from anywhere past the first visual line', () => {
+      // 10 is the start of line 2 and 11..14 its first word: the head of a word
+      // must not read as the line above.
+      for (const pos of [10, 11, 14, 19, 20, 25]) {
+        expect(canCyclePromptHistory('up', wrapped(text, pos), text), `pos ${pos}`).toBe(false)
+      }
+      for (const pos of [0, 4, 9]) {
+        expect(canCyclePromptHistory('up', wrapped(text, pos), text), `pos ${pos}`).toBe(true)
+      }
+    })
+
+    it('cycles down only from the last visual line', () => {
+      for (const pos of [0, 9, 10, 19]) {
+        expect(canCyclePromptHistory('down', wrapped(text, pos), text), `pos ${pos}`).toBe(false)
+      }
+      for (const pos of [20, 22, 25]) {
+        expect(canCyclePromptHistory('down', wrapped(text, pos), text), `pos ${pos}`).toBe(true)
+      }
+    })
   })
 
   it('falls back to newline check when target is not a textarea', () => {

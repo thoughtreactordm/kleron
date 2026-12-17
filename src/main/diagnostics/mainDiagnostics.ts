@@ -163,6 +163,7 @@ export function installMainDiagnostics(): void {
     msg: 'diagnostics log opened',
     data: {
       pid: process.pid,
+      uptimeMs: Math.round(process.uptime() * 1000),
       packaged: app.isPackaged,
       version: app.getVersion(),
       electron: process.versions.electron,

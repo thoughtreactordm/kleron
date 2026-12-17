@@ -18,6 +18,7 @@ import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
+import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
@@ -104,6 +105,30 @@ export type ChatDensity = (typeof CHAT_DENSITIES)[number]
  * - `always` — cards stay expanded both while running and after completion
  */
 export type ChatToolAutoExpandMode = 'active-only' | 'always' | 'never'
+
+/**
+ * What the Chat Rolodex (the quick-jump strip on a chat's right edge) can mark.
+ * Each kind has its own `chat.rolodex.marks.<kind>` size setting.
+ */
+export const CHAT_ROLODEX_KINDS = [
+  'user',
+  'reply',
+  'tools',
+  'error',
+  'plan',
+  'question',
+  'diff',
+  'artifact',
+  'image'
+] as const
+export type ChatRolodexKind = (typeof CHAT_ROLODEX_KINDS)[number]
+
+/**
+ * How a Rolodex mark shows: `off` hides it; small/medium/large set the dot's
+ * size and priority. When the strip is crowded, small marks drop first.
+ */
+export const CHAT_ROLODEX_SIZES = ['off', 'small', 'medium', 'large'] as const
+export type ChatRolodexSize = (typeof CHAT_ROLODEX_SIZES)[number]
 
 /**
  * Default working directory a new chat conversation or terminal pins to.
@@ -301,7 +326,9 @@ export interface SettingsSchema {
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
-  'theme.colorSource': 'kleron' | 'noctalia'
+  'theme.colorSource': ThemeColorSource
+  /** Seed the primary color from the operating system's accent color. */
+  'theme.systemAccent': boolean
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
@@ -457,8 +484,22 @@ export interface SettingsSchema {
   'chat.tools.autoExpandMode': ChatToolAutoExpandMode
   /** Most recent tool calls shown per message round; earlier ones fold behind a toggle (Kleron calls never fold) */
   'chat.tools.maxVisibleCalls': number
+  /** Show the Chat Rolodex: a strip of jump-to dots on the chat's right edge */
+  'chat.rolodex.enabled': boolean
+  /** Rolodex mark size per content kind (off hides the kind) */
+  'chat.rolodex.marks.user': ChatRolodexSize
+  'chat.rolodex.marks.reply': ChatRolodexSize
+  'chat.rolodex.marks.tools': ChatRolodexSize
+  'chat.rolodex.marks.error': ChatRolodexSize
+  'chat.rolodex.marks.plan': ChatRolodexSize
+  'chat.rolodex.marks.question': ChatRolodexSize
+  'chat.rolodex.marks.diff': ChatRolodexSize
+  'chat.rolodex.marks.artifact': ChatRolodexSize
+  'chat.rolodex.marks.image': ChatRolodexSize
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean
+  /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
+  'chat.showGroupIconOnTabs': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
@@ -533,8 +574,14 @@ export interface SettingsSchema {
   'agents.delegator.enabled': boolean
   /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
   'agents.delegator.defaultDelegate': string
-  /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
+  /** How hard to steer orchestrators (Claude, Antigravity, Kiro) toward the delegate tools */
   'agents.delegator.assertiveness': DelegatorAssertiveness
+  /**
+   * Optional wiki document name (e.g. "delegation-playbook") containing local
+   * delegation rules. When set and present in the project wiki (and wiki is
+   * enabled), Kleron steers orchestrators to read it before delegating.
+   */
+  'agents.delegator.playbookWikiDoc': string
   /** What the user's Stop does to the conversation's running and queued delegate jobs */
   'agents.delegator.onStop': DelegateStopPolicy
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
@@ -693,6 +740,16 @@ export interface SettingsSchema {
    */
   'dependencies.gatingEnabled': boolean
 
+  // Model picker preferences (WS58)
+  /** Ordered list of composite agent/model IDs starred in the model picker */
+  'models.favorites': string[]
+  /** MRU list of recently selected agent/model IDs (max 5 persisted) */
+  'models.recent': string[]
+  /** Custom brand key order for the model picker rail */
+  'models.brandOrder': string[]
+  /** Brand keys hidden from the model picker rail and default search */
+  'models.hiddenBrands': string[]
+
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string
@@ -733,6 +790,18 @@ export interface SettingsSchema {
   /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
   /**
+   * Suspend the turn inactivity timeout while an Antigravity tool call or
+   * background task is actively running, so long builds/scans/subagents are
+   * not cancelled mid-flight.
+   */
+  'antigravity.suspendTimeoutDuringTools': boolean
+  /**
+   * Cap (MB) on any Antigravity background task log (`task-*.log`) before Kleron
+   * cancels the turn to guard against Antigravity's log-rewrite SSD wear bug.
+   * 0 disables the check.
+   */
+  'antigravity.taskLogMaxMb': number
+  /**
    * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
    * already has (a subscription: chat only), a Gemini API key, or Vertex
    * (Application Default Credentials). Only the last two run delegates.
@@ -747,6 +816,19 @@ export interface SettingsSchema {
   'kiro.turnTimeoutMs': number
   /** Minutes a Kiro conversation's ACP process may sit idle before it is reaped (resumed on the next send). */
   'kiro.idleTimeoutMinutes': number
+  /**
+   * Stall watchdog (ms) for a Muse ACP prompt that never settles while the
+   * process stays alive. The turn is cancelled and surfaced as an error.
+   */
+  'muse.turnTimeoutMs': number
+  /**
+   * Suspend the turn inactivity timeout while a Muse tool call is running,
+   * so a long shell command, build or test run is not cancelled at the
+   * timeout just because the agent sends nothing until the tool returns.
+   */
+  'muse.suspendTimeoutDuringTools': boolean
+  /** Minutes a Muse conversation's ACP process may sit idle before it is reaped (resumed on the next send). */
+  'muse.idleTimeoutMinutes': number
   /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.

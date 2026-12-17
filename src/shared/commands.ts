@@ -438,6 +438,12 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-text-search'
   },
   {
+    id: 'explorer:replace-in-files',
+    label: 'Explorer: Replace in Files',
+    category: 'Panels',
+    icon: 'i-lucide-replace-all'
+  },
+  {
     id: 'explorer:reveal-active',
     label: 'Explorer: Reveal Active File',
     category: 'Panels',
@@ -580,6 +586,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-bot'
   },
   {
+    id: 'chat:attach',
+    label: 'Chat: Attach File, Doc, Artifact or Card…',
+    category: 'Chat',
+    icon: 'i-lucide-plus'
+  },
+  {
     id: 'chat:effort-increase',
     label: 'Chat: Increase Effort',
     category: 'Chat',
@@ -652,6 +664,24 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-chevron-up'
   },
   {
+    id: 'chat:rolodex-toggle',
+    label: 'Chat: Toggle Rolodex',
+    category: 'Chat',
+    icon: 'i-lucide-gallery-vertical-end'
+  },
+  {
+    id: 'chat:rolodex-next',
+    label: 'Chat: Jump to Next Rolodex Mark',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-down'
+  },
+  {
+    id: 'chat:rolodex-previous',
+    label: 'Chat: Jump to Previous Rolodex Mark',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-up'
+  },
+  {
     id: 'chat:stop-turn',
     label: 'Chat: Stop Current Turn',
     category: 'Chat',
@@ -686,6 +716,24 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Toggle Subagent Drawer',
     category: 'Chat',
     icon: 'i-lucide-panel-bottom'
+  },
+  {
+    id: 'chat:new-group',
+    label: 'Chat: New Group',
+    category: 'Chat',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'chat:open-group',
+    label: 'Chat: Open Group…',
+    category: 'Chat',
+    icon: 'i-lucide-folder-open'
+  },
+  {
+    id: 'chat:toggle-sidebar',
+    label: 'Chat: Toggle Chat Sidebar',
+    category: 'Chat',
+    icon: 'i-lucide-panel-left'
   }
 ]
 
@@ -997,6 +1045,12 @@ const WIKI_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-search'
   },
   {
+    id: 'wiki:open-scope-deck',
+    label: 'Open Wiki Scope Deck',
+    category: 'Wiki',
+    icon: 'i-lucide-compass'
+  },
+  {
     id: 'palette:wiki',
     label: 'Go to Wiki Doc…',
     category: 'Wiki',
@@ -1113,6 +1167,24 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-x'
   },
   {
+    id: 'artifact:open-scope-deck',
+    label: 'Open Artifacts Scope Deck',
+    category: 'Artifacts',
+    icon: 'i-lucide-compass'
+  },
+  {
+    id: 'editor:open-scope-deck',
+    label: 'Open Editor Scope Deck',
+    category: 'Editor',
+    icon: 'i-lucide-compass'
+  },
+  {
+    id: 'media:open-scope-deck',
+    label: 'Open Media Scope Deck',
+    category: 'Panels',
+    icon: 'i-lucide-compass'
+  },
+  {
     id: 'palette:artifact',
     label: 'Go to Artifact…',
     category: 'Artifacts',
@@ -1226,6 +1298,18 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
     icon: 'i-lucide-download'
+  },
+  {
+    id: 'models:manage-visible-brands',
+    label: 'Models: Manage Visible Brands',
+    category: 'Agent',
+    icon: 'i-lucide-sliders-horizontal'
+  },
+  {
+    id: 'models:clear-recent',
+    label: 'Models: Clear Recent Models',
+    category: 'Agent',
+    icon: 'i-lucide-history'
   }
 ]
 
@@ -1271,7 +1355,7 @@ const WIDGET_SEEDS: CommandSeed[] = [
 const APPEARANCE_SEEDS: CommandSeed[] = [
   {
     id: 'settings:open-noctalia',
-    label: 'Settings: Noctalia Theme Sync',
+    label: 'Settings: Desktop Color Sync (Noctalia, matugen, KDE, Omarchy)',
     category: 'General',
     icon: 'i-lucide-palette'
   },
@@ -1298,6 +1382,12 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     label: 'Appearance: Toggle Light/Dark',
     category: 'General',
     icon: 'i-lucide-sun-moon'
+  },
+  {
+    id: 'theme:toggle-system-accent',
+    label: 'Theme: Toggle System Accent Color',
+    category: 'General',
+    icon: 'i-lucide-droplet'
   },
   ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
     id: themeCommandId(theme.id),
@@ -1520,6 +1610,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
+  'artifact:open-scope-deck': 'artifacts.openScopeDeck',
+  'editor:open-scope-deck': 'editor.openScopeDeck',
+  'media:open-scope-deck': 'media.openScopeDeck',
+  'wiki:open-scope-deck': 'wiki.openScopeDeck',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',
@@ -1560,6 +1654,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-deny': 'chat.permission.deny',
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
   'chat:select-agent': 'chat.agent.select',
+  'chat:attach': 'chat.attach',
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
   'chat:toggle-fafo': 'chat.fafo.toggle',
@@ -1569,6 +1664,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:rolodex-next': 'chat.rolodex.next',
+  'chat:rolodex-previous': 'chat.rolodex.previous',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

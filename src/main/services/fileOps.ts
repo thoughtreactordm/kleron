@@ -9,6 +9,7 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
+import { FOLDER_NOT_FILE_REASON } from '../../shared/fileOps'
 import type {
   FileCollisionPolicy,
   FileTransferOptions,
@@ -85,7 +86,7 @@ export function describeFsError(
     case 'ENOENT':
       return new Error(`"${name}" or its folder no longer exists. Refresh ${view} and retry.`)
     case 'EISDIR':
-      return new Error(`"${name}" is a folder, not a file. Pick a file instead.`)
+      return new Error(`"${name}" ${FOLDER_NOT_FILE_REASON} Pick a file instead.`)
     default:
       return err instanceof Error ? err : new Error(String(err))
   }

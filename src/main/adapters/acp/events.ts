@@ -19,13 +19,16 @@
  * Deliberately ignored, counted for the turn-end debug log:
  * - `plan`: ACP chats take Kleron's checklist from the MCP task tools; a
  *   second one from ACP plans would compete with it.
- * - `user_message_chunk` (Kleron already has the user's message),
- *   `available_commands_update`, the informational `session_info_update`
- *   kinds, and anything newer than this mapping. Never fatal.
+ * - `user_message_chunk` (Kleron already has the user's message), the
+ *   informational `session_info_update` kinds, and anything newer than
+ *   this mapping. Never fatal.
+ * - `available_commands_update`: recorded on {@link AcpEventState.availableCommands}
+ *   (latest wins) and emitted to the renderer as `agent:commands`.
  */
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
+  AvailableCommand,
   SessionConfigOption,
   SessionNotification,
   ToolCallContent,
@@ -35,6 +38,7 @@ import type {
 import {
   clipToolResult,
   type AgentConfigOption,
+  type BackgroundTask,
   type StreamEvent,
   type UsageSource
 } from '../../../shared/streamEvents'
@@ -87,6 +91,22 @@ export interface AcpToolCall {
   announced: boolean
   /** The tool-result event went out. */
   settled: boolean
+  /**
+   * Set by the dialect for a call that keeps running after its launching
+   * turn ends (Muse `workflow`, a background shell). Turn-end settling
+   * preserves it unsettled instead of error-closing it (WS31-13).
+   */
+  background?: boolean
+  /**
+   * Dialect-stamped live-task identity for a background-marked call
+   * (WS31-11): when the dialect's `patchToolCall` recognizes out-of-band
+   * work it sets these, and the shared layer emits the `agent:task-*`
+   * lifecycle (started/updated/terminal) around the call's own events.
+   * The label may evolve as progress arrives; the id is stable.
+   */
+  backgroundTaskId?: string
+  backgroundTaskType?: string
+  backgroundLabel?: string
 }
 
 export interface AcpEventState {
@@ -94,10 +114,21 @@ export interface AcpEventState {
   tools: Map<string, AcpToolCall>
   /** Ignored update kinds this turn, for the turn-end debug log. */
   ignored: Map<string, number>
+  /**
+   * Latest `available_commands_update` list, also emitted to the renderer as
+   * `agent:commands`. Latest update wins.
+   */
+  availableCommands: AvailableCommand[]
   /** `turn_completion` updates seen this session. */
   turnsCompleted: number
   /** Credits billed this session, summed from `turn_completion`. */
   creditsUsed: number
+  /**
+   * Live background tasks by callId (WS31-11): the started/updated state
+   * already emitted, so updates fire only on label change and the original
+   * `startedAt` survives across turns (preserved calls outlive them).
+   */
+  backgroundTasks: Map<string, { id: string; label: string; startedAt: number }>
 }
 
 /** Fallback MCP tool result when an ACP agent omits output on a completed MCP call. */
@@ -125,7 +156,14 @@ export interface AcpEventContext {
 }
 
 export function createAcpEventState(): AcpEventState {
-  return { tools: new Map(), ignored: new Map(), turnsCompleted: 0, creditsUsed: 0 }
+  return {
+    tools: new Map(),
+    ignored: new Map(),
+    availableCommands: [],
+    turnsCompleted: 0,
+    creditsUsed: 0,
+    backgroundTasks: new Map()
+  }
 }
 
 export function normalizeAcpUpdate(
@@ -155,6 +193,22 @@ export function normalizeAcpUpdate(
       return infoEvents(update, state, ctx)
     case 'usage_update':
       return usageEvents(update, ctx)
+    case 'available_commands_update':
+      // Recorded on state (latest wins) and surfaced to the composer as an
+      // `agent:commands` event; an empty update clears the menu. Name,
+      // description, and `input.hint` cross verbatim.
+      state.availableCommands = update.availableCommands
+      return [
+        {
+          type: 'agent:commands',
+          message: '',
+          commands: update.availableCommands.map((command) => ({
+            name: command.name,
+            description: command.description,
+            ...(command.input?.hint ? { hint: command.input.hint } : {})
+          }))
+        }
+      ]
     case 'config_option_update':
       return [configEvent(update.configOptions)]
     case 'current_mode_update':
@@ -171,12 +225,31 @@ export function normalizeAcpUpdate(
 }
 
 /**
- * End of turn: any tool call that was shown but never reported back gets an
- * error result so its card stops spinning, and the tool map is cleared.
+ * A call the dialect marked {@link AcpToolCall.background} that was shown,
+ * has not settled, and is preserved across the turn boundary (WS31-13): its
+ * card stays pending in the launching message while the work runs
+ * out-of-band, and the late terminal update merges into the real result.
+ */
+export function isLiveBackgroundCall(call: AcpToolCall): boolean {
+  return call.background === true && call.announced && !call.settled
+}
+
+/**
+ * End of turn: any tool call that was shown but never reported back gets a
+ * closing result so its card stops spinning, and leaves the tool map.
+ * A {@link isLiveBackgroundCall} is the exception (WS31-13, option A —
+ * preserve across turns): it stays in the map with no result yet, because
+ * its terminal update arrives out-of-turn over ACP and merges into the
+ * real result, which the renderer appends into the launching message by
+ * callId. The interim "still running" informational result was true at
+ * launch and false forever after. If the session/link dies first,
+ * {@link abandonAcpBackgroundCalls} closes preserved calls as abandoned.
  */
 export function settleAcpTurn(state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
   const out: AcpEvent[] = []
-  for (const call of state.tools.values()) {
+  for (const call of [...state.tools.values()]) {
+    if (isLiveBackgroundCall(call)) continue
+    state.tools.delete(call.callId)
     if (!call.announced || call.settled) continue
     const content = `${ctx.dialect.agentName} ended the turn before this tool call finished.`
     out.push({
@@ -187,7 +260,37 @@ export function settleAcpTurn(state: AcpEventState, ctx: AcpEventContext): AcpEv
       isError: true
     })
   }
-  state.tools.clear()
+  return out
+}
+
+/**
+ * Session/link going away with background work still preserved (WS31-13):
+ * close each preserved card as abandoned — a non-error informational
+ * result, never a failure and never an eternal spinner. Idempotent: the
+ * preserved calls leave the map, so a second pass emits nothing.
+ */
+export function abandonAcpBackgroundCalls(state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
+  const out: AcpEvent[] = []
+  for (const call of [...state.tools.values()]) {
+    if (!isLiveBackgroundCall(call)) continue
+    state.tools.delete(call.callId)
+    const tracked = state.backgroundTasks.get(call.callId)
+    if (tracked) {
+      state.backgroundTasks.delete(call.callId)
+      const task = backgroundTaskPayload(call, tracked.startedAt, 'abandoned', Date.now())
+      out.push({ type: 'agent:task-updated', message: task.label, backgroundTask: task })
+    }
+    const content =
+      `${ctx.dialect.agentName} session ended before this background work finished; ` +
+      'its outcome is unknown.'
+    out.push({
+      type: 'agent:tool-result',
+      message: `Result: ${content}`,
+      callId: call.callId,
+      content,
+      isError: false
+    })
+  }
   return out
 }
 
@@ -206,8 +309,73 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
     call.announced = true
   }
   if (call.announced && !call.settled && terminal) {
-    out.push(toolResultEvent(call, ctx))
+    out.push(toolResultEvent(call, ctx, state.backgroundTasks.get(call.callId)))
     call.settled = true
+  }
+  out.push(...backgroundTaskEvents(state, call, terminal))
+  return out
+}
+
+/** The live-task payload for a dialect-stamped background call (WS31-11). */
+function backgroundTaskPayload(
+  call: AcpToolCall,
+  startedAt: number,
+  status: BackgroundTask['status'],
+  finishedAt?: number
+): BackgroundTask {
+  return {
+    id: call.backgroundTaskId as string,
+    toolUseId: call.callId,
+    ...(call.backgroundTaskType ? { taskType: call.backgroundTaskType } : {}),
+    label: call.backgroundLabel ?? call.title ?? call.callId,
+    startedAt,
+    status,
+    ...(finishedAt !== undefined ? { finishedAt } : {})
+  }
+}
+
+/**
+ * `agent:task-*` lifecycle for a dialect-stamped background call (WS31-11),
+ * following the agy precedent: started on announcement, updated when the
+ * dialect's label (its progress summary) changes, terminal done/failed
+ * with the call. A call that settles in the same update it announces emits
+ * started then terminal, in order.
+ */
+function backgroundTaskEvents(
+  state: AcpEventState,
+  call: AcpToolCall,
+  terminal: boolean
+): AcpEvent[] {
+  if (!call.backgroundTaskId || !call.announced) return []
+  const label = call.backgroundLabel ?? call.title ?? call.callId
+  const tracked = state.backgroundTasks.get(call.callId)
+  const out: AcpEvent[] = []
+  if (terminal) {
+    const finishedAt = Date.now()
+    const startedAt = tracked?.startedAt ?? finishedAt
+    if (!tracked) {
+      const task = backgroundTaskPayload(call, startedAt, 'running')
+      out.push({ type: 'agent:task-started', message: task.label, backgroundTask: task })
+    }
+    const done = backgroundTaskPayload(
+      call,
+      startedAt,
+      call.status === 'failed' ? 'failed' : 'done',
+      finishedAt
+    )
+    out.push({ type: 'agent:task-done', message: done.label, backgroundTask: done })
+    state.backgroundTasks.delete(call.callId)
+    return out
+  }
+  if (!tracked) {
+    const startedAt = Date.now()
+    state.backgroundTasks.set(call.callId, { id: call.backgroundTaskId, label, startedAt })
+    const task = backgroundTaskPayload(call, startedAt, 'running')
+    out.push({ type: 'agent:task-started', message: task.label, backgroundTask: task })
+  } else if (tracked.label !== label) {
+    tracked.label = label
+    const task = backgroundTaskPayload(call, tracked.startedAt, 'running')
+    out.push({ type: 'agent:task-updated', message: task.label, backgroundTask: task })
   }
   return out
 }
@@ -389,13 +557,22 @@ function editEvent(
   return { type: 'agent:file-edit', toolName, message: `${toolName}: ${path}`, toolInput }
 }
 
-function toolResultEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
+function toolResultEvent(
+  call: AcpToolCall,
+  ctx: AcpEventContext,
+  tracked?: { id: string; label: string; startedAt: number }
+): AcpEvent {
   const output = record(call.rawOutput)
   const code = output.exitCode ?? output.exit_code
-  const exitCode = typeof code === 'number' ? code : undefined
-  let isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   const raw = resultText(call, output)
   const cleaned = raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
+  let exitCode: number | undefined = typeof code === 'number' ? code : undefined
+  if (exitCode === undefined && cleaned) {
+    const m =
+      /(?:command )?exited with code (\d+)/i.exec(cleaned) ?? /^Exit code (\d+)\s*$/m.exec(cleaned)
+    if (m) exitCode = Number(m[1])
+  }
+  let isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   let clipped: { content: string; truncated?: true }
   if (
     !cleaned &&
@@ -409,21 +586,28 @@ function toolResultEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
       if (fallback.isError) isError = true
       clipped = fallback.truncated
         ? { content: fallback.content, truncated: true }
-        : clipToolResult(fallback.content)
+        : clipToolResult(fallback.content, { preferTail: isError })
     } else {
-      clipped = clipToolResult('')
+      clipped = clipToolResult('', { preferTail: isError })
     }
   } else {
     const text = cleaned || (call.status === 'failed' ? 'Tool call failed.' : '')
-    clipped = clipToolResult(text)
+    clipped = clipToolResult(text, { preferTail: isError })
   }
+  const taskId = tracked?.id ?? call.backgroundTaskId
+  const durationMs = tracked ? Math.max(0, Date.now() - tracked.startedAt) : undefined
+  const sourceSummary =
+    call.background || taskId ? (call.backgroundLabel ?? call.summary ?? call.title) : undefined
   return {
     type: 'agent:tool-result',
     message: `Result: ${clip(clipped.content, 100)}`,
     callId: call.callId,
     ...clipped,
     isError,
-    ...(exitCode !== undefined && { exitCode })
+    ...(exitCode !== undefined && { exitCode }),
+    ...(taskId && { taskId }),
+    ...(sourceSummary && { sourceSummary }),
+    ...(durationMs !== undefined && { durationMs })
   }
 }
 
@@ -608,13 +792,30 @@ function withoutMeta(input: Record<string, unknown>): Record<string, unknown> {
 }
 
 function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
+  return asRecord(value) ?? {}
 }
 
 function str(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * Undefined-returning record narrow (WS31-16): dialect callers that must
+ * tell "absent" from "empty" — `??` fallback chains, presence guards like
+ * the workflow `_meta` check — use this instead of the `{}`-returning
+ * internal `record` above. Semantics audited at the museChat call sites
+ * (shellEnvelope, rawInput fallback, workflow meta, permission command):
+ * every one is load-bearing, so both variants stay, named by behavior.
+ */
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+/** Non-empty-string narrow: `''` counts as absent (fallback semantics). */
+export function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
 function clip(text: string, max: number): string {

@@ -12,7 +12,9 @@ const h = vi.hoisted(() => ({
     push: vi.fn(),
     diffSummary: vi.fn(),
     diff: vi.fn()
-  }
+  },
+  simpleGit: vi.fn(),
+  env: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -21,7 +23,17 @@ vi.mock('electron', () => ({
   }
 }))
 // The handlers run the real git/gitService operations against this fake repo.
-vi.mock('simple-git', () => ({ simpleGit: () => h.git }))
+vi.mock('simple-git', () => ({
+  simpleGit: (...args: unknown[]) => {
+    h.simpleGit(...args)
+    return {
+      env: (env: NodeJS.ProcessEnv) => {
+        h.env(env)
+        return h.git
+      }
+    }
+  }
+}))
 vi.mock('../../services/projectState', () => ({
   getActiveRepoPath: () => '/repo'
 }))
@@ -32,6 +44,7 @@ vi.mock('../../git/repoHealth', () => ({
 
 import { BINARY_SNIFF_BYTES, MAX_REVIEW_FILE_BYTES } from '../../../shared/fileOps'
 import { registerGitHandlers } from '../gitHandlers'
+import { createGit } from '../../git/gitService'
 
 const invoke = <T = unknown>(channel: string, payload?: unknown): Promise<T> =>
   h.handlers.get(channel)!({}, payload) as Promise<T>
@@ -41,6 +54,29 @@ describe('registerGitHandlers review fixes', () => {
     h.handlers.clear()
     vi.clearAllMocks()
     registerGitHandlers()
+  })
+
+  // A terminal `git pull` must not lose the index.lock race to the panel's
+  // status polling, so Kleron's git never takes the optional lock, while
+  // stripping ambient guarded env vars that simple-git rejects when passed via .env().
+  it('runs git with optional locks off and strips guarded ambient env vars', () => {
+    vi.stubEnv('EDITOR', 'vim')
+    vi.stubEnv('GIT_EDITOR', 'nano')
+    try {
+      createGit('/repo')
+      expect(h.simpleGit).toHaveBeenCalledWith(
+        '/repo',
+        expect.objectContaining({
+          allowEnvironment: ['GIT_OPTIONAL_LOCKS']
+        })
+      )
+      const passedEnv = h.env.mock.calls[0][0] as NodeJS.ProcessEnv
+      expect(passedEnv.GIT_OPTIONAL_LOCKS).toBe('0')
+      expect(passedEnv.EDITOR).toBeUndefined()
+      expect(passedEnv.GIT_EDITOR).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   describe('git:fileStatuses', () => {

@@ -256,9 +256,33 @@
               </div>
             </template>
           </InventoryList>
-
-          <SquadMemoryList v-show="vis('squad.memory')" />
         </fieldset>
+
+        <UCard
+          v-show="vis('squad.aboutYou')"
+          variant="subtle"
+          data-testid="settings-about-you-card"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div class="min-w-0 flex-1 space-y-1">
+              <p class="type-item-title">About you</p>
+              <p class="type-supporting text-muted">
+                Shared preferences every Familiar reads. Individual rules live in each Familiar's
+                playbook; living docs live in its Library.
+              </p>
+            </div>
+            <UButton
+              icon="i-lucide-file-pen-line"
+              label="Edit you.md"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              class="shrink-0"
+              :loading="openingAboutYou"
+              @click="openAboutYou"
+            />
+          </div>
+        </UCard>
       </div>
       <SquadActivateModal v-model:open="activateOpen" />
     </template>
@@ -337,9 +361,11 @@ import {
 } from '@renderer/composables/useFamiliarConnector'
 import type { InventoryGroup } from '@renderer/composables/useInventoryList'
 import { squadLook } from '@renderer/composables/useSquadCard'
+import { useOpenSquadFile } from '@renderer/composables/useFamiliarControls'
 import { FAMILIAR_PAGE_FIELDS } from '@renderer/composables/useSquadRoster'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
 import FamiliarAvatar from '../panels/familiar/avatar/FamiliarAvatar.vue'
@@ -347,7 +373,6 @@ import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
-import SquadMemoryList from './SquadMemoryList.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
 import SquadFamiliarPage from './SquadFamiliarPage.vue'
@@ -359,6 +384,21 @@ const props = defineProps<{
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const { getAgentById } = useAgentConfig()
+const openSquadFile = useOpenSquadFile()
+const openingAboutYou = ref(false)
+
+async function openAboutYou(): Promise<void> {
+  if (openingAboutYou.value) return
+  openingAboutYou.value = true
+  try {
+    const file = await window.api.squadAboutYouFile()
+    await openSquadFile(file)
+  } catch (error) {
+    notifyError({ title: "Couldn't open you.md", error })
+  } finally {
+    openingAboutYou.value = false
+  }
+}
 
 const EFFORT_DEFAULT = '__default__'
 const EFFORT_LABELS: Record<ReasoningEffort, string> = {

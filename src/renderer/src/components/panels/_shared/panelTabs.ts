@@ -34,22 +34,24 @@ export const PANEL_TABS_UI = {
   indicator: 'hidden',
   trigger: [
     'max-w-48 rounded-t-(--kleron-tab-radius) rounded-b-none border border-b-0 border-transparent',
-    'data-[state=active]:bg-default data-[state=active]:border-default',
+    // No colour fade into the active state: the flares appear at full strength,
+    // so a fading background would flash the strip line through the tab's foot.
+    'data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:transition-none',
     // Cover the list/strip's 1px bottom border under the active tab without
     // changing trigger height (which would shift centred labels on switch).
-    // Two stacked 1px shadows stay strictly within 1 CSS px at >=100% zoom
-    // while compounding subpixel alpha to ~99% at <100% zoom where the border
-    // floors to one full device pixel.
-    'data-[state=active]:shadow-[0_1px_0_var(--ui-bg),0_1px_0_var(--ui-bg)]',
-    // Flares: a square of side r + min(r, 1px) on each bottom corner, outside
-    // the tab and over its 1px side border. A scoop corner turns it into a
-    // concave fillet whose border runs from the tab side down into the line.
-    // With `border-b-0` on every trigger, only the strip's single 1px bottom
-    // border sits below the padding box, so `-bottom-px` lands on the line
-    // without double-border drift at fractional zooms.
+    // The shadow is one hairline (`--kleron-hairline`, one rendered border):
+    // a literal 1px is 1.25 device px at 125% and spills past the 1-device-px
+    // line. Stacked twice so subpixel alpha still compounds to opaque.
+    'data-[state=active]:shadow-[0_var(--kleron-hairline)_0_var(--ui-bg),0_var(--kleron-hairline)_0_var(--ui-bg)]',
+    // Flares: a square of side r + min(r, hairline) on each bottom corner,
+    // outside the tab and over its 1px side border. A scoop corner turns it
+    // into a concave fillet whose border runs from the tab side down into the
+    // line. With `border-b-0` on every trigger, only the strip's single bottom
+    // border sits below the padding box, so dropping one hairline lands on the
+    // line without drift at fractional scales.
     "data-[state=active]:before:content-[''] data-[state=active]:after:content-['']",
     'data-[state=active]:before:absolute data-[state=active]:after:absolute',
-    'data-[state=active]:before:-bottom-px data-[state=active]:after:-bottom-px',
+    'data-[state=active]:before:bottom-[calc(-1*var(--kleron-hairline))] data-[state=active]:after:bottom-[calc(-1*var(--kleron-hairline))]',
     'data-[state=active]:before:right-full data-[state=active]:after:left-full',
     'data-[state=active]:before:size-(--kleron-flare-size) data-[state=active]:after:size-(--kleron-flare-size)',
     'data-[state=active]:before:bg-default data-[state=active]:after:bg-default',

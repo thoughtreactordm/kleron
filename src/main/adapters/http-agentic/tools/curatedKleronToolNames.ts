@@ -26,11 +26,15 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_spaces_list',
   'kleron_space_dispatch',
   'kleron_space_result',
-  // Squad jobs only (gateSquadJob): hand-backs, hand-off cards for another domain, memory.
+  // Squad jobs & threads: hand-backs, hand-off cards, and playbook / you.md edit proposals.
   'kleron_squad_ask',
   'kleron_squad_file_card',
-  'kleron_squad_remember',
-  'kleron_squad_recall',
+  'kleron_squad_propose_edit',
+  // Familiar Library (FP4, gateSquadLibrary).
+  'kleron_familiar_library_list',
+  'kleron_familiar_library_save',
+  'kleron_familiar_library_claim',
+  'kleron_familiar_library_remove',
   // A Familiar's thread starts its jobs; a Hub chat passes messages to the squad (WS37-8).
   'kleron_squad_start_job',
   'kleron_squad_message',
@@ -45,6 +49,10 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // Chat history FTS. Text-only and cheap — it returns snippets, not whole
   // messages, unless the caller opts in.
   'kleron_chat_search',
+  // Auto-allowed self-grouping tools (WS57-3): lightweight text-only org tools.
+  'kleron_chat_group_list',
+  'kleron_chat_group_create',
+  'kleron_chat_group_assign',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
   // Preview observe loop (WS18) — text-legible; screenshot is vision-curated

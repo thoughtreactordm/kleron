@@ -76,7 +76,7 @@
         v-model="draft"
         autofocus
         :aria-label="`Feedback for ${familiar.name}`"
-        :placeholder="`Tell ${familiar.name} what to remember or do differently…`"
+        :placeholder="`Tell ${familiar.name} what to do differently or add to its playbook…`"
         size="xs"
         class="flex-1"
         @keydown.escape="toggleTeach"

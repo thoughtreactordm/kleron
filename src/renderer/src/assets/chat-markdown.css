@@ -11,8 +11,9 @@
 
 /* ─── Base ───────────────────────────────────────────────────────────────── */
 .chat-markdown {
+  font-family: var(--kleron-type-chat-body-family);
   font-size: 1rem;
-  line-height: 1.65;
+  line-height: var(--chat-leading, 1.65);
   color: var(--ui-text-muted);
 }
 
@@ -23,8 +24,9 @@
  */
 .chat-markdown.chat-markdown-compact {
   --chat-space: 1;
+  --chat-leading: 1.5;
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: var(--chat-leading);
   color: var(--ui-text);
 }
 
@@ -101,7 +103,7 @@
 }
 
 .chat-markdown kbd {
-  font-family: 'Space Mono', monospace;
+  font-family: var(--kleron-type-mono-family);
   font-size: 0.85em;
   padding: 0.1em 0.45em;
   border: 1px solid var(--ui-border);
@@ -151,7 +153,7 @@
   border-radius: var(--ui-radius);
   padding: 0.15em 0.4em;
   font-weight: 500;
-  font-family: 'Space Mono', monospace;
+  font-family: var(--kleron-type-mono-family);
   font-size: 0.9em;
   word-break: break-word;
 }
@@ -163,8 +165,8 @@
   overflow-x: auto;
   margin: calc(1em * var(--chat-space, 1)) 0;
   font-size: 0.95rem;
-  line-height: 1.55;
-  font-family: 'Space Mono', monospace;
+  line-height: calc(var(--chat-leading, 1.65) - 0.1);
+  font-family: var(--kleron-type-mono-family);
 }
 
 /* Reset inline-code styles when nested inside <pre> so they don't double up */
@@ -174,6 +176,21 @@
   border-radius: 0;
   font-weight: inherit;
   font-size: inherit;
+}
+
+.chat-markdown pre[data-lang="markdown"],
+.chat-markdown pre[data-lang="md"] {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+}
+
+.chat-markdown pre[data-lang="markdown"] code,
+.chat-markdown pre[data-lang="md"] code,
+.chat-markdown pre[data-lang="markdown"] .line,
+.chat-markdown pre[data-lang="md"] .line {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 /* Inline code inside headings inherits heading size */
@@ -199,6 +216,7 @@
 .chat-markdown h5,
 .chat-markdown h6 {
   margin: calc(1.5em * var(--chat-space, 1)) 0 calc(0.5em * var(--chat-space, 1));
+  font-family: var(--kleron-type-chat-heading-family);
   font-weight: 700;
   color: var(--ui-text-highlighted);
   line-height: 1.25;
@@ -267,7 +285,7 @@
 
 .chat-markdown ol > li::marker {
   color: var(--ui-text-muted);
-  font-family: 'Space Mono', monospace;
+  font-family: var(--kleron-type-mono-family);
 }
 
 /* Nested lists: tighten spacing inside parent <li> */
@@ -359,7 +377,7 @@
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.9rem;
-  line-height: 1.5;
+  line-height: calc(var(--chat-leading, 1.65) - 0.15);
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 1.5);
   overflow: hidden;
@@ -572,7 +590,7 @@
   gap: 0.2em;
   padding: 0.1em 0.5em;
   border-radius: 4px;
-  font-family: 'Space Mono', monospace;
+  font-family: var(--kleron-type-mono-family);
   font-size: 0.85em;
   font-weight: 500;
   line-height: 1.5;
@@ -678,17 +696,68 @@
   }
 }
 
-/* ─── Chat density spacing scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ── */
+/* Arrival highlight for a revealed message or segment (Chat Rolodex, chat
+   search): a wash in `--chat-reveal-tone` (primary unless the Rolodex passes
+   its dot's colour) that reaches past the target's edges, so the content sits
+   inset in it, with a hairline edge. The wash is the background plus a
+   same-colour shadow spread, so nothing reflows. The fade in, hold and fade
+   out run from useChatScroll's highlightReveal through the Web Animations
+   API, not a CSS `animation`, which would replay the target's own entrance
+   fade when it ends. It's colour only, no motion, so it runs under reduced
+   motion too. */
+.chat-reveal-highlight {
+  --chat-reveal-pad: 10px;
+  --chat-reveal-wash: color-mix(
+    in oklab,
+    var(--chat-reveal-tone, var(--ui-primary)) 8%,
+    transparent
+  );
+  --chat-reveal-edge: color-mix(
+    in oklab,
+    var(--chat-reveal-tone, var(--ui-primary)) 30%,
+    transparent
+  );
+  /* The hairline is an outline at the wash's edge: a second spread shadow would
+     fill the whole band under the wash, not draw a line. */
+  outline: 1px solid transparent;
+  outline-offset: var(--chat-reveal-pad);
+}
+
+/* Rounds a square target's wash. A target with its own radius (a card, the
+   user bubble) keeps it, so its shape doesn't jump when the highlight starts
+   and ends. */
+.chat-reveal-round {
+  border-radius: calc(var(--ui-radius) * 2);
+}
+
+/* The message holding a highlight drops paint containment while it runs:
+   `.chat-msg-root`'s content-visibility would clip the wash at the message's
+   edges. The message is on screen, so skipping it buys nothing then. Layout
+   and style containment stay, so nothing reflows. */
+.chat-reveal-host {
+  content-visibility: visible;
+  contain: layout style;
+}
+
+/*
+ * ─── Chat density scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ──────────
+ * `--chat-space` multiplies block margins; `--chat-leading` is the body line
+ * height, which code blocks and tables sit a fixed step under. Headings keep
+ * their own 1.25: a wrapped heading opened up reads as two headings.
+ */
 [data-chat-density='tight'] {
   --chat-space: 1;
+  --chat-leading: 1.5;
 }
 
 [data-chat-density='cozy'] {
   --chat-space: 1.5;
+  --chat-leading: 1.65;
 }
 
 [data-chat-density='spacious'] {
   --chat-space: 2;
+  --chat-leading: 1.8;
 }
 
 [data-chat-density='cozy'] .chat-msg-root {

@@ -27,6 +27,7 @@ import {
   type FileTransferOptions,
   type FsExistsResult
 } from '../../shared/fileOps'
+import { hasAsarSegment } from '../util/projectIgnore'
 import { handleIpc } from './typedIpc'
 
 // ── Readable errors (WS26-4) ────────────────────────────────────────────────
@@ -223,6 +224,9 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     // checkout is tens of thousands of paths, and flooding the thread pool
     // stalls every other fs IPC behind it.
     for (const rel of files) {
+      // Never stat an asar archive: a stat under Electron's asar shim opens
+      // the archive and pins it for the process lifetime (see projectIgnore).
+      if (hasAsarSegment(rel)) continue
       try {
         const stat = await fs.promises.stat(path.join(resolved, rel))
         stamped.push({ path: rel, modified: stat.mtimeMs })
@@ -246,7 +250,11 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
   // fs:readFile for reads nobody asked for (review loads): a file over
   // MAX_REVIEW_FILE_BYTES comes back as `too-large`, and a binary one as `binary`, without content.
   handleIpc('fs:readFileCapped', async (_event, filePath: string): Promise<CappedRead> => {
-    return (await readOrNull(filePath, readCapped)) ?? { status: 'missing' }
+    return (
+      (await readOrNull(filePath, (abs) =>
+        hasAsarSegment(abs) ? Promise.resolve({ status: 'binary' }) : readCapped(abs)
+      )) ?? { status: 'missing' }
+    )
   })
 
   // Binary read for media (images/audio/video) — returns the raw bytes as a

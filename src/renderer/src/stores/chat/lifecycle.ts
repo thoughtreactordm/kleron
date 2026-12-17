@@ -1,8 +1,6 @@
 // Store init and space lifecycle hooks (WS47-6).
 
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import { catalogBrands } from '@shared/httpAgentic'
-import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { ANTIGRAVITY_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -30,11 +28,12 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     convStates,
     conversationTasks,
     dropPermission,
-    ensureConvState,
+    conversations,
     ensureModelsForAgent,
     hubConvIds,
     hydrateConversation,
     loadConversations,
+    loadGroups,
     loadSlashCommands,
     newConversationState,
     notifyScroll,
@@ -50,28 +49,11 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
   // ── App-level initialization (called once from App.vue) ────────────────
   let _initialized = false
 
-  /**
-   * Run `fn` once the browser is idle after first paint (WS20-11). Used to keep
-   * the deferred boot-hydrate off the startup critical path. Prefers
-   * `requestIdleCallback` (with a hard deadline so it can't be starved
-   * indefinitely) and falls back to a short timer where it's unavailable.
-   */
-  function scheduleIdle(fn: () => void): void {
-    const ric = (
-      window as unknown as {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      }
-    ).requestIdleCallback
-    if (typeof ric === 'function') ric(fn, { timeout: 2000 })
-    else setTimeout(fn, 200)
-  }
-
   async function init(): Promise<void> {
     if (_initialized) return
     _initialized = true
 
     useOllamaModels().listInstalled()
-    for (const brand of catalogBrands()) useCatalogModels(brand).listModels()
     // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
     // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
     const sticky = stickyComposerSelection()
@@ -82,10 +64,16 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     }
     loadSlashCommands()
 
-    // Populate conversation summaries up front so anything that derives from
-    // them (e.g. the Agents panel's run titles) works even if the chat sidebar
-    // has never mounted. Not awaited — init() should not block on it.
-    loadConversations()
+    // A restored space already loaded both lists in onSpaceOpen.
+    if (!conversations.value.length) void loadConversations()
+    void loadGroups()
+
+    // MCP self-grouping (WS57-3) and external group edits push `chat:groups-changed`
+    // so AgentsPanel and ChatSidebar refresh groups and conversation assignments immediately.
+    window.api.onChatGroupsChanged(() => {
+      void loadGroups()
+      void loadConversations()
+    })
 
     // Clean up persistent stream state when a session ends via idle timeout.
     // Finalize the turn regardless of focus so a backgrounded stream can't leave
@@ -127,42 +115,28 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
         carriedOverIds.add(convId)
       }
       void loadConversations()
+      void loadGroups()
     })
 
     // Only the space's focus is restored, and only with a project open. The Hub
     // chat always starts on a fresh blank slate; its threads are in its sidebar.
     if (appStore.currentProject) {
-      const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
-      if (lastId) {
-        try {
-          const conv = await window.api.chatGetConversation(lastId)
-          if (conv) {
-            // WS20-11: focus the thread now so the panel paints its warm
-            // skeleton (title + last-message preview from the already-loaded
-            // summary), but defer the windowed history read to the next idle
-            // tick. Keeps time-to-interactive shell independent of the last
-            // conversation's size and stops the SQLite message read from
-            // contending with boot IPC. (`chatGetConversation` above is a cheap
-            // single-row read — kept so a deleted thread never paints a ghost.)
-            _spaceConvId.value = lastId
-            ensureConvState(lastId).hydrating = true
-            notifyScroll()
-            scheduleIdle(() => {
-              // Focus may have moved before idle fired (fresh chat, another
-              // thread opened) — only hydrate if this thread is still focused;
-              // otherwise clear the skeleton flag and leave it for its own open.
-              if (_spaceConvId.value !== lastId) {
-                const s = convStates.get(lastId)
-                if (s && !s.hydrated) s.hydrating = false
-                return
-              }
-              const endBoot = perfSpan('chat:bootHydrate')
-              void hydrateConversation(lastId).finally(endBoot)
-            })
-          }
-        } catch {
-          // Conversation may have been deleted — ignore
-        }
+      const spaceId = shownSpaceId.value
+      const focus = _spaceConvId.value
+      const endBoot = perfSpan('chat:bootHydrate')
+      try {
+        const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
+        if (!lastId || shownSpaceId.value !== spaceId) return
+        const conv = await window.api.chatGetConversation(lastId)
+        // A deleted thread or a newer focus must win over the saved id.
+        if (!conv || shownSpaceId.value !== spaceId || _spaceConvId.value !== focus) return
+        _spaceConvId.value = lastId
+        notifyScroll()
+        // Bootstrap starts init without awaiting it. The panel joins this read
+        // on mount, so the visible tail never waits for an idle callback.
+        await hydrateConversation(lastId, conv)
+      } finally {
+        endBoot()
       }
     }
   }
@@ -174,9 +148,15 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
   // titles) are correct without depending on the chat sidebar mounting. Hub
   // chats stay in the Hub's db when a space opens (spec-hub, open question 2);
   // moving one into a space will be an explicit action.
-  lifecycle.onSpaceOpen(() => loadConversations())
+  lifecycle.onSpaceOpen(async () => {
+    await Promise.all([loadConversations(), loadGroups()])
+  })
   lifecycle.onSpaceShow((next) => {
-    if (next) void loadConversations()
+    // At boot show is immediately followed by open, which awaits the same lists.
+    if (next && _initialized) {
+      void loadConversations()
+      void loadGroups()
+    }
   })
   lifecycle.onSpaceClose((spaceId) => {
     // A DB write that started before this close is an expected teardown drop.
@@ -211,7 +191,6 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
 
   return {
     _initialized,
-    scheduleIdle,
     init,
     lifecycle
   }

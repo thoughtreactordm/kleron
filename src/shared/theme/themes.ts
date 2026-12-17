@@ -110,8 +110,12 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
 }
 
 const DARK_MAPPING: Readonly<Record<string, SemanticSource>> = {
-  /* One step below the window, a shade deeper than the old 91.5% mix. */
-  'surface.canvas': step('neutral', '950'),
+  /*
+   * Half a step below the window. Full 950 drops ~7% OKLCH lightness below 900
+   * and reads too stark against the panels; halfway back toward 900 keeps the
+   * drop closer to light mode's ~3% step while preserving the neutral hue.
+   */
+  'surface.canvas': between('neutral', '950', '900', 0.5),
   'surface.base': step('neutral', '900'),
   'surface.muted': step('neutral', '800'),
   'surface.elevated': step('neutral', '800'),

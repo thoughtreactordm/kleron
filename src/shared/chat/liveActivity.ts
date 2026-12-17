@@ -200,16 +200,18 @@ export function describeLiveToolActivity(
       text: familiar ? 'Running project checks and tests…' : 'Running project checks…'
     }
   }
-  if (lower.includes('kleron_squad_remember')) {
+  if (lower.includes('kleron_squad_propose_edit')) {
+    const target = typeof input?.target === 'string' ? input.target.trim().toLowerCase() : ''
+    const isYou = target === 'you'
     return {
-      icon: 'i-lucide-sparkles',
-      text: familiar ? 'Saving a note to memory…' : 'Saving memory note…'
-    }
-  }
-  if (lower.includes('kleron_squad_recall')) {
-    return {
-      icon: 'i-lucide-book-open',
-      text: familiar ? 'Checking my memory notes…' : 'Checking memory notes…'
+      icon: 'i-lucide-file-pen-line',
+      text: isYou
+        ? familiar
+          ? 'Proposing an update to About you…'
+          : 'Proposing About you update…'
+        : familiar
+          ? 'Proposing a playbook edit…'
+          : 'Proposing playbook edit…'
     }
   }
   if (lower.includes('kleron_task_in_review')) {
@@ -478,10 +480,15 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   const latestPendingTool = findLatestPendingTool(parts)
 
   // 1. Blocked waiting on user approval / question
-  if (
-    input.hasPendingPermission ||
-    (latestPendingTool && isUserPromptTool(latestPendingTool.toolName))
-  ) {
+  if (input.hasPendingPermission) {
+    return {
+      phase: 'waiting-permission',
+      icon: 'i-lucide-circle-help',
+      label: 'Waiting for your approval…',
+      startedAt
+    }
+  }
+  if (latestPendingTool && isUserPromptTool(latestPendingTool.toolName)) {
     return {
       phase: 'waiting-permission',
       icon: 'i-lucide-circle-help',
@@ -512,6 +519,21 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   // 3. Running delegates / subagents (e.g. kleron_delegate returned immediately)
   if (runningDelegates.length > 0) {
     return buildDelegatingStatus(runningDelegates, startedAt)
+  }
+
+  // 3b. Running non-delegate background tasks (e.g. backgrounded shell commands)
+  const runningBackground = (input.runningTasks ?? []).filter((t) => !isDelegateTask(t))
+  if (runningBackground.length > 0) {
+    const n = runningBackground.length
+    const first = runningBackground[0]
+    const detail = n === 1 && first.label?.trim() ? clip(first.label.trim(), 48) : undefined
+    return {
+      phase: 'tool',
+      icon: 'i-lucide-terminal',
+      label: n === 1 ? 'Running background task…' : `Running ${n} background tasks…`,
+      ...(detail ? { detail } : {}),
+      startedAt
+    }
   }
 
   // 4. Inspect the tail of the message stream

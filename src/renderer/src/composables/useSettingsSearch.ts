@@ -97,10 +97,11 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description: "A Familiar's outcome, triggers, agent and playbook, in a markdown file you edit."
   },
   {
-    id: 'squad.memory',
+    id: 'squad.aboutYou',
     section: 'squad',
-    label: 'Memory',
-    description: 'What the squad remembers between jobs: about you, each Familiar, and each space.'
+    label: 'About you',
+    description:
+      "Shared preferences every Familiar reads (you.md). Individual rules live in each Familiar's playbook; living docs live in its Library."
   },
   // Routing profile fields (RS14): a match lists every profile with its value.
   ...PROFILE_FIELDS.map((f) => ({

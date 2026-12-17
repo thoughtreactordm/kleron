@@ -11,6 +11,7 @@ import { createStreamIngest } from './chat/streamIngest'
 import { createHydration } from './chat/hydration'
 import { createTurns } from './chat/turns'
 import { createConversations } from './chat/conversations'
+import { createChatGroups } from './chat/groups'
 import { createChatLifecycle } from './chat/lifecycle'
 import type { ChatContext } from './chat/context'
 
@@ -28,6 +29,7 @@ export const useChatStore = defineStore('chat', () => {
   Object.assign(c, createHydration(c))
   Object.assign(c, createTurns(c))
   Object.assign(c, createConversations(c))
+  Object.assign(c, createChatGroups(c))
   Object.assign(c, createChatLifecycle(c))
 
   const {
@@ -57,6 +59,18 @@ export const useChatStore = defineStore('chat', () => {
     boundedEffort,
     canCycleEffort,
     chatSession,
+    chatGroups,
+    hubChatGroups,
+    groupsLoading,
+    conversationsInGroup,
+    groupForConversation,
+    loadGroups,
+    createGroup,
+    updateGroup,
+    toggleGroupCollapsed,
+    reorderGroups,
+    deleteGroup,
+    setConversationGroup,
     choosePermissionOption,
     clearAlwaysAllowTools,
     clearChat,
@@ -115,6 +129,7 @@ export const useChatStore = defineStore('chat', () => {
     idleQueuedConversationIds,
     inHub,
     ingestAgentConfig,
+    ingestAgentCommands,
     ingestPermissionRequest,
     ingestStreamEvent,
     ingestTaskCreate,
@@ -135,6 +150,7 @@ export const useChatStore = defineStore('chat', () => {
     loadConversations,
     loadOlderMessages,
     loadSlashCommands,
+    agentCommandsFor,
     loadingOlderFor,
     maybeAutoTitle,
     titleFromReply,
@@ -142,6 +158,7 @@ export const useChatStore = defineStore('chat', () => {
     modelLabel,
     permissionModeFor,
     persistMessage,
+    persistMessageUpdate,
     pinnedCardsFor,
     queuePushRequest,
     recordPermissionDecision,
@@ -153,11 +170,13 @@ export const useChatStore = defineStore('chat', () => {
     requestAgentPicker,
     requestQueuePush,
     requestRevealMessage,
+    requestRolodexStep,
     requestShowEarlier,
     resolveDefaultCwd,
     respondToPermission,
     retryTargetIdFor,
     revealMessageRequest,
+    rolodexStepSignal,
     runConvWrite,
     runningTurnsIn,
     scrollGeneration,
@@ -203,6 +222,7 @@ export const useChatStore = defineStore('chat', () => {
     toggleFresh,
     togglePin,
     toggleSidebar,
+    setSidebarOpen,
     unbindChatWorktree,
     usageTerminalIdFor
   } = c
@@ -244,6 +264,7 @@ export const useChatStore = defineStore('chat', () => {
     lastSubmittedPrompt,
     chatSession,
     slashCommands,
+    agentCommandsFor,
     getSkillSuggestionsFor,
     clearSkillSuggestions,
     setPreserveSkillSuggestions,
@@ -279,18 +300,32 @@ export const useChatStore = defineStore('chat', () => {
     ensureConversation,
     createConversation,
     persistMessage,
+    persistMessageUpdate,
     isReadOnlyFor,
     runConvWrite,
     reportPersistFailure,
     sidebarOpen,
     conversations,
     hubConversations,
+    chatGroups,
+    hubChatGroups,
+    groupsLoading,
+    conversationsInGroup,
+    groupForConversation,
+    loadGroups,
+    createGroup,
+    updateGroup,
+    toggleGroupCollapsed,
+    reorderGroups,
+    deleteGroup,
+    setConversationGroup,
     sortedHubConversations,
     summaryOf,
     inHub,
     conversationsLoading,
     sortedConversations,
     toggleSidebar,
+    setSidebarOpen,
     loadConversations,
     togglePin,
     renameConversation,
@@ -320,6 +355,8 @@ export const useChatStore = defineStore('chat', () => {
     loadingOlderFor,
     showEarlierSignal,
     requestShowEarlier,
+    rolodexStepSignal,
+    requestRolodexStep,
     revealMessageRequest,
     requestRevealMessage,
     takeRevealMessage,
@@ -354,6 +391,7 @@ export const useChatStore = defineStore('chat', () => {
     ingestPermissionRequest,
     ingestStreamEvent,
     ingestAgentConfig,
+    ingestAgentCommands,
     agentReportedConfigFor,
     applyAgentTitle,
     maybeAutoTitle,

@@ -46,6 +46,11 @@ export interface ProviderUsageWindow {
   appliesTo?: string[]
   /** Display name of the pool this window belongs to, e.g. `Gemini models`. */
   pool?: string
+  /**
+   * The window belongs to the provider's own pool (Antigravity's Gemini models,
+   * not its Claude and GPT pool), which the bottom bar headlines.
+   */
+  primary?: boolean
 }
 
 /** A prepaid or metered balance, for brands billed by credit instead of by window. */
@@ -213,11 +218,16 @@ export function compactWindowLabel(
  * The windows the bottom bar shows for a brand: the session (shortest) window
  * and the most pressured longer one (usually a weekly cap). Either may be
  * missing; a provider metering only per model yields just the session pick.
+ * When the provider flags a primary pool, both come from it, so another pool's
+ * weekly cap never stands in for the provider's own.
  */
-export function headlineWindows(windows: readonly ProviderUsageWindow[]): {
+export function headlineWindows(allWindows: readonly ProviderUsageWindow[]): {
   session: ProviderUsageWindow | null
   long: ProviderUsageWindow | null
 } {
+  const windows = allWindows.some((w) => w.primary)
+    ? allWindows.filter((w) => w.primary)
+    : allWindows
   const session = sessionWindowFor(windows)
   const sessionMinutes = session?.windowMinutes ?? 0
   const long =

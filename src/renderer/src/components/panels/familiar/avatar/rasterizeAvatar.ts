@@ -14,14 +14,15 @@ const PNG_SIZE = 256
 /** Base64 PNG, without the data: prefix. */
 export async function rasterizeAvatar(look: FamiliarLook, size = PNG_SIZE): Promise<string> {
   // Drawn at badge size (the face cropped to a disc), then scaled as a vector.
-  const drawn = renderAvatar({ ...look, expression: 'idle', size: 32, badge: true })
+  const drawn = renderAvatar({ ...look, expression: 'idle', size: 32, badge: true, ring: false })
   const open = drawn.indexOf('>') + 1
   const svg =
     drawn
       .slice(0, open)
       .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
       .replace('width="32" height="32"', `width="${size}" height="${size}"`) +
-    `<style>${avatarCss}svg.fam *{animation:none!important}</style>` +
+    // Even CSS comments can contain < and &, which an SVG image parses as XML.
+    `<style><![CDATA[${avatarCss}svg.fam *{animation:none!important}]]></style>` +
     drawn.slice(open)
   const img = new Image(size, size)
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`

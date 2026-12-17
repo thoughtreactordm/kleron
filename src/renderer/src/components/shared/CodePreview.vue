@@ -35,7 +35,8 @@ import {
   getHighlighter,
   loadShikiLanguage,
   resolveLanguage,
-  currentTheme
+  currentTheme,
+  themeEpoch
 } from '@renderer/utils/shiki'
 
 const props = withDefaults(
@@ -169,7 +170,7 @@ watch(
     props.endLine,
     props.showLineNumbers,
     props.firstLineNumber,
-    currentTheme.value
+    themeEpoch.value
   ],
   () => {
     highlight()
@@ -183,7 +184,7 @@ watch(
   overflow: auto;
   background: var(--ui-bg-elevated);
   border-radius: 6px;
-  font-family: 'Space Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-family: var(--kleron-type-mono-family);
   font-size: 0.875rem;
   line-height: 1.6;
 }

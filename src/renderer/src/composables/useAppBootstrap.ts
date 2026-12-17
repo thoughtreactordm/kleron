@@ -12,6 +12,7 @@ import { pathBasename, sameLocalPath } from '@shared/platform'
 import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
+import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
@@ -41,11 +42,12 @@ import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutPar
 import { notifyError, registerBugReportHandler } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useSignInAlerts } from './useProviderAccounts'
+import { useCatalogSync } from './useCatalogModels'
 import { useWikiPanel } from './useWikiPanel'
 import { useProseFiles } from './useProseFiles'
 import { useArtifactPanel } from './useArtifactPanel'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
-import { isShown } from './spaceScope'
+import { isShown, shownSpaceId } from './spaceScope'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useFileOpen } from './useFileOpen'
 import { useKickoff, initWikiKickoffResolver } from './useKickoff'
@@ -282,16 +284,17 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
   }
 
   onMounted(async () => {
+    const elapsed = (): number => Math.round(performance.now())
+    const mountedMs = elapsed()
     // The composables wired up after the awaits below call inject() and
     // onScopeDispose(), and an `await` drops the component's instance and effect
     // scope. Capture both now and re-enter them, so injections resolve against the
     // app and scope cleanups actually run when App unmounts.
     const mountScope = getCurrentScope()
     const app = getCurrentInstance()?.appContext.app
-    const inAppContext = (fn: () => void): void => {
-      const run = (): void => (app ? app.runWithContext(fn) : fn())
-      if (mountScope) mountScope.run(run)
-      else run()
+    const inAppContext = <T>(fn: () => T): T | undefined => {
+      const run = (): T => (app ? app.runWithContext(fn) : fn())
+      return mountScope ? mountScope.run(run) : run()
     }
 
     // Safety net: if any hydrate step below throws or hangs, never trap the user
@@ -314,19 +317,44 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
 
     // Settings first: the startup project open below goes through the experience
     // mode gate (WS24-5), which reads `experience.mode`.
+    // WS31-10: named spans around the startup suspects, for perf correlation.
+    const endSettingsSpan = startStartupSpan('settings.hydrate')
     await settingsStore.hydrate()
+    endSettingsSpan()
+    const settingsMs = elapsed()
 
     // The spaces main brought back from the last quit (WS35-18, H26). On a
     // failure the app boots to the Hub with whatever did come back.
+    const endSpacesSpan = startStartupSpan('spaces.restore')
     try {
       await store.restoreLiveSpaces()
     } catch (err) {
       notifyError({ title: "Couldn't reopen your spaces", error: err })
     }
+    endSpacesSpan()
 
+    const spacesMs = elapsed()
+    const spaceId = shownSpaceId.value
+    const endGridSpan =
+      window.api.diagnosticsEnabled && spaceId ? startStartupSpan('dock.grid-restore') : null
     initStdoutParser()
-    await wellbeingStore.hydrate()
-    await layoutStore.hydrate()
+    const endLayoutSpan = startStartupSpan('layout.hydrate')
+    await Promise.all([wellbeingStore.hydrate(), layoutStore.hydrate()])
+    endLayoutSpan()
+    const layoutMs = elapsed()
+
+    // Let the saved chat's database reads overlap the visible panel imports.
+    const endChatSpan = startStartupSpan('chat.init')
+    const chatReady = inAppContext(() =>
+      chatStore.init().then(elapsed, (error) => {
+        notifyError({
+          title: "Couldn't restore the last chat",
+          description: 'Open the conversation from History to try again.',
+          error
+        })
+        return null
+      })
+    )
 
     // Pre-warm chunks (and Kanban board data when Kanban is visible) for panels
     // that will mount immediately in the restored space so they render on the
@@ -345,14 +373,12 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
         ])
       }
     }
-    // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
-    // Consumers read availability reactively and settle once the map resolves.
-    useCapabilitiesStore().hydrate()
+    const prewarmMs = elapsed()
     inAppContext(() => {
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
-      chatStore.init()
+      useCatalogSync()
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
       useHubDispatch()
@@ -384,14 +410,61 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       onboardingStore.open()
     }
 
+    const shellMs = elapsed()
     appReady.value = true
 
     // Startup done — let the gated UI paint one frame, then fade the splash out.
     window.clearTimeout(splashFallback)
     await nextTick()
     dismissSplash()
+    const splashMs = elapsed()
 
     opts.onReady()
+
+    // CLI probes spawn several processes. Give the grid and chat first use of main.
+    const capabilities = useCapabilitiesStore()
+    const probe = window.requestIdleCallback(
+      () => {
+        if (!capabilities.hydrated && !capabilities.isDetecting) void capabilities.hydrate()
+      },
+      { timeout: 1000 }
+    )
+    unsubscribers.push(() => window.cancelIdleCallback(probe))
+
+    if (chatReady) {
+      void chatReady.then(
+        () => endChatSpan(),
+        () => endChatSpan()
+      )
+    }
+    // Measure the asynchronous finishes without gating the splash on either one.
+    if (window.api.diagnosticsEnabled) {
+      const gridReady = spaceId
+        ? layoutStore.whenGridRestored(spaceId).then(
+            () => {
+              endGridSpan?.()
+              return elapsed()
+            },
+            () => {
+              endGridSpan?.()
+              return elapsed()
+            }
+          )
+        : null
+      const [chatMs, gridMs] = await Promise.all([chatReady, gridReady])
+      diagEvent('perf:startup', 'renderer startup milestones', {
+        timeOrigin: Math.round(performance.timeOrigin),
+        mountedMs,
+        settingsMs,
+        spacesMs,
+        layoutMs,
+        prewarmMs,
+        shellMs,
+        splashMs,
+        chatMs,
+        gridMs
+      })
+    }
   })
 
   onUnmounted(() => {

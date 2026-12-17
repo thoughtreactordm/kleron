@@ -62,7 +62,13 @@
           :color="statusColor"
           size="sm"
           variant="subtle"
-          :leading-icon="isRunning ? 'i-lucide-loader-circle' : undefined"
+          :leading-icon="
+            isRunning
+              ? 'i-lucide-loader-circle'
+              : status === 'queued'
+                ? 'i-lucide-clock'
+                : undefined
+          "
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
         <!-- Rendered as a span: the header itself is a button, and a button
@@ -145,6 +151,12 @@
         class="text-xs text-dimmed"
       >
         Waiting for a response…
+      </p>
+      <p
+        v-else-if="status === 'queued'"
+        class="text-xs text-dimmed"
+      >
+        {{ queuedHint }}
       </p>
       <p
         v-else-if="status === 'failed'"
@@ -271,10 +283,22 @@ const untrackedPreviewLine = computed(() => {
     .find((line) => line.length > 0)
 })
 
+const queuedHint = computed<string>(() => {
+  const details: string[] = []
+  if (typeof props.task?.queuePosition === 'number' && props.task.queuePosition > 0) {
+    details.push(`#${props.task.queuePosition} in queue`)
+  }
+  if (typeof props.task?.runningSiblings === 'number' && props.task.runningSiblings > 0) {
+    details.push(`${props.task.runningSiblings} running`)
+  }
+  return details.length > 0 ? `Waiting for a slot (${details.join(', ')})` : 'Waiting for a slot…'
+})
+
 const hasPreview = computed(
   () =>
     !!resultHtml.value ||
     isRunning.value ||
+    status.value === 'queued' ||
     status.value === 'failed' ||
     (status.value === 'untracked' && !!untrackedPreviewLine.value)
 )

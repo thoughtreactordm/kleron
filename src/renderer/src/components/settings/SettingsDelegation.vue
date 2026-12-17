@@ -6,6 +6,7 @@
           'agents.delegator.enabled',
           'agents.delegator.defaultDelegate',
           'agents.delegator.assertiveness',
+          'agents.delegator.playbookWikiDoc',
           'agents.delegator.allowBash',
           'agents.delegator.commandAllowlist',
           'agents.delegator.timeoutMinutes',
@@ -56,6 +57,24 @@
           value-key="value"
           :disabled="!delegatorEnabled"
           class="w-64"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.playbookWikiDoc')"
+        :label="label('agents.delegator.playbookWikiDoc')"
+        :description="desc('agents.delegator.playbookWikiDoc')"
+      >
+        <USelectMenu
+          v-model="delegatorPlaybookWikiDoc"
+          :items="playbookWikiItems"
+          value-key="value"
+          :filter-fields="['label', 'description', 'value']"
+          :search-input="{ placeholder: 'Search wiki articles…' }"
+          create-item
+          :ui="{ content: 'min-w-80', viewport: 'max-h-60' }"
+          :disabled="!delegatorEnabled"
+          class="w-64"
+          @create="onCreatePlaybookWikiDoc"
         />
       </UFormField>
       <UFormField
@@ -204,6 +223,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
+import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import type { DelegateStopPolicy, DelegatorAssertiveness } from '@shared/settings/types'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
@@ -234,6 +254,66 @@ const delegatorDefaultDelegate = computed({
 })
 
 const delegatorAssertiveness = settingModel('agents.delegator.assertiveness')
+
+// Same Reka UI empty-string sentinel pattern as `delegatorDefaultDelegate`:
+// store '' when None is chosen, and normalize custom entries on `@create`.
+const PLAYBOOK_NONE = '__none__'
+const delegatorPlaybookWikiDoc = computed({
+  get: () =>
+    ((settingsStore.get('agents.delegator.playbookWikiDoc') as string) || '').trim() ||
+    PLAYBOOK_NONE,
+  set: (v: string) =>
+    settingsStore.set('agents.delegator.playbookWikiDoc', v === PLAYBOOK_NONE ? '' : v.trim())
+})
+function onCreatePlaybookWikiDoc(raw: string): void {
+  const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\.md$/i, '')
+  if (!cleaned) return
+  settingsStore.set('agents.delegator.playbookWikiDoc', cleaned)
+}
+
+const wikiIndex = useWikiIndex()
+const playbookWikiItems = computed(() => {
+  const docs = wikiIndex.entries.value
+    .filter((e) => e.kind === 'wiki')
+    .slice()
+    .sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name))
+  const items: Array<{
+    type?: 'label'
+    label: string
+    description?: string
+    icon?: string
+    value?: string
+  }> = [
+    {
+      label: 'None',
+      description: 'Do not point orchestrators at a wiki playbook',
+      icon: 'i-lucide-circle-off',
+      value: PLAYBOOK_NONE
+    }
+  ]
+  const current = ((settingsStore.get('agents.delegator.playbookWikiDoc') as string) || '').trim()
+  if (current && !docs.some((d) => d.name === current)) {
+    items.push({
+      label: current,
+      description: 'Not in this project’s wiki',
+      icon: 'i-lucide-file-question',
+      value: current
+    })
+  }
+  if (docs.length > 0) {
+    items.push({ type: 'label', label: 'Project Wiki' })
+    for (const doc of docs) {
+      items.push({
+        label: doc.title || doc.name,
+        description: doc.title && doc.title !== doc.name ? doc.name : undefined,
+        icon: 'i-lucide-book-open',
+        value: doc.name
+      })
+    }
+  }
+  return items
+})
+
 const delegatorAllowBash = settingModel('agents.delegator.allowBash')
 
 // The stored list is normalized on the way out (trim, dedupe, drop empties) so

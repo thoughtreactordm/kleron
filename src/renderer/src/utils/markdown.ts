@@ -65,9 +65,31 @@ const wikiMd = new MarkdownIt({
 /** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
 const renderers = [md, mdDocs, mdFamiliar, wikiMd]
 
-function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
+function installFenceLangAttr(renderer: MarkdownIt): void {
+  const defaultFence =
+    renderer.renderer.rules.fence ??
+    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+
+  renderer.renderer.rules.fence = (tokens, idx, options, env, self) => {
+    const html = defaultFence(tokens, idx, options, env, self)
+    const rawInfo = tokens[idx]?.info ?? ''
+    const lang = rawInfo.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    if (!lang) return html
+    const escaped = renderer.utils.escapeHtml(lang)
+    return html.replace(/^<pre\b(?![^>]*\bdata-lang=)/, `<pre data-lang="${escaped}"`)
+  }
+}
+
+for (const renderer of renderers) {
+  installFenceLangAttr(renderer)
+}
+
+function applyHighlighting(
+  highlighter: Awaited<ReturnType<typeof getHighlighter>>,
+  theme: string
+): void {
   for (const renderer of renderers) {
-    renderer.use(fromHighlighter(highlighter, { theme: currentTheme.value }))
+    renderer.use(fromHighlighter(highlighter, { theme }))
     // Grammars load on demand (utils/shiki.ts): a fence whose grammar is not
     // loaded yet renders plain and starts the load; `trackGrammars` re-renders
     // it once the grammar lands. Unknown languages stay plain, never throwing
@@ -87,11 +109,12 @@ function trackGrammars(): void {
 }
 
 export async function initMarkdown(): Promise<void> {
-  applyHighlighting(await getHighlighter())
+  applyHighlighting(await getHighlighter(), currentTheme.value)
 }
 
-export async function syncMarkdownTheme(): Promise<void> {
-  applyHighlighting(await getHighlighter())
+/** Re-register highlighting under `theme`, which must already be loaded. */
+export async function syncMarkdownTheme(theme: string): Promise<void> {
+  applyHighlighting(await getHighlighter(), theme)
 }
 
 function unwrapWholeFence(text: string): string {

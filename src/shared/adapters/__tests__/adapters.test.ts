@@ -23,7 +23,8 @@ describe('adapter registry', () => {
       'vercel-gateway',
       'kimi',
       'antigravity',
-      'kiro'
+      'kiro',
+      'muse'
     ]
     expect(new Set(brands)).toEqual(new Set(Object.keys(ADAPTERS)))
     for (const brand of brands) {
@@ -160,6 +161,42 @@ describe('kiro adapter', () => {
       nativeInteractionTools: false,
       usesMarkerFallback: false,
       permissionModes: ['default', 'auto', 'plan']
+    })
+  })
+})
+
+describe('muse adapter', () => {
+  const muse = ADAPTERS.muse
+
+  it('is CLI-gated by cli.muse and never a one-shot terminal spawn', () => {
+    expect(muse.capabilityId).toBe('cli.muse')
+    expect(BRAND_CAPABILITY.muse).toBe('cli.muse')
+    expect(hasNoCliTransport('muse')).toBe(true)
+    expect(isHttpAgenticBrand('muse')).toBe(false)
+  })
+
+  it('reports mcp: none (Muse ignores declared MCP) and uses no spawn-argv injection', () => {
+    expect(muse.capabilities.mcp).toBe('none')
+    expect(muse.mcpInjection.kind).toBe('none')
+    expect(muse.mcpInjection.buildArgs(ENDPOINT)).toEqual([])
+  })
+
+  it('gates shell in-process (Muse runs its own tools)', () => {
+    expect(muse.shellGate.wire).toBe('in-process')
+  })
+
+  it('declares the ACP stream-session shape with emulated plan', () => {
+    expect(muse.parser).toBe('none')
+    expect(muse.capabilities).toMatchObject({
+      multiTurn: 'stream-session',
+      planFlow: 'emulated',
+      taskSource: 'none',
+      nativeInteractionTools: false,
+      usesMarkerFallback: false,
+      permissionModes: ['default', 'auto', 'plan'],
+      sessionResume: true,
+      liveSteer: true,
+      mcp: 'none'
     })
   })
 })

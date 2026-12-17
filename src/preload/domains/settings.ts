@@ -38,8 +38,12 @@ export const settingsApi = {
   noctaliaStatus: () => invokeIpc('theme:noctaliaStatus'),
   noctaliaRetry: () => invokeIpc('theme:noctaliaRetry'),
   noctaliaSetup: (version: NoctaliaVersion) => invokeIpc('theme:noctaliaSetup', version),
+  matugenSetup: () => invokeIpc('theme:matugenSetup'),
   onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void): (() => void) =>
     onIpc('theme:noctaliaChanged', callback),
+  systemAccent: () => invokeIpc('theme:systemAccent'),
+  onSystemAccentChanged: (callback: (accent: string | null) => void): (() => void) =>
+    onIpc('theme:systemAccentChanged', callback),
 
   // Storage (WS20-13): what Kleron keeps on disk, and reclaiming it
   storageUsage: () => invokeIpc('storage:usage'),

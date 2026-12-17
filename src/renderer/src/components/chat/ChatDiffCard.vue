@@ -1,6 +1,7 @@
 <template>
   <div
     class="chat-card diff-card"
+    :class="{ 'opacity-75': rejected }"
     :style="{ '--tool-hue': hue }"
   >
     <!-- Header: same chip + wash as ChatToolCard so file changes read as tool cards. -->
@@ -28,7 +29,16 @@
           {{ headerLabel }}
         </span>
         <UBadge
-          v-if="!isSlice"
+          v-if="rejected"
+          label="Rejected"
+          icon="i-lucide-ban"
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          class="shrink-0 self-center"
+        />
+        <UBadge
+          v-else-if="!isSlice"
           label="Net"
           size="sm"
           variant="subtle"
@@ -40,7 +50,7 @@
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
-        <template v-if="!baseMissing">
+        <template v-if="!baseMissing && !rejected">
           <span class="shrink-0 text-xs font-mono text-success">+{{ totalAdditions }}</span>
           <span class="shrink-0 text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
         </template>
@@ -50,7 +60,7 @@
         class="flex items-center gap-1 shrink-0"
       >
         <UButton
-          v-if="isSlice && primaryFile"
+          v-if="isSlice && primaryFile && !rejected"
           icon="i-lucide-columns-2"
           size="xs"
           variant="ghost"
@@ -81,6 +91,14 @@
       class="rounded-none"
     />
 
+    <!-- Declined edit (collapsed): show muted note rather than an applied diff preview. -->
+    <p
+      v-else-if="rejected && !expanded"
+      class="px-3 py-2 text-xs text-dimmed"
+    >
+      {{ declinedNote }}
+    </p>
+
     <!-- Collapsed: preview of first file's diff -->
     <div
       v-else-if="!expanded"
@@ -106,6 +124,12 @@
       v-else
       class="diff-card-expanded"
     >
+      <p
+        v-if="rejected"
+        class="px-3 py-1.5 text-xs text-dimmed border-b border-muted"
+      >
+        {{ declinedNote }} (Proposed diff — not applied.)
+      </p>
       <div
         v-for="file in files"
         :key="file.filePath"
@@ -113,7 +137,10 @@
       >
         <div class="diff-file-header">
           <span class="text-xs font-mono text-muted truncate">{{ file.filePath }}</span>
-          <div class="flex items-center gap-1.5">
+          <div
+            v-if="!rejected"
+            class="flex items-center gap-1.5"
+          >
             <span class="text-xs font-mono text-success">+{{ file.additions }}</span>
             <span class="text-xs font-mono text-error">&minus;{{ file.deletions }}</span>
             <UButton
@@ -162,8 +189,6 @@ import { reconstructFromPatch, stripDiffHeaders } from '@renderer/utils/patch'
 import { toolHue } from '@renderer/utils/toolPartUi'
 
 const PREVIEW_LINES = 12
-/** File changes share the write-tool category hue. */
-const hue = toolHue('Write')
 const SLICE_PREVIEW_LINES = 8
 
 const props = withDefaults(
@@ -182,8 +207,18 @@ const props = withDefaults(
     omitted?: DiffOmitted
     /** The baseline commit is no longer in the repo; show a note instead of files. */
     baseMissing?: boolean
+    /** True when the edit was rejected at the permission prompt and never applied. */
+    rejected?: boolean
+    /** Optional denial message explaining why the edit was declined. */
+    rejectionReason?: string
   }>(),
   { variant: 'summary' }
+)
+
+/** File changes share the write-tool category hue unless declined. */
+const hue = computed(() => (props.rejected ? 'var(--ui-text-muted)' : toolHue('Write')))
+const declinedNote = computed(
+  () => props.rejectionReason?.trim() || 'Edit rejected — file was not modified.'
 )
 
 const expanded = ref(false)

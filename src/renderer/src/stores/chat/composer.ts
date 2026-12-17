@@ -14,6 +14,7 @@ import type { ComposerContext } from './context'
 export function createComposer(c: ComposerContext) {
   const {
     _currentConvId,
+    agentCommands,
     availableAgents,
     convStates,
     defaultAgent,
@@ -83,7 +84,12 @@ export function createComposer(c: ComposerContext) {
 
   function writeComposerAgent(convId: string | null, agent: AgentConfig | null): void {
     const state = readState(convId)
+    const prevBrand = resolveAgent(state.agentId)?.brand
+    const nextBrand = agent?.brand
     state.agentId = agent?.id ?? null
+    if (prevBrand && prevBrand !== nextBrand) {
+      agentCommands.delete(keyFor(convId))
+    }
     persistStickySelection(state.agentId, state.effort)
     persistComposerSelection(keyFor(convId))
   }

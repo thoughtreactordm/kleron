@@ -114,18 +114,30 @@ export function getHighlighter(): Promise<Highlighter> {
   return highlighterPromise
 }
 
+const _themeEpoch = ref(0)
 /**
- * Load and select the Shiki theme for a Kleron syntax palette + variant.
- *
- * Themes are registered under `kleron-<palette>-<variant>`; re-selecting an
- * already-loaded one is a no-op, but a *changed* appearance (different neutral,
- * so a different preview background) reloads it under the same name.
+ * Bumps each time a Shiki theme is published, including a reload under an
+ * unchanged name. Renders that cache highlighted HTML key on this alongside
+ * {@link currentTheme}, which alone misses a theme switch that keeps the same
+ * palette + variant.
  */
-export async function syncShikiTheme(
+export const themeEpoch = readonly(_themeEpoch)
+
+/**
+ * Load the Shiki theme for a Kleron syntax palette + variant and return its
+ * name. It is not live until {@link publishShikiTheme}: call that once every
+ * renderer that bakes the theme in (markdown-it) is re-registered, or a render
+ * flush in between caches HTML drawn with the old theme under the new key.
+ *
+ * Themes are registered under `kleron-<palette>-<variant>`; a *changed*
+ * appearance (different neutral, so a different preview background) reloads
+ * it under the same name.
+ */
+export async function loadShikiTheme(
   paletteId: string,
   variant: ThemeVariant,
   tokens?: ResolvedTokens
-): Promise<void> {
+): Promise<string> {
   const theme = buildShikiTheme(paletteId, variant, tokens)
   const highlighter = await getHighlighter()
 
@@ -133,7 +145,13 @@ export async function syncShikiTheme(
   // name, and the name only encodes palette + variant — switching theme or
   // overriding a surface changes the background under an unchanged name.
   await highlighter.loadTheme(theme as Parameters<Highlighter['loadTheme']>[0])
-  _currentTheme.value = theme.name
+  return theme.name
+}
+
+/** Make a theme loaded by {@link loadShikiTheme} current, re-rendering its consumers. */
+export function publishShikiTheme(name: string): void {
+  _currentTheme.value = name
+  _themeEpoch.value++
 }
 
 /**

@@ -14,9 +14,9 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import type { ContextCard } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { spaceSlots } from '../../composables/spaceScope'
-import type { ConversationSummary } from '@shared/chatDb'
+import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import type { SpaceId } from '@shared/spaces'
-import type { BackgroundTask, PermissionRequest } from '@shared/streamEvents'
+import type { AgentCommand, BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import { extractSkillSuggestions, type SkillSuggestion } from '../../utils/extractSkillSuggestions'
 import {
   DRAFT_KEY,
@@ -203,7 +203,7 @@ export function createChatState() {
     const sticky = stickyComposerSelection()
     return {
       hydrated: false,
-      hydrating: false,
+      hydrating: null,
       messages: [],
       chatSession: {},
       cwd: null,
@@ -236,6 +236,17 @@ export function createChatState() {
   convStates.set(DRAFT_KEY, newConversationState())
 
   const agentActivity = reactive(new Map<string, AgentActivity>())
+
+  /** Latest agent-advertised slash commands per conversation key (agent:commands). */
+  const agentCommands = reactive(new Map<string, AgentCommand[]>())
+
+  function setAgentCommands(key: string, commands: AgentCommand[]): void {
+    agentCommands.set(key, commands)
+  }
+
+  function agentCommandsFor(key: string | null | undefined): AgentCommand[] {
+    return (key && agentCommands.get(key)) || []
+  }
 
   function ensureConvState(key: string): ConversationState {
     let s = convStates.get(key)
@@ -287,7 +298,8 @@ export function createChatState() {
   const _hubConvId = ref<string | null>(null)
   const spaceSlotsByChat = spaceSlots(() => ({
     focus: null as string | null,
-    conversations: [] as ConversationSummary[]
+    conversations: [] as ConversationSummary[],
+    groups: [] as ChatGroup[]
   }))
   /** The shown space's focus. */
   const _spaceConvId = spaceSlotsByChat.field('focus')
@@ -603,7 +615,7 @@ export function createChatState() {
    */
   function isHydratingFor(convId: string | null): boolean {
     if (!convId) return false
-    return convStates.get(convId)?.hydrating ?? false
+    return !!convStates.get(convId)?.hydrating
   }
 
   function getChatSessionFor(convId: string | null): ChatSession {
@@ -725,6 +737,10 @@ export function createChatState() {
   const conversations = spaceSlotsByChat.field('conversations')
   /** The Hub chat's own list (spec-hub), kept whether or not a space is open. */
   const hubConversations = ref<ConversationSummary[]>([])
+  /** The shown space's chat groups (WS57-1). */
+  const chatGroups = spaceSlotsByChat.field('groups')
+  /** The Hub chat's own groups (WS57-1). */
+  const hubChatGroups = ref<ChatGroup[]>([])
   const conversationsLoading = ref(false)
 
   function pinnedFirst(list: ConversationSummary[]): ConversationSummary[] {
@@ -781,6 +797,9 @@ export function createChatState() {
     convStates,
     terminalOwner,
     agentActivity,
+    agentCommands,
+    setAgentCommands,
+    agentCommandsFor,
     convIdForTerminal,
     ensureConvState,
     ensureViewState,
@@ -854,6 +873,8 @@ export function createChatState() {
     sidebarOpen,
     conversations,
     hubConversations,
+    chatGroups,
+    hubChatGroups,
     conversationsLoading,
     pinnedFirst,
     sortedConversations,

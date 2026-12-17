@@ -37,7 +37,16 @@ export function registerNoctaliaTemplate(
   input: string,
   output: string
 ): string {
-  const section = sectionFor(version)
+  return registerTemplate(original, sectionFor(version), input, output, 'Noctalia')
+}
+
+function registerTemplate(
+  original: string,
+  section: string[],
+  input: string,
+  output: string,
+  app: string
+): string {
   const existing = templateEntry(original, section) as Record<string, unknown> | undefined
   if (existing === undefined) {
     const addition = `[${[...section, 'kleron'].join('.')}]\n${stringify({ input_path: input, output_path: output })}`
@@ -47,12 +56,12 @@ export function registerNoctaliaTemplate(
   }
   if (existing.input_path !== input) {
     throw new Error(
-      'A kleron template that Kleron did not create already exists. Rename or remove that entry in Noctalia before retrying setup.'
+      `A kleron template that Kleron did not create already exists. Rename or remove that entry in ${app} before retrying setup.`
     )
   }
   if (existing.enabled === false) {
     throw new Error(
-      'The kleron template is disabled in Noctalia. Enable it there, or remove the entry and retry setup.'
+      `The kleron template is disabled in ${app}. Enable it there, or remove the entry and retry setup.`
     )
   }
   if (existing.output_path === output) return original
@@ -69,7 +78,7 @@ export function registerNoctaliaTemplate(
     (templateEntry(result, section) as Record<string, unknown>).output_path !== output
   ) {
     throw new Error(
-      'Could not update the output path of the existing kleron template. Remove that entry in Noctalia and retry setup.'
+      `Could not update the output path of the existing kleron template. Remove that entry in ${app} and retry setup.`
     )
   }
   return result
@@ -98,6 +107,7 @@ export function setupNoctalia(
   const version = requested === 'auto' ? detectNoctaliaVersion(configDir) : requested
   const templatePath = path.join(configDir, 'templates', 'kleron.json')
   const configPath = path.join(configDir, version === 'v4' ? 'user-templates.toml' : 'kleron.toml')
+  // Before any write, so a conflict leaves Noctalia's config untouched.
   if (version === 'v5') {
     // v5 merges config fragments and then its GUI-owned state overlay. A second
     // entry there could silently replace our output path or disable the template.
@@ -119,11 +129,46 @@ export function setupNoctalia(
       }
     }
   }
+  installTemplate(templatePath, configPath, sectionFor(version), palettePath, 'Noctalia')
+  return {
+    version,
+    message:
+      version === 'v4'
+        ? 'Template installed. In Noctalia → Settings → Color Scheme → Templates, enable User templates, then change the color scheme to generate the palette.'
+        : 'Template installed. Reload Noctalia configuration, then apply a color scheme to generate the palette.'
+  }
+}
+
+/**
+ * matugen reads `[templates.<name>]` from its `config.toml` and speaks the same
+ * `{{colors.<role>.<mode>.hex}}` syntax, so it takes Noctalia's template as is.
+ */
+export function setupMatugen(configDir: string, palettePath: string): { message: string } {
+  installTemplate(
+    path.join(configDir, 'templates', 'kleron.json'),
+    path.join(configDir, 'config.toml'),
+    ['templates'],
+    palettePath,
+    'matugen'
+  )
+  return {
+    message:
+      'Template installed. Run matugen (for example `matugen image <wallpaper>`) to generate the palette.'
+  }
+}
+
+/** Write the template and register it, leaving custom content and other entries alone. */
+function installTemplate(
+  templatePath: string,
+  configPath: string,
+  section: string[],
+  palettePath: string,
+  app: string
+): void {
   const original = readOptional(configPath)
-  const previousOutput = (
-    templateEntry(original, sectionFor(version)) as Record<string, unknown> | undefined
-  )?.output_path
-  const next = registerNoctaliaTemplate(original, version, templatePath, palettePath)
+  const previousOutput = (templateEntry(original, section) as Record<string, unknown> | undefined)
+    ?.output_path
+  const next = registerTemplate(original, section, templatePath, palettePath, app)
   const template = noctaliaTemplate()
   const previousTemplate = readOptional(templatePath)
   if (previousTemplate && previousTemplate !== template) {
@@ -147,12 +192,5 @@ export function setupNoctalia(
     fs.existsSync(previousOutput)
   ) {
     fs.copyFileSync(previousOutput, palettePath)
-  }
-  return {
-    version,
-    message:
-      version === 'v4'
-        ? 'Template installed. In Noctalia → Settings → Color Scheme → Templates, enable User templates, then change the color scheme to generate the palette.'
-        : 'Template installed. Reload Noctalia configuration, then apply a color scheme to generate the palette.'
   }
 }

@@ -51,16 +51,16 @@ import { wikiList, wikiRead, wikiSearch, wikiCreate, wikiUpdate, openDoc } from 
 import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
+import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
+import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
-  squadAsk,
-  squadFileCard,
-  squadMessage,
-  squadRecall,
-  squadRemember,
-  squadStartJob
-} from './squad'
+  familiarLibraryList,
+  familiarLibrarySave,
+  familiarLibraryClaim,
+  familiarLibraryRemove
+} from './familiarLibrary'
 import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
 
 export {
@@ -136,19 +136,25 @@ export const KLERON_TOOLS: KleronTool[] = [
   widgetReload,
   widgetLogs,
   chatSearch,
+  chatGroupList,
+  chatGroupCreate,
+  chatGroupAssign,
   createArtifact,
   screenshotArtifact,
   // Hub chats only (spec-hub H31).
   spacesList,
   spaceDispatch,
   spaceResult,
-  // Squad jobs only (spec-familiar-squad §6.2).
+  // Squad jobs & threads (spec-familiar-squad §6.2, spec-familiar-polish-2 FP4–FP5).
   squadAsk,
   squadFileCard,
-  squadRemember,
-  squadRecall,
+  squadProposeEdit,
   squadStartJob,
   squadMessage,
+  familiarLibraryList,
+  familiarLibrarySave,
+  familiarLibraryClaim,
+  familiarLibraryRemove,
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,

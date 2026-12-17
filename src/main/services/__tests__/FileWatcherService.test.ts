@@ -3,16 +3,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
-// The macOS path swaps chokidar for one native recursive fs.watch per tree,
-// because chokidar holds a descriptor per watched file there. Recursive
-// fs.watch also works on Windows, so stubbing the platform before import drives
-// that path on any Windows or macOS runner.
+// Exercise the actual platform selection and filesystem events on both hosts.
 const broadcast = vi.fn()
 vi.mock('../windowBroadcast', () => ({ broadcast: (...args: unknown[]) => broadcast(...args) }))
 vi.mock('chokidar', () => ({
   default: {
     watch: () => {
-      throw new Error('chokidar must not be used on macOS')
+      throw new Error('Expected native recursive watching on Windows and macOS')
     }
   }
 }))
@@ -28,7 +25,7 @@ const waitFor = async (predicate: () => boolean, timeoutMs = 3000): Promise<void
   }
 }
 
-describe.skipIf(!nativeRecursive)('FileWatcherService on macOS', () => {
+describe.skipIf(!nativeRecursive)('FileWatcherService native recursive watches', () => {
   let root: string
   let service: { start(roots: string[]): void; stop(): void }
 
@@ -39,9 +36,7 @@ describe.skipIf(!nativeRecursive)('FileWatcherService on macOS', () => {
     fs.mkdirSync(path.join(root, '.git', 'refs', 'heads'), { recursive: true })
     fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n')
 
-    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
     const { FileWatcherService } = await import('../FileWatcherService')
-    Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
 
     service = new FileWatcherService()
     service.start([root])
@@ -73,6 +68,19 @@ describe.skipIf(!nativeRecursive)('FileWatcherService on macOS', () => {
 
     await waitFor(() => fsChangedDirs().includes(path.join(root, 'src')))
     expect(fsChangedDirs().some((dir) => dir.includes('node_modules'))).toBe(false)
+  })
+
+  it('follows directories created after startup, including their renames', async () => {
+    const nested = path.join(root, 'src', 'new', 'nested')
+    fs.mkdirSync(nested, { recursive: true })
+    fs.writeFileSync(path.join(nested, 'a.ts'), 'export {}\n')
+    await waitFor(() => fsChangedDirs().includes(nested))
+
+    broadcast.mockClear()
+    const renamed = path.join(root, 'src', 'new', 'renamed')
+    fs.renameSync(nested, renamed)
+    fs.writeFileSync(path.join(renamed, 'a.ts'), 'export const value = 1\n')
+    await waitFor(() => fsChangedDirs().includes(renamed))
   })
 
   it('reports a ref move as a commit-graph change', async () => {

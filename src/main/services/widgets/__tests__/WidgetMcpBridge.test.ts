@@ -425,13 +425,24 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     expect(parsed.tag).toBe('hello')
 
     // Companion stderr must be piped into widgetDevLog tagged source: 'backend'.
-    const logs = readWidgetLogs('live-mcp')
-    expect(
-      logs.some((l) => l.source === 'backend' && l.message.includes('companion-mcp stderr boot'))
-    ).toBe(true)
-    expect(
-      logs.some((l) => l.source === 'backend' && l.message.includes('companion-mcp tool invoked'))
-    ).toBe(true)
+    // Stderr arrives asynchronously; wait for it instead of reading once
+    // (a loaded runner otherwise flakes here).
+    await vi.waitFor(
+      () => {
+        const logs = readWidgetLogs('live-mcp')
+        expect(
+          logs.some(
+            (l) => l.source === 'backend' && l.message.includes('companion-mcp stderr boot')
+          )
+        ).toBe(true)
+        expect(
+          logs.some(
+            (l) => l.source === 'backend' && l.message.includes('companion-mcp tool invoked')
+          )
+        ).toBe(true)
+      },
+      { timeout: 5000, interval: 50 }
+    )
 
     // Disabling the widget withdraws its MCP server immediately.
     setSetting('widgets.enabled', { 'live-mcp': false })

@@ -4,28 +4,50 @@
     typeahead menus, popovers, dialogs — handles it first and this never fires.
   -->
   <div
-    class="flex h-full min-h-0 overflow-hidden"
+    class="relative flex h-full min-h-0 overflow-hidden"
     @keydown="onPanelKeydown"
   >
-    <!-- Sidebar -->
+    <!-- Overlay ChatSidebar (WS57-6, AP6): scoped inside this container instead of
+         USlideover so it never locks document.body across Dockview panels or fights
+         portalled useOverlay() group modals and UContextMenu / ChatGroupIconPicker.
+         Zero horizontal reflow of the message thread or composer. -->
     <Transition
-      enter-active-class="transition-[width,opacity] duration-200 ease-out"
-      enter-from-class="!w-0 opacity-0"
+      enter-active-class="transition-opacity duration-150 ease-out"
+      enter-from-class="opacity-0"
       enter-to-class="opacity-100"
-      leave-active-class="transition-[width,opacity] duration-150 ease-in"
+      leave-active-class="transition-opacity duration-150 ease-in"
       leave-from-class="opacity-100"
-      leave-to-class="!w-0 opacity-0"
+      leave-to-class="opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && showSidebar"
-        class="shrink-0 overflow-hidden"
-        :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
+        v-if="isSidebarVisible"
+        data-chat-sidebar-backdrop
+        aria-hidden="true"
+        class="absolute inset-0 z-20 bg-default/40"
+        @click="chatStore.setSidebarOpen(false)"
+      />
+    </Transition>
+    <Transition
+      enter-active-class="transition-[transform,opacity] duration-200 ease-out"
+      enter-from-class="-translate-x-full opacity-0"
+      enter-to-class="translate-x-0 opacity-100"
+      leave-active-class="transition-[transform,opacity] duration-150 ease-in"
+      leave-from-class="translate-x-0 opacity-100"
+      leave-to-class="-translate-x-full opacity-0"
+    >
+      <div
+        v-if="isSidebarVisible"
+        ref="sidebarDrawerRef"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Conversations"
+        data-chat-sidebar-drawer
+        class="absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
+        @keydown="onSidebarDrawerKeydown"
       >
         <ChatSidebar
-          :width="sidebarWidth"
           @select="onConversationSelect"
           @new-chat="onNewChat"
-          @resize="onSidebarResize"
         />
       </div>
     </Transition>
@@ -61,535 +83,658 @@
         </div>
       </div>
 
-      <!-- A Familiar's thread names who you're talking to (WS37-8). -->
+      <!-- Shared Chats trigger (integrated into chat headers when present, or floating over the top fade) -->
+      <DefineSidebarTrigger v-slot="{ integrated }">
+        <UChip
+          :show="sidebarChipShow"
+          :color="sidebarNeedsInputCount > 0 ? 'warning' : 'primary'"
+          :text="sidebarChipText"
+          size="3xl"
+          position="top-right"
+          :ui="{
+            base:
+              sidebarNeedsInputCount === 0 && sidebarRunningCount > 0
+                ? 'animate-pulse tabular-nums'
+                : 'tabular-nums'
+          }"
+        >
+          <IconButton
+            icon="i-lucide-messages-square"
+            :label="sidebarTriggerLabel"
+            :variant="integrated ? 'ghost' : 'outline'"
+            color="neutral"
+            size="sm"
+            data-chat-sidebar-trigger
+            :class="integrated ? '' : 'bg-default/85 backdrop-blur-sm shadow-sm hover:bg-elevated'"
+            @click="chatStore.toggleSidebar()"
+          />
+        </UChip>
+      </DefineSidebarTrigger>
+
+      <!-- A Familiar's Hub thread owns its full-width tab/action bar + identity strip,
+           hosting the Chats trigger on the leading edge of the tab bar (WS37-8, WS60-6). -->
       <SquadThreadHeader
-        v-if="threadFamiliar && !popover"
+        v-if="hasSquadThreadHeader && threadFamiliar"
+        :key="threadFamiliar.id"
+        v-model:tab="threadTab"
         :familiar="threadFamiliar"
-      />
-      <!-- A squad job's chat says whose job it is (WS37-13). -->
-      <SquadJobHeader
-        v-else-if="jobChat"
-        :key="jobChat.jobId"
-        :job-chat="jobChat"
-      />
-      <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
-      <BugDiagnosisSessionHeader
-        v-else-if="bugDiagnosisOrigin"
-        :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
-        :origin="bugDiagnosisOrigin"
-        :streaming="convIsStreaming"
-      />
-      <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
-      <BugReportDiagnosisBar
-        v-else-if="bugReportHeader && effectiveConvId"
-        :conversation-id="effectiveConvId"
-        :repo="bugReportHeader.repo"
-        :streaming="convIsStreaming"
+      >
+        <template
+          v-if="showSidebar"
+          #leading
+        >
+          <ReuseSidebarTrigger :integrated="true" />
+        </template>
+      </SquadThreadHeader>
+
+      <!-- Optional single-row chat header strip: integrates the Chats trigger at its leading edge. -->
+      <div
+        v-else-if="hasCustomHeader"
+        class="flex shrink-0 items-center border-b border-default"
+        :class="hasTintedHeader && 'bg-elevated/30'"
+      >
+        <div
+          v-if="showSidebar"
+          class="flex shrink-0 items-center ps-2.5 pe-1"
+        >
+          <ReuseSidebarTrigger :integrated="true" />
+        </div>
+        <div class="min-w-0 flex-1 [&>*]:border-b-0 [&>*]:bg-transparent">
+          <!-- A squad job's chat says whose job it is (WS37-13). -->
+          <SquadJobHeader
+            v-if="jobChat"
+            :key="jobChat.jobId"
+            :job-chat="jobChat"
+          />
+          <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
+          <BugDiagnosisSessionHeader
+            v-else-if="bugDiagnosisOrigin"
+            :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
+            :origin="bugDiagnosisOrigin"
+            :streaming="convIsStreaming"
+          />
+          <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
+          <BugReportDiagnosisBar
+            v-else-if="bugReportHeader && effectiveConvId"
+            :conversation-id="effectiveConvId"
+            :repo="bugReportHeader.repo"
+            :streaming="convIsStreaming"
+          />
+        </div>
+      </div>
+
+      <!-- Familiar Library tab in Hub Familiar thread view (WS60-6). -->
+      <FamiliarLibraryView
+        v-if="showThreadLibrary && threadFamiliar"
+        :familiar="threadFamiliar"
+        class="min-h-0 flex-1"
+        @ask-update="threadTab = 'chat'"
       />
 
-      <!-- Message thread. Size containment stops the column's flex pass from
-           measuring the whole thread on every layout: each composer keystroke
-           cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
-           <1 ms. -->
-      <div
-        ref="scrollContainerRef"
-        class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
-        :class="scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom)"
-      >
-        <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
-             height (see the auto-scroll block in <script>). -->
-        <div
-          ref="scrollContentRef"
-          :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
-        >
-          <!-- WS20-9: only the tail window is mounted; older pages load on
-               demand, anchored so the viewport doesn't jump. -->
+      <template v-else>
+        <!-- Message thread wrapper: floats the Chats trigger over the deepened top fade
+           when there is no custom header bar. -->
+        <div class="relative flex flex-1 min-h-0 flex-col">
           <div
-            v-if="convHasMoreOlder"
-            class="flex justify-center py-2"
+            v-if="showSidebar && !hasCustomHeader"
+            class="absolute top-2.5 start-3 z-10"
           >
-            <UButton
-              :loading="convLoadingOlder"
-              :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
-              icon="i-lucide-chevron-up"
-              color="neutral"
-              variant="soft"
-              size="sm"
-              @click="showEarlierMessages"
-            />
+            <ReuseSidebarTrigger />
           </div>
-          <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
+
+          <!-- Message thread. Size containment stops the column's flex pass from
+             measuring the whole thread on every layout: each composer keystroke
+             cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
+             <1 ms. -->
+          <!-- Chat Rolodex: jump-to dots beside the scroller (not over its scrollbar). -->
+          <ChatRolodex
+            v-if="showRolodex"
+            class="absolute inset-y-0 end-0 z-10"
+            :marks="rolodex.marks.value"
+            :in-view="rolodex.inView.value"
+            :current="rolodex.currentKey.value"
+            :has-more-older="convHasMoreOlder"
+            :loading-older="convLoadingOlder"
+            @reveal="jumpToMark"
+            @load-earlier="showEarlierMessages"
+          />
+          <div
+            ref="scrollContainerRef"
+            class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
+            :class="[
+              scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom),
+              showRolodex ? 'me-4' : ''
+            ]"
+          >
+            <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
+             height (see the auto-scroll block in <script>). -->
+            <div
+              ref="scrollContentRef"
+              :class="[
+                showHubWelcome ? 'flex min-h-full flex-col' : '',
+                showPerchedCompanion ? 'pb-16' : ''
+              ]"
+            >
+              <!-- WS20-9: only the tail window is mounted; older pages load on
+               demand, anchored so the viewport doesn't jump. -->
+              <div
+                v-if="convHasMoreOlder"
+                class="flex justify-center py-2"
+              >
+                <UButton
+                  :loading="convLoadingOlder"
+                  :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
+                  icon="i-lucide-chevron-up"
+                  color="neutral"
+                  variant="soft"
+                  size="sm"
+                  @click="showEarlierMessages"
+                />
+              </div>
+              <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
                auto-scroll only runs with a `status` we don't pass, and its arrow
                anchors to 86% of the thread under this scroller's containment. -->
-          <UChatMessages
-            :should-scroll-to-bottom="false"
-            :should-auto-scroll="false"
-            :auto-scroll="false"
-            :compact="false"
-            :spacing-offset="densitySpacingOffset"
-            :ui="{ root: densityMessagesRootClass }"
-            :data-chat-density="chatDensity"
-          >
-            <template
-              v-if="convMessages.length === 0"
-              #default
-            >
-              <!-- WS20-3: cold hydrate in flight — paint the already-loaded
+              <UChatMessages
+                :should-scroll-to-bottom="false"
+                :should-auto-scroll="false"
+                :auto-scroll="false"
+                :compact="false"
+                :spacing-offset="densitySpacingOffset"
+                :ui="{ root: densityMessagesRootClass }"
+                :data-chat-density="chatDensity"
+              >
+                <template
+                  v-if="convMessages.length === 0"
+                  #default
+                >
+                  <!-- WS20-3: cold hydrate in flight — paint the already-loaded
                    summary (title + last preview) plus shimmer bubbles so the
                    panel is never a dead void. Cached conversations never turn
                    the flag on (hydrated short-circuit), so no skeleton flash. -->
-              <div
-                v-if="convIsHydrating"
-                class="flex w-full flex-col gap-4 py-6"
-                aria-busy="true"
-                aria-label="Loading conversation"
-              >
-                <div
-                  v-if="hydratingSummary"
-                  class="flex items-start gap-2 pb-2"
-                >
-                  <UIcon
-                    :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
-                    class="size-4 shrink-0 mt-0.5 text-muted"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p class="type-item-title text-highlighted truncate">
-                      {{ hydratingSummary.title }}
-                    </p>
-                    <p class="text-xs text-muted truncate mt-0.5">
-                      {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
-                    </p>
-                  </div>
-                </div>
-                <div
-                  v-for="(row, i) in hydrationSkeletonRows"
-                  :key="i"
-                  class="flex"
-                  :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
-                >
-                  <USkeleton
-                    class="rounded-2xl"
-                    :class="row.size"
-                  />
-                </div>
-              </div>
-              <div
-                v-else-if="threadFamiliar"
-                class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
-              >
-                <FamiliarAvatar
-                  :look="squadLook(threadFamiliar)"
-                  expression="idle"
-                  :size="56"
-                  :badge="false"
-                />
-                <p class="type-item-title text-highlighted">
-                  Your thread with {{ threadFamiliar.name }}
-                </p>
-                <p class="type-supporting max-w-sm text-muted">
-                  Ask it anything. Work that changes code becomes a job, and the job's progress
-                  shows up here.
-                </p>
-              </div>
-              <HubChatWelcome
-                v-else-if="embedded"
-                @pick="applySuggestion"
-              />
-              <div
-                v-else
-                class="flex flex-1 flex-col items-center justify-center py-16 text-center"
-              >
-                <UIcon
-                  name="i-lucide-message-square"
-                  class="mx-auto mb-3 size-10 text-muted"
-                />
-                <p class="text-sm text-muted">
-                  Begin a conversation to explore the codebase or start new work.
-                </p>
-              </div>
-            </template>
-            <template
-              v-else
-              #default
-            >
-              <ChatMessageList
-                ref="messageListRef"
-                :messages="convMessages"
-                :timestamps="!!threadFamiliar"
-                :familiar="threadFamiliar"
-                @select-choice="submitChoice"
-                @select-binary-choice="submitBinaryChoice"
-                @approve-plan="approvePlan"
-                @reject-plan="rejectPlan"
-                @open-plan-markdown="openPlanInMarkdown"
-                @retry="retryReported"
-                @backfill="onTranscriptBackfill"
-              />
-            </template>
-          </UChatMessages>
-          <!-- A stuck job ends with its ways out (WS37-13, U17). -->
-          <SquadJobStuck
-            v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
-            :job="jobChat.job.value"
-            :familiar="jobChat.familiar.value"
-          />
-          <!-- D2: Replay status indicator -->
-          <div
-            v-if="chatStore.isReplayingHistory"
-            class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
-          >
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="size-4 animate-spin"
-            />
-            <span>Reconstructing conversation history...</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Sticky prompt area -->
-      <div
-        class="shrink-0 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
-        :class="embedded ? '' : 'border-t border-default bg-default'"
-        data-tour-id="chat-bar"
-        @paste="onPaste"
-      >
-        <UButton
-          v-if="showJumpToLatest"
-          icon="i-lucide-arrow-down"
-          color="neutral"
-          variant="outline"
-          aria-label="Jump to latest"
-          class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
-          @click="followThread({ smooth: true })"
-        />
-        <ContextCardStrip
-          :conversation-id="effectiveConvId"
-          @action="onContextCardAction"
-        />
-        <ChatUsageHUD :conversation-id="effectiveConvId" />
-        <!-- Session timed-out indicator -->
-        <div
-          v-if="currentSessionStatus === 'timed-out'"
-          class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
-        >
-          <UIcon
-            name="i-lucide-clock"
-            class="size-3.5 shrink-0"
-          />
-          <span
-            >Session timed out — send a message to resume with
-            <code class="font-mono">--resume</code></span
-          >
-        </div>
-        <!-- Slash command typeahead -->
-        <Transition
-          enter-active-class="transition duration-100 ease-out"
-          enter-from-class="opacity-0 translate-y-1"
-          enter-to-class="opacity-100 translate-y-0"
-          leave-active-class="transition duration-75 ease-in"
-          leave-from-class="opacity-100 translate-y-0"
-          leave-to-class="opacity-0 translate-y-1"
-        >
-          <div
-            v-if="slashMenu.isOpen.value"
-            class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
-          >
-            <div class="py-1">
-              <button
-                v-for="(cmd, idx) in slashMenu.filtered.value"
-                :key="cmd.name"
-                :ref="
-                  (el) => {
-                    if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
-                  }
-                "
-                class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-                :class="
-                  idx === slashMenu.selectedIndex.value
-                    ? 'bg-elevated text-highlighted'
-                    : 'text-default hover:bg-elevated/50'
-                "
-                @mousedown.prevent="slashMenu.select(idx)"
-                @mouseenter="slashMenu.selectedIndex.value = idx"
-                @focus="slashMenu.selectedIndex.value = idx"
-              >
-                <UIcon
-                  :name="commandIcon(cmd)"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-baseline gap-2">
-                    <span class="font-medium">/{{ cmd.name }}</span>
-                    <span
-                      v-if="cmd.argumentHint"
-                      class="text-xs text-dimmed"
-                      >{{ cmd.argumentHint }}</span
+                  <div
+                    v-if="convIsHydrating"
+                    class="flex w-full flex-col gap-4 py-6"
+                    aria-busy="true"
+                    aria-label="Loading conversation"
+                  >
+                    <div
+                      v-if="hydratingSummary"
+                      class="flex items-start gap-2 pb-2"
                     >
+                      <UIcon
+                        :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
+                        class="size-4 shrink-0 mt-0.5 text-muted"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <p class="type-item-title text-highlighted truncate">
+                          {{ hydratingSummary.title }}
+                        </p>
+                        <p class="text-xs text-muted truncate mt-0.5">
+                          {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
+                        </p>
+                      </div>
+                    </div>
+                    <div
+                      v-for="(row, i) in hydrationSkeletonRows"
+                      :key="i"
+                      class="flex"
+                      :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                    >
+                      <USkeleton
+                        class="rounded-2xl"
+                        :class="row.size"
+                      />
+                    </div>
                   </div>
-                  <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
-                </div>
-              </button>
+                  <div
+                    v-else-if="threadFamiliar"
+                    class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
+                  >
+                    <FamiliarAvatar
+                      v-if="!hideFamiliarAvatars"
+                      :look="squadLook(threadFamiliar)"
+                      expression="idle"
+                      :size="56"
+                      :badge="false"
+                    />
+                    <p class="type-item-title text-highlighted">
+                      Your thread with {{ threadFamiliar.name }}
+                    </p>
+                    <p class="type-supporting max-w-sm text-muted">
+                      Ask it anything. Work that changes code becomes a job, and the job's progress
+                      shows up here.
+                    </p>
+                  </div>
+                  <HubChatWelcome
+                    v-else-if="embedded"
+                    @pick="applySuggestion"
+                  />
+                  <div
+                    v-else
+                    class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+                  >
+                    <UIcon
+                      name="i-lucide-message-square"
+                      class="mx-auto mb-3 size-10 text-muted"
+                    />
+                    <p class="text-sm text-muted">
+                      Begin a conversation to explore the codebase or start new work.
+                    </p>
+                  </div>
+                </template>
+                <template
+                  v-else
+                  #default
+                >
+                  <ChatMessageList
+                    ref="messageListRef"
+                    :messages="convMessages"
+                    :timestamps="!!threadFamiliar"
+                    :familiar="threadFamiliar"
+                    @select-choice="submitChoice"
+                    @select-binary-choice="submitBinaryChoice"
+                    @approve-plan="approvePlan"
+                    @reject-plan="rejectPlan"
+                    @open-plan-markdown="openPlanInMarkdown"
+                    @retry="retryReported"
+                    @backfill="onTranscriptBackfill"
+                  />
+                </template>
+              </UChatMessages>
+              <!-- A stuck job ends with its ways out (WS37-13, U17). -->
+              <SquadJobStuck
+                v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
+                :job="jobChat.job.value"
+                :familiar="jobChat.familiar.value"
+              />
+              <!-- D2: Replay status indicator -->
               <div
-                v-if="slashMenu.filtered.value.length === 0"
-                class="px-3 py-4 text-center text-sm text-muted"
+                v-if="chatStore.isReplayingHistory"
+                class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
               >
-                No matching commands
+                <UIcon
+                  name="i-lucide-loader-circle"
+                  class="size-4 animate-spin"
+                />
+                <span>Reconstructing conversation history...</span>
               </div>
             </div>
           </div>
-        </Transition>
+        </div>
 
-        <!-- @ File mention typeahead -->
-        <Transition
-          enter-active-class="transition duration-100 ease-out"
-          enter-from-class="opacity-0 translate-y-1"
-          enter-to-class="opacity-100 translate-y-0"
-          leave-active-class="transition duration-75 ease-in"
-          leave-from-class="opacity-100 translate-y-0"
-          leave-to-class="opacity-0 translate-y-1"
+        <!-- Sticky prompt area -->
+        <div
+          class="relative shrink-0 w-full"
+          data-tour-id="chat-bar"
+          @paste="onPaste"
         >
+          <!-- Perched Familiar companion + tight soft fade anchored to the dock's top edge -->
           <div
-            v-if="mentionMenu.isOpen.value"
-            class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+            v-if="showPerchedCompanion && threadFamiliar"
+            class="pointer-events-none absolute inset-x-0 bottom-full z-0 flex justify-center"
+            data-familiar-perched-companion
           >
-            <div class="py-1">
-              <button
-                v-for="(item, idx) in mentionMenu.filtered.value"
-                :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
-                :ref="
-                  (el) => {
-                    if (idx === mentionMenu.selectedIndex.value)
-                      scrollItemIntoView(el as HTMLElement)
-                  }
-                "
-                class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-                :class="
-                  idx === mentionMenu.selectedIndex.value
-                    ? 'bg-elevated text-highlighted'
-                    : 'text-default hover:bg-elevated/50'
-                "
-                @mousedown.prevent="mentionMenu.select(idx)"
-                @mouseenter="mentionMenu.selectedIndex.value = idx"
-                @focus="mentionMenu.selectedIndex.value = idx"
-              >
-                <template v-if="item.kind === 'familiar'">
-                  <FamiliarAvatar
-                    :look="squadLook(item.familiar)"
-                    expression="idle"
-                    :size="16"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2">
-                      <span class="font-medium">{{ item.familiar.name }}</span>
-                      <span class="text-xs text-dimmed truncate">{{ item.familiar.outcome }}</span>
-                    </div>
-                  </div>
-                </template>
-                <template v-else>
-                  <UIcon
-                    name="i-lucide-file"
-                    class="size-4 shrink-0 text-muted"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2">
-                      <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
-                      <span class="text-xs text-dimmed truncate">{{
-                        fileDisplayDir(item.path)
-                      }}</span>
-                    </div>
-                  </div>
-                </template>
-              </button>
-              <div
-                v-if="mentionMenu.filtered.value.length === 0"
-                class="px-3 py-4 text-center text-sm text-muted"
-              >
-                {{
-                  input.trimStart().startsWith('!')
-                    ? 'No Familiar by that name'
-                    : 'No matching files'
-                }}
-              </div>
-            </div>
-          </div>
-        </Transition>
-
-        <ChatTaskChecklist :tasks="convTasks" />
-
-        <ChatWaitingBar
-          :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
-          :parked="convWaitingTasks.length > 0"
-          :conversation-id="effectiveConvId"
-          @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
-        />
-
-        <ChatPermissionPrompt
-          :requests="convPermissions"
-          :conversation-id="effectiveConvId"
-          @resume="resumeAfterInteraction"
-        />
-
-        <SkillSuggestionBar
-          :suggestions="convSkillSuggestions"
-          @run="onSkillSuggestionRun"
-        />
-
-        <ChatQueueBar
-          :messages="convQueue"
-          :hold="convQueueHold"
-          :streaming="convIsStreaming"
-          @push="pushQueued"
-          @remove="removeQueued"
-          @resume="resumeQueue"
-          @clear="clearQueue"
-        />
-
-        <ChatChangesCard
-          v-if="effectiveConvId"
-          :conversation-id="effectiveConvId"
-          :streaming="convIsStreaming"
-        />
-
-        <UAlert
-          v-if="convReadOnly"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-lock"
-          title="This chat is read-only"
-          description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
-          class="mb-2"
-        />
-
-        <UAlert
-          v-if="projectGit.isolationBlocked"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-git-branch"
-          title="Chat needs git in this project"
-          description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
-          :actions="[
-            {
-              label: 'Initialize git',
-              color: 'warning',
-              variant: 'solid',
-              loading: projectGit.initializing,
-              onClick: () => void projectGit.initialize()
-            }
-          ]"
-          class="mb-2"
-        />
-
-        <UChatPrompt
-          v-model="input"
-          :maxrows="COMPOSER_MAX_ROWS"
-          :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
-          :autoresize="composerAutoresize"
-          :placeholder="promptPlaceholder"
-          aria-label="Message"
-          variant="subtle"
-          class="w-full"
-          :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
-          :disabled="chatStore.isReplayingHistory || convReadOnly"
-          @submit="onSubmit"
-          @keydown="onPromptKeydown"
-        >
-          <template #trailing>
-            <div class="flex items-center gap-1">
-              <UTooltip text="Attach files">
-                <UButton
-                  icon="i-lucide-paperclip"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :disabled="chatStore.isReplayingHistory || convReadOnly"
-                  aria-label="Attach files"
-                  @click="openFilePicker"
-                />
-              </UTooltip>
-              <UTooltip
-                v-if="dictation.isEnabled()"
-                :text="micTitle"
-              >
-                <UButton
-                  :icon="
-                    dictation.state.status === 'recording'
-                      ? 'i-lucide-mic'
-                      : dictation.state.status === 'transcribing' ||
-                          dictation.state.status === 'installing'
-                        ? 'i-lucide-loader-circle'
-                        : dictation.state.status === 'error'
-                          ? 'i-lucide-mic-off'
-                          : 'i-lucide-mic'
-                  "
-                  :color="
-                    dictation.state.status === 'recording'
-                      ? 'error'
-                      : dictation.state.status === 'error'
-                        ? 'warning'
-                        : 'neutral'
-                  "
-                  :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                  :class="{
-                    'animate-pulse': dictation.state.status === 'recording',
-                    'animate-spin':
-                      dictation.state.status === 'transcribing' ||
-                      dictation.state.status === 'installing'
-                  }"
-                  :disabled="
-                    convReadOnly ||
-                    convIsStreaming ||
-                    dictation.state.status === 'transcribing' ||
-                    dictation.state.status === 'installing'
-                  "
-                  size="xs"
-                  :aria-label="micTitle"
-                  @click="dictation.toggle()"
-                />
-              </UTooltip>
-              <UTooltip
-                v-if="convIsStreaming"
-                text="Stop generation"
-              >
-                <UButton
-                  icon="i-lucide-square"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="Stop generation"
-                  @click="onStopTurn"
-                />
-              </UTooltip>
-              <!--
-                Submit stays available mid-turn — it queues rather than sends.
-                Status is left at `ready` on purpose: the streaming state is
-                carried by the separate Stop button above, so this one never
-                turns into a second stop control.
-              -->
-              <UTooltip :text="submitTooltip">
-                <UChatPromptSubmit
-                  type="button"
-                  :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
-                  :color="convIsStreaming ? 'neutral' : 'primary'"
-                  :variant="convIsStreaming ? 'soft' : 'solid'"
-                  :aria-label="submitTooltip"
-                  :disabled="!canSubmit"
-                  @click="onSubmit"
-                />
-              </UTooltip>
-            </div>
-          </template>
-          <template #footer>
-            <AgentSelectorBar
-              :streaming="convIsStreaming"
-              :conversation-id="composerKey"
-              :show-history="showSidebar"
-              @agent-change="onAgentChange"
-              @clear-chat="clearChatThread"
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-default via-default/70 to-transparent"
+              aria-hidden="true"
             />
-          </template>
-        </UChatPrompt>
-      </div>
+            <FamiliarAvatar
+              class="relative z-10 -mb-6"
+              :look="squadLook(threadFamiliar)"
+              :expression="perchedExpression"
+              :size="88"
+              :badge="false"
+              :gaze="320"
+              :seed="threadFamiliar.id"
+            />
+          </div>
+
+          <UButton
+            v-if="showJumpToLatest"
+            icon="i-lucide-arrow-down"
+            color="neutral"
+            variant="outline"
+            aria-label="Jump to latest"
+            class="absolute bottom-full z-20 mb-2 rounded-full bg-default shadow-sm"
+            :class="showPerchedCompanion ? 'right-4' : 'left-1/2 -translate-x-1/2'"
+            @click="followThread({ smooth: true })"
+          />
+
+          <div
+            class="relative z-10 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            :class="
+              showPerchedCompanion
+                ? 'border-t border-default/60 bg-default pt-2.5'
+                : embedded
+                  ? ''
+                  : 'border-t border-default bg-default'
+            "
+          >
+            <ContextCardStrip
+              :conversation-id="effectiveConvId"
+              @action="onContextCardAction"
+            />
+            <ChatUsageHUD :conversation-id="effectiveConvId" />
+            <!-- Session timed-out indicator -->
+            <div
+              v-if="currentSessionStatus === 'timed-out'"
+              class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
+            >
+              <UIcon
+                name="i-lucide-clock"
+                class="size-3.5 shrink-0"
+              />
+              <span
+                >Session timed out — send a message to resume with
+                <code class="font-mono">--resume</code></span
+              >
+            </div>
+            <!-- Slash command typeahead -->
+            <Transition
+              enter-active-class="transition duration-100 ease-out"
+              enter-from-class="opacity-0 translate-y-1"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition duration-75 ease-in"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <div
+                v-if="slashMenu.isOpen.value"
+                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+              >
+                <div class="py-1">
+                  <button
+                    v-for="(cmd, idx) in slashMenu.filtered.value"
+                    :key="`${cmd.source ?? 'native'}:${cmd.name}`"
+                    :ref="
+                      (el) => {
+                        if (idx === slashMenu.selectedIndex.value)
+                          scrollItemIntoView(el as HTMLElement)
+                      }
+                    "
+                    class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+                    :class="
+                      idx === slashMenu.selectedIndex.value
+                        ? 'bg-elevated text-highlighted'
+                        : 'text-default hover:bg-elevated/50'
+                    "
+                    @mousedown.prevent="slashMenu.select(idx)"
+                    @mouseenter="slashMenu.selectedIndex.value = idx"
+                    @focus="slashMenu.selectedIndex.value = idx"
+                  >
+                    <UIcon
+                      :name="commandIcon(cmd)"
+                      class="size-4 shrink-0 text-muted"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2">
+                        <span class="font-medium">/{{ cmd.name }}</span>
+                        <span
+                          v-if="cmd.argumentHint"
+                          class="text-xs text-dimmed"
+                          >{{ cmd.argumentHint }}</span
+                        >
+                      </div>
+                      <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
+                    </div>
+                  </button>
+                  <div
+                    v-if="slashMenu.filtered.value.length === 0"
+                    class="px-3 py-4 text-center text-sm text-muted"
+                  >
+                    No matching commands
+                  </div>
+                </div>
+              </div>
+            </Transition>
+
+            <!-- @ File mention typeahead -->
+            <Transition
+              enter-active-class="transition duration-100 ease-out"
+              enter-from-class="opacity-0 translate-y-1"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition duration-75 ease-in"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <div
+                v-if="mentionMenu.isOpen.value"
+                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+              >
+                <div class="py-1">
+                  <button
+                    v-for="(item, idx) in mentionMenu.filtered.value"
+                    :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
+                    :ref="
+                      (el) => {
+                        if (idx === mentionMenu.selectedIndex.value)
+                          scrollItemIntoView(el as HTMLElement)
+                      }
+                    "
+                    class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+                    :class="
+                      idx === mentionMenu.selectedIndex.value
+                        ? 'bg-elevated text-highlighted'
+                        : 'text-default hover:bg-elevated/50'
+                    "
+                    @mousedown.prevent="mentionMenu.select(idx)"
+                    @mouseenter="mentionMenu.selectedIndex.value = idx"
+                    @focus="mentionMenu.selectedIndex.value = idx"
+                  >
+                    <template v-if="item.kind === 'familiar'">
+                      <FamiliarAvatar
+                        :look="squadLook(item.familiar)"
+                        expression="idle"
+                        :size="16"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-baseline gap-2">
+                          <span class="font-medium">{{ item.familiar.name }}</span>
+                          <span class="text-xs text-dimmed truncate">{{
+                            item.familiar.outcome
+                          }}</span>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <UIcon
+                        name="i-lucide-file"
+                        class="size-4 shrink-0 text-muted"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-baseline gap-2">
+                          <span class="font-medium">{{ fileDisplayName(item.path) }}</span>
+                          <span class="text-xs text-dimmed truncate">{{
+                            fileDisplayDir(item.path)
+                          }}</span>
+                        </div>
+                      </div>
+                    </template>
+                  </button>
+                  <div
+                    v-if="mentionMenu.filtered.value.length === 0"
+                    class="px-3 py-4 text-center text-sm text-muted"
+                  >
+                    {{
+                      input.trimStart().startsWith('!')
+                        ? 'No Familiar by that name'
+                        : 'No matching files'
+                    }}
+                  </div>
+                </div>
+              </div>
+            </Transition>
+
+            <ChatTaskChecklist :tasks="convTasks" />
+
+            <ChatWaitingBar
+              :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
+              :parked="convWaitingTasks.length > 0"
+              :conversation-id="effectiveConvId"
+              @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
+            />
+
+            <ChatPermissionPrompt
+              :requests="convPermissions"
+              :conversation-id="effectiveConvId"
+              @resume="resumeAfterInteraction"
+            />
+
+            <SkillSuggestionBar
+              :suggestions="convSkillSuggestions"
+              @run="onSkillSuggestionRun"
+            />
+
+            <ChatQueueBar
+              :messages="convQueue"
+              :hold="convQueueHold"
+              :streaming="convIsStreaming"
+              @push="pushQueued"
+              @remove="removeQueued"
+              @resume="resumeQueue"
+              @clear="clearQueue"
+            />
+
+            <ChatChangesCard
+              v-if="effectiveConvId"
+              :conversation-id="effectiveConvId"
+              :streaming="convIsStreaming"
+            />
+
+            <UAlert
+              v-if="convReadOnly"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-lock"
+              title="This chat is read-only"
+              description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
+              class="mb-2"
+            />
+
+            <UAlert
+              v-if="projectGit.isolationBlocked"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-git-branch"
+              title="Chat needs git in this project"
+              description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
+              :actions="[
+                {
+                  label: 'Initialize git',
+                  color: 'warning',
+                  variant: 'solid',
+                  loading: projectGit.initializing,
+                  onClick: () => void projectGit.initialize()
+                }
+              ]"
+              class="mb-2"
+            />
+
+            <UChatPrompt
+              v-model="input"
+              :maxrows="COMPOSER_MAX_ROWS"
+              :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
+              :autoresize="composerAutoresize"
+              :placeholder="promptPlaceholder"
+              aria-label="Message"
+              variant="subtle"
+              class="w-full"
+              :disabled="chatStore.isReplayingHistory || convReadOnly"
+              @submit="onSubmit"
+              @keydown="onPromptKeydown"
+            >
+              <template #footer>
+                <AgentSelectorBar
+                  :streaming="convIsStreaming"
+                  :conversation-id="composerKey"
+                  @agent-change="onAgentChange"
+                  @clear-chat="clearChatThread"
+                >
+                  <template #leading>
+                    <AttachPicker
+                      :conversation-id="effectiveConvId"
+                      :disabled="chatStore.isReplayingHistory || convReadOnly"
+                      @browse="openFilePicker"
+                    />
+                  </template>
+                  <template #actions>
+                    <UTooltip
+                      v-if="dictation.isEnabled()"
+                      :text="micTitle"
+                    >
+                      <UButton
+                        :icon="
+                          dictation.state.status === 'recording'
+                            ? 'i-lucide-mic'
+                            : dictation.state.status === 'transcribing' ||
+                                dictation.state.status === 'installing'
+                              ? 'i-lucide-loader-circle'
+                              : dictation.state.status === 'error'
+                                ? 'i-lucide-mic-off'
+                                : 'i-lucide-mic'
+                        "
+                        :color="
+                          dictation.state.status === 'recording'
+                            ? 'error'
+                            : dictation.state.status === 'error'
+                              ? 'warning'
+                              : 'neutral'
+                        "
+                        :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                        :class="{
+                          'animate-pulse': dictation.state.status === 'recording',
+                          'animate-spin':
+                            dictation.state.status === 'transcribing' ||
+                            dictation.state.status === 'installing'
+                        }"
+                        :disabled="
+                          convReadOnly ||
+                          convIsStreaming ||
+                          dictation.state.status === 'transcribing' ||
+                          dictation.state.status === 'installing'
+                        "
+                        size="sm"
+                        :aria-label="micTitle"
+                        @click="dictation.toggle()"
+                      />
+                    </UTooltip>
+                    <UTooltip
+                      v-if="convIsStreaming"
+                      text="Stop generation"
+                    >
+                      <UButton
+                        icon="i-lucide-square"
+                        color="error"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Stop generation"
+                        @click="onStopTurn"
+                      />
+                    </UTooltip>
+                    <!--
+                  Submit stays available mid-turn — it queues rather than sends.
+                  Status is left at `ready` on purpose: the streaming state is
+                  carried by the separate Stop button above, so this one never
+                  turns into a second stop control.
+                -->
+                    <UTooltip :text="submitTooltip">
+                      <UChatPromptSubmit
+                        type="button"
+                        :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                        :color="convIsStreaming ? 'neutral' : 'primary'"
+                        :variant="convIsStreaming ? 'soft' : 'solid'"
+                        :aria-label="submitTooltip"
+                        :disabled="!canSubmit"
+                        @click="onSubmit"
+                      />
+                    </UTooltip>
+                  </template>
+                </AgentSelectorBar>
+              </template>
+            </UChatPrompt>
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- Agent switch warning modal -->
@@ -603,6 +748,12 @@
   </div>
 </template>
 
+<script lang="ts">
+// WS31-10: record `chat.mount` only once during initial startup so later chat
+// panel mounts do not evict cold-startup spans from the 32-entry ring buffer.
+let firstChatMountSpanRecorded = false
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
@@ -615,15 +766,23 @@ import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgen
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
+import {
+  ROLODEX_KIND_TONE,
+  useChatRolodex,
+  type RolodexMark
+} from '@renderer/composables/useChatRolodex'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { squadLook } from '@renderer/composables/useSquadCard'
+import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
+import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibraryView.vue'
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
 import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
 import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReportDiagnosisBar.vue'
 import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -641,11 +800,17 @@ import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { startStartupSpan } from '@renderer/diagnostics/install'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
+import ChatRolodex from '@renderer/components/chat/ChatRolodex.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
+import AttachPicker from '@renderer/components/chat/AttachPicker.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
+import { createReusableTemplate } from '@vueuse/core'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
@@ -671,7 +836,14 @@ const props = defineProps<{
   showSidebar?: boolean
 }>()
 
+// WS31-10: setup → mounted duration, so startup perf bursts can attribute
+// time to a chat transcript's first mount (recorded once per app boot).
+const endMountSpan = firstChatMountSpanRecorded
+  ? null
+  : ((firstChatMountSpanRecorded = true), startStartupSpan('chat.mount'))
+
 const chatStore = useChatStore()
+const squadStatus = useSquadStatusStore()
 const layoutStore = useLayoutStore()
 const { workspaceMode } = storeToRefs(layoutStore)
 const contextCardsStore = useContextCardsStore()
@@ -679,7 +851,12 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
-const { embedded, popover = false } = useChatEmbed()
+const {
+  embedded,
+  popover = false,
+  hideFamiliarAvatars = false,
+  familiarExpression
+} = useChatEmbed()
 
 /** Global chat spacing density (tight = 1×, cozy = 1.5×, spacious = 2×). */
 const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
@@ -694,15 +871,17 @@ const densitySpacingOffset = computed(() => {
   }
 })
 const densityMessagesRootClass = computed(() => {
-  // A popover's narrow column keeps the density's gaps but not its side air.
-  const pad = (wide: string): string => (popover ? 'px-4 pt-4' : wide)
+  // A popover's narrow column keeps the density's gaps but not its side air;
+  // custom headers replace the floating Chats trigger so less top air is needed.
+  const pad = (wide: string, withHeader: string): string =>
+    popover ? 'px-4 pt-4' : hasCustomHeader.value ? withHeader : wide
   switch (chatDensity.value) {
     case 'spacious':
-      return `${pad('px-8 pt-12')} gap-7 chat-density-spacious`
+      return `${pad('px-8 pt-12', 'px-8 pt-6')} gap-7 chat-density-spacious`
     case 'cozy':
-      return `${pad('px-8 pt-10')} gap-4 chat-density-cozy`
+      return `${pad('px-8 pt-10', 'px-8 pt-5')} gap-4 chat-density-cozy`
     default:
-      return `${pad('px-8 pt-8')} gap-2 chat-density-tight`
+      return `${pad('px-8 pt-8', 'px-8 pt-4')} gap-2 chat-density-tight`
   }
 })
 
@@ -866,7 +1045,117 @@ const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
-const sidebarWidth = ref(256)
+
+// ── Overlay ChatSidebar a11y (focus trap, Escape, focus return) ──────────
+const [DefineSidebarTrigger, ReuseSidebarTrigger] = createReusableTemplate<{
+  integrated?: boolean
+}>()
+const agentRunsStore = useAgentRunsStore()
+const isSidebarVisible = computed(() => chatStore.sidebarOpen && showSidebar.value)
+const hasTintedHeader = computed(
+  () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
+)
+const hasSquadThreadHeader = computed(() => !!(threadFamiliar.value && !popover))
+const hasCustomHeader = computed(
+  () => hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value
+)
+
+const sidebarScopedConvIds = computed(() => {
+  const list = embedded ? chatStore.hubConversations : chatStore.conversations
+  return new Set(list.map((c) => c.id))
+})
+
+const sidebarNeedsInputCount = computed(() => {
+  const ids = sidebarScopedConvIds.value
+  return chatStore.conversationsNeedingInput.filter((id) => ids.has(id)).length
+})
+
+const sidebarRunningCount = computed(() => {
+  const running = new Set<string>()
+  for (const id of sidebarScopedConvIds.value) {
+    if (
+      chatStore.getSessionStatus(id) === 'streaming' ||
+      agentRunsStore.byConversationId(id)?.status === 'running'
+    ) {
+      running.add(id)
+    }
+  }
+  return running.size
+})
+
+const sidebarChipShow = computed(
+  () => sidebarNeedsInputCount.value > 0 || sidebarRunningCount.value > 0
+)
+
+const sidebarChipText = computed(() =>
+  sidebarNeedsInputCount.value > 0 ? sidebarNeedsInputCount.value : sidebarRunningCount.value
+)
+
+const sidebarTriggerLabel = computed(() => {
+  const parts: string[] = []
+  if (sidebarNeedsInputCount.value > 0) {
+    parts.push(`${sidebarNeedsInputCount.value} needs input`)
+  }
+  if (sidebarRunningCount.value > 0) {
+    parts.push(`${sidebarRunningCount.value} running`)
+  }
+  return parts.length > 0 ? `Chats · ${parts.join(', ')}` : 'Chats'
+})
+const sidebarDrawerRef = ref<HTMLElement | null>(null)
+let sidebarReturnFocusEl: HTMLElement | null = null
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function focusableInDrawer(): HTMLElement[] {
+  const root = sidebarDrawerRef.value
+  if (!root) return []
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+}
+
+watch(isSidebarVisible, async (open) => {
+  if (open) {
+    sidebarReturnFocusEl =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    await nextTick()
+    const searchInput = sidebarDrawerRef.value?.querySelector<HTMLElement>(
+      'input[data-chat-sidebar-search]'
+    )
+    const target = searchInput ?? focusableInDrawer()[0]
+    target?.focus()
+  } else {
+    const returnTo = sidebarReturnFocusEl
+    sidebarReturnFocusEl = null
+    if (returnTo?.isConnected) returnTo.focus()
+  }
+})
+
+function onSidebarDrawerKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.setSidebarOpen(false)
+    return
+  }
+  if (e.key !== 'Tab') return
+  const focusables = focusableInDrawer()
+  if (focusables.length === 0) {
+    e.preventDefault()
+    return
+  }
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement as HTMLElement | null
+  if (e.shiftKey) {
+    if (!active || active === first || !sidebarDrawerRef.value?.contains(active)) {
+      e.preventDefault()
+      last.focus()
+    }
+  } else if (!active || active === last || !sidebarDrawerRef.value?.contains(active)) {
+    e.preventDefault()
+    first.focus()
+  }
+}
 
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
 const convCardCount = computed(() => convPinnedCards.value.length)
@@ -939,10 +1228,6 @@ const micTitle = computed(() => {
   }
 })
 
-function onSidebarResize(width: number): void {
-  sidebarWidth.value = Math.min(360, Math.max(180, width))
-}
-
 // ── OS file drop + paste handling ────────────────────────────────────────
 
 const {
@@ -962,6 +1247,27 @@ const threadFamiliar = computed(() => {
   const id = squadThreads.familiarOfThread(effectiveConvId.value)
   return id ? (squadThreads.entry(id) ?? null) : null
 })
+const threadTab = ref<'chat' | 'library'>('chat')
+const showThreadLibrary = computed(() =>
+  Boolean(threadFamiliar.value && !popover && threadTab.value === 'library')
+)
+const showPerchedCompanion = computed(() => Boolean(embedded && threadFamiliar.value))
+const perchedExpression = computed<FamiliarExpression>(() => {
+  if (convIsStreaming.value) return 'working'
+  if (familiarExpression?.value) return familiarExpression.value
+  const f = threadFamiliar.value
+  if (!f) return 'idle'
+  const status = squadStatus.statusFor(f.id)
+  return squadExpression(status?.state ?? (f.on ? 'idle' : 'off'))
+})
+watch(
+  () => threadFamiliar.value?.id,
+  (id) => {
+    threadTab.value = 'chat'
+    if (id) squadStatus.ensureLoaded()
+  },
+  { immediate: true }
+)
 
 /** Familiars `!name` can address: the switched-on ones, in a Hub chat (WS37-8). */
 const mentionFamiliars = computed(() => {
@@ -978,7 +1284,19 @@ const {
   fileDisplayName,
   fileDisplayDir,
   onTypeaheadKeydown
-} = useChatTypeaheads({ input, projectFiles, familiars: mentionFamiliars })
+} = useChatTypeaheads({
+  input,
+  projectFiles,
+  familiars: mentionFamiliars,
+  agentCommands: computed(() =>
+    chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
+      name: command.name,
+      description: command.description,
+      ...(command.hint ? { argumentHint: command.hint } : {}),
+      source: 'agent'
+    }))
+  )
+})
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })
@@ -1058,7 +1376,8 @@ const {
   scrolledFromBottom,
   followThread,
   showEarlierMessages,
-  onTranscriptBackfill
+  onTranscriptBackfill,
+  revealMessage
 } = useChatScroll({
   container: scrollContainerRef,
   content: scrollContentRef,
@@ -1068,7 +1387,47 @@ const {
   visible: computed(() => !(spaceGrid?.veiled.value ?? false))
 })
 
+// ── Chat Rolodex ────────────────────────────────────────────────────────
+const toast = useToast()
+const rolodex = useChatRolodex({ messages: convMessages, container: scrollContainerRef })
+// A popover's column is too narrow to spare the strip; one mark has nowhere to jump.
+const showRolodex = computed(() => !popover && rolodex.marks.value.length > 1)
+
+/** Reveal reports its own failures. */
+function jumpToMark(mark: RolodexMark): void {
+  rolodex.noteJump(mark)
+  void revealMessage(mark.messageId, mark.seg, ROLODEX_KIND_TONE[mark.kind]).then(() =>
+    rolodex.noteLanded(mark)
+  )
+}
+
+/** Next/previous mark from the reader's place; false when there is none. */
+function stepRolodex(dir: 1 | -1): boolean {
+  if (!showRolodex.value) return false
+  const mark = rolodex.neighbour(dir)
+  if (!mark) return false
+  jumpToMark(mark)
+  return true
+}
+
+// The palette can't reach this panel's scroller, so it signals the store.
+watch(
+  () => chatStore.rolodexStepSignal,
+  (sig) => {
+    if (!sig || sig.convId !== effectiveConvId.value || stepRolodex(sig.dir)) return
+    toast.add({
+      title: !showRolodex.value
+        ? 'No Rolodex marks in this chat'
+        : sig.dir === 1
+          ? 'Already at the last mark'
+          : 'Already at the first mark',
+      icon: 'i-lucide-info'
+    })
+  }
+)
+
 onMounted(() => {
+  endMountSpan?.({ conversationId: props.conversationId ?? null })
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {
@@ -1201,6 +1560,7 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
 }
 
 async function onConversationSelect(conversationId: string): Promise<void> {
+  chatStore.setSidebarOpen(false)
   const leaving = effectiveConvId.value
   // Switching away with unapplied worktree changes prompts first (WS24-13).
   if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
@@ -1224,6 +1584,7 @@ async function onConversationSelect(conversationId: string): Promise<void> {
 }
 
 async function onNewChat(): Promise<void> {
+  chatStore.setSidebarOpen(false)
   if (!props.conversationId) {
     chatStore.startNewChat()
     return
@@ -1268,7 +1629,15 @@ function onStopTurn(): void {
   chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { reason: 'user' })
 }
 
+const ROLODEX_STEP_KEYS = [
+  ['chat.rolodex.next', 1],
+  ['chat.rolodex.previous', -1]
+] as const
+
 /**
+ * Panel-scoped keys. Alt+↑/↓ step this panel's Rolodex (`chat.rolodex.*`),
+ * passing the key on when there's no mark to go to.
+ *
  * Escape stops the turn in the conversation this panel is showing.
  *
  * Deliberately narrow: it only acts while that conversation is streaming, so
@@ -1276,6 +1645,22 @@ function onStopTurn(): void {
  * the normal shortcut map (`chat.stopTurn`), so it can be rebound or cleared.
  */
 function onPanelKeydown(e: KeyboardEvent): void {
+  if (isSidebarVisible.value && e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.setSidebarOpen(false)
+    return
+  }
+  if (!e.defaultPrevented) {
+    for (const [action, dir] of ROLODEX_STEP_KEYS) {
+      const step = resolveShortcut(action)
+      if (step && matchesNuxtShortcut(e, step) && stepRolodex(dir)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+    }
+  }
   const key = resolveShortcut('chat.stopTurn')
   if (!key || !matchesNuxtShortcut(e, key)) return
   // Something nested already claimed the key — the @-file typeahead closes on

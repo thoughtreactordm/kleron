@@ -94,8 +94,8 @@ describe('KeyboardShortcutsSettings (WS56-8)', () => {
     const settings = useSettingsStore()
     // Seed a same-scope conflict directly (e.g. from persisted settings)
     settings.set('shortcuts', {
-      'git.pull': 'ctrl_alt_u',
-      'git.push': 'ctrl_alt_u'
+      'git.pull': 'ctrl_alt_shift_u',
+      'git.push': 'ctrl_alt_shift_u'
     })
     await settle()
 

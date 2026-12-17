@@ -1,59 +1,56 @@
 <template>
   <div class="space-y-2">
     <!--
-      `indicator="hidden"` only visually hides the radio — its `container` keeps
-      its height and the wrapper centres its text — so both are reset here to
-      leave a single left-aligned row per tile.
-
-      The column count is fixed rather than auto-fill, so the tile grid stays
-      stable as the settings row (stacked, full width) resizes.
+      One swatch chip per theme, the name only on hover and under the row for
+      the selected one. `indicator="hidden"` only visually hides the radio, so
+      its `container` is reset too; the selection and focus rings sit on the
+      item so they wrap the chip with a gap.
     -->
     <URadioGroup
       v-model="themeName"
       :items="items"
-      variant="card"
-      size="sm"
+      variant="list"
       orientation="horizontal"
       indicator="hidden"
       :ui="{
-        fieldset: 'grid grid-cols-2 sm:grid-cols-3 gap-2',
-        item: 'items-center p-2 cursor-pointer hover:bg-elevated/50 has-data-[state=checked]:bg-elevated/50',
+        fieldset: 'gap-1.5',
+        item: 'rounded-lg p-0.5 ring-2 ring-transparent transition-shadow hover:ring-accented has-data-[state=checked]:ring-primary has-focus-visible:ring-inverted/50',
         container: 'sr-only',
-        wrapper: 'min-w-0 text-start',
         label: 'cursor-pointer'
       }"
     >
       <template #label="{ item }">
-        <span class="flex items-center gap-2.5">
+        <UTooltip :text="item.label">
           <span
-            class="flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-1 ring ring-default"
+            class="flex size-9 items-center justify-center gap-0.5 rounded-md ring ring-default"
             :style="{ backgroundColor: swatches[item.value]?.surface }"
           >
             <span
               v-for="(color, index) in swatches[item.value]?.accents ?? []"
               :key="index"
-              class="size-2.5 rounded-full"
+              class="size-2 rounded-full"
               :style="{ backgroundColor: color }"
             />
+            <span class="sr-only">{{ item.label }}</span>
           </span>
-          <span class="type-item-title truncate text-highlighted">{{ item.label }}</span>
-        </span>
+        </UTooltip>
       </template>
     </URadioGroup>
 
-    <!-- `w-0 min-w-full`: wraps to the tiles' width instead of setting it. -->
+    <!-- `w-0 min-w-full`: wraps to the chips' width instead of setting it. -->
     <p
       v-if="selected"
       class="type-supporting w-0 min-w-full text-start text-muted"
     >
-      {{ selected.description }}
+      <span class="text-highlighted">{{ selected.label }}</span>
+      · {{ selected.description }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
 /**
- * The built-in themes as slim selectable tiles, each previewed in the mode and
+ * The built-in themes as swatch chips, each previewed in the mode and
  * dark surface currently showing. Swatch colours are read from each theme's own
  * resolved tokens at runtime — never from a palette class — so the preview is
  * exactly what selecting it will paint.

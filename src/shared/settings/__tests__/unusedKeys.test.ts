@@ -35,6 +35,17 @@ const ALLOWED_UNREFERENCED: Partial<Record<SettingsKey, string>> = {
   'chat.speech.stt.binaryPath': 'read via `chat.speech.stt.${key}` in useSpeechToText.ts',
   'chat.speech.stt.modelPath': 'read via `chat.speech.stt.${key}` in useSpeechToText.ts',
 
+  // Dynamic template-literal reads: `chat.rolodex.marks.${kind}` in composables/useChatRolodex.ts
+  'chat.rolodex.marks.user': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.reply': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.tools': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.error': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.plan': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.question': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.diff': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.artifact': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+  'chat.rolodex.marks.image': 'read via `chat.rolodex.marks.${kind}` in useChatRolodex.ts',
+
   // Intentionally retained / reserved keys
   'chat.cursorSandbox': 'retired (hidden, WS11-10); kept so stored values still load',
   'familiar.keepAwake': 'reserved for Familiar squad scheduler (hidden, spec-familiar-squad §10.1)',

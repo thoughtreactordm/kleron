@@ -1,6 +1,6 @@
 import { contextBridge, webUtils } from 'electron'
 import { previewApi } from './preview'
-import { sendSyncIpc } from './ipc'
+import { invokeIpc, sendSyncIpc } from './ipc'
 import { agentsApi } from './domains/agents'
 import { artifactsApi } from './domains/artifacts'
 import { chatApi } from './domains/chat'
@@ -70,7 +70,10 @@ const api = {
   ...speechApi,
   ...widgetsApi,
   ...modelApi,
-  ...popoutApi
+  ...popoutApi,
+
+  // Lazy async getter for user directories
+  getUserDirs: () => invokeIpc('platform:userDirs')
 }
 
 /** The `window.api` surface, derived from the domain modules (WS47-1). */

@@ -4,6 +4,7 @@ import {
   AGY_USAGE_ARGV,
   AGY_USAGE_SIGNED_OUT,
   createAntigravityUsageFetcher,
+  isAgyUsageUnsupported,
   parseAgyUsage,
   parseAgyUsageJson,
   type AgyCommandOutcome,
@@ -177,7 +178,7 @@ describe('parseAgyUsage', () => {
     expect(windowsAsOf(windows, NOW)[0].resetsAt).toBeNull()
   })
 
-  it('scopes model windows to the matching pool and picks headline windows by pressure', () => {
+  it('scopes model windows to the matching pool and headlines the Gemini pool', () => {
     const windows = parseAgyUsage(USAGE_REPLY)!
     expect(windowsForModel(windows, 'gemini-4-neon').map((w) => w.id)).toEqual([
       'gemini-weekly',
@@ -187,9 +188,20 @@ describe('parseAgyUsage', () => {
       '3p-weekly',
       '3p-5h'
     ])
-    // Headline picks the highest-pressure session (5h) and long (7d) windows.
+    // The fuller Claude and GPT weekly cap must not stand in for the Gemini one.
     const headline = headlineWindows(windows)
-    expect([headline.session?.id, headline.long?.id]).toEqual(['gemini-5h', '3p-weekly'])
+    expect([headline.session?.id, headline.long?.id]).toEqual(['gemini-5h', 'gemini-weekly'])
+  })
+
+  it('flags the Gemini pool as primary even when it is not listed first', () => {
+    const groups = USAGE_REPLY.command.data.groups
+    const reply = {
+      command: { name: 'usage', data: { groups: [groups[1], groups[0]] } }
+    }
+    const primary = parseAgyUsage(reply)!
+      .filter((w) => w.primary)
+      .map((w) => w.id)
+    expect(primary.sort()).toEqual(['gemini-5h', 'gemini-weekly'])
   })
 
   it('returns null for unrecognised payloads instead of fabricating 0%', () => {
@@ -281,5 +293,50 @@ describe('createAntigravityUsageFetcher', () => {
       ok({ status: 'SUCCESS', num_turns: 0 })
     ).fetcher.fetch(ctx())
     expect(weird.error).toContain('unrecognised format')
+  })
+
+  it('maps an agy without the usage subcommand to a stopped error (WS31-8)', async () => {
+    // Captured live on agy 1.5.18: `agy usage --json` → exit 2.
+    const { fetcher, runCommand } = fetcherWith('google', {
+      ok: false,
+      exitCode: 2,
+      stdout: '',
+      stderr:
+        'Error: unexpected argument "usage".\nPrompts are read only from -p/--print, -i/--prompt-interactive, or stdin, so this argument would have been ignored.'
+    })
+    const first = await fetcher.fetch(ctx())
+    expect(first.error).toContain('does not support `agy usage`')
+    // Stopped for the session: the same bare exit 2 is not retried every poll.
+    expect((await fetcher.fetch(ctx())).error).toContain('does not support `agy usage`')
+    expect(runCommand).toHaveBeenCalledTimes(1)
+  })
+
+  it('only treats usage-naming unknown-command errors as unsupported (WS31-8)', () => {
+    const fails = (stderr: string): boolean =>
+      isAgyUsageUnsupported({ ok: false, exitCode: 2, stdout: '', stderr })
+    expect(fails('Error: unexpected argument "usage".')).toBe(true)
+    expect(fails("error: unrecognized subcommand 'usage'")).toBe(true)
+    expect(fails("Error: unknown command 'usage'")).toBe(true)
+    // An unrelated unknown command is a transient CLI failure, not proof the
+    // `usage` subcommand is missing — polling must continue past it.
+    expect(fails('Error: unknown command "modles"')).toBe(false)
+    expect(fails('Error: unexpected argument "modles".')).toBe(false)
+    expect(isAgyUsageUnsupported({ ok: true, stdout: '', stderr: 'unknown command "usage"' })).toBe(
+      false
+    )
+  })
+
+  it('keeps polling after an unrelated unknown-command failure (WS31-8)', async () => {
+    const { fetcher, runCommand } = fetcherWith('google', {
+      ok: false,
+      exitCode: 2,
+      stdout: '',
+      stderr: 'Error: unknown command "modles"'
+    })
+    const first = await fetcher.fetch(ctx())
+    expect(first.error).toContain('exited with code 2')
+    expect(first.error).not.toContain('does not support `agy usage`')
+    await fetcher.fetch(ctx())
+    expect(runCommand).toHaveBeenCalledTimes(2)
   })
 })

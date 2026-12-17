@@ -89,6 +89,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
+import { useCatalogSync } from '@renderer/composables/useCatalogModels'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from '../CommandPalette.vue'
 import GlobalContextMenu from '../GlobalContextMenu.vue'
@@ -133,6 +134,7 @@ const props = defineProps<{ panelId: string }>()
 // palette state independent of the main window's. Shortcuts register via the
 // shared composable so the bindings never drift from the main window's.
 const commandPalette = useCommandPaletteStore()
+useCatalogSync()
 const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
 
 const metaId = computed(() => {

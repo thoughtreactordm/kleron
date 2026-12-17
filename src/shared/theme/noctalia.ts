@@ -1,10 +1,24 @@
+import { isLinux } from '../platform'
 import { clampToGamut, oklch, parseColor, toHex } from './color'
 import { AA_NORMAL, contrastRatio } from './contrast'
 import type { ThemeOverrides } from './resolve'
 import type { ThemeMode } from './themes'
 
-export type ThemeColorSource = 'kleron' | 'noctalia'
+/** Every source but `kleron` syncs a Linux desktop palette (see `main/theme/noctalia.ts`). */
+export type ThemeColorSource = 'kleron' | 'noctalia' | 'matugen' | 'kde' | 'omarchy'
+export const THEME_COLOR_SOURCES: readonly ThemeColorSource[] = [
+  'kleron',
+  'noctalia',
+  'matugen',
+  'kde',
+  'omarchy'
+]
 export type NoctaliaVersion = 'auto' | 'v4' | 'v5'
+
+/** True while a desktop palette replaces Kleron's colors. */
+export function syncsDesktopPalette(source: ThemeColorSource): boolean {
+  return isLinux() && source !== 'kleron'
+}
 
 /** Versioned, color-only exchange format; never import arbitrary CSS or settings. */
 export const NOCTALIA_ROLES = [
@@ -31,9 +45,20 @@ export interface NoctaliaPalette {
   dark: NoctaliaColors
 }
 
+/**
+ * What a desktop source supplies. Noctalia and matugen fill both modes; KDE
+ * and Omarchy describe only the scheme in use, so the other mode is null and
+ * keeps the Kleron theme's colors.
+ */
+export interface DesktopPalette {
+  light: NoctaliaColors | null
+  dark: NoctaliaColors | null
+}
+
+/** Status of whichever desktop source is selected; the name predates the others. */
 export interface NoctaliaStatus {
   state: 'disabled' | 'waiting' | 'synced' | 'error' | 'unsupported'
-  palette: NoctaliaPalette | null
+  palette: DesktopPalette | null
   message: string
   palettePath: string
 }
@@ -133,11 +158,11 @@ function towardSurface(
 /** External colors win while syncing; saved typography/shape/motion still apply. */
 export function withNoctaliaColors(
   overrides: ThemeOverrides,
-  palette: NoctaliaPalette | null,
+  palette: DesktopPalette | null,
   mode: ThemeMode
 ): ThemeOverrides {
-  if (!palette) return overrides
-  const c = palette[mode]
+  const c = palette?.[mode]
+  if (!c) return overrides
   // Dimmed goes as far toward the surface as AA allows on the window and a
   // raised panel; muted sits no more than halfway back from it, so the two
   // stay apart when the budget between toned and AA is small.

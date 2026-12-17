@@ -7,12 +7,16 @@ import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
 import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
+import { THEME_COLOR_SOURCES } from '../theme/noctalia'
 import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
 import type { ExperienceMode } from './modes'
 import {
   CHAT_DENSITIES,
+  CHAT_ROLODEX_SIZES,
   CHAT_VERBOSITY_MODES,
+  type ChatRolodexKind,
+  type ChatRolodexSize,
   DELEGATE_STOP_POLICIES,
   type SettingMetadata
 } from './types'
@@ -30,6 +34,24 @@ function panelEnabled(id: string, title: string, min: ExperienceMode): SettingMe
     description: `Make the ${title} panel available. Off closes it and removes it from menus, commands and layouts.`,
     group: 'layout',
     tier: { min }
+  }
+}
+
+/** A `chat.rolodex.marks.<kind>` size setting (Chat Rolodex). */
+function rolodexMark(
+  kind: ChatRolodexKind,
+  label: string,
+  def: ChatRolodexSize,
+  description: string
+): SettingMetadata {
+  return {
+    key: `chat.rolodex.marks.${kind}` as SettingMetadata['key'],
+    label: `Rolodex: ${label}`,
+    valueType: 'string',
+    default: def,
+    description,
+    group: 'chat',
+    enum: [...CHAT_ROLODEX_SIZES]
   }
 }
 
@@ -664,9 +686,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Color Source',
     valueType: 'string',
     default: 'kleron',
-    description: 'Use Kleron colors or sync the Noctalia desktop palette on Linux.',
+    description:
+      'Use Kleron colors, or sync the desktop palette from Noctalia, matugen, KDE or Omarchy on Linux.',
     group: 'appearance',
-    enum: ['kleron', 'noctalia'],
+    enum: [...THEME_COLOR_SOURCES],
+    tier: 'ungated' // appearance preference available in every experience mode
+  },
+  {
+    key: 'theme.systemAccent',
+    label: 'Use System Accent Color',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Take the primary color from your operating system accent color, and follow it when it changes.',
+    group: 'appearance',
     tier: 'ungated' // appearance preference available in every experience mode
   },
   {
@@ -1184,7 +1217,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Chat Density',
     valueType: 'string',
     default: 'cozy',
-    description: 'Vertical spacing and breathing room between messages and transcript blocks.',
+    description:
+      'Vertical spacing between messages and transcript blocks, and the line height of message text.',
     group: 'chat',
     enum: [...CHAT_DENSITIES]
   },
@@ -1223,6 +1257,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
+    key: 'chat.rolodex.enabled',
+    label: 'Chat Rolodex',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show a strip of dots on the right edge of each chat. Hover to preview a mark, click to jump to it.',
+    group: 'chat',
+    tier: { min: 'lite' } // a navigation aid with no setup, useful in every mode
+  },
+  rolodexMark('user', 'Your Messages', 'medium', 'Mark each message you send.'),
+  rolodexMark('reply', 'Agent Replies', 'small', 'Mark the start of each agent reply.'),
+  rolodexMark(
+    'tools',
+    'Tool Rounds',
+    'off',
+    'Mark each round of tool calls and file edits inside a reply.'
+  ),
+  rolodexMark('error', 'Errors', 'large', 'Mark agent errors and failed tool calls.'),
+  rolodexMark('plan', 'Plans', 'medium', 'Mark plan cards.'),
+  rolodexMark('question', 'Questions', 'medium', 'Mark questions the agent asks you to answer.'),
+  rolodexMark('diff', 'Changes', 'small', 'Mark end-of-turn change summaries.'),
+  rolodexMark('artifact', 'Artifacts', 'small', 'Mark artifact cards.'),
+  rolodexMark('image', 'Images', 'off', 'Mark screenshots and images the agent shows.'),
+  {
     key: 'chat.allowMultipleChats',
     label: 'Allow Multiple Open Chats',
     valueType: 'boolean',
@@ -1230,6 +1288,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Allow several chats open side by side. Off keeps one open chat.',
     group: 'chat',
     tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.showGroupIconOnTabs',
+    label: 'Show Group Icon on Tabs',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Display a chat group's icon and subtle color tint on open chat tabs from that group.",
+    group: 'chat',
+    tier: { min: 'lite' }
   },
   {
     key: 'chat.allowFafo',
@@ -1536,11 +1604,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'agents.delegator.assertiveness',
-    label: 'Claude Steer Strength',
+    label: 'Orchestrator Steer Strength',
     valueType: 'string',
     default: 'insist',
     description:
-      'How firmly a Claude orchestrator is told to use delegates. Force also disables native subagents.',
+      'How firmly orchestrators (Claude, Antigravity, Kiro) are steered to delegates. Force disables Claude subagents.',
+    group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.playbookWikiDoc',
+    label: 'Delegation Playbook Wiki Doc',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional project wiki doc (e.g. "delegation-playbook") orchestrators are told to read before delegating.',
     group: 'delegation'
   },
   {
@@ -2225,6 +2302,48 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
 
+  // ── Model Picker ──────────────────────────────────────────────────────────
+  {
+    key: 'models.favorites',
+    label: 'Favorite Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Starred models pinned to the top of the model picker Quick page.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.recent',
+    label: 'Recent Models',
+    valueType: 'string[]',
+    default: [],
+    description: 'Most recently selected models shown on the model picker Quick page, capped at 5.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.brandOrder',
+    label: 'Brand Order',
+    valueType: 'string[]',
+    default: [],
+    description: 'Custom display order of provider brands in the model picker rail.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+  {
+    key: 'models.hiddenBrands',
+    label: 'Hidden Brands',
+    valueType: 'string[]',
+    default: [],
+    description: 'Provider brands hidden from the model picker rail and default search.',
+    group: 'providers',
+    hidden: true,
+    tier: 'ungated' // personal picker preference across all modes
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
@@ -2415,6 +2534,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'antigravity'
   },
   {
+    key: 'antigravity.suspendTimeoutDuringTools',
+    label: 'Keep Turn Alive During Running Tools',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pause the turn inactivity timeout while an Antigravity tool call or background task is running.',
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
+    key: 'antigravity.taskLogMaxMb',
+    label: 'Task Log Size Limit (MB)',
+    valueType: 'number',
+    default: 10,
+    min: 0,
+    max: 500,
+    step: 5,
+    description:
+      'Cancel a turn if an Antigravity task log exceeds this size in MB (guards SSD wear). 0 disables.',
+    group: 'providers',
+    item: 'antigravity'
+  },
+  {
     key: 'antigravity.apiAuth',
     label: 'Sign In With',
     valueType: 'string',
@@ -2462,6 +2604,41 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Minutes an idle Kiro process may sit before Kleron stops it. The next message resumes the session.',
     group: 'providers',
     item: 'kiro'
+  },
+  {
+    key: 'muse.turnTimeoutMs',
+    label: 'Turn Timeout (seconds)',
+    valueType: 'number',
+    default: 120_000,
+    min: 30_000,
+    max: 600_000,
+    step: 10_000,
+    description:
+      'How long a Muse prompt may stall with its process alive before Kleron cancels it.',
+    group: 'providers',
+    item: 'muse'
+  },
+  {
+    key: 'muse.suspendTimeoutDuringTools',
+    label: 'Keep Turn Alive During Running Tools',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Pause the turn timeout while a Muse tool runs, so long builds and tests are not cancelled.',
+    group: 'providers',
+    item: 'muse'
+  },
+  {
+    key: 'muse.idleTimeoutMinutes',
+    label: 'Idle Timeout (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 480,
+    description:
+      'Minutes an idle Muse process may sit before Kleron stops it. The next message resumes the session.',
+    group: 'providers',
+    item: 'muse'
   },
   {
     key: 'secrets.allowPlaintextFallback',

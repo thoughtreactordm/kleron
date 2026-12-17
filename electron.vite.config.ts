@@ -13,10 +13,9 @@ import { iconSubset } from './scripts/viteIconSubset'
 
 export default defineConfig(({ mode }) => {
   // `electron-vite dev` resolves mode 'development'; `electron-vite build`
-  // (npm run build / prebuild) resolves 'production'. electron-builder.yml
-  // has no `**/*.map` exclusion in its `files` list, so an unconditional
-  // `sourcemap: true` would ship the ~2.7 MB main-process map inside every
-  // packaged installer. Emit maps for dev only; production builds get none.
+  // resolves 'production'. electron-builder.yml also excludes `**/*.map`, and
+  // skipping production maps here keeps Vite builds faster and avoids writing
+  // unused ~2.7 MB maps to `out/`.
   const sourcemap = mode !== 'production'
 
   // Pin syntax targets to the Electron we ship (45 → Node 24 / Chrome 156)

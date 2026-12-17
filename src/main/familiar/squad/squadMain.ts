@@ -17,6 +17,14 @@ import {
   type JobParkedBy,
   type SquadEventSwitches
 } from '../../../shared/familiar/squad'
+import type {
+  FamiliarLibraryClaimInput,
+  FamiliarLibraryListFilter,
+  FamiliarLibraryPinInput,
+  FamiliarLibraryPromoteInput,
+  FamiliarLibraryRemoveInput,
+  FamiliarLibrarySaveInput
+} from '../../../shared/familiar/library'
 import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
 import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'
@@ -32,8 +40,10 @@ import { getProviderUsageService } from '../../services/usage/providerUsageHost'
 import { getSpaceEntry } from '../../ipc/spaceHandlers'
 import { familiarsSkip } from '../../ipc/hubDispatchHandlers'
 import { getHubChatsBackend } from '../../kleron-tools/hub'
+import { setFamiliarLibraryBackend } from '../../kleron-tools/familiarLibrary'
 import { setSquadAsksBackend } from '../../kleron-tools/squad'
 import { resolveHubSpace } from '../../kleron-tools/spaces'
+import { setExtraArtifactStoresProvider } from '../../services/artifacts/artifactProtocol'
 import { DiscordConnector } from '../connectors/discord'
 import { ConnectorHub, type ConnectorHubDeps } from '../connectors/hub'
 import { discordPairing } from '../connectors/pairing'
@@ -59,17 +69,19 @@ import {
   spaceRootOf,
   updateBoardCard
 } from './squadHostIo'
-import { carryBriefSchedule, installListIpc, listRoster, squadMemory } from './squadListMain'
+import { carryBriefSchedule, installListIpc, listRoster, squadAboutYou } from './squadListMain'
 import { SquadRoster } from './SquadRoster'
 import { SquadRouting } from './SquadRouting'
 import { SQUAD_ROUTE_MIN_TIMEOUT_MS } from './squadRouteJev'
 import { routeSquadJobModel } from './squadModelRouting'
 import { SquadSchedules } from './squadSchedules'
 import { SquadStore, type FamiliarDb } from './SquadStore'
+import { FamiliarLibraryService } from './FamiliarLibraryService'
 import { historyCutoff } from '../../services/historyRetention'
 import { familiarsDir, setSquadReadOnlyCheck, setSquadSpendCheck } from './squadGate'
-import { releaseSquadHooks } from './squadHooks'
+import { releaseSquadHooks, squadWorktreeOf } from './squadHooks'
 import { verifyFlow } from '../../services/checks/verifyFlowMain'
+import { squadHubJobOf, squadThreadOf } from './squadThreads'
 import { askWindow, installThreadIpc, startThreads, type RunningThreads } from './squadThreadsMain'
 import { handleIpc } from '../../ipc/typedIpc'
 
@@ -84,6 +96,7 @@ const squadSql = import.meta.glob('./sql/*.sql', {
 interface Running {
   roster: SquadRoster
   host: SquadHost
+  library: FamiliarLibraryService
   routing: SquadRouting
   threads: RunningThreads
   schedules: SquadSchedules
@@ -292,6 +305,13 @@ function startSquad(): Running {
     }
   })
 
+  const library = new FamiliarLibraryService({
+    db: db as FamiliarDb,
+    personalBaseDir: path.join(app.getPath('userData'), 'squad', 'library'),
+    spaceRoot: spaceRootOf,
+    onChange: changed
+  })
+
   const host = new SquadHost({
     store,
     squad: () => roster.squad,
@@ -320,7 +340,9 @@ function startSquad(): Running {
     card: readCard,
     verifies: (spaceId) => verifyFlow.verifies(spaceRootOf(spaceId)),
     updateCard: updateBoardCard,
-    memory: squadMemory(),
+    aboutYou: squadAboutYou(),
+    playbooks: roster,
+    library,
     fileCard: async (spaceId, input) => {
       const card = await fileBoardCard(spaceId, input)
       // Route it now, after the host records the hand-off, not on the board watcher's beat.
@@ -478,6 +500,26 @@ function startSquad(): Running {
     .catch((err) => console.warn('[squad] loading webhook tokens failed:', err))
     .finally(() => void chatHub.sync())
   setSquadAsksBackend(host)
+  setFamiliarLibraryBackend({
+    library,
+    resolveCaller: ({ cwd, conversationId }) => {
+      const worktree = squadWorktreeOf(cwd)?.root
+      const job = host.jobFor({ chatId: conversationId, worktree })
+      if (job) {
+        return { familiarId: job.familiar, spaceId: isHubJob(job) ? null : job.spaceId }
+      }
+      const thread = squadThreadOf(conversationId)
+      if (thread) return { familiarId: thread.id, spaceId: null }
+      const hubJob = squadHubJobOf(conversationId)
+      if (hubJob) return { familiarId: hubJob.id, spaceId: null }
+      return null
+    },
+    resolveSpace: (space) => {
+      const resolved = resolveHubSpace(space, 'read')
+      return 'error' in resolved ? resolved : { id: resolved.entry.id }
+    }
+  })
+  setExtraArtifactStoresProvider(() => library.personalArtifactStores())
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
   // Read live, so an edit to `code:` applies to the next session (R35).
   setSquadReadOnlyCheck(
@@ -508,6 +550,7 @@ function startSquad(): Running {
   return {
     roster,
     host,
+    library,
     routing,
     threads,
     schedules,
@@ -526,6 +569,8 @@ function startSquad(): Running {
       offBoards()
       offRoster()
       setSquadAsksBackend(null)
+      setFamiliarLibraryBackend(null)
+      setExtraArtifactStoresProvider(null)
       setSquadSpendCheck(null)
       setSquadReadOnlyCheck(null)
       verifyFlow.setSquad(null)
@@ -656,6 +701,36 @@ export function installSquad(): void {
       return host.clearParkedJobs(input)
     }
   )
+  // Familiar Library (spec-familiar-polish-2 FP4, WS60-5).
+  handleIpc('squad:library-list', (_e, filter: FamiliarLibraryListFilter) =>
+    running ? running.library.list(filter) : []
+  )
+  handleIpc('squad:library-read', (_e, id: string) => (running ? running.library.read(id) : null))
+  handleIpc('squad:library-save', (_e, input: FamiliarLibrarySaveInput) => {
+    const library = running?.library
+    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    return library.save(input)
+  })
+  handleIpc('squad:library-claim', (_e, input: FamiliarLibraryClaimInput) => {
+    const library = running?.library
+    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    return library.claim(input)
+  })
+  handleIpc('squad:library-pin', (_e, input: FamiliarLibraryPinInput) => {
+    const library = running?.library
+    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    return library.pin(input.id, input.pinned)
+  })
+  handleIpc('squad:library-promote', (_e, input: FamiliarLibraryPromoteInput) => {
+    const library = running?.library
+    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    return library.promoteToSpace(input)
+  })
+  handleIpc('squad:library-remove', (_e, input: FamiliarLibraryRemoveInput) => {
+    const library = running?.library
+    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    return library.remove(input)
+  })
   // Each Familiar's Hub thread (R25), !name and routed messages (R12).
   installThreadIpc(() => running)
   handleIpc('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>

@@ -2,6 +2,7 @@ import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
 import { execFileSync } from 'child_process'
+import { homedir } from 'os'
 
 export interface ResolveExecutableOptions {
   /** Additional directories to check before searching PATH */
@@ -14,6 +15,35 @@ export interface ResolveExecutableOptions {
   realpath?: boolean
   /** If true, bypasses in-memory caching */
   noCache?: boolean
+}
+
+/**
+ * Directories a command is commonly installed into even when the app's own
+ * PATH does not have them yet — a GUI launched from Explorer inherits the
+ * shell's PATH as of logon, so a CLI installed mid-session (Muse's installer
+ * drops `muse.cmd` in `%LOCALAPPDATA%\Programs\muse` and adds it to the
+ * *user* PATH) is invisible to a PATH-only probe until the next logon.
+ * Empty for commands with no known fixed home; PATH remains the first stop
+ * that matters for everything else.
+ */
+export function wellKnownExecutableDirs(command: string): string[] {
+  if (command !== 'muse') return []
+  const localAppData = process.env.LOCALAPPDATA
+  const appData = process.env.APPDATA
+  const userProfile = process.env.USERPROFILE
+  const home = homedir()
+  const dirs = [
+    // Env-driven Windows install locations (absent env = skipped, so these
+    // are inert on POSIX unless a user deliberately sets the variables).
+    localAppData && path.join(localAppData, 'Programs', 'muse'),
+    localAppData && path.join(localAppData, 'Microsoft', 'WinGet', 'Links'),
+    appData && path.join(appData, 'npm'),
+    userProfile && path.join(userProfile, 'scoop', 'shims'),
+    // POSIX per-user bin (also the usual Linux/WSL home for `muse` installs).
+    home && path.join(home, '.local', 'bin'),
+    isWindows() && 'C:\\ProgramData\\chocolatey\\bin'
+  ]
+  return [...new Set(dirs.filter((d): d is string => typeof d === 'string' && d.length > 0))]
 }
 
 const _executableCache = new Map<string, string | null>()
@@ -328,6 +358,23 @@ function resolveCursorLauncher(shim: string, dir: string, args: string[]): Spawn
 // (older shims: `"%~dp0\..."`).
 const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"/i
 
+// Muse's `muse.cmd` hops through powershell into a sibling launcher script
+// (`-File "%~dp0.muse-launcher.ps1"`), which picks the real binary. Run that
+// script under powershell directly, mirroring the shim's own flags.
+const POWERSHELL_SHIM_SCRIPT = /-File\s+"%~dp0\\?([^"]+?\.ps1)"/i
+
+function resolvePowerShellLauncher(shim: string, dir: string, args: string[]): SpawnTarget | null {
+  const match = POWERSHELL_SHIM_SCRIPT.exec(shim)
+  if (!match) return null
+  const script = path.join(dir, match[1])
+  if (!isRegularFile(script)) return null
+  const powershell = resolveWindowsExecutable('powershell') ?? 'powershell.exe'
+  return {
+    command: powershell,
+    args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args]
+  }
+}
+
 /**
  * Rewrites a spawn so it can run on Windows without a shell. Since the
  * CVE-2024-27980 fix, Node refuses to `spawn`/`execFile` a `.cmd`/`.bat`
@@ -337,9 +384,19 @@ const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"/i
  * directly; Cursor's `agent.cmd` likewise resolves to its bundled node + script.
  * Anything else, and every non-Windows platform, passes through.
  */
-export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget {
-  if (!isWindows()) return { command, args }
-  const resolved = resolveWindowsExecutable(command)
+export function resolveSpawnTarget(
+  command: string,
+  args: string[],
+  options?: ResolveExecutableOptions
+): SpawnTarget {
+  if (!isWindows()) {
+    if (options?.extraDirs?.length) {
+      const resolved = resolvePosixExecutable(command, options)
+      if (resolved) return { command: resolved, args }
+    }
+    return { command, args }
+  }
+  const resolved = resolveWindowsExecutable(command, options)
   if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { command, args }
 
   let shim: string
@@ -351,7 +408,12 @@ export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget
   }
   const dir = path.dirname(resolved)
   const match = CMD_SHIM_SCRIPT.exec(shim)
-  if (!match) return resolveCursorLauncher(shim, dir, args) ?? { command, args }
+  if (!match) {
+    return (
+      resolveCursorLauncher(shim, dir, args) ??
+      resolvePowerShellLauncher(shim, dir, args) ?? { command, args }
+    )
+  }
 
   const script = path.join(dir, match[1])
   if (!isRegularFile(script)) return { command, args }

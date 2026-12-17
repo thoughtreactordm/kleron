@@ -111,6 +111,8 @@ export interface ArtifactMeta {
   versions: ArtifactVersion[]
   /** Extra origins allowed past the default network allowlist (WS14-5). */
   network?: string[]
+  /** Familiar id managing this artifact in its Library (FP4). */
+  managedBy?: string
 }
 
 /** Ingest a file on disk as a new artifact, or as a new version of an existing one. */
@@ -122,6 +124,8 @@ export interface ArtifactIngestInput {
   /** Source file to copy in — absolute, or relative to the project root. */
   path: string
   network?: string[]
+  /** Familiar id managing this artifact in its Library (FP4). */
+  managedBy?: string
 }
 
 export interface ArtifactIngestResult {

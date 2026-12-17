@@ -22,18 +22,28 @@ export function splitSubagentTabs(
   selectedId: string | null,
   max = MAX_SUBAGENT_TABS
 ): SubagentTabSplit {
+  const isActive = (t: BackgroundTask): boolean => t.status === 'running' || t.status === 'queued'
+
   const running = tasks
     .filter((t) => t.status === 'running')
     .sort((a, b) => b.startedAt - a.startedAt)
 
-  const finished = tasks
-    .filter((t) => t.status !== 'running')
-    .sort((a, b) => b.startedAt - a.startedAt)
+  const queued = tasks
+    .filter((t) => t.status === 'queued')
+    .sort(
+      (a, b) =>
+        (a.queuePosition ?? Number.POSITIVE_INFINITY) -
+          (b.queuePosition ?? Number.POSITIVE_INFINITY) || a.startedAt - b.startedAt
+    )
 
-  const remainingSlots = Math.max(0, max - running.length)
+  const active = [...running, ...queued]
+
+  const finished = tasks.filter((t) => !isActive(t)).sort((a, b) => b.startedAt - a.startedAt)
+
+  const remainingSlots = Math.max(0, max - active.length)
   const finishedTabs = finished.slice(0, remainingSlots)
 
-  const tabs = [...running, ...finishedTabs]
+  const tabs = [...active, ...finishedTabs]
 
   if (selectedId) {
     const isSelectedInTabs = tabs.some((t) => t.id === selectedId)
@@ -41,7 +51,7 @@ export function splitSubagentTabs(
       const selectedTask = tasks.find((t) => t.id === selectedId)
       if (selectedTask) {
         const nonRunningIndices = tabs
-          .map((t, idx) => (t.status !== 'running' ? idx : -1))
+          .map((t, idx) => (!isActive(t) ? idx : -1))
           .filter((idx) => idx !== -1)
 
         if (nonRunningIndices.length > 0) {

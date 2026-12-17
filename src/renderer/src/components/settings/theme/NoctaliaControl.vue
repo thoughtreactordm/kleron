@@ -4,18 +4,19 @@
       <USelect
         v-model="source"
         :items="sourceItems"
+        value-key="value"
         class="w-48"
         aria-label="Color source"
       />
       <span
-        v-if="source === 'noctalia'"
+        v-if="source !== 'kleron'"
         class="text-xs text-muted"
         role="status"
       >
         {{ statusLabel }}
       </span>
     </div>
-    <template v-if="source === 'noctalia'">
+    <template v-if="source !== 'kleron'">
       <p
         v-if="noctaliaStatus?.state === 'error'"
         class="text-sm text-error"
@@ -28,7 +29,7 @@
         :ui="{ content: 'w-full' }"
       >
         <UButton
-          label="Setup"
+          :label="needsTemplate ? 'Setup' : 'Sync'"
           trailing-icon="i-lucide-chevron-down"
           color="neutral"
           variant="link"
@@ -38,18 +39,21 @@
           <div class="space-y-2">
             <div class="flex flex-wrap items-center justify-end gap-2">
               <USelect
+                v-if="source === 'noctalia'"
                 v-model="version"
                 :items="versionItems"
+                value-key="value"
                 aria-label="Noctalia version for setup"
                 class="w-48"
                 size="sm"
               />
               <UButton
+                v-if="needsTemplate"
                 :loading="installing"
                 size="sm"
                 @click="setup"
               >
-                Set up Noctalia
+                Set up {{ sourceLabel }}
               </UButton>
               <UButton
                 color="neutral"
@@ -65,7 +69,7 @@
               v-if="!synced"
               class="text-xs text-muted"
             >
-              {{ setupMessage || 'Install the template, then apply a Noctalia color scheme.' }}
+              {{ setupMessage || HINTS[source] }}
             </p>
           </div>
         </template>
@@ -99,10 +103,20 @@ const statusLabel = computed(() => {
       return 'Connecting…'
   }
 })
-const sourceItems = [
+const sourceItems: { label: string; value: ThemeColorSource }[] = [
   { label: 'Kleron', value: 'kleron' },
-  { label: 'Noctalia', value: 'noctalia' }
+  { label: 'Noctalia', value: 'noctalia' },
+  { label: 'matugen', value: 'matugen' },
+  { label: 'KDE Plasma', value: 'kde' },
+  { label: 'Omarchy', value: 'omarchy' }
 ]
+const HINTS: Record<ThemeColorSource, string> = {
+  kleron: '',
+  noctalia: 'Install the template, then apply a Noctalia color scheme.',
+  matugen: 'Install the template, then run matugen to generate colors.',
+  kde: 'Reads your Plasma color scheme from kdeglobals.',
+  omarchy: 'Reads colors.toml from the current Omarchy theme.'
+}
 const versionItems = [
   { label: 'Detect automatically', value: 'auto' },
   { label: 'Quickshell v4', value: 'v4' },
@@ -111,15 +125,27 @@ const versionItems = [
 const source = computed({
   get: () => settings.get('theme.colorSource'),
   set: (value: ThemeColorSource) => {
+    setupMessage.value = ''
     settings
       .set('theme.colorSource', value)
       .catch((error) => notifyError({ title: 'Could not change color source', error }))
   }
 })
+// KDE and Omarchy are read in place; Noctalia and matugen write through a template.
+const needsTemplate = computed(() => source.value === 'noctalia' || source.value === 'matugen')
+const sourceLabel = computed(
+  () => sourceItems.find((item) => item.value === source.value)?.label ?? ''
+)
 
 async function setup(): Promise<void> {
   installing.value = true
   try {
+    if (source.value === 'matugen') {
+      await window.api.matugenSetup()
+      setupMessage.value =
+        'Run matugen (for example `matugen image <wallpaper>`) to generate colors.'
+      return
+    }
     const result = await window.api.noctaliaSetup(version.value)
     setupMessage.value =
       result.version === 'v4'
@@ -127,7 +153,7 @@ async function setup(): Promise<void> {
         : 'Reload Noctalia’s configuration, then apply a color scheme.'
     version.value = result.version
   } catch (error) {
-    notifyError({ title: 'Could not set up Noctalia', error })
+    notifyError({ title: `Could not set up ${sourceLabel.value}`, error })
   } finally {
     installing.value = false
   }
@@ -138,7 +164,7 @@ async function retry(): Promise<void> {
   try {
     await window.api.noctaliaRetry()
   } catch (error) {
-    notifyError({ title: 'Could not retry Noctalia sync', error })
+    notifyError({ title: `Could not retry ${sourceLabel.value} sync`, error })
   } finally {
     retrying.value = false
   }

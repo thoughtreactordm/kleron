@@ -24,7 +24,16 @@
       </UFormField>
 
       <UFormField
-        v-if="!syncingNoctalia"
+        v-if="!syncingDesktop"
+        v-show="vis('theme.systemAccent')"
+        :label="label('theme.systemAccent')"
+        :description="systemAccentDescription"
+      >
+        <USwitch v-model="useSystemAccent" />
+      </UFormField>
+
+      <UFormField
+        v-if="!syncingDesktop"
         v-show="vis('theme.name')"
         :label="label('theme.name')"
         class="settings-row-stacked"
@@ -37,8 +46,8 @@
         v-show="vis('theme.overrides')"
         :label="label('theme.overrides')"
         :description="
-          syncingNoctalia
-            ? 'Noctalia supplies colors; other overrides still apply.'
+          syncingDesktop
+            ? 'Your desktop supplies colors; other overrides still apply.'
             : 'Change any color, surface, text weight, font, radius or timing over the selected theme. Contrast is checked against WCAG 2.1 AA as you edit.'
         "
       >
@@ -50,16 +59,6 @@
         label="Panel Spacing"
         description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
       >
-        <template #label>
-          Panel Spacing
-          <UBadge
-            label="Experimental"
-            color="warning"
-            variant="subtle"
-            size="sm"
-            class="ms-1.5 align-middle"
-          />
-        </template>
         <USelect
           v-model="panelSpacing"
           :items="panelSpacingItems"
@@ -69,7 +68,7 @@
       </UFormField>
 
       <UFormField
-        v-if="!syncingNoctalia"
+        v-if="!syncingDesktop"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
         :description="darkSurfaceDescription"
@@ -78,7 +77,7 @@
           v-model="darkSurface"
           :items="DARK_SURFACE_ITEMS"
           value-key="value"
-          :disabled="isLightAppearance || syncingNoctalia"
+          :disabled="isLightAppearance || syncingDesktop"
           class="w-48"
         />
       </UFormField>
@@ -101,12 +100,13 @@
 
 <script setup lang="ts">
 import { isLinux } from '@shared/platform'
+import { syncsDesktopPalette } from '@shared/theme/noctalia'
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
 import { panelGapPx, type DarkSurface } from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
-import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { currentTheme, resolvedColorMode, systemAccent } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
@@ -121,9 +121,7 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
-const syncingNoctalia = computed(
-  () => isLinux() && settingsStore.get('theme.colorSource') === 'noctalia'
-)
+const syncingDesktop = computed(() => syncsDesktopPalette(settingsStore.get('theme.colorSource')))
 const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
 
 const COLOR_MODE_ITEMS = [
@@ -144,11 +142,18 @@ const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({
 }))
 
 const darkSurfaceDescription = computed(() =>
-  syncingNoctalia.value
-    ? 'Noctalia controls background colors while sync is enabled.'
+  syncingDesktop.value
+    ? 'Your desktop controls background colors while sync is enabled.'
     : isLightAppearance.value
       ? 'A dark-mode refinement — it applies again when you switch to dark.'
       : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'
+)
+
+const useSystemAccent = settingModel('theme.systemAccent')
+const systemAccentDescription = computed(() =>
+  useSystemAccent.value && !systemAccent.value
+    ? "Your system doesn't report an accent color, so the theme's primary color stays."
+    : desc('theme.systemAccent')
 )
 
 const colorMode = settingModel('appearance.colorMode')

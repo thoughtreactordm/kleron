@@ -13,6 +13,7 @@
       :grouped="grouped"
       :steps="jobSteps"
       :msg="msg"
+      :on-markdown-click="onMarkdownClick"
     />
     <SquadRouteCard
       v-else
@@ -65,7 +66,7 @@
     :stopped="stopMark === 'stopped'"
     :familiar="familiar"
     :grouped="grouped"
-    :memory-saved="memorySaved"
+    :edit-proposed="editProposed"
     :on-markdown-click="onMarkdownClick"
     @select-choice="(part, key) => emit('selectChoice', part, key)"
     @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
@@ -102,6 +103,7 @@ import type {
   PlanPart
 } from '@renderer/composables/useMessageSegments'
 import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
+import type { SquadDocEditTarget } from '@shared/familiar/squad'
 import type {
   SquadJobLine as SquadJobLineData,
   SquadRosterEntry
@@ -128,8 +130,8 @@ const props = defineProps<{
   jobSteps?: SquadJobLineData[]
   /** Quiet context label on a user message (e.g. `Steered WS43-12`). */
   userContext?: string
-  /** True when this Familiar reply compiled a memory via `kleron_squad_remember`. */
-  memorySaved?: boolean
+  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply (FP5). */
+  editProposed?: SquadDocEditTarget
 }>()
 
 type SquadPart = Extract<ChatMessagePart, { type: 'squad-job-line' | 'squad-route' }>

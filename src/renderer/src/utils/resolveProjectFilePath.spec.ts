@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  expandUserPath,
   findExistingProjectFile,
+  isHomeRelativePath,
   lookupProjectFile,
   normalizeFileIdentity,
   resolveProjectFilePath
@@ -63,6 +65,73 @@ describe('lookupProjectFile', () => {
       reason: 'missing',
       searchedRoots: 1
     })
+  })
+
+  it('expands home-relative paths before probing (WS31-9)', async () => {
+    const dirs = {
+      home: 'C:\\Users\\me',
+      appData: 'C:\\Users\\me\\AppData\\Roaming',
+      localAppData: 'C:\\Users\\me\\AppData\\Local'
+    }
+    const getUserDirs = vi.fn(async () => dirs)
+    ;(window.api as unknown as { getUserDirs: unknown }).getUserDirs = getUserDirs
+    const probed: string[] = []
+    window.api.fsExists = vi.fn(async (p: string) => {
+      probed.push(p)
+      return { exists: false, reason: 'outside-workspace' as const }
+    })
+
+    for (const input of [
+      '~\\AppData\\Roaming\\Kleron-dev\\settings.json',
+      '%APPDATA%\\Kleron-dev\\settings.json'
+    ]) {
+      expect(await lookupProjectFile(input, ['C:\\work\\project'])).toEqual({
+        path: null,
+        reason: 'outside-workspace',
+        searchedRoots: 0
+      })
+    }
+    // Bare `AppData\…` is ambiguous, so the project candidate is probed
+    // first (searchedRoots counts it); only the miss falls back to home.
+    expect(
+      await lookupProjectFile('AppData\\Roaming\\Kleron-dev\\settings.json', ['C:\\work\\project'])
+    ).toEqual({
+      path: null,
+      reason: 'outside-workspace',
+      searchedRoots: 1
+    })
+    expect(probed).toEqual([
+      'C:\\Users\\me\\AppData\\Roaming\\Kleron-dev\\settings.json',
+      'C:\\Users\\me\\AppData\\Roaming\\Kleron-dev\\settings.json',
+      'C:\\work\\project\\AppData\\Roaming\\Kleron-dev\\settings.json',
+      'C:\\Users\\me\\AppData\\Roaming\\Kleron-dev\\settings.json'
+    ])
+    expect(expandUserPath('~/notes.md', dirs)).toBe('C:\\Users\\me\\notes.md')
+    expect(expandUserPath('%LOCALAPPDATA%\\x\\y.txt', dirs)).toBe(
+      'C:\\Users\\me\\AppData\\Local\\x\\y.txt'
+    )
+    expect(isHomeRelativePath('src/app.ts')).toBe(false)
+  })
+
+  it('lets an in-project bare AppData folder win over the home expansion', async () => {
+    const dirs = {
+      home: 'C:\\Users\\me',
+      appData: 'C:\\Users\\me\\AppData\\Roaming',
+      localAppData: 'C:\\Users\\me\\AppData\\Local'
+    }
+    const getUserDirs = vi.fn(async () => dirs)
+    ;(window.api as unknown as { getUserDirs: unknown }).getUserDirs = getUserDirs
+    const probed: string[] = []
+    window.api.fsExists = vi.fn(async (p: string) => {
+      probed.push(p)
+      return { exists: p === 'C:\\work\\project\\AppData\\notes.md' }
+    })
+
+    expect(await lookupProjectFile('AppData\\notes.md', ['C:\\work\\project'])).toEqual({
+      path: 'C:\\work\\project\\AppData\\notes.md'
+    })
+    // The home candidate is never probed once the project claim hits.
+    expect(probed).toEqual(['C:\\work\\project\\AppData\\notes.md'])
   })
 
   it('reports a plain miss with the number of roots it tried', async () => {
@@ -237,5 +306,49 @@ describe('findExistingProjectFile', () => {
     expect(result).toBeNull()
     expect(fsExists).toHaveBeenCalledTimes(1)
     expect(fsExists).toHaveBeenCalledWith('src/app.ts')
+  })
+})
+
+describe('POSIX user dirs (interop)', () => {
+  const posixDirs = {
+    home: '/home/u',
+    appData: '/home/u/.config',
+    localAppData: '/home/u/.local/share'
+  }
+
+  it('expands ~, $HOME and %APPDATA% spellings with forward slashes', () => {
+    expect(expandUserPath('~/notes.md', posixDirs)).toBe('/home/u/notes.md')
+    expect(expandUserPath('$HOME/notes.md', posixDirs)).toBe('/home/u/notes.md')
+    expect(expandUserPath('%APPDATA%/Kleron/settings.json', posixDirs)).toBe(
+      '/home/u/.config/Kleron/settings.json'
+    )
+    expect(expandUserPath('%LOCALAPPDATA%/x/y.txt', posixDirs)).toBe('/home/u/.local/share/x/y.txt')
+  })
+
+  it('lets an in-project bare AppData folder win on POSIX roots too', async () => {
+    ;(window.api as unknown as { getUserDirs: unknown }).getUserDirs = vi.fn(async () => posixDirs)
+    const probed: string[] = []
+    window.api.fsExists = vi.fn(async (p: string) => {
+      probed.push(p)
+      return { exists: p === '/work/project/AppData/notes.md' }
+    })
+
+    expect(await lookupProjectFile('AppData/notes.md', ['/work/project'])).toEqual({
+      path: '/work/project/AppData/notes.md'
+    })
+    expect(probed).toEqual(['/work/project/AppData/notes.md'])
+  })
+
+  it('fetches userDirs lazily via async IPC and caches across lookups', async () => {
+    const getUserDirs = vi.fn(async () => posixDirs)
+    ;(window.api as unknown as { getUserDirs: unknown }).getUserDirs = getUserDirs
+    window.api.fsExists = vi.fn(async () => ({
+      exists: false,
+      reason: 'outside-workspace' as const
+    }))
+
+    await lookupProjectFile('~/a.md', ['/work/project'])
+    await lookupProjectFile('$HOME/b.md', ['/work/project'])
+    expect(getUserDirs).toHaveBeenCalledTimes(1)
   })
 })

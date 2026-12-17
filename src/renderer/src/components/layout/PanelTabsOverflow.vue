@@ -37,10 +37,22 @@
             :class="overflowItem(raw).active ? 'bg-primary' : 'bg-transparent'"
             aria-hidden="true"
           />
+          <span
+            v-if="overflowItem(raw).panelEmoji"
+            class="size-3.5 shrink-0 inline-flex items-center justify-center text-xs leading-none"
+            aria-hidden="true"
+            data-overflow-tab-emoji
+          >
+            {{ overflowItem(raw).panelEmoji }}
+          </span>
           <UIcon
+            v-else
             :name="overflowItem(raw).panelIcon"
             class="size-3.5 shrink-0"
-            :class="overflowItem(raw).active ? 'text-primary' : 'text-muted'"
+            :class="
+              overflowItem(raw).panelIconColorClass ??
+              (overflowItem(raw).active ? 'text-primary' : 'text-muted')
+            "
           />
         </span>
       </template>
@@ -73,8 +85,11 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId } from '@shared/panelId'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
+import { DEFAULT_CHAT_GROUP_ICON, chatGroupColorMeta } from '@renderer/utils/chatGroupPresentation'
 import TabCloseGlyph from '../panels/_shared/TabCloseGlyph.vue'
 
 export interface OverflowPanelLike {
@@ -109,6 +124,8 @@ export interface OverflowContainerApiLike {
 interface OverflowMenuItem extends DropdownMenuItem {
   panelId: string
   panelIcon: string
+  panelEmoji: string | null
+  panelIconColorClass: string | null
   active: boolean
   closable: boolean
 }
@@ -120,6 +137,8 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 const widgetStore = useWidgetStore()
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -176,17 +195,45 @@ function overflowItem(item: DropdownMenuItem): OverflowMenuItem {
   return item as OverflowMenuItem
 }
 
+function panelBadgeFor(panelId: string): {
+  icon: string
+  emoji: string | null
+  colorClass: string | null
+} {
+  const convId = convOfPanel(panelId)
+  if (convId && settingsStore.get('chat.showGroupIconOnTabs')) {
+    const group = chatStore.groupForConversation(convId)
+    if (group) {
+      const colorMeta = chatGroupColorMeta(group.color)
+      if (group.iconKind === 'emoji' && group.iconValue) {
+        return { icon: '', emoji: group.iconValue, colorClass: null }
+      }
+      return {
+        icon: group.iconValue || DEFAULT_CHAT_GROUP_ICON,
+        emoji: null,
+        colorClass: colorMeta?.textClass ?? null
+      }
+    }
+  }
+  return { icon: panelIconFor(panelId), emoji: null, colorClass: null }
+}
+
 const menuItems = computed<OverflowMenuItem[][]>(() => {
   const activeId = activePanelId.value
   return [
-    panels.value.map((panel) => ({
-      panelId: panel.id,
-      label: panelTitleFor(panel),
-      panelIcon: panelIconFor(panel.id),
-      active: panel.id === activeId,
-      closable: layout.capabilitiesFor(panel.id).closable,
-      onSelect: () => activatePanel(panel)
-    }))
+    panels.value.map((panel) => {
+      const badge = panelBadgeFor(panel.id)
+      return {
+        panelId: panel.id,
+        label: panelTitleFor(panel),
+        panelIcon: badge.icon,
+        panelEmoji: badge.emoji,
+        panelIconColorClass: badge.colorClass,
+        active: panel.id === activeId,
+        closable: layout.capabilitiesFor(panel.id).closable,
+        onSelect: () => activatePanel(panel)
+      }
+    })
   ]
 })
 

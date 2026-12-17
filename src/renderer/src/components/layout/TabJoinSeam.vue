@@ -8,7 +8,7 @@
     <span
       v-if="hasBridge"
       aria-hidden="true"
-      class="pointer-events-none absolute border-default bg-default"
+      class="pointer-events-none absolute border-default bg-[var(--kleron-tab-surface,var(--ui-bg))]"
       :class="bridgeClass"
       :style="bridgeStyle"
     />
@@ -16,7 +16,7 @@
          read as one tab-and-sheet shape. -->
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute bg-default"
+      class="pointer-events-none absolute bg-[var(--kleron-tab-surface,var(--ui-bg))]"
       :style="seamStyle"
     />
     <!-- The panel tabs' concave flare (PanelHost §9.4) on the trigger's
@@ -29,7 +29,7 @@
     <span
       v-if="!joinsAtEnd(join)"
       aria-hidden="true"
-      class="pointer-events-none absolute size-(--kleron-flare-size) border-default bg-default [corner-shape:scoop]"
+      class="pointer-events-none absolute size-(--kleron-flare-size) border-default bg-[var(--kleron-tab-surface,var(--ui-bg))] [corner-shape:scoop]"
       :class="flareClass"
       :style="flareStyle"
     />
@@ -38,7 +38,7 @@
     <span
       v-if="!joinsAtStart(join)"
       aria-hidden="true"
-      class="pointer-events-none absolute size-(--kleron-flare-size) border-default bg-default [corner-shape:scoop]"
+      class="pointer-events-none absolute size-(--kleron-flare-size) border-default bg-[var(--kleron-tab-surface,var(--ui-bg))] [corner-shape:scoop]"
       :class="leadFlareClass"
       :style="leadFlareStyle"
     />
@@ -49,7 +49,10 @@
 import { computed } from 'vue'
 import { joinsAtEnd, joinsAtStart, type TabJoin } from '@renderer/composables/useTabJoin'
 
-/** Rendered inside a sheet positioned `relative` and not clipping its overflow. */
+/**
+ * Rendered inside a sheet positioned `relative` and not clipping its overflow.
+ * Paints with the tab's surface, `--kleron-tab-surface` (see useTabJoin).
+ */
 const props = defineProps<{ join: TabJoin | null }>()
 
 const hairlineOf = (j: TabJoin): number => j.hairline ?? 1

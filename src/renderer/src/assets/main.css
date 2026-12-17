@@ -20,7 +20,7 @@
 @custom-variant spaced (&:where([data-panel-spacing='spaced'], [data-panel-spacing='spaced'] *));
 
 :root {
-  --ui-header-height: 2.2rem;
+  --ui-header-height: 2.75rem;
 }
 
 /*
@@ -360,7 +360,7 @@ html:not(.dark) {
     overflow: auto;
     white-space: pre-wrap;
     word-break: break-word;
-    font-family: 'Space Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-family: var(--kleron-type-mono-family);
     font-size: 0.75rem;
     line-height: 1.45;
     color: var(--ui-text-muted);

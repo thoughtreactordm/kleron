@@ -20,6 +20,7 @@ export function createConversations(c: ConversationsContext) {
     _hubConvId,
     _spaceConvId,
     agentActivity,
+    agentCommands,
     closedSpaceConvIds,
     convSpace,
     convStates,
@@ -202,6 +203,10 @@ export function createConversations(c: ConversationsContext) {
     sidebarOpen.value = !sidebarOpen.value
   }
 
+  function setSidebarOpen(open: boolean): void {
+    sidebarOpen.value = open
+  }
+
   /**
    * Threads left open across a PM-root change. Their rows stay in the old root's
    * chat.db and main keeps routing their writes there, but while they are open
@@ -342,6 +347,7 @@ export function createConversations(c: ConversationsContext) {
     useContextCardsStore().dropTray(conversationId)
     sessionEndStates.delete(conversationId)
     agentActivity.delete(conversationId)
+    agentCommands.delete(conversationId)
     conversationTasks.delete(conversationId)
     // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
     // store and the HUD timer keeps ticking from it under a fresh chat.
@@ -418,6 +424,7 @@ export function createConversations(c: ConversationsContext) {
     ensureConversation,
     createConversation,
     toggleSidebar,
+    setSidebarOpen,
     carriedOverIds,
     withCarriedOver,
     fetchSummaries,

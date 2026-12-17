@@ -358,6 +358,57 @@ describe('resolvePosition', () => {
     })
     expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
   })
+
+  it('0. chat-group affinity tabs into a main-grid group holding a sibling chat from the same group', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['editor'] }, { panelIds: ['chat:c1'] }],
+      activeIndex: 0
+    })
+    const groupMap: Record<string, string | null> = { c1: 'grp-1', c2: 'grp-1' }
+    expect(
+      resolvePosition(api, 'center', {
+        chatGroupId: 'grp-1',
+        groupOfConversation: (id) => groupMap[id] ?? null
+      })
+    ).toEqual({ referenceGroup: groups[1], direction: 'within' })
+  })
+
+  it('0. chat-group affinity ignores siblings in edge rails, floating windows, and popouts', () => {
+    const { api, groups } = makeGridApi({
+      groups: [
+        { location: 'edge', panelIds: ['chat:c-rail'] },
+        { location: 'floating', panelIds: ['chat:c-float'] },
+        { location: 'popout', panelIds: ['chat:c-pop'] },
+        { panelIds: ['editor'] }
+      ],
+      activeIndex: 3
+    })
+    const groupMap: Record<string, string | null> = {
+      'c-rail': 'grp-1',
+      'c-float': 'grp-1',
+      'c-pop': 'grp-1'
+    }
+    expect(
+      resolvePosition(api, 'center', {
+        chatGroupId: 'grp-1',
+        groupOfConversation: (id) => groupMap[id] ?? null
+      })
+    ).toEqual({ referenceGroup: groups[3], direction: 'right' })
+  })
+
+  it('0. chat-group affinity ignores chats from other groups and falls through to normal resolution', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['chat:c-other'] }, { panelIds: ['editor'] }],
+      activeIndex: 1
+    })
+    const groupMap: Record<string, string | null> = { 'c-other': 'grp-other' }
+    expect(
+      resolvePosition(api, 'center', {
+        chatGroupId: 'grp-1',
+        groupOfConversation: (id) => groupMap[id] ?? null
+      })
+    ).toEqual({ referenceGroup: groups[1], direction: 'right' })
+  })
 })
 
 describe('toEditorTopology', () => {

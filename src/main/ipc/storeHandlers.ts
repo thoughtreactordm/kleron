@@ -1,8 +1,10 @@
 import { store } from '../store'
-import { ALLOWED_STORE_KEYS, ALLOWED_STORE_KEY_PREFIXES } from '../../shared/storeKeys'
+import {
+  ALLOWED_STORE_KEYS,
+  ALLOWED_STORE_KEY_PREFIXES,
+  assertStoreValueSize
+} from '../../shared/storeKeys'
 import { handleIpc, handleSyncIpc } from './typedIpc'
-
-const MAX_STORE_VALUE_BYTES = 64 * 1024
 
 function assertAllowedKey(key: string): void {
   if (/(__proto__|constructor|prototype)/.test(key)) {
@@ -13,18 +15,11 @@ function assertAllowedKey(key: string): void {
   throw new Error(`Unknown store key: ${key}`)
 }
 
-function assertValueSize(value: unknown): void {
-  const json = JSON.stringify(value)
-  if (json !== undefined && json.length > MAX_STORE_VALUE_BYTES) {
-    throw new Error('Store value exceeds maximum size (64 KB)')
-  }
-}
-
 export function registerStoreHandlers(): void {
   handleIpc('store:get', (_event, { key }: { key: string }) => store.get(key))
   handleIpc('store:set', (_event, { key, value }: { key: string; value: unknown }) => {
     assertAllowedKey(key)
-    assertValueSize(value)
+    assertStoreValueSize(value)
     store.set(key, value)
   })
 
@@ -33,7 +28,7 @@ export function registerStoreHandlers(): void {
   handleSyncIpc('store:setSync', (_event, { key, value }) => {
     try {
       assertAllowedKey(key)
-      assertValueSize(value)
+      assertStoreValueSize(value)
       store.set(key, value)
       return { ok: true }
     } catch (err) {

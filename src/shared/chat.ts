@@ -32,6 +32,12 @@ export type ChatMessagePart =
       exitCode?: number
       /** Content was clipped upstream (TOOL_RESULT_MAX_CHARS). */
       truncated?: boolean
+      /** Background task id associated with this tool result (e.g. `task-730`). */
+      taskId?: string
+      /** Originating command/tool summary when rendered standalone or reconciled. */
+      sourceSummary?: string
+      /** Final elapsed duration in ms for a background task completion. */
+      durationMs?: number
     }
   | {
       type: 'multiple-choice'
@@ -106,6 +112,8 @@ export type ChatMessagePart =
       summary?: string
       /** Bounded text excerpt of what was pinned. */
       excerpt?: string
+      /** Full raw text for expandable plain-text cards when longer than `excerpt` (capped at 64 KB). */
+      fullText?: string
       /** Set when the pin points at a file — the preview opens it in the editor. */
       filePath?: string
       /** 1-based line to land on when opening `filePath` (code selections). */
