@@ -19,7 +19,10 @@ import type { RouteDecision } from '../../../../shared/delegate/route'
 // here — same prepare/run/get/all surface, same migration SQL.
 function openStore(): RouteLogStore {
   const db = new DatabaseSync(':memory:')
-  db.exec(readFileSync(join(__dirname, '../sql/001_delegate_routes.sql'), 'utf8'))
+  // Apply every migration in order, as the app does (001 create, 002 steering).
+  for (const file of ['001_delegate_routes.sql', '002_delegate_steering.sql']) {
+    db.exec(readFileSync(join(__dirname, '../sql', file), 'utf8'))
+  }
   return new RouteLogStore(db as unknown as RouteLogDb)
 }
 
@@ -51,6 +54,8 @@ function row(overrides: Partial<RouteLogRow> = {}): RouteLogRow {
     costUnknown: false,
     durationMs: 42,
     promptHead: 'do a thing',
+    jobKind: null,
+    firstPass: null,
     ...overrides
   }
 }

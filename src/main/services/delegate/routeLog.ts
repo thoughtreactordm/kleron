@@ -39,6 +39,10 @@ export interface RouteLogRow {
   costUnknown: boolean
   durationMs: number
   promptHead: string
+  /** Steering-engine job kind (Wave 1); null on unsteered jobs. */
+  jobKind: string | null
+  /** A5 first-pass verdict; null when the job was not steered. */
+  firstPass: boolean | null
 }
 
 // ── Cost ─────────────────────────────────────────────────────────────────────
@@ -121,7 +125,9 @@ export function buildRouteRow(record: DelegateJobRecord, env: RouteRowEnv): Rout
     costUsd,
     costUnknown,
     durationMs: record.result.durationMs,
-    promptHead: record.promptHead
+    promptHead: record.promptHead,
+    jobKind: record.params.steering?.jobKind ?? null,
+    firstPass: record.firstPass ?? record.result.firstPass ?? null
   }
 }
 
@@ -159,6 +165,8 @@ interface RouteLogDbRow {
   cost_unknown: number
   duration_ms: number
   prompt_head: string
+  job_kind: string | null
+  first_pass: number | null
 }
 
 function parseList<T>(raw: string | null): T[] {
@@ -195,7 +203,9 @@ function fromDb(r: RouteLogDbRow): RouteLogRow {
     costUsd: r.cost_usd,
     costUnknown: r.cost_unknown === 1,
     durationMs: r.duration_ms,
-    promptHead: r.prompt_head
+    promptHead: r.prompt_head,
+    jobKind: r.job_kind ?? null,
+    firstPass: r.first_pass === null || r.first_pass === undefined ? null : r.first_pass === 1
   }
 }
 
@@ -209,12 +219,12 @@ export class RouteLogStore {
           id, created_at, project_id, conv_id, job_id, source,
           decision_transport, decision_ms, decision_cost_usd,
           task_class, complexity, flags, confidence, base_tier, final_tier, model, hops,
-          outcome, cost_usd, cost_unknown, duration_ms, prompt_head
+          outcome, cost_usd, cost_unknown, duration_ms, prompt_head, job_kind, first_pass
         ) VALUES (
           @id, @created_at, @project_id, @conv_id, @job_id, @source,
           @decision_transport, @decision_ms, @decision_cost_usd,
           @task_class, @complexity, @flags, @confidence, @base_tier, @final_tier, @model, @hops,
-          @outcome, @cost_usd, @cost_unknown, @duration_ms, @prompt_head
+          @outcome, @cost_usd, @cost_unknown, @duration_ms, @prompt_head, @job_kind, @first_pass
         )`
       )
       .run({
@@ -239,7 +249,9 @@ export class RouteLogStore {
         cost_usd: row.costUsd,
         cost_unknown: row.costUnknown ? 1 : 0,
         duration_ms: row.durationMs,
-        prompt_head: row.promptHead
+        prompt_head: row.promptHead,
+        job_kind: row.jobKind,
+        first_pass: row.firstPass === null ? null : row.firstPass ? 1 : 0
       })
   }
 

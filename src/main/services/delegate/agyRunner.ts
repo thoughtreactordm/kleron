@@ -46,6 +46,7 @@ import {
 import {
   composeDelegateMessage,
   delegateSystemPrompt,
+  withSteeringClauses,
   TOOLLESS_SYSTEM_PROMPT
 } from './promptBuilder'
 import type { OneShotDelegateParams } from './cliRunner'
@@ -428,8 +429,8 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     dlog('start', { timeoutMs, idleTimeoutMs, allowBash, writable, mode })
 
     const preamble = toolless
-      ? TOOLLESS_SYSTEM_PROMPT
-      : delegateSystemPrompt(allowBash, false, allowlist, writable)
+      ? withSteeringClauses(TOOLLESS_SYSTEM_PROMPT, params.steeringClauses)
+      : delegateSystemPrompt(allowBash, false, allowlist, writable, params.steeringClauses)
     const message = `${preamble}\n\n${composeDelegateMessage(params.preload, params.prompt)}`
     const prompt = conn.agent.request('session/prompt', {
       sessionId: session.sessionId,

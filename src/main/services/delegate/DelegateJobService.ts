@@ -24,6 +24,8 @@ import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/
 import type { DelegateRunResult } from './runnerCore'
 import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
 import type { DelegateEscalation } from './router/resolveDelegate'
+import type { SteeringGate, SteeringPlan } from '../../../shared/delegate/steering'
+import { computeFirstPass } from './steering/policy'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
@@ -68,7 +70,18 @@ export type DelegateRunner = (opts: {
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
   runtime?: OllamaRuntimeOverride
+  /** Steering clauses for the system prompt (from the job's steering plan). */
+  steeringClauses?: readonly string[]
 }) => Promise<DelegateRunResult>
+
+/** Post-write gates for a steered writable job (A5), injected like the runner. */
+export type DelegateGatesFn = (args: {
+  jobId: string
+  cwd?: string
+  projectRoot?: string
+  writtenFiles: string[]
+  prompt: string
+}) => Promise<SteeringGate[]>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
 
@@ -103,6 +116,11 @@ export interface DelegateJobParams {
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
   runtime?: OllamaRuntimeOverride
+  /**
+   * The steering plan this job runs under (tool surface + runtime defaults +
+   * clauses + warnings). Rides the route-log record via `params`.
+   */
+  steering?: SteeringPlan
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -127,6 +145,10 @@ export interface DelegateJobRecord {
   runs: DelegateJobRun[]
   result: DelegateRunResult
   cancelled: boolean
+  /** Post-write gates that ran for this job (A5); absent when none ran. */
+  gates?: SteeringGate[]
+  /** A5 first-pass for steered jobs; absent on unsteered jobs. */
+  firstPass?: boolean
 }
 
 export type DelegateJobFinished = (record: DelegateJobRecord) => void
@@ -222,7 +244,8 @@ export class DelegateJobService {
   constructor(
     private readonly runner: DelegateRunner,
     private readonly onFinished?: DelegateJobFinished,
-    private readonly exclusiveKey?: (model: string) => string | undefined
+    private readonly exclusiveKey?: (model: string) => string | undefined,
+    private readonly runGates?: DelegateGatesFn
   ) {}
 
   /**
@@ -548,6 +571,9 @@ export class DelegateJobService {
         ...(job.params.disallowBash && { disallowBash: true }),
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         ...(job.params.runtime && { runtime: job.params.runtime }),
+        ...(job.params.steering?.clauses.length && {
+          steeringClauses: job.params.steering.clauses
+        }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,
@@ -670,6 +696,27 @@ export class DelegateJobService {
       }
     }
 
+    // A5: steered writable jobs run their post-write gates before settling, so
+    // the await payload's `gates`/`firstPass` describe verified outcomes, not
+    // the delegate's self-report (E5: job OK ≠ correct). A gates failure is
+    // reported in-band; it never flips the job's own success.
+    if (job.params.steering) {
+      const gates = await this.steeringGates(job, result)
+      const firstPass = computeFirstPass({
+        success: result.success,
+        doneReason: result.perf?.doneReason,
+        calls: result.perf?.calls ?? 1,
+        writable: job.params.steering.writable,
+        gates
+      })
+      result = {
+        ...result,
+        steering: job.params.steering,
+        ...(gates !== undefined && { gates }),
+        firstPass
+      }
+    }
+
     job.status = result.success ? 'done' : 'failed'
     job.finishedAt = Date.now()
     job.result = result
@@ -692,6 +739,55 @@ export class DelegateJobService {
     })
   }
 
+  /**
+   * The gates for a finished steered job: the injected checks for writable
+   * jobs that changed files, undefined (no gates) for read-only jobs. A
+   * writable job with no gates machinery configured reports one honest
+   * not-run gate instead of silence — that is what keeps first-pass from
+   * quietly counting job success as verified (A5).
+   */
+  private async steeringGates(
+    job: DelegateJob,
+    result: DelegateRunResult
+  ): Promise<SteeringGate[] | undefined> {
+    if (!job.params.steering?.writable) return undefined
+    const writtenFiles = result.writtenFiles ?? []
+    if (!this.runGates) {
+      return [
+        {
+          name: 'checks',
+          passed: false,
+          summary:
+            writtenFiles.length === 0
+              ? 'no files written; nothing to gate'
+              : 'post-write gates not configured in this host'
+        }
+      ]
+    }
+    if (writtenFiles.length === 0) {
+      return [{ name: 'checks', passed: false, summary: 'no files written; nothing to gate' }]
+    }
+    try {
+      return await this.runGates({
+        jobId: job.jobId,
+        cwd: job.params.cwd,
+        projectRoot: job.params.projectRoot,
+        writtenFiles,
+        prompt: job.params.prompt
+      })
+    } catch (err) {
+      // surfaced in-band as a failed gate, not swallowed: the caller must see it
+      console.warn(`[delegate] ${job.jobId} post-write gates failed:`, err)
+      return [
+        {
+          name: 'checks',
+          passed: false,
+          summary: `gate run failed: ${err instanceof Error ? err.message : String(err)}`
+        }
+      ]
+    }
+  }
+
   /** Hand a terminal job to `onFinished`; a throwing hook never breaks the job. */
   private finished(job: DelegateJob): void {
     if (!this.onFinished || !job.result) return
@@ -706,7 +802,9 @@ export class DelegateJobService {
         ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } }),
         runs: [...job.runs],
         result: job.result,
-        cancelled: job.controller.signal.aborted
+        cancelled: job.controller.signal.aborted,
+        ...(job.result.gates !== undefined && { gates: job.result.gates }),
+        ...(job.result.firstPass !== undefined && { firstPass: job.result.firstPass })
       })
     } catch (err) {
       console.warn('[delegate] onFinished hook failed:', err)

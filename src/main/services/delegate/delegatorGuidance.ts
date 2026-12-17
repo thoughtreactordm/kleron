@@ -158,6 +158,16 @@ const ROUTER_GUIDANCE =
 const WRITE_OPT_IN =
   "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
 
+/**
+ * The steering engine's one sentence: declare the job kind (or omit it and let
+ * Kleron infer); Kleron enforces tool surface, runtime and clauses.
+ */
+const STEERING_GUIDANCE =
+  'Pass `jobKind` (digest | patch | sweep | greenfield | rework | review) on kleron_delegate ' +
+  'when you know the shape — or omit it and Kleron infers the kind; call kleron_delegate_plan ' +
+  'when unsure. Kleron enforces the rest (toolless digests, shell off unless needs includes ' +
+  "'shell', runtime defaults, prompt clauses, post-write gates)."
+
 /** Lists the routing profiles an agent can pick from with `profile`. */
 function routingProfilesGuidance(profiles: RoutingProfileSummary[]): string {
   const lines = profiles.map((p) => {
@@ -188,11 +198,11 @@ export function delegatorGuidance(
           : FORCE_GUIDANCE_AVAILABLE
   const playbookDoc = normalizePlaybookWikiDoc(opts.playbookWikiDoc)
   const playbookSuffix = playbookDoc ? ` ${delegationPlaybookGuidance(playbookDoc)}` : ''
-  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN}${playbookSuffix}`
+  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN} ${STEERING_GUIDANCE}${playbookSuffix}`
   const profiles = opts.routingProfiles ?? []
   const steered =
     profiles.length > 1
       ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
       : `${base} ${ROUTER_GUIDANCE}`
-  return `${steered} ${WRITE_OPT_IN}${playbookSuffix}`
+  return `${steered} ${WRITE_OPT_IN} ${STEERING_GUIDANCE}${playbookSuffix}`
 }

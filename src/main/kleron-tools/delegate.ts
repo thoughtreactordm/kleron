@@ -1,6 +1,8 @@
 // delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
 
+import { existsSync, statSync } from 'fs'
 import { homedir } from 'os'
+import { join, resolve as resolvePath } from 'path'
 import { z } from 'zod'
 import {
   delegateJobService,
@@ -12,6 +14,9 @@ import {
 } from '../services/delegate'
 import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
+import { DELEGATE_JOB_KINDS, type SteeringPlan } from '../../shared/delegate/steering'
+import { promptPathHints, resolveSteering } from '../services/delegate/steering/policy'
+import { settingsService } from '../services/SettingsService'
 import {
   normalizeOllamaRuntimeOptions,
   type OllamaRuntimeOverride
@@ -31,6 +36,60 @@ import { gateDelegator, gateRoutePreview } from './gate'
  * The home directory is what a session falls back to when its folder is
  * missing (`resolveAgentCwd`), so it never counts as the session's folder.
  */
+/** Preload sizes for the steering policy (path + bytes, never contents). */
+function steeringManifest(
+  files: readonly string[] | undefined,
+  cwd: string | undefined
+): { path: string; bytes: number }[] {
+  if (!files?.length || !cwd) return []
+  return files.map((path) => {
+    try {
+      const full = resolvePath(cwd, path)
+      if (
+        full !== cwd &&
+        !full.startsWith(resolvePath(cwd) + '\\') &&
+        !full.startsWith(resolvePath(cwd) + '/')
+      ) {
+        return { path, bytes: 0 }
+      }
+      return { path, bytes: statSync(full).size }
+    } catch {
+      // missing/unreadable preload: size 0 (the runner reports the load failure)
+      return { path, bytes: 0 }
+    }
+  })
+}
+
+/** Whether the first test target the prompt names exists; undefined when it names none. */
+function steeringTargetExists(prompt: string, cwd: string | undefined): boolean | undefined {
+  if (!cwd) return undefined
+  const hint = promptPathHints(prompt).find((p) => /\.test\.ts$/.test(p))
+  if (!hint) return undefined
+  try {
+    return existsSync(join(cwd, hint))
+  } catch {
+    return undefined
+  }
+}
+
+function steeringAllowBash(): boolean {
+  try {
+    return settingsService.get('agents.delegator.allowBash') === true
+  } catch {
+    // settings not readable: shell stays off (the safe default)
+    return false
+  }
+}
+
+/** The compact plan summary the start reply carries (full plan via kleron_delegate_plan). */
+function steeringSummary(plan: SteeringPlan): Record<string, unknown> {
+  return {
+    jobKind: plan.jobKind,
+    inferred: plan.inferred,
+    ...(plan.warnings.length > 0 && { warnings: plan.warnings })
+  }
+}
+
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)
   if (!root) return {}
@@ -48,6 +107,12 @@ const DELEGATE_DESCRIPTION =
   "Pass needs: ['write'] when the delegate should author files — that adds write file and " +
   'edit file, still confined to the project directory. Shell commands are refused unless the user enabled ' +
   'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
+  'Declare the kind of job with jobKind (digest | patch | sweep | greenfield | rework | review) ' +
+  'when you know it — Kleron then enforces the tool surface, runtime defaults and prompt clauses ' +
+  'for that kind; omit it and Kleron infers the kind from needs/preload shape (call ' +
+  'kleron_delegate_plan to preview the resolution, warnings included). Pass noTools: true for a ' +
+  "closed preloaded digest/review so the delegate runs with zero tools. Add needs: ['shell'] only " +
+  'when the delegate genuinely must run commands (still capped by the Allow Shell Commands setting). ' +
   'Give it a precise, self-contained brief — a cheap model will not infer intent — and, when ' +
   'it should author a file, say which file to write. Start several jobs and await each to run ' +
   'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
@@ -98,10 +163,28 @@ export const delegate = defineTool({
         'Routing hint: the strongest tier allowed; may go above the usual one-tier-below-you cap'
       ),
     needs: z
-      .array(z.enum(['write', 'vision', 'long-context']))
+      .array(z.enum(['write', 'shell', 'vision', 'long-context']))
       .optional()
       .describe(
-        "Hard requirements. 'write' grants file-authoring tools on this call (without it the delegate is read-only), even when model is set. 'vision' and 'long-context' are routing hints and are ignored when model is set"
+        "Hard requirements. 'write' grants file-authoring tools on this call (without it the delegate is read-only), even when model is set. 'shell' opts this job into shell commands (still refused unless Settings → Delegator → Allow Shell Commands is on); without it shell tools are withheld even then. 'vision' and 'long-context' are routing hints and are ignored when model is set"
+      ),
+    jobKind: z
+      .enum(DELEGATE_JOB_KINDS)
+      .optional()
+      .describe(
+        'The kind of job: digest (closed preloaded question), patch (bounded edit, 1–2 files), sweep (mechanical 1-hunk-per-file), greenfield (new file/test), rework (one surgical fix pass), review (read-only adversarial pass). Kleron enforces the tool surface, runtime defaults and clauses for the kind. Omit and Kleron infers it from needs/preload shape — preview with kleron_delegate_plan'
+      ),
+    noTools: z
+      .boolean()
+      .optional()
+      .describe(
+        'Run with zero tools declared (toolless): for closed preloaded digests/reviews, where a stray read/grep call only burns rounds. Rejected with needs write/shell; digest/review kinds imply it'
+      ),
+    reworkOf: z
+      .string()
+      .optional()
+      .describe(
+        'The jobId of the failed job this call reworks (exact gate output in the prompt). Marks the call as the one rework pass: brief reasoning on, larger output cap'
       ),
     files: z
       .array(z.string())
@@ -130,6 +213,17 @@ export const delegate = defineTool({
   },
   gate: gateDelegator,
   async handler(args, ctx) {
+    // A toolless job cannot write or shell by definition; refuse the contradiction
+    // up front instead of silently dropping one side (filed card 01MA2JZZ…).
+    if (args.noTools && (args.needs?.includes('write') || args.needs?.includes('shell'))) {
+      return textResult(
+        "noTools: true cannot combine with needs: ['write'] or needs: ['shell'] — a toolless " +
+          'delegate declares no tools at all. Drop noTools (or the need) and call again.',
+        true
+      )
+    }
+    // 'shell' is a steering surface flag, not a routing hint: the router never sees it.
+    const routerNeeds = args.needs?.filter((n) => n !== 'shell')
     let resolved: DelegateResolution | null
     try {
       resolved = await resolveDelegateModel({
@@ -142,7 +236,7 @@ export const delegate = defineTool({
           ...(args.taskClass && { taskClass: args.taskClass }),
           ...(args.minTier && { minTier: args.minTier }),
           ...(args.maxTier && { maxTier: args.maxTier }),
-          ...(args.needs && { needs: args.needs })
+          ...(routerNeeds && { needs: routerNeeds })
         },
         conversationId: ctx.conversationId,
         ...delegateRoots(ctx)
@@ -169,10 +263,31 @@ export const delegate = defineTool({
       )
     }
     // Same validation as a stored profile: out-of-range numbers are clamped.
-    const runtime: OllamaRuntimeOverride | undefined = args.runtime
+    const callerRuntime: OllamaRuntimeOverride | undefined = args.runtime
       ? normalizeOllamaRuntimeOptions(args.runtime)
       : undefined
     const writable = args.needs?.includes('write') === true
+    // The steering plan (after model resolution, so family mapping is exact):
+    // caller runtime wins per field over policy defaults; needs win over flags.
+    const roots = delegateRoots(ctx)
+    const plan = resolveSteering({
+      jobKind: args.jobKind,
+      needs: args.needs,
+      noTools: args.noTools,
+      reworkOf: args.reworkOf,
+      prompt: args.prompt,
+      files: args.files,
+      manifest: steeringManifest(args.files, roots.cwd),
+      model,
+      allowBash: steeringAllowBash(),
+      targetExists: steeringTargetExists(args.prompt, roots.cwd)
+    })
+    const mergedRuntime: OllamaRuntimeOverride | undefined =
+      plan.runtime || callerRuntime
+        ? normalizeOllamaRuntimeOptions({ ...plan.runtime, ...callerRuntime })
+        : undefined
+    const runtime =
+      mergedRuntime && Object.keys(mergedRuntime).length > 0 ? mergedRuntime : undefined
     // The caller's class wins. A write job with none takes the class the router
     // gave it, so its think level follows the task. A read-only job keeps the
     // read-digest default: the router classes many plain questions as reasoning,
@@ -190,12 +305,17 @@ export const delegate = defineTool({
       source: resolved.source,
       ...delegateRoots(ctx),
       ...(writable && { writable: true }),
+      ...(plan.toolless && { toolless: true }),
+      ...(plan.disallowBash && { disallowBash: true }),
+      steering: plan,
       ...(taskClass && { taskClass }),
-      ...(runtime && Object.keys(runtime).length > 0 && { runtime }),
+      ...(runtime && { runtime }),
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation })
     })
-    return textResult(JSON.stringify({ jobId, model, status: 'started' }))
+    return textResult(
+      JSON.stringify({ jobId, model, status: 'started', steering: steeringSummary(plan) })
+    )
   }
 })
 
@@ -209,6 +329,9 @@ export const delegateAwait = defineTool({
     'Local models add perf: { genTps, promptTps, loadMs, calls, doneReason }; a doneReason of ' +
     '"length" means the output cap or context limit ended the reply. runtime echoes the ' +
     "job's runtime override when it applied. " +
+    'Steered jobs add steering (the plan applied), gates (post-write check outcomes for writable ' +
+    'jobs; a writable job whose files changed is only first-pass when its gates passed) and ' +
+    'firstPass (the A5 definition: success, not length-capped, under 8 calls, gates pass). ' +
     "If the wait ends before the job does, the reply is { jobId, status: 'running' | 'queued', " +
     'elapsedMs, note } with no `success` field, and the caller should await the same jobId again. ' +
     'Call once per jobId after starting the job(s), then fold the ' +
@@ -357,6 +480,115 @@ export const delegateRoute = defineTool({
         ...delegateRoots(ctx)
       })
       return textResult(JSON.stringify(preview))
+    } catch (err) {
+      // surfaced: becomes the tool's error result
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+// Diagnostic, gated like the route preview: shows the steering plan a call
+// would run under — resolved kind (inferred or yours), tool surface, runtime
+// defaults and cap warnings — without starting a job.
+export const delegatePlan = defineTool({
+  name: 'kleron_delegate_plan',
+  description:
+    'DIAGNOSTIC: show the steering plan kleron_delegate WOULD apply to a call like this one — ' +
+    'the resolved jobKind (yours, or the one Kleron inferred), whether tools/shell are withheld, ' +
+    'the Ollama runtime defaults, clauses, micro-spec and advisory warnings (file caps, round ' +
+    'cost, missing mount.ts preload…). Call it when unsure how a job will be shaped, or to check ' +
+    'an inference before burning tokens. Starts no job. Takes the same prompt/files/wikiDocs, ' +
+    'model, jobKind, noTools, needs (incl. shell) and runtime as kleron_delegate.',
+  inputSchema: {
+    prompt: z.string().describe('The task you would pass to kleron_delegate'),
+    model: z
+      .string()
+      .optional()
+      .describe(
+        'Exact brand-qualified delegate id, as on kleron_delegate; omit to let Kleron choose'
+      ),
+    jobKind: z
+      .enum(DELEGATE_JOB_KINDS)
+      .optional()
+      .describe('The kind you would pass; omit to preview the inference'),
+    noTools: z.boolean().optional().describe('As on kleron_delegate'),
+    reworkOf: z.string().optional().describe('As on kleron_delegate'),
+    needs: z
+      .array(z.enum(['write', 'shell', 'vision', 'long-context']))
+      .optional()
+      .describe(
+        "As on kleron_delegate ('shell' previews the opt-in; still capped by the Allow Shell Commands setting)"
+      ),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe('Project-relative files you would preload (sized, never read)'),
+    wikiDocs: z
+      .array(z.string())
+      .optional()
+      .describe('Vault-relative wiki doc names you would preload'),
+    runtime: z
+      .object({
+        think: z.enum(['off', 'on', 'low', 'medium', 'high']).optional(),
+        numPredict: z.number().int().positive().optional(),
+        numCtx: z.number().int().positive().optional()
+      })
+      .optional()
+      .describe('As on kleron_delegate: the caller override the plan would merge under')
+  },
+  gate: gateRoutePreview,
+  async handler(args, ctx) {
+    if (args.noTools && (args.needs?.includes('write') || args.needs?.includes('shell'))) {
+      return textResult(
+        "noTools: true cannot combine with needs: ['write'] or needs: ['shell'].",
+        true
+      )
+    }
+    try {
+      const roots = delegateRoots(ctx)
+      const routerNeeds = args.needs?.filter((n) => n !== 'shell')
+      const resolved = await resolveDelegateModel({
+        explicit: args.model,
+        prompt: args.prompt,
+        files: args.files,
+        wikiDocs: args.wikiDocs,
+        hints: { ...(routerNeeds && { needs: routerNeeds }) },
+        conversationId: ctx.conversationId,
+        ...roots
+      })
+      if (!resolved) {
+        return textResult(
+          "No delegate model is configured. Pass model (one of the MODEL IDS in kleron_delegate's " +
+            'description), set a default in Settings → agents.delegator.defaultDelegate, or fill ' +
+            'the router ladder.',
+          true
+        )
+      }
+      const model = resolved.id
+      if (args.runtime && !model.startsWith('ollama:')) {
+        return textResult(
+          `runtime applies to Ollama models only, and this job resolved to ${model}.`,
+          true
+        )
+      }
+      const plan = resolveSteering({
+        jobKind: args.jobKind,
+        needs: args.needs,
+        noTools: args.noTools,
+        reworkOf: args.reworkOf,
+        prompt: args.prompt,
+        files: args.files,
+        manifest: steeringManifest(args.files, roots.cwd),
+        model,
+        allowBash: steeringAllowBash(),
+        targetExists: steeringTargetExists(args.prompt, roots.cwd)
+      })
+      const callerRuntime = args.runtime ? normalizeOllamaRuntimeOptions(args.runtime) : undefined
+      const runtime =
+        plan.runtime || callerRuntime
+          ? normalizeOllamaRuntimeOptions({ ...plan.runtime, ...callerRuntime })
+          : undefined
+      return textResult(JSON.stringify({ model, plan, ...(runtime && { runtime }) }))
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)

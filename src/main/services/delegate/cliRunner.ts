@@ -352,6 +352,13 @@ export interface OneShotDelegateParams {
   toolless?: boolean
   /** Forwards each tool call and its result to the job's card. */
   onStep?: (step: SubagentStep) => void
+  /**
+   * Steering clauses for the system prompt. The HTTP/ACP runners append them
+   * (Wave 1); the one-shot CLIs receive them via `OneShotDelegateParams` for
+   * parity but compose their own prompts — system-prompt append lands with
+   * prompt shaping (Wave 2).
+   */
+  steeringClauses?: readonly string[]
 }
 
 /** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */

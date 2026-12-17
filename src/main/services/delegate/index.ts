@@ -156,6 +156,8 @@ export interface RunDelegateOptions {
    * the model's profile; ignored on other brands.
    */
   runtime?: OllamaRuntimeOverride
+  /** Steering clauses for the system prompt (the steering engine's plan). */
+  steeringClauses?: readonly string[]
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -753,7 +755,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     idleTimeoutMs,
     signal: opts.signal,
     onStep: opts.onStep,
-    toolless
+    toolless,
+    steeringClauses: opts.steeringClauses
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
   // runner applies the same rule itself (with a reason — thinking, tool limit).
@@ -915,6 +918,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       // The resolved window also sizes the preload, so the budget and the request agree.
       numCtx: ollamaRuntime?.numCtx,
       ollamaRuntime,
+      steeringClauses: opts.steeringClauses,
       timeoutMs,
       idleTimeoutMs,
       signal: opts.signal,
@@ -1187,13 +1191,55 @@ function localOllamaKey(id: string): string | undefined {
  * The app-wide delegate job registry, wired to the real (electron-bound) runner
  * and the route log. The class itself is electron-free + unit-tested with a fake runner.
  */
+/**
+ * Post-write gates for steered writable jobs (A5): the project's configured
+ * checks via the shared CheckRunner. Dynamically imported — `services/checks`
+ * imports `hostCompletion` from here, so a static import would cycle at init.
+ */
+async function runSteeringGates(args: {
+  cwd?: string
+  projectRoot?: string
+}): Promise<{ name: string; passed: boolean; summary: string }[]> {
+  const pmRoot = args.projectRoot ?? args.cwd ?? getCurrentProjectPath()
+  if (!pmRoot) {
+    return [
+      { name: 'checks', passed: false, summary: 'no project root to gate delegate writes against' }
+    ]
+  }
+  const [{ checkRunner }, { hasChecksFile }] = await Promise.all([
+    import('../checks'),
+    import('../checks/checksFile')
+  ])
+  if (!hasChecksFile(pmRoot)) {
+    return [
+      {
+        name: 'checks',
+        passed: false,
+        summary: 'no .kleron/checks.json configured — add checks to gate delegate writes'
+      }
+    ]
+  }
+  const run = await checkRunner.run({ dir: args.cwd ?? pmRoot, pmRoot })
+  return run.results.map((r) => ({
+    name: r.name,
+    passed: r.status === 'passed',
+    summary:
+      r.status === 'passed'
+        ? 'passed'
+        : r.failures[0]
+          ? `${r.failureCount} failure(s): ${r.failures[0].message}`
+          : `status ${r.status}${r.note ? `: ${r.note}` : ''}`
+  }))
+}
+
 export const delegateJobService = new DelegateJobService(
   (opts) => runDelegate(opts),
   (record) =>
     void recordDelegateJob(record).catch((err) =>
       console.warn('[delegate] route log write failed:', err)
     ),
-  localOllamaKey
+  localOllamaKey,
+  runSteeringGates
 )
 
 export interface HostCompletionOptions {

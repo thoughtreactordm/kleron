@@ -111,11 +111,12 @@ describe('kleron_delegate runtime', () => {
     expect(h.start).not.toHaveBeenCalled()
   })
 
-  it('carries no runtime when none is passed', async () => {
+  it('carries the steering plan defaults when no runtime is passed (Wave 1)', async () => {
     h.resolve.mockResolvedValue({ id: 'ollama:qwen3.8:27b-gpu', source: 'explicit' })
 
     const params = await startedWith({ model: 'ollama:qwen3.8:27b-gpu' })
 
-    expect(params).not.toHaveProperty('runtime')
+    // No caller jobKind/needs: inferred digest on a reasoning family.
+    expect(params.runtime).toEqual({ think: 'off', numPredict: 2048, numCtx: 32768 })
   })
 })

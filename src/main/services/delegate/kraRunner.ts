@@ -40,6 +40,7 @@ import {
 import {
   composeDelegate,
   delegateSystemPrompt,
+  withSteeringClauses,
   preloadBudgetBytes,
   TOOLLESS_SYSTEM_PROMPT
 } from './promptBuilder'
@@ -94,6 +95,8 @@ export interface KraDelegateParams {
   writable?: boolean
   /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
   commandAllowlist?: readonly string[]
+  /** Steering clauses appended to the system prompt (the steering engine). */
+  steeringClauses?: readonly string[]
   temperature?: number
   numCtx?: number
   think?: boolean | 'low' | 'medium' | 'high'
@@ -140,8 +143,14 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     {
       role: 'system',
       content: toolless
-        ? TOOLLESS_SYSTEM_PROMPT
-        : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist, writable)
+        ? withSteeringClauses(TOOLLESS_SYSTEM_PROMPT, params.steeringClauses)
+        : delegateSystemPrompt(
+            allowBash,
+            useMarkers,
+            commandAllowlist,
+            writable,
+            params.steeringClauses
+          )
     }
   ]
   const composed = composeDelegate(params.preload, params.prompt, preloadBudgetBytes(params.numCtx))
@@ -380,7 +389,13 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       flattenToolHistory(messages)
       messages[0] = {
         role: 'system',
-        content: delegateSystemPrompt(allowBash, true, commandAllowlist, writable)
+        content: delegateSystemPrompt(
+          allowBash,
+          true,
+          commandAllowlist,
+          writable,
+          params.steeringClauses
+        )
       }
       outcome = await runLoop(loopArgs(true))
     }
