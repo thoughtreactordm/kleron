@@ -55,6 +55,12 @@ export const chatApi = {
   chatDeleteConversation: (id: string) => invokeIpc('chat:deleteConversation', id),
   chatAddMessage: (conversationId: string, input: CreateMessageInput) =>
     invokeIpc('chat:addMessage', { conversationId, input }),
+  chatUpdateMessage: (
+    conversationId: string,
+    id: string,
+    content: string,
+    parts?: CreateMessageInput['parts']
+  ) => invokeIpc('chat:updateMessage', { conversationId, id, content, parts }),
   // Overloaded: with page options → ChatMessagesPage envelope; without → full
   // ascending history (legacy shape, byte-for-byte what existing callers get).
   chatGetMessages: ((conversationId: string, options?: ChatMessagesPageOptions) =>

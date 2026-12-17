@@ -262,6 +262,13 @@ export class KleronMcpService {
   private port = 0
   private starting: Promise<number> | null = null
   private bindings = new Map<string, McpSessionBinding>()
+  /**
+   * MCP requests served per session token (WS31-19 tripwire): the first one
+   * logs `session-consumed`, and `session-revoked` carries the final count,
+   * so a declared-but-never-connected bridge (requests: 0) is visible in the
+   * logs instead of silent. Keyed by token, cleared on revoke.
+   */
+  private mcpRequestCounts = new Map<string, number>()
 
   private gates = new Map<string, GateHandler>()
   /** Recent clipped Kleron tool results per conversation, for ACP agents that omit MCP outputs. */
@@ -511,13 +518,39 @@ export class KleronMcpService {
     if (fresh.length) slog('buffer-flushed', { terminalId, count: fresh.length })
   }
 
+  /**
+   * Count one served MCP request against its session (WS31-19): the first
+   * logs `session-consumed` with the JSON-RPC method, so declared-vs-consumed
+   * is observable per bridge instead of inferred from agent tool traffic.
+   */
+  private noteMcpRequest(binding: McpSessionBinding, body: unknown): void {
+    const count = (this.mcpRequestCounts.get(binding.sessionToken) ?? 0) + 1
+    this.mcpRequestCounts.set(binding.sessionToken, count)
+    if (count > 1) return
+    const method =
+      body !== null &&
+      typeof body === 'object' &&
+      !Array.isArray(body) &&
+      'method' in body &&
+      typeof (body as { method: unknown }).method === 'string'
+        ? (body as { method: string }).method
+        : null
+    slog('session-consumed', {
+      conversationId: binding.conversationId,
+      brand: binding.brand,
+      method
+    })
+  }
+
   revoke(sessionToken: string): void {
     const binding = this.bindings.get(sessionToken)
     if (!binding) return
     this.bindings.delete(sessionToken)
     kleronMcpInteractionBroker.cancelBySessionToken(sessionToken)
     if (binding.configFilePath) void rm(binding.configFilePath, { force: true })
-    slog('session-revoked', { conversationId: binding.conversationId })
+    const requests = this.mcpRequestCounts.get(sessionToken) ?? 0
+    this.mcpRequestCounts.delete(sessionToken)
+    slog('session-revoked', { conversationId: binding.conversationId, requests })
   }
 
   revokeByConversation(conversationId: string): void {
@@ -738,6 +771,7 @@ export class KleronMcpService {
       }
 
       const body = await this.readJsonBody(req)
+      this.noteMcpRequest(binding, body)
       // Stateless per-request server+transport: no session map to clean up,
       // and a long-blocked tool call only ever ties up its own pair.
       const mcp = this.buildServerFor(binding)

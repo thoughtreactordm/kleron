@@ -26,6 +26,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:handoff',
   'agent:artifact',
   'agent:screenshot',
+  'agent:background-complete',
   'turn:start',
   'turn:end',
   'turn:waiting'
@@ -111,6 +112,10 @@ export function initStdoutParser(): void {
       if (event.config) chatStore.ingestAgentConfig(event.agentId, event.config)
       return
     }
+    if (event.type === 'agent:commands') {
+      chatStore.ingestAgentCommands(event.agentId, event.commands ?? [])
+      return
+    }
 
     // Skip event types with no chat-relevant content.
     if (NON_CHAT_EVENTS.has(event.type)) return
@@ -124,6 +129,13 @@ export function initStdoutParser(): void {
     const alwaysRoute =
       event.type === 'agent:complete' ||
       event.type === 'agent:error' ||
+      // A preserved background call's late terminal result arrives with no
+      // turn active (WS31-13); ingest routes it into the launching message
+      // by callId, and drops it there if no message owns the call.
+      event.type === 'agent:tool-result' ||
+      // Explicit background completions bypass `hasActiveTerminal` to ensure they are routed
+      // even when the turn is no longer active (e.g., after `turn:end`).
+      event.type === 'agent:background-complete' ||
       event.type === 'turn:end' ||
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'

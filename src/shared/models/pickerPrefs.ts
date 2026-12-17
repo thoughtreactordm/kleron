@@ -23,6 +23,7 @@ export const BRAND_ORDER: readonly string[] = [
   'ollama',
   'antigravity',
   'kiro',
+  'muse',
   OTHER_BRAND
 ]
 

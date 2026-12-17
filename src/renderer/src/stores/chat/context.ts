@@ -40,6 +40,7 @@ export interface LateBound {
     planDecision?: 'approved' | 'rejected'
   ): void
   persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   loadConversations(): Promise<void>

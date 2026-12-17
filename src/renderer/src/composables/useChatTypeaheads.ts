@@ -18,6 +18,8 @@ export interface UseChatTypeaheadsOptions {
    * ones in a Hub chat, none elsewhere (spec-familiar-squad R12).
    */
   familiars?: ComputedRef<SquadRosterEntry[]>
+  /** Agent-advertised commands for the active conversation (agent:commands), as menu rows. */
+  agentCommands?: ComputedRef<SlashCommand[]>
 }
 
 export interface UseChatTypeaheadsReturn {
@@ -50,7 +52,7 @@ export interface UseChatTypeaheadsReturn {
  * behavior — filtering, selection text rewrite, Escape handling — is identical.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
-  const { input, projectFiles, familiars } = options
+  const { input, projectFiles, familiars, agentCommands } = options
   const chatStore = useChatStore()
 
   function resolveDisplayContent(text: string): string | undefined {
@@ -63,8 +65,22 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   const slashMenu = useTypeaheadMenu<SlashCommand>({
     input,
     trigger: '/',
-    items: computed(() => chatStore.slashCommands),
-    filter: (cmd, q) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q),
+    items: computed(() => {
+      const allCommands = [...chatStore.slashCommands, ...(agentCommands?.value ?? [])]
+      const seenNames = new Set<string>()
+      return allCommands.filter((cmd) => {
+        const lowerName = cmd.name.toLowerCase()
+        if (seenNames.has(lowerName)) return false
+        seenNames.add(lowerName)
+        return true
+      })
+    }),
+    filter: (cmd, q) => {
+      const needle = q.toLowerCase()
+      return (
+        cmd.name.toLowerCase().includes(needle) || cmd.description.toLowerCase().includes(needle)
+      )
+    },
     extractQuery: (val) => {
       if (!val.startsWith('/')) return null
       const m = val.match(/^\/(\S*)$/)
@@ -73,6 +89,7 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   })
 
   slashMenu.onSelect((cmd) => {
+    // Always insert just the command name followed by a space.
     input.value = `/${cmd.name} `
   })
 

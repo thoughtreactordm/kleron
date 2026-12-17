@@ -109,7 +109,7 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - worktrees: `worktrees:persist-failed` (renderer, when persisting slimmed worktree records to the per-folder store key fails)
 - ipc: `ipc:handler-failed` (a handler threw or rejected, error), `ipc:handler-error` (a handler resolved `{ ok: false, error }`, warn). Both are recorded centrally by the `ipcMain` wrapper in `mainDiagnostics.ts`, once per channel and message per minute with a `repeats` count, so handlers don't log their own failures.
 - renderer page: `page:load`, `page:unload`, `window:error`, `window:unhandledrejection`, `vue:error`, `vue:warn`
-- renderer layout and perf: `dock:health`, `chat-zone`, `perf:startup`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
+- renderer layout and perf: `dock:health`, `chat-zone`, `perf:startup`, `perf:startup-span`, `perf:longtask`, `perf:input`, `perf:frame`, `perf:vue`
 - dev only: `hmr:update`, `hmr:full-reload`, `hmr:invalidate`, `hmr:ws`, `vite:error`
 
 **Repeats.** Write one line per distinct cause, with a count, not one per call. B0 QA logged 311 error lines in about a second from one cause (dubious ownership).

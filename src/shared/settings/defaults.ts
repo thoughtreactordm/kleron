@@ -372,6 +372,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.geminiApiKey': '',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,
+  'muse.turnTimeoutMs': 120_000,
+  'muse.suspendTimeoutDuringTools': true,
+  'muse.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': false,
 
   // Decision service

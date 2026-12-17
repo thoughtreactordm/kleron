@@ -46,6 +46,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     notifyTurnComplete,
     ownerKeyOf,
     pendingPermissions,
+    setAgentCommands,
     persistentStreamConvIds,
     reportPersistFailure,
     syncConversationIcon,
@@ -295,6 +296,43 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * Append a standalone completed assistant bubble for an out-of-turn
+   * background completion (WS31-12). Does not open a streaming turn, does not
+   * emit `turn:end`, and skips post-turn heuristic injections (MCQ/plan/diff).
+   */
+  function appendBackgroundCompletion(terminalId: string, event: StreamEvent): void {
+    if (!isStreamTerminal(terminalId)) return
+    if (isExecutorStreamTerminalId(terminalId)) return
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
+    const text = event.content ?? event.message
+    if (!text) return
+    const state = ensureConvState(convKey)
+    const activity = agentActivity.get(convKey)
+    const eventLabel = isBareBrandName(event.agentLabel) ? undefined : event.agentLabel
+    const label = activity?.agentLabel ?? eventLabel ?? 'Agent'
+    const msg: ChatMessage = markRaw({
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'agent',
+      content: text,
+      timestamp: new Date().toISOString(),
+      streaming: false,
+      terminalId,
+      agentLabel: label,
+      agentIcon: activity?.agentIcon,
+      model: activity?.model,
+      brand: activity?.brand,
+      parts: [{ type: 'text', text }]
+    })
+    state.messages.push(msg)
+    if (convKey === keyFor(_currentConvId.value)) notifyScroll()
+    const persistChain = c
+      .persistMessage(convKey, msg)
+      .catch(reportPersistFailure('background completion message'))
+    c.trackPersist(msg.id, persistChain)
+  }
+
+  /**
    * A turn's own `turn:start` reports the model that actually replied. Relabel
    * the open bubble only when that names a different model than the label shows
    * (a fallback model), so a normal turn never flips.
@@ -304,6 +342,12 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (!found) return
     const label = modelLabel(model, found.msg.brand)
     if (label && label !== found.msg.agentLabel) found.msg.agentLabel = label
+  }
+
+  /** Record an agent's advertised slash commands against its conversation. */
+  function ingestAgentCommands(terminalId: string, commands: StreamEvent['commands']): void {
+    const key = ownerKeyOf(terminalId)
+    if (key) setAgentCommands(key, commands ?? [])
   }
 
   /**
@@ -343,6 +387,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         break
       case 'agent:reasoning':
         appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+        break
+      case 'agent:background-complete':
+        appendBackgroundCompletion(terminalId, event)
         break
       case 'agent:thinking':
         appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
@@ -418,6 +465,13 @@ export function createStreamIngest(c: StreamIngestContext) {
           })
         }
         break
+      case 'agent:commands': {
+        // Per-conversation menu state, never a transcript bubble. Keyed by
+        // the owning conversation so brands/conversations never leak lists.
+        const key = ownerKeyOf(terminalId)
+        if (key) setAgentCommands(key, event.commands ?? [])
+        break
+      }
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.
@@ -510,36 +564,100 @@ export function createStreamIngest(c: StreamIngestContext) {
    * if the owning conversation is focused. Also called synchronously by
    * `completeAgentMessage` so a turn never finalizes with parts still buffered.
    */
+  /**
+   * Route a late tool result to the message holding its tool-use part
+   * (WS31-13): the streaming message when the call launched there, else the
+   * completed launching message — whose frozen entry is replaced whole
+   * (the freezeCompletedMessage precedent) with the result appended and
+   * flat content rebuilt, so the pairing composable squares the card.
+   * False when no message owns the call (caller falls back / drops).
+   */
+  function appendLateToolResult(
+    terminalId: string,
+    found: ReturnType<typeof findStreamingMessage>,
+    part: Extract<ChatMessagePart, { type: 'tool-result' }>
+  ): boolean {
+    const callId = part.callId
+    if (!callId) return false
+    const hasUse = (m: ChatMessage): boolean =>
+      m.parts?.some((p) => p.type === 'tool-use' && p.callId === callId) ?? false
+    const hasResult = (m: ChatMessage): boolean =>
+      m.parts?.some((p) => p.type === 'tool-result' && p.callId === callId) ?? false
+    if (found && hasUse(found.msg) && !hasResult(found.msg)) {
+      // Soft-stopped turn — remaining output is discarded until turn:end.
+      if (found.state.softStopTerminal === terminalId) return false
+      ;(found.msg.parts ??= []).push(part)
+      return true
+    }
+    const searchState = (state: ConversationState): ChatMessage | undefined =>
+      state.messages.find((m) => !m.streaming && hasUse(m) && !hasResult(m))
+    const owner = ownerKeyOf(terminalId)
+    const ownerState = owner ? convStates.get(owner) : undefined
+    const hit = ownerState ? searchState(ownerState) : undefined
+    if (!ownerState || !hit) return false
+    const idx = ownerState.messages.findIndex((m) => m.id === hit.id)
+    if (idx === -1) return false
+    const raw = toRaw(hit)
+    const parts = [...(raw.parts ?? []), part]
+    const updated: ChatMessage = markRaw({ ...raw, parts, content: buildFlatContent(parts) })
+    ownerState.messages[idx] = updated
+    if (owner && owner !== DRAFT_KEY && !isExecutorSessionId(owner)) {
+      const persistChain = c
+        .persistMessageUpdate(owner, updated)
+        .catch(reportPersistFailure('late tool result'))
+      c.trackPersist(updated.id, persistChain)
+    }
+    if (owner && owner === keyFor(_currentConvId.value)) notifyScroll()
+    return true
+  }
+
   function applyBufferedParts(terminalId: string): void {
     const buffered = pendingParts.get(terminalId)
     pendingParts.delete(terminalId)
     if (!buffered || buffered.length === 0) return
 
     const found = findStreamingMessage(terminalId)
-    if (!found) {
-      console.warn(
-        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
-        buffered.map((p) => p.type).join(', ')
-      )
-      return
-    }
-    const { state, msg, convKey } = found
-    // Soft-stopped turn — remaining output is discarded until turn:end arrives.
-    if (state.softStopTerminal === terminalId) return
-
-    if (!msg.parts) msg.parts = []
+    const dropped: string[] = []
+    let appendedToStreaming = false
     for (const part of buffered) {
+      // A late result for preserved background work (WS31-13) belongs to
+      // the message that launched the call, streaming or long completed.
+      if (part.type === 'tool-result' && appendLateToolResult(terminalId, found, part)) {
+        appendedToStreaming = true
+        continue
+      }
+      if (!found) {
+        dropped.push(part.type)
+        continue
+      }
+      const { state, msg } = found
+      // Soft-stopped turn — remaining output is discarded until turn:end arrives.
+      if (state.softStopTerminal === terminalId) {
+        dropped.push(part.type)
+        continue
+      }
+      if (!msg.parts) msg.parts = []
       // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
         if (last?.type === part.type) {
           last.text += part.text
+          appendedToStreaming = true
           continue
         }
       }
       msg.parts.push(part)
+      appendedToStreaming = true
     }
-    if (convKey === keyFor(_currentConvId.value)) notifyScroll()
+    if (dropped.length > 0) {
+      console.warn(
+        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
+        dropped.join(', ')
+      )
+    }
+    if (appendedToStreaming && found && found.convKey === keyFor(_currentConvId.value)) {
+      notifyScroll()
+    }
   }
 
   /** Append a part to the agent message linked to the given terminal. */
@@ -733,6 +851,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     setBackgroundWaiting,
     ensureResumeMessage,
     relabelStreamingMessage,
+    ingestAgentCommands,
     ingestStreamEvent,
     replayActiveTurn,
     pendingParts,

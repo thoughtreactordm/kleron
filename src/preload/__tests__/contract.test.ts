@@ -134,6 +134,7 @@ function contains(hay: unknown, needle: unknown): boolean {
 // Methods that deliberately reshape an argument instead of passing it on.
 const RESHAPES_ARGS: Record<string, string> = {
   antigravityListModels: 'coerces `force` to a boolean',
+  museListModels: 'coerces `force` to a boolean',
   httpAgenticListModels: 'turns `force` into `{ force: true } | undefined`',
   kiroListModels: 'turns `force` into `{ force: true } | undefined`'
 }

@@ -36,6 +36,7 @@ const CAP_UNAVAILABLE_CURSOR: CapabilityMap = {
   'cli.cursor': { id: 'cli.cursor', available: false, checkedAt: 1 },
   'cli.codex': { id: 'cli.codex', available: true, checkedAt: 1 },
   'cli.kiro': { id: 'cli.kiro', available: true, checkedAt: 1 },
+  'cli.muse': { id: 'cli.muse', available: true, checkedAt: 1 },
   'speech.piper': { id: 'speech.piper', available: true, checkedAt: 1 },
   'speech.whisper': { id: 'speech.whisper', available: true, checkedAt: 1 }
 }
@@ -45,6 +46,7 @@ const CAP_ALL_AVAILABLE: CapabilityMap = {
   'cli.cursor': { id: 'cli.cursor', available: true, checkedAt: 2 },
   'cli.codex': { id: 'cli.codex', available: true, checkedAt: 2 },
   'cli.kiro': { id: 'cli.kiro', available: true, checkedAt: 2 },
+  'cli.muse': { id: 'cli.muse', available: true, checkedAt: 2 },
   'speech.piper': { id: 'speech.piper', available: true, checkedAt: 2 },
   'speech.whisper': { id: 'speech.whisper', available: true, checkedAt: 2 }
 }
@@ -495,6 +497,7 @@ describe('per-conversation composer selection', () => {
       'cli.cursor': { id: 'cli.cursor', available: false, checkedAt: 3 },
       'cli.codex': { id: 'cli.codex', available: false, checkedAt: 3 },
       'cli.kiro': { id: 'cli.kiro', available: false, checkedAt: 3 },
+      'cli.muse': { id: 'cli.muse', available: false, checkedAt: 3 },
       'speech.piper': { id: 'speech.piper', available: false, checkedAt: 3 },
       'speech.whisper': { id: 'speech.whisper', available: false, checkedAt: 3 }
     }

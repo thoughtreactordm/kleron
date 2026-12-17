@@ -13,7 +13,9 @@ vi.mock('../speech/whisperPaths', () => ({ resolveWhisperBinary: () => '/whisper
 vi.mock('../../platform/executable', () => ({
   resolveExecutable: (command: string) =>
     command === 'kiro-cli' && kiroOutput === null ? null : `/usr/bin/${command}`,
-  resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
+  resolveSpawnTarget: (command: string, args: string[]) => ({ command, args }),
+  clearExecutableCache: () => {},
+  wellKnownExecutableDirs: () => []
 }))
 vi.mock('child_process', () => ({
   execFile: (
