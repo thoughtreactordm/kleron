@@ -20,12 +20,12 @@
         variant="link"
         color="neutral"
         size="xs"
-        class="border-b border-default px-2 pt-1"
+        class="border-b border-default px-2 py-1.5"
         :ui="{
-          list: 'overflow-x-auto flex-nowrap border-b-0 gap-1',
+          list: 'overflow-x-auto flex-nowrap border-b-0 gap-1.5',
           indicator: 'hidden',
           trigger:
-            'shrink-0 max-w-48 rounded-t border-b-2 border-transparent text-muted hover:text-default data-[state=active]:border-primary data-[state=active]:bg-default/60 data-[state=active]:text-highlighted',
+            'shrink-0 max-w-48 rounded-md border border-default/60 bg-default/25 px-2 py-1 text-muted hover:bg-default/55 hover:text-default data-[state=active]:border-primary data-[state=active]:bg-default data-[state=active]:text-highlighted',
           label: 'truncate'
         }"
         @update:model-value="$emit('select', String($event))"
