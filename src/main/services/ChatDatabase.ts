@@ -844,6 +844,69 @@ export function createMessage(
   }
 }
 
+/**
+ * Update an existing message's flat content and structured parts in place
+ * (e.g. a late background tool result landing after turn end). Leaves
+ * `messageCount` untouched while refreshing `updatedAt` and preview.
+ */
+export function updateMessage(
+  projectPath: string,
+  conversationId: string,
+  input: { id: string; content: string; parts?: CreateMessageInput['parts'] }
+): boolean {
+  const db = getChatDatabase(projectPath)
+  const updateMsg = stmt(
+    db,
+    `UPDATE messages SET content = @content WHERE id = @id AND conversationId = @conversationId`
+  )
+  const deleteParts = stmt(db, 'DELETE FROM message_parts WHERE messageId = ?')
+  const insertPart = stmt(
+    db,
+    `INSERT INTO message_parts (messageId, partIndex, type, data)
+     VALUES (@messageId, @partIndex, @type, @data)`
+  )
+
+  const run = db.transaction(() => {
+    const info = updateMsg.run({
+      id: input.id,
+      conversationId,
+      content: input.content
+    })
+    if (info.changes === 0) return false
+    if (input.parts) {
+      deleteParts.run(input.id)
+      for (let i = 0; i < input.parts.length; i++) {
+        const part = input.parts[i]
+        const { type, ...data } = part
+        insertPart.run({
+          messageId: input.id,
+          partIndex: i,
+          type,
+          data: JSON.stringify(data)
+        })
+      }
+    }
+    stmt(
+      db,
+      `UPDATE conversations SET
+         updatedAt = @now,
+         lastMessagePreview = (
+           SELECT content FROM messages WHERE conversationId = @id
+             AND content NOT LIKE @marker
+           ORDER BY sortOrder DESC LIMIT 1
+         )
+       WHERE id = @id`
+    ).run({
+      now: Date.now(),
+      id: conversationId,
+      marker: STOP_MARKER_LIKE
+    })
+    return true
+  })
+
+  return run()
+}
+
 export function getMessagesByConversation(
   projectPath: string,
   conversationId: string

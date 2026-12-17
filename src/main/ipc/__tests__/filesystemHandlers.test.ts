@@ -188,6 +188,22 @@ describe('fs:readFileCapped', () => {
       "No workspace is open, so Kleron can't open files."
     )
   })
+
+  it('treats .asar archives as binary without opening them, while still gating paths outside the workspace', async () => {
+    const archive = path.join(root, 'app.asar')
+    fs.writeFileSync(archive, 'not-a-real-asar')
+    const openSpy = vi.spyOn(fs.promises, 'open')
+    try {
+      expect(await invoke('fs:readFileCapped', archive)).toEqual({ status: 'binary' })
+      expect(openSpy).not.toHaveBeenCalled()
+      await expect(invoke('fs:readFileCapped', path.join(outside, 'app.asar'))).rejects.toThrow(
+        '"app.asar" is outside the workspace'
+      )
+      expect(openSpy).not.toHaveBeenCalled()
+    } finally {
+      openSpy.mockRestore()
+    }
+  })
 })
 
 describe('write, create, rename, duplicate and reveal', () => {

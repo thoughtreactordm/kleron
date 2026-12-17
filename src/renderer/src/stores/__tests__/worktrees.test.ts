@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
-import { useWorktreesStore } from '../worktrees'
+import { useWorktreesStore, worktreeStoreKey } from '../worktrees'
 import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
 import { useTaskBindingsStore } from '../taskBindings'
@@ -56,17 +56,23 @@ describe('worktrees store — conversation binding', () => {
     expect(store.byConversationId('conv-missing')).toEqual([])
   })
 
-  it('persists worktrees to electron-store on add, keyed by project path', async () => {
+  it('persists worktrees to electron-store on add, under the folder’s own key (WS31-1)', async () => {
     store.add(wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' }))
-    // persist() is fire-and-forget (readPersisted → storeSet); let it settle.
+    // persist() is fire-and-forget; let it settle.
     await new Promise((r) => setTimeout(r))
 
+    // Slimmed renderer-owned metadata only; id/branch come back from git.
     expect(chat.api.storeSet).toHaveBeenCalledWith(
-      'worktrees.records',
-      expect.objectContaining({
-        '/proj': expect.arrayContaining([expect.objectContaining({ id: 'wt-a' })])
-      })
+      worktreeStoreKey('/proj'),
+      expect.arrayContaining([
+        expect.objectContaining({ path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' })
+      ])
     )
+    const written = (chat.api.storeSet as ReturnType<typeof vi.fn>).mock.calls.find(
+      (c) => c[0] === worktreeStoreKey('/proj')
+    )?.[1] as Array<Record<string, unknown>>
+    expect(written[0]).not.toHaveProperty('terminalId')
+    expect(written[0]).not.toHaveProperty('createdAt')
   })
 })
 
@@ -81,13 +87,27 @@ describe('worktrees store — hydrate on project open', () => {
   })
 
   it('reconciles persisted metadata against the live git worktree list', async () => {
-    // Persisted: two worktrees with rich metadata (conversationId, agentLabel).
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockResolvedValue({
-      '/proj': [
-        wt({ id: 'wt-keep', path: '/proj/.claude/worktrees/wt-keep', conversationId: 'conv-1' }),
-        wt({ id: 'wt-gone', path: '/proj/.claude/worktrees/wt-gone', conversationId: 'conv-2' })
-      ]
+    // Persisted (legacy whole map): two worktrees with rich metadata. The
+    // WS31-1 migration splits it into the per-folder key hydrate then reads.
+    const slim = (w: WorktreeInfo): Record<string, unknown> => ({
+      path: w.path,
+      status: w.status,
+      agentLabel: w.agentLabel,
+      conversationId: w.conversationId
     })
+    const keep = wt({
+      id: 'wt-keep',
+      path: '/proj/.claude/worktrees/wt-keep',
+      conversationId: 'conv-1'
+    })
+    const gone = wt({
+      id: 'wt-gone',
+      path: '/proj/.claude/worktrees/wt-gone',
+      conversationId: 'conv-2'
+    })
+    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+      key === 'worktrees.records' ? { '/proj': [keep, gone] } : [slim(keep), slim(gone)]
+    )
     // git only still tracks wt-keep (wt-gone was merged/discarded).
     ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'wt-keep', branch: 'wt/keep', path: '/proj/.claude/worktrees/wt-keep' }
@@ -102,7 +122,9 @@ describe('worktrees store — hydrate on project open', () => {
   })
 
   it('adds live git worktrees that have no persisted record as bare entries', async () => {
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockResolvedValue({})
+    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+      key === 'worktrees.records' ? {} : []
+    )
     ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'wt-orphan', branch: 'wt/orphan', path: '/proj/.claude/worktrees/wt-orphan' }
     ])
@@ -188,5 +210,230 @@ describe('worktrees store — chat changes', () => {
     await store.discardForConversation('conv-1')
     expect(chat.api.worktreeDiscardChanges).toHaveBeenCalledWith('wt-a', '/proj')
     expect(store.byId('wt-a')).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// WS31-1: per-folder persistence, legacy migration, dead-folder pruning.
+// ---------------------------------------------------------------------------
+
+describe('worktrees store — WS31-1 persistence', () => {
+  let chat: ApiMock
+  let store: ReturnType<typeof useWorktreesStore>
+  const CAP = 64 * 1024
+
+  beforeEach(() => {
+    chat = setupHarness()
+    openProject()
+    store = useWorktreesStore()
+  })
+
+  function fakeStore(initial: Record<string, unknown>): Map<string, unknown> {
+    const data = new Map(Object.entries(initial))
+    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(
+      async (key: string) => data.get(key) ?? null
+    )
+    ;(chat.api.storeSet as ReturnType<typeof vi.fn>).mockImplementation(
+      async (key: string, value: unknown) => {
+        // Mirror main's per-value cap (storeHandlers.assertValueSize).
+        if (new TextEncoder().encode(JSON.stringify(value)).length > CAP) {
+          throw new Error('Store value exceeds maximum size (64 KB)')
+        }
+        data.set(key, value)
+      }
+    )
+    return data
+  }
+
+  it('splits the legacy map into per-folder keys and clears the legacy key', async () => {
+    const data = fakeStore({
+      'worktrees.records': {
+        '/proj': [wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'c1' })]
+      }
+    })
+    await store.migrateLegacyRecords()
+    const key = worktreeStoreKey('/proj')
+    expect(data.get(key)).toEqual([
+      expect.objectContaining({ path: '/proj/.claude/worktrees/wt-a', conversationId: 'c1' })
+    ])
+    expect(data.get('worktrees.records')).toEqual({})
+  })
+
+  it('prunes a bucket whose folder is gone, keeps one main cannot judge', async () => {
+    const data = fakeStore({
+      'worktrees.records': {
+        '/gone': [wt({ id: 'wt-g', path: '/gone/.claude/worktrees/wt-g' })],
+        '/elsewhere': [wt({ id: 'wt-e', path: '/elsewhere/.claude/worktrees/wt-e' })]
+      }
+    })
+    ;(chat.api.fsExists as ReturnType<typeof vi.fn>).mockImplementation(async (p: string) =>
+      p === '/gone' ? { exists: false } : { exists: false, reason: 'outside-workspace' }
+    )
+    await store.migrateLegacyRecords()
+    expect(data.has(worktreeStoreKey('/gone'))).toBe(false)
+    expect(data.has(worktreeStoreKey('/elsewhere'))).toBe(true)
+    expect(data.get('worktrees.records')).toEqual({})
+  })
+
+  it('keeps a folder’s records when git cannot read the folder', async () => {
+    fakeStore({})
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue(null)
+    await store.hydrate()
+    const folderWrites = (chat.api.storeSet as ReturnType<typeof vi.fn>).mock.calls.filter(
+      (c) => c[0] === worktreeStoreKey('/proj')
+    )
+    expect(folderWrites).toEqual([])
+  })
+
+  it('recovers from an over-cap legacy value instead of failing forever', async () => {
+    // Realistic path lengths (this repo's shape) put 255 full records over cap.
+    const many = Array.from({ length: 255 }, (_, i) =>
+      wt({
+        id: `wt-${i}`,
+        branch: `ws31/feature-branch-${i}`,
+        path: `C:/Users/dev/Documents/Software Dev/Workspace/kleron/.claude/worktrees/wt-${i}`,
+        terminalId: `stream:conv-${i}`,
+        conversationId: `conv-${i}`
+      })
+    )
+    expect(new TextEncoder().encode(JSON.stringify({ '/proj': many })).length).toBeGreaterThan(CAP)
+    const data = fakeStore({ 'worktrees.records': { '/proj': many } })
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue(
+      many.map((w) => ({ id: w.id, branch: w.branch, path: w.path }))
+    )
+    await store.hydrate()
+    expect(store.worktrees).toHaveLength(255)
+    expect(data.get('worktrees.records')).toEqual({})
+    const written = data.get(worktreeStoreKey('/proj')) as unknown[]
+    expect(new TextEncoder().encode(JSON.stringify(written)).length).toBeLessThan(CAP)
+  })
+
+  it('fits 255 slimmed records under the per-key cap where full records cannot', () => {
+    const full = Array.from({ length: 255 }, (_, i) =>
+      wt({
+        id: `wt-${i}`,
+        branch: `ws31/feature-branch-${i}`,
+        path: `C:/Users/dev/Documents/Software Dev/Workspace/kleron/.claude/worktrees/wt-${i}`,
+        terminalId: `stream:conv-${i}`,
+        conversationId: `conv-${i}`
+      })
+    )
+    const slim = full.map((w) => ({
+      path: w.path,
+      status: w.status,
+      agentLabel: w.agentLabel,
+      conversationId: w.conversationId
+    }))
+    expect(new TextEncoder().encode(JSON.stringify(full)).length).toBeGreaterThan(CAP)
+    expect(new TextEncoder().encode(JSON.stringify(slim)).length).toBeLessThan(CAP)
+  })
+
+  it('deduplicates concurrent hydrate() + persist() when legacy records exist', async () => {
+    const data = fakeStore({
+      'worktrees.records': {
+        '/proj': [
+          wt({
+            id: 'wt-stale',
+            path: '/proj/.claude/worktrees/wt-stale',
+            conversationId: 'c-stale'
+          })
+        ]
+      }
+    })
+    const getSpy = chat.api.storeGet as ReturnType<typeof vi.fn>
+    chat.api.worktreeList = vi.fn(async () => [
+      { path: '/proj/.claude/worktrees/wt-fresh', branch: 'wt/fresh', isMain: false }
+    ])
+    store.worktrees = [
+      wt({ id: 'wt-fresh', path: '/proj/.claude/worktrees/wt-fresh', conversationId: 'c-fresh' })
+    ]
+
+    // Trigger both hydrate and persist concurrently (persist is fire-and-forget)
+    const hydratePromise = store.hydrate()
+    store.persist()
+    await hydratePromise
+    await new Promise((r) => setTimeout(r, 0))
+
+    // Verify that storeGet was only called once for 'worktrees.records'
+    const legacyReads = getSpy.mock.calls.filter(([k]) => k === 'worktrees.records')
+    expect(legacyReads).toHaveLength(1)
+
+    // Verify that fresh persisted data is NOT overwritten by stale legacy records
+    const key = worktreeStoreKey('/proj')
+    expect(data.get(key)).toEqual([
+      expect.objectContaining({
+        path: '/proj/.claude/worktrees/wt-fresh',
+        conversationId: 'c-fresh'
+      })
+    ])
+  })
+
+  it('handles partial migration failure correctly', async () => {
+    const data = fakeStore({
+      'worktrees.records': {
+        '/proj': [wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'c1' })],
+        '/folderB': [
+          wt({ id: 'wt-b', path: '/folderB/.claude/worktrees/wt-b', conversationId: 'c2' })
+        ]
+      }
+    })
+
+    // Mock storeSet to fail only for folderB's key (write directly to `data` to avoid recursion)
+    ;(chat.api.storeSet as ReturnType<typeof vi.fn>).mockImplementation(
+      async (key: string, value: unknown) => {
+        if (key === worktreeStoreKey('/folderB')) {
+          throw new Error('Migration failed for folderB')
+        }
+        data.set(key, value)
+        return { ok: true }
+      }
+    )
+
+    await store.migrateLegacyRecords()
+
+    // folderA ('/proj') was migrated and removed from the legacy key; only folderB remains
+    expect(data.has(worktreeStoreKey('/proj'))).toBe(true)
+    expect(data.get('worktrees.records')).toEqual({
+      '/folderB': [
+        wt({ id: 'wt-b', path: '/folderB/.claude/worktrees/wt-b', conversationId: 'c2' })
+      ]
+    })
+
+    // Now update '/proj' records in memory and persist; stale legacy data must not overwrite it
+    store.worktrees = [
+      wt({
+        id: 'wt-a-updated',
+        path: '/proj/.claude/worktrees/wt-a-updated',
+        conversationId: 'c1-updated'
+      })
+    ]
+    store.persist()
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(data.get(worktreeStoreKey('/proj'))).toEqual([
+      expect.objectContaining({
+        path: '/proj/.claude/worktrees/wt-a-updated',
+        conversationId: 'c1-updated'
+      })
+    ])
+    expect(data.get('worktrees.records')).toEqual({
+      '/folderB': [
+        wt({ id: 'wt-b', path: '/folderB/.claude/worktrees/wt-b', conversationId: 'c2' })
+      ]
+    })
+  })
+})
+
+describe('worktreeStoreKey platform casing', () => {
+  it('keeps POSIX case-distinct folders on distinct keys', () => {
+    // Linux filesystems are case-sensitive: /home/u/Proj and /home/u/proj
+    // are different folders and must not share persisted records.
+    expect(worktreeStoreKey('/home/u/Proj')).not.toBe(worktreeStoreKey('/home/u/proj'))
+    expect(worktreeStoreKey('/home/u/proj')).toBe(worktreeStoreKey('/home/u/proj/'))
+  })
+
+  it('folds case and separators for Windows-style paths', () => {
+    expect(worktreeStoreKey('C:\\Users\\Me\\Proj')).toBe(worktreeStoreKey('c:\\users\\me\\proj\\'))
+    expect(worktreeStoreKey('C:\\Users\\Me\\Proj')).toBe(worktreeStoreKey('C:/Users/me/proj'))
   })
 })

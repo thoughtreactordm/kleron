@@ -9,6 +9,7 @@ import { Readable, Writable } from 'stream'
 import { ndJsonStream, type Stream } from '@agentclientprotocol/sdk'
 import { resolveSpawnTarget } from '../../platform/executable'
 import { buildAgentSpawnEnv } from '../../platform/environment'
+import { killProcessGroup } from '../../platform/processTree'
 
 /** stdin EOF often doesn't exit the child, so SIGTERM after this, then SIGKILL. */
 const TERMINATE_GRACE_MS = 2000
@@ -25,7 +26,7 @@ export interface AcpProcess {
   stream: Stream
   /** Resolves once the process has exited (or failed to spawn). */
   exited: Promise<AcpExit>
-  /** Close stdin, SIGTERM after a grace period, then SIGKILL. Resolves on exit. */
+  /** Close stdin, then SIGTERM after a grace period, then SIGKILL. Resolves on exit. */
   terminate(): Promise<AcpExit>
   /** The last few stderr lines, already redacted. */
   stderrTail(): string[]
@@ -40,6 +41,8 @@ export interface AcpSpawnOptions {
   env?: Record<string, string | undefined>
   /** Literal values (an API key) that must never reach a log line. */
   secrets?: string[]
+  /** Extra install directories to resolve the command through (see `wellKnownExecutableDirs`). */
+  extraDirs?: string[]
   onStderrLine: (line: string) => void
 }
 
@@ -72,11 +75,19 @@ export function spawnEnv(extra: AcpSpawnOptions['env']): NodeJS.ProcessEnv {
 }
 
 export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
-  const target = resolveSpawnTarget(opts.command, opts.args)
+  const target = resolveSpawnTarget(
+    opts.command,
+    opts.args,
+    opts.extraDirs?.length ? { extraDirs: opts.extraDirs } : undefined
+  )
   const proc = spawn(target.command, target.args, {
     cwd: opts.cwd,
     env: spawnEnv(opts.env),
-    stdio: ['pipe', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe'],
+    // POSIX: lead a process group so termination can signal the whole tree
+    // (the agent's shell children included). Windows must not detach: it
+    // would open a new console window, and taskkill /T needs no group.
+    detached: process.platform !== 'win32'
   })
   const secrets = (opts.secrets ?? []).filter((s) => s.length >= 8)
   const redact = (raw: string): string => {
@@ -111,8 +122,17 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
   const terminate = (): Promise<AcpExit> => {
     if (terminating) return terminating
     proc.stdin?.end()
-    const term = setTimeout(() => proc.kill('SIGTERM'), TERMINATE_GRACE_MS)
-    const kill = setTimeout(() => proc.kill('SIGKILL'), TERMINATE_GRACE_MS * 2)
+    // Give the agent a brief stdin-EOF grace window to flush session state and
+    // exit cleanly (critical on Windows where `killProcessGroup` runs
+    // `taskkill /T /F` immediately). If it does not exit on EOF within
+    // TERMINATE_GRACE_MS, escalate to `killProcessGroup` (walking the process
+    // tree on Windows or signalling the process group on POSIX so spawned
+    // shells do not outlive the root), then SIGKILL at 2× grace. Timers are
+    // unref'd so escalation can never keep the main process alive during quit.
+    const term = setTimeout(() => killProcessGroup(proc, 'SIGTERM'), TERMINATE_GRACE_MS)
+    term.unref?.()
+    const kill = setTimeout(() => killProcessGroup(proc, 'SIGKILL'), TERMINATE_GRACE_MS * 2)
+    kill.unref?.()
     terminating = exited.finally(() => {
       clearTimeout(term)
       clearTimeout(kill)

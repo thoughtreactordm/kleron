@@ -14,30 +14,21 @@
       class="shrink-0 -my-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
     />
   </UDropdownMenu>
-
-  <WorktreeDiscardDialog
-    :open="discardDialogOpen"
-    :branch-name="discardTarget?.branch ?? ''"
-    @confirm="confirmDiscard"
-    @cancel="cancelDiscard"
-    @update:open="discardDialogOpen = $event"
-  />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ConversationRunGroup } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
-import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useChatStore } from '@renderer/stores/chat'
 import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
 import { DEFAULT_CHAT_GROUP_ICON } from '@renderer/utils/chatGroupPresentation'
 import { notifyError } from '@renderer/utils/notifyError'
-import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
+import { AGENT_WORKTREE_ACTIONS_KEY } from './worktreeActionsKey'
 
 const props = defineProps<{ group: ConversationRunGroup }>()
 const emit = defineEmits<{ rename: [] }>()
@@ -88,15 +79,7 @@ async function moveToGroup(groupId: string | null): Promise<void> {
 const worktreesStore = useWorktreesStore()
 const worktree = computed(() => worktreesStore.byConversationId(props.group.conversationId)[0])
 
-const {
-  discardDialogOpen,
-  discardTarget,
-  previewWorktree,
-  mergeWorktree,
-  openDiscardDialog,
-  confirmDiscard,
-  cancelDiscard
-} = useWorktreeActions()
+const worktreeActions = inject(AGENT_WORKTREE_ACTIONS_KEY, null)
 
 // D6 order, each group only when it applies; UDropdownMenu draws the separators.
 // Preview and Merge report their own failures, so their promises aren't awaited.
@@ -149,27 +132,27 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     ])
   }
   const wt = worktree.value
-  if (wt) {
+  if (wt && worktreeActions) {
     const disabled = wt.status === 'discarding'
     groups.push([
       {
         label: 'Preview worktree',
         icon: 'i-lucide-play',
         disabled,
-        onSelect: () => void previewWorktree(wt)
+        onSelect: () => void worktreeActions.previewWorktree(wt)
       },
       {
         label: 'Merge worktree',
         icon: 'i-lucide-git-merge',
         disabled,
-        onSelect: () => void mergeWorktree(wt)
+        onSelect: () => void worktreeActions.mergeWorktree(wt)
       },
       {
         label: 'Discard worktree…',
         icon: 'i-lucide-trash-2',
         color: 'error',
         disabled,
-        onSelect: () => openDiscardDialog(wt)
+        onSelect: () => worktreeActions.openDiscardDialog(wt)
       }
     ])
   }

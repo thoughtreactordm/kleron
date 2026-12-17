@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ContextCard } from '@shared/contextCards'
-import { contextCardToPart } from '../contextCardDisplay'
+import { contextCardToPart, FULL_TEXT_MAX_CHARS } from '../contextCardDisplay'
 
 function card(partial: Partial<ContextCard>): ContextCard {
   return {
@@ -86,7 +86,56 @@ describe('contextCardToPart', () => {
     )
     expect(part).toMatchObject({
       summary: 'TypeError in app.js',
-      excerpt: 'TypeError: x is undefined'
+      excerpt: 'TypeError: x is undefined',
+      fullText: undefined
     })
+  })
+
+  it('preserves fullText on long pasted-text cards and omits it for short or code cards', async () => {
+    const longText = Array.from({ length: 20 }, (_, i) => `pasted line ${i + 1}`).join('\n')
+    const longPart = await contextCardToPart(
+      card({
+        type: 'pasted-text',
+        title: 'Pasted note',
+        summary: '20 lines',
+        preview: 'pasted line 1\npasted line 2',
+        content: longText
+      })
+    )
+    expect(longPart?.excerpt).toBe('pasted line 1\npasted line 2')
+    expect(longPart?.fullText).toBe(longText)
+
+    const shortPart = await contextCardToPart(
+      card({
+        type: 'pasted-text',
+        title: 'Short paste',
+        content: 'just two lines\nsecond line'
+      })
+    )
+    expect(shortPart?.excerpt).toBe('just two lines\nsecond line')
+    expect(shortPart?.fullText).toBeUndefined()
+
+    const codePart = await contextCardToPart(
+      card({
+        type: 'code-selection',
+        title: 'a.ts:1-20',
+        content: longText,
+        source: { panelId: 'editor', metadata: { filePath: 'src/a.ts', startLine: 1 } }
+      })
+    )
+    expect(codePart?.fullText).toBeUndefined()
+  })
+
+  it('caps fullText at FULL_TEXT_MAX_CHARS', async () => {
+    const huge = 'a'.repeat(FULL_TEXT_MAX_CHARS + 500)
+    const part = await contextCardToPart(
+      card({
+        type: 'pasted-text',
+        title: 'Huge paste',
+        content: huge
+      })
+    )
+    expect(part?.fullText).toHaveLength(FULL_TEXT_MAX_CHARS + 1)
+    expect(part?.fullText?.endsWith('…')).toBe(true)
   })
 })

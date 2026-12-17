@@ -218,3 +218,64 @@ describe('KleronMcpService — per-conversation session routing (two live conver
     expect(broadcastAgentIds()).not.toContain('stream:conv-A')
   })
 })
+
+describe('KleronMcpService — declared-vs-consumed tripwire (WS31-19)', () => {
+  afterEach(async () => {
+    await kleronMcpService.stopAll()
+  })
+
+  /** `[KleronMcp] {...}` log lines carrying the given event name. */
+  function mcpLogLines(calls: readonly unknown[][], event: string): string[] {
+    return calls
+      .map((c) => String(c[0]))
+      .filter((l) => l.startsWith('[KleronMcp]') && l.includes(`"event":"${event}"`))
+  }
+
+  it('logs session-consumed once on the first request and the total at revoke', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const ep = await kleronMcpService.issueSession({
+        conversationId: 'conv-tripwire',
+        brand: 'antigravity',
+        transport: 'stream-session',
+        terminalId: 'stream:conv-tripwire'
+      })
+
+      await callReportProgress(ep, 'first')
+      await callReportProgress(ep, 'second')
+      kleronMcpService.revoke(ep.sessionToken)
+
+      const consumed = mcpLogLines(log.mock.calls, 'session-consumed')
+      expect(consumed).toHaveLength(1)
+      expect(consumed[0]).toContain('"brand":"antigravity"')
+      expect(consumed[0]).toContain('"method":"tools/call"')
+
+      const revoked = mcpLogLines(log.mock.calls, 'session-revoked')
+      expect(revoked).toHaveLength(1)
+      expect(revoked[0]).toContain('"requests":2')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('reports requests: 0 at revoke for a bridge nobody connected to', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const ep = await kleronMcpService.issueSession({
+        conversationId: 'conv-silent',
+        brand: 'antigravity',
+        transport: 'stream-session',
+        terminalId: 'stream:conv-silent'
+      })
+
+      kleronMcpService.revoke(ep.sessionToken)
+
+      expect(mcpLogLines(log.mock.calls, 'session-consumed')).toHaveLength(0)
+      const revoked = mcpLogLines(log.mock.calls, 'session-revoked')
+      expect(revoked).toHaveLength(1)
+      expect(revoked[0]).toContain('"requests":0')
+    } finally {
+      log.mockRestore()
+    }
+  })
+})

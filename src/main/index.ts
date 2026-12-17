@@ -19,6 +19,7 @@ import { disposeSquad, installSquad } from './familiar/squad/squadMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
+import { registerMuseHandlers } from './ipc/museHandlers'
 import { registerKiroHandlers } from './ipc/kiroHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
@@ -295,6 +296,7 @@ app.whenReady().then(() => {
   installFamiliarUptime()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
+  registerMuseHandlers()
   registerKiroHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
@@ -468,6 +470,17 @@ app.on('before-quit', () => {
     }
     ptyRegistry.delete(id)
   }
+})
+
+// Backstop agent teardown at will-quit: by then every window has actually
+// closed, so no close prompt can still cancel the quit. (Stopping sessions
+// in before-quit instead would kill them even when the user cancels the
+// unapplied-changes prompt and keeps working.) The window-close handler
+// normally stops sessions first; this covers a quit whose window was
+// already destroyed and never ran that handler. Idempotent: stopped
+// sessions are gone from the registries.
+app.on('will-quit', () => {
+  agentSessionService.stopAll()
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

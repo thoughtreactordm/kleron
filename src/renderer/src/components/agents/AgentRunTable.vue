@@ -83,33 +83,6 @@
         >—</span
       >
     </DefineTools>
-    <DefineWaiting v-slot="{ group, inline }">
-      <UTooltip
-        v-if="timeOf(group).waiting !== undefined"
-        text="Time waiting on your input"
-        :disabled="!inline"
-      >
-        <span
-          class="inline-flex items-center gap-1 tabular-nums"
-          :class="[
-            group.waitingSince ? 'text-warning' : inline ? 'text-muted' : 'text-default',
-            inline && 'text-xs'
-          ]"
-        >
-          <UIcon
-            v-if="inline"
-            name="i-lucide-hourglass"
-            class="size-3.5 shrink-0"
-          />
-          {{ formatMs(timeOf(group).waiting!) }}
-        </span>
-      </UTooltip>
-      <span
-        v-else-if="!inline"
-        class="text-dimmed"
-        >—</span
-      >
-    </DefineWaiting>
     <DefineChanges v-slot="{ group, inline }">
       <UTooltip
         v-if="churnSummary(group)"
@@ -442,16 +415,12 @@
                     inline
                   />
                 </span>
-                <span
-                  v-if="timeOf(row.original).waiting"
-                  class="shrink-0"
-                  :class="inlineClass('waiting')"
-                >
-                  <ReuseWaiting
-                    :group="row.original"
-                    inline
-                  />
-                </span>
+                <RunDuration
+                  :group="row.original"
+                  mode="table-waiting"
+                  inline
+                  :wrapper-class="['shrink-0', inlineClass('waiting')]"
+                />
                 <span
                   v-if="churnSummary(row.original)?.files"
                   class="shrink-0"
@@ -505,13 +474,10 @@
           >
             <span class="text-default">{{ timeAgo(row.original.updatedAt, relativeNow) }}</span>
           </UTooltip>
-          <!-- Busy time; wall time (idle gaps included) is in the tooltip. -->
-          <UTooltip
-            :text="durationDetail(timeOf(row.original))"
-            :disabled="!durationDetail(timeOf(row.original))"
-          >
-            <span class="text-xs text-muted">{{ durationLabel(timeOf(row.original)) }}</span>
-          </UTooltip>
+          <RunDuration
+            :group="row.original"
+            mode="table-duration"
+          />
         </div>
       </template>
 
@@ -523,9 +489,10 @@
       </template>
 
       <template #waiting-cell="{ row }">
-        <ReuseWaiting
+        <RunDuration
           v-if="!row.getIsGrouped()"
           :group="row.original"
+          mode="table-waiting"
         />
       </template>
 
@@ -727,11 +694,11 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import ChatGroupHeader from '@renderer/components/chat/ChatGroupHeader.vue'
 import type { ChatGroupIconSelection } from '@renderer/components/chat/ChatGroupIconPicker.vue'
+import RunDuration from './RunDuration.vue'
 import {
   formatCost,
   formatCredits,
   formatEstimate,
-  formatMs,
   formatTokens,
   churnSummary,
   runCost,
@@ -769,11 +736,6 @@ const [DefineTools, ReuseTools] = createReusableTemplate<{
   group: ConversationRunGroup
   inline?: boolean
 }>()
-const [DefineWaiting, ReuseWaiting] = createReusableTemplate<{
-  group: ConversationRunGroup
-  inline?: boolean
-}>()
-
 const [DefineChanges, ReuseChanges] = createReusableTemplate<{
   group: ConversationRunGroup
   inline?: boolean
@@ -783,6 +745,7 @@ const agentRunsStore = useAgentRunsStore()
 const { conversationGroups, needsInputGroups, runningGroups, idleGroups, historyGroups } =
   storeToRefs(agentRunsStore)
 const chatStore = useChatStore()
+const needingInputSet = computed(() => new Set(chatStore.conversationsNeedingInput))
 const layoutStore = useLayoutStore()
 const settingsStore = useSettingsStore()
 
@@ -947,7 +910,10 @@ const FILTER_EMPTY: Record<RunFilter, string> = {
 // ── Sort and page ───────────────────────────────────────────────────────────
 // Sorted here rather than by the table, so a sort key needs no column and
 // "Show more" pages the sorted list.
-const now = useSharedNowWhile(() => activeGroups.value.length > 0)
+const now = useSharedNowWhile(
+  () =>
+    activeGroups.value.length > 0 && (sort.value.id === 'duration' || sort.value.id === 'waiting')
+)
 
 const SORT_VALUE: Record<Exclude<SortId, 'group'>, (group: ConversationRunGroup) => number> = {
   lastActivity: (g) => (g.updatedAt ? Date.parse(g.updatedAt) || 0 : 0),
@@ -970,16 +936,6 @@ function timeOf(group: ConversationRunGroup): RunTime {
 // Runs from before busy time was tracked fall back to wall time.
 function durationValue(time: RunTime): number | undefined {
   return time.busy ?? time.wall
-}
-
-function durationLabel(time: RunTime): string {
-  const ms = durationValue(time)
-  return ms === undefined ? '—' : formatMs(ms)
-}
-
-function durationDetail(time: RunTime): string | undefined {
-  if (time.busy === undefined || time.wall === undefined) return undefined
-  return `Busy ${formatMs(time.busy)}, waits excluded · wall time ${formatMs(time.wall)}`
 }
 
 const groupOrderById = computed(() => new Map(chatStore.chatGroups.map((g, i) => [g.id, i])))
@@ -1143,9 +1099,7 @@ function groupRunningCount(row: TableRow<ConversationRunGroup>): number {
 }
 
 function groupNeedsInputCount(row: TableRow<ConversationRunGroup>): number {
-  return row.subRows.filter((r) =>
-    chatStore.conversationsNeedingInput.includes(r.original.conversationId)
-  ).length
+  return row.subRows.filter((r) => needingInputSet.value.has(r.original.conversationId)).length
 }
 
 function groupTotalTokensLabel(row: TableRow<ConversationRunGroup>): string | undefined {
@@ -1265,10 +1219,7 @@ async function commitRenameGroup(group: ChatGroup): Promise<void> {
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 function attentionOf(group: ConversationRunGroup): ReturnType<typeof runAttention> {
-  return runAttention(
-    group.status,
-    chatStore.conversationsNeedingInput.includes(group.conversationId)
-  )
+  return runAttention(group.status, needingInputSet.value.has(group.conversationId))
 }
 
 // Expansion is shared with the narrow layout, so a row open there is open here.

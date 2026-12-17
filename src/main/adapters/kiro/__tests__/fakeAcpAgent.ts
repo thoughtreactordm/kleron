@@ -81,6 +81,8 @@ export interface FakeAcpAgent {
   received: Array<{ method: string; params: unknown }>
   /** Sever the transport now, as if the child process died. */
   crash(): void
+  /** Send an unsolicited agent notification now (idle traffic, WS31-12). */
+  notifyUpdate(method: string, params: unknown): void
 }
 
 /** Cut a fixture into per-request steps. Exported for fixture-shape tests. */
@@ -256,11 +258,14 @@ export function createFakeAcpAgent(opts: FakeAcpAgentOptions): FakeAcpAgent {
     return !crashed
   }
 
+  let activeClient: AgentContext | undefined
+
   const handle = async (
     method: string,
     params: unknown,
     client: AgentContext
   ): Promise<unknown> => {
+    activeClient = client
     received.push({ method, params })
     const occurrence = (seen.get(method) ?? 0) + 1
     seen.set(method, occurrence)
@@ -306,5 +311,8 @@ export function createFakeAcpAgent(opts: FakeAcpAgentOptions): FakeAcpAgent {
   }
 
   const connection = app.connect(agentStream)
-  return { clientStream, connection, exchanges, received, crash }
+  const notifyUpdate = (method: string, params: unknown): void => {
+    void activeClient?.notify(method, params)
+  }
+  return { clientStream, connection, exchanges, received, crash, notifyUpdate }
 }

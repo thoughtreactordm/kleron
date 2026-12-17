@@ -20,6 +20,12 @@
 // rather than inventing a 0%. A reply not marked `local_command: "usage"` that
 // ran a turn stops the fetcher for the session, so a future CLI that sent
 // `/usage` to the model would cost at most one turn.
+//
+// WS31-8: on Claude Code 2.1.348 the same invocation still answers
+// `local_command: "usage"` with `num_turns: 0`, but the result text is a
+// contributors report ("What's contributing to your usage?" …) with no
+// window lines at all. That recognised-but-windowless shape stops the
+// fetcher for the session instead of logging "unrecognised" every poll.
 
 import {
   KNOWN_WINDOWS,
@@ -144,6 +150,15 @@ export function parseClaudeResetTime(text: string, timeZone: string, now: number
     // An unknown zone name: Intl throws RangeError.
     return null
   }
+}
+
+/**
+ * True for the contributors report newer Claude Code versions print for
+ * `/usage` (WS31-8, captured on 2.1.348): recognised, but with no plan
+ * windows in it.
+ */
+export function isClaudeContributorsText(text: string): boolean {
+  return /what's contributing to your usage/i.test(text)
 }
 
 const USAGE_LINE =
@@ -276,10 +291,19 @@ export function createClaudeUsageFetcher(
         })
       }
       const text = isRecord(reply) && typeof reply.result === 'string' ? reply.result : ''
-      const windows =
-        isRecord(reply) && reply.local_command === 'usage'
-          ? parseClaudeUsageText(text, ctx.now)
-          : []
+      const isLocalUsageCommand = isRecord(reply) && reply.local_command === 'usage'
+      const windows = isLocalUsageCommand ? parseClaudeUsageText(text, ctx.now) : []
+      if (isLocalUsageCommand && windows.length === 0 && isClaudeContributorsText(text)) {
+        // WS31-8: Claude Code 2.1.348's `/usage` (print mode) kept the
+        // contributors section 2.1.330 printed but dropped the plan-window
+        // lines above it. Contributors with no windows is recognised, but
+        // carries no percentages or resets to parse — say so once and stop
+        // polling a binary that cannot answer until restart.
+        refused =
+          'This Claude Code version reports usage contributors instead of plan windows, so Kleron stopped checking Claude plan usage until restart. Update Claude Code.'
+        ctx.log('claude /usage reports contributors, not plan windows; usage checks stopped')
+        return makeUsageSnapshot('claude', { ...base, planName, error: refused })
+      }
       if (windows.length === 0) {
         ctx.log('unrecognised /usage output')
         return makeUsageSnapshot('claude', {

@@ -65,6 +65,25 @@ const wikiMd = new MarkdownIt({
 /** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
 const renderers = [md, mdDocs, mdFamiliar, wikiMd]
 
+function installFenceLangAttr(renderer: MarkdownIt): void {
+  const defaultFence =
+    renderer.renderer.rules.fence ??
+    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+
+  renderer.renderer.rules.fence = (tokens, idx, options, env, self) => {
+    const html = defaultFence(tokens, idx, options, env, self)
+    const rawInfo = tokens[idx]?.info ?? ''
+    const lang = rawInfo.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    if (!lang) return html
+    const escaped = renderer.utils.escapeHtml(lang)
+    return html.replace(/^<pre\b(?![^>]*\bdata-lang=)/, `<pre data-lang="${escaped}"`)
+  }
+}
+
+for (const renderer of renderers) {
+  installFenceLangAttr(renderer)
+}
+
 function applyHighlighting(
   highlighter: Awaited<ReturnType<typeof getHighlighter>>,
   theme: string

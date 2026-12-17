@@ -12,6 +12,14 @@
  */
 export type FileCollisionPolicy = 'fail' | 'replace' | 'keepBoth' | 'skip'
 
+/**
+ * The `EISDIR` reason main puts in its user-facing read error
+ * (`"<name>" is a folder, not a file. …`). The renderer matches this exact
+ * phrase to skip folders silently, so it lives here once: build the message
+ * from it in main and match it in the renderer, never copy the literal twice.
+ */
+export const FOLDER_NOT_FILE_REASON = 'is a folder, not a file.'
+
 export interface FileTransferOptions {
   onCollision?: FileCollisionPolicy
 }

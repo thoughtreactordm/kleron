@@ -4,7 +4,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { CappedRead } from '@shared/fileOps'
+import { FOLDER_NOT_FILE_REASON, type CappedRead } from '@shared/fileOps'
 import { useGitActions } from '../useGitActions'
 
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
@@ -89,6 +89,22 @@ describe('queueAllForReview', () => {
     useGitActions().queueAllForReview()
     await vi.waitFor(() => expect(vi.mocked(notifyError)).toHaveBeenCalledTimes(1))
     expect(useReviewStore().tabs).toHaveLength(0)
+  })
+
+  it('skips collapsed folders and folder reads silently, never toasting per watcher pass', async () => {
+    readDisk.mockImplementation(async (abs: string) => {
+      if (abs.endsWith('plain-folder'))
+        throw new Error(`"plain-folder" ${FOLDER_NOT_FILE_REASON} Pick a file instead.`)
+      return ok(`disk ${abs}`)
+    })
+    changed(['ws31-wt/', 'plain-folder', 'a.ts'])
+
+    useGitActions().queueAllForReview()
+    await vi.waitFor(() => expect(useReviewStore().tabs).toHaveLength(1))
+
+    expect(useReviewStore().tabs.map((t) => t.title)).toEqual(['a.ts'])
+    expect(readDisk).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(notifyError)).not.toHaveBeenCalled()
   })
 
   it('queues a deleted file against its HEAD content without reading the disk', async () => {

@@ -114,7 +114,7 @@
                 {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
               </span>
             </UTooltip>
-            <span class="shrink-0 tabular-nums">{{ duration }}</span>
+            <RunDuration :group="group" />
             <UTooltip
               v-if="group.costUsd > 0"
               :text="`Session cost ${exactCost}`"
@@ -175,22 +175,21 @@
 import { computed, nextTick, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ConversationRunGroup } from '@shared/agents/run'
-import { isActiveRunStatus } from '@shared/agents/run'
 import type { ChatGroup } from '@shared/chatDb'
-import { formatCost, formatCostCompact, formatDuration, runGroupEnd } from './runFormat'
+import { formatCost, formatCostCompact } from './runFormat'
 import { RUN_STATUS_LABELS, runAttention, statusDotClass as dotClassFor } from './runStatusStyle'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
 import ChatGroupPill from '@renderer/components/chat/ChatGroupPill.vue'
 import AgentRunIcon from './AgentRunIcon.vue'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
 import AgentRunWorkSummary from './AgentRunWorkSummary.vue'
+import RunDuration from './RunDuration.vue'
 
 defineOptions({ inheritAttrs: false })
 
@@ -306,18 +305,12 @@ const showSummary = computed(
     (expanded.value || (hasWork.value && (isLive.value || hasLiveWork.value)))
 )
 
-// Shared live clock for the duration; finished rows don't subscribe.
-const now = useSharedNowWhile(() => isActiveRunStatus(props.group.status))
-
 const primaryModel = computed(() => props.group.models[0])
 const extraModels = computed(() => Math.max(0, props.group.models.length - 1))
 
 const compactCost = computed(() => formatCostCompact(props.group.costUsd))
 const exactCost = computed(() => formatCost(props.group.costUsd))
 
-const duration = computed(() =>
-  formatDuration(props.group.startedAt, runGroupEnd(props.group, now.value))
-)
 const lastActivity = computed(() =>
   props.group.updatedAt ? timeAgo(props.group.updatedAt, props.relativeNow) : ''
 )

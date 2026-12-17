@@ -233,6 +233,20 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   overflow-x: auto;
   font-size: 0.85rem;
 }
+.wiki-prose pre[data-lang='markdown'],
+.wiki-prose pre[data-lang='md'] {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+}
+
+.wiki-prose pre[data-lang='markdown'] code,
+.wiki-prose pre[data-lang='md'] code,
+.wiki-prose pre[data-lang='markdown'] .line,
+.wiki-prose pre[data-lang='md'] .line {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
 .wiki-prose img {
   max-width: 100%;
   border-radius: 0.4rem;

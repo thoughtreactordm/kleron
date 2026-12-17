@@ -26,15 +26,20 @@ export type StreamEventType =
   | 'agent:task-started'
   | 'agent:task-updated'
   | 'agent:task-done'
+  | 'agent:background-complete'
   | 'agent:artifact'
   | 'agent:screenshot'
   /** The agent named the conversation (ACP `session_info_update.title`). */
   | 'agent:title'
   /** The agent changed its own model/mode/options mid-session. */
   | 'agent:config'
+  /** The agent replaced its advertised slash-command list (ACP `available_commands_update`). */
+  | 'agent:commands'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
+
+/** Out-of-turn background task completion notice, as a standalone message without opening a streaming turn. */
 
 export type TransportMode = 'one-shot' | 'stream-session'
 
@@ -49,6 +54,7 @@ export type UsageSource =
   | 'kimi'
   | 'antigravity'
   | 'kiro'
+  | 'muse'
 
 export const STREAM_TERMINAL_PREFIX = 'stream:'
 
@@ -326,6 +332,16 @@ export interface StreamEvent {
   title?: string
   /** The agent's own model/mode change — present on `agent:config`. */
   config?: AgentConfigReport
+  /** The agent's advertised slash commands — present on `agent:commands`. An empty list clears the menu. */
+  commands?: AgentCommand[]
+}
+
+/** One agent-advertised slash command (ACP `available_commands_update` entry). */
+export interface AgentCommand {
+  name: string
+  description: string
+  /** The agent's `input.hint`, verbatim, when the command takes an argument. */
+  hint?: string
 }
 
 /**

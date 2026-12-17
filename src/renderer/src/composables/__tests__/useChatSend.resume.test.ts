@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
+import {
+  setupHarness,
+  streamEvent,
+  streamTerminal,
+  type ApiMock
+} from '@renderer/stores/__tests__/_harness'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
 
@@ -23,6 +28,15 @@ const GEMINI = {
   label: 'Gemini',
   brand: 'antigravity',
   cliCommand: 'antigravity',
+  shell: 'bash',
+  supportsResume: true
+} as AgentConfig
+
+const MUSE = {
+  id: 'muse-1',
+  label: 'Muse',
+  brand: 'muse',
+  cliCommand: 'muse',
   shell: 'bash',
   supportsResume: true
 } as AgentConfig
@@ -184,5 +198,41 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     const prompt = sentPrompt(h)
     expect(prompt).toContain('<conversation_history>')
     expect(prompt).toContain('earlier answer')
+  })
+
+  // Regression tests for Muse resume behavior
+  it('does not inject history when Muse resumes and session ID is the same', async () => {
+    vi.spyOn(chat, 'agentConfigFor').mockReturnValue(MUSE)
+    chat.getChatSessionFor(CONV).sessionIds = { muse: 'muse-sess-1', museAgentId: MUSE.id }
+    h.api.claudeStreamStart = vi.fn(async () => {
+      // Simulate Muse reporting the same session ID as resumeSessionId
+      h.emitParserEvent(
+        streamEvent('agent:started', streamTerminal(CONV), { sessionId: 'muse-sess-1' })
+      )
+    })
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+
+    const prompt = sentPrompt(h)
+    expect(prompt).not.toContain('<conversation_history>')
+    expect(prompt.endsWith('next question')).toBe(true)
+  })
+
+  it('injects history when Muse session/load fails and new session ID is reported', async () => {
+    vi.spyOn(chat, 'agentConfigFor').mockReturnValue(MUSE)
+    chat.getChatSessionFor(CONV).sessionIds = { muse: 'muse-sess-1', museAgentId: MUSE.id }
+    h.api.claudeStreamStart = vi.fn(async () => {
+      // Simulate Muse session/load failing over to a fresh session ID (claudeStreamLostResume stays false)
+      h.emitParserEvent(
+        streamEvent('agent:started', streamTerminal(CONV), { sessionId: 'muse-sess-2' })
+      )
+    })
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
+
+    const prompt = sentPrompt(h)
+    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('earlier answer')
+    expect(prompt.endsWith('next question')).toBe(true)
   })
 })

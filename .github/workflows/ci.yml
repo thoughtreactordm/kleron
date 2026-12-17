@@ -18,8 +18,14 @@ permissions:
 
 jobs:
   gate:
+    name: Gate (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep PRs 1x fast on pinned Node 26 (matching .node-version); verify the Node 24 engines floor on branch pushes.
+        node-version: ${{ fromJSON(github.event_name == 'push' && '["24", "26"]' || '["26"]') }}
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -27,7 +33,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
+          node-version: ${{ matrix.node-version }}
           cache: npm
 
       # The Electron binary can't be skipped: some main-process suites import
@@ -50,7 +56,7 @@ jobs:
 
       # The Nuxt UI Vite plugin writes the gitignored auto-imports.d.ts and
       # components.d.ts that vue-tsc needs (useToast, defineShortcuts, ...).
-      # `npm run build` gets them the same way, through its `prebuild` hook.
+      # `npm run build` gets them the same way by running `electron-vite build` first.
       - run: npx electron-vite build
 
       - run: npm run typecheck

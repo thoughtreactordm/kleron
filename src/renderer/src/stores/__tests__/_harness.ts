@@ -83,6 +83,7 @@ export function createApiMock(): ApiMock {
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
     chatAddMessage: vi.fn(async () => {}),
+    chatUpdateMessage: vi.fn(async () => true),
     // Overloaded like the real bridge (WS20-2/9): a paged call (options passed)
     // resolves to a { messages, hasMore, nextBeforeSortOrder } envelope; a bare
     // call resolves to the legacy full-history array.
@@ -154,8 +155,11 @@ export function createApiMock(): ApiMock {
     })),
     kleronMcpIsInteractionDetached: vi.fn(async () => false),
 
+    fsExists: vi.fn(async () => ({ exists: true })),
+
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),
+    worktreeChanges: vi.fn(async () => ({ files: [] as unknown[] })),
     worktreeChurn: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
     worktreeCreate: vi.fn(async () => ({
       id: 'wt-x',

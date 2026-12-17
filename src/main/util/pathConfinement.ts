@@ -33,26 +33,31 @@ const MAX_LINK_HOPS = 40
  * resolves. A link loop resolves to `null`, which callers treat as outside.
  */
 export function realpathOrAncestor(p: string): string | null {
-  const missing: string[] = []
-  let current = path.resolve(p)
-  let hops = 0
-  for (;;) {
-    try {
-      return path.join(fs.realpathSync.native(current), ...missing.reverse())
-    } catch {
-      // Missing, or a link whose target is missing: follow a link one hop.
-      const target = readLinkOrNull(current)
-      if (target !== null) {
-        if (++hops > MAX_LINK_HOPS) return null
-        current = path.resolve(path.dirname(current), target)
-        continue
+  // With Electron's asar shim disabled, so neither `fs.realpathSync.native`
+  // nor `readLinkOrNull` (fs.lstatSync/fs.readlinkSync) ever opens an `.asar`
+  // archive and pins it. See the note in projectIgnore.ts.
+  return withoutAsar(() => {
+    const missing: string[] = []
+    let current = path.resolve(p)
+    let hops = 0
+    for (;;) {
+      try {
+        return path.join(fs.realpathSync.native(current), ...missing.reverse())
+      } catch {
+        // Missing, or a link whose target is missing: follow a link one hop.
+        const target = readLinkOrNull(current)
+        if (target !== null) {
+          if (++hops > MAX_LINK_HOPS) return null
+          current = path.resolve(path.dirname(current), target)
+          continue
+        }
+        const parent = path.dirname(current)
+        if (parent === current) return path.resolve(p)
+        missing.push(path.basename(current))
+        current = parent
       }
-      const parent = path.dirname(current)
-      if (parent === current) return path.resolve(p)
-      missing.push(path.basename(current))
-      current = parent
     }
-  }
+  })
 }
 
 function readLinkOrNull(p: string): string | null {
@@ -61,6 +66,30 @@ function readLinkOrNull(p: string): string | null {
   } catch {
     // nothing at this path, so there is no link target to read
     return null
+  }
+}
+
+/**
+ * Run `fn` with Electron's asar `fs` patching disabled, restoring the previous
+ * value afterwards.
+ *
+ * Use this around code that STATS arbitrary project paths. A stat of a `.asar`
+ * path is what pins the archive (see the note in projectIgnore.ts); with the
+ * shim off, the same call reports the archive as the plain file it is on disk
+ * and opens nothing.
+ *
+ * Deliberately narrow and synchronous: `process.noAsar` is process-global, so
+ * holding it across an `await` would expose unrelated main-process code — the
+ * language-server loader reading out of Kleron's own `app.asar`, for one — to a
+ * window where its reads fail.
+ */
+export function withoutAsar<T>(fn: () => T): T {
+  const previous = process.noAsar
+  process.noAsar = true
+  try {
+    return fn()
+  } finally {
+    process.noAsar = previous
   }
 }
 

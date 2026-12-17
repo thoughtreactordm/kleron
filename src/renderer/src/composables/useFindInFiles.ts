@@ -4,6 +4,12 @@
 import { ref, shallowRef } from 'vue'
 import type { SearchDoneEvent, SearchMatch, SearchResultsEvent } from '@shared/search'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useCodeStore } from '@renderer/stores/code'
+import {
+  replaceAllInContent,
+  replaceLineMatchInContent,
+  type ReplaceOptions
+} from '@renderer/utils/replaceInFiles'
 
 /** Matches for one file, keyed by absolute path. */
 export interface FindFileGroup {
@@ -32,11 +38,227 @@ export const findTotals = ref({
 })
 export const findFocusRequest = ref(0)
 
+export interface ReplaceSnapshotEntry {
+  absPath: string
+  file: string
+  previousContent: string
+  wasDirty: boolean
+}
+
+export interface ReplaceSnapshot {
+  totalMatches: number
+  fileCount: number
+  truncated?: boolean
+  entries: ReplaceSnapshotEntry[]
+}
+
+export const replaceText = ref('')
+export const replaceExpanded = ref(false)
+export const replaceBusy = ref(false)
+export const replaceFocusRequest = ref(0)
+export const lastReplaceSnapshot = shallowRef<ReplaceSnapshot | null>(null)
+
 let currentId: string | null = null
 let runSerial = 0
 let subscribed = false
 const groupIndex = new Map<string, FindFileGroup>()
 let groupOrder: FindFileGroup[] = []
+
+function currentReplaceOptions(): ReplaceOptions {
+  return {
+    query: findQuery.value,
+    isRegex: findIsRegex.value,
+    caseSensitive: findCaseSensitive.value,
+    wholeWord: findWholeWord.value
+  }
+}
+
+async function readFileOrDirtyBuffer(
+  absPath: string
+): Promise<{ content: string; wasDirty: boolean }> {
+  const codeStore = useCodeStore()
+  const dirty = codeStore.unsavedBufferFor(absPath)
+  if (dirty !== null) return { content: dirty, wasDirty: true }
+  const content = await window.api.fsReadFile(absPath)
+  return { content, wasDirty: false }
+}
+
+async function writeFileOrDirtyBuffer(
+  absPath: string,
+  content: string,
+  wasDirty: boolean
+): Promise<void> {
+  const codeStore = useCodeStore()
+  if (wasDirty && codeStore.applyBufferEdit(absPath, content)) return
+  await window.api.fsWriteFile(absPath, content)
+  codeStore.adoptExternalWrite(absPath, content)
+}
+
+/** Expand the replace pane, optionally seed the query, and ask for focus. */
+export function focusReplaceInFiles(initialQuery?: string): void {
+  replaceExpanded.value = true
+  if (initialQuery !== undefined && initialQuery.length > 0) {
+    findQuery.value = initialQuery
+    void runFind()
+  }
+  replaceFocusRequest.value++
+}
+
+/** Drop the single-undo snapshot for Replace-in-Files. */
+export function clearReplaceSnapshot(): void {
+  lastReplaceSnapshot.value = null
+}
+
+/**
+ * Replace the single search match on the given line of the given file. A
+ * 1-entry undo snapshot is recorded only if the replacement actually lands, so
+ * a no-op leaves the previous undo (if any) intact.
+ */
+export async function replaceSingleMatch(
+  group: FindFileGroup,
+  match: SearchMatch
+): Promise<boolean> {
+  if (replaceBusy.value || !findQuery.value) return false
+  replaceBusy.value = true
+  try {
+    const { content, wasDirty } = await readFileOrDirtyBuffer(group.absPath)
+    const { nextContent, replaced } = replaceLineMatchInContent(
+      content,
+      match.line,
+      match.column,
+      replaceText.value,
+      currentReplaceOptions()
+    )
+    if (!replaced) return false
+    lastReplaceSnapshot.value = {
+      totalMatches: 1,
+      fileCount: 1,
+      entries: [
+        {
+          absPath: group.absPath,
+          file: group.file,
+          previousContent: content,
+          wasDirty
+        }
+      ]
+    }
+    await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
+    void runFind()
+    return true
+  } catch (err) {
+    notifyError({
+      title: 'Replace failed',
+      description: err instanceof Error ? err.message : String(err)
+    })
+    return false
+  } finally {
+    replaceBusy.value = false
+  }
+}
+
+/**
+ * Replace every match across the current result groups. Groups are deduplicated
+ * by absolute path so a file with multiple groups (shouldn't happen, but) is
+ * only read/written once. Returns the recorded undo snapshot on success, or
+ * `null` when nothing changed / the operation was refused.
+ *
+ * On failure, if any entries were already written to disk, the snapshot for
+ * those entries is preserved in `lastReplaceSnapshot` so the user can still
+ * undo the partial replace.
+ */
+export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
+  if (replaceBusy.value || !findQuery.value || findGroups.value.length === 0) return null
+  replaceBusy.value = true
+  const entries: ReplaceSnapshotEntry[] = []
+  let totalMatches = 0
+  try {
+    const seen = new Set<string>()
+    const groups = findGroups.value
+    for (const group of groups) {
+      if (seen.has(group.absPath)) continue
+      seen.add(group.absPath)
+      const { content, wasDirty } = await readFileOrDirtyBuffer(group.absPath)
+      const { nextContent, count } = replaceAllInContent(
+        content,
+        replaceText.value,
+        currentReplaceOptions()
+      )
+      if (count === 0) continue
+      entries.push({
+        absPath: group.absPath,
+        file: group.file,
+        previousContent: content,
+        wasDirty
+      })
+      totalMatches += count
+      await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
+    }
+    if (entries.length === 0) return null
+    const snapshot: ReplaceSnapshot = {
+      totalMatches,
+      fileCount: entries.length,
+      truncated: findTotals.value.truncated,
+      entries
+    }
+    lastReplaceSnapshot.value = snapshot
+    void runFind()
+    return snapshot
+  } catch (err) {
+    // Preserve partial progress in the undo snapshot so the user can revert.
+    if (entries.length > 0) {
+      lastReplaceSnapshot.value = {
+        totalMatches,
+        fileCount: entries.length,
+        truncated: findTotals.value.truncated,
+        entries
+      }
+    }
+    notifyError({
+      title: 'Replace all failed',
+      description: err instanceof Error ? err.message : String(err)
+    })
+    return null
+  } finally {
+    replaceBusy.value = false
+  }
+}
+
+/** Restore the previous content of every file in the last Replace snapshot. */
+export async function undoLastReplace(): Promise<boolean> {
+  const snapshot = lastReplaceSnapshot.value
+  if (!snapshot || replaceBusy.value) return false
+  replaceBusy.value = true
+  const skipped: string[] = []
+  try {
+    const codeStore = useCodeStore()
+    for (const entry of snapshot.entries) {
+      if (entry.wasDirty && codeStore.unsavedBufferFor(entry.absPath) === null) {
+        // The dirty tab was saved or closed since Replace All; overwriting disk
+        // would clobber newer edits, so leave it untouched.
+        skipped.push(entry.file)
+        continue
+      }
+      await writeFileOrDirtyBuffer(entry.absPath, entry.previousContent, entry.wasDirty)
+    }
+    lastReplaceSnapshot.value = null
+    void runFind()
+    if (skipped.length > 0) {
+      notifyError({
+        title: 'Some dirty tabs were skipped on undo',
+        description: `Closed or already-saved buffers were left untouched to avoid overwriting newer edits: ${skipped.join(', ')}`
+      })
+    }
+    return true
+  } catch (err) {
+    notifyError({
+      title: 'Undo replace failed',
+      description: err instanceof Error ? err.message : String(err)
+    })
+    return false
+  } finally {
+    replaceBusy.value = false
+  }
+}
 
 function splitGlobs(raw: string): string[] {
   return raw

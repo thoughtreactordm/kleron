@@ -1,37 +1,75 @@
 <template>
   <div class="flex flex-col h-full min-h-0">
     <div class="flex flex-col gap-1 p-1 shrink-0">
-      <UInput
-        ref="inputRef"
-        v-model="findQuery"
-        aria-label="Find in files"
-        size="sm"
-        class="w-full"
-        icon="i-lucide-search"
-        placeholder="Find in files…"
-        @update:model-value="scheduleFind"
-        @keydown.enter="runNow"
-        @keydown.escape="onEscape"
+      <div class="flex items-center gap-1">
+        <UButton
+          :icon="replaceExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Toggle Replace"
+          :aria-expanded="replaceExpanded"
+          @click="replaceExpanded = !replaceExpanded"
+        />
+        <UInput
+          ref="inputRef"
+          v-model="findQuery"
+          aria-label="Find in files"
+          size="sm"
+          class="w-full"
+          icon="i-lucide-search"
+          placeholder="Find in files…"
+          @update:model-value="scheduleFind"
+          @keydown.enter="runNow"
+          @keydown.escape="onEscape"
+        >
+          <template #trailing>
+            <UTooltip
+              v-for="toggle in toggles"
+              :key="toggle.label"
+              :text="toggle.label"
+            >
+              <UButton
+                size="xs"
+                variant="ghost"
+                :color="toggle.flag.value ? 'primary' : 'neutral'"
+                square
+                :icon="toggle.icon"
+                :aria-label="toggle.label"
+                @mousedown.prevent
+                @click="toggleFlag(toggle.flag)"
+              />
+            </UTooltip>
+          </template>
+        </UInput>
+      </div>
+      <div
+        v-if="replaceExpanded"
+        class="flex items-center gap-1 pl-6"
       >
-        <template #trailing>
-          <UTooltip
-            v-for="toggle in toggles"
-            :key="toggle.label"
-            :text="toggle.label"
-          >
-            <UButton
-              size="xs"
-              variant="ghost"
-              :color="toggle.flag.value ? 'primary' : 'neutral'"
-              square
-              :icon="toggle.icon"
-              :aria-label="toggle.label"
-              @mousedown.prevent
-              @click="toggleFlag(toggle.flag)"
-            />
-          </UTooltip>
-        </template>
-      </UInput>
+        <UInput
+          ref="replaceInputRef"
+          v-model="replaceText"
+          size="xs"
+          placeholder="Replace"
+          aria-label="Replace in files"
+          icon="i-lucide-replace"
+          class="min-w-0 flex-1"
+          @keydown.enter="openReplaceAllPreview"
+        />
+        <UTooltip text="Replace all matches">
+          <UButton
+            icon="i-lucide-replace-all"
+            size="xs"
+            variant="soft"
+            color="primary"
+            aria-label="Replace all"
+            :disabled="replaceBusy || !findQuery || findGroups.length === 0"
+            :loading="replaceBusy"
+            @click="openReplaceAllPreview"
+          />
+        </UTooltip>
+      </div>
       <UInput
         v-model="findInclude"
         aria-label="Files to include"
@@ -68,6 +106,38 @@
           >{{ findError }}</span
         >
         <template v-else>{{ summary }}</template>
+      </div>
+      <div
+        v-if="lastReplaceSnapshot"
+        class="flex items-center justify-between gap-2 rounded-md border border-default bg-elevated px-2 py-1 text-xs"
+      >
+        <span class="min-w-0 truncate"
+          >Replaced {{ lastReplaceSnapshot.totalMatches }} in
+          {{ lastReplaceSnapshot.fileCount }}
+          {{ lastReplaceSnapshot.fileCount === 1 ? 'file' : 'files'
+          }}<template v-if="lastReplaceSnapshot.truncated">
+            (partial — results were truncated)</template
+          ></span
+        >
+        <span class="flex items-center gap-1 shrink-0">
+          <UButton
+            label="Undo"
+            icon="i-lucide-undo-2"
+            size="xs"
+            variant="soft"
+            color="primary"
+            :loading="replaceBusy"
+            @click="void undoLastReplace()"
+          />
+          <UButton
+            icon="i-lucide-x"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Dismiss"
+            @click="clearReplaceSnapshot"
+          />
+        </span>
       </div>
     </div>
     <PanelEmpty
@@ -112,34 +182,138 @@
           >
         </button>
         <template v-if="!collapsed.has(group.key)">
-          <button
+          <div
             v-for="(match, index) in group.matches"
             :key="`${match.line}:${match.column}:${index}`"
-            type="button"
-            class="w-full flex gap-2 pl-6 pr-1 py-0.5 text-sm text-left hover:bg-elevated/60 rounded min-w-0"
-            @click="openMatch(group.absPath, match, true)"
-            @dblclick="openMatch(group.absPath, match, false)"
+            class="group/match flex items-center"
           >
-            <span class="font-mono text-xs text-dimmed tabular-nums w-8 shrink-0 text-right">{{
-              match.line
-            }}</span>
-            <span class="truncate font-mono text-xs min-w-0">
-              <template
-                v-for="(part, partIndex) in segments(match.preview, match.ranges)"
-                :key="partIndex"
-              >
-                <mark
-                  v-if="part.hit"
-                  class="bg-warning/25 text-highlighted rounded-sm"
-                  >{{ part.text }}</mark
-                >
-                <template v-else>{{ part.text }}</template>
-              </template>
-            </span>
-          </button>
+            <button
+              type="button"
+              class="min-w-0 flex-1 w-full flex gap-2 pl-6 pr-1 py-0.5 text-sm text-left hover:bg-elevated/60 rounded"
+              @click="openMatch(group.absPath, match, true)"
+              @dblclick="openMatch(group.absPath, match, false)"
+            >
+              <span class="font-mono text-xs text-dimmed tabular-nums w-8 shrink-0 text-right">{{
+                match.line
+              }}</span>
+              <span class="truncate font-mono text-xs min-w-0">
+                <template v-if="replaceExpanded">
+                  <template
+                    v-for="(seg, segIndex) in diffSegments(match)"
+                    :key="segIndex"
+                  >
+                    <del
+                      v-if="seg.kind === 'removed'"
+                      class="rounded-xs bg-error/15 px-0.5 text-error line-through"
+                      >{{ seg.text }}</del
+                    >
+                    <ins
+                      v-else-if="seg.kind === 'added'"
+                      class="rounded-xs bg-success/15 px-0.5 text-success no-underline"
+                      >{{ seg.text }}</ins
+                    >
+                    <span v-else>{{ seg.text }}</span>
+                  </template>
+                </template>
+                <template v-else>
+                  <template
+                    v-for="(part, partIndex) in segments(match.preview, match.ranges)"
+                    :key="partIndex"
+                  >
+                    <mark
+                      v-if="part.hit"
+                      class="bg-warning/25 text-highlighted rounded-sm"
+                      >{{ part.text }}</mark
+                    >
+                    <template v-else>{{ part.text }}</template>
+                  </template>
+                </template>
+              </span>
+            </button>
+            <UButton
+              v-if="replaceExpanded"
+              icon="i-lucide-replace"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Replace match"
+              class="shrink-0 opacity-0 group-hover/match:opacity-100 focus-visible:opacity-100"
+              :disabled="replaceBusy"
+              @click.stop="void replaceSingleMatch(group, match)"
+            />
+          </div>
         </template>
       </template>
     </div>
+    <UModal
+      v-model:open="confirmAllOpen"
+      title="Replace in files"
+      :ui="{ content: 'sm:max-w-xl' }"
+    >
+      <template #body>
+        <p class="text-sm text-muted">
+          Replace {{ findTotals.matches }}
+          {{ findTotals.matches === 1 ? 'occurrence' : 'occurrences' }} across
+          {{ findGroups.length }} {{ findGroups.length === 1 ? 'file' : 'files' }}? You can undo
+          this in one click.
+          <template v-if="findTotals.truncated">
+            Results are capped at the displayed files; refine the search for a full
+            replace.</template
+          >
+        </p>
+        <div
+          class="max-h-72 overflow-y-auto divide-y divide-default rounded-md border border-default mt-2"
+        >
+          <div
+            v-for="group in findGroups"
+            :key="group.key"
+            class="flex items-center gap-2 px-2 py-1 min-w-0"
+          >
+            <span class="font-mono text-xs truncate min-w-0 flex-1">{{ group.file }}</span>
+            <UBadge
+              :label="String(group.matches.length)"
+              size="xs"
+              variant="subtle"
+              color="neutral"
+            />
+            <span class="font-mono text-xs truncate min-w-0 basis-1/2">
+              <template
+                v-for="(seg, segIndex) in diffSegments(group.matches[0])"
+                :key="segIndex"
+              >
+                <del
+                  v-if="seg.kind === 'removed'"
+                  class="rounded-xs bg-error/15 px-0.5 text-error line-through"
+                  >{{ seg.text }}</del
+                >
+                <ins
+                  v-else-if="seg.kind === 'added'"
+                  class="rounded-xs bg-success/15 px-0.5 text-success no-underline"
+                  >{{ seg.text }}</ins
+                >
+                <span v-else>{{ seg.text }}</span>
+              </template>
+            </span>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton
+            label="Cancel"
+            variant="ghost"
+            color="neutral"
+            @click="confirmAllOpen = false"
+          />
+          <UButton
+            :label="`Replace ${findTotals.matches} in ${findGroups.length} ${findGroups.length === 1 ? 'file' : 'files'}`"
+            color="primary"
+            :loading="replaceBusy"
+            @click="confirmReplaceAll"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -148,6 +322,7 @@ import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import {
   clearFind,
+  clearReplaceSnapshot,
   findCaseSensitive,
   findError,
   findExclude,
@@ -159,16 +334,27 @@ import {
   findStatus,
   findTotals,
   findWholeWord,
+  lastReplaceSnapshot,
+  replaceAllMatches,
+  replaceBusy,
+  replaceExpanded,
+  replaceFocusRequest,
+  replaceSingleMatch,
+  replaceText,
   runFind,
+  undoLastReplace,
   type FindFileGroup
 } from '@renderer/composables/useFindInFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { fileIcon } from '@renderer/utils/fileIcon'
+import { buildLineDiffPreview, type DiffPreviewSegment } from '@renderer/utils/replaceInFiles'
 import type { SearchMatch } from '@shared/search'
 import PanelEmpty from '@renderer/components/panels/_shared/PanelEmpty.vue'
 
 const { openFile } = useFileOpen()
 const inputRef = ref<{ inputRef?: { focus: () => void } | null } | null>(null)
+const replaceInputRef = ref<{ inputRef?: { focus: () => void } | null } | null>(null)
+const confirmAllOpen = ref(false)
 const collapsed = ref(new Set<string>())
 const runFindDebounced = useDebounceFn(() => void runFind(), 250)
 const scheduleFind = (): void => void runFindDebounced()
@@ -186,6 +372,7 @@ const summary = computed(() => {
 })
 
 watch(findFocusRequest, () => void nextTick(() => inputRef.value?.inputRef?.focus()))
+watch(replaceFocusRequest, () => void nextTick(() => replaceInputRef.value?.inputRef?.focus()))
 
 function runNow(): void {
   runFindDebounced.cancel()
@@ -241,5 +428,20 @@ function segments(
 }
 function openMatch(absPath: string, match: SearchMatch, preview: boolean): void {
   void openFile(absPath, { preview, reveal: { line: match.line, column: match.column } })
+}
+function diffSegments(match: SearchMatch): DiffPreviewSegment[] {
+  return buildLineDiffPreview(match.preview, match.ranges, replaceText.value, {
+    query: findQuery.value,
+    isRegex: findIsRegex.value,
+    caseSensitive: findCaseSensitive.value,
+    wholeWord: findWholeWord.value
+  })
+}
+function openReplaceAllPreview(): void {
+  confirmAllOpen.value = true
+}
+async function confirmReplaceAll(): Promise<void> {
+  await replaceAllMatches()
+  confirmAllOpen.value = false
 }
 </script>
