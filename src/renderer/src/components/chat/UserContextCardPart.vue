@@ -20,6 +20,19 @@
         variant="subtle"
         class="ml-auto shrink-0"
       />
+      <UTooltip
+        v-if="canExpand"
+        text="Expand"
+      >
+        <UButton
+          icon="i-lucide-maximize-2"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Expand"
+          @click.stop="expandModalOpen = true"
+        />
+      </UTooltip>
     </div>
     <p
       v-if="part.summary"
@@ -38,13 +51,24 @@
       v-if="part.excerpt"
       class="mt-1.5 max-h-32 overflow-hidden whitespace-pre-wrap break-words rounded-md bg-elevated px-2 py-1 font-mono type-supporting text-muted"
       >{{ part.excerpt }}</pre>
+    <PlainTextPreviewModal
+      v-if="canExpand"
+      v-model:open="expandModalOpen"
+      :title="part.title"
+      :text="part.fullText ?? part.excerpt ?? ''"
+    />
   </component>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
+import {
+  CONTEXT_CARD_ICONS,
+  CONTEXT_CARD_LABELS,
+  isPlainTextContextCardType
+} from '@renderer/utils/contextCardDisplay'
+import PlainTextPreviewModal from './PlainTextPreviewModal.vue'
 
 import type { ChatMessagePart } from '../../types'
 
@@ -53,6 +77,14 @@ const props = defineProps<{
 }>()
 
 const editorPanel = useEditorPanel()
+
+const expandModalOpen = ref(false)
+const canExpand = computed(
+  () =>
+    !props.part.filePath &&
+    isPlainTextContextCardType(props.part.cardType) &&
+    Boolean(props.part.fullText || props.part.excerpt)
+)
 
 const icon = computed(() =>
   props.part.isDirectory

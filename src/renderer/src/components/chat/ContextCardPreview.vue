@@ -14,6 +14,19 @@
         variant="subtle"
         class="ml-auto shrink-0"
       />
+      <UTooltip
+        v-if="canExpand"
+        text="Expand"
+      >
+        <UButton
+          icon="i-lucide-maximize-2"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Expand"
+          @click.stop="emit('expand')"
+        />
+      </UTooltip>
     </div>
 
     <!-- Summary -->
@@ -69,20 +82,25 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ContextCard, ContextCardType } from '@shared/contextCards'
+import type { ContextCard } from '@shared/contextCards'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
-import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
+import {
+  CODE_CONTEXT_CARD_TYPES,
+  CONTEXT_CARD_ICONS,
+  CONTEXT_CARD_LABELS,
+  isPlainTextContextCardType
+} from '@renderer/utils/contextCardDisplay'
 
 const props = defineProps<{
   card: ContextCard
 }>()
 
-const CODE_TYPES: Set<ContextCardType> = new Set(['code-selection', 'file', 'git-diff'])
+const emit = defineEmits<{ expand: [] }>()
 
 const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
 const typeLabel = computed(() => CONTEXT_CARD_LABELS[props.card.type] ?? props.card.type)
 
-const isCodeContent = computed(() => CODE_TYPES.has(props.card.type))
+const isCodeContent = computed(() => CODE_CONTEXT_CARD_TYPES.has(props.card.type))
 
 const screenshotUrl = computed(() => {
   const uri = props.card.source?.metadata?.screenshotDataUri
@@ -112,4 +130,14 @@ const contentLanguage = computed(() => {
   }
   return 'typescript'
 })
+
+const canExpand = computed(
+  () =>
+    isPlainTextContextCardType(props.card.type) &&
+    !imageUrl.value &&
+    !screenshotUrl.value &&
+    (typeof props.card.content === 'string'
+      ? props.card.content.length > 0
+      : contentText.value.length > 0)
+)
 </script>

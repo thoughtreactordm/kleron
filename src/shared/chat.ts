@@ -106,6 +106,8 @@ export type ChatMessagePart =
       summary?: string
       /** Bounded text excerpt of what was pinned. */
       excerpt?: string
+      /** Full raw text for expandable plain-text cards when longer than `excerpt` (capped at 64 KB). */
+      fullText?: string
       /** Set when the pin points at a file — the preview opens it in the editor. */
       filePath?: string
       /** 1-based line to land on when opening `filePath` (code selections). */
