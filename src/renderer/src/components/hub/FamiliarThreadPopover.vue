@@ -84,11 +84,12 @@
         v-model="activeTab"
         :items="TAB_ITEMS"
         :content="false"
-        variant="pill"
-        color="neutral"
+        variant="link"
+        color="primary"
         size="xs"
+        aria-label="Familiar view"
         class="shrink-0"
-        :ui="{ list: 'w-auto', trigger: 'px-2' }"
+        :ui="{ list: 'border-b-0', trigger: 'px-2 py-1 gap-1' }"
         data-familiar-view-tabs
       />
       <div class="flex shrink-0 items-center">
