@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { isWindows } from '@shared/platform'
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../../platform/process'
 import { randomUUID } from 'crypto'
 import { createRequire } from 'module'
 import path from 'path'

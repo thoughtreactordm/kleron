@@ -12,7 +12,7 @@
 // True web cloud (`claude --cloud`) is TTY-gated; see wiki `executors-remote-cli`.
 // =============================================================================
 
-import { execFile } from 'child_process'
+import { execFile } from '../../platform/process'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { promisify } from 'util'

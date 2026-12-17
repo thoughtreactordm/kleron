@@ -2,7 +2,7 @@ import { isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { execFileSync } from './process'
 import { isExecutableFile } from './executable'
 
 let _cachedLoginPATH: string | null = null

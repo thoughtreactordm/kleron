@@ -4,7 +4,7 @@
 // its PR on GitHub, and the Send and Delete an ask runs as you. `squadMain.ts`
 // wires these into `SquadHostDeps` and `SquadRouting`.
 
-import { execFile } from 'child_process'
+import { execFile } from '../../platform/process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

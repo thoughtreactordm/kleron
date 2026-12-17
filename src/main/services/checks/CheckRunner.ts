@@ -20,7 +20,7 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import type { ChildProcess } from 'child_process'
+import type { ChildProcess } from '../../platform/process'
 import type {
   CheckDefinition,
   CheckResult,

@@ -12,7 +12,7 @@
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
-import { spawn as cpSpawn } from 'child_process'
+import { spawn as cpSpawn } from '../platform/process'
 import type { IPty } from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { streamParserService } from '../services/StreamParserService'
