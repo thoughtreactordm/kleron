@@ -7,7 +7,15 @@ import { settingsService } from '../../services/SettingsService'
 import { AppServerRpc } from './appServerRpc'
 import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
 
-type Turn = { id?: string; early: Map<string, string>; finishing?: boolean }
+type Turn = {
+  id?: string
+  early: Array<[string, Record<string, unknown>]>
+  segments: Map<string, string>
+  completed: Set<string>
+  stopping?: boolean
+  steering?: Promise<void>
+  finishing?: boolean
+}
 type Entry = CodexSessionEntry & { rpc?: AppServerRpc; turn?: Turn; ready?: boolean }
 
 function record(value: unknown): Record<string, unknown> {
@@ -130,15 +138,12 @@ export class CodexAppServerSession extends CodexExecSession {
         entry.rpc.onNotification = (method, params) => {
           const turn = entry.turn
           const data = record(params)
-          if (!turn || entry.dead || method !== 'turn/completed' || data.threadId !== acknowledged)
-            return
-          const { id, status } = record(data.turn)
-          if (typeof id !== 'string' || typeof status !== 'string') return
-          // A response and its completion can arrive in the same stdout chunk.
+          if (!turn || entry.dead || turn.finishing || data.threadId !== acknowledged) return
+          // Notifications may share a read with the start response.
           if (!turn.id) {
-            if (turn.early.size >= 32) return this.stop(entry.conversationId)
-            turn.early.set(id, status)
-          } else if (turn.id === id) void this.finish(entry, turn, status)
+            if (turn.early.length >= 4096) return this.stop(id)
+            turn.early.push([method, data])
+          } else this.receive(entry, turn, method, data)
         }
         this.emit(entry, 'agent:started', 'Codex connected')
         if (previousStatus === 'failed' || previousStatus === 'interrupted')
@@ -163,7 +168,12 @@ export class CodexAppServerSession extends CodexExecSession {
     }
   }
 
-  private emit(entry: Entry, type: StreamEvent['type'], message: string): void {
+  private emit(
+    entry: Entry,
+    type: StreamEvent['type'],
+    message: string,
+    extra: Partial<StreamEvent> = {}
+  ): void {
     broadcast('parser:event', [
       {
         type,
@@ -172,7 +182,8 @@ export class CodexAppServerSession extends CodexExecSession {
         agentLabel: entry.agentLabel,
         timestamp: Date.now(),
         sessionId: entry.resumeId,
-        model: entry.model
+        model: entry.model,
+        ...extra
       } satisfies StreamEvent
     ])
   }
@@ -193,7 +204,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const entry: Entry | undefined = this.sessions.get(id)
     // The renderer owns queued messages. Never accept work we cannot dispatch.
     if (!entry?.ready || entry.dead || entry.turn || images?.length) return false
-    const turn: Turn = { early: new Map() }
+    const turn: Turn = { early: [], segments: new Map(), completed: new Set() }
     entry.turn = turn
     entry.idle.clear()
     void this.dispatch(entry, turn, text)
@@ -216,26 +227,143 @@ export class CodexAppServerSession extends CodexExecSession {
       if (typeof id !== 'string' || !id.trim()) throw new Error('Missing turn ID')
       turn.id = id
       this.emit(entry, 'turn:start', 'Turn started (Codex)')
-      const completed = turn.early.get(id)
-      turn.early.clear()
-      if (completed) await this.finish(entry, turn, completed)
-      else if (status === 'completed' || status === 'failed' || status === 'interrupted')
-        await this.finish(entry, turn, status)
+      for (const [method, data] of turn.early) this.receive(entry, turn, method, data)
+      turn.early = []
+      if (status === 'completed' || status === 'failed' || status === 'interrupted')
+        this.receive(entry, turn, 'turn/completed', record(result))
+      if (turn.stopping && !turn.finishing) this.sendInterrupt(entry, turn)
     } catch {
       // Dispatch may have reached the server. Close through the uncertain outcome path.
       if (!entry.dead) this.stop(entry.conversationId)
     }
   }
 
+  private receive(entry: Entry, turn: Turn, method: string, data: Record<string, unknown>): void {
+    if (turn.finishing) return
+    const final = record(data.turn)
+    const id = method === 'turn/completed' ? final.id : data.turnId
+    if (id !== turn.id && !(method === 'warning' && id == null)) return
+    if (method === 'warning' || (method === 'error' && data.willRetry === true)) {
+      const message = data.message ?? record(data.error).message
+      this.emit(
+        entry,
+        'agent:warning',
+        typeof message === 'string' ? message : 'Codex is retrying.'
+      )
+    } else if (method === 'model/rerouted' && typeof data.toModel === 'string') {
+      this.emit(entry, 'agent:config', 'Codex changed model', {
+        model: data.toModel,
+        config: { model: data.toModel }
+      })
+    } else if (method === 'turn/completed' && typeof final.status === 'string') {
+      if (Array.isArray(final.items))
+        for (const item of final.items) this.snapshot(entry, turn, record(item))
+      void this.finish(entry, turn, final.status)
+    } else if (method === 'item/completed') this.snapshot(entry, turn, record(data.item))
+    else if (
+      typeof data.itemId === 'string' &&
+      typeof data.delta === 'string' &&
+      !turn.completed.has(data.itemId)
+    ) {
+      if (method === 'item/agentMessage/delta')
+        this.segment(entry, turn, data.itemId, data.delta, false)
+      if (method === 'item/reasoning/summaryTextDelta' && typeof data.summaryIndex === 'number')
+        this.segment(entry, turn, data.itemId, data.delta, false, data.summaryIndex)
+    }
+  }
+
+  private snapshot(entry: Entry, turn: Turn, item: Record<string, unknown>): void {
+    const id = item.id
+    if (typeof id !== 'string' || turn.completed.has(id)) return
+    if (item.type === 'agentMessage' && typeof item.text === 'string')
+      this.segment(entry, turn, id, item.text, true)
+    else if (item.type === 'reasoning' && Array.isArray(item.summary)) {
+      item.summary.forEach((text, index) => {
+        if (typeof text === 'string') this.segment(entry, turn, id, text, true, index)
+      })
+    } else return
+    turn.completed.add(id)
+  }
+
+  private segment(
+    entry: Entry,
+    turn: Turn,
+    id: string,
+    text: string,
+    snapshot: boolean,
+    index?: number
+  ): void {
+    const segmentId = JSON.stringify([turn.id, id, index])
+    const prior = turn.segments.get(segmentId) ?? ''
+    const replaceSegment = snapshot && !text.startsWith(prior)
+    const content = snapshot && !replaceSegment ? text.slice(prior.length) : text
+    if (!content && !replaceSegment) return
+    turn.segments.set(segmentId, snapshot ? text : prior + text)
+    this.emit(entry, index === undefined ? 'agent:reasoning' : 'agent:thinking', content, {
+      content,
+      segmentId,
+      replaceSegment
+    })
+  }
+
+  steer(id: string, text: string, rejected?: () => void): boolean {
+    const entry: Entry | undefined = this.sessions.get(id)
+    const turn = entry?.turn
+    if (!entry?.rpc || entry.dead || !turn?.id || turn.finishing || turn.stopping || turn.steering)
+      return false
+    turn.steering = entry.rpc
+      .request('turn/steer', {
+        threadId: entry.resumeId,
+        expectedTurnId: turn.id,
+        input: [{ type: 'text', text }]
+      })
+      .then((result) => {
+        if (record(result).turnId !== turn.id) throw new Error('Unexpected Codex turn')
+      })
+      .catch(() => {
+        if (entry.dead) return // Disconnect already reports an uncertain outcome.
+        if (rejected) rejected()
+        else
+          this.emit(
+            entry,
+            'agent:warning',
+            'Codex rejected this instruction. Send it again: ' + text
+          )
+      })
+      .finally(() => {
+        turn.steering = undefined
+      })
+    return true
+  }
+
+  override interrupt(id: string): void {
+    const entry: Entry | undefined = this.sessions.get(id)
+    const turn = entry?.turn
+    if (!entry || entry.dead || !turn || turn.stopping || turn.finishing) return
+    turn.stopping = true
+    if (turn.id) this.sendInterrupt(entry, turn)
+  }
+
+  private sendInterrupt(entry: Entry, turn: Turn): void {
+    void entry
+      .rpc!.request('turn/interrupt', { threadId: entry.resumeId, turnId: turn.id })
+      .catch(() => {
+        if (entry.dead || turn.finishing) return
+        turn.stopping = false
+        this.emit(entry, 'agent:warning', 'Codex could not stop this turn. Try Stop again.')
+      })
+  }
+
   private async finish(entry: Entry, turn: Turn, status: string): Promise<void> {
     if (turn.finishing) return
     turn.finishing = true
+    if (turn.steering) await turn.steering
     await this.afterTurn(entry)
     if (entry.dead) return
     entry.turn = undefined
     entry.idle.reset()
     if (status === 'completed' || status === 'interrupted')
-      this.emit(entry, 'turn:end', status === 'completed' ? 'Turn finished' : 'Turn interrupted')
+      this.emit(entry, 'turn:end', status === 'completed' ? 'Turn finished' : 'interrupted')
     else this.emit(entry, 'agent:error', 'Codex turn failed. Check thread history before retrying.')
   }
 }

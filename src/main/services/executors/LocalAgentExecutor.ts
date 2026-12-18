@@ -38,8 +38,8 @@ export interface LocalAgentSession {
   respondToPermission?(conversationId: string, decision: PermissionDecision): boolean
   /** The session couldn't resume the one asked for and started empty (Cursor). */
   lostResume?(conversationId: string): boolean
-  /** Hand the turn in flight an instruction between tool calls; false when it can't (HTTP brands). */
-  steer?(conversationId: string, text: string): boolean
+  /** Return false for immediate fallback, or call rejected before turn end for async refusal. */
+  steer?(conversationId: string, text: string, rejected?: () => void): boolean
 }
 
 export type StreamEventListener = (events: StreamEvent[]) => void
@@ -354,6 +354,7 @@ class LocalRun {
   readonly turnDone: Promise<void>
 
   private readonly terminalId: string
+  private readonly segments = new Map<string, number>()
   private readonly outputChunks: string[] = []
   private readonly filesChanged = new Set<string>()
   // Per-turn usage (Claude, Cursor, HTTP) adds up over a steered run's turns;
@@ -422,7 +423,13 @@ class LocalRun {
   /** {@link LocalAgentExecutor.steer} for this run. */
   steer(text: string, interrupt: boolean): boolean {
     if (this.terminalKind) return false
-    if (!interrupt && this.prompted && this.sessions.steer?.(this.conversationId, text)) return true
+    const position = this.steers.length
+    if (
+      !interrupt &&
+      this.prompted &&
+      this.sessions.steer?.(this.conversationId, text, () => this.steers.splice(position, 0, text))
+    )
+      return true
     this.steers.push(text)
     if (interrupt && this.prompted) this.sessions.interrupt(this.conversationId)
     return true
@@ -450,7 +457,12 @@ class LocalRun {
       case 'agent:reasoning':
       case 'agent:thinking': {
         const chunk = event.content ?? event.message
-        if (chunk) this.outputChunks.push(chunk)
+        if (event.segmentId) {
+          const index = this.segments.get(event.segmentId) ?? this.outputChunks.length
+          this.segments.set(event.segmentId, index)
+          this.outputChunks[index] =
+            (event.replaceSegment ? '' : (this.outputChunks[index] ?? '')) + chunk
+        } else if (chunk) this.outputChunks.push(chunk)
         return
       }
       case 'agent:usage':
@@ -525,6 +537,7 @@ class LocalRun {
   }
 
   private onTurnEnd(event: StreamEvent): void {
+    this.segments.clear()
     const { usage } = this
     if (event.message) this.summary = event.message
     usage.doneTokens += usage.turnTokens

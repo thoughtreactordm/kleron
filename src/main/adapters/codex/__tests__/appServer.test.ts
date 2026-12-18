@@ -266,3 +266,68 @@ it('reconnects between turns using only the persisted ID without replaying the p
     }
   }
 })
+
+it('reconciles scoped output and settles only after a concurrent steer and interrupt', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const events: import('@shared/streamEvents').StreamEvent[] = []
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') events.push(...(args[0] as typeof events))
+  })
+  const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
+  const notify = (method: string, params: object): boolean =>
+    push({ method, params: { threadId: 't', turnId: 'a', ...params } })
+  const started = session.start({ conversationId: 'c', cwd: '/workspace' })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  push({ id: 1, result: { userAgent: 'fake' } })
+  await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
+  push({ id: 2, result: { thread: { id: 't' } } })
+  await started
+  expect(session.sendUser('c', 'first')).toBe(true)
+  await vi.waitFor(() => expect(sent[3]?.method).toBe('turn/start'))
+  notify('item/agentMessage/delta', { itemId: 'm', delta: 'He' })
+  push({ id: 3, result: { turn: { id: 'a' } } })
+  notify('error', { willRetry: true, error: { message: 'retry' } })
+  notify('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: 'draft' })
+  notify('item/completed', {
+    item: { id: 'r', type: 'reasoning', summary: ['plan'], content: ['secret'] }
+  })
+  notify('item/completed', { item: { id: 'm', type: 'agentMessage', text: 'Hello' } })
+  notify('turn/completed', { turn: { id: 'a', status: 'completed' } })
+  notify('turn/completed', { turn: { id: 'a', status: 'completed' } })
+  notify('item/agentMessage/delta', { itemId: 'm', delta: 'late' })
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:end'))
+  expect(events.map((e) => e.type)).toEqual([
+    'agent:started',
+    'turn:start',
+    'agent:reasoning',
+    'agent:warning',
+    'agent:thinking',
+    'agent:thinking',
+    'agent:reasoning',
+    'turn:end'
+  ])
+  expect(events[5]).toMatchObject({ replaceSegment: true, content: 'plan' })
+  expect(events[6].content).toBe('llo')
+  expect(session.sendUser('c', 'second')).toBe(true)
+  await vi.waitFor(() => expect(sent[4]?.method).toBe('turn/start'))
+  push({ id: 4, result: { turn: { id: 'b' } } })
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:start'))
+  const rejected = vi.fn()
+  expect(session.steer('c', 'redirect', rejected)).toBe(true)
+  session.interrupt('c')
+  session.interrupt('c')
+  expect(session.sendUser('c', 'queued')).toBe(false)
+  expect(sent.slice(5)).toMatchObject([
+    { method: 'turn/steer', params: { expectedTurnId: 'b', threadId: 't' } },
+    { method: 'turn/interrupt', params: { turnId: 'b', threadId: 't' } }
+  ])
+  push({ id: 6, result: {} })
+  notify('turn/completed', { turn: { id: 'b', status: 'interrupted' } })
+  push({ id: 5, error: { code: -1 } })
+  await vi.waitFor(() => expect(events.at(-1)?.message).toBe('interrupted'))
+  expect(rejected).toHaveBeenCalledOnce()
+  expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(2)
+  session.stopAll()
+})
