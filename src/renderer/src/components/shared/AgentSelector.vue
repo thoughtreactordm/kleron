@@ -543,6 +543,8 @@ const paletteValue = ref<string | undefined>(undefined)
 const activeBrand = ref<string | null>(null)
 const popoverBodyRef = ref<HTMLElement | null>(null)
 const highlightedId = ref<string | null>(null)
+/** The model picked while the sheet stayed open; the tuning strip pins to it. */
+const pickedId = ref<string | null>(null)
 const hiddenPopoverOpen = ref(false)
 /** Ephemeral override to include hidden brands in the current search; resets on close/clear. */
 const showHiddenForSearch = ref(false)
@@ -559,6 +561,7 @@ watch(
 
 watch([activeBrand, searchTerm], () => {
   highlightedId.value = null
+  pickedId.value = null
 })
 
 const filteredAgents = computed(() => {
@@ -1140,6 +1143,7 @@ watch(
   (isOpen) => {
     hiddenPopoverOpen.value = false
     showHiddenForSearch.value = false
+    pickedId.value = null
     if (isOpen) {
       searchTerm.value = ''
       paletteValue.value = props.selectedId ?? undefined
@@ -1160,6 +1164,11 @@ watch(
  * falling back to the committed model on Quick/search.
  */
 const stripPreviewAgent = computed<AgentConfig | null>(() => {
+  // A pick wins until the page changes: picking rebuilds the list (the active
+  // row moves, Recent reorders) and UCommandPalette re-highlights row one, which
+  // would flip the strip to that row's provider (Q2).
+  const picked = pickedId.value ? getAgentById(pickedId.value) : undefined
+  if (picked) return picked
   const highlighted = highlightedId.value ? (getAgentById(highlightedId.value) ?? null) : null
   const brand = activeBrand.value
 
@@ -1345,6 +1354,7 @@ function onPaletteSelect(value: unknown): void {
   if (!id || id.startsWith('brand-') || props.listDisabled) return
   const nextRecent = recordRecentModel(recentIds.value, id)
   void settingsStore.set(MODEL_PICKER_SETTING_KEYS.recent, nextRecent)
+  pickedId.value = id
   emit('select', id)
   // With a tuning strip, picking a model reveals its effort/context/mode, so the
   // sheet stays open; Escape or a click outside closes it (WS10-19).

@@ -749,4 +749,102 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     expect(effortTabLabels()).toContain('Max')
     expect(defaultModeTab()?.disabled).toBe(false)
   })
+
+  // Q2 (spec-0-30-0-qol-and-fixes): picking a Favorite or Recent rebuilds the
+  // Quick list (the active row moves, Recent reorders) and UCommandPalette
+  // re-highlights row one. The strip followed that highlight, so the effort row
+  // flashed to row one's provider and toggles landed on the wrong model.
+  describe('tuning strip across Favorites and Recent picks', () => {
+    const effortTabLabels = (): string[] =>
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="tab"]')).map(
+        (el) => el.textContent?.trim() ?? ''
+      )
+    /** Reka tabs activate on a primary-button mousedown, not on click. */
+    const pickTab = (label: string): void => {
+      const tab = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+        (el) => el.textContent?.trim() === label
+      )
+      expect(tab).toBeDefined()
+      tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    }
+
+    async function mountBar(favorites: string[], recent: string[], committed: string) {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const chatStore = useChatStore()
+      const settings = useSettingsStore()
+      await settings.set('chat.showEffortPicker', true)
+      await settings.set(MODEL_PICKER_SETTING_KEYS.favorites, favorites)
+      await settings.set(MODEL_PICKER_SETTING_KEYS.recent, recent)
+      const { getAgentById } = useAgentConfig()
+      chatStore.setComposerAgent(null, getAgentById(committed) ?? null)
+
+      const { wrapper } = mountInApp(AgentSelectorBar, {
+        pinia,
+        props: {
+          // As Chat.vue does: the pick becomes the composer's agent.
+          onAgentChange: (id: string) => chatStore.setComposerAgent(null, getAgentById(id) ?? null)
+        }
+      })
+      activeWrappers.push(wrapper)
+      await settle()
+      await wrapper.find<HTMLButtonElement>('button').trigger('click')
+      await settle()
+      return chatStore
+    }
+
+    it('follows a cross-provider favorite pick (Codex → Claude) and keeps Claude-only efforts', async () => {
+      const chatStore = await mountBar(
+        ['codex-gpt-6.3-astra', 'claude-opus-5.5'],
+        [],
+        'codex-gpt-6.3-astra'
+      )
+      expect(findGroupHeadings()).toContain('Favorites')
+      expect(effortTabLabels()).not.toContain('Ultracode')
+
+      findOptionByLabel('Opus 5.5')?.click()
+      await settle()
+
+      expect(chatStore.agentConfigFor(null)?.id).toBe('claude-opus-5.5')
+      expect(effortTabLabels()).toContain('Ultracode')
+      expect(effortTabLabels()).toContain('Max')
+
+      // The row stays toggleable and the pick lands on the committed model.
+      pickTab('Ultracode')
+      await settle()
+      expect(chatStore.effortFor(null)).toBe('ultracode')
+      expect(effortTabLabels()).toContain('Ultracode')
+    })
+
+    it('follows a recent pick back to another provider and drops Claude-only efforts', async () => {
+      const chatStore = await mountBar(
+        [],
+        ['claude-opus-5.5', 'codex-gpt-6.3-astra'],
+        'claude-opus-5.5'
+      )
+      expect(effortTabLabels()).toContain('Ultracode')
+
+      findOptionByLabel('GPT 6.3 Astra')?.click()
+      await settle()
+
+      expect(chatStore.agentConfigFor(null)?.id).toBe('codex-gpt-6.3-astra')
+      // Astra lists Max itself; Ultracode stays Claude-only.
+      expect(effortTabLabels()).not.toContain('Ultracode')
+      expect(effortTabLabels()).toContain('XHigh')
+    })
+
+    it('follows a same-provider favorite pick', async () => {
+      const chatStore = await mountBar(
+        ['claude-opus-5.5', 'claude-sonnet-5.5'],
+        [],
+        'claude-opus-5.5'
+      )
+      findOptionByLabel('Sonnet 5.5')?.click()
+      await settle()
+      expect(chatStore.agentConfigFor(null)?.id).toBe('claude-sonnet-5.5')
+      pickTab('High')
+      await settle()
+      expect(chatStore.effortFor(null)).toBe('high')
+    })
+  })
 })
