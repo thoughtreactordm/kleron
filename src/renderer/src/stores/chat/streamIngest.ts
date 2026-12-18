@@ -534,6 +534,16 @@ export function createStreamIngest(c: StreamIngestContext) {
           replaceSegment: event.replaceSegment
         })
         break
+      case 'agent:tool-progress': {
+        const match = (part: ChatMessagePart): boolean =>
+          part.type === 'tool-use' && part.callId === event.callId
+        const part =
+          pendingParts.get(terminalId)?.find(match) ??
+          findStreamingMessage(terminalId)?.msg.parts?.find(match)
+        if (part?.type === 'tool-use')
+          part.toolInput = { ...part.toolInput, progress: event.content }
+        break
+      }
       case 'agent:tool-use':
       case 'agent:file-edit':
       case 'agent:shell-cmd': {

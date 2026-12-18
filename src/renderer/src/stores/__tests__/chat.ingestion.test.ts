@@ -100,6 +100,34 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
   })
 
+  it('restores scoped progress onto the original card and persists one result', async () => {
+    const id = 'activity'
+    const term = streamTerminal(id)
+    chat.currentConversationId = id
+    chat.markPersistentStream(id)
+    chat.startAgentMessage(term, 'Codex')
+    const callId = JSON.stringify([id, 'thread', 'turn', 'item'])
+    const replay = [
+      streamEvent('agent:tool-use', term, {
+        toolName: 'command_execution',
+        callId,
+        toolInput: { command: 'build' }
+      }),
+      streamEvent('agent:tool-progress', term, { callId, content: 'building' })
+    ]
+    for (const event of JSON.parse(JSON.stringify(replay))) h.emitParserEvent(event)
+    await flushFrame()
+    h.emitParserEvent(streamEvent('agent:tool-progress', term, { callId, content: 'built' }))
+    h.emitParserEvent(streamEvent('agent:tool-result', term, { callId, content: 'done' }))
+    h.emitParserEvent(streamEvent('turn:end', term))
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
+    const saved = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0]![1]
+    expect(JSON.parse(JSON.stringify(saved.parts))).toMatchObject([
+      { type: 'tool-use', callId, toolInput: { command: 'build', progress: 'built' } },
+      { type: 'tool-result', callId, content: 'done' }
+    ])
+  })
+
   it('turn:end finalizes the message but leaves a persistent session idle, not closed', () => {
     const convId = 'conv-B'
     const term = streamTerminal(convId)

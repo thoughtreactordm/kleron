@@ -1,4 +1,5 @@
-import type { StreamEvent } from '@shared/streamEvents'
+import { CodexActivity, record } from './activity'
+import { clipToolResult, type BackgroundTask, type StreamEvent } from '@shared/streamEvents'
 import { broadcast } from '../../services/windowBroadcast'
 import { spawn } from 'child_process'
 import { buildAgentSpawnEnv } from '../../platform/environment'
@@ -8,6 +9,7 @@ import { AppServerRpc } from './appServerRpc'
 import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
 
 type Turn = {
+  activity?: CodexActivity
   id?: string
   early: Array<[string, Record<string, unknown>]>
   segments: Map<string, string>
@@ -16,10 +18,11 @@ type Turn = {
   steering?: Promise<void>
   finishing?: boolean
 }
-type Entry = CodexSessionEntry & { rpc?: AppServerRpc; turn?: Turn; ready?: boolean }
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+type Entry = CodexSessionEntry & {
+  children?: Map<string, BackgroundTask>
+  rpc?: AppServerRpc
+  turn?: Turn
+  ready?: boolean
 }
 
 /** Inject explicitly into AgentSessionService for compatibility tests only. */
@@ -138,7 +141,8 @@ export class CodexAppServerSession extends CodexExecSession {
         entry.rpc.onNotification = (method, params) => {
           const turn = entry.turn
           const data = record(params)
-          if (!turn || entry.dead || turn.finishing || data.threadId !== acknowledged) return
+          if (entry.dead) return
+          if (!turn || turn.finishing) return
           // Notifications may share a read with the start response.
           if (!turn.id) {
             if (turn.early.length >= 4096) return this.stop(id)
@@ -226,6 +230,11 @@ export class CodexAppServerSession extends CodexExecSession {
       const { id, status } = record(record(result).turn)
       if (typeof id !== 'string' || !id.trim()) throw new Error('Missing turn ID')
       turn.id = id
+      turn.activity = new CodexActivity(
+        [entry.conversationId, entry.resumeId!, id],
+        (entry.children ??= new Map()),
+        (type, message, extra) => this.emit(entry, type, message, extra)
+      )
       this.emit(entry, 'turn:start', 'Turn started (Codex)')
       for (const [method, data] of turn.early) this.receive(entry, turn, method, data)
       turn.early = []
@@ -240,9 +249,40 @@ export class CodexAppServerSession extends CodexExecSession {
 
   private receive(entry: Entry, turn: Turn, method: string, data: Record<string, unknown>): void {
     if (turn.finishing) return
+    if (data.threadId !== entry.resumeId) {
+      const child = typeof data.threadId === 'string' && entry.children?.get(data.threadId)
+      const item = record(data.item)
+      if (
+        child &&
+        !child.finishedAt &&
+        method === 'item/completed' &&
+        item.type === 'agentMessage' &&
+        typeof item.text === 'string' &&
+        typeof data.turnId === 'string' &&
+        typeof item.id === 'string'
+      ) {
+        this.emit(entry, 'agent:task-updated', child.label, {
+          backgroundTask: { ...child },
+          subagentStep: {
+            kind: 'text',
+            timestamp: Date.now(),
+            text: clipToolResult(item.text).content,
+            callId: JSON.stringify([child.id, data.turnId, item.id])
+          }
+        })
+      }
+      return
+    }
     const final = record(data.turn)
     const id = method === 'turn/completed' ? final.id : data.turnId
     if (id !== turn.id && !(method === 'warning' && id == null)) return
+    if (method === 'item/started') {
+      const item = record(data.item)
+      if (typeof item.id === 'string' && !turn.completed.has(item.id))
+        turn.activity?.item(item, false)
+      return
+    }
+    turn.activity?.update(method, data)
     if (method === 'warning' || (method === 'error' && data.willRetry === true)) {
       const message = data.message ?? record(data.error).message
       this.emit(
@@ -281,7 +321,7 @@ export class CodexAppServerSession extends CodexExecSession {
       item.summary.forEach((text, index) => {
         if (typeof text === 'string') this.segment(entry, turn, id, text, true, index)
       })
-    } else return
+    } else turn.activity?.item(item, true)
     turn.completed.add(id)
   }
 
@@ -360,6 +400,28 @@ export class CodexAppServerSession extends CodexExecSession {
     if (turn.steering) await turn.steering
     await this.afterTurn(entry)
     if (entry.dead) return
+    turn.activity?.finish()
+    const filesChanged = Array.from(turn.activity?.files.values() ?? [])
+    if (filesChanged.length) {
+      const agentId = entry.terminalId
+      broadcast('parser:handoff', {
+        agentId,
+        agentLabel: entry.agentLabel,
+        completedAt: Date.now(),
+        filesChanged,
+        decisions: [],
+        warnings: [],
+        cost: {
+          agentId,
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          cacheCreateTokens: 0,
+          cacheReadTokens: 0
+        }
+      })
+      this.emit(entry, 'agent:handoff', 'Handoff: ' + filesChanged.length + ' file(s)')
+    }
     entry.turn = undefined
     entry.idle.reset()
     if (status === 'completed' || status === 'interrupted')

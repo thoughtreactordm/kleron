@@ -331,3 +331,102 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(2)
   session.stopAll()
 })
+
+it('replays concurrent activity, successful edits and child completion once', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const events: import('@shared/streamEvents').StreamEvent[] = []
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') events.push(...(args[0] as typeof events))
+  })
+  const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
+  const notify = (method: string, params: object): boolean =>
+    push({ method, params: { threadId: 't', turnId: 'a', ...params } })
+  const started = session.start({ conversationId: 'c', cwd: '/workspace' })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  push({ id: 1, result: { userAgent: 'fake' } })
+  await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
+  push({ id: 2, result: { thread: { id: 't' } } })
+  const terminal = await started
+  expect(session.sendUser('c', 'first')).toBe(true)
+  await vi.waitFor(() => expect(sent[3]?.method).toBe('turn/start'))
+
+  const journal = new TurnJournal()
+  push({ id: 3, result: { turn: { id: 'a' } } })
+  const item = (id: string, type: string, fields: object = {}, phase = 'completed'): void => {
+    notify('item/' + phase, { item: { id, type, ...fields } })
+  }
+  for (const id of ['x', 'y']) item(id, 'commandExecution', { command: id }, 'started')
+  const progress = (itemId: string, delta: string): boolean =>
+    notify('item/commandExecution/outputDelta', { itemId, delta })
+  progress('x', 'first')
+  progress('y', 'second')
+  progress('x', '!'.repeat(9000))
+  item('y', 'commandExecution', { exitCode: 0 })
+  item('x', 'commandExecution', { exitCode: 1 })
+  item('m', 'mcpToolCall', { server: 's', tool: 'lookup', error: { code: 42, message: 'missing' } })
+  const changes = ['add', 'update', 'delete'].map((type) => ({
+    path: type,
+    kind: { type },
+    diff: 'patch'
+  }))
+  item('f', 'fileChange', { changes, status: 'completed' })
+  item('f', 'fileChange', { changes, status: 'completed' })
+  item('bad', 'fileChange', { changes: [{ path: 'bad' }], status: 'failed' })
+  notify('turn/diff/updated', { diff: 'preview' })
+  item('s', 'webSearch', { query: 'docs' }, 'started')
+  item('s', 'webSearch', { action: { type: 'search', query: 'docs' } })
+  item('child', 'collabAgentToolCall', {
+    tool: 'spawnAgent',
+    prompt: 'read',
+    receiverThreadIds: ['kid'],
+    agentsStates: { kid: { status: 'running' } }
+  })
+  notify('item/agentMessage/delta', { threadId: 'kid', itemId: 'msg', delta: 'private' })
+  notify('item/completed', {
+    threadId: 'kid',
+    turnId: 'sub',
+    item: { type: 'agentMessage', id: 'msg', text: 'child only' }
+  })
+  item('wait', 'collabAgentToolCall', {
+    tool: 'wait',
+    agentsStates: { kid: { status: 'completed', message: 'done' } }
+  })
+  notify('turn/completed', { turn: { id: 'a', status: 'completed' } })
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:end'))
+  journal.record(JSON.parse(JSON.stringify(events.slice(0, -1))))
+  const replay = journal.activeTurn(terminal)!
+  const uses = replay.filter((e) => e.type === 'agent:tool-use' || e.type === 'agent:file-edit')
+  const results = replay.filter((e) => e.type === 'agent:tool-result')
+  expect(uses).toHaveLength(11)
+  expect(results).toHaveLength(uses.length)
+  for (const use of uses) expect(results.filter((r) => r.callId === use.callId)).toHaveLength(1)
+  const result = (id: string): (typeof results)[number] | undefined =>
+    results.find((r) => r.callId === JSON.stringify(['c', 't', 'a', id]))
+  expect(result('y')).toMatchObject({ content: 'second', exitCode: 0 })
+  expect(result('x')).toMatchObject({ truncated: true, isError: true, exitCode: 1 })
+  expect(JSON.parse(result('m')!.content!)).toEqual({ code: 42, message: 'missing' })
+  expect(result('m')?.isError).toBe(true)
+  expect(result('s')?.content).toContain('docs')
+  expect(replay.filter((e) => e.type === 'agent:file-edit')).toHaveLength(3)
+  expect(replay.filter((e) => e.type === 'agent:tool-progress')).toHaveLength(3)
+  expect(replay.find((e) => e.type === 'agent:task-done')?.backgroundTask?.subagent).toEqual({
+    source: 'codex-native',
+    prompt: 'read',
+    result: 'done'
+  })
+  expect(replay.find((e) => e.type === 'agent:task-updated')?.subagentStep?.text).toBe('child only')
+  expect(replay.some((e) => e.type === 'agent:reasoning')).toBe(false)
+  expect(broadcast).toHaveBeenCalledWith(
+    'parser:handoff',
+    expect.objectContaining({
+      filesChanged: [
+        { path: 'add', action: 'created' },
+        { path: 'update', action: 'modified' },
+        { path: 'delete', action: 'deleted' }
+      ]
+    })
+  )
+  session.stopAll()
+})
