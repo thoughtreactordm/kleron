@@ -53,7 +53,10 @@
 
     <UCard v-if="remoteEnabled">
       <template #header>
-        <div class="flex items-center justify-between gap-2">
+        <!-- Wraps because the scope picker, Pair device and Turn off and
+             disconnect all sit here: at a narrow settings width the row would
+             otherwise overflow rather than fold. -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <h3 class="font-medium">Devices</h3>
             <UBadge
@@ -64,7 +67,7 @@
               {{ status?.running ? `Listening on ${status.port}` : 'Not running' }}
             </UBadge>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <URadioGroup
               v-model="pairScope"
               :items="SCOPE_ITEMS"
