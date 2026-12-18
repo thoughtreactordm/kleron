@@ -16,15 +16,12 @@
       class="flex-1 min-w-0"
       @update:model-value="onSliderUpdate"
     />
-    <UBadge
-      color="neutral"
-      variant="soft"
-      size="sm"
-      class="shrink-0 tabular-nums font-mono justify-center min-w-14"
+    <span
+      class="shrink-0 min-w-12 text-right text-sm text-toned tabular-nums whitespace-nowrap"
       data-setting-readout
     >
       {{ formattedReadout }}
-    </UBadge>
+    </span>
   </div>
 
   <UFieldGroup
