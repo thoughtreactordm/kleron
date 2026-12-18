@@ -1,3 +1,4 @@
+import { useCapabilitiesStore } from '../../stores/capabilities'
 import { afterEach, describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -14,6 +15,18 @@ import { resolveEffectiveEffort } from '@shared/agents/chatBounds'
 import type { AgentConfig } from '@renderer/types'
 
 describe('useAgentConfig', () => {
+  it('uses discovered Codex effort levels while retaining persisted IDs', () => {
+    setActivePinia(createPinia())
+    const { agents, availableAgents } = useAgentConfig()
+    useCapabilitiesStore().codexModels = [
+      { model: 'new', label: 'New', efforts: ['low'], default: true }
+    ]
+    expect(agents.value.some((a) => a.id === 'codex-gpt-5.5')).toBe(true)
+    expect(availableAgents.value.filter((a) => a.brand === 'openai')).toMatchObject([
+      { id: 'codex-new', validEfforts: ['low'] }
+    ])
+  })
+
   it('registers the complete GPT 5.6 family for Codex', () => {
     setActivePinia(createPinia())
 

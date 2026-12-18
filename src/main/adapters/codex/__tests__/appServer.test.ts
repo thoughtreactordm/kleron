@@ -10,6 +10,11 @@ import { AppServerRpc } from '../appServerRpc'
 import { inlineImageBlocks } from '@shared/agentImages'
 import { CodexAppServerSession } from '../appServerSession'
 
+vi.mock('../account', () => ({ watchAccount: () => () => {} }))
+vi.mock('../telemetry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../telemetry')>()),
+  discoverModels: async () => [{ model: 'gpt-5.5', efforts: ['high'] }]
+}))
 const h = vi.hoisted(() => ({ spawn: vi.fn(), release: vi.fn() }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
@@ -290,7 +295,12 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
   const notify = (method: string, params: object): boolean =>
     push({ method, params: { threadId: 't', turnId: 'a', ...params } })
-  const started = session.start({ conversationId: 'c', cwd: '/workspace', model: 'gpt-5.5' })
+  const started = session.start({
+    conversationId: 'c',
+    cwd: '/workspace',
+    model: 'gpt-5.5',
+    effort: 'max'
+  })
   await vi.waitFor(() => expect(sent).toHaveLength(1))
   push({ id: 1, result: { userAgent: 'fake' } })
   await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
@@ -298,6 +308,8 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   await started
   expect(session.sendUser('c', 'first')).toBe(true)
   await vi.waitFor(() => expect(sent[3]?.method).toBe('turn/start'))
+  expect(sent[2].params).not.toHaveProperty('config')
+  expect(sent[3].params).not.toHaveProperty('effort')
   notify('item/agentMessage/delta', { itemId: 'm', delta: 'He' })
   push({ id: 3, result: { turn: { id: 'a' } } })
   notify('error', { willRetry: true, error: { message: 'retry' } })
@@ -328,6 +340,23 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   await vi.waitFor(() => expect(sent[4]?.method).toBe('turn/start'))
   push({ id: 4, result: { turn: { id: 'b' } } })
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:start'))
+  notify('model/rerouted', { turnId: 'b', toModel: 'alt' })
+  notify('thread/compacted', { turnId: 'b' })
+  notify('item/completed', { turnId: 'b', item: { id: 'compact', type: 'contextCompaction' } })
+  const counts = { inputTokens: 33, outputTokens: 7, cachedInputTokens: 10, totalTokens: 40 }
+  notify('thread/tokenUsage/updated', {
+    turnId: 'b',
+    tokenUsage: { total: counts, last: counts, modelContextWindow: 100 }
+  })
+  await vi.waitFor(() =>
+    expect(events.at(-1)).toMatchObject({
+      type: 'agent:usage',
+      model: 'alt',
+      contextUsedTokens: 40,
+      contextLimit: 100
+    })
+  )
+  expect(events.filter((e) => e.contextCompacted)).toHaveLength(1)
   const rejected = vi.fn()
   expect(session.steer('c', 'redirect', rejected)).toBe(true)
   session.interrupt('c')

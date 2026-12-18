@@ -20,6 +20,27 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     destroyStdoutParser()
   })
 
+  it('drops stale billing and context without clearing Codex thread totals', () => {
+    const id = streamTerminal('codex')
+    usageStore.ingest(streamEvent('agent:usage', id, { costUsd: 1, turnInputTokens: 32 }))
+    usageStore.ingest(
+      streamEvent('agent:usage', id, {
+        usageSource: 'codex',
+        inputTokens: 80,
+        contextUsedTokens: 40
+      })
+    )
+    expect(usageStore.get(id)).toMatchObject({
+      costUsd: undefined,
+      turnInputTokens: undefined,
+      contextUsedTokens: 40
+    })
+    usageStore.ingest(
+      streamEvent('agent:usage', id, { usageSource: 'codex', contextCompacted: true })
+    )
+    expect(usageStore.get(id)).toMatchObject({ contextUsedTokens: undefined, inputTokens: 80 })
+  })
+
   it('a replay usage event does not change the live snapshot', () => {
     const convId = 'conv-replay-1'
     const terminalId = streamTerminal(convId)

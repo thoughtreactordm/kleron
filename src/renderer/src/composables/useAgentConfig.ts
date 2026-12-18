@@ -707,11 +707,29 @@ export function useAgentConfig() {
     })
   )
 
+  const baseAgents = computed<AgentConfig[]>(() => {
+    const models = capStore.codexModels
+    if (!models?.length) return PHASE1_AGENTS
+    const template = PHASE1_AGENTS.find((a) => a.brand === 'openai')!
+    const discovered = models.map(({ model, label, efforts }) => ({
+      ...template,
+      model,
+      label,
+      id: 'codex-' + model,
+      validEfforts: efforts,
+      supportsEffort: efforts.length > 0,
+      capability: getOpenAIModelCapability(model),
+      supportsVision: codexNativeImages(model),
+      supportsResume: getOpenAIModelCapability(model)?.supportsResume ?? true
+    }))
+    return [...PHASE1_AGENTS.filter((a) => !discovered.some((m) => m.id === a.id)), ...discovered]
+  })
+
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
     return [
-      ...PHASE1_AGENTS,
+      ...baseAgents.value,
       ...buildMuseAgents(muse.models.value),
       ...buildOllamaAgents(ollama.installed.value),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
@@ -726,6 +744,12 @@ export function useAgentConfig() {
    * falls back to a runnable agent while it's off.
    */
   function isAgentAvailable(agent: AgentConfig): boolean {
+    if (
+      agent.brand === 'openai' &&
+      capStore.codexModels?.length &&
+      !capStore.codexModels.some((m) => m.model === agent.model)
+    )
+      return false
     if (agent.brand === 'antigravity' && !antigravity.enabled.value) return false
     const cap = agentCapability(agent)
     return !cap || capStore.isAvailable(cap)
