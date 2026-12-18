@@ -46,7 +46,7 @@ describe('useWikiDeckSource inside a warm grid', () => {
     return () => docs.value.map((d) => d.name)
   }
 
-  it("ignores wiki changes while its grid is hidden and reloads its own docs on show", async () => {
+  it('ignores wiki changes while its grid is hidden and reloads its own docs on show', async () => {
     const shown = ref(true)
     const names = mountInGrid(shown)
     await flush()

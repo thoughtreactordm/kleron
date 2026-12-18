@@ -761,14 +761,18 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
       )
     /** Reka tabs activate on a primary-button mousedown, not on click. */
     const pickTab = (label: string): void => {
-      const tab = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
-        (el) => el.textContent?.trim() === label
-      )
+      const tab = Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      ).find((el) => el.textContent?.trim() === label)
       expect(tab).toBeDefined()
       tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
     }
 
-    async function mountBar(favorites: string[], recent: string[], committed: string) {
+    async function mountBar(
+      favorites: string[],
+      recent: string[],
+      committed: string
+    ): Promise<ReturnType<typeof useChatStore>> {
       const pinia = createPinia()
       setActivePinia(pinia)
       const chatStore = useChatStore()
