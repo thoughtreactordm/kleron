@@ -50,6 +50,17 @@ const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
 const SPACE = 'space-smoke'
 /** The space header on every `/rpc` and `/events` the client made. */
 const spacesNamed = new Set()
+/** Every `space:open` the client asked for (R1-6). */
+const opened = []
+/**
+ * The spaces the stub desktop has open, as `/session` reports them. Mutable:
+ * `space:open` adds one, which is what makes a phone's switch to a space the
+ * desktop did not have open an end-to-end check rather than a mock.
+ */
+const liveSpaces = [
+  { id: 'space-hidden', name: 'Docs', visible: false },
+  { id: SPACE, name: 'kleron', visible: true }
+]
 
 const NOW = Date.now()
 const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
@@ -212,6 +223,44 @@ function reply(channel, args) {
       return []
     case 'squad:act-ask':
       return { ok: true }
+    // The space picker (R1-6): the registry, which holds one space the desktop
+    // does not have open — the case `space:open` exists for.
+    case 'spaces:list':
+      return [
+        {
+          id: SPACE,
+          kind: 'project',
+          name: 'kleron',
+          location: { type: 'local', path: '/code/kleron' },
+          pinned: false,
+          lastOpened: new Date(NOW).toISOString()
+        },
+        {
+          id: 'space-hidden',
+          kind: 'project',
+          name: 'Docs',
+          location: { type: 'local', path: '/code/docs' },
+          pinned: false,
+          lastOpened: new Date(NOW).toISOString()
+        },
+        {
+          id: 'space-parked',
+          kind: 'project',
+          name: 'Parked',
+          location: { type: 'local', path: '/code/parked' },
+          pinned: false,
+          lastOpened: new Date(NOW).toISOString()
+        }
+      ]
+    case 'space:open':
+      opened.push(args[0])
+      // From here on every recorded call is post-switch: the switch request
+      // itself still names the space the client was on when it asked.
+      spacesNamed.clear()
+      // Hidden, as `openSpaceInMain` opens it: a phone never moves what the
+      // desktop is showing (R1-7).
+      liveSpaces.push({ id: 'space-parked', name: 'Parked', visible: false })
+      return { ok: true, spaceId: 'space-parked', unavailable: [] }
     default:
       return null
   }
@@ -276,10 +325,7 @@ const gateway = createServer(async (req, res) => {
         windowOpen: true,
         // The client has to pick a space before it can call anything (§3.8).
         // Two, so "the visible one" is a choice rather than the only answer.
-        spaces: [
-          { id: 'space-hidden', name: 'Docs', visible: false },
-          { id: SPACE, name: 'kleron', visible: true }
-        ]
+        spaces: liveSpaces
       })
     )
   }
@@ -509,6 +555,59 @@ try {
     "every call named the desktop's visible space",
     spacesNamed.size === 1 && spacesNamed.has(SPACE),
     [...spacesNamed].map((space) => space ?? 'none').join(', ')
+  )
+
+  // ── The space picker (R1-6) ────────────────────────────────────────────────
+  // Last, because switching space reloads the client: everything above runs
+  // against the space the desktop was showing, and this proves the switch.
+  await page.getByRole('button', { name: 'Switch space' }).click()
+  await page.waitForSelector('text=Open on the desktop', { timeout: 10_000 })
+  const parked = page.getByRole('button', { name: 'Parked' })
+  await parked.waitFor({ timeout: 10_000 })
+  check(
+    'the space screen lists one the desktop does not have open',
+    true,
+    'Parked, from spaces:list'
+  )
+
+  // A read device may look at any space that is open, but `space:open` is a
+  // control channel — so for it the closed one is listed and disabled, and the
+  // switch goes to a space the desktop already has (R1-6, R1-7).
+  const control = SCOPE === 'control'
+  check(
+    control
+      ? 'a control device may open a closed space'
+      : 'a read device sees the closed space, disabled',
+    (await parked.isEnabled()) === control
+  )
+
+  if (control) {
+    await parked.click()
+  } else {
+    spacesNamed.clear()
+    await page.getByRole('button', { name: 'Docs' }).click()
+  }
+  // The reload rebuilds the bridge against the new space, so the chat list
+  // coming back is the proof it booted — and `spacesNamed` says against what.
+  await page.waitForSelector('text=Hello from the desktop', { timeout: 20_000 })
+  const target = control ? 'space-parked' : 'space-hidden'
+  if (control) {
+    check(
+      'picking a closed space opens it on the desktop',
+      opened.length === 1 && opened[0]?.path === '/code/parked',
+      JSON.stringify(opened[0] ?? null)
+    )
+  }
+  check(
+    'after the switch every call names the new space',
+    spacesNamed.size === 1 && spacesNamed.has(target),
+    [...spacesNamed].map((space) => space ?? 'none').join(', ')
+  )
+  const header = await page.getByRole('button', { name: 'Switch space' }).textContent()
+  check(
+    'the header names the space it is showing',
+    header?.trim() === (control ? 'Parked' : 'Docs'),
+    header ?? 'none'
   )
 
   check(

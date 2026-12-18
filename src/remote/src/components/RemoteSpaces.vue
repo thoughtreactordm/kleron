@@ -1,0 +1,170 @@
+<template>
+  <div class="flex h-full flex-col overflow-hidden">
+    <header class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-2">
+      <UButton
+        icon="i-lucide-chevron-left"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        aria-label="Back to chats"
+        @click="$emit('close')"
+      />
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm font-medium">Spaces</p>
+        <p class="truncate text-xs text-muted">
+          {{ canAct ? 'Pick one to look at' : 'Read only: you can look at the ones already open' }}
+        </p>
+      </div>
+    </header>
+
+    <div class="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <UAlert
+        v-if="failure"
+        icon="i-lucide-triangle-alert"
+        color="warning"
+        variant="subtle"
+        size="sm"
+        :description="failure"
+        class="m-3"
+      />
+
+      <p class="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-muted uppercase">
+        Open on the desktop
+      </p>
+      <ul>
+        <li
+          v-for="space in live"
+          :key="space.id"
+          class="border-b border-default last:border-0"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="lg"
+            block
+            class="justify-start rounded-none px-4 py-3"
+            :leading-icon="space.id === current ? 'i-lucide-check' : 'i-lucide-layout-grid'"
+            :disabled="space.id === current"
+            :ui="{ label: 'truncate' }"
+            @click="$emit('switch', space.id)"
+          >
+            {{ space.name }}
+          </UButton>
+        </li>
+      </ul>
+
+      <template v-if="closed.length > 0">
+        <p class="px-4 pt-5 pb-1 text-xs font-medium tracking-wide text-muted uppercase">
+          Not open
+        </p>
+        <ul>
+          <li
+            v-for="entry in closed"
+            :key="entry.id"
+            class="border-b border-default last:border-0"
+          >
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="lg"
+              block
+              class="justify-start rounded-none px-4 py-3"
+              leading-icon="i-lucide-folder"
+              :disabled="!canAct"
+              :loading="opening === entry.id"
+              :ui="{ label: 'truncate' }"
+              @click="openAndSwitch(entry)"
+            >
+              {{ entry.name }}
+            </UButton>
+          </li>
+        </ul>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * Which space the phone is looking at (spec-kleron-remote §3.8, R1-6).
+ *
+ * Every `/rpc` call names a space, so this is not a view filter: it is what the
+ * desktop resolves the whole bridge against. Switching reloads the client, the
+ * same way signing out does, because the renderer's stores hold one space's
+ * state and there is no honest way to re-point them in place.
+ *
+ * A screen rather than a dropdown, like the thread view: the phone shows one
+ * thing at a time, the rows are thumb-sized, and the two groups need a heading
+ * each. A space the desktop has closed is listed too, and opening one is
+ * `space:open` — which a `read` device may not call, so for it those rows are
+ * disabled rather than hidden: "it exists, but not from here" is the true
+ * answer, and hiding them would read as "you have one project".
+ */
+import { computed, onMounted, ref } from 'vue'
+import type { SpaceEntry } from '@shared/spaces'
+import type { RemoteSpaceInfo } from '@shared/remote/types'
+import { localPath } from '@shared/spaces'
+
+const props = defineProps<{
+  /** The space this client is addressing. */
+  current: string
+  /** The spaces open on the desktop, as `/session` reported them. */
+  live: RemoteSpaceInfo[]
+  /** Whether this device may call `space:open` (D10). */
+  canAct: boolean
+}>()
+
+const emit = defineEmits<{
+  /** Look at this space instead. The shell persists it and reloads. */
+  switch: [spaceId: string]
+  /** Back to the chats. */
+  close: []
+}>()
+
+/** The registry: every space this desktop has opened, live or not. */
+const entries = ref<SpaceEntry[]>([])
+/** The space being opened, so its row alone shows the spinner. */
+const opening = ref<string | null>(null)
+const failure = ref<string | null>(null)
+
+const closed = computed(() => {
+  const open = new Set(props.live.map((space) => space.id))
+  return entries.value.filter((entry) => !open.has(entry.id) && localPath(entry) !== null)
+})
+
+/**
+ * Open a space on the desktop, then look at it.
+ *
+ * The switch waits for the open: the space has to be live before the next boot
+ * addresses it, or the gateway refuses every call with "that space is not open
+ * on the desktop".
+ */
+async function openAndSwitch(entry: SpaceEntry): Promise<void> {
+  const at = localPath(entry)
+  if (!at) return
+  opening.value = entry.id
+  failure.value = null
+  try {
+    const result = await window.api.spaceOpen({ kind: entry.kind, path: at })
+    if (!result.ok) {
+      failure.value = `${entry.name} could not be opened on the desktop (${result.reason}).`
+      return
+    }
+    emit('switch', result.spaceId)
+  } catch (err) {
+    failure.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    opening.value = null
+  }
+}
+
+onMounted(async () => {
+  try {
+    entries.value = await window.api.spacesList()
+  } catch (err) {
+    // The open spaces alone still make a working picker, so this is a shorter
+    // list rather than a broken screen. No toast: nothing the person did failed.
+    console.warn('[remote-client] could not read the space registry', err)
+  }
+})
+</script>

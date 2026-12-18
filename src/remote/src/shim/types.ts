@@ -19,6 +19,12 @@ export interface RemoteCredentials {
   baseUrl: string
   /** The bearer token handed out at pairing. Never logged, never in a URL. */
   token: string
+  /**
+   * The space this client addresses (§3.8, R1-6). Absent until it has booted
+   * once: a freshly paired device has no way of knowing which spaces exist, so
+   * it starts on the desktop's visible one and remembers what it is switched to.
+   */
+  space?: string
 }
 
 /**

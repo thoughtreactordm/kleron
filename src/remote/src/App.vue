@@ -42,7 +42,9 @@
     <RemoteShell
       v-else
       class="flex-1 overflow-hidden"
+      :space="space"
       @sign-out="signOut"
+      @switch-space="switchSpace"
     />
   </div>
 </template>
@@ -73,6 +75,8 @@ let stopTheme: (() => void) | null = null
 
 const phase = ref<'loading' | 'unpaired' | 'bridging' | 'ready' | 'failed'>('loading')
 const bootError = ref<string | null>(null)
+/** The space the bridge addresses (§3.8). Known once the bridge is up. */
+const space = ref('')
 const status = shallowRef<RemoteConnectionStatus>({
   state: 'connecting',
   error: null,
@@ -83,7 +87,7 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
   phase.value = 'bridging'
   bootError.value = null
   try {
-    await bootRemoteBridge(
+    const booted = await bootRemoteBridge(
       credentials,
       (next) => {
         status.value = next
@@ -93,6 +97,12 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
       // than sitting behind a banner that will never clear.
       () => void signOut()
     )
+    space.value = booted.space
+    // Remember it, so the next launch comes back to the space the person was
+    // last looking at rather than whatever the desktop happens to be showing.
+    if (credentials.space !== booted.space) {
+      await store.write({ ...credentials, space: booted.space })
+    }
     // Wear what the desktop is wearing. Failing to read the theme is not worth
     // blocking the shell over — the client's own dark default is a readable
     // Kleron theme, so a phone that can't read it looks plain, not broken.
@@ -111,6 +121,21 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
 
 async function onPaired(credentials: RemoteCredentials): Promise<void> {
   await bridge(credentials)
+}
+
+/**
+ * Look at another space.
+ *
+ * A full reload rather than re-pointing the bridge: `window.api` is assembled
+ * once at import time and the renderer's stores hold one space's state, so the
+ * honest way to change space is to start again — the same reasoning as
+ * `signOut`, minus losing the token.
+ */
+async function switchSpace(spaceId: string): Promise<void> {
+  const saved = await store.read()
+  if (!saved) return
+  await store.write({ ...saved, space: spaceId })
+  globalThis.location.reload()
 }
 
 async function signOut(): Promise<void> {

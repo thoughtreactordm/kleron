@@ -36,11 +36,17 @@ export async function bootRemoteBridge(
   watchRemoteConnection(onStatus, onUnpaired)
 
   // `/session` is the one route that names no space, so it is where a client
-  // holding only a token finds one (§3.8). The desktop's visible space is the
-  // default: it is the one the person is looking at, and on a one-space desktop
-  // it is the only answer. A picker comes at R1-6.
+  // holding only a token finds one (§3.8).
   const session = await fetchRemoteSession(credentials.baseUrl, credentials.token)
-  const space = session.spaces.find((entry) => entry.visible) ?? session.spaces[0]
+  // The space this device was last switched to (R1-6), but only while it is
+  // still open on the desktop: a saved space that has since been closed would
+  // make every call a 403, and the person would have no way back. Otherwise the
+  // desktop's visible space — the one they are looking at, and on a one-space
+  // desktop the only answer.
+  const space =
+    session.spaces.find((entry) => entry.id === credentials.space) ??
+    session.spaces.find((entry) => entry.visible) ??
+    session.spaces[0]
   if (!space) {
     // The desktop is running with no space open — every `/rpc` call would be
     // refused, so the client says so once rather than per request.

@@ -7,6 +7,15 @@
     @back="open = null"
   />
 
+  <RemoteSpaces
+    v-else-if="picking && session"
+    :current="space"
+    :live="session.spaces"
+    :can-act="canAct"
+    @switch="(id) => $emit('switch-space', id)"
+    @close="picking = false"
+  />
+
   <div
     v-else
     class="flex flex-col overflow-hidden"
@@ -15,8 +24,26 @@
       class="flex shrink-0 items-center justify-between gap-2 border-b border-default px-4 py-3"
     >
       <div class="min-w-0">
-        <h1 class="truncate text-sm font-semibold">Kleron</h1>
-        <p class="truncate text-xs text-muted">{{ subtitle }}</p>
+        <UButton
+          v-if="session"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          trailing-icon="i-lucide-chevron-down"
+          class="-ml-2 max-w-[55vw]"
+          aria-label="Switch space"
+          :ui="{ label: 'truncate' }"
+          @click="picking = true"
+        >
+          {{ spaceName }}
+        </UButton>
+        <h1
+          v-else
+          class="truncate px-1 text-sm font-semibold"
+        >
+          Kleron
+        </h1>
+        <p class="truncate px-1 text-xs text-muted">{{ subtitle }}</p>
       </div>
       <UButton
         icon="i-lucide-log-out"
@@ -126,8 +153,15 @@ import { RemoteRefused } from '../shim/ipc'
 import { remoteIpc } from '../shim/electron'
 import RemoteThread from './RemoteThread.vue'
 import RemoteFamiliars from './RemoteFamiliars.vue'
+import RemoteSpaces from './RemoteSpaces.vue'
 
-defineEmits<{ 'sign-out': [] }>()
+/** The space this client addresses (§3.8). Shown in the header, switched there. */
+const props = defineProps<{ space: string }>()
+
+defineEmits<{ 'sign-out': []; 'switch-space': [spaceId: string] }>()
+
+/** The space screen is up, in place of the list (R1-6). */
+const picking = ref(false)
 
 const conversations = ref<Conversation[]>([])
 /** The thread on screen, or null for the list. A phone shows one at a time. */
@@ -151,10 +185,17 @@ const TABS = [
   { id: 'familiars', label: 'Familiars', icon: 'i-lucide-sparkles' }
 ] as const
 
+/** The space the header names: its own name while the bridge knows it. */
+const spaceName = computed(
+  () => session.value?.spaces.find((entry) => entry.id === props.space)?.name ?? 'This space'
+)
+
 const subtitle = computed(() => {
   if (!session.value) return 'Connected'
-  const project = session.value.projectName ?? 'no project open'
-  return session.value.windowOpen ? project : `${project} · desktop window closed`
+  // The space's own name is on the picker above, so this line carries what the
+  // picker cannot: whether anyone is at the desk.
+  const desktop = session.value.desktopName
+  return session.value.windowOpen ? desktop : `${desktop} · desktop window closed`
 })
 
 async function load(): Promise<void> {
