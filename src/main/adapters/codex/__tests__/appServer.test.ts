@@ -32,7 +32,7 @@ vi.mock('../../../services/sessionMcp', () => ({
   releaseSessionMcp: h.release
 }))
 
-function fake() {
+function fake(): { child: ChildProcessWithoutNullStreams; sent: Record<string, unknown>[] } {
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
@@ -93,7 +93,7 @@ it.each(['timeout', 'exit', 'overflow', 'error'] as const)(
 it('isolates workspace credentials, fails closed on gates and releases each child independently', async () => {
   const session = new CodexAppServerSession()
   const children = [fake(), fake()]
-  const opts = (id: string) => ({
+  const opts = (id: string): Parameters<CodexAppServerSession['start']>[0] => ({
     conversationId: id,
     cwd: '/workspace/' + id,
     projectRoot: '/workspace/' + id

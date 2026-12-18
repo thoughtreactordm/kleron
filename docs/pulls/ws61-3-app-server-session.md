@@ -18,3 +18,5 @@ AgentSessionService accepts an injected Codex implementation. Production keeps e
 23 tests passed across appServer.test.ts, session.test.ts and AgentSessionService.fallback.test.ts. Coverage includes split UTF-8, reversed replies, incoming ID collisions, approval denial, unknown methods, overflow, timeout, sanitized errors, exit, two workspaces and shutdown during credential issuance.
 
 Live hook enforcement, sandbox and Git parity during actual turns remain unverified. Keep cutover blocked per spec-codex-app-server.
+
+Kleron verification run `chk-mxtknfyd-6bbf5f` passed typecheck, lint and the full test suite after adding explicit return types to the test helpers.
