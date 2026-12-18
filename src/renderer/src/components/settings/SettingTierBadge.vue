@@ -9,7 +9,7 @@
       color="neutral"
       variant="soft"
       trailing-icon="i-lucide-chevron-down"
-      class="rounded-full px-2 py-0.5 text-muted hover:text-highlighted"
+      class="px-2 py-0.5 text-muted hover:text-highlighted"
       :ui="{ trailingIcon: 'size-3 text-dimmed' }"
       data-setting-tier-badge
     >
