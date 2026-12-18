@@ -230,6 +230,23 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
    * request that passes Kleron's policy is rejected once.
    */
   requestDecision?: AcpDecide
+  /**
+   * Show Kleron's question card for a native question the agent ends its turn
+   * on (agy `ask_question`; `raiseTurnQuestion` in the app). The answer comes
+   * back as the next prompt, which completes the call. Aborting `signal` drops
+   * the card. False when another card already holds the conversation.
+   */
+  raiseTurnQuestion?(opts: {
+    conversationId: string
+    emit: (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
+    request: {
+      toolName: string
+      toolInput: Record<string, unknown>
+      toolUseId?: string
+      message: string
+    }
+    signal: AbortSignal
+  }): boolean
   /** `chat.allowAutoPermission` (WS24-9). False turns a requested Auto into Default. */
   allowAutoPermission?(): boolean
   /** A conversation's child process is gone, for any reason (its terminals are already reaped). */

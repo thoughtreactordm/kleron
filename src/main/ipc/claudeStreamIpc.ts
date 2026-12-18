@@ -51,8 +51,9 @@ export function registerClaudeStreamHandlers(): void {
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
         const delivery = kleronMcpInteractionBroker.resolve(decision)
         // Anything but a live hand-off means the agent's tool call is gone
-        // (its MCP client timed out at 60s). The renderer replays the decision
-        // as a user turn so the answer isn't silently dropped.
+        // (its MCP client timed out at 60s), or the agent ended its turn on a
+        // native question and reads the answer from its next prompt (agy's
+        // ask_question). The renderer replays the decision as a user turn.
         return { delivered: delivery === 'delivered', needsResume: delivery !== 'delivered' }
       }
       // Claude's native control protocol writes to stdin, which has no such

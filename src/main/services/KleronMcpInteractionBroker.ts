@@ -123,6 +123,13 @@ export class KleronMcpInteractionBroker {
      * Kept as a callback so the broker stays electron-free for unit tests.
      */
     onDetachedExpiry?: () => void
+    /**
+     * The agent already ended its turn on this question and reads the answer
+     * from its next user turn (agy's native `ask_question`). The entry starts
+     * detached: nothing awaits the promise, and `resolve()` reports `detached`
+     * so the renderer sends the answer as that turn.
+     */
+    deliverAsTurn?: boolean
   }): Promise<PermissionDecision> {
     if (this.hasPendingFor(opts.conversationId)) {
       if (STREAM_DEBUG) {
@@ -161,7 +168,7 @@ export class KleronMcpInteractionBroker {
       // interaction itself alive. `entry` is looked up fresh so a resolve that
       // races the timer finds nothing to detach.
       let ackTimer: ReturnType<typeof setTimeout> | null = null
-      if (opts.ackSeconds && opts.ackSeconds > 0) {
+      if (!opts.deliverAsTurn && opts.ackSeconds && opts.ackSeconds > 0) {
         ackTimer = setTimeout(() => {
           const entry = this.pending.get(opts.requestId)
           if (!entry) return
@@ -191,7 +198,7 @@ export class KleronMcpInteractionBroker {
         reject,
         timeout,
         ackTimer,
-        detached: false
+        detached: opts.deliverAsTurn === true
       })
     })
   }

@@ -218,6 +218,8 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
   mcpWarned: boolean
   /** The mode steer this session last saw; reset when a new session starts. */
   modeSteerSent: string | undefined
+  /** Drops the card of a native question the last turn ended on (agy `ask_question`). */
+  turnQuestion: AbortController | null
   startedEmitted: boolean
   /** Per-conversation stderr repeat collapser (WS31-2): isolated across chats and restarts. */
   stderrCollapse: RepeatCollapser
@@ -341,6 +343,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       modelWarned: false,
       mcpWarned: false,
       modeSteerSent: undefined,
+      turnQuestion: null,
       dead: false,
       startedEmitted: false,
       idle: this.idleTimerFor(conversationId),
@@ -382,6 +385,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.log('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
       return false
     }
+    // This prompt answers any question the last turn ended on: its card has to go.
+    this.dropTurnQuestion(entry)
     const prompt: ContentBlock[] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
       ...(images ?? []).map((img) => ({
@@ -466,6 +471,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const turn = entry.turn
     if (turn) this.finishTurn(entry, turn)
     entry.permissions.cancelAll('stop')
+    this.dropTurnQuestion(entry)
     const link = entry.link
     if (link && turn && entry.sessionId) {
       void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
@@ -1132,6 +1138,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)
       for (const event of emitted) {
         this.emit(entry, event)
+        this.raiseTurnQuestion(entry, event)
       }
       if (lateBackground && knownCall && !entry.turn) {
         if (knownCall.backgroundTaskId) {
@@ -1327,6 +1334,40 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       const message = `${this.name} couldn't complete this turn: ${errorMessage(err)}`
       this.settleTurn(entry, turn, '', message)
     }
+  }
+
+  /**
+   * A native question the agent ends its turn on (agy's `ask_question`, which
+   * the dialect names `AskUserQuestion`): show Kleron's question card. The
+   * renderer sends the answers as the next prompt, which completes the call.
+   * A gated run (a handler or tool gate answers it) has no window to show it.
+   */
+  private raiseTurnQuestion(entry: AcpEntry<P>, event: AcpEvent): void {
+    const raise = this.deps.raiseTurnQuestion
+    if (!raise || entry.gated) return
+    if (event.type !== 'agent:tool-use' || event.toolName !== 'AskUserQuestion') return
+    const questions = (event.toolInput as Record<string, unknown> | undefined)?.questions
+    if (!Array.isArray(questions) || questions.length === 0) return
+    this.dropTurnQuestion(entry)
+    const controller = new AbortController()
+    const shown = raise({
+      conversationId: entry.conversationId,
+      emit: (partial) => this.emit(entry, partial),
+      request: {
+        toolName: 'AskUserQuestion',
+        toolInput: { questions },
+        ...(event.callId && { toolUseId: event.callId }),
+        message: 'Question from agent'
+      },
+      signal: controller.signal
+    })
+    if (shown) entry.turnQuestion = controller
+    else this.log('turnQuestion', entry.conversationId, { status: 'busy', callId: event.callId })
+  }
+
+  private dropTurnQuestion(entry: AcpEntry<P>): void {
+    entry.turnQuestion?.abort()
+    entry.turnQuestion = null
   }
 
   /**

@@ -288,6 +288,59 @@ describe('AgyAcpChat on the probe transcripts', () => {
     expect(h.of('agent:warning')).toEqual([])
   })
 
+  // Q3 (spec-0-30-0-qol-and-fixes). Live capture (agy 1.6.0): ask_question is
+  // a tool_call left `pending` while agy prints the question and ends the
+  // turn; the next session/prompt carries the answer and completes the call.
+  it("bridges agy's native ask_question into Kleron's question card, answered by the next prompt", async () => {
+    const ask = fixture('login-ask-question')
+    const raised: unknown[] = []
+    let signal: AbortSignal | undefined
+    const h = (current = harness([ask], {
+      raiseTurnQuestion: (opts) => {
+        raised.push(opts.request)
+        signal = opts.signal
+        return true
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: cwdOf(ask) })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => h.of('turn:end').length === 1)
+
+    const use = h.of('agent:tool-use').find((e) => e.toolName === 'AskUserQuestion')
+    expect(use).toBeDefined()
+    expect(raised).toEqual([
+      {
+        toolName: 'AskUserQuestion',
+        toolInput: {
+          questions: [
+            {
+              question: 'Tabs or spaces?',
+              options: [{ label: 'Tabs' }, { label: 'Spaces' }],
+              multiSelect: false
+            }
+          ]
+        },
+        toolUseId: use?.callId,
+        message: 'Question from agent'
+      }
+    ])
+    // The turn ended on the question; its chip stays open instead of erroring.
+    expect(h.of('agent:tool-result').filter((e) => e.callId === use?.callId)).toEqual([])
+    expect(signal?.aborted).toBe(false)
+
+    // The card's answers go out as the next prompt, which retires the card
+    // and lets agy complete the call.
+    expect(h.chat.sendUser('c', 'Answers to your questions:\n\n**Tabs or spaces?**\nSpaces')).toBe(
+      true
+    )
+    expect(signal?.aborted).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+    const result = h.of('agent:tool-result').filter((e) => e.callId === use?.callId)
+    expect(result).toHaveLength(1)
+    expect(result[0]?.isError).toBe(false)
+    expect(h.of('agent:warning')).toEqual([])
+  })
+
   it("allows a call to Kleron's own MCP server without a card", async () => {
     const mcp = fixture('login-mcp')
     let cards = 0

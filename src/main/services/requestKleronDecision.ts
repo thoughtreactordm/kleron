@@ -6,7 +6,11 @@
 
 import type { PermissionRequest, StreamEvent } from '../../shared/streamEvents'
 import type { PermissionDecision } from './ClaudeStreamSession'
-import { InteractionDetachedError, kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
+import {
+  InteractionBusyError,
+  InteractionDetachedError,
+  kleronMcpInteractionBroker
+} from './KleronMcpInteractionBroker'
 import { settingsService } from './SettingsService'
 import { broadcast } from './windowBroadcast'
 
@@ -114,4 +118,53 @@ export async function requestKleronDecision(opts: {
   } finally {
     signal?.removeEventListener('abort', abort)
   }
+}
+
+/**
+ * Raise a question card the agent already ended its turn on, whose answer it
+ * reads from its next user turn (agy's native `ask_question`). Nothing awaits
+ * the decision: the broker reports it `detached`, so the renderer sends the
+ * answers as that turn. Aborting `signal` (the user sent something else, or
+ * the session ended) drops the card. False when the conversation already has
+ * a live card, which then stays the one shown.
+ */
+export function raiseTurnQuestion(opts: {
+  conversationId: string
+  emit: (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
+  request: KleronDecisionRequest
+  signal?: AbortSignal
+}): boolean {
+  const { conversationId, request, signal } = opts
+  if (signal?.aborted) return false
+  const requestId = kleronMcpInteractionBroker.nextRequestId()
+  const dropCard = (): void => {
+    broadcast('kleronMcp:interaction-cancelled', { conversationId, requestId })
+  }
+  try {
+    kleronMcpInteractionBroker
+      .wait({
+        requestId,
+        conversationId,
+        toolName: request.toolName,
+        timeoutMinutes: interactionTimeoutMinutes(),
+        deliverAsTurn: true,
+        onDetachedExpiry: dropCard
+      })
+      .catch(() => {
+        // Expected: a cancel or the hard timeout rejects it, and both drop the card elsewhere.
+      })
+  } catch (err) {
+    if (err instanceof InteractionBusyError) return false
+    throw err
+  }
+  const { message, ...card } = request
+  opts.emit({ type: 'agent:permission-request', message, permission: { requestId, ...card } })
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (kleronMcpInteractionBroker.cancel(requestId)) dropCard()
+    },
+    { once: true }
+  )
+  return true
 }

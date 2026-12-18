@@ -106,7 +106,33 @@ const AGY_CANONICAL_TOOLS: Record<string, string> = {
   search_web: 'WebSearch',
   read_url_content: 'WebFetch',
   invoke_subagent: 'Agent',
-  update_steps: 'TodoWrite'
+  update_steps: 'TodoWrite',
+  // Kleron's question card (Q3). agy ends its turn on the call and reads the
+  // answer from the next prompt; agySession raises the card (raiseTurnQuestion).
+  ask_question: 'AskUserQuestion'
+}
+
+/**
+ * agy's `ask_question` args → the `questions` shape Kleron's card reads.
+ * Live capture (agy 1.6.0, `login-ask-question.ndjson`):
+ * `{ questions: [{ question, options: string[], is_multi_select }] }`.
+ */
+export function agyQuestionsInput(input: Record<string, unknown>): Record<string, unknown> {
+  const raw = Array.isArray(input.questions) ? input.questions : []
+  const questions = raw.flatMap((q) => {
+    if (!q || typeof q !== 'object') return []
+    const { question, options, is_multi_select: multi } = q as Record<string, unknown>
+    if (typeof question !== 'string' || !question.trim()) return []
+    const labels = (Array.isArray(options) ? options : []).flatMap((o) =>
+      typeof o === 'string' && o.trim()
+        ? [{ label: o }]
+        : o && typeof o === 'object' && typeof (o as { label?: unknown }).label === 'string'
+          ? [{ label: (o as { label: string }).label }]
+          : []
+    )
+    return [{ question, options: labels, multiSelect: multi === true }]
+  })
+  return { questions }
 }
 
 /** agy's argument names → the ones the shared normalizer and renderer read. */
@@ -161,8 +187,10 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
     }
     const canonical = AGY_CANONICAL_TOOLS[name]
     if (canonical) call.canonicalName = canonical
+    if (canonical === 'AskUserQuestion') call.awaitsUserTurn = true
   },
   toolInput(input, call) {
+    if (call.canonicalName === 'AskUserQuestion') return agyQuestionsInput(input)
     if (call.rawName === 'call_mcp_tool') {
       const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
       if (unwrapped) {

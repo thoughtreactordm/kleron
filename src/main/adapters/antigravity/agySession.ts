@@ -12,7 +12,7 @@ import { AGY_HOOK_PASS, agyChatHookAnswer, answerToolHook } from '../../services
 import { openGateHook } from '../../services/gateHook'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
-import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { raiseTurnQuestion, requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { secretsReady } from '../../services/secretsHost'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
@@ -162,6 +162,8 @@ export const agyAcpChat = new AgyAcpChat({
   clientVersion: () => app.getVersion(),
   spawnEnv: buildAgentSpawnEnv,
   requestDecision: requestKleronDecision,
+  // agy's native ask_question ends the turn; its answer is the next prompt (Q3).
+  raiseTurnQuestion,
   // Declared per process as an ACP HTTP server (confirmed working in the
   // probe); agy names its tools `mcp_kleron_<tool>`, which the dialect maps
   // onto the `mcp__kleron__<tool>` names the chat already renders.
