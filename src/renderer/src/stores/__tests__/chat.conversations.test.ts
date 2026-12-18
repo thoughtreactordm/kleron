@@ -114,6 +114,25 @@ describe('chat store — conversation switching', () => {
     expect(chat.chatSession.claudeSessionId).toBe('sess-live')
   })
 
+  it('restores one live Codex escalation on reload even in Auto', async () => {
+    const permission = {
+      requestId: 'kleron-mcp:native:1',
+      toolName: 'CodexCommand',
+      toolInput: { command: 'echo test' }
+    }
+    const prompt = { type: 'agent:permission-request', agentId: 'stream:live', permission }
+    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      terminalId: 'stream:live',
+      events: [{ type: 'turn:start', agentId: 'stream:live' }, prompt, prompt]
+    })
+    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ id: 'live' })
+    chat.setPermissionModeFor('live', 'auto')
+    await chat.switchConversation('live')
+    await flushFrame()
+    expect(chat.focusedPermissions).toMatchObject([permission])
+  })
+
   it('replays an active turn on switch-in when session is alive', async () => {
     ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
     ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({

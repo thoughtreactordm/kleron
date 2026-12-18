@@ -41,6 +41,7 @@ export function normalizeChecklistStatus(raw: unknown): ChecklistItemStatus {
     case 'cancelled':
     case 'canceled':
       return 'completed'
+    case 'inprogress':
     case 'in_progress':
     case 'in-progress':
     case 'running':

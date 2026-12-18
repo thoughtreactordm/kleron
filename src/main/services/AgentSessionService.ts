@@ -74,6 +74,7 @@ interface AgentSessionImpl {
   /** `endCommands`: the user's own Stop, which may also end background commands. */
   interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
+  pendingPermission?(conversationId: string): StreamEvent | undefined
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string): void
   isAlive(conversationId: string): boolean
@@ -125,7 +126,8 @@ export class AgentSessionService {
     if (!this.isAlive(conversationId)) return null
     const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
     const events = this.journal.activeTurn(terminalId)
-    return events ? { terminalId, events } : null
+    const prompt = this.resolve(conversationId)?.pendingPermission?.(conversationId)
+    return events ? { terminalId, events: prompt ? [...events, prompt] : events } : null
   }
 
   private implFor(brand: AgentBrand): AgentSessionImpl {

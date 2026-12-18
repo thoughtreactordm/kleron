@@ -712,7 +712,11 @@ export function createStreamIngest(c: StreamIngestContext) {
     // would duplicate parts. (startAgentMessage marks the conv hydrated, so this
     // path is normally unreachable for such turns — the check is belt-and-braces.)
     if (findStreamingMessage(snapshot.terminalId)) return
-    for (const event of snapshot.events) ingestStreamEvent(event)
+    for (const event of snapshot.events) {
+      if (event.type === 'agent:permission-request' && event.permission)
+        c.ingestPermissionRequest(event.agentId, event.permission)
+      else ingestStreamEvent(event)
+    }
     persistentStreamConvIds.add(conversationId)
   }
 

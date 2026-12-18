@@ -49,6 +49,12 @@ export function registerClaudeStreamHandlers(): void {
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
       // channel — route by requestId prefix instead of the Claude CLI stdin.
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
+        if (KleronMcpInteractionBroker.isNativeApproval(decision.requestId)) {
+          return {
+            delivered: kleronMcpInteractionBroker.resolve(decision, conversationId) === 'delivered',
+            needsResume: false
+          }
+        }
         const delivery = kleronMcpInteractionBroker.resolve(decision)
         // Anything but a live hand-off means the agent's tool call is gone
         // (its MCP client timed out at 60s), or the agent ended its turn on a
