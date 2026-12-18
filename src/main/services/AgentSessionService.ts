@@ -98,6 +98,7 @@ const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
 ])
 
 export class AgentSessionService {
+  constructor(private readonly codex: AgentSessionImpl = codexExecSession) {}
   /** conversationId → brand, set at start(), retained until the next start(). */
   private brandOf = new Map<string, AgentBrand>()
   /** conversationId → model the session started with (undefined = brand default). */
@@ -129,7 +130,7 @@ export class AgentSessionService {
 
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'claude') return claudeStreamSessionService
-    if (brand === 'openai') return codexExecSession
+    if (brand === 'openai') return this.codex
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return agyAcpChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
@@ -306,7 +307,7 @@ export class AgentSessionService {
     // it (muse's shell children included).
     const impls: Array<[string, () => void]> = [
       ['claude', () => claudeStreamSessionService.stopAll()],
-      ['codex', () => codexExecSession.stopAll()],
+      ['codex', () => this.codex.stopAll()],
       ['cursor', () => cursorExecSession.stopAll()],
       ['http-agentic', () => httpAgenticSession.stopAll()],
       ['antigravity', () => agyAcpChat.stopAll()],

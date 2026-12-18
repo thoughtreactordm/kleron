@@ -58,7 +58,7 @@ function codexWritableGitDirs(cwd: string | undefined): GitDirs | null {
   return dirs && !squadWorktreeOf(cwd) ? dirs : null
 }
 
-interface CodexSessionEntry extends PerTurnSessionEntry {
+export interface CodexSessionEntry extends PerTurnSessionEntry {
   /** Whether the turn in flight runs sandboxed: read once per turn, before its spawn. */
   sandboxed?: boolean
   /**
