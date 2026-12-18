@@ -16,6 +16,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:started',
   'agent:reasoning',
   'agent:tool-use',
+  'agent:tool-progress',
   'agent:tool-result',
   'agent:thinking',
   'agent:file-edit',

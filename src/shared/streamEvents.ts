@@ -10,6 +10,7 @@ export type StreamEventType =
   | 'agent:started'
   | 'agent:reasoning'
   | 'agent:tool-use'
+  | 'agent:tool-progress'
   | 'agent:tool-result'
   | 'agent:cost-update'
   | 'agent:complete'
@@ -160,7 +161,7 @@ export function clipToolResult(
  *  jobs all normalize to this. Later events may carry only the fields they
  *  learned (e.g. `result` on done) — consumers merge, never replace. */
 export interface SubagentDetails {
-  source: 'claude-native' | 'antigravity-native' | 'kleron-delegate'
+  source: 'codex-native' | 'claude-native' | 'antigravity-native' | 'kleron-delegate'
   /** The exact prompt the parent gave the subagent. */
   prompt?: string
   /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
