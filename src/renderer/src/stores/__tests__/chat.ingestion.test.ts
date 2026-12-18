@@ -29,6 +29,28 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     destroyStdoutParser()
   })
 
+  it('corrects an interleaved segment before persisting one answer', async () => {
+    chat.currentConversationId = 'codex'
+    const term = streamTerminal('codex')
+    const id = chat.startAgentMessage(term, 'Codex')
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'draft', segmentId: 'm' }))
+    h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'plan', segmentId: 'r' }))
+    await flushFrame()
+    h.emitParserEvent(
+      streamEvent('agent:reasoning', term, {
+        content: 'answer',
+        segmentId: 'm',
+        replaceSegment: true
+      })
+    )
+    h.emitParserEvent(streamEvent('turn:end', term))
+    expect(chat.messages.find((m) => m.id === id)?.parts).toMatchObject([
+      { type: 'text', text: 'answer' },
+      { type: 'thinking', text: 'plan' }
+    ])
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalledOnce())
+  })
+
   it('registers exactly one parser listener and tears it down on destroy', () => {
     expect(h.parserListenerCount()).toBe(1)
     destroyStdoutParser()

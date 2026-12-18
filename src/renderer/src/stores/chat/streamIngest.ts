@@ -516,13 +516,23 @@ export function createStreamIngest(c: StreamIngestContext) {
         }
         break
       case 'agent:reasoning':
-        appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'text',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
       case 'agent:background-complete':
         appendBackgroundCompletion(terminalId, event)
         break
       case 'agent:thinking':
-        appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'thinking',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
       case 'agent:tool-use':
       case 'agent:file-edit':
@@ -948,7 +958,16 @@ export function createStreamIngest(c: StreamIngestContext) {
       // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
-        if (last?.type === part.type) {
+        if (part.segmentId) {
+          const existing = msg.parts.find(
+            (p) => p.type === part.type && p.segmentId === part.segmentId
+          )
+          if (existing?.type === part.type) {
+            existing.text = part.replaceSegment ? part.text : existing.text + part.text
+            appendedToStreaming = true
+            continue
+          }
+        } else if (last?.type === part.type && !last.segmentId) {
           last.text += part.text
           appendedToStreaming = true
           continue

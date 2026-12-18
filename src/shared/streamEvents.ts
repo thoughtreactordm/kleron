@@ -249,6 +249,9 @@ export interface PermissionRequest {
 }
 
 export interface StreamEvent {
+  /** Turn-scoped answer or summary segment. */
+  segmentId?: string
+  replaceSegment?: boolean
   type: StreamEventType
   /** Terminal tab ID — unique key for this agent run. */
   agentId: string
