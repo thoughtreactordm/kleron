@@ -155,6 +155,109 @@ describe('CodexParser — todo_list → Task diffing', () => {
   })
 })
 
+describe('CodexParser — update_plan normalization', () => {
+  it('emits normalized update_plan events across item shapes and deduplicates identical phases', () => {
+    const { events } = run('stream-session', [
+      { type: 'thread.started', thread_id: 't' },
+      { type: 'turn.started' },
+      // 1. Direct update_plan item (started + completed with same plan → emitted once)
+      {
+        type: 'item.started',
+        item: {
+          type: 'update_plan',
+          explanation: 'Kickoff',
+          plan: [
+            { step: 'Inspect store', status: 'in_progress' },
+            { step: 'Add tests', status: 'pending' }
+          ]
+        }
+      },
+      {
+        type: 'item.completed',
+        item: {
+          type: 'update_plan',
+          explanation: 'Kickoff',
+          plan: [
+            { step: 'Inspect store', status: 'in_progress' },
+            { step: 'Add tests', status: 'pending' }
+          ]
+        }
+      },
+      // 2. function_call with JSON-encoded arguments updating status
+      {
+        type: 'item.completed',
+        item: {
+          type: 'function_call',
+          name: 'update_plan',
+          arguments: JSON.stringify({
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'in_progress' }
+            ]
+          })
+        }
+      },
+      // 3. mcp_tool_call with tool: 'update_plan' — no orphan tool-result on completed
+      {
+        type: 'item.started',
+        item: {
+          type: 'mcp_tool_call',
+          server: 'codex',
+          tool: 'update_plan',
+          arguments: {
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'completed' }
+            ]
+          }
+        }
+      },
+      {
+        type: 'item.completed',
+        item: {
+          type: 'mcp_tool_call',
+          server: 'codex',
+          tool: 'update_plan',
+          arguments: {
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'completed' }
+            ]
+          },
+          result: 'Plan updated'
+        }
+      }
+    ])
+
+    const planEvents = events.filter(
+      (e) => e.type === 'agent:tool-use' && e.toolName === 'update_plan'
+    )
+    expect(planEvents).toHaveLength(3)
+    expect(planEvents[0].toolInput).toEqual({
+      explanation: 'Kickoff',
+      plan: [
+        { step: 'Inspect store', status: 'in_progress' },
+        { step: 'Add tests', status: 'pending' }
+      ]
+    })
+    expect(planEvents[1].toolInput).toEqual({
+      plan: [
+        { step: 'Inspect store', status: 'completed' },
+        { step: 'Add tests', status: 'in_progress' }
+      ]
+    })
+    expect(planEvents[2].toolInput).toEqual({
+      plan: [
+        { step: 'Inspect store', status: 'completed' },
+        { step: 'Add tests', status: 'completed' }
+      ]
+    })
+
+    // No orphan agent:tool-result should leak from update_plan calls.
+    expect(events.filter((e) => e.type === 'agent:tool-result')).toEqual([])
+  })
+})
+
 describe('CodexParser — completeStaleTurn safety net', () => {
   it('emits synthetic turn:end when process exits without turn.completed', () => {
     const events: StreamEvent[] = []

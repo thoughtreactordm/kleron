@@ -104,7 +104,10 @@ function formatBuiltinTool(name: string, input: ToolInput, summary: string): str
       return desc ? `Agent: ${clipText(desc, 60)}` : summary || 'Agent'
     }
     case 'TodoWrite':
+    case 'update_steps':
       return summary || 'Update steps'
+    case 'update_plan':
+      return summary || 'Update plan'
     default:
       return undefined
   }

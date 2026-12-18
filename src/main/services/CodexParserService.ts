@@ -10,6 +10,7 @@ import type {
   TransportMode
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
+import { extractChecklistSnapshot } from '../../shared/chat/checklist'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 
 const MAX_RING_BUFFER = 1000
@@ -24,6 +25,7 @@ interface CodexChange {
 
 interface CodexItem {
   type?: string
+  name?: string
   text?: string
   command?: string
   aggregated_output?: string
@@ -37,6 +39,8 @@ interface CodexItem {
   message?: string
   changes?: CodexChange[]
   items?: { text?: string; completed?: boolean }[]
+  plan?: { step?: string; status?: string; [key: string]: unknown }[]
+  explanation?: string
   content?: unknown
   role?: string
   [key: string]: unknown
@@ -84,6 +88,8 @@ export class CodexParser {
    * without any MCP round-trip. Positional: index i ↔ checklist task id `i+1`.
    */
   private todoItems: { text: string; completed: boolean }[] = []
+  /** Last emitted `update_plan` JSON fingerprint so duplicate phases don't re-emit. */
+  private lastPlanJson: string | undefined
 
   constructor(
     private agentId: string,
@@ -373,6 +379,10 @@ export class CodexParser {
       }
 
       case 'mcp_tool_call': {
+        if (item.tool === 'update_plan') {
+          const planEvents = this.normalizeUpdatePlan(item.arguments ?? item)
+          if (planEvents !== null) return planEvents
+        }
         if (phase === 'item.completed') {
           const resultStr =
             typeof item.result === 'string' ? item.result : JSON.stringify(item.result ?? '')
@@ -404,11 +414,25 @@ export class CodexParser {
       case 'todo_list':
         return this.diffTodoList(item.items ?? [])
 
+      case 'update_plan':
+        return (
+          this.normalizeUpdatePlan(item.plan !== undefined ? item : (item.arguments ?? item)) ?? []
+        )
+
       case 'error':
         this.failed = true
         return [this.makeEvent('agent:error', item.message ?? 'Item error')]
 
       default: {
+        if (
+          (item.type === 'function_call' ||
+            item.type === 'tool_call' ||
+            item.type === 'custom_tool_call') &&
+          (item.name === 'update_plan' || item.tool === 'update_plan')
+        ) {
+          const planEvents = this.normalizeUpdatePlan(item.arguments ?? item)
+          if (planEvents !== null) return planEvents
+        }
         const text = this.extractItemText(item)
         if (text.trim()) {
           console.warn(
@@ -490,6 +514,46 @@ export class CodexParser {
       }
     }
     return events
+  }
+
+  /**
+   * Normalize a Codex `update_plan` payload into an `agent:tool-use` event with
+   * canonical `{ plan: [{ step, status }] }` input so the renderer's unified
+   * checklist reducer updates `conversationTasks` cleanly without tool chips.
+   * Returns `null` when `raw` does not contain a valid plan array.
+   */
+  private normalizeUpdatePlan(raw: unknown): StreamEvent[] | null {
+    const parsed =
+      typeof raw === 'string'
+        ? parseJsonLine<Record<string, unknown>>(raw.trim())
+        : raw && typeof raw === 'object' && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : undefined
+    const items = extractChecklistSnapshot(parsed)
+    if (items === null) return null
+
+    const plan = items.map((item) => ({
+      step: item.subject,
+      status: item.status,
+      ...(item.activeForm ? { activeForm: item.activeForm } : {})
+    }))
+    const explanation =
+      typeof parsed?.explanation === 'string' && parsed.explanation.trim()
+        ? parsed.explanation.trim()
+        : undefined
+    const fingerprint = JSON.stringify(plan)
+    if (fingerprint === this.lastPlanJson) return []
+    this.lastPlanJson = fingerprint
+
+    return [
+      this.makeEvent('agent:tool-use', 'Update plan', {
+        toolName: 'update_plan',
+        toolInput: {
+          plan,
+          ...(explanation ? { explanation } : {})
+        }
+      })
+    ]
   }
 
   /** Extract file paths from a Codex changes array, trying multiple property names. */

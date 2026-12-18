@@ -35,6 +35,7 @@
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { agyMcpTool } from '../../../shared/adapters/antigravity'
+import { extractChecklistSnapshot } from '../../../shared/chat/checklist'
 import type { ToolGate } from '../../../shared/permissions'
 import {
   spawnAcpProcess,
@@ -135,6 +136,22 @@ export function agyQuestionsInput(input: Record<string, unknown>): Record<string
   return { questions }
 }
 
+/**
+ * agy's `update_steps` args → canonical `TodoWrite` `{ todos }` shape
+ * (`{ steps: [{ title, status }] }` → `{ todos: [{ content, status }] }`).
+ */
+export function agyTodosInput(input: Record<string, unknown>): Record<string, unknown> {
+  const items = extractChecklistSnapshot(input)
+  if (items === null) return { ...input }
+  return {
+    todos: items.map((item) => ({
+      content: item.subject,
+      status: item.status,
+      ...(item.activeForm ? { activeForm: item.activeForm } : {})
+    }))
+  }
+}
+
 /** agy's argument names → the ones the shared normalizer and renderer read. */
 const INPUT_KEYS: Record<string, string> = {
   Path: 'path',
@@ -191,6 +208,7 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
   },
   toolInput(input, call) {
     if (call.canonicalName === 'AskUserQuestion') return agyQuestionsInput(input)
+    if (call.canonicalName === 'TodoWrite') return agyTodosInput(input)
     if (call.rawName === 'call_mcp_tool') {
       const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
       if (unwrapped) {
