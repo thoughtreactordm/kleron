@@ -400,7 +400,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     id: 'chat',
     title: 'Chat, Agents & Isolation',
     summary:
-      'Supported agent CLIs/HTTP providers, git worktree isolation vs FAFO, Fresh Mode, permissions, effort, context cards, and voice.',
+      'Supported agent CLIs/HTTP providers, git worktree isolation vs FAFO, permissions, effort, context cards, and voice.',
     aliases: ['agents', 'models', 'providers', 'worktrees', 'fafo', 'voice', 'speech'],
     keywords: [
       'chat',
@@ -414,7 +414,6 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'vercel',
       'worktree',
       'fafo',
-      'fresh',
       'effort',
       'permission',
       'context card',
@@ -437,7 +436,6 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
         '### Chat Productivity Features',
         '- **Permission Modes**: Control whether tools ask before running (`chat.permissionMode` / `chat.allowAutoPermission` are read-only for agents and changed manually in Settings → Chat).',
         '- **Effort Levels**: Tune reasoning effort per turn (capped by `chat.effortCeiling`; `max` and `ultracode` are Claude-only).',
-        '- **Fresh Mode** (`chat.freshMode`): Start clean single-purpose turns without carrying full prior thread baggage.',
         '- **Pinned Context Cards**: Pin files, cards, or wiki docs into a chat prompt (`contextCards.pinSelection`).',
         '- **Chat Groups & Search**: Organize chats into named groups (`kleron_chat_group_*`) and full-text search past transcripts (`kleron_chat_search`).',
         '- **Chat Rolodex**: Quick-jump timeline markers for messages, tool rounds, plans, diffs, and artifacts (`chat.rolodex.enabled`).',

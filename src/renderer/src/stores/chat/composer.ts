@@ -1,4 +1,4 @@
-// Composer selection: agent, effort, FAFO and Fresh per conversation (WS47-6).
+// Composer selection: agent, effort and FAFO per conversation (WS47-6).
 
 import type { AgentConfig, EffortLevel } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
@@ -146,10 +146,7 @@ export function createComposer(c: ComposerContext) {
       })
     }
   })
-  /**
-   * Focused conversation's FAFO / Fresh toggles. Both are per-chat; the
-   * `chat.freshMode` setting is only the default for newly created conversations.
-   */
+  /** Focused conversation's FAFO toggle (per-chat). */
   // Chat bounds (WS24-9). FAFO reads as off when disallowed, so every kickoff
   // path runs in a worktree without checking the setting itself.
   const fafoAllowed = computed(() => settingsStore.get('chat.allowFafo') !== false)
@@ -159,15 +156,9 @@ export function createComposer(c: ComposerContext) {
       readState(_currentConvId.value).fafoMode = v
     }
   })
-  const freshMode = computed<boolean>({
-    get: () => readState(_currentConvId.value).freshMode,
-    set: (v) => {
-      readState(_currentConvId.value).freshMode = v
-    }
-  })
 
   // ── Conversation-scoped composer accessors ──────────────────────────────
-  // The `selectedAgent`/`selectedEffort`/`fafoMode`/`freshMode` computeds above
+  // The `selectedAgent`/`selectedEffort`/`fafoMode` computeds above
   // always track the FOCUSED conversation. Spawned chat panels (Chat.vue) drive
   // their own conversation independently of focus, so they must address the
   // composer selection by explicit convId — exactly like `getMessagesFor` et al.
@@ -197,9 +188,6 @@ export function createComposer(c: ComposerContext) {
   function effectiveEffortFor(convId: string | null): EffortLevel | null {
     return boundedEffort(agentConfigFor(convId), effortFor(convId), true)
   }
-  function freshFor(convId: string | null): boolean {
-    return readState(convId).freshMode
-  }
   function setComposerAgent(convId: string | null, agent: AgentConfig | null): void {
     writeComposerAgent(convId, agent)
   }
@@ -208,9 +196,6 @@ export function createComposer(c: ComposerContext) {
   }
   function setFafoFor(convId: string | null, v: boolean): void {
     ensureViewState(convId).fafoMode = v
-  }
-  function setFreshFor(convId: string | null, v: boolean): void {
-    ensureViewState(convId).freshMode = v
   }
 
   // ── Effort cycle (keyboard / palette) ────────────────────────────────────
@@ -283,13 +268,6 @@ export function createComposer(c: ComposerContext) {
     return next
   }
 
-  /** Flip the focused conversation's Fresh toggle. Returns the new value. */
-  function toggleFresh(): boolean {
-    const next = !freshMode.value
-    freshMode.value = next
-    return next
-  }
-
   // ── Agent picker (keyboard) ──────────────────────────────────────────────
   // A shortcut can't reach into a specific AgentSelectorBar's popover, so it
   // bumps this nonce carrying the target composer key; the bar whose thread
@@ -345,16 +323,13 @@ export function createComposer(c: ComposerContext) {
     selectedEffort,
     fafoAllowed,
     fafoMode,
-    freshMode,
     effortFor,
     fafoFor,
     boundedEffort,
     effectiveEffortFor,
-    freshFor,
     setComposerAgent,
     setComposerEffort,
     setFafoFor,
-    setFreshFor,
     EFFORT_CYCLE,
     EFFORT_LABELS,
     effortCycleFor,
@@ -362,7 +337,6 @@ export function createComposer(c: ComposerContext) {
     canCycleEffort,
     cycleEffort,
     toggleFafo,
-    toggleFresh,
     agentPickerRequest,
     requestAgentPicker,
     MULTI_AGENT_ICON,

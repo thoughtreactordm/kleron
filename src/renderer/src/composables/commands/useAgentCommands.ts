@@ -130,16 +130,6 @@ export function useAgentCommands(): void {
     })
   })
 
-  registerAction('chat:toggle-fresh', () => {
-    if (!requireActiveChat()) return
-    const on = chatStore.toggleFresh()
-    toast.add({
-      title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-      icon: 'i-lucide-sparkles',
-      color: on ? 'primary' : 'neutral'
-    })
-  })
-
   registerAction('chat:refresh-usage', () => {
     const brands = useUsageStore().refreshAll()
     toast.add({

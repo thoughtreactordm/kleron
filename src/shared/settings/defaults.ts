@@ -186,7 +186,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // composer picker) select an available installed provider instead.
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.freshMode': false,
   'chat.autoTitleRemote': true,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,

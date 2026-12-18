@@ -85,10 +85,10 @@ describe('settings search registry', () => {
   })
 
   it('matches dot-notation setting IDs', () => {
-    const query = ref('chat.freshMode')
+    const query = ref('chat.autoTitleRemote')
     const { matchedEntries } = useSettingsSearch(query)
 
-    expect(matchedEntries.value).toEqual(new Set(['chat.freshMode']))
+    expect(matchedEntries.value).toEqual(new Set(['chat.autoTitleRemote']))
   })
 
   it('finds settings by their label', () => {

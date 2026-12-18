@@ -220,7 +220,6 @@ export function createChatState() {
       effort: sticky.effort,
       agentReportedConfig: null,
       fafoMode: false,
-      freshMode: settingsStore.get('chat.freshMode') as boolean,
       draft: '',
       promptHistory: [],
       promptHistoryIndex: -1,
