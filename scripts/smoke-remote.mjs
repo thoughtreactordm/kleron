@@ -52,6 +52,8 @@ const SPACE = 'space-smoke'
 const spacesNamed = new Set()
 /** Every `space:open` the client asked for (R1-6). */
 const opened = []
+/** Flipped at the end of the run: the desktop no longer knows this device. */
+let revoked = false
 /**
  * The spaces the stub desktop has open, as `/session` reports them. Mutable:
  * `space:open` adds one, which is what makes a phone's switch to a space the
@@ -315,6 +317,13 @@ const gateway = createServer(async (req, res) => {
 
   if (url.pathname === '/session') {
     calls.push('session')
+    if (revoked) {
+      // What a revoked device, or the desktop's kill switch, answers. The
+      // client must clear its token and go back to pairing rather than sit on
+      // a failure screen (review round 18).
+      res.writeHead(401, { 'Content-Type': 'application/json', ...cors })
+      return res.end(JSON.stringify({ error: 'Not paired' }))
+    }
     res.writeHead(200, { 'Content-Type': 'application/json', ...cors })
     return res.end(
       JSON.stringify({
@@ -615,6 +624,18 @@ try {
     new URL(origin).host !== new URL(base).host,
     `${origin} → ${base}`
   )
+
+  // ── A revoked device (review round 18) ────────────────────────────────────
+  // Last of all, because it clears the saved token: a 401 from `/session` is
+  // the one failure retrying cannot fix, so the client pairs again instead of
+  // landing on the failure screen.
+  revoked = true
+  await page.reload()
+  await page.waitForSelector('text=Pair with your desktop', { timeout: 20_000 })
+  const token = await page.evaluate(() =>
+    globalThis.localStorage.getItem('kleron.remote.credentials')
+  )
+  check('a revoked device clears its token and asks to pair again', token === null, token ?? 'none')
 
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join('; '))
 } finally {

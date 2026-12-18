@@ -35,7 +35,10 @@
         variant="subtle"
         title="Could not connect to the desktop"
         :description="bootError ?? 'Unknown error'"
-        :actions="[{ label: 'Start over', color: 'neutral', onClick: signOut }]"
+        :actions="[
+          { label: 'Try again', color: 'neutral', onClick: retry },
+          { label: 'Start over', color: 'neutral', variant: 'ghost', onClick: signOut }
+        ]"
       />
     </div>
 
@@ -60,6 +63,7 @@ import { onMounted, ref, shallowRef } from 'vue'
 import { bootRemoteBridge } from './boot'
 import { followDesktopTheme } from './shim/theme'
 import { browserCredentialStore } from './shim/credentials'
+import { RemoteUnpaired } from './shim/events'
 import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
 import PairScreen from './components/PairScreen.vue'
 import ConnectionBanner from './components/ConnectionBanner.vue'
@@ -112,8 +116,16 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
     })
     phase.value = 'ready'
   } catch (err) {
-    // A failure here is the bridge itself, not the network: the shell cannot
-    // mount at all, so it gets its own screen rather than the banner.
+    // A revoked device, or the desktop's kill switch: no amount of retrying
+    // fixes it, so the token goes and the phone asks to pair again rather than
+    // sitting on a screen whose only honest button would be "start over".
+    if (err instanceof RemoteUnpaired) {
+      await signOut()
+      return
+    }
+    // Everything else gets the failed screen *with a way back*: a desktop that
+    // is asleep or restarting is the common case, and before the Try again
+    // button the only action there wiped the saved credentials (review).
     bootError.value = err instanceof Error ? err.message : String(err)
     phase.value = 'failed'
   }
@@ -135,6 +147,17 @@ async function switchSpace(spaceId: string): Promise<void> {
   const saved = await store.read()
   if (!saved) return
   await store.write({ ...saved, space: spaceId })
+  globalThis.location.reload()
+}
+
+/**
+ * Try the bridge again after a failure.
+ *
+ * A reload rather than another `bridge()` call: boot assembles `window.api`
+ * once at import time, so starting from a clean page is the only way to retry
+ * that cannot leave half a bridge behind — and it is what the person would do.
+ */
+function retry(): void {
   globalThis.location.reload()
 }
 

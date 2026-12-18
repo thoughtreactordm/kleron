@@ -15,7 +15,7 @@
 import type { IpcRendererLike } from '@shared/ipc/contract'
 import type { RemoteRpcResponse } from '@shared/remote/types'
 import { REMOTE_SYNC_ANSWERS } from './sync'
-import { RemoteEventStream } from './events'
+import { RemoteEventStream, RemoteUnpaired } from './events'
 import type { RemoteSessionInfo } from '@shared/remote/types'
 import type { RemoteConnectionStatus } from './types'
 
@@ -87,6 +87,11 @@ export async function fetchRemoteSession(
   const res = await doFetch(`${baseUrl}/session`, {
     headers: { Authorization: `Bearer ${token}` }
   })
+  // A revoked device, or the desktop's kill switch. It is the one failure
+  // retrying cannot fix, so it is thrown apart from the rest: the client clears
+  // its token and goes back to pairing, exactly as the event stream does on a
+  // 401 (review). Everything else is "could not reach it just now".
+  if (res.status === 401) throw new RemoteUnpaired()
   if (!res.ok) throw new Error(`Could not read the desktop's details: HTTP ${res.status}`)
   return (await res.json()) as RemoteSessionInfo
 }

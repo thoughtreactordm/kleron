@@ -10,7 +10,7 @@
 import type { KleronApi } from '../../preload'
 import { configureRemoteIpc, watchRemoteConnection } from './shim/electron'
 import { fetchRemoteSession, type RemoteIpc } from './shim/ipc'
-import type { RemoteSessionInfo } from '@shared/remote/types'
+import type { RemoteSessionInfo, RemoteSpaceInfo } from '@shared/remote/types'
 import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
 
 export interface RemoteBootResult {
@@ -20,6 +20,27 @@ export interface RemoteBootResult {
   session: RemoteSessionInfo
   /** The space this bridge addresses. Every `/rpc` call names it. */
   space: string
+}
+
+/**
+ * Which space to address, given the one this device was last switched to.
+ *
+ * The saved space (R1-6), but only while it is still open on the desktop: a
+ * saved space that has since been closed would make every call a 403 and leave
+ * the person no way back. Otherwise the desktop's visible space — the one they
+ * are looking at, and on a one-space desktop the only answer. Exported for its
+ * own tests: the smoke run covers the happy path, not the fallbacks.
+ */
+export function chooseSpace(
+  saved: string | undefined,
+  spaces: RemoteSpaceInfo[]
+): RemoteSpaceInfo | null {
+  return (
+    spaces.find((entry) => entry.id === saved) ??
+    spaces.find((entry) => entry.visible) ??
+    spaces[0] ??
+    null
+  )
 }
 
 /**
@@ -38,15 +59,7 @@ export async function bootRemoteBridge(
   // `/session` is the one route that names no space, so it is where a client
   // holding only a token finds one (§3.8).
   const session = await fetchRemoteSession(credentials.baseUrl, credentials.token)
-  // The space this device was last switched to (R1-6), but only while it is
-  // still open on the desktop: a saved space that has since been closed would
-  // make every call a 403, and the person would have no way back. Otherwise the
-  // desktop's visible space — the one they are looking at, and on a one-space
-  // desktop the only answer.
-  const space =
-    session.spaces.find((entry) => entry.id === credentials.space) ??
-    session.spaces.find((entry) => entry.visible) ??
-    session.spaces[0]
+  const space = chooseSpace(credentials.space, session.spaces)
   if (!space) {
     // The desktop is running with no space open — every `/rpc` call would be
     // refused, so the client says so once rather than per request.
