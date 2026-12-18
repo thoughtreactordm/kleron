@@ -144,12 +144,14 @@ export function modeSelected(): boolean {
 }
 
 /**
- * The only tools an agent sees before a mode is picked (spec D6): enough to
- * recommend and apply one. `kleron_change_settings` restricts itself to
- * `experience.mode` meanwhile.
+ * The only tools an agent sees before a mode is picked (spec D6 + WS64-4):
+ * enough to inspect settings, explain Kleron's features/modes, and apply a mode.
+ * `kleron_change_settings` restricts itself to `experience.mode` meanwhile.
  */
 export const PRE_MODE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'kleron_get_settings',
   'kleron_change_settings',
+  'kleron_help',
   'kleron_workspace_info'
 ])
 

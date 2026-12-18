@@ -322,7 +322,12 @@ describe('tool exposure', () => {
 
   it('gives a chat only the pre-mode tools before a mode is picked', () => {
     expect(exposed({ ...base, modeSelected: false })).toEqual(
-      new Set(['kleron_change_settings', 'kleron_workspace_info'])
+      new Set([
+        'kleron_get_settings',
+        'kleron_change_settings',
+        'kleron_help',
+        'kleron_workspace_info'
+      ])
     )
   })
 })

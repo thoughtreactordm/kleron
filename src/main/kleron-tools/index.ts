@@ -52,7 +52,8 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
-import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
+import { openProject, createProject, getSettings, changeSettings, workspaceInfo } from './workspace'
+import { kleronHelp } from './help'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
 import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
@@ -85,10 +86,12 @@ export const KLERON_TOOLS: KleronTool[] = [
   taskUpdate,
   proposePlan,
   reportProgress,
-  // General tools (always available — open/create project, change safe settings).
+  // General tools (always available — open/create project, inspect/change settings, help).
   openProject,
   createProject,
+  getSettings,
   changeSettings,
+  kleronHelp,
   workspaceInfo,
   // Domain tools.
   previewStatus,

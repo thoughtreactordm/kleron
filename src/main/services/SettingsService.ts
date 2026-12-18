@@ -14,7 +14,7 @@ import {
   restoreRedactedSecrets,
   SECRET_SETTING_KEYS,
   SETTINGS_DEFAULTS,
-  SETTINGS_METADATA,
+  validateSettingValue,
   type SettingsSchema,
   type StoredExperienceMode
 } from '@shared/settings'
@@ -117,38 +117,6 @@ function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
   writeSettingsFile(filePath, JSON.stringify(data, null, 2))
 }
 
-/** Validate a value against the metadata constraints for its key. Returns null if valid, error message if invalid. */
-function validateValue(key: keyof SettingsSchema, value: unknown): string | null {
-  const meta = SETTINGS_METADATA.find((m) => m.key === key)
-  if (!meta) return `${key}: unknown settings key`
-
-  if (meta.valueType === 'boolean' && typeof value !== 'boolean') {
-    return `${key}: expected boolean`
-  }
-  if (meta.valueType === 'number') {
-    if (typeof value !== 'number') return `${key}: expected number`
-    if (meta.min !== undefined && value < meta.min) return `${key}: must be >= ${meta.min}`
-    if (meta.max !== undefined && value > meta.max) return `${key}: must be <= ${meta.max}`
-  }
-  if (meta.valueType === 'string') {
-    if (typeof value !== 'string') return `${key}: expected string`
-    if (meta.enum && !meta.enum.includes(value)) {
-      return `${key}: must be one of ${meta.enum.join(', ')}`
-    }
-  }
-  if (meta.valueType === 'string[]') {
-    if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
-      return `${key}: expected string[]`
-    }
-  }
-  if (meta.valueType === 'record') {
-    if (typeof value !== 'object' || value === null) {
-      return `${key}: expected object`
-    }
-  }
-  return null
-}
-
 // ---------------------------------------------------------------------------
 // SettingsService
 // ---------------------------------------------------------------------------
@@ -245,7 +213,7 @@ export class SettingsService extends EventEmitter {
    * it is an explicit choice, and must outlive a mode switch.
    */
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
-    const error = validateValue(key, value)
+    const error = validateSettingValue(key, value)
     if (error) throw new Error(error)
 
     this.userOverrides[key] = value
@@ -421,7 +389,7 @@ export class SettingsService extends EventEmitter {
         continue
       }
 
-      const error = validateValue(schemaKey, val)
+      const error = validateSettingValue(schemaKey, val)
       if (error) {
         console.warn(
           `[SettingsService] migrate: ${storeKey} failed validation (${error}) — skipping`

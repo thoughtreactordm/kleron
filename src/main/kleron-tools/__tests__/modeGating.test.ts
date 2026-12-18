@@ -53,15 +53,19 @@ const tool = (name: string, gate: Gate = gateAlways): { name: string; gate: Gate
 })
 
 describe('exposesKleronTool', () => {
-  it('exposes only change_settings and workspace_info before a mode is picked', () => {
+  it('exposes only the pre-mode settings, help, and workspace tools before a mode is picked', () => {
     const g = gateInput({ modeSelected: false })
+    expect(exposesKleronTool(tool('kleron_get_settings'), g)).toBe(true)
     expect(exposesKleronTool(tool('kleron_change_settings'), g)).toBe(true)
+    expect(exposesKleronTool(tool('kleron_help'), g)).toBe(true)
     expect(exposesKleronTool(tool('kleron_workspace_info'), g)).toBe(true)
     for (const name of ['kleron_open_project', 'kleron_kanban_get_board', 'kleron_wiki_read']) {
       expect(exposesKleronTool(tool(name), g), name).toBe(false)
     }
     expect([...PRE_MODE_TOOL_NAMES].sort()).toEqual([
       'kleron_change_settings',
+      'kleron_get_settings',
+      'kleron_help',
       'kleron_workspace_info'
     ])
   })

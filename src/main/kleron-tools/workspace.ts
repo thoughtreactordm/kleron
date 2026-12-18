@@ -11,65 +11,34 @@ import { getWorkspace, getPmRoot, getActiveRepoPath } from '../services/projectS
 import { createGit } from '../git/gitService'
 import { isGitWorkTree, listWorktrees } from '../git/WorktreeService'
 import { KanbanService } from '../services/KanbanService'
-import { EXPERIENCE_MODE_COPY, MODE_ORDER, type SettingsSchema } from '../../shared/settings'
-import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from '../../shared/theme'
+import {
+  getSettingMeta,
+  getSettingsSection,
+  isAgentVisibleSetting,
+  isAgentWritableSetting,
+  isExperienceMode,
+  MODE_ORDER,
+  resolveDefault,
+  SETTINGS_METADATA,
+  SETTINGS_SECTIONS,
+  settingsTabBreadcrumb,
+  validateSettingValue,
+  type SettingsSchema
+} from '../../shared/settings'
 import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
 import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
-// ── General tools: open / create project, change settings ───────────────────
+// ── General tools: open / create project, inspect / change settings ──────────
 // Exposed to every chat (gateAlways) — not behind a domain feature toggle — so an
-// agent can help a user open or scaffold a project and tweak safe preferences
-// from chat, which is especially useful in the welcome / onboarding flow. Before a
-// mode is picked only change_settings (mode only) and workspace_info are
-// exposed; open/create project still refuse in case a stale catalog reaches them.
+// agent can help a user open or scaffold a project, inspect current settings, and
+// propose safe preference changes from chat (especially useful in onboarding).
+// Before a mode is picked only change_settings (mode only), get_settings, help,
+// and workspace_info are exposed; open/create project still refuse in case a
+// stale catalog reaches them.
 
-/** The curated, safe subset of settings keys an agent may change via chat. */
-const SAFE_SETTINGS_KEYS = [
-  'experience.mode',
-  'chat.defaultModel',
-  'appearance.colorMode',
-  'theme.name',
-  'theme.darkSurface',
-  'editor.fontSize',
-  'editor.fontFamily',
-  'editor.tabSize',
-  'editor.formatOnSave'
-] as const
-
-const safeSettingsShape = {
-  'experience.mode': z
-    .enum(MODE_ORDER as [string, ...string[]])
-    .optional()
-    .describe(
-      `Experience mode — how much of Kleron is switched on: ${MODE_ORDER.map((mode) => `"${mode}" (${EXPERIENCE_MODE_COPY[mode].description})`).join('; ')}`
-    ),
-  'chat.defaultModel': z
-    .string()
-    .optional()
-    .describe('Default chat model id (e.g. "claude-sonnet")'),
-  'appearance.colorMode': z
-    .enum(['system', 'light', 'dark'])
-    .optional()
-    .describe('Light, dark, or follow the operating system'),
-  'theme.name': z
-    .enum(BUILT_IN_THEMES.map((theme) => theme.id) as [string, ...string[]])
-    .optional()
-    .describe(
-      `Built-in theme: ${BUILT_IN_THEMES.map((theme) => `"${theme.id}" (${theme.description})`).join('; ')}`
-    ),
-  'theme.darkSurface': z
-    .enum(DARK_SURFACES as [DarkSurface, ...DarkSurface[]])
-    .optional()
-    .describe('How deep dark-mode backgrounds sit: "default", "dim" or "oled" (true black)'),
-  'editor.fontSize': z.number().optional().describe('Editor font size in px'),
-  'editor.fontFamily': z.string().optional().describe('Editor font family stack'),
-  'editor.tabSize': z.number().optional().describe('Editor tab width in spaces'),
-  'editor.formatOnSave': z.boolean().optional().describe('Format files on save')
-}
-
-/** Apply one curated setting; SettingsService.set validates type/range/enum and throws. */
+/** Apply one validated, write-gated setting; SettingsService.set persists and broadcasts. */
 function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {
   ;(settingsService.set as (k: keyof SettingsSchema, v: never) => void)(key, value as never)
 }
@@ -177,60 +146,233 @@ export const createProject = defineTool({
   }
 })
 
+export const getSettings = defineTool({
+  name: 'kleron_get_settings',
+  description:
+    'Inspect Kleron settings and their current resolved values, defaults, constraints, and ' +
+    'Settings tab breadcrumbs. Read-only (no approval required). Filter by keyword `query`, ' +
+    'Settings tab `group`, or exact `keys`. Secret keys (API keys, tokens) are completely hidden ' +
+    'and never returned. Security and permission-relaxing keys are returned with ' +
+    '`writableByAgent: false` so you can see their current state and guide the user to toggle ' +
+    'them manually in Settings.',
+  inputSchema: {
+    query: z
+      .string()
+      .optional()
+      .describe(
+        'Case-insensitive keyword search across setting key, label, description, and Settings tab.'
+      ),
+    group: z
+      .string()
+      .optional()
+      .describe(
+        `Filter by Settings tab id or label (${SETTINGS_SECTIONS.map((s) => s.id).join(', ')}).`
+      ),
+    keys: z
+      .array(z.string())
+      .optional()
+      .describe('Exact setting keys to inspect. Secret/hidden keys are never returned.')
+  },
+  gate: gateAlways,
+  async handler({ query, group, keys }) {
+    const mode = settingsService.getMode()
+    const allValues = settingsService.getAll()
+    const keySet = keys && keys.length > 0 ? new Set(keys) : null
+    const groupNeedle = group?.trim().toLowerCase() || ''
+    const tokens = query ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : []
+
+    const settings = SETTINGS_METADATA.filter((meta) => {
+      if (!isAgentVisibleSetting(meta)) return false
+      if (keySet) {
+        if (!keySet.has(meta.key)) return false
+      } else if (meta.hidden && meta.key !== 'experience.mode') {
+        return false
+      }
+
+      const section = getSettingsSection(meta.group)
+      if (groupNeedle) {
+        const groupMatches =
+          meta.group.toLowerCase() === groupNeedle || section.label.toLowerCase() === groupNeedle
+        if (!groupMatches) return false
+      }
+
+      if (tokens.length > 0) {
+        const haystack = [
+          meta.key,
+          meta.label,
+          meta.description,
+          meta.group,
+          section.label,
+          section.keywords ?? '',
+          meta.item ?? ''
+        ]
+          .join(' ')
+          .toLowerCase()
+        if (!tokens.every((token) => haystack.includes(token))) return false
+      }
+
+      return true
+    }).map((meta) => {
+      const enumValues = meta.key === 'experience.mode' ? [...MODE_ORDER] : meta.enum
+      return {
+        key: meta.key,
+        label: meta.label,
+        description: meta.description,
+        group: meta.group,
+        settingsTab: settingsTabBreadcrumb(meta),
+        value: allValues[meta.key],
+        default: resolveDefault(meta.key, mode),
+        valueType: meta.valueType,
+        ...(enumValues ? { enum: enumValues } : {}),
+        ...(meta.min !== undefined ? { min: meta.min } : {}),
+        ...(meta.max !== undefined ? { max: meta.max } : {}),
+        ...(meta.step !== undefined ? { step: meta.step } : {}),
+        ...(meta.unit ? { unit: meta.unit } : {}),
+        ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
+        writableByAgent: isAgentWritableSetting(meta)
+      }
+    })
+
+    const payload: Record<string, unknown> = {
+      mode,
+      count: settings.length,
+      settings
+    }
+    if (settings.length === 0) {
+      payload.availableGroups = SETTINGS_SECTIONS.map((s) => ({
+        id: s.id,
+        label: s.label,
+        category: s.category
+      }))
+    }
+    return textResult(JSON.stringify(payload))
+  }
+})
+
+interface RejectedSetting {
+  key: string
+  reason: string
+  settingsTab?: string
+}
+
 export const changeSettings = defineTool({
   name: 'kleron_change_settings',
   description:
-    'Change a curated, safe subset of Kleron settings. Only these keys are accepted — sensitive, ' +
-    'credential, and destructive settings cannot be changed through this tool. Pass only the keys ' +
-    'you want to change. Before an experience mode is picked, experience.mode is the only key ' +
-    `accepted. Requires user approval. Returns { applied }. Safe keys: ${SAFE_SETTINGS_KEYS.join(', ')}.`,
-  inputSchema: safeSettingsShape,
+    'Propose changes to safe Kleron settings (`writableByAgent: true` in `kleron_get_settings`). ' +
+    'Every write requires explicit user approval via an approval card. Secret keys are rejected ' +
+    'as unavailable; security, permission-relaxing, and destructive keys are strictly read-only ' +
+    'and rejected with the Settings tab where the user can change them manually. Before an ' +
+    'experience mode is picked, `experience.mode` is the only key accepted. Call ' +
+    '`kleron_get_settings` first when unsure of a key, type, enum, or bounds.',
+  inputSchema: {
+    changes: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'Map of setting key → new value (e.g. { "theme.name": "nord", "editor.fontSize": 14 }).'
+      ),
+    reason: z
+      .string()
+      .optional()
+      .describe(
+        'Brief user-facing explanation shown in the approval card for why these changes are proposed.'
+      )
+  },
   gate: gateAlways,
-  async handler(args, ctx) {
-    const changes = Object.entries(args).filter(([, v]) => v !== undefined) as [
-      keyof SettingsSchema,
-      unknown
-    ][]
-    if (changes.length === 0) {
+  async handler({ changes, reason }, ctx) {
+    const entries = Object.entries(changes)
+    if (entries.length === 0) {
       return textResult('No settings were provided to change.', true)
     }
+
     const preModeError = preModeSettingsError(
-      changes.map(([key]) => key),
+      entries.map(([key]) => key),
       modeSelected()
     )
     if (preModeError) return textResult(preModeError, true)
 
-    const summary = changes.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')
+    const proposed: [keyof SettingsSchema, unknown][] = []
+    const rejected: RejectedSetting[] = []
+
+    for (const [key, value] of entries) {
+      const meta = getSettingMeta(key)
+      if (!meta || !isAgentVisibleSetting(meta)) {
+        rejected.push({ key, reason: 'Unknown or unavailable setting key.' })
+        continue
+      }
+      if (!isAgentWritableSetting(meta)) {
+        const settingsTab = settingsTabBreadcrumb(meta)
+        rejected.push({
+          key,
+          settingsTab,
+          reason: `${meta.label} (${key}) is read-only for agents for security or safety reasons. Guide the user to change it manually in ${settingsTab}.`
+        })
+        continue
+      }
+      if (key === 'experience.mode' && !isExperienceMode(value)) {
+        rejected.push({
+          key,
+          reason: `experience.mode: must be one of ${MODE_ORDER.join(', ')}`
+        })
+        continue
+      }
+      const validationError = validateSettingValue(meta.key, value)
+      if (validationError) {
+        rejected.push({ key, reason: validationError })
+        continue
+      }
+      proposed.push([meta.key, value])
+    }
+
+    if (proposed.length === 0) {
+      return textResult(JSON.stringify({ applied: {}, rejected }), true)
+    }
+
+    const trimmedReason = reason?.trim()
+    const summary = proposed
+      .map(([k, v]) => {
+        const label = getSettingMeta(k)?.label
+        return label ? `${label} (${k}) → ${JSON.stringify(v)}` : `${k} → ${JSON.stringify(v)}`
+      })
+      .join(', ')
+    const reasonSuffix = trimmedReason ? ` Reason: ${trimmedReason}` : ''
     const gate = await gateOr(
       ctx,
       'kleron_change_settings',
-      { changes: Object.fromEntries(changes) },
-      `Agent wants to change settings: ${summary}`
+      {
+        changes: Object.fromEntries(proposed),
+        ...(trimmedReason ? { reason: trimmedReason } : {})
+      },
+      `Agent wants to change settings: ${summary}.${reasonSuffix}`
     )
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('change the settings', gate.message)
 
     const applied: Record<string, unknown> = {}
     try {
-      for (const [key, value] of changes) {
+      for (const [key, value] of proposed) {
         applySafeSetting(key, value)
         applied[key] = value
       }
     } catch (err) {
       // Surface a partial apply honestly: report what landed plus the failure.
-      return textResult(JSON.stringify({ applied, error: errMessage(err) }), true)
-    }
-    if ('experience.mode' in applied) {
       return textResult(
         JSON.stringify({
           applied,
-          note:
-            'Kleron now shows the tools for this mode from the next message on. If a tool you ' +
-            'need is still missing, ask the user to start a new chat.'
-        })
+          ...(rejected.length > 0 ? { rejected } : {}),
+          error: errMessage(err)
+        }),
+        true
       )
     }
-    return textResult(JSON.stringify({ applied }))
+
+    const payload: Record<string, unknown> = { applied }
+    if (rejected.length > 0) payload.rejected = rejected
+    if ('experience.mode' in applied) {
+      payload.note =
+        'Kleron now shows the tools for this mode from the next message on. If a tool you ' +
+        'need is still missing, ask the user to start a new chat.'
+    }
+    return textResult(JSON.stringify(payload))
   }
 })
 

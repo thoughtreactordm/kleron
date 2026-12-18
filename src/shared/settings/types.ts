@@ -1006,6 +1006,20 @@ export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'r
  */
 export type SettingUiControl = 'slider' | 'segmented' | 'select' | 'input'
 
+/**
+ * How an AI agent may interact with this setting via `kleron_get_settings` and
+ * `kleron_change_settings` (WS64-4 / Q8–Q9):
+ * - `'hidden'` — API keys, provider tokens, credentials, and secret endpoints;
+ *   never returned by `kleron_get_settings` and never writable.
+ * - `'read'` — security, permission-relaxing, external-endpoint, process-spawning,
+ *   destructive, or internal-state settings; readable (with `writableByAgent: false`
+ *   and a Settings tab breadcrumb) so the agent can guide the user, but rejected on write.
+ * - `'write-gated'` — safe UX, theme, editor, layout, model-preference, and
+ *   experience-mode keys; writable via `kleron_change_settings`, always routed
+ *   through the user approval card (`gateOr`).
+ */
+export type SettingAgentAccess = 'hidden' | 'read' | 'write-gated'
+
 export interface SettingMetadata {
   key: keyof SettingsSchema
   /** Short name shown on the settings control and matched by settings search. */
@@ -1014,6 +1028,12 @@ export interface SettingMetadata {
   default: SettingsSchema[keyof SettingsSchema]
   description: string
   group: SettingsGroup
+  /**
+   * Explicit agent access classification for `kleron_get_settings` and
+   * `kleron_change_settings`. Every key declares this explicitly so new
+   * settings cannot silently become writable by agents.
+   */
+  agentAccess: SettingAgentAccess
   /**
    * Internal state with no control on the Settings screen (toolbar toggles,
    * saved layouts, resize widths). Excluded from settings search.
