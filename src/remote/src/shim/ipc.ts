@@ -22,6 +22,12 @@ import type { RemoteConnectionStatus } from './types'
 export interface RemoteIpcConfig {
   baseUrl: string
   token: string
+  /**
+   * The space every request is addressed to (§3.8). The desktop refuses a
+   * request that names none, so this is not optional: the client picks one
+   * from `/session` before it builds the bridge.
+   */
+  space: string
   onStatus(status: RemoteConnectionStatus): void
   /** Called once if the gateway says this device is no longer paired. */
   onUnpaired?(): void
@@ -65,6 +71,26 @@ export interface RemoteIpc extends IpcRendererLike {
   subscriptionCount(): number
 }
 
+/**
+ * Read `/session` without a bridge.
+ *
+ * The bootstrap, and the one route that names no space: every `/rpc` call must
+ * address a space (§3.8), so a client holding only a token has nowhere to start
+ * until it has read which spaces are open. `createRemoteIpc().session()` is
+ * this same call, for a client that already has a bridge.
+ */
+export async function fetchRemoteSession(
+  baseUrl: string,
+  token: string,
+  doFetch: typeof fetch = globalThis.fetch
+): Promise<RemoteSessionInfo> {
+  const res = await doFetch(`${baseUrl}/session`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!res.ok) throw new Error(`Could not read the desktop's details: HTTP ${res.status}`)
+  return (await res.json()) as RemoteSessionInfo
+}
+
 export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
   const doFetch = config.fetch ?? globalThis.fetch
   const stream = new RemoteEventStream(config)
@@ -104,7 +130,8 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.token}`
+        Authorization: `Bearer ${config.token}`,
+        'X-Kleron-Space': config.space
       },
       body: JSON.stringify({ kind, channel, args })
     })
@@ -120,13 +147,7 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
   }
 
   return {
-    session: async () => {
-      const res = await doFetch(`${config.baseUrl}/session`, {
-        headers: { Authorization: `Bearer ${config.token}` }
-      })
-      if (!res.ok) throw new Error(`Could not read the desktop's details: HTTP ${res.status}`)
-      return (await res.json()) as RemoteSessionInfo
-    },
+    session: () => fetchRemoteSession(config.baseUrl, config.token, doFetch),
 
     invoke: (channel, ...args) => {
       // Setting a *fresh* session's mode to the one main has already pinned for

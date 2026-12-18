@@ -29,12 +29,14 @@ import type {
   RemoteRpcRequest,
   RemoteRpcResponse,
   RemoteScope,
-  RemoteSessionInfo
+  RemoteSessionInfo,
+  RemoteSpaceInfo
 } from '@shared/remote/types'
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '@shared/ipc/contract'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
 import { SETTINGS_METADATA } from '@shared/settings/metadata'
 import { isAgentBrand } from '@shared/adapters/types'
+import { isForSpace } from '@shared/spaces'
 import { RemoteDeviceStore, toSummary } from './devices'
 import { appendRemoteAudit } from './audit'
 import { applyRemoteEventPolicy, applyRemoteResultPolicy } from './policy'
@@ -111,7 +113,10 @@ function applyCors(req: IncomingMessage, res: ServerResponse, allowDevOrigin: bo
   res.setHeader('Access-Control-Allow-Origin', origin)
   // More than one origin can be allowed, so caches must key on which one asked.
   res.setHeader('Vary', 'Origin')
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Last-Event-ID')
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    `Authorization, Content-Type, Last-Event-ID, ${SPACE_HEADER_NAME}`
+  )
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
   res.setHeader('Access-Control-Max-Age', '600')
 }
@@ -120,9 +125,24 @@ function rlog(event: string, data?: Record<string, unknown>): void {
   console.info(`[remote] ${event}`, data ?? {})
 }
 
+/**
+ * The space a request is addressed to (§3.8). A header rather than an argument
+ * so the preload domain modules the client reuses stay untouched (§3.3) — they
+ * know nothing about spaces, and should not have to.
+ */
+const SPACE_HEADER = 'x-kleron-space'
+/**
+ * The same header as the client writes it. It has to be advertised in the
+ * preflight: the shell is a different origin to the gateway (D9), so a header
+ * missing from `Access-Control-Allow-Headers` is a blocked request, not a 403.
+ */
+const SPACE_HEADER_NAME = 'X-Kleron-Space'
+
 interface Subscriber {
   deviceId: string
   res: ServerResponse
+  /** The space this stream is for (§3.8); tagged frames for others are dropped. */
+  space: string
 }
 
 /**
@@ -141,8 +161,21 @@ export interface RemoteHost {
   send(channel: IpcSendChannel, args: unknown[]): void
   /** Tap `broadcast()`. Returns the untap. */
   subscribe(listener: (channel: string, args: unknown[]) => void): () => void
-  /** Absolute directories a remote-started session may run in (D13). */
-  roots(): string[]
+  /**
+   * Absolute directories a remote-started session may run in, in `spaceId`
+   * (D13, narrowed by §3.8).
+   *
+   * One space's roots, not every live root: a phone addressing space A has no
+   * business starting a session in space B's folders, and before R1-5 it could.
+   */
+  roots(spaceId: string): string[]
+  /** Is this space live in main? A request naming any other is refused. */
+  isSpaceLive(spaceId: string): boolean
+  /**
+   * Run `fn` with main resolving the workspace, PM root, active repo and roots
+   * against `spaceId` rather than the desktop's visible space (§3.8).
+   */
+  runInSpace<T>(spaceId: string, fn: () => T): T
   /**
    * The isolation worktree a conversation is bound to, or null.
    *
@@ -159,6 +192,7 @@ export interface RemoteHost {
     appVersion: string
     projectName: string | null
     windowOpen: boolean
+    spaces: RemoteSpaceInfo[]
   }
 }
 
@@ -467,15 +501,36 @@ export class RemoteGateway {
     return this.host.worktreeFor(conversationId)
   }
 
+  /**
+   * The space a request names, or a refusal fit to send back.
+   *
+   * Never falls back to the visible space: serving a request quietly from
+   * whatever the desktop happens to be showing is how a phone ends up writing
+   * to the wrong project, and the two refusals are told apart so a stale picker
+   * (space closed) reads differently from a client that never sent the header.
+   */
+  private requestSpace(req: IncomingMessage): { space: string } | { error: string } {
+    const header = req.headers[SPACE_HEADER]
+    const raw = Array.isArray(header) ? header[0] : header
+    const space = typeof raw === 'string' ? raw.trim() : ''
+    if (!space) return { error: 'This request named no space' }
+    if (!this.host.isSpaceLive(space)) {
+      return { error: `That space is not open on the desktop (${space})` }
+    }
+    return { space }
+  }
+
   private guardContext(
+    space: string,
     knownSessionIds: readonly string[] = [],
     conversationWorktree: string | null = null
   ): RemoteGuardContext {
     return {
       // D13: a remote session runs in the project open on the desktop, and
       // nowhere else. Live roots cover a multi-folder workspace; a worktree
-      // outside them is refused, which is the conservative direction.
-      allowedRoots: this.host.roots(),
+      // outside them is refused, which is the conservative direction. §3.8
+      // narrows this further to the roots of the space the request names.
+      allowedRoots: this.host.roots(space),
       knownSessionIds,
       conversationWorktree,
       pendingRequest: (conversationId, requestId) =>
@@ -486,6 +541,11 @@ export class RemoteGateway {
   }
 
   private writeFrame(sub: Subscriber, frame: RemoteEventFrame): void {
+    // Filtered here rather than in `fanOut` so a resume is filtered too: the
+    // replay ring is one ring for the whole gateway, and a phone that dozed
+    // must not wake to another space's frames. An untagged frame is for
+    // everyone, which is what `isForSpace` says of a missing tag.
+    if (!isForSpace(frame.args[0] as { spaceIds?: string[] } | undefined, sub.space)) return
     try {
       sub.res.write(`id: ${frame.epoch}:${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
     } catch {
@@ -622,6 +682,15 @@ export class RemoteGateway {
   }
 
   private handleEvents(req: IncomingMessage, res: ServerResponse, device: RemoteDevice): void {
+    // Same rule as /rpc: a stream that named no space, or a space that is not
+    // live, is refused rather than served from the visible one. Switching space
+    // on the phone reopens the stream (R1-6).
+    const addressed = this.requestSpace(req)
+    if ('error' in addressed) {
+      this.json(res, 403, { error: addressed.error })
+      return
+    }
+
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
@@ -631,7 +700,7 @@ export class RemoteGateway {
     })
     res.write(': connected\n\n')
 
-    const sub: Subscriber = { deviceId: device.id, res }
+    const sub: Subscriber = { deviceId: device.id, res, space: addressed.space }
     this.subscribers.add(sub)
 
     // A phone that dozed reconnects on a new socket and asks to resume. The
@@ -703,6 +772,18 @@ export class RemoteGateway {
       return
     }
 
+    const addressed = this.requestSpace(req)
+    if ('error' in addressed) {
+      console.warn('[remote] request refused for its space', {
+        channel,
+        reason: addressed.error
+      })
+      appendRemoteAudit({ deviceId: device.id, action: 'refused:space', target: channel })
+      this.reply(res, 403, { ok: false, error: addressed.error, code: 'forbidden' })
+      return
+    }
+    const { space } = addressed
+
     appendRemoteAudit({ deviceId: device.id, action: kind, target: channel })
 
     // What a device may pass, not just which channel it may call (review B2/B3).
@@ -711,9 +792,11 @@ export class RemoteGateway {
     let safeArgs: unknown[]
     try {
       const start = channel === 'claudeStream:start'
-      const known = start ? await this.sessionIdsForStart(callArgs) : []
+      const known = start
+        ? await this.host.runInSpace(space, () => this.sessionIdsForStart(callArgs))
+        : []
       const worktree = start ? this.worktreeForStart(callArgs) : null
-      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(known, worktree))
+      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, known, worktree))
     } catch (err) {
       if (!(err instanceof RemoteGuardError)) throw err
       console.warn('[remote] arguments refused', { channel, error: err.message })
@@ -724,11 +807,16 @@ export class RemoteGateway {
 
     try {
       if (kind === 'send') {
-        this.host.send(channel as IpcSendChannel, safeArgs)
+        this.host.runInSpace(space, () => this.host.send(channel as IpcSendChannel, safeArgs))
         this.reply(res, 200, { ok: true, result: null })
         return
       }
-      const result = await this.host.invoke(channel as IpcInvokeChannel, safeArgs)
+      // Inside the space for the whole await: AsyncLocalStorage follows the
+      // async resources a handler creates, so everything the handler reaches
+      // resolves against this request's space rather than the visible one.
+      const result = await this.host.runInSpace(space, () =>
+        this.host.invoke(channel as IpcInvokeChannel, safeArgs)
+      )
       // Only now: a decision that threw on the way to the CLI has to stay
       // answerable, so the phone can retry it (review).
       if (channel === 'claudeStream:respondToPermission') this.retireDecision(safeArgs)

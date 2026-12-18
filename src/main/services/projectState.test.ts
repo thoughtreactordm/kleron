@@ -25,6 +25,8 @@ import {
   getLiveRoots,
   getVisibleSpaceId,
   getSpaceWorkspace,
+  getSpaceRoots,
+  runInSpace,
   listLiveSpaces,
   pmRootOfLiveRoot,
   spaceIdForPmRoot,
@@ -593,5 +595,81 @@ describe('space tags and PM roots for background work (WS35-10)', () => {
     } finally {
       Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
     }
+  })
+})
+
+describe('runInSpace — a request resolves against its own space (§3.8)', () => {
+  const A = path.resolve('/work/a')
+  const B = path.resolve('/work/b')
+
+  function open(id: string, folder: string): void {
+    openSpace(id, 'project', buildSingleFolderWorkspace(folder)!)
+  }
+
+  it('resolves the named space, visible or not', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    expect(getPmRoot()).toBe(A)
+    runInSpace('b', () => {
+      expect(getPmRoot()).toBe(B)
+      expect(getWorkspaceRoots()).toEqual([B])
+      expect(getActiveRepoPath()).toBe(B)
+      expect(getWorkspace()?.folders[0]?.path).toBe(B)
+    })
+  })
+
+  it('never moves the visible space', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    runInSpace('b', () => expect(getPmRoot()).toBe(B))
+    // The desktop's own screen is untouched: this is the whole reason a phone
+    // may not call space:show.
+    expect(getVisibleSpaceId()).toBe('a')
+    expect(getPmRoot()).toBe(A)
+  })
+
+  it('leaves the desktop resolving the visible space after a request in another', async () => {
+    // The singleton-capture risk §3.8 names: AsyncLocalStorage follows async
+    // resources, so work started inside a request could otherwise carry that
+    // request's space into a later desktop call.
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    let inside: string | null = null
+    await runInSpace('b', async () => {
+      await Promise.resolve()
+      inside = getPmRoot()
+    })
+    expect(inside).toBe(B)
+    expect(getPmRoot()).toBe(A)
+  })
+
+  it('resolves nothing for a space that is not live, rather than the visible one', () => {
+    open('a', A)
+    showSpace('a')
+    runInSpace('gone', () => {
+      expect(getPmRoot()).toBeNull()
+      expect(getWorkspaceRoots()).toEqual([])
+    })
+  })
+
+  it('takes the innermost space when nested', () => {
+    open('a', A)
+    open('b', B)
+    runInSpace('a', () => {
+      runInSpace('b', () => expect(getPmRoot()).toBe(B))
+      expect(getPmRoot()).toBe(A)
+    })
+  })
+
+  it('getSpaceRoots reads a space without entering it', () => {
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    expect(getSpaceRoots('b')).toEqual([B])
+    expect(getSpaceRoots('gone')).toEqual([])
+    expect(getPmRoot()).toBe(A)
   })
 })

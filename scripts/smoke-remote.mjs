@@ -46,6 +46,11 @@ let pushFrame = null
 /** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
 const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
 
+/** The visible space the stub reports, and the one every call must name (§3.8). */
+const SPACE = 'space-smoke'
+/** The space header on every `/rpc` and `/events` the client made. */
+const spacesNamed = new Set()
+
 const NOW = Date.now()
 const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
 /** The thread as the desktop's database holds it — appended to on a send. */
@@ -247,7 +252,7 @@ function corsFor(req) {
   return {
     'Access-Control-Allow-Origin': origin,
     Vary: 'Origin',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Last-Event-ID',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Last-Event-ID, X-Kleron-Space',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Max-Age': '600'
   }
@@ -268,7 +273,13 @@ const gateway = createServer(async (req, res) => {
         desktopName: 'Kleron',
         appVersion: '0.0.0-smoke',
         projectName: 'kleron',
-        windowOpen: true
+        windowOpen: true,
+        // The client has to pick a space before it can call anything (§3.8).
+        // Two, so "the visible one" is a choice rather than the only answer.
+        spaces: [
+          { id: 'space-hidden', name: 'Docs', visible: false },
+          { id: SPACE, name: 'kleron', visible: true }
+        ]
       })
     )
   }
@@ -279,6 +290,7 @@ const gateway = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/events') {
+    spacesNamed.add(req.headers['x-kleron-space'] ?? null)
     res.writeHead(200, { 'Content-Type': 'text/event-stream', ...cors })
     res.write(': connected\n\n')
     pushFrame = (frame) => res.write(`id: ${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
@@ -292,6 +304,7 @@ const gateway = createServer(async (req, res) => {
       req.on('end', () => done(JSON.parse(text)))
     })
     calls.push(`${body.kind}:${body.channel}`)
+    spacesNamed.add(req.headers['x-kleron-space'] ?? null)
     if (body.channel === 'claudeStream:start') starts.push(body.args[0] ?? {})
     if (REFUSED.has(body.channel)) {
       res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
@@ -491,6 +504,12 @@ try {
   })
 
   check('the device scope reached the client', calls.includes('session'), `scope ${SCOPE}`)
+
+  check(
+    "every call named the desktop's visible space",
+    spacesNamed.size === 1 && spacesNamed.has(SPACE),
+    [...spacesNamed].map((space) => space ?? 'none').join(', ')
+  )
 
   check(
     'every call was cross-origin, so CORS was really exercised',

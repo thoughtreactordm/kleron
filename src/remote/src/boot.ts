@@ -9,12 +9,17 @@
  */
 import type { KleronApi } from '../../preload'
 import { configureRemoteIpc, watchRemoteConnection } from './shim/electron'
-import type { RemoteIpc } from './shim/ipc'
+import { fetchRemoteSession, type RemoteIpc } from './shim/ipc'
+import type { RemoteSessionInfo } from '@shared/remote/types'
 import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
 
 export interface RemoteBootResult {
   api: KleronApi
   ipc: RemoteIpc
+  /** What the desktop said at boot, including the spaces it has open (§3.8). */
+  session: RemoteSessionInfo
+  /** The space this bridge addresses. Every `/rpc` call names it. */
+  space: string
 }
 
 /**
@@ -29,7 +34,19 @@ export async function bootRemoteBridge(
   onUnpaired: () => void = () => {}
 ): Promise<RemoteBootResult> {
   watchRemoteConnection(onStatus, onUnpaired)
-  const ipc = configureRemoteIpc(credentials)
+
+  // `/session` is the one route that names no space, so it is where a client
+  // holding only a token finds one (§3.8). The desktop's visible space is the
+  // default: it is the one the person is looking at, and on a one-space desktop
+  // it is the only answer. A picker comes at R1-6.
+  const session = await fetchRemoteSession(credentials.baseUrl, credentials.token)
+  const space = session.spaces.find((entry) => entry.visible) ?? session.spaces[0]
+  if (!space) {
+    // The desktop is running with no space open — every `/rpc` call would be
+    // refused, so the client says so once rather than per request.
+    throw new Error('No space is open on the desktop. Open one there, then try again.')
+  }
+  const ipc = configureRemoteIpc({ ...credentials, space: space.id })
 
   // Imported for its side effect: it assembles `window.api` from the same
   // domain modules the desktop preload uses, unchanged. Nothing is re-exported
@@ -45,5 +62,5 @@ export async function bootRemoteBridge(
   }
 
   ipc.connect()
-  return { api, ipc }
+  return { api, ipc, session, space: space.id }
 }

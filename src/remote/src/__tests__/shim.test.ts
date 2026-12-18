@@ -16,6 +16,7 @@ import { pairDevice } from '../shim/credentials'
 import type { RemoteConnectionStatus } from '../shim/types'
 
 const BASE = 'https://desktop.example.ts.net'
+const SPACE = 'space-a'
 const TOKEN = 'test-token'
 
 /** Requests the fake gateway was sent, newest last. */
@@ -62,6 +63,7 @@ function makeIpc(
   return createRemoteIpc({
     baseUrl: BASE,
     token: TOKEN,
+    space: SPACE,
     onStatus: (status) => statuses.push({ ...status }),
     fetch: fakeGateway(rpcReply)
   })
@@ -94,6 +96,15 @@ describe('invoke', () => {
       args: []
     })
     expect((call.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('names the space it is addressing, which the desktop refuses a call without', async () => {
+    // §3.8: the desktop resolves the request against this space rather than
+    // whichever one happens to be visible, so a call that forgot the header is
+    // a 403 on the desktop — not a call served from the wrong workspace.
+    const ipc = makeIpc()
+    await ipc.invoke('chat:listConversations')
+    expect((sent[0].init.headers as Record<string, string>)['X-Kleron-Space']).toBe(SPACE)
   })
 
   it('rejects a refusal as RemoteRefused, carrying the channel', async () => {
@@ -207,6 +218,15 @@ describe('the event stream', () => {
     await vi.waitFor(() => expect(statuses.at(-1)?.state).toBe('live'))
     return ipc
   }
+
+  it('names its space when it opens the stream', async () => {
+    // The stream is space-scoped too (§3.8): the desktop drops frames tagged
+    // for another space rather than leaking them to this device.
+    const ipc = await connected()
+    const open = sent.find((call) => call.url.endsWith('/events'))
+    expect((open?.init.headers as Record<string, string>)['X-Kleron-Space']).toBe(SPACE)
+    ipc.disconnect()
+  })
 
   it('delivers a frame to every listener on its channel', async () => {
     const ipc = await connected()
@@ -337,6 +357,7 @@ describe('the event stream', () => {
     const ipc = createRemoteIpc({
       baseUrl: BASE,
       token: TOKEN,
+      space: SPACE,
       onStatus: (status) => statuses.push({ ...status }),
       onUnpaired: unpaired,
       fetch: (() => Promise.resolve(jsonResponse(401, { error: 'Not paired' }))) as typeof fetch

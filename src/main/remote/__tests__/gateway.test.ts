@@ -44,6 +44,14 @@ let emit: (channel: string, args: unknown[]) => void
 let invokeResult: (channel: string) => unknown
 /** Conversation → its isolation worktree, as the desktop's records hold it. */
 let worktrees: Map<string, string>
+/** Live space id → that space's roots (§3.8). */
+let spaceRoots: Map<string, string[]>
+/** The space every request names unless a test says otherwise. */
+const SPACE = 'space-a'
+const OTHER_SPACE = 'space-b'
+const OTHER_PROJECT = '/home/dev/other-project'
+/** Which space each `runInSpace` ran in, in order. */
+let ranIn: string[]
 
 function makeHost(): RemoteHost {
   return {
@@ -58,13 +66,22 @@ function makeHost(): RemoteHost {
         emit = () => {}
       }
     },
-    roots: () => [PROJECT],
+    roots: (spaceId) => spaceRoots.get(spaceId) ?? [],
+    isSpaceLive: (spaceId) => spaceRoots.has(spaceId),
+    runInSpace: (spaceId, fn) => {
+      ranIn.push(spaceId)
+      return fn()
+    },
     worktreeFor: (conversationId) => worktrees.get(conversationId) ?? null,
     describe: () => ({
       desktopName: 'Kleron',
       appVersion: '0.0.0-test',
       projectName: 'project',
-      windowOpen: true
+      windowOpen: true,
+      spaces: [
+        { id: SPACE, name: 'Project', visible: true },
+        { id: OTHER_SPACE, name: 'Other', visible: false }
+      ]
     })
   }
 }
@@ -74,6 +91,11 @@ beforeEach(async () => {
   calls = { invoke: [], send: [] }
   invokeResult = () => null
   worktrees = new Map()
+  spaceRoots = new Map([
+    [SPACE, [PROJECT]],
+    [OTHER_SPACE, [OTHER_PROJECT]]
+  ])
+  ranIn = []
   emit = () => {}
   devices = new RemoteDeviceStore(join(dir, 'devices.json'))
   // `true` is the dev build: `index.ts` passes `!app.isPackaged`. The packaged
@@ -174,18 +196,30 @@ async function pair(scope: 'read' | 'control' = 'control'): Promise<string> {
   return body.token
 }
 
+/**
+ * A device's headers. Every request names its space (§3.8); `space: null` is a
+ * client that sent no header at all, which the gateway refuses.
+ */
+function auth(token: string, space: string | null = SPACE): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(space === null ? {} : { 'X-Kleron-Space': space })
+  }
+}
+
 async function rpc(
   token: string,
   channel: string,
   args: unknown[] = [],
-  kind: 'invoke' | 'send' = 'invoke'
+  kind: 'invoke' | 'send' = 'invoke',
+  space: string | null = SPACE
 ): Promise<{
   status: number
   body: { ok?: boolean; error?: string; code?: string; result?: unknown }
 }> {
   const res = await fetch(url('/rpc'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', ...auth(token, space) },
     body: JSON.stringify({ kind, channel, args })
   })
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
@@ -376,6 +410,23 @@ describe('cross-origin access', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(CAPACITOR)
     expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain(
       'authorization'
+    )
+  })
+
+  it('advertises the space header, without which the real call is never sent', async () => {
+    // The shell is a different origin to the gateway (D9) and every `/rpc`
+    // call names a space (§3.8), so a header left out of the preflight answer
+    // is a request the browser blocks — which looks nothing like a 403.
+    const res = await fetch(url('/rpc'), {
+      method: 'OPTIONS',
+      headers: {
+        Origin: CAPACITOR,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization, content-type, x-kleron-space'
+      }
+    })
+    expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain(
+      'x-kleron-space'
     )
   })
 
@@ -834,7 +885,7 @@ describe('permission decisions', () => {
 describe('the event stream', () => {
   it('forwards an allowed channel and withholds a denied one', async () => {
     const token = await pair('read')
-    const res = await fetch(url('/events'), { headers: { Authorization: `Bearer ${token}` } })
+    const res = await fetch(url('/events'), { headers: auth(token) })
     const frames = readFrames(res, 1)
     // Both are emitted; only one may travel.
     emit('terminal:data', [{ id: 't1', data: 'secret' }])
@@ -844,7 +895,7 @@ describe('the event stream', () => {
 
   it('overlays settings:changed on the way out', async () => {
     const token = await pair('read')
-    const res = await fetch(url('/events'), { headers: { Authorization: `Bearer ${token}` } })
+    const res = await fetch(url('/events'), { headers: auth(token) })
     const frames = readFrames(res, 1)
     emit('settings:changed', [
       {
@@ -866,7 +917,7 @@ describe('the event stream', () => {
     // is no subscriber for the device, so a buffer filled at write time holds
     // nothing to replay (review S2).
     const token = await pair('read')
-    const first = await fetch(url('/events'), { headers: { Authorization: `Bearer ${token}` } })
+    const first = await fetch(url('/events'), { headers: auth(token) })
     emit('kanban:changed', [{ n: 1 }])
     const [seen] = await readFrames(first, 1)
     expect(seen.args[0]).toEqual({ n: 1 })
@@ -880,10 +931,7 @@ describe('the event stream', () => {
     emit('kanban:changed', [{ n: 3 }])
 
     const resumed = await fetch(url('/events'), {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Last-Event-ID': `${seen.epoch}:${seen.seq}`
-      }
+      headers: { ...auth(token), 'Last-Event-ID': `${seen.epoch}:${seen.seq}` }
     })
     const replayed = await readFrames(resumed, 2)
     expect(replayed.map((f) => f.args[0])).toEqual([{ n: 2 }, { n: 3 }])
@@ -898,21 +946,14 @@ describe('the event stream', () => {
     emit('kanban:changed', [{ n: 1 }])
     emit('kanban:changed', [{ n: 2 }])
 
-    const resumed = rawStream(
-      '/events',
-      {
-        Authorization: `Bearer ${token}`,
-        'Last-Event-ID': 'deadbeef:812'
-      },
-      2
-    )
+    const resumed = rawStream('/events', { ...auth(token), 'Last-Event-ID': 'deadbeef:812' }, 2)
     const replayed = await resumed.frames
     expect(replayed.map((f) => f.args[0])).toEqual([{ n: 1 }, { n: 2 }])
   })
 
   it('stamps every frame with one epoch, and puts it in the id line', async () => {
     const token = await pair('read')
-    const stream = rawStream('/events', { Authorization: `Bearer ${token}` }, 2)
+    const stream = rawStream('/events', auth(token), 2)
     // The socket has to be registered before the frames go out; nothing is
     // replayed here because this stream sends no Last-Event-ID.
     await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(1))
@@ -926,9 +967,9 @@ describe('the event stream', () => {
 
   it('gives each frame one id, however many sockets a device holds', async () => {
     const token = await pair('read')
-    const auth = { Authorization: `Bearer ${token}` }
-    const a = rawStream('/events', auth, 1)
-    const b = rawStream('/events', auth, 1)
+    const headers = auth(token)
+    const a = rawStream('/events', headers, 1)
+    const b = rawStream('/events', headers, 1)
     // Both sockets have to be registered before the frame goes out.
     await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(2))
     emit('kanban:changed', [{ n: 1 }])
@@ -937,19 +978,114 @@ describe('the event stream', () => {
 
     // And the ring holds it once, however many sockets it was written to, so a
     // resume replays exactly one frame.
-    const resumed = rawStream('/events', { ...auth, 'Last-Event-ID': `${onA.epoch}:0` }, 2)
+    const resumed = rawStream('/events', { ...headers, 'Last-Event-ID': `${onA.epoch}:0` }, 2)
     const replayed = await resumed.frames
     expect(replayed.map((f) => f.seq)).toEqual([onA.seq])
   })
 
   it('closes a device stream when it is disconnected', async () => {
     const token = await pair('read')
-    const res = await fetch(url('/events'), { headers: { Authorization: `Bearer ${token}` } })
+    const res = await fetch(url('/events'), { headers: auth(token) })
     const deviceId = devices.list()[0].id
     expect(gateway.connectedDeviceIds()).toContain(deviceId)
     gateway.disconnectDevice(deviceId)
     // The body ends rather than hanging.
     expect(await res.text()).toContain('connected')
     expect(gateway.connectedDeviceIds()).not.toContain(deviceId)
+  })
+})
+
+describe('the space a request names (§3.8)', () => {
+  it('refuses a request that named no space, distinguishably from a stale one', async () => {
+    const token = await pair('read')
+    const none = await rpc(token, 'chat:listConversations', [], 'invoke', null)
+    expect(none.status).toBe(403)
+    expect(none.body.error).toMatch(/named no space/)
+
+    const gone = await rpc(token, 'chat:listConversations', [], 'invoke', 'space-closed')
+    expect(gone.status).toBe(403)
+    expect(gone.body.error).toMatch(/not open on the desktop/)
+    // A stale picker and a client that never sent the header are different
+    // problems, and the phone can only say which if the gateway does.
+    expect(gone.body.error).not.toBe(none.body.error)
+
+    // Neither reached the desktop: a refused space must not be served from the
+    // visible one, which is the whole point of the gate.
+    expect(calls.invoke).toHaveLength(0)
+  })
+
+  it('runs the handler inside the space the request named', async () => {
+    const token = await pair('read')
+    await rpc(token, 'chat:listConversations', [], 'invoke', OTHER_SPACE)
+    expect(ranIn).toEqual([OTHER_SPACE])
+  })
+
+  it('serves two devices in different spaces, each its own', async () => {
+    const a = await pair('read')
+    const b = await pair('read')
+    const [first, second] = await Promise.all([
+      rpc(a, 'chat:listConversations', [], 'invoke', SPACE),
+      rpc(b, 'chat:listConversations', [], 'invoke', OTHER_SPACE)
+    ])
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    // Concurrent, and neither borrowed the other's space.
+    expect([...ranIn].sort()).toEqual([SPACE, OTHER_SPACE].sort())
+  })
+
+  it('confines a started session to that space’s roots, not every live root', async () => {
+    const token = await pair()
+    worktrees.set('c1', `${OTHER_PROJECT}/.claude/worktrees/wt-1`)
+    invokeResult = (channel) => (channel === 'chat:getConversation' ? { sessionIds: {} } : null)
+    // The worktree is real and live — in the other space. Before §3.8 the
+    // guard's allowed roots were every live root, so space A's phone could
+    // start a session in space B's worktree.
+    const refused = await rpc(
+      token,
+      'claudeStream:start',
+      [{ conversationId: 'c1', prompt: 'hi', cwd: '' }],
+      'invoke',
+      SPACE
+    )
+    expect(refused.status).toBe(403)
+    expect(calls.invoke.some((c) => c.channel === 'claudeStream:start')).toBe(false)
+
+    // Addressed to the space that owns it, the same start is allowed through.
+    const allowed = await rpc(
+      token,
+      'claudeStream:start',
+      [{ conversationId: 'c1', prompt: 'hi', cwd: '' }],
+      'invoke',
+      OTHER_SPACE
+    )
+    expect(allowed.status).toBe(200)
+  })
+
+  it('refuses a stream that named no space, and tags frames by space', async () => {
+    const token = await pair('read')
+    expect((await rawRequest('/events', { Authorization: `Bearer ${token}` })).status).toBe(403)
+
+    const stream = rawStream('/events', auth(token, SPACE), 2)
+    await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(1))
+    // Tagged for another space: dropped. Tagged for this one, and untagged:
+    // delivered. A frame with no tag is for every space (`isForSpace`).
+    emit('kanban:changed', [{ n: 1, spaceIds: [OTHER_SPACE] }])
+    emit('kanban:changed', [{ n: 2, spaceIds: [SPACE] }])
+    emit('kanban:changed', [{ n: 3 }])
+    const frames = await stream.frames
+    expect(frames.map((f) => (f.args[0] as { n: number }).n)).toEqual([2, 3])
+  })
+
+  it('lists the live spaces on /session, which names no space itself', async () => {
+    const token = await pair('read')
+    // The bootstrap: every /rpc call must already name a space, so the first
+    // list cannot come from one.
+    const res = await fetch(url('/session'), { headers: { Authorization: `Bearer ${token}` } })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { spaces: { id: string; visible: boolean }[] }
+    expect(body.spaces).toEqual([
+      { id: SPACE, name: 'Project', visible: true },
+      { id: OTHER_SPACE, name: 'Other', visible: false }
+    ])
   })
 })

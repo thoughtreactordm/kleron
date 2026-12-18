@@ -17,7 +17,16 @@ import { listTaskBindings } from '../services/TaskWorktreeService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
 import { getMainWindow } from '../window/mainWindowRef'
-import { getLivePmRoots, getLiveRoots, getPmRoot } from '../services/projectState'
+import {
+  getLivePmRoots,
+  getLiveRoots,
+  getPmRoot,
+  getSpaceRoots,
+  isSpaceLive,
+  listLiveSpaces,
+  runInSpace
+} from '../services/projectState'
+import { listSpaceEntries } from '../kleron-tools/spaces'
 import { store } from '../store'
 import { RemoteGateway, type RemoteHost } from './RemoteGateway'
 import { appendRemoteAudit } from './audit'
@@ -129,16 +138,33 @@ const host: RemoteHost = {
   subscribe: (listener) => onBroadcast(listener),
   // D13: a remote session runs in the project open on the desktop and nowhere
   // else. Live roots cover a multi-folder workspace; a worktree outside them is
-  // refused, which is the conservative direction.
-  roots: () => liveRoots(),
+  // refused, which is the conservative direction. §3.8 narrows it to the one
+  // space the request names, so a phone in space A cannot reach B's folders.
+  roots: (spaceId) => getSpaceRoots(spaceId),
+  isSpaceLive: (spaceId) => isSpaceLive(spaceId),
+  runInSpace: (spaceId, fn) => runInSpace(spaceId, fn),
+  // Still every live root: a conversation's worktree is looked up by the
+  // records on disk, and which space it belongs to is what the lookup decides,
+  // not an input to it. `streamCwd` then confines the result to the request's
+  // space through `allowedRoots`.
   worktreeFor: (conversationId) => worktreePathFor(conversationId),
   describe: () => {
     const pmRoot = getPmRoot()
+    const names = new Map(listSpaceEntries().map((entry) => [entry.id, entry.name]))
     return {
       desktopName: app.getName(),
       appVersion: app.getVersion(),
       projectName: pmRoot ? (pmRoot.split(/[\\/]/).filter(Boolean).pop() ?? null) : null,
-      windowOpen: getMainWindow() !== null
+      windowOpen: getMainWindow() !== null,
+      // Name and id only: what the client needs to address one and to label the
+      // picker. Nothing about a space's folders leaves the desktop here — the
+      // name comes from the registry (the same source the MCP space tools
+      // read), and falls back to the id when the registry has no entry.
+      spaces: listLiveSpaces().map((live) => ({
+        id: live.id,
+        name: names.get(live.id) ?? live.id,
+        visible: live.visible
+      }))
     }
   }
 }

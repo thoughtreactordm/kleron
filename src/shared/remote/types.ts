@@ -116,6 +116,14 @@ export interface RemoteEventFrame {
   args: unknown[]
 }
 
+/** A space the phone may address (§3.8), as `GET /session` lists it. */
+export interface RemoteSpaceInfo {
+  id: string
+  name: string
+  /** True for the one the desktop is showing. The client defaults to it. */
+  visible: boolean
+}
+
 /** `GET /session`: what the client needs to render its header. */
 export interface RemoteSessionInfo {
   device: RemoteDeviceSummary
@@ -125,6 +133,15 @@ export interface RemoteSessionInfo {
   projectName: string | null
   /** False when no Kleron window is open; reads still work (§3.3). */
   windowOpen: boolean
+  /**
+   * The live spaces, for the client to address one with `X-Kleron-Space`.
+   *
+   * It comes from here rather than from `space:list` over `/rpc` because every
+   * `/rpc` call must already name a space: a client with none yet has nowhere
+   * to start. `/session` is the one route that names no space, so it is the one
+   * route that can bootstrap the choice.
+   */
+  spaces: RemoteSpaceInfo[]
 }
 
 /** The gateway's own state, for Settings → Remote. */

@@ -28,6 +28,7 @@
 // =============================================================================
 
 import path from 'path'
+import { AsyncLocalStorage } from 'async_hooks'
 import { foldPathCase, hasLocalPath, sameLocalPath, uniqueLocalPaths } from '@shared/platform'
 import {
   isRealPathWithinRoot,
@@ -57,6 +58,40 @@ interface SpaceContext {
 const spaces = new Map<SpaceId, SpaceContext>()
 let visibleId: SpaceId | null = null
 
+/**
+ * The space the accessors resolve against for the duration of one call stack
+ * (spec-kleron-remote §3.8).
+ *
+ * A remote request names its own space, which must not move the desktop's
+ * visible pointer: the phone brings its own renderer, so the only thing it ever
+ * needed from the window was the addressing. Rather than thread a space
+ * argument through the ~40 call sites that read the visible space implicitly,
+ * the gateway runs each request inside `runInSpace` and the resolution below
+ * prefers it.
+ *
+ * Read in exactly one place — `getWorkspace()`, which `getPmRoot`,
+ * `getActiveRepoPath`, `getWorkspaceRoots` and `isPmRootAvailable` all funnel
+ * through — and never stored anywhere that outlives the call. Storing it is the
+ * singleton-capture risk §3.8 names: `AsyncLocalStorage` follows async
+ * resources, so an object first built inside a request would otherwise carry
+ * that request's space into callbacks that later serve the desktop.
+ */
+const requestSpace = new AsyncLocalStorage<SpaceId>()
+
+/**
+ * Run `fn` with the accessors resolving to `spaceId` instead of the visible
+ * space. Nested calls take the innermost space, which is what a handler that
+ * itself scopes a sub-task would mean.
+ */
+export function runInSpace<T>(spaceId: SpaceId, fn: () => T): T {
+  return requestSpace.run(spaceId, fn)
+}
+
+/** The space in force: a request's, else the visible one. */
+function resolvedSpaceId(): SpaceId | null {
+  return requestSpace.getStore() ?? visibleId
+}
+
 /** Claims a folder for this process; false when a live other instance holds it. */
 export type ClaimFn = (folderPath: string) => boolean
 
@@ -66,9 +101,13 @@ export interface BuiltWorkspace {
   unavailable: string[]
 }
 
-/** The visible space's workspace, or null while none is visible. */
+/**
+ * The workspace in force: the request's space inside `runInSpace`, otherwise
+ * the visible space's, or null while none is visible.
+ */
 export function getWorkspace(): Workspace | null {
-  return visibleId ? (spaces.get(visibleId)?.workspace ?? null) : null
+  const id = resolvedSpaceId()
+  return id ? (spaces.get(id)?.workspace ?? null) : null
 }
 
 function folderById(id: string): WorkspaceFolder | undefined {
@@ -201,6 +240,16 @@ export function getSpaceWorkspace(id: SpaceId): Workspace | null {
 export function getSpacePmRoot(id: SpaceId): string | null {
   const ctx = spaces.get(id)
   return ctx ? pmRootOf(ctx.workspace) : null
+}
+
+/**
+ * A live space's owned roots — available folders plus its active worktree.
+ * Empty when it isn't live. The per-space form of `getWorkspaceRoots()`, for
+ * callers that hold a space id rather than running inside one.
+ */
+export function getSpaceRoots(id: SpaceId): string[] {
+  const ctx = spaces.get(id)
+  return ctx ? ownedRoots(ctx.workspace) : []
 }
 
 /** The live space whose PM root is `pmRoot`, if any. */

@@ -27,7 +27,11 @@ let onUnpaired: () => void = () => {}
  * `ipcRenderer` as a given, which is the compatibility this whole approach
  * rests on, so the configuration has to arrive some other way.
  */
-export function configureRemoteIpc(config: { baseUrl: string; token: string }): RemoteIpc {
+export function configureRemoteIpc(config: {
+  baseUrl: string
+  token: string
+  space: string
+}): RemoteIpc {
   ipc = createRemoteIpc({
     ...config,
     onStatus: (status) => onStatus(status),

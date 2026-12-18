@@ -55,6 +55,8 @@ export class RemoteEventStream {
     private readonly config: {
       baseUrl: string
       token: string
+      /** The space this stream is for (§3.8); the desktop drops frames tagged for others. */
+      space: string
       onStatus(status: RemoteConnectionStatus): void
       /** Called when the gateway says the device is no longer paired. */
       onUnpaired?(): void
@@ -121,7 +123,10 @@ export class RemoteEventStream {
       try {
         const headers: Record<string, string> = {
           Authorization: `Bearer ${this.config.token}`,
-          Accept: 'text/event-stream'
+          Accept: 'text/event-stream',
+          // The stream is for one space (§3.8): frames tagged for another are
+          // dropped at the desktop. Switching space reopens it (R1-6).
+          'X-Kleron-Space': this.config.space
         }
         // Sent from the second attempt on: on the first there is nothing to
         // resume, and the gateway would replay its whole ring.
