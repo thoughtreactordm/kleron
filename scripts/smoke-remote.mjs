@@ -254,6 +254,15 @@ function reply(channel, args) {
           lastOpened: new Date(NOW).toISOString()
         }
       ]
+    // The live set, which the space screen refreshes on mount (R1-6): names
+    // come from the registry above, so this carries ids and visibility only.
+    case 'space:list':
+      return liveSpaces.map((space) => ({
+        id: space.id,
+        kind: 'project',
+        pmRoot: `/code/${space.name.toLowerCase()}`,
+        visible: space.visible
+      }))
     case 'space:open':
       opened.push(args[0])
       // From here on every recorded call is post-switch: the switch request

@@ -58,6 +58,13 @@ function rows(wrapper: ReturnType<typeof mount>['wrapper']): Map<string, HTMLBut
   return found
 }
 
+/** What `space:list` answers: the live set, which carries no names. */
+function liveSet(
+  ...ids: string[]
+): { id: string; kind: 'project'; pmRoot: string; visible: boolean }[] {
+  return ids.map((id, i) => ({ id, kind: 'project', pmRoot: `/code/${id}`, visible: i === 0 }))
+}
+
 describe('RemoteSpaces', () => {
   let spaceOpen: ReturnType<typeof vi.fn>
 
@@ -65,6 +72,7 @@ describe('RemoteSpaces', () => {
     spaceOpen = vi.fn(() => Promise.resolve({ ok: true, spaceId: 'space-parked', unavailable: [] }))
     stubWindowApi({
       spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+      spaceList: vi.fn(() => Promise.resolve(liveSet('space-a', 'space-b'))),
       spaceOpen
     })
   })
@@ -135,11 +143,77 @@ describe('RemoteSpaces', () => {
     wrapper.unmount()
   })
 
+  it('shows a space opened at the desk since the phone booted', async () => {
+    // `props.live` is the boot-time `/session` snapshot. Without the refresh,
+    // a space opened since would sit under "Not open" and stay disabled for a
+    // read device until a manual reload (review round 18).
+    stubWindowApi({
+      spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+      spaceList: vi.fn(() => Promise.resolve(liveSet('space-a', 'space-b', 'space-parked'))),
+      spaceOpen
+    })
+    const { wrapper } = mount(false)
+    await settle()
+    expect(wrapper.text()).not.toContain('Not open')
+    expect(rows(wrapper).get('Parked')?.disabled).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('moves a space closed at the desk since boot down to Not open', async () => {
+    stubWindowApi({
+      spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+      spaceList: vi.fn(() => Promise.resolve(liveSet('space-a'))),
+      spaceOpen
+    })
+    const { wrapper } = mount()
+    await settle()
+    expect([...rows(wrapper).keys()]).toEqual(['kleron', 'Docs', 'Parked'])
+    // Docs is now one of the closed ones, so opening it is `space:open`.
+    await wrapper.findAll('li button')[1].trigger('click')
+    await settle()
+    expect(spaceOpen).toHaveBeenCalledWith({ kind: 'project', path: '/code/docs' })
+    wrapper.unmount()
+  })
+
+  it('keeps the boot snapshot when the live list cannot be read', async () => {
+    stubWindowApi({
+      spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+      spaceList: vi.fn(() => Promise.reject(new Error('refused'))),
+      spaceOpen
+    })
+    const { wrapper } = mount()
+    await settle()
+    expect([...rows(wrapper).keys()]).toEqual(['kleron', 'Docs', 'Parked'])
+    wrapper.unmount()
+  })
+
+  it('ignores a second tap while an open is in flight', async () => {
+    // Both taps would otherwise reach `space:open`, and the client reloads on
+    // the switch each one emits.
+    let release = (): void => {}
+    spaceOpen.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, spaceId: 'space-parked', unavailable: [] })
+        })
+    )
+    const { wrapper } = mount()
+    await settle()
+    await wrapper.findAll('li button')[2].trigger('click')
+    await wrapper.findAll('li button')[2].trigger('click')
+    release()
+    await settle()
+    expect(spaceOpen).toHaveBeenCalledTimes(1)
+    expect(emitted(wrapper, 'switch')).toEqual([['space-parked']])
+    wrapper.unmount()
+  })
+
   it('still works when the registry cannot be read', async () => {
     // The open spaces alone make a working screen: a shorter list, not a broken
     // one.
     stubWindowApi({
       spacesList: vi.fn(() => Promise.reject(new Error('refused'))),
+      spaceList: vi.fn(() => Promise.resolve(liveSet('space-a', 'space-b'))),
       spaceOpen
     })
     const { wrapper } = mount()

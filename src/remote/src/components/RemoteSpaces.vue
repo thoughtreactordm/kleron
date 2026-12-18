@@ -33,7 +33,7 @@
       </p>
       <ul>
         <li
-          v-for="space in live"
+          v-for="space in liveNow"
           :key="space.id"
           class="border-b border-default last:border-0"
         >
@@ -44,7 +44,7 @@
             block
             class="justify-start rounded-none px-4 py-3"
             :leading-icon="space.id === current ? 'i-lucide-check' : 'i-lucide-layout-grid'"
-            :disabled="space.id === current"
+            :disabled="space.id === current || opening !== null"
             :ui="{ label: 'truncate' }"
             @click="$emit('switch', space.id)"
           >
@@ -70,7 +70,7 @@
               block
               class="justify-start rounded-none px-4 py-3"
               leading-icon="i-lucide-folder"
-              :disabled="!canAct"
+              :disabled="!canAct || (opening !== null && opening !== entry.id)"
               :loading="opening === entry.id"
               :ui="{ label: 'truncate' }"
               @click="openAndSwitch(entry)"
@@ -127,8 +127,20 @@ const entries = ref<SpaceEntry[]>([])
 const opening = ref<string | null>(null)
 const failure = ref<string | null>(null)
 
+/**
+ * The spaces open on the desktop *now*.
+ *
+ * `props.live` is the boot-time `/session` snapshot, which is stale the moment
+ * anything opens or closes at the desk: a space opened since would sit under
+ * "Not open" — permanently disabled for a read device — and a space closed
+ * since would sit above, where tapping it reloads onto the visible space
+ * instead of offering to open it (review round 18). `space:list` is allowed for
+ * exactly this (R1-7); it carries no names, so they come from the registry.
+ */
+const liveNow = ref<RemoteSpaceInfo[]>(props.live)
+
 const closed = computed(() => {
-  const open = new Set(props.live.map((space) => space.id))
+  const open = new Set(liveNow.value.map((space) => space.id))
   return entries.value.filter((entry) => !open.has(entry.id) && localPath(entry) !== null)
 })
 
@@ -140,6 +152,9 @@ const closed = computed(() => {
  * on the desktop".
  */
 async function openAndSwitch(entry: SpaceEntry): Promise<void> {
+  // One at a time: a second tap while an open is in flight would race the
+  // first's `switch`, and the client reloads on that.
+  if (opening.value) return
   const at = localPath(entry)
   if (!at) return
   opening.value = entry.id
@@ -159,12 +174,24 @@ async function openAndSwitch(entry: SpaceEntry): Promise<void> {
 }
 
 onMounted(async () => {
-  try {
-    entries.value = await window.api.spacesList()
-  } catch (err) {
-    // The open spaces alone still make a working picker, so this is a shorter
-    // list rather than a broken screen. No toast: nothing the person did failed.
-    console.warn('[remote-client] could not read the space registry', err)
-  }
+  const [registry, live] = await Promise.allSettled([
+    window.api.spacesList(),
+    window.api.spaceList()
+  ])
+  if (registry.status === 'fulfilled') entries.value = registry.value
+  // The open spaces alone still make a working screen, and the boot-time
+  // snapshot still makes one too, so each failure is a shorter or slightly
+  // stale list rather than a broken screen. No toast: nothing the person did
+  // failed.
+  else console.warn('[remote-client] could not read the space registry', registry.reason)
+
+  if (live.status === 'fulfilled') {
+    const named = new Map(entries.value.map((entry) => [entry.id, entry.name]))
+    liveNow.value = live.value.map((space) => ({
+      id: space.id,
+      name: named.get(space.id) ?? props.live.find((s) => s.id === space.id)?.name ?? space.id,
+      visible: space.visible
+    }))
+  } else console.warn('[remote-client] could not refresh the open spaces', live.reason)
 })
 </script>
