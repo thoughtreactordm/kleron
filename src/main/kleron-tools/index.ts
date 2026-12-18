@@ -52,6 +52,7 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
+import { chatPeek } from './chatPeek'
 import { openProject, createProject, getSettings, changeSettings, workspaceInfo } from './workspace'
 import { kleronHelp } from './help'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
@@ -72,6 +73,7 @@ export {
   type KleronToolContext
 } from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
+export { isConversationPeekable } from './chatPeek'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 
 /**
@@ -142,6 +144,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   chatGroupList,
   chatGroupCreate,
   chatGroupAssign,
+  chatPeek,
   createArtifact,
   screenshotArtifact,
   // Hub chats only (spec-hub H31).

@@ -99,6 +99,7 @@ export function toolCategory(toolName: string): ToolCategory {
   if (op !== null) {
     if (op.startsWith('delegate')) return 'agent'
     if (op.endsWith('_search')) return 'search'
+    if (op === 'chat_peek') return 'read'
     if (op.startsWith('preview_') || op.endsWith('_artifact')) return 'web'
     return 'plan'
   }
@@ -135,6 +136,7 @@ export function toolIcon(toolName: string): string {
   if (op !== null) {
     if (op.startsWith('kanban_') || op === 'open_card') return 'i-lucide-columns-3'
     if (op === 'wiki_search') return 'i-lucide-search'
+    if (op === 'chat_peek') return 'i-lucide-eye'
     if (op.startsWith('wiki_') || op === 'open_doc') return 'i-lucide-book-open'
     if (op.startsWith('task_')) return 'i-lucide-circle-dot'
     if (op.startsWith('workstream_')) return 'i-lucide-git-branch'

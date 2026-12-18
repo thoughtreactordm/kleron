@@ -55,6 +55,7 @@ import {
   dispatchKleronTool,
   exposesKleronTool,
   getKleronTool,
+  isConversationPeekable,
   isKleronTool,
   kleronToolGateInput,
   toolRoot,
@@ -301,7 +302,8 @@ export class HttpAgenticSession {
           hub,
           cwd,
           conversationId,
-          root
+          root,
+          chatPeekable: isConversationPeekable({ conversationId, hub, root })
         })
       : null
   }

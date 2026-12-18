@@ -1,6 +1,11 @@
 // Conversation create, load, rename, pin, delete and switch (WS47-6).
 
-import type { ChatScope, ConversationOrigin, ConversationSummary } from '@shared/chatDb'
+import type {
+  ChatScope,
+  ChatSpinOffSource,
+  ConversationOrigin,
+  ConversationSummary
+} from '@shared/chatDb'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { atHub } from '../../composables/hubState'
 import { computed, toRef } from 'vue'
@@ -138,6 +143,12 @@ export function createConversations(c: ConversationsContext) {
       origin?: ConversationOrigin
       /** Keep `title` as given: auto-titling leaves it alone. */
       fixedTitle?: boolean
+      /** Optional chat group id (WS57-1). */
+      groupId?: string | null
+      /** Parent conversation id for handoffs/spin-offs (WS65-1). */
+      handoffFromId?: string | null
+      /** Element-level spin-off provenance metadata (WS65-1). */
+      spinOffSource?: ChatSpinOffSource | null
     } = {}
   ): Promise<string> {
     const id = opts.id ?? crypto.randomUUID()
@@ -160,7 +171,10 @@ export function createConversations(c: ConversationsContext) {
         cwd: pinnedCwd,
         ...(opts.sessionIds && { sessionIds: opts.sessionIds }),
         ...(opts.origin && { origin: opts.origin }),
-        ...(opts.fixedTitle && { titleManuallySet: true })
+        ...(opts.fixedTitle && { titleManuallySet: true }),
+        ...(opts.groupId !== undefined && { groupId: opts.groupId }),
+        ...(opts.handoffFromId !== undefined && { handoffFromId: opts.handoffFromId }),
+        ...(opts.spinOffSource !== undefined && { spinOffSource: opts.spinOffSource })
       },
       opts.hub ? 'hub' : opts.spaceId ? { spaceId: opts.spaceId } : undefined
     )
