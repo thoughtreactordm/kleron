@@ -85,11 +85,6 @@ function buildContextEnrichedPrompt(
 const owedHistory = new Set<string>()
 
 export interface SendMessageOptions {
-  /**
-   * Runs once the message's conversation exists, before the agent starts —
-   * Chat.vue uses it to swap a forked panel onto the new conversation.
-   */
-  onConversation?: (convId: string) => Promise<void>
   /** Retry action for a failed agent start. Omitted, the error has no action. */
   onRetry?: () => void
 }
@@ -97,8 +92,8 @@ export interface SendMessageOptions {
 /**
  * Send a message into a conversation by id. Nothing here reads the mounted
  * Chat panel, so a queued message can be sent for a chat that isn't on screen
- * (see `useQueueDrain`). The panel's own composer concerns — Fresh Mode, a
- * bound-panel fork — stay in Chat.vue and arrive here as a resolved target.
+ * (see `useQueueDrain`). The panel's own composer concerns stay in Chat.vue
+ * and arrive here as a resolved target.
  */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useChatSend() {
@@ -172,8 +167,6 @@ export function useChatSend() {
       queued.text,
       titleAgent ? (titleAgent.brand ?? 'claude') : undefined
     )
-
-    await opts.onConversation?.(convId)
 
     const agent = chatStore.agentConfigFor(convId)
     if (!agent) return

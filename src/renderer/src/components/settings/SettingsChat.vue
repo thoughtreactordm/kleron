@@ -7,7 +7,6 @@
           'chat.defaultModel',
           'chat.defaultCwd',
           'chat.permissionMode',
-          'chat.freshMode',
           'chat.autoTitleRemote',
           'chat.hud.providerUsage',
           'chat.hud.bottomBarUsage'
@@ -69,13 +68,6 @@
             setting-key="chat.permissionMode"
             :items="permissionModeItems"
           />
-        </UFormField>
-        <UFormField
-          v-show="vis('chat.freshMode')"
-          :label="label('chat.freshMode')"
-          :description="desc('chat.freshMode')"
-        >
-          <USwitch v-model="chatFreshMode" />
         </UFormField>
         <UFormField
           v-show="vis('chat.autoTitleRemote')"
@@ -443,7 +435,6 @@ const lastComposerEffort = computed({
   set: (v: string) => patchLastComposer({ effort: v === EFFORT_DEFAULT ? '' : v })
 })
 
-const chatFreshMode = settingModel('chat.freshMode')
 const chatAutoTitleRemote = settingModel('chat.autoTitleRemote')
 const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
 const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')

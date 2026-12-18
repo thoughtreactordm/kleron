@@ -98,7 +98,6 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
-  'chat.freshMode.toggle',
   'chat.queue.pushNext',
   'chat.speech.speakMessage',
   'chat.speech.stop',
@@ -361,17 +360,6 @@ export function useAppShortcuts(): AppShortcuts {
           color: on ? 'warning' : 'neutral'
         })
       })
-    ],
-    [
-      'chat.freshMode.toggle',
-      () => {
-        const on = chatStore.toggleFresh()
-        toast.add({
-          title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-          icon: 'i-lucide-sparkles',
-          color: on ? 'primary' : 'neutral'
-        })
-      }
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],

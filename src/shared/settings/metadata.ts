@@ -1211,15 +1211,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['activeRepo', 'pmRoot']
   },
   {
-    key: 'chat.freshMode',
-    label: 'Default Fresh Mode',
-    valueType: 'boolean',
-    default: false,
-    description: 'New chats start with Fresh Mode on, so every send starts a new thread.',
-    group: 'chat',
-    agentAccess: 'write-gated'
-  },
-  {
     key: 'chat.autoTitleRemote',
     label: 'Name Chats Without Ollama',
     valueType: 'boolean',

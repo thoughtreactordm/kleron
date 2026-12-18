@@ -348,14 +348,13 @@ export function createHydration(c: HydrationContext) {
             }
           : { sessionIds: rawSessionIds }
       }
-      // Restore composer agent/effort. FAFO and Fresh stay off (reload-ephemeral).
+      // Restore composer agent/effort. FAFO stays off (reload-ephemeral).
       if (conv?.composerSelection) {
         state.agentId = conv.composerSelection.agentId
         state.effort = parseEffort(conv.composerSelection.effort)
         ensureModelsForAgent(state.agentId)
       }
       state.fafoMode = false
-      state.freshMode = false
       state.hydrated = true
       // Backfill retained subagent cards this conversation's messages can't carry
       // themselves (parts are insert-only; a subagent often finishes after its

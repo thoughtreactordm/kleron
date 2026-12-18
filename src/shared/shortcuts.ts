@@ -114,7 +114,6 @@ export type ShortcutAction =
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
   | 'chat.fafo.toggle'
-  | 'chat.freshMode.toggle'
   | 'chat.speech.speakMessage'
   | 'chat.speech.stop'
   | 'chat.speech.dictate'
@@ -404,7 +403,6 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
-  'chat.freshMode.toggle': { default: 'ctrl_alt_shift_f' },
   'chat.speech.speakMessage': { default: 'ctrl_alt_s' },
   'chat.speech.stop': { default: 'ctrl_alt_shift_s' },
   // Shift separates Dictate from macOS Dock toggle (Cmd+Opt+D).

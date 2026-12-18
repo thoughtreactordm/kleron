@@ -111,7 +111,7 @@ const steps = computed<TourStep[]>(() => [
     icon: 'i-lucide-sliders-horizontal',
     title: 'The Command Bar',
     description:
-      'Everything for a turn lives here: pin files, selections, and cards as context, swap the agent/model, and set reasoning effort. FAFO runs the agent on your current branch with no worktree; Fresh mode starts a brand-new conversation on every send.'
+      'Everything for a turn lives here: pin files, selections, and cards as context, swap the agent/model, and set reasoning effort. FAFO runs the agent on your current branch with no worktree.'
   },
   {
     id: 'agents',

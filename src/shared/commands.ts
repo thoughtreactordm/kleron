@@ -610,12 +610,6 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-bomb'
   },
   {
-    id: 'chat:toggle-fresh',
-    label: 'Chat: Toggle Fresh Mode',
-    category: 'Chat',
-    icon: 'i-lucide-sparkles'
-  },
-  {
     id: 'chat:refresh-usage',
     label: 'Chat: Refresh Provider Usage',
     category: 'Chat',
@@ -1658,7 +1652,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
   'chat:toggle-fafo': 'chat.fafo.toggle',
-  'chat:toggle-fresh': 'chat.freshMode.toggle',
   'chat:speak-last': 'chat.speech.speakMessage',
   'chat:stop-speech': 'chat.speech.stop',
   'chat:toggle-dictation': 'chat.speech.dictate',

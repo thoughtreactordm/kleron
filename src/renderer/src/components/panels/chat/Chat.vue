@@ -911,7 +911,6 @@ const composerKey = computed<string | null>(() => effectiveConvId.value)
 const composerAgent = computed(() => chatStore.agentConfigFor(composerKey.value))
 const composerEffort = computed(() => chatStore.effortFor(composerKey.value))
 const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
-const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
@@ -1867,57 +1866,12 @@ function retryReported(): void {
 }
 
 /**
- * Send a message typed in this composer right now. Fresh Mode lives here
- * because it is a composer concern: on the welcome chat it starts a new chat,
- * and in a bound panel it forks a new conversation and swaps the panel onto it.
- * A queued message never comes through here — it belongs to the thread it was
- * typed in (see `useChatSend().drainQueue`).
+ * Send a message typed in this composer right now, into this panel's current
+ * conversation. A queued message never comes through here — it belongs to the
+ * thread it was typed in (see `useChatSend().drainQueue`).
  */
 async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
-  if (composerFresh.value && !props.conversationId && chatStore.currentConversationId) {
-    const agent = composerAgent.value
-    const effort = composerEffort.value
-    const fafo = composerFafo.value
-    chatStore.startNewChat()
-    if (agent) chatStore.setComposerAgent(null, agent)
-    chatStore.setComposerEffort(null, effort)
-    chatStore.setFafoFor(null, fafo)
-    chatStore.setFreshFor(null, true)
-  }
-
-  let target: string | null = effectiveConvId.value
-  let forkFrom: string | null = null
-  if (
-    composerFresh.value &&
-    props.conversationId &&
-    chatStore.getMessagesFor(props.conversationId).length > 0
-  ) {
-    let newId: string
-    try {
-      newId = await chatStore.createConversation()
-    } catch (err) {
-      // Nothing was sent: put the typed text back so the user can send it again.
-      if (!input.value.trim()) input.value = queued.text
-      notifyError({ title: "Couldn't start a new chat for your message", error: err })
-      return
-    }
-    const agent = composerAgent.value
-    if (agent) chatStore.setComposerAgent(newId, agent)
-    chatStore.setComposerEffort(newId, composerEffort.value)
-    chatStore.setFafoFor(newId, composerFafo.value)
-    chatStore.setFreshFor(newId, true)
-    forkFrom = props.conversationId
-    target = newId
-  }
-
-  await sendMessage(target, queued, {
-    onRetry: retryReported,
-    onConversation: async (convId) => {
-      if (!forkFrom) return
-      chatStore.setCurrentConversation(convId)
-      await layoutStore.swapConversationPanel(forkFrom, convId)
-    }
-  })
+  await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
 }
 
 // One click on Submit calls `onSubmit` twice: `UChatPromptSubmit` renders

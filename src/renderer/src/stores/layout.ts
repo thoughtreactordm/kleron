@@ -2061,8 +2061,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /**
    * Replace a mounted conversation's panel with another conversation in the
-   * same group. Fresh Mode uses this so a send forks a new thread without
-   * leaving a second panel behind. Chat-zone occupancy is preserved when
+   * same group. Chat-zone occupancy is preserved when
    * `from` is the zone occupant. If `to` is already mounted, focus it.
    */
   async function swapConversationPanel(fromConvId: string, toConvId: string): Promise<void> {
