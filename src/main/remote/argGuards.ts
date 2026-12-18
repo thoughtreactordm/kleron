@@ -287,10 +287,11 @@ export const REMOTE_ARG_GUARDS: {
       // The scope argument is dropped, so the chat is created in the space the
       // request names and nowhere else (§3.8, R1-8).
       //
-      // `{ spaceId }` was always refused — that is the part D13 is about. The
-      // two strings are dropped for a different reason: 'hub' would create a
-      // chat with no space of its own, whose board and wiki tools then refuse
-      // every call (`HUB_NEEDS_SPACE`), and a phone has no Hub to put it in.
+      // `{ spaceId }` is dropped rather than refused: it cannot escape the
+      // request's space anyway, so there is nothing to 400 over. The two
+      // strings are dropped for a different reason: 'hub' would create a chat
+      // with no space of its own, whose board and wiki tools then refuse every
+      // call (`HUB_NEEDS_SPACE`), and a phone has no Hub to put it in.
       // With the argument gone, `createKey(undefined)` resolves the request's
       // space, which is the only answer a device can mean.
     ]

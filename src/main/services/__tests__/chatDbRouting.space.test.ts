@@ -1,7 +1,7 @@
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { chatDbRouter } from '../chatDbRouting'
-import { chatToolScope } from '../../kleron-tools/core'
+import { boundRoot, chatToolScope, toolRoot } from '../../kleron-tools/core'
 import { buildSingleFolderWorkspace, openSpace, runInSpace, showSpace } from '../projectState'
 import { closeAllSpaces } from './spaceFixtures'
 
@@ -62,6 +62,11 @@ describe('a chat created from a phone (R1-8)', () => {
     runInSpace('b', () => chatDbRouter.pin(chatDbRouter.scopeKey(undefined), [CHAT]))
     const scope = chatToolScope({ conversationId: CHAT })
     expect(scope).toEqual({ spaceRoot: B, hub: false })
+    // The end of the chain R1-8 names: what the agent's board and wiki tools
+    // resolve against. Read from outside the request, as a tool call made
+    // after the turn is handed over would read it, with A on screen.
+    expect(boundRoot(scope)).toBe(B)
+    expect(toolRoot(scope)).toBe(B)
   })
 
   it('still names its own space when the session starts inside the request', () => {
@@ -74,9 +79,12 @@ describe('a chat created from a phone (R1-8)', () => {
   })
 
   it('leaves a Hub-scope chat alone: it has no space of its own', () => {
-    // `scope: 'hub'` is one of the two strings the remote arg guard allows, so
-    // a phone can reach this path; it must stay the Hub's db whatever space
-    // the request names.
+    // No longer reachable from a phone — the create guard drops `scope`
+    // outright (R1-8) — but still reachable from the desktop, and the
+    // isolation is what makes dropping it safe: were a Hub key to resolve to
+    // the request's space, a phone's chats would land in the Hub's db the
+    // moment anything handed `'hub'` back. The router has to keep the Hub's db
+    // the Hub's whatever space the request names.
     twoSpaces()
     const key = runInSpace('b', () => chatDbRouter.scopeKey('hub'))
     expect(key).not.toBe(B)
