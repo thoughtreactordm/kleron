@@ -259,7 +259,7 @@ describe('CodexParser — update_plan normalization', () => {
 })
 
 describe('CodexParser — completeStaleTurn safety net', () => {
-  it('emits synthetic turn:end when process exits without turn.completed', () => {
+  it('reports a crash when process exits without turn.completed', () => {
     const events: StreamEvent[] = []
     const parser = new CodexParser(
       'stream:conv1',
@@ -284,7 +284,7 @@ describe('CodexParser — completeStaleTurn safety net', () => {
     // Process exits without turn.completed
     parser.completeStaleTurn()
 
-    const turnEnds = events.filter((e) => e.type === 'turn:end')
+    const turnEnds = events.filter((e) => e.type === 'agent:error')
     expect(turnEnds).toHaveLength(1)
     expect(turnEnds[0].message).toContain('process exit')
   })
@@ -374,5 +374,55 @@ describe('CodexParser — error event message extraction', () => {
     expect(empty.events).toEqual([
       expect.objectContaining({ type: 'agent:error', message: 'Unknown error' })
     ])
+  })
+})
+
+describe('Codex exec turn boundaries', () => {
+  it('keeps warnings live and settles failures, crashes and interrupts once', () => {
+    const { parser, events } = run('stream-session', [
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { type: 'error', message: 'retrying' } },
+      { type: 'warning', message: 'rerouted' },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'answer' } },
+      { type: 'turn.failed', error: { message: 'failed' } }
+    ])
+    parser.completeStaleTurn('exit code 1')
+    parser.beginTurn()
+    parser.completeStaleTurn('SIGSEGV')
+    parser.beginTurn()
+    parser.markTurnInterrupted()
+    parser.feed('{"type":"turn.failed"}\n')
+    parser.completeStaleTurn('SIGINT')
+    expect(types(events)).toEqual([
+      'turn:start',
+      'agent:warning',
+      'agent:warning',
+      'agent:reasoning',
+      'agent:error',
+      'agent:error',
+      'turn:end'
+    ])
+    expect(events.at(-2)?.message).toContain('SIGSEGV')
+    expect(events.at(-1)?.message).toContain('interrupted')
+  })
+
+  it('pairs reversed results and each file across repeated snapshots and reused IDs', () => {
+    const a = { type: 'command_execution', id: 'A' }
+    const b = { type: 'mcp_tool_call', id: 'B', tool: 'read' }
+    const files = { type: 'file_change', id: 'F', changes: [{ path: 'x' }, { path: 'y' }] }
+    const { events, parser } = run('stream-session', [
+      { type: 'turn.started' },
+      ...[a, b, files].map((item) => ({ type: 'item.started', item })),
+      { type: 'item.updated', item: files },
+      ...[b, { ...files, changes: [] }, a].map((item) => ({ type: 'item.completed', item }))
+    ])
+    const ids = events.slice(1).map((e) => e.callId)
+    const [shell, mcp, x, y] = ids
+    expect(new Set(ids.slice(0, 4)).size).toBe(4)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(ids.slice(4)).toEqual([mcp, x, y, shell])
+    parser.beginTurn()
+    parser.feed(JSON.stringify({ type: 'item.started', item: a }) + '\n')
+    expect(events.at(-1)?.callId).not.toBe(shell)
   })
 })
