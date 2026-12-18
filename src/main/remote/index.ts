@@ -27,6 +27,7 @@ import {
   runInSpace
 } from '../services/projectState'
 import { listSpaceEntries } from '../kleron-tools/spaces'
+import { localPath } from '@shared/spaces'
 import { store } from '../store'
 import { RemoteGateway, type RemoteHost } from './RemoteGateway'
 import { appendRemoteAudit } from './audit'
@@ -142,6 +143,13 @@ const host: RemoteHost = {
   // space the request names, so a phone in space A cannot reach B's folders.
   roots: (spaceId) => getSpaceRoots(spaceId),
   isSpaceLive: (spaceId) => isSpaceLive(spaceId),
+  // Every space in the registry, live or not — `space:open`'s whole job is to
+  // make one live. `localPath` is null for an ssh entry, which has no local
+  // path to open and so bounds nothing.
+  knownSpacePaths: () =>
+    listSpaceEntries()
+      .map((entry) => localPath(entry))
+      .filter((at): at is string => at !== null),
   runInSpace: (spaceId, fn) => runInSpace(spaceId, fn),
   // Still every live root: a conversation's worktree is looked up by the
   // records on disk, and which space it belongs to is what the lookup decides,

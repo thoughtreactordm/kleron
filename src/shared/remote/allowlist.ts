@@ -83,7 +83,13 @@ export const REMOTE_READ_INVOKE = [
   'kiro:listModels',
   // Usage, for the HUD.
   'usage:get',
-  'usage:getAll'
+  'usage:getAll',
+  // Which spaces exist and which are open (§3.8, R1-7). Two channels because
+  // they answer different halves: the registry has the names, the live set has
+  // the ids and which one the desktop is showing. A read device needs both to
+  // address a space at all — every `/rpc` call names one.
+  'spaces:list',
+  'space:list'
 ] as const satisfies readonly IpcInvokeChannel[]
 
 /**
@@ -116,7 +122,13 @@ export const REMOTE_CONTROL_INVOKE = [
   'squad:retry-job',
   'squad:stuck-to-todo',
   'squad:stop-job',
-  'squad:pause'
+  'squad:pause',
+  // Open a space that is not live yet (§3.8, R1-7). It opens *hidden*:
+  // `openSpaceInMain` never makes a space visible, so a phone cannot move what
+  // the desktop is showing. Its sibling lifecycle channels stay denied —
+  // `space:show` would, `space:hide`/`suspend`/`close` would stop work the
+  // person has running at their desk.
+  'space:open'
 ] as const satisfies readonly IpcInvokeChannel[]
 
 /**
@@ -204,6 +216,17 @@ export const REMOTE_DENIED_PREFIXES = [
   'attachments:',
   'editor:'
 ] as const
+
+/**
+ * The channels allowed *despite* their family's prefix, each on purpose.
+ *
+ * `space:`/`spaces:` is a denied family with three members a phone needs
+ * (R1-7): the rest of it shows, hides, suspends and closes spaces, or writes
+ * the registry. Listing the exceptions rather than dropping the prefix keeps
+ * the tripwire: a `space:` channel added to the contract later is still denied,
+ * and widening takes an edit here *and* in the test's literal set.
+ */
+export const REMOTE_PREFIX_EXCEPTIONS = ['spaces:list', 'space:list', 'space:open'] as const
 
 const READ_INVOKE = new Set<string>(REMOTE_READ_INVOKE)
 const CONTROL_INVOKE = new Set<string>(REMOTE_CONTROL_INVOKE)

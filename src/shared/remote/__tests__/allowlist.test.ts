@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest'
 import {
   REMOTE_CONTROL_INVOKE,
   REMOTE_DENIED_PREFIXES,
+  REMOTE_PREFIX_EXCEPTIONS,
   REMOTE_EVENTS,
   REMOTE_READ_INVOKE,
   REMOTE_SEND,
@@ -109,6 +110,8 @@ describe('the allowed sets are exactly these', () => {
         'ollama:listModels',
         'settings:getAll',
         'settings:getOverrideKeys',
+        'space:list',
+        'spaces:list',
         'squad:asks',
         'squad:board',
         'squad:job',
@@ -141,6 +144,7 @@ describe('the allowed sets are exactly these', () => {
         'claudeStream:respondToPermission',
         'claudeStream:sendUser',
         'claudeStream:start',
+        'space:open',
         'squad:act-ask',
         'squad:act-asks',
         'squad:answer-route',
@@ -220,7 +224,31 @@ describe('the dangerous families stay unreachable', () => {
           remoteSendAllowed('control', c) ||
           remoteEventAllowed(c))
     )
-    expect(reachable).toEqual([])
+    // Only the exceptions listed on purpose (R1-7). A `space:` channel added
+    // to the contract later is not among them, so it fails here.
+    const allowed = (REMOTE_PREFIX_EXCEPTIONS as readonly string[]).filter((c) =>
+      c.startsWith(prefix)
+    )
+    expect(reachable.sort()).toEqual(allowed.sort())
+  })
+
+  it('keeps the rest of the space family out', () => {
+    // The three exceptions are a device reading which spaces exist and opening
+    // one hidden. Everything that moves what the desktop is showing, stops a
+    // space, or writes the registry stays denied.
+    for (const channel of [
+      'space:show',
+      'space:hide',
+      'space:suspend',
+      'space:close',
+      'spaces:remove',
+      'spaces:rename',
+      'spaces:upsert',
+      'spaces:reveal'
+    ]) {
+      expect(invokeChannels.has(channel)).toBe(true)
+      expect(remoteInvokeAllowed('control', channel)).toBe(false)
+    }
   })
 
   it('never lets a device raise a chat permission mode (D10)', () => {

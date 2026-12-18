@@ -27,6 +27,7 @@
  * worst a bad one does is return nothing.
  */
 import { isAbsolute, relative, resolve } from 'path'
+import { hasLocalPath } from '@shared/platform'
 import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
 import { isAgentBrand } from '@shared/adapters/types'
 import type { PermissionDecision } from '@shared/permissions'
@@ -69,6 +70,17 @@ export interface RemoteGuardContext {
    * than looked up here, because a guard is synchronous.
    */
   knownSessionIds: readonly string[]
+  /**
+   * Every space the registry knows, by its local path: a project folder or a
+   * `.kleron-workspace.json`. Supplied by the gateway, like `allowedRoots`.
+   *
+   * It is what bounds `space:open` (R1-7). The channel takes a path, so an
+   * unguarded call would open any folder on the disk as a space — claiming it,
+   * starting its watchers and giving the phone a workspace Kleron was never
+   * pointed at. A device may open a space the person has already opened on this
+   * machine, and nothing else.
+   */
+  knownSpacePaths: readonly string[]
   /**
    * The isolation worktree this conversation is bound to, or null when it has
    * none. Read by the desktop, because a device's own worktree store is always
@@ -500,6 +512,29 @@ export const REMOTE_ARG_GUARDS: {
   ],
 
   'squad:stop-job': ([input]) => [{ jobId: str(asObject(input, 'input').jobId, 'input.jobId') }],
+
+  // ── Spaces ───────────────────────────────────────────────────────────────
+
+  'space:open': ([input], ctx) => {
+    const o = asObject(input, 'input')
+    const raw = str(o.path, 'input.path')
+    if (!isAbsolute(raw)) throw new RemoteGuardError('input.path must be an absolute path')
+    const target = resolve(raw)
+    if (!hasLocalPath(ctx.knownSpacePaths, target)) {
+      throw new RemoteGuardError(
+        'That space is not one this Kleron has opened. Remote can only reopen a space you already have.'
+      )
+    }
+    return [
+      {
+        kind: enumOf(o.kind, ['project', 'workspace'] as const, 'input.kind'),
+        path: target
+        // `name` is dropped: it names a space the registry has never seen, and
+        // a device may only reopen one it already holds — so the entry already
+        // has its name, and a device cannot rename it through the back door.
+      }
+    ]
+  },
 
   'squad:pause': ([input]) => {
     const o = asObject(input, 'input')

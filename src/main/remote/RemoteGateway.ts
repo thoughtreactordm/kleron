@@ -172,6 +172,12 @@ export interface RemoteHost {
   /** Is this space live in main? A request naming any other is refused. */
   isSpaceLive(spaceId: string): boolean
   /**
+   * Every space the registry knows, by local path — what bounds `space:open`
+   * (R1-7). Not only the live ones: the point of the channel is to open a space
+   * that is not live yet.
+   */
+  knownSpacePaths(): string[]
+  /**
    * Run `fn` with main resolving the workspace, PM root, active repo and roots
    * against `spaceId` rather than the desktop's visible space (§3.8).
    */
@@ -531,6 +537,9 @@ export class RemoteGateway {
       // outside them is refused, which is the conservative direction. §3.8
       // narrows this further to the roots of the space the request names.
       allowedRoots: this.host.roots(space),
+      // R1-7: `space:open` takes a path, so the guard needs the set of spaces
+      // the person has already opened on this machine to bound it.
+      knownSpacePaths: this.host.knownSpacePaths(),
       knownSessionIds,
       conversationWorktree,
       pendingRequest: (conversationId, requestId) =>

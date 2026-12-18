@@ -30,6 +30,7 @@ const FOREIGN_WORKTREE = '/home/dev/other-project/.claude/worktrees/wt-9'
 function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
   return {
     allowedRoots: [PROJECT],
+    knownSpacePaths: [PROJECT],
     knownSessionIds: [],
     conversationWorktree: null,
     pendingRequest: () => undefined,
@@ -459,6 +460,54 @@ describe('familiar actions', () => {
     expect(guard([{ paused: false, familiar: 'pip' }], ctx())).toEqual([
       { paused: false, familiar: 'pip' }
     ])
+  })
+})
+
+describe('space:open (R1-7)', () => {
+  const PARKED = '/home/dev/parked-project'
+  const known = (): RemoteGuardContext => ctx({ knownSpacePaths: [PROJECT, PARKED] })
+
+  it('opens a space the registry already holds, live or not', () => {
+    // Not restricted to `allowedRoots`: the point of the channel is to open a
+    // space that is *not* the one the request is addressed to.
+    expect(REMOTE_ARG_GUARDS['space:open']([{ kind: 'project', path: PARKED }], known())).toEqual([
+      { kind: 'project', path: PARKED }
+    ])
+  })
+
+  it('refuses a folder this Kleron has never opened', () => {
+    // The channel takes a path, so without this a phone could claim any folder
+    // on the disk as a space and start its watchers.
+    expect(() =>
+      REMOTE_ARG_GUARDS['space:open']([{ kind: 'project', path: '/etc' }], known())
+    ).toThrow(/not one this Kleron has opened/)
+  })
+
+  it('refuses a relative path and a traversal out of a known one', () => {
+    expect(() =>
+      REMOTE_ARG_GUARDS['space:open']([{ kind: 'project', path: 'project' }], known())
+    ).toThrow(/absolute path/)
+    expect(() =>
+      REMOTE_ARG_GUARDS['space:open'](
+        [{ kind: 'project', path: `${PARKED}/../elsewhere` }],
+        known()
+      )
+    ).toThrow(RemoteGuardError)
+  })
+
+  it('drops a name, so a device cannot rename a space through the back door', () => {
+    expect(
+      REMOTE_ARG_GUARDS['space:open'](
+        [{ kind: 'project', path: PARKED, name: 'Not its name' }],
+        known()
+      )
+    ).toEqual([{ kind: 'project', path: PARKED }])
+  })
+
+  it('refuses a kind that is neither project nor workspace', () => {
+    expect(() => REMOTE_ARG_GUARDS['space:open']([{ kind: 'ssh', path: PARKED }], known())).toThrow(
+      RemoteGuardError
+    )
   })
 })
 

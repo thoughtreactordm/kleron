@@ -46,10 +46,14 @@ let invokeResult: (channel: string) => unknown
 let worktrees: Map<string, string>
 /** Live space id → that space's roots (§3.8). */
 let spaceRoots: Map<string, string[]>
+/** Every space in the registry, by local path, live or not (R1-7). */
+let knownSpacePaths: string[]
 /** The space every request names unless a test says otherwise. */
 const SPACE = 'space-a'
 const OTHER_SPACE = 'space-b'
 const OTHER_PROJECT = '/home/dev/other-project'
+/** In the registry, not live: the space a phone would ask to open (R1-7). */
+const PARKED_PROJECT = '/home/dev/parked-project'
 /** Which space each `runInSpace` ran in, in order. */
 let ranIn: string[]
 
@@ -68,6 +72,7 @@ function makeHost(): RemoteHost {
     },
     roots: (spaceId) => spaceRoots.get(spaceId) ?? [],
     isSpaceLive: (spaceId) => spaceRoots.has(spaceId),
+    knownSpacePaths: () => knownSpacePaths,
     runInSpace: (spaceId, fn) => {
       ranIn.push(spaceId)
       return fn()
@@ -96,6 +101,9 @@ beforeEach(async () => {
     [OTHER_SPACE, [OTHER_PROJECT]]
   ])
   ranIn = []
+  // Two live, and one the registry knows but that is not open: what R1-7's
+  // `space:open` is for.
+  knownSpacePaths = [PROJECT, OTHER_PROJECT, PARKED_PROJECT]
   emit = () => {}
   devices = new RemoteDeviceStore(join(dir, 'devices.json'))
   // `true` is the dev build: `index.ts` passes `!app.isPackaged`. The packaged
@@ -992,6 +1000,48 @@ describe('the event stream', () => {
     // The body ends rather than hanging.
     expect(await res.text()).toContain('connected')
     expect(gateway.connectedDeviceIds()).not.toContain(deviceId)
+  })
+})
+
+describe('opening a space from a device (R1-7)', () => {
+  it('lets a read device see which spaces exist and which are open', async () => {
+    const token = await pair('read')
+    expect((await rpc(token, 'spaces:list')).body.ok).toBe(true)
+    expect((await rpc(token, 'space:list')).body.ok).toBe(true)
+    expect(calls.invoke.map((c) => c.channel)).toEqual(['spaces:list', 'space:list'])
+  })
+
+  it('lets a control device open a space the registry holds but main does not', async () => {
+    const token = await pair('control')
+    const res = await rpc(token, 'space:open', [{ kind: 'project', path: PARKED_PROJECT }])
+    expect(res.body.ok).toBe(true)
+    expect(calls.invoke[0]).toEqual({
+      channel: 'space:open',
+      args: [{ kind: 'project', path: PARKED_PROJECT }]
+    })
+  })
+
+  it('refuses a read device, which may look but not open', async () => {
+    const token = await pair('read')
+    const res = await rpc(token, 'space:open', [{ kind: 'project', path: PARKED_PROJECT }])
+    expect(res.status).toBe(403)
+    expect(calls.invoke).toEqual([])
+  })
+
+  it('refuses a folder the registry has never held, before the desktop sees it', async () => {
+    const token = await pair('control')
+    const res = await rpc(token, 'space:open', [{ kind: 'project', path: '/home/dev/elsewhere' }])
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('forbidden')
+    expect(calls.invoke).toEqual([])
+  })
+
+  it('keeps the rest of the space family refused', async () => {
+    const token = await pair('control')
+    for (const channel of ['space:show', 'space:hide', 'space:close', 'spaces:remove']) {
+      expect((await rpc(token, channel, [SPACE])).status).toBe(403)
+    }
+    expect(calls.invoke).toEqual([])
   })
 })
 
