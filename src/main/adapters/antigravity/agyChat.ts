@@ -109,6 +109,15 @@ const AGY_CANONICAL_TOOLS: Record<string, string> = {
   update_steps: 'TodoWrite'
 }
 
+/**
+ * Rides the session steer (only sent with Kleron's tools attached): agy's own
+ * `ask_question` prompt never shows in Kleron, and the chat hook denies it
+ * (`agyChatHookAnswer`), so point the model at Kleron's question card first.
+ */
+export const AGY_ASK_USER_STEER =
+  'To ask the user a question or offer choices, call kleron_ask_user. Never use your built-in ' +
+  "ask_question tool: Kleron can't show it, so the user never sees the question."
+
 /** agy's argument names → the ones the shared normalizer and renderer read. */
 const INPUT_KEYS: Record<string, string> = {
   Path: 'path',

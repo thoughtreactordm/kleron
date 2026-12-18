@@ -15,6 +15,7 @@ import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
   agyChatHookAnswer,
+  AGY_NATIVE_ASK_REASON,
   answerShellHook,
   gateShellCommand,
   SHELL_GATE_URL_ENV,
@@ -343,5 +344,17 @@ describe('agyChatHookAnswer (WS40-11)', () => {
     for (const mode of ['accept-edits', 'auto', 'plan']) {
       expect(agyChatHookAnswer(call('write_file'), mode)).toBe(PASS)
     }
+  })
+
+  // Q3 (spec-0-30-0-qol-and-fixes): agy's own question prompt never shows in
+  // Kleron, so its native ask_question is denied toward kleron_ask_user.
+  it('denies native ask_question in every mode with a reason naming kleron_ask_user', () => {
+    for (const mode of ['default', undefined, 'accept-edits', 'auto', 'plan']) {
+      const answer = JSON.parse(agyChatHookAnswer(call('ask_question'), mode))
+      expect(answer).toEqual({ decision: 'deny', reason: AGY_NATIVE_ASK_REASON })
+    }
+    expect(AGY_NATIVE_ASK_REASON).toContain('mcp_kleron_kleron_ask_user')
+    // Kleron's own question tool is left to agy's policy, like any MCP call.
+    expect(agyChatHookAnswer(call('mcp_kleron_kleron_ask_user'), 'default')).toBe(PASS)
   })
 })
