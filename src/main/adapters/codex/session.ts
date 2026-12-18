@@ -78,7 +78,6 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   // standalone `codex.exe` both resolve.
   protected readonly command = 'codex'
   protected readonly promptViaStdin = true
-  protected readonly resumeIdProbe = '"thread_id"'
 
   /** Options precede the positional SESSION_ID / `-`. */
   protected buildTurnArgs(entry: CodexSessionEntry): string[] {
@@ -94,7 +93,9 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   }
 
   protected resumeIdFrom(obj: Record<string, unknown>): string | undefined {
-    return typeof obj.thread_id === 'string' ? obj.thread_id : undefined
+    return obj.type === 'thread.started' && typeof obj.thread_id === 'string'
+      ? obj.thread_id
+      : undefined
   }
 
   /** Snapshot the git command keys and hooks a sandboxed turn could plant. */
