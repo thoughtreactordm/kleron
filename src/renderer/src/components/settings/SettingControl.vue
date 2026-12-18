@@ -16,12 +16,37 @@
       class="flex-1 min-w-0"
       @update:model-value="onSliderUpdate"
     />
-    <span
-      class="shrink-0 min-w-12 text-right text-sm text-toned tabular-nums whitespace-nowrap"
+    <UInput
+      :model-value="sliderInputText"
+      type="number"
+      :min="displayMin"
+      :max="displayMax"
+      :step="displayStep"
+      :disabled="disabled"
+      :aria-label="`${resolvedAriaLabel} value`"
+      size="sm"
+      variant="subtle"
+      class="shrink-0"
+      :class="sliderInputWidthClass"
+      :ui="sliderInputUi"
       data-setting-readout
+      @focus="onSliderInputFocus"
+      @update:model-value="onSliderInputTyping"
+      @blur="commitSliderInput"
+      @keydown.enter.prevent="commitSliderInput"
+      @keydown.escape.prevent="cancelSliderInput"
     >
-      {{ formattedReadout }}
-    </span>
+      <template
+        v-if="resolvedUnit"
+        #trailing
+      >
+        <span
+          class="select-none"
+          data-setting-unit
+          >{{ resolvedUnit }}</span
+        >
+      </template>
+    </UInput>
   </div>
 
   <UFieldGroup
@@ -90,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import {
   formatSettingNumber,
   resolveSettingControl,
@@ -119,6 +144,11 @@ const props = defineProps<{
   max?: number
   step?: number
   unit?: string
+  /**
+   * Optional multiplier applied when displaying and typing a slider's value
+   * (e.g. `0.001` to edit milliseconds as seconds, or `100` to edit 0–1 as %).
+   */
+  displayScale?: number
   disabled?: boolean
   size?: 'xs' | 'sm' | 'md'
   widthClass?: string
@@ -147,6 +177,7 @@ const resolvedMin = computed(() => props.min ?? meta.value?.min)
 const resolvedMax = computed(() => props.max ?? meta.value?.max)
 const resolvedStep = computed(() => props.step ?? meta.value?.step ?? 1)
 const resolvedUnit = computed(() => props.unit ?? meta.value?.unit)
+const scale = computed(() => props.displayScale ?? 1)
 const resolvedAriaLabel = computed(() => props.ariaLabel ?? meta.value?.label ?? props.settingKey)
 
 const resolvedItems = computed<readonly SettingControlOption[]>(() => {
@@ -194,8 +225,55 @@ const selectValue = computed<string | number>(() => currentValue.value)
 
 const formattedReadout = computed(() => {
   if (props.formatValue) return props.formatValue(numericValue.value)
-  return formatSettingNumber(numericValue.value, resolvedUnit.value, resolvedStep.value)
+  return formatSettingNumber(
+    numericValue.value * scale.value,
+    resolvedUnit.value,
+    displayStep.value
+  )
 })
+
+const displayMin = computed(() =>
+  resolvedMin.value !== undefined ? cleanScaledNumber(resolvedMin.value * scale.value) : undefined
+)
+const displayMax = computed(() =>
+  resolvedMax.value !== undefined ? cleanScaledNumber(resolvedMax.value * scale.value) : undefined
+)
+const displayStep = computed(() => cleanScaledNumber(resolvedStep.value * scale.value))
+
+const editingSliderInput = ref(false)
+const sliderDraft = ref('')
+
+const sliderInputText = computed(() => {
+  if (editingSliderInput.value) return sliderDraft.value
+  return formatSettingNumber(numericValue.value * scale.value, undefined, displayStep.value)
+})
+
+const sliderInputWidthClass = computed(() => {
+  const unitLen = resolvedUnit.value?.length ?? 0
+  if (unitLen >= 5) return 'w-28'
+  if (unitLen >= 3) return 'w-24'
+  if (unitLen >= 1) return 'w-22'
+  return 'w-20'
+})
+
+const sliderInputUi = computed(() => {
+  const unitLen = resolvedUnit.value?.length ?? 0
+  const pad = unitLen >= 5 ? 'pe-14' : unitLen >= 3 ? 'pe-10' : unitLen >= 1 ? 'pe-8' : ''
+  return {
+    base: [
+      'text-right tabular-nums',
+      '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+      pad
+    ]
+      .filter(Boolean)
+      .join(' '),
+    trailing: 'pointer-events-none text-xs text-muted'
+  }
+})
+
+function cleanScaledNumber(value: number): number {
+  return Number(value.toFixed(6))
+}
 
 function clampNumber(value: number): number {
   const lo = resolvedMin.value ?? -Infinity
@@ -207,7 +285,48 @@ function clampNumber(value: number): number {
     const decimals = s.includes('.') ? s.split('.')[1].length : 4
     return Number(clamped.toFixed(decimals))
   }
-  return clamped
+  return Number(clamped.toFixed(6))
+}
+
+function onSliderInputFocus(): void {
+  editingSliderInput.value = true
+  sliderDraft.value = formatSettingNumber(
+    numericValue.value * scale.value,
+    undefined,
+    displayStep.value
+  )
+}
+
+function onSliderInputTyping(raw: string | number): void {
+  const text = String(raw)
+  editingSliderInput.value = true
+  sliderDraft.value = text
+  if (text.trim() === '') return
+  const parsed = Number(text)
+  if (!Number.isFinite(parsed)) return
+  const stored = parsed / scale.value
+  const lo = resolvedMin.value ?? -Infinity
+  const hi = resolvedMax.value ?? Infinity
+  // Live-update while typing only when already within bounds, so multi-digit
+  // input (e.g. typing "1" on the way to "16" with min=8) doesn't snap mid-edit.
+  if (stored >= lo && stored <= hi) {
+    commitValue(clampNumber(stored), { debounceMs: SLIDER_DEBOUNCE_MS })
+  }
+}
+
+function commitSliderInput(): void {
+  if (!editingSliderInput.value) return
+  const text = sliderDraft.value.trim()
+  editingSliderInput.value = false
+  if (text === '') return
+  const parsed = Number(text)
+  if (!Number.isFinite(parsed)) return
+  commitValue(clampNumber(parsed / scale.value))
+}
+
+function cancelSliderInput(event: KeyboardEvent): void {
+  editingSliderInput.value = false
+  ;(event.target as HTMLElement | null)?.blur()
 }
 
 function commitValue(next: string | number, options?: SetOptions): void {

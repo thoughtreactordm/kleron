@@ -17,7 +17,7 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     wrapper?.unmount()
   })
 
-  it('renders a USlider with live formatted readout for bounded numeric settings', async () => {
+  it('renders a USlider with an inline bounded numeric input for bounded numeric settings', async () => {
     const mounted = mountInApp(SettingControl, {
       props: { settingKey: 'editor.fontSize' }
     })
@@ -26,7 +26,10 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     await settle()
 
     expect(wrapper.find('[data-setting-control="slider"]').exists()).toBe(true)
-    expect(wrapper.find('[data-setting-readout]').text()).toBe('14px')
+    const input = wrapper.find<HTMLInputElement>('input[data-setting-readout]')
+    expect(input.exists()).toBe(true)
+    expect(input.element.value).toBe('14')
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('px')
 
     const slider = wrapper.findComponent({ name: 'Slider' })
     expect(slider.exists()).toBe(true)
@@ -34,17 +37,29 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(slider.props('max')).toBe(32)
     expect(slider.props('step')).toBe(1)
 
-    // Updating the slider updates store optimistically and refreshes live readout.
+    // Updating the slider updates store optimistically and refreshes the input value.
     slider.vm.$emit('update:modelValue', 20)
     await settle()
     expect(settings.get('editor.fontSize')).toBe(20)
-    expect(wrapper.find('[data-setting-readout]').text()).toBe('20px')
+    expect(input.element.value).toBe('20')
 
     // Clamps out-of-range values to metadata max/min and unwraps single-element arrays.
     slider.vm.$emit('update:modelValue', [999])
     await settle()
     expect(settings.get('editor.fontSize')).toBe(32)
-    expect(wrapper.find('[data-setting-readout]').text()).toBe('32px')
+    expect(input.element.value).toBe('32')
+
+    // Typing an exact bounded value updates the slider and store; out-of-range values clamp on commit.
+    await input.trigger('focus')
+    await input.setValue('18')
+    await settle()
+    expect(settings.get('editor.fontSize')).toBe(18)
+
+    await input.setValue('999')
+    await input.trigger('blur')
+    await settle()
+    expect(settings.get('editor.fontSize')).toBe(32)
+    expect(input.element.value).toBe('32')
   })
 
   it('renders a segmented toggle group with ARIA radio semantics and keyboard navigation for concise enums', async () => {
@@ -139,13 +154,14 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(settings.get('terminal.scrollback')).toBe(5000)
   })
 
-  it('supports custom formatValue and controlled v-model mode without mutating store', async () => {
+  it('supports displayScale and controlled v-model mode without mutating store', async () => {
     const onUpdate = vi.fn()
     const mounted = mountInApp(SettingControl, {
       props: {
         settingKey: 'antigravity.turnTimeoutMs',
         modelValue: 120_000,
-        formatValue: (ms: number) => `${Math.round(ms / 1000)}s`,
+        displayScale: 0.001,
+        unit: 's',
         'onUpdate:modelValue': onUpdate
       }
     })
@@ -153,7 +169,16 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     const settings = useSettingsStore()
     await settle()
 
-    expect(wrapper.find('[data-setting-readout]').text()).toBe('120s')
+    const input = wrapper.find<HTMLInputElement>('input[data-setting-readout]')
+    expect(input.element.value).toBe('120')
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('s')
+
+    // Typing seconds converts back to stored milliseconds via displayScale.
+    await input.trigger('focus')
+    await input.setValue('90')
+    await input.trigger('blur')
+    await settle()
+    expect(onUpdate).toHaveBeenCalledWith(90_000)
 
     const slider = wrapper.findComponent({ name: 'Slider' })
     slider.vm.$emit('update:modelValue', 180_000)

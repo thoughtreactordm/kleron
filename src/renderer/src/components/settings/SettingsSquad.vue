@@ -170,7 +170,8 @@
               <SettingControl
                 :setting-key="m.key"
                 :format-options="formatOf(m.key, m.max)"
-                :format-value="m.max === 1 ? formatPercent : undefined"
+                :display-scale="m.max === 1 ? 100 : undefined"
+                :unit="m.max === 1 ? '%' : undefined"
                 width-class="w-40"
               />
             </UFormField>
@@ -471,10 +472,6 @@ const PERCENT: Intl.NumberFormatOptions = { style: 'percent', maximumFractionDig
 function formatOf(key: string, max?: number): Intl.NumberFormatOptions | undefined {
   if (key === ALLOWANCE_KEY) return ALLOWANCE_FORMAT
   return max === 1 ? PERCENT : undefined
-}
-
-function formatPercent(value: number): string {
-  return `${Math.round(value * 100)}%`
 }
 
 async function setBool(key: keyof SettingsSchema, value: boolean): Promise<void> {

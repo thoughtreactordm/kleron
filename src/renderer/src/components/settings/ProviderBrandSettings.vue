@@ -208,7 +208,8 @@
       >
         <SettingControl
           setting-key="antigravity.turnTimeoutMs"
-          :format-value="formatMsAsSeconds"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -240,7 +241,8 @@
       >
         <SettingControl
           setting-key="kiro.turnTimeoutMs"
-          :format-value="formatMsAsSeconds"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -262,7 +264,8 @@
       >
         <SettingControl
           setting-key="muse.turnTimeoutMs"
-          :format-value="formatMsAsSeconds"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -418,11 +421,6 @@ const toast = useToast()
 
 const def = computed(() => providerBrandDef(props.brand))
 const status = computed(() => statusFor(props.brand))
-
-/** Turn timeouts are stored in ms but read out in seconds. */
-function formatMsAsSeconds(ms: number): string {
-  return `${Math.round(ms / 1000)}s`
-}
 
 function formatTaskLogLimit(mb: number): string {
   return mb === 0 ? 'Off' : `${mb} MB`
