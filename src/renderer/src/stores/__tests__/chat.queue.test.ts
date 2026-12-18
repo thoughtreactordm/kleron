@@ -32,6 +32,15 @@ describe('chat store — message queue', () => {
     chat.currentConversationId = 'conv-1'
   })
 
+  it('keeps queued Codex work paused after an uncertain turn', () => {
+    const term = streamTerminal('conv-1')
+    chat.startAgentMessage(term, 'Codex', undefined, '', 'openai')
+    chat.enqueueMessage('conv-1', queued('a', 'next'))
+    chat.completeAgentMessage(term, true, 'error')
+    expect(chat.isQueuePaused('conv-1')).toBe(true)
+    expect(chat.getQueueFor('conv-1').map((m) => m.id)).toEqual(['a'])
+  })
+
   it('queues per conversation and drains FIFO', () => {
     chat.enqueueMessage('conv-1', queued('a', 'first'))
     chat.enqueueMessage('conv-1', queued('b', 'second'))

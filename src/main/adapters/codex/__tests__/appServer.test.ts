@@ -1,3 +1,6 @@
+import { TurnJournal } from '../../../services/TurnJournal'
+import { broadcast } from '../../../services/windowBroadcast'
+vi.mock('../../../kleron-tools/modeSteer', () => ({ sessionSteer: () => 'Advanced' }))
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
@@ -111,9 +114,13 @@ it('isolates workspace credentials, fails closed on gates and releases each chil
     expect(children[i].sent).toMatchObject([{ method: 'initialize' }])
     children[i].child.stdout.push('{"id":1,"result":{"userAgent":"fake"}}\n')
   }
+  for (const [i, { child, sent }] of children.entries()) {
+    await vi.waitFor(() => expect(sent[2]).toMatchObject({ method: 'thread/start' }))
+    child.stdout.push(JSON.stringify({ id: 2, result: { thread: { id: 't' + i } } }) + '\n')
+  }
   await Promise.all(starts)
   expect(children[0].sent[1]).toEqual({ method: 'initialized' })
-  expect(session.sendUser()).toBe(false)
+  expect(session.sendUser('missing', 'text')).toBe(false)
   children[0].child.emit('exit', 1)
   expect(session.isAlive('two')).toBe(true)
   expect(h.release).toHaveBeenCalledWith('one')
@@ -131,4 +138,131 @@ it('revokes credentials if closed during bridge setup without launching a child'
   expect(h.spawn).toHaveBeenCalledTimes(calls)
   expect(h.release).toHaveBeenCalledWith('late')
   expect(session.isAlive('late')).toBe(false)
+})
+
+it('resumes legacy history, journals reloads and rejects stale completions and duplicate sends', async () => {
+  const session = new CodexAppServerSession()
+  const journal = new TurnJournal()
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') journal.record(args[0] as never)
+  })
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({
+    conversationId: 'legacy',
+    cwd: '/workspace',
+    resumeSessionId: 'old',
+    model: 'm',
+    effort: 'high'
+  })
+  async function reply(id: number, method: string, result: unknown): Promise<void> {
+    await vi.waitFor(() => expect(sent.find((x) => x.id === id)).toMatchObject({ method }))
+    child.stdout.push(JSON.stringify({ id, result }) + '\n')
+  }
+  await reply(1, 'initialize', { userAgent: 'fake' })
+  const history = { thread: { id: 'old', turns: [{ id: 'past', status: 'completed' }] } }
+  await reply(2, 'thread/read', history)
+  await reply(3, 'thread/resume', history)
+  const terminal = await pending
+  expect(session.getSessionId('legacy')).toBe('old')
+  expect(session.sendUser('legacy', 'hello')).toBe(true)
+  expect(session.sendUser('legacy', 'duplicate')).toBe(false)
+  await reply(4, 'turn/start', { turn: { id: 'live' } })
+  expect(sent.at(-1)).toMatchObject({
+    params: {
+      threadId: 'old',
+      model: 'm',
+      effort: 'high',
+      cwd: '/workspace',
+      input: [{ text: expect.stringContaining('Advanced') }]
+    }
+  })
+  const complete = (threadId: string, id: string): boolean =>
+    child.stdout.push(
+      JSON.stringify({
+        method: 'turn/completed',
+        params: { threadId, turn: { id, status: 'completed' } }
+      }) + '\n'
+    )
+  complete('other', 'live')
+  complete('old', 'past')
+  await vi.waitFor(() =>
+    expect(journal.activeTurn(terminal)).toMatchObject([{ type: 'turn:start', sessionId: 'old' }])
+  )
+  complete('old', 'live')
+  complete('old', 'live')
+  await vi.waitFor(() => expect(journal.activeTurn(terminal)).toBeNull())
+  expect(session.sendUser('legacy', 'second')).toBe(true)
+  await reply(5, 'turn/start', { turn: { id: 'second' } })
+  await vi.waitFor(() => expect(journal.has(terminal)).toBe(true))
+  child.emit('exit', 1)
+  expect(journal.has(terminal)).toBe(false)
+  expect(session.isAlive('legacy')).toBe(false)
+  expect(sent.filter((x) => x.method === 'turn/start')).toHaveLength(2)
+})
+
+it('never replaces a missing resume thread or sends its prompt', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({
+    conversationId: 'gone',
+    cwd: '/workspace',
+    resumeSessionId: 'missing'
+  })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  child.stdout.push('{"id":1,"result":{"userAgent":"fake"}}\n')
+  await vi.waitFor(() => expect(sent[2]).toMatchObject({ method: 'thread/read' }))
+  child.stdout.push('{"id":2,"error":{"code":-1}}\n')
+  await expect(pending).rejects.toThrow(/history/)
+  expect(session.lostResume('gone')).toBe(true)
+  expect(session.sendUser('gone', 'retry')).toBe(false)
+  expect(sent).toHaveLength(3)
+})
+
+it('reconnects between turns using only the persisted ID without replaying the prompt', async () => {
+  const opts = { conversationId: 'restart', cwd: '/workspace' }
+  const first = new CodexAppServerSession()
+  const second = new CodexAppServerSession()
+  const history = { thread: { id: 'saved', turns: [{ id: 'first', status: 'completed' }] } }
+  for (const session of [first, second]) {
+    const { child, sent } = fake()
+    h.spawn.mockReturnValueOnce(child)
+    child.stdin.on('data', (data) => {
+      const { id, method } = JSON.parse(data.toString())
+      if (!id) return
+      const result =
+        method === 'initialize'
+          ? { userAgent: 'fake' }
+          : method === 'turn/start'
+            ? { turn: { id: 'first' } }
+            : history
+      const frames = [JSON.stringify({ id, result })]
+      if (method === 'turn/start')
+        frames.push(
+          JSON.stringify({
+            method: 'turn/completed',
+            params: { threadId: 'saved', turn: history.thread.turns[0] }
+          })
+        )
+      queueMicrotask(() => child.stdout.push(frames.join('\n') + '\n'))
+    })
+    if (session === first) {
+      await first.start(opts)
+      expect(first.sendUser('restart', 'once')).toBe(true)
+      await vi.waitFor(() => expect(sent.at(-1)?.method).toBe('turn/start'))
+    } else {
+      const resumeSessionId = first.getSessionId('restart')
+      first.stopAll()
+      await second.start({ ...opts, resumeSessionId })
+      expect(sent.map((x) => x.method)).toEqual([
+        'initialize',
+        'initialized',
+        'thread/read',
+        'thread/resume'
+      ])
+      expect(second.getSessionId('restart')).toBe('saved')
+      second.stopAll()
+    }
+  }
 })

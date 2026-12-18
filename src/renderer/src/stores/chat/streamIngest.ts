@@ -1024,6 +1024,8 @@ export function createStreamIngest(c: StreamIngestContext) {
 
     if (found) {
       const { state, msg, convKey } = found
+      if (endReason === 'error' && msg.brand === 'openai' && state.messageQueue.length)
+        state.queuePaused = true
       msg.streaming = false
       // Live rendering ran off `parts`; build the flat content once now for
       // persistence, the no-parts fallback, copy, and diff/plan enhancement.

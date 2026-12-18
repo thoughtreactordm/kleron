@@ -9,6 +9,7 @@ type Pending = {
 
 /** One ID namespace and one failure boundary per child. Never forward raw diagnostics. */
 export class AppServerRpc {
+  onNotification?: (method: string, params: unknown) => void
   private sequence = 0
   private pending = new Map<number, Pending>()
   private frame = Buffer.alloc(4096)
@@ -105,7 +106,7 @@ export class AppServerRpc {
   private dispatch(message: Record<string, unknown>): void {
     const { method, id } = message
     if (typeof method === 'string') {
-      if (id === undefined) return // Notifications belong to the thread/turn binding layer.
+      if (id === undefined) return this.onNotification?.(method, message.params)
       if (typeof id !== 'string' && typeof id !== 'number') return this.close()
       if (
         method === 'item/commandExecution/requestApproval' ||
