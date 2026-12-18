@@ -1225,6 +1225,57 @@ export const useLayoutStore = defineStore('layout', () => {
     return null
   }
 
+  /**
+   * The chat Editor → Chat puts into the chat zone (Q7,
+   * `workspace.editToChatFocusLatest`): a chat with a live turn (one open in
+   * the outgoing grid first), else the chat focused in that grid, else the
+   * space's most recently updated chat. Null when none can open here.
+   */
+  function latestChatConvId(api: DockviewApi | null): string | null {
+    const chat = useChatStore()
+    const usable = (convId: string | null | undefined): convId is string =>
+      !!convId && !chat.isReadOnlyFor(convId) && isConversationAllowedInActiveSpace(convId)
+    const byRecency = [...chat.conversations].sort((a, b) => b.updatedAt - a.updatedAt)
+    const docked = (api?.panels ?? [])
+      .filter((p) => panelKind(p.id) === 'chat')
+      .map((p) => parsePanelId(p.id).conversationId)
+    const live = [...docked, ...byRecency.map((c) => c.id)].find(
+      (convId) => usable(convId) && chat.isStreamingFor(convId)
+    )
+    if (live) return live
+    const focused = keptChatConvId(api)
+    if (usable(focused)) return focused
+    return byRecency.find((c) => usable(c.id))?.id ?? null
+  }
+
+  /**
+   * Run the Chat ↔ Editor hand-offs (Q7) once the incoming mode's layout is
+   * live. `outgoing` is read off the outgoing grid before the flip.
+   */
+  async function handOffChat(
+    api: DockviewApi,
+    next: WorkspaceMode,
+    outgoing: { kept: string | null; latest: string | null }
+  ): Promise<void> {
+    const settings = useSettingsStore()
+    if (next === 'editor') {
+      // Keep the chat you were in open beside the editor.
+      const convId = outgoing.kept
+      if (!convId || settings.get('workspace.chatToEditKeepChat') !== true) return
+      if (!panelAvailable('chat') || api.getPanel(chatPanelId(convId))) return
+      const focus = api.activePanel
+      // Single-chat swaps out the editor grid's own chat rather than prompting.
+      await mountConversationPanel(convId, undefined, false)
+      if (!multipleChatsAllowed.value) closeExtraChatPanels()
+      focus?.api.setActive()
+      return
+    }
+    const convId = outgoing.latest
+    if (!convId || settings.get('workspace.editToChatFocusLatest') === false) return
+    if (convId === chatZoneConvId.value) return
+    await replaceChatZoneConversation(convId)
+  }
+
   /** Chats left open by {@link closeExtraChatPanels} because a turn was live. */
   const lingeringChats = ref<string[]>([])
 
@@ -2642,11 +2693,24 @@ export const useLayoutStore = defineStore('layout', () => {
         toastLayoutWarning('Could not save layout', 'Mode switch cancelled.')
         return false
       }
+      // Read off the outgoing grid: the restore below replaces it.
+      const outgoing = {
+        kept: workspaceMode.value === 'chat' ? keptChatConvId(api) : null,
+        latest: workspaceMode.value === 'editor' ? latestChatConvId(api) : null
+      }
       workspaceMode.value = next
       if (spaceId) modeBySpace.set(spaceId, next)
       if (opts.persistMode) writeStoredMode(next, spaceKey)
       loadSavedStateForProject(currentProjectPath())
       await restoreLiveLayout()
+      if (dockviewApi.value === api) {
+        try {
+          await handOffChat(api, next, outgoing)
+        } catch (err) {
+          // The flip itself landed; only the chat hand-off is missing.
+          console.warn('[layout] chat hand-off after mode switch failed', err)
+        }
+      }
       const focus = api.activePanel ?? api.panels[0]
       focus?.api.setActive()
       persistLayoutNow()

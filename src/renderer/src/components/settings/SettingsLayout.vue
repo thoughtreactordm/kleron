@@ -44,6 +44,28 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('workspace.chatToEditKeepChat')"
+        :label="label('workspace.chatToEditKeepChat')"
+        :description="desc('workspace.chatToEditKeepChat')"
+      >
+        <USwitch
+          v-model="workspaceChatToEditKeepChat"
+          :disabled="!layoutAllowEditorMode"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('workspace.editToChatFocusLatest')"
+        :label="label('workspace.editToChatFocusLatest')"
+        :description="desc('workspace.editToChatFocusLatest')"
+      >
+        <USwitch
+          v-model="workspaceEditToChatFocusLatest"
+          :disabled="!layoutAllowEditorMode"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('layout.edgeAutoHide')"
         :label="label('layout.edgeAutoHide')"
         :description="desc('layout.edgeAutoHide')"
@@ -174,6 +196,8 @@ const LAYOUT_MODE_ITEMS = [
 const layoutActivePreset = settingModel('layout.activePreset')
 const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
 const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
+const workspaceChatToEditKeepChat = settingModel('workspace.chatToEditKeepChat')
+const workspaceEditToChatFocusLatest = settingModel('workspace.editToChatFocusLatest')
 const hubWarmSpaces = settingModel('hub.warmSpaces')
 
 const layoutDefaultMode = computed({
