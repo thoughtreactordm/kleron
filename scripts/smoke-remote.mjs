@@ -687,6 +687,38 @@ try {
     `${origin} → ${base}`
   )
 
+  // ── The desk goes back to the Hub (review round 21) ───────────────────────
+  // Only in the no-spaces run, which is the one that has a remembered space to
+  // lose: the phone must keep it, and must be able to ask again, because
+  // nothing can tell it — the stream needs a space to exist at all.
+  if (NO_SPACES) {
+    const saved = () =>
+      page.evaluate(
+        () => JSON.parse(globalThis.localStorage.getItem('kleron.remote.credentials')).space
+      )
+    const before = await saved()
+    liveSpaces.length = 0
+    await page.reload()
+    await page.waitForSelector('text=Nothing is open on the desktop', { timeout: 20_000 })
+    check(
+      'a desk back on the Hub does not wipe the remembered space',
+      Boolean(before) && (await saved()) === before,
+      `${before || 'none'} → ${(await saved()) || 'none'}`
+    )
+    check(
+      'the screen that stands in for the shell can still sign out',
+      (await page.getByRole('button', { name: 'Sign out' }).count()) === 1
+    )
+    liveSpaces.push({
+      id: before,
+      name: before === 'space-parked' ? 'Parked' : 'Docs',
+      visible: true
+    })
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await page.waitForSelector('text=Open on the desktop', { timeout: 10_000 })
+    check('Check again finds a space opened at the desk', true)
+  }
+
   // ── A revoked device (review round 18) ────────────────────────────────────
   // Last of all, because it clears the saved token: a 401 from `/session` is
   // the one failure retrying cannot fix, so the client pairs again instead of

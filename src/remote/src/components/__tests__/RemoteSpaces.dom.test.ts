@@ -270,5 +270,50 @@ describe('RemoteSpaces', () => {
       expect(emitted(wrapper, 'switch')).toEqual([['space-parked']])
       wrapper.unmount()
     })
+
+    it('checks again on demand, because nothing will tell it', async () => {
+      // The stream is closed while there is no space (`/events` needs one), so
+      // a space opened at the desk reaches this screen only if it asks.
+      const spaceList = vi.fn(() => Promise.resolve([] as ReturnType<typeof liveSet>))
+      stubWindowApi({
+        spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+        spaceList,
+        spaceOpen
+      })
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: true, dismissable: false }
+      })
+      await settle()
+      expect(wrapper.text()).not.toContain('Open on the desktop')
+
+      spaceList.mockResolvedValue(liveSet('space-a'))
+      await wrapper.get('[aria-label="Check again"]').trigger('click')
+      await settle()
+      expect(wrapper.text()).toContain('Open on the desktop')
+      expect(spaceList).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    })
+
+    it('offers the way out the shell behind it would have', async () => {
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: false, dismissable: false }
+      })
+      await settle()
+      // A read device can press nothing else here, so without this it is a
+      // dead end: no stream, no rows, no browser reload bar on a phone.
+      await wrapper.get('button[aria-label="Check again"]').trigger('click')
+      const out = wrapper.findAll('button').find((b) => b.text().trim() === 'Sign out')
+      await out?.trigger('click')
+      expect(emitted(wrapper, 'sign-out')).toHaveLength(1)
+      wrapper.unmount()
+    })
+  })
+
+  it('leaves sign-out to the shell when there is a shell behind it', async () => {
+    const { wrapper } = mount()
+    await settle()
+    expect(wrapper.findAll('button').some((b) => b.text().trim() === 'Sign out')).toBe(false)
+    expect(wrapper.find('[aria-label="Back to chats"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })

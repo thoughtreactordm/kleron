@@ -17,6 +17,25 @@
         <p class="truncate text-sm font-medium">Spaces</p>
         <p class="truncate text-xs text-muted">{{ subtitle }}</p>
       </div>
+      <UButton
+        icon="i-lucide-refresh-cw"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        aria-label="Check again"
+        :loading="reading"
+        :disabled="opening !== null"
+        @click="refresh"
+      />
+      <UButton
+        v-if="!dismissable"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        @click="$emit('sign-out')"
+      >
+        Sign out
+      </UButton>
     </header>
 
     <div class="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
@@ -133,12 +152,19 @@ const emit = defineEmits<{
   switch: [spaceId: string]
   /** Back to the chats. */
   close: []
+  /**
+   * Forget the desktop. Only reachable while this screen stands in for the
+   * shell, whose own header carries sign-out the rest of the time.
+   */
+  'sign-out': []
 }>()
 
 /** The registry: every space this desktop has opened, live or not. */
 const entries = ref<SpaceEntry[]>([])
 /** The space being opened, so its row alone shows the spinner. */
 const opening = ref<string | null>(null)
+/** A read of the two lists is in flight. */
+const reading = ref(false)
 const failure = ref<string | null>(null)
 
 /**
@@ -196,25 +222,42 @@ async function openAndSwitch(entry: SpaceEntry): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  const [registry, live] = await Promise.allSettled([
-    window.api.spacesList(),
-    window.api.spaceList()
-  ])
-  if (registry.status === 'fulfilled') entries.value = registry.value
-  // The open spaces alone still make a working screen, and the boot-time
-  // snapshot still makes one too, so each failure is a shorter or slightly
-  // stale list rather than a broken screen. No toast: nothing the person did
-  // failed.
-  else console.warn('[remote-client] could not read the space registry', registry.reason)
+/**
+ * Read both lists: the registry for the names, `space:list` for what is open.
+ *
+ * On mount, and on demand. The button matters most on the screen that stands
+ * in for the shell (`dismissable: false`): there is no stream to hear a space
+ * opening on — `/events` needs a space, and this screen is shown when there is
+ * none — so asking again is the only way to find out, and a phone has no
+ * browser reload bar to do it with (review round 21).
+ */
+async function refresh(): Promise<void> {
+  if (reading.value) return
+  reading.value = true
+  try {
+    const [registry, live] = await Promise.allSettled([
+      window.api.spacesList(),
+      window.api.spaceList()
+    ])
+    if (registry.status === 'fulfilled') entries.value = registry.value
+    // The open spaces alone still make a working screen, and the boot-time
+    // snapshot still makes one too, so each failure is a shorter or slightly
+    // stale list rather than a broken screen. No toast: nothing the person did
+    // failed.
+    else console.warn('[remote-client] could not read the space registry', registry.reason)
 
-  if (live.status === 'fulfilled') {
-    const named = new Map(entries.value.map((entry) => [entry.id, entry.name]))
-    liveNow.value = live.value.map((space) => ({
-      id: space.id,
-      name: named.get(space.id) ?? props.live.find((s) => s.id === space.id)?.name ?? space.id,
-      visible: space.visible
-    }))
-  } else console.warn('[remote-client] could not refresh the open spaces', live.reason)
-})
+    if (live.status === 'fulfilled') {
+      const named = new Map(entries.value.map((entry) => [entry.id, entry.name]))
+      liveNow.value = live.value.map((space) => ({
+        id: space.id,
+        name: named.get(space.id) ?? props.live.find((s) => s.id === space.id)?.name ?? space.id,
+        visible: space.visible
+      }))
+    } else console.warn('[remote-client] could not refresh the open spaces', live.reason)
+  } finally {
+    reading.value = false
+  }
+}
+
+onMounted(refresh)
 </script>

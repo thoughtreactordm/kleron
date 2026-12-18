@@ -50,6 +50,7 @@
       :can-act="canAct"
       :dismissable="false"
       @switch="switchSpace"
+      @sign-out="signOut"
     />
 
     <RemoteShell
@@ -120,7 +121,9 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
     canAct.value = booted.session.device.scope === 'control'
     // Remember it, so the next launch comes back to the space the person was
     // last looking at rather than whatever the desktop happens to be showing.
-    if (credentials.space !== booted.space) {
+    // Never the empty space: a desktop that is on the Hub right now is not a
+    // reason to forget which space this phone was last in (review round 21).
+    if (booted.space && credentials.space !== booted.space) {
       await store.write({ ...credentials, space: booted.space })
     }
     // Wear what the desktop is wearing. Failing to read the theme is not worth
