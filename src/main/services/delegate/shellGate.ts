@@ -328,25 +328,10 @@ function agyGateCall(
  * asks. An unknown mode counts as `default`, the one a session opens in.
  */
 export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
-  const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
-  // In every mode: Kleron's chat can't show agy's own question prompt (Q3).
-  if (tool && AGY_NATIVE_ASK_TOOLS.has(tool)) return agyHookAnswer('deny', AGY_NATIVE_ASK_REASON)
   if (mode && mode !== 'default') return AGY_HOOK_PASS
+  const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
   return tool && AGY_WRITE_TOOLS.has(tool) ? agyHookAnswer('force_ask') : AGY_HOOK_PASS
 }
-
-/**
- * agy's built-in question tool. Its prompt is agy's own UI, which Kleron's
- * chat never shows, so the question was cancelled or skipped. The chat hook
- * denies it and the reason (which reaches the model; the turn carries on)
- * points at Kleron's question card instead.
- */
-const AGY_NATIVE_ASK_TOOLS = new Set(['ask_question'])
-
-export const AGY_NATIVE_ASK_REASON =
-  "Kleron can't show ask_question. To ask the user, call the Kleron MCP tool kleron_ask_user " +
-  '(mcp_kleron_kleron_ask_user) with the same question and options. If that tool is not ' +
-  'available, ask the question in your reply and end your turn.'
 
 /**
  * Tool-scope codecs. Claude and Codex share the PreToolUse wire: every tool

@@ -19,7 +19,7 @@ import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { agyChatSignIn, readAntigravityEnabled } from './agyApiAuth'
 import { recordAgyTier } from './agyCatalog'
-import { AGY_ASK_USER_STEER, AgyAcpChat } from './agyChat'
+import { AgyAcpChat } from './agyChat'
 import { TaskLogWatchdog } from './taskLogWatchdog'
 
 /** agy reaps idle chats like Kiro's default; there is no separate setting. */
@@ -189,16 +189,11 @@ export const agyAcpChat = new AgyAcpChat({
     return { env: hook.env, close: hook.close }
   },
   modeSteer: (cwd, conversationId, projectRoot) =>
-    [
-      sessionSteer(cwd, conversationId, {
-        projectRoot,
-        includeDelegator: true,
-        workspaceBoundary: true
-      }),
-      AGY_ASK_USER_STEER
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+    sessionSteer(cwd, conversationId, {
+      projectRoot,
+      includeDelegator: true,
+      workspaceBoundary: true
+    }),
   onSessionEnd: (conversationId) => {
     disposeLogWatchdog(conversationId)
     releaseSessionMcp(conversationId)
