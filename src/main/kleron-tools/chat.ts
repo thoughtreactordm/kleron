@@ -135,7 +135,7 @@ export const taskCreate = defineTool({
     ctx.emit({
       type: 'agent:tool-use',
       toolName: 'TaskCreate',
-      toolInput: { subject, activeForm },
+      toolInput: { taskId: String(count), subject, activeForm },
       message: `Task created: ${subject}`
     })
     return textResult(JSON.stringify({ taskId: String(count) }))

@@ -3,6 +3,7 @@
  */
 
 import type { TailwindPaletteColor } from '@shared/uiColors'
+import { stripToolNamespace } from '@shared/chat/checklist'
 
 /** What kind of action a tool call performs — drives card hue across all brands. */
 export type ToolCategory = 'read' | 'write' | 'exec' | 'search' | 'web' | 'plan' | 'agent' | 'other'
@@ -68,15 +69,23 @@ const WEB_TOOLS = new Set([
   'search_web',
   'read_url_content'
 ])
-const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'todo_list', 'ExitPlanMode'])
+const PLAN_TOOLS = new Set([
+  'TodoWrite',
+  'update_steps',
+  'update_plan',
+  'TaskCreate',
+  'TaskUpdate',
+  'todo_list',
+  'ExitPlanMode'
+])
 const AGENT_TOOLS = new Set(['Agent', 'Task', 'invoke_subagent', 'subagent'])
 
 /**
- * Strip MCP namespacing (`mcp__<server>__`) so Kleron tools match whether a
- * brand reports them namespaced (Claude) or bare (Codex, Antigravity, Kiro).
+ * Strip MCP namespacing (`mcp__<server>__` or `<server>:`) so Kleron tools match
+ * whether a brand reports them namespaced (Claude, Codex) or bare (Antigravity, Kiro).
  */
 function baseToolName(toolName: string): string {
-  return toolName.replace(/^mcp__.+?__/, '')
+  return stripToolNamespace(toolName)
 }
 
 /** The Kleron MCP op (`kanban_move_card`, …) or null for non-Kleron tools. */

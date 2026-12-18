@@ -12,6 +12,14 @@ import {
   TOOL_CALLS_ONLY_PLACEHOLDER
 } from '@renderer/utils/conversationHistory'
 import { HTTP_AGENTIC_BRANDS } from '@shared/adapters'
+import {
+  extractChecklistSnapshot,
+  isSnapshotChecklistTool,
+  normalizeChecklistStatus,
+  normalizeTaskSubject,
+  type NormalizedChecklistItem
+} from '@shared/chat/checklist'
+import { kleronOp } from '@renderer/utils/toolPartUi'
 import { useAppStore } from '@renderer/stores/app'
 import { useUsageStore } from '@renderer/stores/usage'
 import { DRAFT_KEY, isBareBrandName, STREAM_PREFIX } from './shared'
@@ -113,18 +121,73 @@ export function createStreamIngest(c: StreamIngestContext) {
     return false
   }
 
-  /** Append a task from a TaskCreate tool call (id derived from creation order). */
+  /** Call ids of suppressed checklist tool calls whose matching tool-result should also stay quiet. */
+  const suppressedChecklistCalls = new Set<string>()
+  const MAX_SUPPRESSED_CHECKLIST_CALLS = 500
+
+  function suppressChecklistCall(callId: string | undefined): void {
+    if (!callId) return
+    suppressedChecklistCalls.add(callId)
+    if (suppressedChecklistCalls.size > MAX_SUPPRESSED_CHECKLIST_CALLS) {
+      const oldest = suppressedChecklistCalls.values().next().value
+      if (oldest !== undefined) suppressedChecklistCalls.delete(oldest)
+    }
+  }
+
+  function nextNumericTaskId(list: AgentTask[]): string {
+    let max = 0
+    for (const t of list) {
+      if (/^\d+$/.test(t.id)) {
+        const n = Number(t.id)
+        if (n > max) max = n
+      }
+    }
+    return String(max + 1)
+  }
+
+  function parseTaskUpdateStatus(raw: unknown): AgentTask['status'] | 'deleted' | undefined {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined
+    if (raw.trim().toLowerCase() === 'deleted') return 'deleted'
+    return normalizeChecklistStatus(raw)
+  }
+
+  /** Append (or deduplicate in-place) a task from TaskCreate / kleron_task_create. */
   function ingestTaskCreate(
     terminalId: string,
-    task: { subject: string; activeForm?: string }
+    task: { taskId?: string; subject: string; activeForm?: string }
   ): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
     const list = conversationTasks.get(convKey) ?? []
+    const trimmedSubject = task.subject.trim()
+    const norm = trimmedSubject ? normalizeTaskSubject(trimmedSubject) : ''
+    const existingIdx = norm ? list.findIndex((t) => normalizeTaskSubject(t.subject) === norm) : -1
+
+    if (existingIdx !== -1) {
+      const existing = list[existingIdx]
+      const explicitId =
+        task.taskId && !list.some((t, i) => i !== existingIdx && t.id === task.taskId)
+          ? task.taskId
+          : undefined
+      const promotedId =
+        explicitId ?? (existing.id.startsWith('snapshot:') ? nextNumericTaskId(list) : existing.id)
+      const next = list.slice()
+      next[existingIdx] = {
+        ...existing,
+        id: promotedId,
+        subject: trimmedSubject || existing.subject,
+        activeForm: task.activeForm ?? existing.activeForm
+      }
+      conversationTasks.set(convKey, next)
+      return
+    }
+
+    const id =
+      task.taskId && !list.some((t) => t.id === task.taskId) ? task.taskId : nextNumericTaskId(list)
     conversationTasks.set(convKey, [
       ...list,
       {
-        id: String(list.length + 1),
+        id,
         subject: task.subject,
         activeForm: task.activeForm,
         status: 'pending'
@@ -132,28 +195,91 @@ export function createStreamIngest(c: StreamIngestContext) {
     ])
   }
 
-  /** Mutate a single task from a TaskUpdate tool call (matched by id). */
+  /** Mutate (or remove) a single task from TaskUpdate / kleron_task_update. */
   function ingestTaskUpdate(
     terminalId: string,
-    update: { taskId: string; status?: AgentTask['status']; subject?: string; activeForm?: string }
+    update: {
+      taskId: string
+      status?: AgentTask['status'] | 'deleted'
+      subject?: string
+      activeForm?: string
+    }
   ): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
     const list = conversationTasks.get(convKey)
     if (!list) return
+    if (update.status === 'deleted') {
+      conversationTasks.set(
+        convKey,
+        list.filter((t) => t.id !== update.taskId)
+      )
+      return
+    }
+    const nextStatus = update.status
+    const hasIdMatch = Boolean(update.taskId) && list.some((t) => t.id === update.taskId)
+    const fallbackSubject =
+      !hasIdMatch && update.subject ? normalizeTaskSubject(update.subject) : ''
+    if (!hasIdMatch && !fallbackSubject) return
     conversationTasks.set(
       convKey,
-      list.map((t) =>
-        t.id === update.taskId
+      list.map((t) => {
+        const matched = hasIdMatch
+          ? t.id === update.taskId
+          : normalizeTaskSubject(t.subject) === fallbackSubject
+        return matched
           ? {
               ...t,
-              status: update.status ?? t.status,
+              status: nextStatus ?? t.status,
               subject: update.subject ?? t.subject,
               activeForm: update.activeForm ?? t.activeForm
             }
           : t
-      )
+      })
     )
+  }
+
+  /**
+   * Replace the conversation checklist from a full-snapshot provider tool
+   * (`TodoWrite`, Antigravity `update_steps`, Codex `update_plan`), preserving
+   * existing task ids by normalized subject so incremental `kleron_task_update`
+   * / `TaskUpdate` calls keep targeting the same entries without duplicates.
+   */
+  function ingestChecklistSnapshot(terminalId: string, items: NormalizedChecklistItem[]): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    const existing = conversationTasks.get(convKey) ?? []
+    const existingBySubject = new Map<string, AgentTask>()
+    for (const task of existing) {
+      const key = normalizeTaskSubject(task.subject)
+      if (key && !existingBySubject.has(key)) existingBySubject.set(key, task)
+    }
+    const usedIds = new Set<string>()
+    let snapSeq = 1
+    const nextSnapshotId = (): string => {
+      while (usedIds.has(`snapshot:${snapSeq}`)) snapSeq++
+      const id = `snapshot:${snapSeq++}`
+      usedIds.add(id)
+      return id
+    }
+    const next: AgentTask[] = items.map((item) => {
+      const prev = existingBySubject.get(normalizeTaskSubject(item.subject))
+      let id: string
+      if (prev && !usedIds.has(prev.id)) {
+        id = prev.id
+        usedIds.add(id)
+      } else {
+        id = nextSnapshotId()
+      }
+      const activeForm = item.activeForm ?? prev?.activeForm
+      return {
+        id,
+        subject: item.subject,
+        status: item.status,
+        ...(activeForm ? { activeForm } : {})
+      }
+    })
+    conversationTasks.set(convKey, next)
   }
 
   /** Locate the streaming agent message for a terminal across all conversations. */
@@ -402,26 +528,62 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:file-edit':
       case 'agent:shell-cmd': {
         const input = event.toolInput as Record<string, unknown> | undefined
+        const toolName = event.toolName ?? ''
         // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
         // queries) drive the live checklist above the composer rather than inline
         // chips. Ingest the state-changing ones and suppress every Task* chip.
         // Bare `Task` is Claude's subagent tool (older CLIs name it that rather
         // than `Agent`) — it keeps its chip so the subagent card has an anchor.
-        if (event.toolName?.startsWith('Task') && event.toolName !== 'Task') {
-          if (event.toolName === 'TaskCreate') {
+        if (toolName.startsWith('Task') && toolName !== 'Task') {
+          if (toolName === 'TaskCreate') {
             ingestTaskCreate(terminalId, {
+              taskId: typeof input?.taskId === 'string' ? input.taskId : undefined,
               subject: String(input?.subject ?? ''),
               activeForm: input?.activeForm as string | undefined
             })
-          } else if (event.toolName === 'TaskUpdate') {
+          } else if (toolName === 'TaskUpdate') {
             ingestTaskUpdate(terminalId, {
               taskId: String(input?.taskId ?? ''),
-              status: input?.status as 'pending' | 'in_progress' | 'completed' | undefined,
+              status: parseTaskUpdateStatus(input?.status),
               subject: input?.subject as string | undefined,
               activeForm: input?.activeForm as string | undefined
             })
           }
+          suppressChecklistCall(event.callId)
           break
+        }
+        // Kleron MCP checklist tools (`kleron_task_create` / `kleron_task_update`,
+        // namespaced or bare) feed the same checklist and deduplicate against the
+        // synthetic TaskCreate / TaskUpdate emitted by the MCP tool handler.
+        const op = kleronOp(toolName)
+        if (op === 'task_create' || op === 'task_update') {
+          if (op === 'task_create') {
+            ingestTaskCreate(terminalId, {
+              subject: String(input?.subject ?? ''),
+              activeForm: input?.activeForm as string | undefined
+            })
+          } else {
+            ingestTaskUpdate(terminalId, {
+              taskId: String(input?.taskId ?? ''),
+              status: parseTaskUpdateStatus(input?.status),
+              subject: input?.subject as string | undefined,
+              activeForm: input?.activeForm as string | undefined
+            })
+          }
+          suppressChecklistCall(event.callId)
+          break
+        }
+        // Native snapshot checklist tools: Claude `TodoWrite` (`{ todos }`),
+        // Antigravity `update_steps` (`{ steps }` or canonical `TodoWrite`), and
+        // Codex `update_plan` (`{ plan }`). Suppress the chip only when the
+        // payload parses cleanly into a checklist snapshot.
+        if (isSnapshotChecklistTool(toolName)) {
+          const snapshot = extractChecklistSnapshot(input)
+          if (snapshot !== null) {
+            ingestChecklistSnapshot(terminalId, snapshot)
+            suppressChecklistCall(event.callId)
+            break
+          }
         }
         const filePath =
           (event.type === 'agent:file-edit' || event.toolName === 'Read') && input
@@ -439,6 +601,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         break
       }
       case 'agent:tool-result':
+        if (event.callId && suppressedChecklistCalls.delete(event.callId) && !event.isError) {
+          break
+        }
         appendPart(terminalId, {
           type: 'tool-result',
           callId: event.callId,
@@ -988,6 +1153,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     hasActiveTerminal,
     ingestTaskCreate,
     ingestTaskUpdate,
+    ingestChecklistSnapshot,
     findStreamingMessage,
     addMessage,
     startAgentMessage,
