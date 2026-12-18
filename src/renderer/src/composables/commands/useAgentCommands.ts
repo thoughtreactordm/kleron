@@ -18,6 +18,7 @@ import { useKiroModels } from '../useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
+import { useChatSpinOff } from '../useChatSpinOff'
 import { atHub } from '../hubState'
 import type { ChatGroup } from '@shared/chatDb'
 
@@ -46,6 +47,7 @@ export function useAgentCommands(): void {
   const dictation = useSpeechToText()
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
+  const spinOff = useChatSpinOff()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
   // panel is active we do not silently act on the last-focused conversation —
@@ -105,6 +107,12 @@ export function useAgentCommands(): void {
   registerAction('chat:attach', () => {
     if (!requireActiveChat()) return
     useContextCardsStore().requestAttachPicker(chatStore.currentConversationId)
+  })
+
+  registerAction('chat:spin-off', () => {
+    if (!layout.isCommandOffered('chat:spin-off') || !requireActiveChat()) return
+    // spinOffFromChat reports its own failures and empty cases.
+    void spinOff.spinOffFromChat(chatStore.currentConversationId)
   })
 
   function cycleEffort(step: 1 | -1): void {

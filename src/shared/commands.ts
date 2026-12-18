@@ -235,6 +235,7 @@ export const COMMAND_SETTING_GATES: Readonly<
     string,
     | 'chat.allowFafo'
     | 'chat.showEffortPicker'
+    | 'chat.showSpinOffActions'
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
@@ -243,6 +244,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
+  'chat:spin-off': 'chat.showSpinOffActions',
   'chat:permission-allow-always': 'chat.allowAutoPermission',
   'workspace:add-folder': 'workspaces.enabled',
   'workspace:remove-folder': 'workspaces.enabled',
@@ -590,6 +592,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Attach File, Doc, Artifact or Card…',
     category: 'Chat',
     icon: 'i-lucide-plus'
+  },
+  {
+    id: 'chat:spin-off',
+    label: 'Chat: Spin Off Side Chat from Selection or Latest Reply',
+    category: 'Chat',
+    icon: 'i-lucide-split'
   },
   {
     id: 'chat:effort-increase',
@@ -1649,6 +1657,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
   'chat:select-agent': 'chat.agent.select',
   'chat:attach': 'chat.attach',
+  'chat:spin-off': 'chat.spinOff',
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
   'chat:toggle-fafo': 'chat.fafo.toggle',

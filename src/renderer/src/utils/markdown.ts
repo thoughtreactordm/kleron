@@ -129,9 +129,22 @@ const CODE_COPY_BTN =
   `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg>` +
   `</button>`
 
+/**
+ * Spin off a side chat from this code block (WS65-3). Hidden unless the
+ * markdown container opts in with `chat-markdown--spin-off`, so it only shows
+ * where a handler exists (an assistant reply in a space chat).
+ */
+const CODE_SPIN_OFF_BTN =
+  `<button class="code-spin-off-btn" aria-label="Spin off side chat" title="Spin off side chat">` +
+  `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>` +
+  `</button>`
+
 function injectCodeCopyButtons(html: string): string {
   return html
-    .replace(/<pre\b([^>]*)>/g, `<div class="code-block-wrapper">${CODE_COPY_BTN}<pre$1>`)
+    .replace(
+      /<pre\b([^>]*)>/g,
+      `<div class="code-block-wrapper">${CODE_SPIN_OFF_BTN}${CODE_COPY_BTN}<pre$1>`
+    )
     .replace(/<\/pre>/g, '</pre></div>')
 }
 

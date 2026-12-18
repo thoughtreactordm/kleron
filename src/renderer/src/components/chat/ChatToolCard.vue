@@ -1,7 +1,7 @@
 <template>
   <div
     ref="rootRef"
-    class="chat-card"
+    class="chat-card group/card"
     :class="{ 'chat-card--error': result?.isError }"
     :style="{ '--tool-hue': hue }"
   >
@@ -128,6 +128,16 @@
           />
           Open doc
         </button>
+        <IconButton
+          v-if="spinOffAvailable"
+          label="Spin off side chat"
+          icon="i-lucide-split"
+          size="xs"
+          variant="ghost"
+          :color="result?.isError ? 'error' : 'neutral'"
+          class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+          @click.stop="spinOffResult"
+        />
         <UIcon
           v-if="toolUse.filePath && !hasBody"
           name="i-lucide-external-link"
@@ -230,6 +240,8 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
@@ -288,6 +300,32 @@ const facts = computed(() => {
 
 /** Still waiting on its result while the turn streams or backgrounded. */
 const running = computed(() => (!!props.streaming && !props.result) || isPendingBackground.value)
+
+// ── Spin-off (WS65-3) ────────────────────────────────────────────────────────
+const { conversationId, messageId } = useChatConversation()
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+const spinOffAvailable = computed(
+  () =>
+    spinOffAllowed.value &&
+    !!messageId.value &&
+    !running.value &&
+    typeof props.result?.content === 'string' &&
+    props.result.content.trim() !== ''
+)
+
+/** Spin off a side chat seeded with this call and its result (or error). */
+function spinOffResult(): void {
+  const result = props.result
+  if (!conversationId.value || !messageId.value || typeof result?.content !== 'string') return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: messageId.value,
+    kind: result.isError ? 'error' : 'tool-result',
+    label: props.toolUse.toolName,
+    text: `${props.toolUse.toolName}: ${props.toolUse.summary}\n\n${result.content}`
+  })
+}
 
 /** Explicit terminal badge when a backgrounded tool call reconciles to Done or Failed. */
 const terminalBadge = computed<{

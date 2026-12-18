@@ -32,6 +32,7 @@ import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
 import { openSettingsAt } from './openSettingsAt'
 import { resolvePreviewRoot } from './usePreviewRoot'
@@ -95,6 +96,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.permissionMode.cycle',
   'chat.agent.select',
   'chat.attach',
+  'chat.spinOff',
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
@@ -180,6 +182,7 @@ export function useAppShortcuts(): AppShortcuts {
   const settingsStore = useSettingsStore()
   const settingsNavigation = useSettingsNavigationStore()
   const contextCardsStore = useContextCardsStore()
+  const chatSpinOff = useChatSpinOff()
   const codeStore = useCodeStore()
   const spacesStrip = useSpacesStrip()
   const speech = useSpeech()
@@ -344,10 +347,17 @@ export function useAppShortcuts(): AppShortcuts {
       }
     ],
 
-    // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
+    // Composer selection — agent picker, effort cycle, FAFO toggle. All
     // use ctrl+alt combos, so they never collide with typing into an input.
     ['chat.agent.select', () => chatStore.requestAgentPicker(chatStore.currentConversationId)],
     ['chat.attach', () => contextCardsStore.requestAttachPicker(chatStore.currentConversationId)],
+    [
+      'chat.spinOff',
+      ifOffered('chat:spin-off', () => {
+        // spinOffFromChat reports its own failures and empty cases.
+        void chatSpinOff.spinOffFromChat(chatStore.currentConversationId)
+      })
+    ],
     ['chat.effort.increase', ifOffered('chat:effort-increase', () => cycleEffort(1))],
     ['chat.effort.decrease', ifOffered('chat:effort-decrease', () => cycleEffort(-1))],
     [

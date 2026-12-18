@@ -1482,6 +1482,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { min: 'lite' }
   },
   {
+    key: 'chat.showSpinOffActions',
+    label: 'Show Spin-Off Actions',
+    valueType: 'boolean',
+    default: true,
+    description: 'Offer "Spin off side chat" on replies, tool results, errors and code blocks.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    // Extra per-element chrome; Lite keeps the message row minimal.
+    tier: { min: 'nimble' }
+  },
+  {
     key: 'chat.allowFafo',
     label: 'Allow FAFO',
     valueType: 'boolean',

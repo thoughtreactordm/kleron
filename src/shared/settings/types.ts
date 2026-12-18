@@ -502,6 +502,8 @@ export interface SettingsSchema {
   'chat.allowMultipleChats': boolean
   /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
   'chat.showGroupIconOnTabs': boolean
+  /** Offer "Spin off side chat" on replies, tool results, errors and code blocks (WS65-3) */
+  'chat.showSpinOffActions': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */

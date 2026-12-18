@@ -218,6 +218,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.rolodex.marks.image': 'off',
   'chat.allowMultipleChats': true,
   'chat.showGroupIconOnTabs': true,
+  'chat.showSpinOffActions': true,
   'chat.allowFafo': true,
   'chat.showEffortPicker': true,
   'chat.effortCeiling': 'unlimited',
