@@ -263,15 +263,14 @@ describe('chat:createConversation', () => {
     expect(() => guard([{ id: 'c1', title: 't', cwd: '/tmp' }], ctx())).toThrow(RemoteGuardError)
   })
 
-  it('refuses a {spaceId} scope target', () => {
-    expect(() => guard([{ id: 'c1', title: 't' }, { spaceId: 'space-2' }], ctx())).toThrow(
-      RemoteGuardError
-    )
-  })
-
-  it('allows the hub scope', () => {
-    const args = guard([{ id: 'c1', title: 't' }, 'hub'], ctx())
-    expect(args[1]).toBe('hub')
+  it('drops the scope target, so the chat lands in the space the request named', () => {
+    // §3.8 / R1-8. `{ spaceId }` named another space, which D13 refuses; 'hub'
+    // would create a chat with no space of its own, whose board and wiki tools
+    // then refuse every call. Neither reaches the handler, and the one
+    // remaining answer — the request's space — is the one it resolves.
+    for (const scope of ['hub', 'space', { spaceId: 'space-2' }]) {
+      expect(guard([{ id: 'c1', title: 't' }, scope], ctx())).toHaveLength(1)
+    }
   })
 })
 

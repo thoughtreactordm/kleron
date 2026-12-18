@@ -264,7 +264,7 @@ export const REMOTE_ARG_GUARDS: {
   [C in (typeof REMOTE_CONTROL_INVOKE)[number]]: RemoteArgGuard
 } = {
   // ── Chat rows ────────────────────────────────────────────────────────────
-  'chat:createConversation': ([input, scope], ctx) => {
+  'chat:createConversation': ([input], ctx) => {
     const o = asObject(input, 'input')
     return [
       {
@@ -283,13 +283,16 @@ export const REMOTE_ARG_GUARDS: {
         // Dropped on purpose: sessionIds (hands a chat someone else's agent
         // session), origin (would let a device forge where a message came
         // from), composerSelection (desktop UI state), pinned (desktop UI).
-      },
-      // A remote device never picks *which* space a chat lands in (D13). The
-      // string forms say only where it belongs in the desktop's own grouping:
-      // 'hub' is the Hub's list, 'space' is the space already open there. A
-      // `{ spaceId }` target names another space and is refused, which is the
-      // part D13 is about; neither string can.
-      ...(scope === undefined ? [] : [enumOf(scope, ['hub', 'space'] as const, 'scope')])
+      }
+      // The scope argument is dropped, so the chat is created in the space the
+      // request names and nowhere else (§3.8, R1-8).
+      //
+      // `{ spaceId }` was always refused — that is the part D13 is about. The
+      // two strings are dropped for a different reason: 'hub' would create a
+      // chat with no space of its own, whose board and wiki tools then refuse
+      // every call (`HUB_NEEDS_SPACE`), and a phone has no Hub to put it in.
+      // With the argument gone, `createKey(undefined)` resolves the request's
+      // space, which is the only answer a device can mean.
     ]
   },
 

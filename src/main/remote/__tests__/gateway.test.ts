@@ -1003,6 +1003,24 @@ describe('the event stream', () => {
   })
 })
 
+describe('a chat a device creates belongs to the space it named (R1-8)', () => {
+  it('reaches the handler with no scope argument at all', async () => {
+    // The handler then resolves the request's space, which the dispatch runs
+    // inside — so the chat is created in that space's db and pinned to it.
+    const token = await pair('control')
+    const res = await rpc(
+      token,
+      'chat:createConversation',
+      [{ id: 'c9', title: 'From the phone' }, 'hub'],
+      'invoke',
+      OTHER_SPACE
+    )
+    expect(res.body.ok).toBe(true)
+    expect(calls.invoke[0]?.args).toEqual([{ id: 'c9', title: 'From the phone' }])
+    expect(ranIn).toEqual([OTHER_SPACE])
+  })
+})
+
 describe('opening a space from a device (R1-7)', () => {
   it('lets a read device see which spaces exist and which are open', async () => {
     const token = await pair('read')
