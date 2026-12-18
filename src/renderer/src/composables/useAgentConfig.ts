@@ -1,3 +1,4 @@
+import { codexNativeImages } from '@shared/agentImages'
 import { isMac, isWindows } from '@shared/platform'
 import { computed } from 'vue'
 
@@ -177,10 +178,7 @@ const PHASE1_AGENTS: AgentConfig[] = [
     supportsEffort: getOpenAIModelCapability(m.model)?.supportsReasoningEffort ?? true,
     validEfforts: getOpenAIModelCapability(m.model)?.reasoningEfforts,
     capability: getOpenAIModelCapability(m.model),
-    // Codex CLI prompts are text/stdin in this app today. Keep the model's
-    // vision capability separate from this transport flag until image bytes or
-    // file parts are actually sent through Codex/OpenAI Responses.
-    supportsVision: false
+    supportsVision: codexNativeImages(m.model)
   })),
   // -- Cursor (via `agent` CLI) — Composer models --
   {
@@ -811,4 +809,8 @@ export function useAgentConfig() {
     kiroFallbackFor,
     modelLabel
   }
+}
+
+export function supportsInlineImages(agent: AgentConfig): boolean {
+  return (agent.brand === 'claude' || agent.brand === 'openai') && !!agent.supportsVision
 }

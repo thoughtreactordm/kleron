@@ -132,6 +132,8 @@ Extend the existing composer and queued-send path by capability. Use supported i
 
 **Acceptance** — Check text-only, multiple images, queued sends, resumed chats, missing files and cleanup after cancellation. Verify Claude and HTTP attachment behavior remains intact.
 
+**Verification (WS61-8)** — Codex CLI 0.179.0 generated TurnStartParams accepts image URL input. The app-server path uses inline data URLs from persisted previews, so it creates no temporary files. Exec keeps file delivery until cutover. 51 targeted Vitest cases passed across appServer, AgentSessionService, agentImages, chat.queue and HTTP session.images. Coverage includes resumed text and ordered images, interrupted image turns followed by text, missing inline bytes, unknown and text-only models, queue serialization and Claude block shape. Fake RPC tests do not verify live inference or Electron retry interactions.
+
 ### WS61-9 · Reconcile model choices, usage, account limits and compaction
 
 Wave 3 · Requires WS61-5

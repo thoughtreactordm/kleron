@@ -1,3 +1,4 @@
+import { codexNativeImages, type AgentImageBlock } from '@shared/agentImages'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { evaluateAcpExecution } from '../acp/executionPolicy'
 import { resolve } from 'node:path'
@@ -222,10 +223,11 @@ export class CodexAppServerSession extends CodexExecSession {
     }
   }
 
-  override sendUser(id: string, text: string, images?: unknown[]): boolean {
+  override sendUser(id: string, text: string, images: AgentImageBlock[] = []): boolean {
     const entry: Entry | undefined = this.sessions.get(id)
     // The renderer owns queued messages. Never accept work we cannot dispatch.
-    if (!entry?.ready || entry.dead || entry.turn || images?.length) return false
+    if (!entry?.ready || entry.dead || entry.turn) return false
+    if (images.length && !codexNativeImages(entry.model, 'app-server')) return false
     const turn: Turn = {
       requests: new Set(),
       interactive: entry.permissionMode === 'default',
@@ -235,11 +237,16 @@ export class CodexAppServerSession extends CodexExecSession {
     }
     entry.turn = turn
     entry.idle.clear()
-    void this.dispatch(entry, turn, text)
+    void this.dispatch(entry, turn, text, images)
     return true
   }
 
-  private async dispatch(entry: Entry, turn: Turn, text: string): Promise<void> {
+  private async dispatch(
+    entry: Entry,
+    turn: Turn,
+    text: string,
+    images: AgentImageBlock[]
+  ): Promise<void> {
     try {
       await this.beforeSpawn(entry)
       if (entry.dead) return await this.afterTurn(entry)
@@ -249,7 +256,13 @@ export class CodexAppServerSession extends CodexExecSession {
         cwd: entry.cwd,
         model: entry.model,
         effort: entry.effort,
-        input: [{ type: 'text', text: this.withModeSteer(entry, text) }]
+        input: [
+          { type: 'text', text: this.withModeSteer(entry, text) },
+          ...images.map(({ source }) => ({
+            type: 'image',
+            url: `data:${source.media_type};base64,${source.data}`
+          }))
+        ]
       })
       if (entry.dead) return
       const { id, status } = record(record(result).turn)
