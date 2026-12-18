@@ -294,6 +294,26 @@ describe('RemoteSpaces', () => {
       wrapper.unmount()
     })
 
+    it('says so when a tap answers nothing, rather than reading as empty', async () => {
+      // A failed read on mount is a shorter list; a tap that answers nothing
+      // has to say so, or an unreachable desktop reads as "no spaces".
+      stubWindowApi({
+        spacesList: vi.fn(() => Promise.reject(new Error('desktop asleep'))),
+        spaceList: vi.fn(() => Promise.reject(new Error('desktop asleep'))),
+        spaceOpen
+      })
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: true, dismissable: false }
+      })
+      await settle()
+      expect(wrapper.text()).not.toContain('did not answer')
+
+      await wrapper.get('[aria-label="Check again"]').trigger('click')
+      await settle()
+      expect(wrapper.text()).toContain('desktop asleep')
+      wrapper.unmount()
+    })
+
     it('offers the way out the shell behind it would have', async () => {
       const { wrapper } = mountInApp(RemoteSpaces, {
         props: { current: '', live: [], canAct: false, dismissable: false }

@@ -25,7 +25,7 @@
         aria-label="Check again"
         :loading="reading"
         :disabled="opening !== null"
-        @click="refresh"
+        @click="refresh(true)"
       />
       <UButton
         v-if="!dismissable"
@@ -230,10 +230,15 @@ async function openAndSwitch(entry: SpaceEntry): Promise<void> {
  * opening on — `/events` needs a space, and this screen is shown when there is
  * none — so asking again is the only way to find out, and a phone has no
  * browser reload bar to do it with (review round 21).
+ *
+ * `asked` is true when the person pressed the button. A failed read on mount
+ * is a shorter list and nothing more, but a tap that answers nothing has to
+ * say so: an unreachable desktop otherwise reads as "there is nothing here".
  */
-async function refresh(): Promise<void> {
+async function refresh(asked = false): Promise<void> {
   if (reading.value) return
   reading.value = true
+  failure.value = null
   try {
     const [registry, live] = await Promise.allSettled([
       window.api.spacesList(),
@@ -254,6 +259,15 @@ async function refresh(): Promise<void> {
         visible: space.visible
       }))
     } else console.warn('[remote-client] could not refresh the open spaces', live.reason)
+
+    const refused =
+      registry.status === 'rejected' ? registry : live.status === 'rejected' ? live : null
+    if (asked && refused) {
+      const why = refused.reason
+      failure.value = `The desktop did not answer (${
+        why instanceof Error ? why.message : String(why)
+      }). It may be asleep.`
+    }
   } finally {
     reading.value = false
   }
