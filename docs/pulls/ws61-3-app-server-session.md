@@ -1,6 +1,6 @@
 # Local Codex App Server session
 
-WS61-3 · ws61/app-server-session · Codex App Server
+WS61-3 · ws61/local-session · Codex App Server
 
 ## Summary
 
