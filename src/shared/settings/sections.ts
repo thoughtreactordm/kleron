@@ -87,6 +87,16 @@ export const SETTINGS_SECTIONS = [
     keywords: 'health breaks'
   },
   {
+    id: 'remote',
+    label: 'Remote',
+    icon: 'i-lucide-smartphone',
+    category: 'App',
+    description:
+      'Reach your chats and Familiars from a phone on your tailnet: the gateway, and the devices you have paired with it.',
+    keywords:
+      'phone mobile android tailscale tailnet pair pairing device devices gateway kleron remote'
+  },
+  {
     id: 'widgets',
     label: 'Widgets',
     icon: 'i-lucide-blocks',

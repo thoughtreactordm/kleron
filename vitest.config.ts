@@ -53,6 +53,8 @@ export default defineConfig(async () => {
             // Workspace package tests run here too, so CI covers them.
             include: [
               'src/**/*.{test,spec}.ts',
+              // Build-time helpers the Vite configs import (scripts/*.ts).
+              'scripts/**/*.{test,spec}.ts',
               'packages/widget-testing/test/**/*.test.ts',
               'packages/vite-plugin-source-map/test/**/*.test.ts',
               'docs/widgets/examples/*/test/**/*.test.ts'
@@ -70,7 +72,9 @@ export default defineConfig(async () => {
           test: {
             name: 'dom',
             environment: 'happy-dom',
-            include: ['src/renderer/**/*.dom.test.ts'],
+            // The remote client mounts the renderer's own components through
+            // the same harness, so its mounted tests run in this project too.
+            include: ['src/renderer/**/*.dom.test.ts', 'src/remote/**/*.dom.test.ts'],
             server: {
               deps: {
                 // Nuxt UI's components import `.vue`/css that only the Vite

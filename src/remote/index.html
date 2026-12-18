@@ -1,0 +1,36 @@
+<!doctype html>
+<html
+  lang="en"
+  class="dark"
+>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Kleron Remote</title>
+    <!--
+      `viewport-fit=cover` plus the safe-area insets in App.vue: Android 15
+      (targetSdk 36) forces edge-to-edge, so a shell that ignored the insets
+      would put the composer under the gesture bar (D16).
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <!--
+      `connect-src` is the gateway's own origin and nothing else. It cannot be
+      narrowed further at build time: the tailnet hostname is whatever the
+      desktop is called, and it is only known once a device pairs. Everything
+      that would widen the surface (remote scripts, frames, iframes) is denied.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src blob: 'self'; frame-src 'none'; object-src 'none'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*"
+    />
+  </head>
+  <body class="bg-default text-default">
+    <div id="app"></div>
+    <script
+      type="module"
+      src="/src/main.ts"
+    ></script>
+  </body>
+</html>
