@@ -51,6 +51,39 @@ Probe the installed CLI in an isolated workspace. Record the tested version, sta
 
 **Acceptance** — Commit sanitized fixtures and a capability matrix to the spec. Include old CLI, expired login and a thread created by exec. Treat unverified safety controls as cutover blockers.
 
+#### Compatibility matrix · 2026-12-18
+
+**Cutover blocked.** Linux x86_64, codex-cli 0.179.0 only. No minimum version established. Compared the [protocol](https://developers.openai.com/codex/app-server/) with `codex app-server generate-json-schema --out "$CODEX_SCHEMA_DIR"` without experimental fields. Schema means available on this build, without a runtime guarantee. Production routing stays unchanged.
+
+Used a temporary repo and fresh HOME and CODEX_HOME, passing only PATH and those directories. A loopback Responses provider returned an assistant message OK and response.completed over SSE. No real account, project configuration or paid inference. [Sanitized projections](../../src/main/services/__tests__/fixtures/codex-app-server.json) omit unrelated fields, timestamps, paths, startup warnings and metadata. IDs are aliases. Synthetic cases are design inputs.
+
+| Capability | Evidence | Required behavior and UI |
+|---|---|---|
+| Startup | Observed newline JSON on stdio. Send initialize with clientInfo name and version, await matching result with userAgent, then initialized notification. No experimental opt-in. | Show connecting until ready. Correlate replies by child and request ID, independently of incoming requests. Timeout, missing executable or incompatible handshake disables interactive send and offers install/update and retry. Old CLI method missing is synthetic. The 0.177.1 audit is untested here. |
+| Account | account/read returned null account with requiresOpenaiAuth true on clean default config and false with mock. Signed-in API key and ChatGPT variants are schema only. Expiry is synthetic. | Require sign-in only when needed. On terminal unauthorized, pause queue, offer CLI login and recheck account before explicit retry. Never log tokens or assume that an account record proves validity. No client-managed token refresh. |
+| Exec → server | exec --json --skip-git-repo-check FIRST, then thread/resume with thread.started ID returned the same ID and one turn containing FIRST and OK. | start and getSessionId bind the acknowledged ID. On missing or mismatched history set lostResume, preserve transcript and offer reconnect or explicit new chat. |
+| Server → exec | thread/start, turn/start SECOND, await completed, terminate server, exec resume --json --skip-git-repo-check ID THIRD. Same ID and both prompts reached the mock in order of turns. | Storage compatibility only. Exec warned about reviewer handling. Never switch transports automatically after dispatch or assume policy transfers. |
+| Sandbox | Resume echoed on-request and readOnly with networkAccess false. Separate command/exec with that sandbox ran touch probe-file, exit 1, read-only filesystem, no file. | Block until model-issued writes, network denial, workspace-write boundaries, Git protection and squad paths are tested across start and resume. Never use command/exec as a tool fallback. |
+| Hooks and MCP | hooks/list returned empty hooks. mcpServerStatus/list went from empty to probe with a disposable stdio stub in isolated config.toml under mcp_servers.probe. hook/started and hook/completed exist in schema. | Discovery proves no enforcement. Block until trusted PreToolUse denial, tool gates, per-child credential injection, cross-workspace isolation and cleanup are proven. Never assume exec trust flags apply. |
+| Approval | Schema only. item/commandExecution/requestApproval and item/fileChange/requestApproval support single decisions. item/permissions/requestApproval has a separate grant shape. | Block until denial prevents execution. Scope respondToPermission to child, conversation, thread, turn, item and incoming RPC ID. Show agent:permission-request once. Answer that ID once, decline by default, grant no session-wide rights or policy amendments. Expire on serverRequest/resolved, stop, disconnect or terminal turn. Reject unknown, legacy and unsupported elicitation requests with a protocol error. |
+| Optional controls | Schema only for steer, interrupt, item/tool/requestUserInput, image and localImage inputs, plan updates. | Keep liveSteer, interactive questions and native attachments gated until tested. Queue ordinary sends. Disable unsupported setPermissionMode changes, Auto and enforced Plan. A displayed plan is no permission boundary. |
+
+#### Session and StreamEvent mapping
+
+Use the existing stream-session interface and [event union](../../src/shared/streamEvents.ts). Bind each child to one conversation. Validate thread and active turn before dispatch, then scope item IDs within that turn. Ignore stale events.
+
+| Wire input | Session and renderer contract |
+|---|---|
+| thread/start or thread/resume result, turn/start from sendUser, turn/started | agent:started once per session. Deduplicate acknowledgement and notification by turn ID. Emit turn:start once with sessionId and reuse the pending bubble. |
+| item/agentMessage/delta, item/reasoning/summaryTextDelta, item/completed | agent:reasoning carries answer text, agent:thinking carries summaries. Append ordered deltas per item and summary index. Add only missing snapshot suffixes, reconcile divergent snapshots by replacement. Omit raw reasoning. |
+| item/started and item/completed, item/commandExecution/outputDelta, item/mcpToolCall/progress, turn/diff/updated | Pair agent:tool-use and agent:tool-result for commands, MCP, search and edits. Clip progress, retain structured failures. Emit agent:file-edit only for successful changes. Diffs are previews. Use agent:handoff for child activity and route child threads separately. |
+| turn/plan/updated, item/plan/delta, item/tool/requestUserInput | Reconcile agent:task-started, agent:task-updated and agent:task-done against the checklist. Keep draft plan separate. Use turn:waiting and the owning question prompt only with a supported answer path. |
+| warning, retryable error, model/rerouted, thread/tokenUsage/updated | agent:warning keeps streaming, agent:config reflects effective model, agent:usage carries Codex tokens. No inferred billing. |
+| turn/steer, turn/interrupt | Require expectedTurnId for steer. On mismatch retain unsent input. interrupt targets threadId and turnId. Show stopping until confirmed. stop disposes the child. |
+| turn/completed or child loss | Completed or interrupted settles once via turn:end with outcome retained. Failed settles via agent:error once, coalescing terminal error and exit. Clear prompts and persist before draining queue. On ambiguous loss show uncertain, freeze queue and reconcile via thread/read with includeTurns before offering explicit recovery. |
+
+**Verification** — With CODEX_SCHEMA_DIR exported to the generated directory, `node_modules/.bin/vitest run src/main/services/__tests__/CodexParserService.test.ts` passed 12/12 including both resume anchors, answer parity and stable method presence. Without the directory only the schema check skips. No live approval, real token expiry, older binary or other OS was tested.
+
 ### WS61-3 · Implement the local App Server session and policy boundary
 
 Wave 2 · Requires WS61-2

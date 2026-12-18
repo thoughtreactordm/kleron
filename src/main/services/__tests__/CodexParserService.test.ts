@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import probe from './fixtures/codex-app-server.json'
 import { describe, expect, it } from 'vitest'
 import { CodexParser } from '../CodexParserService'
 import type { StreamEvent } from '../../../shared/streamEvents'
@@ -425,4 +428,70 @@ describe('Codex exec turn boundaries', () => {
     parser.feed(JSON.stringify({ type: 'item.started', item: a }) + '\n')
     expect(events.at(-1)?.callId).not.toBe(shell)
   })
+})
+
+describe('Codex App Server compatibility', () => {
+  it('preserves the resume anchor and answer across exec and server history', () => {
+    const { exec, resume, resumed, serverStart, execResume } = probe.observed
+    const { events } = run('stream-session', exec)
+    expect(events.find((e) => e.type === 'turn:start')?.sessionId).toBe(resume.params.threadId)
+    expect(resumed.result.thread.id).toBe(resume.params.threadId)
+    expect(events.filter((e) => e.type === 'agent:reasoning').map((e) => e.message)).toEqual(
+      resumed.result.thread.turns[0].items
+        .filter((i) => i.type === 'agentMessage')
+        .map((i) => i.text)
+    )
+    const reverse = run('stream-session', [execResume, { type: 'turn.started' }])
+    expect(reverse.events.find((e) => e.type === 'turn:start')?.sessionId).toBe(
+      serverStart.result.thread.id
+    )
+  })
+  it.skipIf(!process.env.CODEX_SCHEMA_DIR)(
+    'retains the stable protocol subset in a generated schema',
+    () => {
+      const required = {
+        ClientRequest: [
+          'initialize',
+          'account/read',
+          'thread/start',
+          'thread/resume',
+          'thread/read',
+          'turn/start',
+          'turn/interrupt',
+          'turn/steer',
+          'hooks/list',
+          'mcpServerStatus/list'
+        ],
+        ServerRequest: [
+          probe.synthetic.approval.method,
+          'item/fileChange/requestApproval',
+          'item/permissions/requestApproval',
+          'item/tool/requestUserInput'
+        ],
+        ServerNotification: [
+          probe.synthetic.expired.method,
+          'turn/started',
+          'turn/completed',
+          'item/started',
+          'item/completed',
+          'item/agentMessage/delta',
+          'item/reasoning/summaryTextDelta',
+          'serverRequest/resolved',
+          'model/rerouted',
+          'hook/started',
+          'hook/completed'
+        ]
+      }
+      for (const [name, methods] of Object.entries(required)) {
+        const schema = JSON.parse(
+          readFileSync(join(process.env.CODEX_SCHEMA_DIR!, name + '.json'), 'utf8')
+        )
+        expect(
+          schema.oneOf.flatMap(
+            (entry: { properties: { method: { enum: string[] } } }) => entry.properties.method.enum
+          )
+        ).toEqual(expect.arrayContaining(methods))
+      }
+    }
+  )
 })
