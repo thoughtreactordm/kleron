@@ -65,6 +65,16 @@
             </UBadge>
           </div>
           <div class="flex items-center gap-2">
+            <URadioGroup
+              v-model="pairScope"
+              :items="SCOPE_ITEMS"
+              :disabled="pairing"
+              orientation="horizontal"
+              variant="table"
+              size="sm"
+              aria-label="What the next paired device may do"
+              :ui="{ fieldset: 'gap-1' }"
+            />
             <UButton
               size="sm"
               icon="i-lucide-qr-code"
@@ -108,6 +118,9 @@
               : 'Open the client on the phone and enter the code.'
           }}
           It is good for two minutes and works once.
+        </p>
+        <p class="text-xs font-medium">
+          {{ SCOPE_GRANTS[codeScope] }}
         </p>
         <canvas
           v-if="pairUrl"
@@ -201,9 +214,21 @@ import { useSettingsFields, settingModel } from '@renderer/composables/useSettin
 import { notifyError } from '@renderer/utils/notifyError'
 import { drawQrCode } from '@renderer/utils/qrCode'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
-import type { RemoteDeviceSummary, RemoteGatewayStatus } from '@shared/remote/types'
+import type { RemoteDeviceSummary, RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+
+/** Both options stay on screen: this is the device's reach, not a preference. */
+const SCOPE_ITEMS = [
+  { label: 'Control', value: 'control' as const, description: 'Send and answer' },
+  { label: 'Read only', value: 'read' as const, description: 'Look, not touch' }
+]
+
+/** Spelled out beside the code, because this is what the owner is granting. */
+const SCOPE_GRANTS: Record<RemoteScope, string> = {
+  control: 'This device will be able to send messages and answer prompts.',
+  read: 'This device will be able to read chats only.'
+}
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -218,6 +243,18 @@ const remotePinTailnetUser = settingModel('remote.pinTailnetUser')
 const status = ref<RemoteGatewayStatus | null>(null)
 const pairingCode = ref<string | null>(null)
 const pairUrl = ref<string | null>(null)
+/**
+ * What the next device pairs as (R1-4). Control is D11's default: a phone the
+ * owner pairs at their own desk is meant to answer a Needs you, and a read
+ * device's composer is refused. Read is one select away for a phone that should
+ * only be able to look.
+ */
+const pairScope = ref<RemoteScope>('control')
+/**
+ * The scope the code on screen was opened with — not `pairScope`, which the
+ * owner can change while a code is still live without changing what it grants.
+ */
+const codeScope = ref<RemoteScope>('control')
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const pairing = ref(false)
 let codeExpiry: ReturnType<typeof setTimeout> | null = null
@@ -277,10 +314,9 @@ watch([pairUrl, resolvedColorMode], async ([url]) => {
 async function startPairing(): Promise<void> {
   pairing.value = true
   try {
-    // Read scope: a new device gets the narrower one, and widening it is a
-    // deliberate re-pair. The spec's D11 defaults to control; this is stricter
-    // on purpose until the pairing modal can show the choice properly (R0-3).
-    const { code, expiresAt, pairUrl: url } = await window.api.remoteStartPairing('read')
+    const scope = pairScope.value
+    const { code, expiresAt, pairUrl: url } = await window.api.remoteStartPairing(scope)
+    codeScope.value = scope
     pairingCode.value = code
     pairUrl.value = url
     if (codeExpiry) clearTimeout(codeExpiry)
