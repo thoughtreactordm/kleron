@@ -166,14 +166,9 @@
       :label="label('decision.timeoutMs')"
       :description="desc('decision.timeoutMs')"
     >
-      <UInput
-        :model-value="timeoutMs"
-        type="number"
-        :min="250"
-        :max="60000"
-        :step="250"
-        class="w-32"
-        @update:model-value="setTimeoutMs($event)"
+      <SettingControl
+        setting-key="decision.timeoutMs"
+        width-class="w-32"
       />
     </UFormField>
     <UFormField
@@ -207,6 +202,7 @@ import {
   type DecisionTransportId
 } from '@shared/decision/types'
 import SecretInput from './SecretInput.vue'
+import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -350,14 +346,6 @@ const testView = computed(() => {
 })
 
 // ── Timeout and model ─────────────────────────────────────────────────────
-
-const timeoutMs = computed(() => settingsStore.get('decision.timeoutMs') as number)
-
-function setTimeoutMs(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  void settingsStore.set('decision.timeoutMs', Math.min(60_000, Math.max(250, n)))
-}
 
 const model = settingModel('decision.model')
 </script>

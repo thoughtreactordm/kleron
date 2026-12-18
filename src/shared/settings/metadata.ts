@@ -135,7 +135,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Write a local diagnostics log. Auto is on in dev builds and off in packaged ones. Restart to apply.',
     group: 'general',
-    enum: ['auto', 'on', 'off']
+    enum: ['auto', 'on', 'off'],
+    uiControl: 'select'
   },
   {
     key: 'diagnostics.consoleTee',
@@ -194,7 +195,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Editor font size in pixels.',
     group: 'editor',
     min: 8,
-    max: 32
+    max: 32,
+    step: 1,
+    unit: 'px'
   },
   {
     key: 'editor.syntaxPalette',
@@ -250,7 +253,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Number of spaces per tab stop.',
     group: 'editor',
     min: 1,
-    max: 8
+    max: 8,
+    step: 1,
+    unit: 'spaces'
   },
   {
     key: 'editor.insertSpaces',
@@ -352,7 +357,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Delay in ms before auto-save triggers (when afterDelay).',
     group: 'editor',
     min: 100,
-    max: 60000
+    max: 60000,
+    step: 100,
+    unit: 'ms',
+    uiControl: 'input'
   },
   {
     key: 'editor.externalCommand',
@@ -390,7 +398,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Line height: below 8 is a multiplier, 8 or more is pixels. 0 uses 1.5× the font size.',
     group: 'editor',
     min: 0,
-    max: 80
+    max: 80,
+    step: 1,
+    uiControl: 'input'
   },
   {
     key: 'editor.scrollBeyondLastLine',
@@ -424,7 +434,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Padding above the first line, in pixels.',
     group: 'editor',
     min: 0,
-    max: 100
+    max: 100,
+    step: 1,
+    unit: 'px'
   },
   {
     key: 'editor.padding.bottom',
@@ -434,7 +446,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Padding below the last line, in pixels.',
     group: 'editor',
     min: 0,
-    max: 100
+    max: 100,
+    step: 1,
+    unit: 'px'
   },
   {
     key: 'editor.quickSuggestions',
@@ -493,7 +507,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Delay in milliseconds before the hover tooltip appears.',
     group: 'languageServers',
     min: 0,
-    max: 2000
+    max: 2000,
+    step: 50,
+    unit: 'ms'
   },
 
   // ── Language servers ─────────────────────────────────────────────────────
@@ -549,7 +565,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Milliseconds after you stop typing before an edit is sent to the language server.',
     group: 'languageServers',
     min: 0,
-    max: 2000
+    max: 2000,
+    step: 50,
+    unit: 'ms'
   },
   {
     key: 'editor.lsp.disabled',
@@ -578,7 +596,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Terminal font size in pixels.',
     group: 'terminal',
     min: 8,
-    max: 24
+    max: 24,
+    step: 1,
+    unit: 'px'
   },
   {
     key: 'terminal.defaultShell',
@@ -614,7 +634,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Maximum number of lines in the terminal scrollback buffer.',
     group: 'terminal',
     min: 100,
-    max: 100000
+    max: 100000,
+    step: 100,
+    uiControl: 'input'
   },
   {
     key: 'terminal.copyOnSelect',
@@ -650,7 +672,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Padding in pixels around the terminal content.',
     group: 'terminal',
     min: 0,
-    max: 32
+    max: 32,
+    step: 4,
+    unit: 'px'
   },
   {
     key: 'terminal.gpuAcceleration',
@@ -768,6 +792,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 100,
     max: 100000,
     step: 100,
+    uiControl: 'input',
     tier: 'ungated' // sub-setting of the Explorer panel
   },
   {
@@ -781,6 +806,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 3,
     max: 60,
     step: 1,
+    unit: 's',
     tier: 'ungated' // sub-setting of the Explorer panel
   },
 
@@ -819,7 +845,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Page zoom new preview sessions start at (1 = 100%). Change it live from the preview toolbar.',
     group: 'preview',
     min: 0.25,
-    max: 5
+    max: 5,
+    uiControl: 'select'
   },
 
   // ── Context Cards ──────────────────────────────────────────────────────
@@ -832,7 +859,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Most context cards pinned to a conversation at once. Adding one past the limit drops the oldest.',
     group: 'chat',
     min: 1,
-    max: 20
+    max: 20,
+    step: 1
   },
   {
     key: 'contextCards.autoDismissOnSend',
@@ -854,7 +882,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'files',
     min: 24,
     max: 256,
-    step: 1
+    step: 1,
+    unit: 'bars'
   },
   {
     key: 'media.defaultPlaybackSpeed',
@@ -865,7 +894,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'files',
     min: 0.5,
     max: 2,
-    step: 0.25
+    step: 0.25,
+    unit: '×'
   },
 
   // ── History Panel (commit graph — WS19-17) ──────────────────────────────
@@ -877,7 +907,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Which refs the History panel graph walks: every ref, local branches and tags, or only the checked-out branch.',
     group: 'files',
-    enum: ['all', 'local', 'current']
+    enum: ['all', 'local', 'current'],
+    uiControl: 'select'
   },
   {
     key: 'git.history.maxCommits',
@@ -943,6 +974,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'layout',
     min: 1,
     max: 8,
+    step: 1,
     tier: { values: { lite: 2 } } // each warm grid costs ~63 MB of renderer memory (spec-hub P2 findings)
   },
 
@@ -1150,7 +1182,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Most conversations kept per space. Past this, the oldest unpinned ones are deleted.',
     group: 'chat',
     min: 5,
-    max: 500
+    max: 500,
+    step: 5
   },
   {
     key: 'chat.messageWindowSize',
@@ -1161,7 +1194,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'How many recent messages load when a chat opens. Older ones sit behind "Show earlier messages".',
     group: 'chat',
     min: 10,
-    max: 500
+    max: 500,
+    step: 10
   },
   {
     key: 'chat.warnOnAgentSwitch',
@@ -1202,7 +1236,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'providers',
     item: 'claude',
     min: 1,
-    max: 480
+    max: 480,
+    step: 1,
+    unit: 'min'
   },
   {
     key: 'chat.permissionMode',
@@ -1265,7 +1301,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'active-only',
     description: 'Whether tool-call cards expand while running, stay collapsed, or stay expanded.',
     group: 'chat',
-    enum: ['active-only', 'always', 'never']
+    enum: ['active-only', 'always', 'never'],
+    uiControl: 'select'
   },
   {
     key: 'chat.tools.maxVisibleCalls',
@@ -1274,7 +1311,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 4,
     description:
       'Tool calls shown per round before the rest fold behind "Show all". Kleron tool calls always show.',
-    group: 'chat'
+    group: 'chat',
+    min: 1,
+    max: 20,
+    step: 1
   },
   {
     key: 'chat.rolodex.enabled',
@@ -1432,7 +1472,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'piper',
     description: 'Piper is bundled and offline. System uses your OS voices, which vary in quality.',
     group: 'voice',
-    enum: ['system', 'piper']
+    enum: ['system', 'piper'],
+    uiControl: 'select'
   },
   {
     key: 'chat.speech.tts.voice',
@@ -1450,7 +1491,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Speech playback rate (0.5 = slower, 2.0 = faster).',
     group: 'voice',
     min: 0.5,
-    max: 2
+    max: 2,
+    step: 0.05,
+    unit: '×'
   },
   {
     key: 'chat.speech.stt.enabled',
@@ -1470,7 +1513,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Whisper runs offline and downloads a model on first use. System may use a network service.',
     group: 'voice',
-    enum: ['system', 'whisper']
+    enum: ['system', 'whisper'],
+    uiControl: 'select'
   },
   {
     key: 'chat.speech.stt.language',
@@ -1537,6 +1581,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     min: 1,
     max: 240,
+    step: 1,
+    unit: 'min',
     description:
       'Minutes a blocking agent question (kleron_ask_user, plan approval) waits for a user response before failing.',
     group: 'bridge'
@@ -1548,6 +1594,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 45,
     min: 5,
     max: 55,
+    step: 5,
+    unit: 's',
     description:
       "Seconds a question holds the agent's tool call open. Keep it below the CLIs' 60s limit.",
     group: 'bridge'
@@ -1629,7 +1677,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'insist',
     description:
       'How firmly orchestrators (Claude, Antigravity, Kiro) are steered to delegates. Force disables Claude subagents.',
-    group: 'delegation'
+    group: 'delegation',
+    enum: ['suggest', 'encourage', 'insist', 'force'],
+    uiControl: 'select'
   },
   {
     key: 'agents.delegator.playbookWikiDoc',
@@ -1664,7 +1714,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     min: 1,
     max: 240,
-    step: 5,
+    step: 1,
+    unit: 'min',
     description: 'The longest one delegate job may run. A shorter timeout on the call still wins.',
     group: 'delegation'
   },
@@ -1676,6 +1727,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     max: 3600,
     step: 30,
+    unit: 's',
     description:
       'Stop a delegate that shows no activity for this long. 0 turns the idle check off.',
     group: 'delegation'
@@ -1700,6 +1752,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "What Stop does to a chat's delegate jobs: cancel all, cancel queued only, or keep them running.",
     group: 'delegation',
     enum: [...DELEGATE_STOP_POLICIES],
+    uiControl: 'select',
     tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
   {
@@ -1968,6 +2021,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     min: 20,
     max: 75,
+    step: 1,
+    unit: '%',
     tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
@@ -1981,6 +2036,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     hidden: true,
     min: 35,
     max: 80,
+    step: 1,
+    unit: '%',
     tier: 'ungated' // sub-setting of kanban.enabled
   },
   {
@@ -2013,6 +2070,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'How new boards are handled in git: local via .git/info/exclude (zero repo diff), .gitignore, or tracked.',
     group: 'kanban',
     enum: ['exclude', 'gitignore', 'tracked'],
+    uiControl: 'select',
     tier: 'ungated' // sub-setting of kanban.enabled; available in Lite+ (spec-kanban-v2 §9)
   },
   {
@@ -2077,6 +2135,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'prose',
     min: 250,
     max: 10000,
+    step: 250,
+    unit: 'ms',
     tier: 'ungated' // sub-setting of prose.autosave
   },
   {
@@ -2125,7 +2185,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 8192,
     description:
       'Most characters inlined from each linked wiki doc when a card is kicked off (32k total cap).',
-    group: 'wiki'
+    group: 'wiki',
+    min: 512,
+    max: 65536,
+    step: 512,
+    unit: 'chars',
+    uiControl: 'input'
   },
   {
     key: 'wiki.defaultMode',
@@ -2255,6 +2320,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'cloud',
     enum: ['cloud', 'pat'],
+    uiControl: 'select',
     description:
       'Jira Cloud uses email + API token (REST v3); Server and Data Center use a Personal Access Token.',
     group: 'kanban',
@@ -2399,6 +2465,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 2048,
     max: 131072,
     step: 1024,
+    uiControl: 'input',
     description:
       "Context window (num_ctx) for the local agent loop. Ollama's 4096 default forgets earlier turns.",
     group: 'ollama'
@@ -2526,6 +2593,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 250,
     max: 60_000,
     step: 250,
+    unit: 'ms',
+    uiControl: 'input',
     description:
       'How long one transport gets to answer before the next is tried. A late decision is worth less than a fallback.',
     group: 'routing'
@@ -2549,6 +2618,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
+    unit: 'ms',
     description: 'How long a Gemini turn may go without progress before Kleron cancels it.',
     group: 'providers',
     item: 'antigravity'
@@ -2571,6 +2641,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     max: 500,
     step: 5,
+    unit: 'MB',
     description:
       'Cancel a turn if an Antigravity task log exceeds this size in MB (guards SSD wear). 0 disables.',
     group: 'providers',
@@ -2608,6 +2679,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
+    unit: 'ms',
     description:
       'How long a Kiro prompt may stall with its process alive before Kleron cancels it.',
     group: 'providers',
@@ -2620,6 +2692,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     min: 1,
     max: 480,
+    step: 1,
+    unit: 'min',
     description:
       'Minutes an idle Kiro process may sit before Kleron stops it. The next message resumes the session.',
     group: 'providers',
@@ -2633,6 +2707,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 30_000,
     max: 600_000,
     step: 10_000,
+    unit: 'ms',
     description:
       'How long a Muse prompt may stall with its process alive before Kleron cancels it.',
     group: 'providers',
@@ -2655,6 +2730,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 30,
     min: 1,
     max: 480,
+    step: 1,
+    unit: 'min',
     description:
       'Minutes an idle Muse process may sit before Kleron stops it. The next message resumes the session.',
     group: 'providers',
@@ -2700,7 +2777,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'hydration',
     min: 10,
     max: 90,
-    step: 5
+    step: 5,
+    unit: 'min'
   },
   {
     key: 'wellbeing.hydration.brutalMode',
@@ -2731,7 +2809,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'posture',
     min: 5,
     max: 120,
-    step: 5
+    step: 5,
+    unit: 'min'
   },
   {
     key: 'wellbeing.posture.brutalMode',
@@ -2762,7 +2841,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'getUp',
     min: 15,
     max: 240,
-    step: 15
+    step: 15,
+    unit: 'min'
   },
   {
     key: 'wellbeing.getUp.brutalMode',
@@ -2793,7 +2873,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'extremeUsage',
     min: 2,
     max: 16,
-    step: 1
+    step: 1,
+    unit: 'h'
   },
   {
     key: 'wellbeing.extremeUsage.brutalMode',
@@ -2843,6 +2924,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Only while no Kleron window is focused (another app or workspace counts), or always.',
     group: 'notifications',
     enum: ['unfocused', 'always'],
+    uiControl: 'select',
     tier: 'ungated' // sub-setting of notifications.os.enabled
   },
   {
@@ -2909,6 +2991,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Away (screen locked or idle 5 minutes), while no Kleron window is focused, or always.',
     group: 'notifications',
     enum: ['away', 'unfocused', 'always'],
+    uiControl: 'select',
     tier: 'ungated' // sub-setting of notifications.ntfy.enabled
   },
   {
@@ -3312,6 +3395,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 7,
     max: 3650,
     step: 1,
+    unit: 'days',
+    uiControl: 'input',
     description:
       'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
     group: 'storage'

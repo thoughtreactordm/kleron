@@ -112,12 +112,7 @@
               :label="presetOf(item.id)!.valueLabel"
               :description="rangeText(presetOf(item.id)!)"
             >
-              <UInputNumber
-                :model-value="settingsStore.get(presetOf(item.id)!.valueKey)"
-                v-bind="bounds(presetOf(item.id)!.valueKey)"
-                class="w-36"
-                @update:model-value="setPresetValue(presetOf(item.id)!, $event)"
-              />
+              <SettingControl :setting-key="presetOf(item.id)!.valueKey" />
             </UFormField>
             <UFormField
               :id="settingRowId(presetOf(item.id)!.lockKey)"
@@ -253,6 +248,7 @@ import {
 } from '@renderer/composables/wellbeingTimers'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import InventoryList from './InventoryList.vue'
 
@@ -395,10 +391,6 @@ function setEnabled(row: TimerRow, on: boolean): void {
   const preset = presetOf(row.id)
   if (preset) settingsStore.set(preset.enabledKey, on)
   else updateTimer(row.id, { enabled: on })
-}
-
-function setPresetValue(p: Preset, v: number | null | undefined): void {
-  if (typeof v === 'number') settingsStore.set(p.valueKey, v)
 }
 
 function setCustomInterval(id: string, v: number | null | undefined): void {

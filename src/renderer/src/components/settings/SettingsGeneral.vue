@@ -119,11 +119,10 @@
           :label="label('diagnostics.mode')"
           :description="desc('diagnostics.mode')"
         >
-          <USelect
-            v-model="diagnosticsMode"
+          <SettingControl
+            setting-key="diagnostics.mode"
             :items="DIAGNOSTICS_MODE_ITEMS"
-            value-key="value"
-            class="w-64"
+            width-class="w-64"
           />
         </UFormField>
 
@@ -206,6 +205,7 @@ import { useModeSwitch } from '@renderer/composables/useModeSwitch'
 import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import ExperienceModePicker from './ExperienceModePicker.vue'
 import GeneralAppSettings from './GeneralAppSettings.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -281,7 +281,6 @@ const gatingEnabled = settingModel('dependencies.gatingEnabled')
 const reopenLastProject = settingModel('startup.reopenLastProject')
 const workspacesEnabled = settingModel('workspaces.enabled')
 const minimalTopMenu = settingModel('general.minimalTopMenu')
-const diagnosticsMode = settingModel('diagnostics.mode')
 const diagnosticsConsoleTee = settingModel('diagnostics.consoleTee')
 const bugReportShowToastAction = settingModel('bugReport.showToastAction')
 const bugReportRepo = settingModel('bugReport.repo')

@@ -21,14 +21,7 @@
             :label="label('editor.fontSize')"
             :description="desc('editor.fontSize')"
           >
-            <UInput
-              v-model.number="fontSize"
-              type="number"
-              :min="8"
-              :max="32"
-              :step="1"
-              class="w-24"
-            />
+            <SettingControl setting-key="editor.fontSize" />
           </UFormField>
 
           <UFormField
@@ -44,11 +37,9 @@
             :label="label('editor.syntaxPalette')"
             :description="syntaxPaletteDescription"
           >
-            <USelect
-              v-model="syntaxPalette"
+            <SettingControl
+              setting-key="editor.syntaxPalette"
               :items="PALETTE_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
         </div>
@@ -63,11 +54,9 @@
             :label="label('editor.diffLayout')"
             :description="desc('editor.diffLayout')"
           >
-            <USelect
-              v-model="diffLayout"
+            <SettingControl
+              setting-key="editor.diffLayout"
               :items="DIFF_LAYOUT_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -84,11 +73,9 @@
             :label="label('editor.wordWrap')"
             :description="desc('editor.wordWrap')"
           >
-            <USelect
-              v-model="wordWrap"
+            <SettingControl
+              setting-key="editor.wordWrap"
               :items="WORD_WRAP_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -97,11 +84,9 @@
             :label="label('editor.lineNumbers')"
             :description="desc('editor.lineNumbers')"
           >
-            <USelect
-              v-model="lineNumbers"
+            <SettingControl
+              setting-key="editor.lineNumbers"
               :items="LINE_NUMBERS_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -110,11 +95,9 @@
             :label="label('editor.renderWhitespace')"
             :description="desc('editor.renderWhitespace')"
           >
-            <USelect
-              v-model="renderWhitespace"
+            <SettingControl
+              setting-key="editor.renderWhitespace"
               :items="RENDER_WHITESPACE_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -123,11 +106,9 @@
             :label="label('editor.renderLineHighlight')"
             :description="desc('editor.renderLineHighlight')"
           >
-            <USelect
-              v-model="renderLineHighlight"
+            <SettingControl
+              setting-key="editor.renderLineHighlight"
               :items="RENDER_LINE_HIGHLIGHT_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -136,13 +117,9 @@
             :label="label('editor.lineHeight')"
             :description="desc('editor.lineHeight')"
           >
-            <UInput
-              v-model.number="lineHeight"
-              type="number"
-              :min="0"
-              :max="80"
-              :step="1"
-              class="w-24"
+            <SettingControl
+              setting-key="editor.lineHeight"
+              width-class="w-28"
             />
           </UFormField>
 
@@ -159,14 +136,7 @@
             :label="label('editor.padding.top')"
             :description="desc('editor.padding.top')"
           >
-            <UInput
-              v-model.number="paddingTop"
-              type="number"
-              :min="0"
-              :max="100"
-              :step="1"
-              class="w-24"
-            />
+            <SettingControl setting-key="editor.padding.top" />
           </UFormField>
 
           <UFormField
@@ -174,14 +144,7 @@
             :label="label('editor.padding.bottom')"
             :description="desc('editor.padding.bottom')"
           >
-            <UInput
-              v-model.number="paddingBottom"
-              type="number"
-              :min="0"
-              :max="100"
-              :step="1"
-              class="w-24"
-            />
+            <SettingControl setting-key="editor.padding.bottom" />
           </UFormField>
 
           <UFormField
@@ -189,11 +152,9 @@
             :label="label('editor.cursorBlinking')"
             :description="desc('editor.cursorBlinking')"
           >
-            <USelect
-              v-model="cursorBlinking"
+            <SettingControl
+              setting-key="editor.cursorBlinking"
               :items="CURSOR_BLINKING_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
         </div>
@@ -208,14 +169,7 @@
             :label="label('editor.tabSize')"
             :description="desc('editor.tabSize')"
           >
-            <UInput
-              v-model.number="tabSize"
-              type="number"
-              :min="1"
-              :max="8"
-              :step="1"
-              class="w-24"
-            />
+            <SettingControl setting-key="editor.tabSize" />
           </UFormField>
 
           <UFormField
@@ -280,11 +234,9 @@
             :label="label('editor.formatter')"
             :description="desc('editor.formatter')"
           >
-            <USelect
-              v-model="formatter"
+            <SettingControl
+              setting-key="editor.formatter"
               :items="FORMATTER_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -315,11 +267,9 @@
             :label="label('editor.autoSave')"
             :description="desc('editor.autoSave')"
           >
-            <USelect
-              v-model="autoSave"
+            <SettingControl
+              setting-key="editor.autoSave"
               :items="AUTO_SAVE_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -329,13 +279,9 @@
             :label="label('editor.autoSaveDelay')"
             :description="desc('editor.autoSaveDelay')"
           >
-            <UInput
-              v-model.number="autoSaveDelay"
-              type="number"
-              :min="100"
-              :max="60000"
-              :step="100"
-              class="w-32"
+            <SettingControl
+              setting-key="editor.autoSaveDelay"
+              width-class="w-32"
             />
           </UFormField>
         </div>
@@ -376,10 +322,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -423,8 +369,6 @@ const autoSaveGroupVisible = computed(() => ['editor.autoSave', 'editor.autoSave
 const externalGroupVisible = computed(() =>
   ['editor.externalCommand', 'editor.externalArgs'].some(vis)
 )
-
-const settingsStore = useSettingsStore()
 
 const WORD_WRAP_ITEMS = [
   { label: 'Off', value: 'off' },
@@ -472,7 +416,6 @@ const RENDER_LINE_HIGHLIGHT_ITEMS = [
 ]
 
 const fontFamily = settingModel('editor.fontFamily')
-const fontSize = settingModel('editor.fontSize')
 const fontLigatures = settingModel('editor.fontLigatures')
 const syntaxPalette = settingModel('editor.syntaxPalette')
 
@@ -481,34 +424,17 @@ const syntaxPalette = settingModel('editor.syntaxPalette')
 // hues entirely) is visible at the moment of choosing.
 const syntaxPaletteDescription = computed(() => getPalette(syntaxPalette.value).description)
 
-const diffLayout = settingModel('editor.diffLayout')
 const reviewExternalChanges = settingModel('editor.reviewExternalChanges')
-const wordWrap = settingModel('editor.wordWrap')
-const lineNumbers = settingModel('editor.lineNumbers')
-const renderWhitespace = settingModel('editor.renderWhitespace')
-const cursorBlinking = settingModel('editor.cursorBlinking')
-const tabSize = settingModel('editor.tabSize')
 const insertSpaces = settingModel('editor.insertSpaces')
 const guidesIndentation = settingModel('editor.guides.indentation')
 const guidesIndentationColors = settingModel('editor.guides.indentationColors')
 const folding = settingModel('editor.folding')
 const formatOnSave = settingModel('editor.formatOnSave')
 const formatOnPaste = settingModel('editor.formatOnPaste')
-
-const formatter = computed({
-  get: () => settingsStore.get('editor.formatter'),
-  set: (v: string) => settingsStore.set('editor.formatter', v as 'prettier' | 'biome')
-})
-
 const autoSave = settingModel('editor.autoSave')
-const autoSaveDelay = settingModel('editor.autoSaveDelay')
 const externalCommand = settingModel('editor.externalCommand')
 const externalArgs = settingModel('editor.externalArgs')
-const renderLineHighlight = settingModel('editor.renderLineHighlight')
-const lineHeight = settingModel('editor.lineHeight')
 const scrollBeyondLastLine = settingModel('editor.scrollBeyondLastLine')
-const paddingTop = settingModel('editor.padding.top')
-const paddingBottom = settingModel('editor.padding.bottom')
 const autoClosingPairs = settingModel('editor.autoClosingPairs')
 const matchBrackets = settingModel('editor.matchBrackets')
 </script>

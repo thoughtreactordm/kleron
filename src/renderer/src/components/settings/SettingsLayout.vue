@@ -34,12 +34,11 @@
             : 'Always Chat Mode while Allow Editor Mode is off.'
         "
       >
-        <USelect
+        <SettingControl
           v-model="layoutDefaultMode"
+          setting-key="layout.defaultMode"
           :items="LAYOUT_MODE_ITEMS"
           :disabled="!layoutAllowEditorMode"
-          value-key="value"
-          class="w-40"
         />
       </UFormField>
 
@@ -108,12 +107,7 @@
           <template #hint>
             <SettingTierBadge setting-key="hub.warmSpaces" />
           </template>
-          <UInputNumber
-            v-model="hubWarmSpaces"
-            :min="1"
-            :max="8"
-            class="w-36"
-          />
+          <SettingControl setting-key="hub.warmSpaces" />
         </UFormField>
         <UFormField
           v-for="flag in HUB_FLAGS"
@@ -138,6 +132,7 @@ import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -198,13 +193,12 @@ const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
 const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
 const workspaceChatToEditKeepChat = settingModel('workspace.chatToEditKeepChat')
 const workspaceEditToChatFocusLatest = settingModel('workspace.editToChatFocusLatest')
-const hubWarmSpaces = settingModel('hub.warmSpaces')
 
 const layoutDefaultMode = computed({
   get: () =>
     layoutAllowEditorMode.value
       ? (settingsStore.get('layout.defaultMode') as 'chat' | 'editor')
       : 'chat',
-  set: (v: 'chat' | 'editor') => settingsStore.set('layout.defaultMode', v)
+  set: (v: string | number) => settingsStore.set('layout.defaultMode', v as 'chat' | 'editor')
 })
 </script>

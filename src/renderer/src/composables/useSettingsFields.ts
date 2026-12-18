@@ -1,5 +1,12 @@
 import { computed, type WritableComputedRef } from 'vue'
-import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+import {
+  SETTINGS_METADATA,
+  resolveSettingControl,
+  type SettingControlOption,
+  type SettingMetadata,
+  type SettingUiControl,
+  type SettingsSchema
+} from '@shared/settings'
 // A cycle (the store reads settingLabel), but both sides only touch the other inside functions.
 import { useSettingsStore, type SetOptions } from '@renderer/stores/settings'
 
@@ -18,7 +25,20 @@ export function settingDescription(key: keyof SettingsSchema): string {
   return DESCRIPTIONS.get(key as string) ?? ''
 }
 
-const META = new Map(SETTINGS_METADATA.map((m) => [m.key as string, m]))
+const META = new Map<string, SettingMetadata>(SETTINGS_METADATA.map((m) => [m.key as string, m]))
+
+/** A setting's metadata record from SETTINGS_METADATA. */
+export function settingMeta(key: keyof SettingsSchema): SettingMetadata | undefined {
+  return META.get(key as string)
+}
+
+/** Resolve the declarative UI control kind for a setting key. */
+export function settingControl(
+  key: keyof SettingsSchema,
+  items?: readonly SettingControlOption[]
+): SettingUiControl {
+  return resolveSettingControl(META.get(key as string), items)
+}
 
 /** A number setting's clamp from SETTINGS_METADATA, to bind on its UInputNumber. */
 export function settingBounds(key: keyof SettingsSchema): {

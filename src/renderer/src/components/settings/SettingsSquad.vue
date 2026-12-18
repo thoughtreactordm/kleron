@@ -167,12 +167,12 @@
               :label="label(m.key)"
               :description="desc(m.key)"
             >
-              <UInputNumber
-                :model-value="settingsStore.get(m.key) as number"
-                v-bind="settingBounds(m.key)"
+              <SettingControl
+                :setting-key="m.key"
                 :format-options="formatOf(m.key, m.max)"
-                class="w-40"
-                @update:model-value="setNumber(m.key, $event)"
+                :display-scale="m.max === 1 ? 100 : undefined"
+                :unit="m.max === 1 ? '%' : undefined"
+                width-class="w-40"
               />
             </UFormField>
           </section>
@@ -345,11 +345,7 @@ import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import {
-  settingBounds,
-  settingNumberValue,
-  useSettingsFields
-} from '@renderer/composables/useSettingsFields'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import { ALLOWANCE_FORMAT, ALLOWANCE_KEY } from '@renderer/composables/useSquadAllowance'
 import { itemEntries, itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
@@ -373,6 +369,7 @@ import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
 import SquadFamiliarPage from './SquadFamiliarPage.vue'
@@ -479,14 +476,6 @@ function formatOf(key: string, max?: number): Intl.NumberFormatOptions | undefin
 
 async function setBool(key: keyof SettingsSchema, value: boolean): Promise<void> {
   await settingsStore.set(key, value)
-}
-
-/** A cleared input goes back to the default instead of being dropped (SQ7). */
-async function setNumber(
-  key: keyof SettingsSchema,
-  value: number | null | undefined
-): Promise<void> {
-  await settingsStore.set(key, settingNumberValue(key, value))
 }
 
 /** The master switch: on opens Meet your squad, the one activate modal on the tab (SQ1). */
