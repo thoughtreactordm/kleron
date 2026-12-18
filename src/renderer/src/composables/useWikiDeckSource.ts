@@ -4,6 +4,7 @@ import { WIKI_DIR } from '@shared/wiki'
 import { useWikiStore } from '@renderer/stores/wiki'
 import { useAppStore } from '@renderer/stores/app'
 import { onlyShown } from './spaceScope'
+import { useSpaceGrid } from './spaceGrids'
 import { useIpcListener } from './useIpcListener'
 import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
 import type { ScopeDeckAction } from './useScopeDeck'
@@ -74,9 +75,20 @@ export function useWikiDeckSource(
       : []
   )
 
+  // `wikiList` answers for the space main shows. Inside a warm grid, list only
+  // while that grid is the shown one: a hidden grid's IPC listener still fires
+  // (freezing pauses effects, not callbacks) and would otherwise fill this
+  // space's deck with the shown space's docs (Q1). Showing the grid reloads.
+  const grid = useSpaceGrid()
+  const gridShown = (): boolean => grid?.shown.value ?? true
+  const live = (): boolean => active() && gridShown()
+
   async function loadDocs(): Promise<void> {
     try {
-      docs.value = await window.api.wikiList()
+      const list = await window.api.wikiList()
+      // The grid was hidden mid-request: the answer may be another space's.
+      if (!gridShown()) return
+      docs.value = list
     } catch (err) {
       console.warn('[wiki:recents] could not list wiki docs', err)
       docs.value = []
@@ -84,7 +96,7 @@ export function useWikiDeckSource(
   }
 
   watch(
-    active,
+    live,
     (on) => {
       if (on) void loadDocs()
     },
@@ -93,7 +105,7 @@ export function useWikiDeckSource(
   useIpcListener(
     window.api.onWikiChanged,
     onlyShown(() => {
-      if (active()) void loadDocs()
+      if (live()) void loadDocs()
     })
   )
 
