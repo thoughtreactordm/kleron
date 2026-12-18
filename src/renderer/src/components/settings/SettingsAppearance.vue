@@ -6,11 +6,9 @@
         :label="label('appearance.colorMode')"
         :description="desc('appearance.colorMode')"
       >
-        <USelect
-          v-model="colorMode"
+        <SettingControl
+          setting-key="appearance.colorMode"
           :items="COLOR_MODE_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -73,12 +71,10 @@
         :label="label('theme.darkSurface')"
         :description="darkSurfaceDescription"
       >
-        <USelect
-          v-model="darkSurface"
+        <SettingControl
+          setting-key="theme.darkSurface"
           :items="DARK_SURFACE_ITEMS"
-          value-key="value"
           :disabled="isLightAppearance || syncingDesktop"
-          class="w-48"
         />
       </UFormField>
 
@@ -87,11 +83,9 @@
         :label="label('appearance.uiScale')"
         :description="desc('appearance.uiScale')"
       >
-        <USelect
-          v-model="uiScale"
+        <SettingControl
+          setting-key="appearance.uiScale"
           :items="UI_SCALE_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
     </div>
@@ -110,6 +104,7 @@ import { currentTheme, resolvedColorMode, systemAccent } from '@renderer/composa
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemePicker from './theme/ThemePicker.vue'
 import ThemeEditorControl from './theme/ThemeEditorControl.vue'
@@ -156,9 +151,6 @@ const systemAccentDescription = computed(() =>
     : desc('theme.systemAccent')
 )
 
-const colorMode = settingModel('appearance.colorMode')
-const darkSurface = settingModel('theme.darkSurface')
-
 // The token editor commits on every keystroke and picker drag frame. The
 // repaint follows the local value at once, and the write waits for a pause.
 const themeOverrides = settingModel('theme.overrides', {
@@ -188,6 +180,4 @@ const panelSpacingItems = computed(() => [
     ? [{ label: `Custom (${panelGap.value}px)`, value: CUSTOM_SPACING, disabled: true }]
     : [])
 ])
-
-const uiScale = settingModel('appearance.uiScale')
 </script>

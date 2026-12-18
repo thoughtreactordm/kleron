@@ -39,11 +39,9 @@
           :label="label('chat.speech.tts.provider')"
           :description="desc('chat.speech.tts.provider')"
         >
-          <USelect
-            v-model="chatSpeechTtsProvider"
+          <SettingControl
+            setting-key="chat.speech.tts.provider"
             :items="ttsProviderItems"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -64,14 +62,11 @@
         <UFormField
           v-show="vis('chat.speech.tts.rate')"
           :label="label('chat.speech.tts.rate')"
-          :description="`Playback speed (${chatSpeechTtsRate.toFixed(2)}×).`"
+          :description="desc('chat.speech.tts.rate')"
         >
-          <USlider
-            v-model="chatSpeechTtsRate"
-            :min="0.5"
-            :max="2"
-            :step="0.05"
-            class="w-64"
+          <SettingControl
+            setting-key="chat.speech.tts.rate"
+            :format-value="(v) => `${v.toFixed(2)}×`"
           />
         </UFormField>
       </div>
@@ -105,11 +100,9 @@
           :label="label('chat.speech.stt.provider')"
           :description="desc('chat.speech.stt.provider')"
         >
-          <USelect
-            v-model="chatSpeechSttProvider"
+          <SettingControl
+            setting-key="chat.speech.stt.provider"
             :items="sttProviderItems"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
         <template v-if="chatSpeechSttProvider === 'whisper'">
@@ -119,11 +112,10 @@
             :description="desc('chat.speech.stt.model')"
           >
             <div class="flex items-center gap-3">
-              <USelect
-                v-model="chatSpeechSttModel"
+              <SettingControl
+                setting-key="chat.speech.stt.model"
                 :items="sttModelItems"
-                value-key="value"
-                class="w-64"
+                width-class="w-64"
               />
               <UButton
                 :loading="stt.state.status === 'installing'"
@@ -192,6 +184,7 @@ import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -220,14 +213,6 @@ const chatSpeechTtsVoice = computed({
     return stored === '' ? DEFAULT_VOICE : stored
   },
   set: (v: string) => settingsStore.set('chat.speech.tts.voice', v === DEFAULT_VOICE ? '' : v)
-})
-
-const chatSpeechTtsRate = computed({
-  get: () => settingsStore.get('chat.speech.tts.rate') as number,
-  // USlider emits the value as a single-element array ([0.85]); unwrap to a scalar
-  // before persisting so the schema's number validator accepts it.
-  set: (v: number | number[]) =>
-    settingsStore.set('chat.speech.tts.rate', Array.isArray(v) ? v[0] : v)
 })
 
 const ttsProviderItems = computed(() => {
@@ -287,7 +272,6 @@ watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
 
 const chatSpeechSttEnabled = settingModel('chat.speech.stt.enabled')
 const chatSpeechSttProvider = settingModel('chat.speech.stt.provider')
-const chatSpeechSttModel = settingModel('chat.speech.stt.model')
 
 const chatSpeechSttLanguage = computed({
   get: () => settingsStore.get('chat.speech.stt.language') as string,

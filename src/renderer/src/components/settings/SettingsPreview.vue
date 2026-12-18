@@ -7,11 +7,9 @@
         :label="label('preview.defaultCwd')"
         :description="desc('preview.defaultCwd')"
       >
-        <USelect
-          v-model="previewDefaultCwd"
+        <SettingControl
+          setting-key="preview.defaultCwd"
           :items="WORKING_DIR_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -28,11 +26,10 @@
         :label="label('preview.defaultZoom')"
         :description="desc('preview.defaultZoom')"
       >
-        <USelect
+        <SettingControl
           v-model="previewDefaultZoom"
+          setting-key="preview.defaultZoom"
           :items="ZOOM_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -51,11 +48,9 @@
             :label="label('insights.defaultTab')"
             :description="desc('insights.defaultTab')"
           >
-            <USelect
-              v-model="insightsDefaultTab"
+            <SettingControl
+              setting-key="insights.defaultTab"
               :items="INSIGHTS_TAB_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
         </div>
@@ -251,6 +246,7 @@ import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import PreviewEnvEditor from './PreviewEnvEditor.vue'
 
@@ -269,7 +265,6 @@ const WORKING_DIR_ITEMS = [
   { label: 'PM root', value: 'pmRoot' }
 ]
 
-const previewDefaultCwd = settingModel('preview.defaultCwd')
 const previewAutoStart = settingModel('preview.autoStartOnProjectOpen')
 const previewCaptureScreenshots = settingModel('preview.captureScreenshots')
 
@@ -280,7 +275,7 @@ const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
 
 const previewDefaultZoom = computed({
   get: () => settingsStore.get('preview.defaultZoom') as number,
-  set: (v: number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(v))
+  set: (v: string | number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(Number(v)))
 })
 
 const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
@@ -288,8 +283,6 @@ const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
   { label: 'Network', value: 'network' },
   { label: 'Storage', value: 'storage' }
 ]
-
-const insightsDefaultTab = settingModel('insights.defaultTab')
 
 // ── Build configs (PV2–PV7) ───────────────────────────────────────────────
 

@@ -107,7 +107,7 @@ const subtitle = computed(() => props.description ?? def.value?.description)
       > [data-slot='wrapper']
       + div:has([data-slot='track'])
   ) {
-  width: min(16rem, 100%);
+  width: min(18rem, 100%);
 }
 
 .settings-section

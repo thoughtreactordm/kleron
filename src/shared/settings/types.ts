@@ -999,6 +999,13 @@ export type SettingsGroup = SettingsSectionId
 
 export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'record'
 
+/**
+ * Declarative UI control hint for Settings fields (`SettingMetadata.uiControl`).
+ * When omitted, `resolveSettingControl` picks a default from `valueType`, `min`/`max`,
+ * and `enum`/option labels.
+ */
+export type SettingUiControl = 'slider' | 'segmented' | 'select' | 'input'
+
 export interface SettingMetadata {
   key: keyof SettingsSchema
   /** Short name shown on the settings control and matched by settings search. */
@@ -1013,10 +1020,14 @@ export interface SettingMetadata {
    */
   hidden?: boolean
   enum?: readonly string[]
+  /** Explicit UI control override; omitted means auto-select from bounds / enum options. */
+  uiControl?: SettingUiControl
   min?: number
   max?: number
   /** Numeric increment for slider/number controls (e.g. 0.1 for temperature). */
   step?: number
+  /** Short display unit suffix for numeric readouts (e.g. 'px', 'ms', '%', 's', 'min', '×'). */
+  unit?: string
   /**
    * When true, the value is a secret (API key). Renderer get/getAll/changed
    * redact it to ''; writes go through SecretsService, not settings:set.

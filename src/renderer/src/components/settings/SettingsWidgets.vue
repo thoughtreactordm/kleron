@@ -245,11 +245,9 @@
         :label="label('widgets.delegateMaxTier')"
         :description="desc('widgets.delegateMaxTier')"
       >
-        <USelect
-          v-model="delegateMaxTier"
+        <SettingControl
+          setting-key="widgets.delegateMaxTier"
           :items="DELEGATE_TIER_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -303,6 +301,7 @@ import {
 } from '@shared/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
@@ -317,7 +316,6 @@ const widgetStore = useWidgetStore()
 const { vis, label, desc } = useSettingsFields(props)
 const devMode = settingModel('widgets.devMode')
 const allowBackends = settingModel('widgets.allowBackends')
-const delegateMaxTier = settingModel('widgets.delegateMaxTier')
 
 const DELEGATE_TIER_ITEMS = [
   { label: 'Local only', value: 'local' },
