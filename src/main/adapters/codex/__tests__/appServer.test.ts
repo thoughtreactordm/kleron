@@ -81,19 +81,28 @@ it('separates server IDs and denies requests while correlating fragmented and re
   rpc.close()
 })
 
-it.each(['timeout', 'exit', 'overflow', 'error'] as const)(
+it.each(['timeout', 'exit', 'overflow', 'error', 'malformed', 'legacy', 'unavailable'] as const)(
   'settles without leaking credentials on %s',
   async (mode) => {
     const { child } = fake()
     const rpc = new AppServerRpc(child, vi.fn(), 50)
     const pending = rpc.initialize()
+    if (mode === 'malformed') child.stdout.push('secret{\n')
+    if (mode === 'legacy') child.stdout.push('{"id":1,"result":{}}\n')
+    if (mode === 'unavailable') child.emit('error', new Error('spawn ENOENT secret'))
     if (mode === 'exit') child.emit('exit', 1)
     if (mode === 'overflow') child.stdout.push(Buffer.alloc(4194305))
     if (mode === 'error') child.stdout.push('{"id":1,"error":{"message":"secret"}}\n')
     await expect(pending).rejects.toThrow(
-      { exit: /disconnected/, overflow: /limit/, timeout: /timed out/, error: /request failed/ }[
-        mode
-      ]!
+      {
+        legacy: /Incompatible/,
+        malformed: /Invalid Codex/,
+        unavailable: /disconnected/,
+        exit: /disconnected/,
+        overflow: /limit/,
+        timeout: /timed out/,
+        error: /request failed/
+      }[mode]!
     )
     await expect(pending).rejects.not.toThrow('secret')
     rpc.close()

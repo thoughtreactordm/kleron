@@ -163,3 +163,17 @@ Keep exec as the production default through Wave 3. Use a test-only entry point 
 | Rollback | Revert routing and demonstrate safe resume for compatible IDs. Preserve incompatible threads and offer recovery with a clear explanation. |
 
 Allow automatic exec fallback only before submission when compatibility and equivalent policy are established. Authentication, policy denial and ambiguous execution require a visible remedy. Never retry a blocked operation through a different transport. Record any unavailable live checks as outstanding before enabling the default.
+
+### WS61-10 release trial · 2026-12-18
+
+**Blocked on policy and end-to-end verification.** Base `ws61/integration` at `fbf7b1eb`. Keep `codexTransport()` on exec. The session service and composer still depend on that selection, the shared adapter advertises resume-exec and the one-shot delegate uses `codexDelegateArgs`. No path is retired.
+
+| Gate | Result |
+|---|---|
+| Continuity | Linux, signed-in codex-cli 0.179.0, disposable cwd, no-tool prompts. Started exec with read-only sandbox, resumed its ID over stdio with read-only and approval never, completed a second turn, then restarted the server. Same ID, one then two history entries with expected answers. Both starts rejected an unknown UUID. A distinct fresh server thread completed a turn. Electron reload, restart, transcript recovery and absence of repeated tool effects remain open. |
+| Policy | Blocked. `src/main/adapters/codex/appServerSession.ts` rejects toolGate and permissionHandler because equivalent hook enforcement is unproven. Fake children cover scoped credentials and approval handling. Still require live allowed and denied shell, file and MCP actions in checkout and squad worktree, Git protection, credential isolation and disconnect during approval. |
+| Interaction | Adapter and queue tests passed. Production selector has no Electron trial switch. Still need an isolated trial build for streaming, tools, images, Plan, stop, steer, queue, usage and correct Familiar and kanban ownership. |
+| Compatibility | 1,052 targeted Vitest tests passed in 90 files across session service, Codex, Cursor, ACP, HTTP, Claude stream, images, queue, Familiar and kanban filters. Added production fresh/resume routing and simulated incompatible handshake, missing executable and malformed JSON alongside crash coverage. One-shot Codex CLI passed. Claude Code 2.1.352 and Cursor Agent 2026.11.22-e9042b2 version checks only. Live Claude, Cursor, ACP and HTTP smokes, older Codex support floor and integrated lint, typecheck and full tests remain open. |
+| Rollback | Same exec-origin ID after server turn and restart passed `codex exec resume` on 0.179.0. Asked for the prior answer without supplying it and received WS61_NEXT. Server-origin evidence above used a mock provider. Incompatible-ID recovery in Electron and policy parity remain unverified. |
+
+**Rollback procedure for a future switch.** Pause new sends and queues. Reconcile pending turns against history before closing children. Revert the routing and capability changes together to the exec build, rebuild and restart Kleron. Confirm fresh and legacy routing tests and file-based image handling. Resume only a verified compatible ID under equivalent policy on an explicit new send. For missing, incompatible or uncertain history, retain the transcript and original binding, explain that prior work may have run and offer reconnect or a separate fresh chat. Never replay the pending prompt or bypass a denial.

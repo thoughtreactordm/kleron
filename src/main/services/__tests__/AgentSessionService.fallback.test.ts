@@ -44,7 +44,7 @@ vi.mock('../windowBroadcast', () => ({
 }))
 vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
 
-import { AgentSessionService } from '../AgentSessionService'
+import { AgentSessionService, agentSessionService } from '../AgentSessionService'
 
 describe('AgentSessionService — brand fallback & unknown conversations', () => {
   beforeEach(() => {
@@ -53,6 +53,25 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     h.cachedCapabilities.mockReturnValue(null)
     h.cachedModelNames.mockReturnValue(null)
   })
+
+  it.each([undefined, 'legacy-thread'])(
+    'keeps production Codex on exec through rollback (resume %s)',
+    async (resumeSessionId) => {
+      const conversationId = resumeSessionId ?? 'fresh'
+      await agentSessionService.start({
+        conversationId,
+        cwd: '/tmp',
+        brand: 'openai',
+        resumeSessionId
+      })
+      expect(h.codex.start).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ conversationId, resumeSessionId })
+      )
+      expect(agentSessionService.sendUser(conversationId, 'hello')).toBe(true)
+      expect(h.codex.sendUser).toHaveBeenCalledTimes(1)
+      agentSessionService.stop(conversationId)
+    }
+  )
 
   it('does not route unknown conversations to claudeStreamSessionService', () => {
     const svc = new AgentSessionService()
