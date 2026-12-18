@@ -83,21 +83,8 @@ export function createPermissions(c: PermissionsContext) {
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
-    // Codex re-spawns a fresh process per turn (`multiTurn: 'resume-exec'`) with
-    // emulated plan flow — the renderer prepends the plan prompt at send time,
-    // so skip the IPC round-trip there. Cursor also uses `resume-exec`, but its
-    // plan flow is `'native'` (`--plan` on the next turn's spawn), so it needs
-    // the IPC update. Claude, Kiro, and Antigravity are `'stream-session'` (a
-    // persistent process the mode change can reach immediately) and always sync.
-    const convAgent = agentConfigFor(convKey)
-    const adapter = convAgent ? adapterOf(convAgent) : undefined
-    if (
-      adapter &&
-      adapter.capabilities.multiTurn === 'resume-exec' &&
-      adapter.capabilities.planFlow !== 'native' &&
-      !isHttpAgenticConv(convKey)
-    )
-      return
+    // Codex exec ignores the stored mode. App Server reads it on the next
+    // turn even though both use the renderer's advisory Plan prompt.
     const mode = CLI_MODE[getPermissionMode(convKey)]
     window.api.claudeStreamSetPermissionMode(convKey, mode).catch((error: unknown) => {
       notifyError({
@@ -243,7 +230,8 @@ export function createPermissions(c: PermissionsContext) {
    * policy-denied one, and never an option list with no allow_once to echo.
    */
   function autoAllowable(req: PermissionRequest): boolean {
-    if (req.policyDenied) return false
+    if (req.policyDenied || req.toolName === 'CodexCommand' || req.toolName === 'CodexFileChange')
+      return false
     return !req.options || !!defaultOptionId(req.options, 'allow')
   }
 

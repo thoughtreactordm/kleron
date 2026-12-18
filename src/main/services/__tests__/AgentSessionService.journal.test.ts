@@ -40,6 +40,27 @@ const publish = (events: StreamEvent[]): void => {
 }
 
 describe('AgentSessionService turn journal', () => {
+  it('adds only the live Codex prompt to reload snapshots without journaling it', async () => {
+    const prompt = event('agent:permission-request')
+    const pendingPermission = vi.fn(() => prompt as StreamEvent | undefined)
+    const service = new AgentSessionService({
+      ...claude,
+      pendingPermission,
+      sendUser: () => true,
+      setPermissionMode: () => true,
+      respondToPermission: () => false,
+      stop: vi.fn(),
+      stopAll: vi.fn(),
+      getSessionId: () => undefined
+    })
+    await service.start({ conversationId: 'conv', cwd: '/tmp', brand: 'openai' })
+    const start = event('turn:start')
+    publish([start, prompt])
+    expect(service.getActiveTurn('conv')?.events).toEqual([start, prompt])
+    pendingPermission.mockReturnValue(undefined)
+    expect(service.getActiveTurn('conv')?.events).toEqual([start])
+  })
+
   it('forgets a Claude conversation active turn on interrupt', async () => {
     const service = new AgentSessionService()
     await service.start({ conversationId: 'conv', cwd: '/tmp' })

@@ -85,8 +85,13 @@ export class KleronMcpInteractionBroker {
   private pending = new Map<string, PendingInteraction>()
   private seq = 0
 
-  nextRequestId(): string {
-    return `${KLERON_MCP_REQUEST_PREFIX}${++this.seq}-${Date.now().toString(36)}`
+  /** Native approvals expire with their turn and must never resume as user text. */
+  static isNativeApproval(id: string): boolean {
+    return id.startsWith(KLERON_MCP_REQUEST_PREFIX + 'native:')
+  }
+
+  nextRequestId(nativeApproval = false): string {
+    return `${KLERON_MCP_REQUEST_PREFIX}${nativeApproval ? 'native:' : ''}${++this.seq}-${Date.now().toString(36)}`
   }
 
   /** True when a requestId belongs to this broker rather than the Claude CLI. */
@@ -213,9 +218,14 @@ export class KleronMcpInteractionBroker {
    * needs out-of-band delivery, since a card the user could still click means
    * the agent is waiting on something we can no longer reach in-band.
    */
-  resolve(decision: PermissionDecision): InteractionDelivery {
+  resolve(decision: PermissionDecision, conversationId?: string): InteractionDelivery {
     const entry = this.pending.get(decision.requestId)
-    if (!entry) return 'unknown'
+    if (
+      !entry ||
+      (KleronMcpInteractionBroker.isNativeApproval(decision.requestId) &&
+        entry.conversationId !== conversationId)
+    )
+      return 'unknown'
     clearTimeout(entry.timeout)
     if (entry.ackTimer) clearTimeout(entry.ackTimer)
     this.pending.delete(decision.requestId)

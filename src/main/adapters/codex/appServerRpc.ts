@@ -9,6 +9,16 @@ type Pending = {
 
 /** One ID namespace and one failure boundary per child. Never forward raw diagnostics. */
 export class AppServerRpc {
+  onApproval?: (id: string | number, method: string, params: unknown) => void
+
+  answer(id: string | number, allow: boolean): void {
+    try {
+      this.write({ id, result: { decision: allow ? 'accept' : 'decline' } })
+    } catch {
+      this.close()
+    }
+  }
+
   onNotification?: (method: string, params: unknown) => void
   private sequence = 0
   private pending = new Map<number, Pending>()
@@ -112,7 +122,8 @@ export class AppServerRpc {
         method === 'item/commandExecution/requestApproval' ||
         method === 'item/fileChange/requestApproval'
       ) {
-        this.write({ id, result: { decision: 'decline' } })
+        if (this.onApproval) this.onApproval(id, method, message.params)
+        else this.answer(id, false)
       } else if (method === 'item/permissions/requestApproval') {
         this.write({ id, result: { permissions: {}, scope: 'turn' } })
       } else {

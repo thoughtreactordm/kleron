@@ -227,13 +227,13 @@ describe('per-conversation composer selection', () => {
     expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
   })
 
-  it('skips the IPC round-trip for a resume-exec brand with no live control channel (Codex)', () => {
+  it('syncs advisory Plan for the next Codex turn', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     chat.setComposerAgent('conv-A', codex)
 
     chat.setPermissionModeFor('conv-A', 'plan')
 
-    expect(h.api.claudeStreamSetPermissionMode).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
   })
 
   it('pushes permission-mode changes over IPC for a resume-exec brand with native planFlow (Cursor)', () => {

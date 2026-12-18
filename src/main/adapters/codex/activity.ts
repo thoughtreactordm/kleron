@@ -54,6 +54,11 @@ export class CodexActivity {
     this.emit('agent:tool-progress', 'Progress', { callId: this.key(id), ...next })
   }
 
+  fileChanges(id: string): unknown {
+    const item = this.inputs.get(id)
+    return item?.type === 'fileChange' ? item.changes : undefined
+  }
+
   finish(): void {
     const callId = this.key('preview', 'diff')
     const preview = this.progress.get(callId)

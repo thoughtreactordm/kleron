@@ -1,3 +1,4 @@
+import { extractChecklistSnapshot } from '@shared/chat/checklist'
 import { TurnJournal } from '../../../services/TurnJournal'
 import { broadcast } from '../../../services/windowBroadcast'
 vi.mock('../../../kleron-tools/modeSteer', () => ({ sessionSteer: () => 'Advanced' }))
@@ -18,7 +19,7 @@ vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/StreamParserService', () => ({
   streamParserService: { attach: vi.fn(), detach: vi.fn() }
 }))
-vi.mock('../../../services/KleronMcpInteractionBroker', () => ({}))
+import { kleronMcpInteractionBroker as broker } from '../../../services/KleronMcpInteractionBroker'
 vi.mock('../../../services/delegate/shellGate', () => ({}))
 vi.mock('../../../services/gateHook', () => ({}))
 vi.mock('../../../platform/environment', () => ({ buildAgentSpawnEnv: () => ({}) }))
@@ -428,5 +429,117 @@ it('replays concurrent activity, successful edits and child completion once', as
       ]
     })
   )
+  session.stopAll()
+})
+
+it('scopes one-shot decisions across reload, concurrent chats, server expiry and stop', async () => {
+  const session = new CodexAppServerSession()
+  async function open(id: string): Promise<{
+    ask: (n: number) => boolean
+    request: () => string
+    sent: ReturnType<typeof fake>['sent']
+    push: (frame: object) => boolean
+  }> {
+    const { child, sent } = fake()
+    h.spawn.mockReturnValueOnce(child)
+    const push = (frame: object): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
+    const start = session.start({ conversationId: id, cwd: process.cwd() })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    push({ id: 1, result: { userAgent: 'fake' } })
+    await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
+    push({ id: 2, result: { thread: { id } } })
+    await start
+    session.sendUser(id, 'run')
+    await vi.waitFor(() => expect(sent[3]?.method).toBe('turn/start'))
+    push({ id: 3, result: { turn: { id: 'turn' } } })
+    const params = { threadId: id, turnId: 'turn', command: 'echo test', cwd: process.cwd() }
+    const ask = (n: number): boolean =>
+      push({
+        id: n,
+        method: 'item/commandExecution/requestApproval',
+        params: { ...params, itemId: String(n) }
+      })
+    ask(4)
+    await vi.waitFor(() => expect(session.pendingPermission(id)?.permission).toBeDefined())
+    const request = (): string => session.pendingPermission(id)!.permission!.requestId
+    return { ask, request, sent, push }
+  }
+  const a = await open('A'),
+    b = await open('B')
+  const yes = { requestId: a.request(), behavior: 'allow' as const, optionId: 'accept' }
+  expect(broker.resolve(yes, 'B')).toBe('unknown')
+  expect(a.request()).toBe(yes.requestId)
+  expect(broker.resolve({ ...yes, behavior: 'deny' }, 'A')).toBe('delivered')
+  expect(broker.resolve({ ...yes, requestId: b.request() }, 'B')).toBe('delivered')
+  await vi.waitFor(() => expect(a.sent[4]).toEqual({ id: 4, result: { decision: 'decline' } }))
+  expect(b.sent[4]).toEqual({ id: 4, result: { decision: 'accept' } })
+  expect(session.pendingPermission('A')).toBeUndefined()
+  a.ask(4)
+  a.ask(5)
+  await vi.waitFor(() => expect(session.pendingPermission('A')).toBeDefined())
+  const expired = a.request()
+  a.push({ method: 'serverRequest/resolved', params: { threadId: 'A', requestId: 5 } })
+  a.ask(6)
+  await vi.waitFor(() => expect(a.request()).not.toBe(expired))
+  expect(broker.resolve({ ...yes, requestId: expired }, 'A')).toBe('unknown')
+  const late = a.request()
+  session.interrupt('A')
+  expect(broker.resolve({ ...yes, requestId: late }, 'A')).toBe('unknown')
+  expect(a.sent.filter((x) => x.result)).toEqual(
+    [4, 6].map((id) => ({ id, result: { decision: 'decline' } }))
+  )
+  session.stopAll()
+})
+it('revises an advisory plan and snapshots the approval mode on execution', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const events: import('@shared/streamEvents').StreamEvent[] = []
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') events.push(...(args[0] as typeof events))
+  })
+  const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
+  const notify = (method: string, params: object): boolean =>
+    push({ method, params: { threadId: 't', turnId: 'a', ...params } })
+  const started = session.start({ conversationId: 'c', cwd: '/workspace' })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  push({ id: 1, result: { userAgent: 'fake' } })
+  await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
+  push({ id: 2, result: { thread: { id: 't' } } })
+  await started
+  session.setPermissionMode('c', 'plan')
+  session.sendUser('c', 'plan')
+  await vi.waitFor(() => expect(sent[3]?.params).toMatchObject({ approvalPolicy: 'never' }))
+  push({ id: 3, result: { turn: { id: 'a' } } })
+  notify('turn/plan/updated', { plan: [{ step: 'old', status: 'pending' }] })
+  notify('turn/plan/updated', { plan: [{ step: 'new', status: 'inProgress' }] })
+  notify('item/plan/delta', { itemId: 'p', delta: 'initial' })
+  notify('item/completed', { item: { id: 'p', type: 'plan', text: 'revised' } })
+  notify('turn/completed', { turn: { id: 'a', status: 'completed' } })
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:end'))
+  expect(
+    events
+      .filter((e) => e.toolName === 'update_plan')
+      .map((e) => extractChecklistSnapshot(e.toolInput as Record<string, unknown>))
+  ).toEqual([[{ subject: 'old', status: 'pending' }], [{ subject: 'new', status: 'in_progress' }]])
+  expect(events.at(-2)).toMatchObject({
+    replaceSegment: true,
+    content: 'Draft plan (advisory)\n\nrevised'
+  })
+  expect(events.some((e) => e.permission)).toBe(false)
+  session.setPermissionMode('c', 'default')
+  session.sendUser('c', 'execute')
+  await vi.waitFor(() => expect(sent[4]?.params).toMatchObject({ approvalPolicy: 'on-request' }))
+  push({ id: 4, result: { turn: { id: 'b' } } })
+  notify('item/started', {
+    turnId: 'b',
+    item: { id: 'file', type: 'fileChange', changes: [{ path: '../outside' }] }
+  })
+  push({
+    id: 'write',
+    method: 'item/fileChange/requestApproval',
+    params: { threadId: 't', turnId: 'b', itemId: 'file' }
+  })
+  await vi.waitFor(() => expect(sent[5]).toEqual({ id: 'write', result: { decision: 'decline' } }))
   session.stopAll()
 })

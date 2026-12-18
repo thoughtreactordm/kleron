@@ -1,3 +1,6 @@
+import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { evaluateAcpExecution } from '../acp/executionPolicy'
+import { resolve } from 'node:path'
 import { CodexActivity, record } from './activity'
 import { clipToolResult, type BackgroundTask, type StreamEvent } from '@shared/streamEvents'
 import { broadcast } from '../../services/windowBroadcast'
@@ -9,9 +12,12 @@ import { AppServerRpc } from './appServerRpc'
 import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
 
 type Turn = {
+  requests: Set<string | number>
+  pending?: { id: string | number; item: string; controller: AbortController; event?: StreamEvent }
+  interactive: boolean
   activity?: CodexActivity
   id?: string
-  early: Array<[string, Record<string, unknown>]>
+  early: Array<[string, Record<string, unknown>, boolean?]>
   segments: Map<string, string>
   completed: Set<string>
   stopping?: boolean
@@ -138,6 +144,17 @@ export class CodexAppServerSession extends CodexExecSession {
           throw new Error('Invalid Codex thread. Reconnect or start a new chat.')
         entry.resumeId = acknowledged
         entry.ready = true
+        entry.rpc.onApproval = (rpcId, method, params) => {
+          const turn = entry.turn
+          if (!turn || turn.finishing) return entry.rpc!.answer(rpcId, false)
+          if (turn.requests.has(rpcId)) return
+          turn.requests.add(rpcId)
+          const data = { ...record(params), rpcId }
+          if (!turn.id) {
+            if (turn.early.length >= 4096) return this.stop(id)
+            turn.early.push([method, data, true])
+          } else this.approve(entry, turn, method, data)
+        }
         entry.rpc.onNotification = (method, params) => {
           const turn = entry.turn
           const data = record(params)
@@ -193,6 +210,7 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   protected override onStop(entry: Entry): void {
+    if (entry.turn) this.cancelApproval(entry, entry.turn, true)
     entry.rpc?.close()
     if (entry.turn) {
       this.emit(
@@ -208,7 +226,13 @@ export class CodexAppServerSession extends CodexExecSession {
     const entry: Entry | undefined = this.sessions.get(id)
     // The renderer owns queued messages. Never accept work we cannot dispatch.
     if (!entry?.ready || entry.dead || entry.turn || images?.length) return false
-    const turn: Turn = { early: [], segments: new Map(), completed: new Set() }
+    const turn: Turn = {
+      requests: new Set(),
+      interactive: entry.permissionMode === 'default',
+      early: [],
+      segments: new Map(),
+      completed: new Set()
+    }
     entry.turn = turn
     entry.idle.clear()
     void this.dispatch(entry, turn, text)
@@ -221,6 +245,7 @@ export class CodexAppServerSession extends CodexExecSession {
       if (entry.dead) return await this.afterTurn(entry)
       const result = await entry.rpc!.request('turn/start', {
         threadId: entry.resumeId,
+        approvalPolicy: turn.interactive ? 'on-request' : 'never',
         cwd: entry.cwd,
         model: entry.model,
         effort: entry.effort,
@@ -236,7 +261,10 @@ export class CodexAppServerSession extends CodexExecSession {
         (type, message, extra) => this.emit(entry, type, message, extra)
       )
       this.emit(entry, 'turn:start', 'Turn started (Codex)')
-      for (const [method, data] of turn.early) this.receive(entry, turn, method, data)
+      for (const [method, data, approval] of turn.early) {
+        if (approval) this.approve(entry, turn, method, data)
+        else this.receive(entry, turn, method, data)
+      }
       turn.early = []
       if (status === 'completed' || status === 'failed' || status === 'interrupted')
         this.receive(entry, turn, 'turn/completed', record(result))
@@ -247,8 +275,117 @@ export class CodexAppServerSession extends CodexExecSession {
     }
   }
 
+  pendingPermission(id: string): StreamEvent | undefined {
+    const entry: Entry | undefined = this.sessions.get(id)
+    return entry?.turn?.pending?.event
+  }
+
+  private cancelApproval(entry: Entry, turn: Turn, resolved = false): void {
+    const pending = turn.pending
+    if (!pending) return
+    turn.pending = undefined
+    pending.controller.abort()
+    if (!resolved) entry.rpc!.answer(pending.id, false)
+  }
+
+  private approve(entry: Entry, turn: Turn, method: string, data: Record<string, unknown>): void {
+    const id = data.rpcId as string | number
+    const item = data.itemId
+    const decline = (): void => entry.rpc!.answer(id, false)
+    if (
+      !turn.interactive ||
+      turn.stopping ||
+      turn.finishing ||
+      turn.pending ||
+      data.threadId !== entry.resumeId ||
+      data.turnId !== turn.id ||
+      typeof item !== 'string' ||
+      !item.trim() ||
+      turn.completed.has(item) ||
+      (data.availableDecisions != null &&
+        (!Array.isArray(data.availableDecisions) || !data.availableDecisions.includes('accept'))) ||
+      (data.environmentId != null && data.environmentId !== 'local') ||
+      data.grantRoot != null ||
+      data.additionalPermissions != null ||
+      data.networkApprovalContext != null
+    )
+      return decline()
+    const roots = [entry.cwd]
+    let toolInput: Record<string, unknown>
+    const shell = method === 'item/commandExecution/requestApproval'
+    if (shell) {
+      const { command, cwd } = data
+      if (
+        typeof command !== 'string' ||
+        !command.trim() ||
+        typeof cwd !== 'string' ||
+        !evaluateAcpExecution({ kind: 'shell', command, cwd }, roots, 'Codex').allow
+      )
+        return decline()
+      toolInput = { command, cwd }
+    } else {
+      const changes = turn.activity?.fileChanges(item)
+      if (!Array.isArray(changes) || !changes.length) return decline()
+      for (const change of changes) {
+        const { path, kind } = record(change)
+        if (
+          typeof path !== 'string' ||
+          !path ||
+          record(kind).movePath != null ||
+          !evaluateAcpExecution({ kind: 'write', path: resolve(entry.cwd, path) }, roots, 'Codex')
+            .allow
+        )
+          return decline()
+      }
+      toolInput = { changes }
+    }
+    const controller = new AbortController()
+    const pending: NonNullable<Turn['pending']> = { id, item, controller }
+    turn.pending = pending
+    const settle = (allow: boolean): void => {
+      if (turn.pending !== pending) return
+      turn.pending = undefined
+      entry.rpc!.answer(id, allow)
+    }
+    void requestKleronDecision({
+      conversationId: entry.conversationId,
+      nativeApproval: true,
+      signal: controller.signal,
+      request: {
+        toolName: shell ? 'CodexCommand' : 'CodexFileChange',
+        toolInput,
+        toolUseId: item,
+        message: 'Codex requests approval',
+        description: 'Allow this operation outside the sandbox once?',
+        options: [
+          { optionId: 'accept', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'decline', kind: 'reject_once', name: 'Deny' }
+        ]
+      },
+      emit: (event) => {
+        pending.event = {
+          ...event,
+          agentId: entry.terminalId,
+          agentLabel: entry.agentLabel,
+          timestamp: Date.now()
+        }
+        broadcast('parser:event', [pending.event])
+      }
+    }).then(
+      (decision) => settle(decision.behavior === 'allow' && decision.optionId === 'accept'),
+      () => settle(false)
+    )
+  }
+
   private receive(entry: Entry, turn: Turn, method: string, data: Record<string, unknown>): void {
     if (turn.finishing) return
+    if (
+      method === 'serverRequest/resolved' &&
+      data.threadId === entry.resumeId &&
+      turn.pending &&
+      data.requestId === turn.pending.id
+    )
+      return this.cancelApproval(entry, turn, true)
     if (data.threadId !== entry.resumeId) {
       const child = typeof data.threadId === 'string' && entry.children?.get(data.threadId)
       const item = record(data.item)
@@ -276,6 +413,15 @@ export class CodexAppServerSession extends CodexExecSession {
     const final = record(data.turn)
     const id = method === 'turn/completed' ? final.id : data.turnId
     if (id !== turn.id && !(method === 'warning' && id == null)) return
+    if (method === 'turn/plan/updated' && Array.isArray(data.plan)) {
+      const plan = data.plan.map((step) => record(step))
+      if (plan.every((step) => typeof step.step === 'string' && step.step.trim()))
+        this.emit(entry, 'agent:tool-use', 'Plan progress', {
+          toolName: 'update_plan',
+          toolInput: { plan }
+        })
+      return
+    }
     if (method === 'item/started') {
       const item = record(data.item)
       if (typeof item.id === 'string' && !turn.completed.has(item.id))
@@ -305,6 +451,16 @@ export class CodexAppServerSession extends CodexExecSession {
       typeof data.delta === 'string' &&
       !turn.completed.has(data.itemId)
     ) {
+      if (method === 'item/plan/delta') {
+        const first = !turn.segments.has(JSON.stringify([turn.id, data.itemId, undefined]))
+        this.segment(
+          entry,
+          turn,
+          data.itemId,
+          (first ? 'Draft plan (advisory)\n\n' : '') + data.delta,
+          false
+        )
+      }
       if (method === 'item/agentMessage/delta')
         this.segment(entry, turn, data.itemId, data.delta, false)
       if (method === 'item/reasoning/summaryTextDelta' && typeof data.summaryIndex === 'number')
@@ -315,7 +471,10 @@ export class CodexAppServerSession extends CodexExecSession {
   private snapshot(entry: Entry, turn: Turn, item: Record<string, unknown>): void {
     const id = item.id
     if (typeof id !== 'string' || turn.completed.has(id)) return
-    if (item.type === 'agentMessage' && typeof item.text === 'string')
+    if (turn.pending?.item === id) this.cancelApproval(entry, turn, true)
+    if (item.type === 'plan' && typeof item.text === 'string')
+      this.segment(entry, turn, id, 'Draft plan (advisory)\n\n' + item.text, true)
+    else if (item.type === 'agentMessage' && typeof item.text === 'string')
       this.segment(entry, turn, id, item.text, true)
     else if (item.type === 'reasoning' && Array.isArray(item.summary)) {
       item.summary.forEach((text, index) => {
@@ -381,6 +540,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const turn = entry?.turn
     if (!entry || entry.dead || !turn || turn.stopping || turn.finishing) return
     turn.stopping = true
+    this.cancelApproval(entry, turn)
     if (turn.id) this.sendInterrupt(entry, turn)
   }
 
@@ -397,6 +557,7 @@ export class CodexAppServerSession extends CodexExecSession {
   private async finish(entry: Entry, turn: Turn, status: string): Promise<void> {
     if (turn.finishing) return
     turn.finishing = true
+    this.cancelApproval(entry, turn)
     if (turn.steering) await turn.steering
     await this.afterTurn(entry)
     if (entry.dead) return
