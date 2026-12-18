@@ -74,6 +74,8 @@ export interface KleronToolGateInput {
   squadHubJob?: boolean
   /** The session's project has a `.kleron/checks.json` (WS43-11): it gets `kleron_run_checks`. */
   checksFile?: boolean
+  /** The calling conversation has a Chat Group, a parent or a spin-off to read (WS65-1): exposes `kleron_chat_peek`. */
+  chatPeekable?: boolean
 }
 
 export function safeBool(
@@ -106,6 +108,8 @@ export function kleronToolGateInput(opts: {
   conversationId?: string
   /** The PM root the session's tools act on (`toolRoot`): its checks.json gates kleron_run_checks. */
   root?: string | null
+  /** Whether the calling conversation has a Chat Group, a parent or a spin-off to read (WS65-1). */
+  chatPeekable?: boolean
 }): KleronToolGateInput {
   const { cwd, conversationId, root, ...rest } = opts
   const squadHubJob = !!squadHubJobOf(conversationId)
@@ -232,3 +236,5 @@ export const gateChecks = (g: KleronToolGateInput): boolean => !!g.checksFile &&
 /** The widget dev loop tools (WS3-21): only while the user has widget dev mode on. */
 export const gateWidgetDev = (g: KleronToolGateInput): boolean => !!g.widgetDevMode
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
+/** `kleron_chat_peek` (WS65-1): exposed only when the active chat has a Chat Group, a parent or a spin-off. */
+export const gateChatPeek = (g: KleronToolGateInput): boolean => !!g.chatPeekable

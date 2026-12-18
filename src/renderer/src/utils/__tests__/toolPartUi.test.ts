@@ -19,6 +19,7 @@ describe('toolCategory', () => {
     ['mcp__kleron__kleron_kanban_move_card', 'plan'],
     ['kleron_kanban_create_card', 'plan'],
     ['mcp__kleron__kleron_wiki_search', 'search'],
+    ['mcp__kleron__kleron_chat_peek', 'read'],
     ['mcp__kleron__kleron_preview_screenshot', 'web'],
     ['mcp__kleron__kleron_delegate', 'agent'],
     ['kleron_delegate_await', 'agent'],
@@ -43,6 +44,7 @@ describe('Kleron tool names without MCP namespacing', () => {
     expect(toolIcon('kleron_kanban_move_card')).toBe(
       toolIcon('mcp__kleron__kleron_kanban_move_card')
     )
+    expect(toolIcon('kleron_chat_peek')).toBe('i-lucide-eye')
     expect(toolCardId('kleron_kanban_move_card', { taskId: 'abc' })).toBe('abc')
   })
 })

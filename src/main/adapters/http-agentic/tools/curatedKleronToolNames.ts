@@ -55,6 +55,8 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_chat_group_list',
   'kleron_chat_group_create',
   'kleron_chat_group_assign',
+  // Group-scoped read-only sibling peek (WS65-1, FT5): bounded token-efficient excerpts.
+  'kleron_chat_peek',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
   // Preview observe loop (WS18) — text-legible; screenshot is vision-curated

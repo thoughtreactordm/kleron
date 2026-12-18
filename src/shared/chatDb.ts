@@ -23,6 +23,10 @@ export interface Conversation {
   origin: ConversationOrigin | null
   /** Optional chat group id (WS57-1). Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs (WS65-1; WS62 handoffs reuse it). Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 /**
@@ -76,6 +80,10 @@ export interface CreateConversationInput {
   titleManuallySet?: boolean
   /** Optional chat group id (WS57-1). */
   groupId?: string | null
+  /** Parent conversation id for handoffs/spin-offs (WS65-1; WS62 handoffs reuse it). Auto-derived from spinOffSource when omitted. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 /**
@@ -95,6 +103,8 @@ export interface UpdateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
+  /** Update or clear spin-off provenance metadata (WS65-1). */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 export interface CreateMessageInput {
@@ -124,6 +134,32 @@ export interface ConversationSummary {
   origin?: ConversationOrigin | null
   /** Optional chat group id (WS57-1). Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs (WS65-1; WS62 handoffs reuse it). Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
+}
+
+// --- Spin-off provenance (WS65-1) ---
+
+export const CHAT_SPIN_OFF_ELEMENT_KINDS = [
+  'assistant-block',
+  'tool-result',
+  'error',
+  'code-block'
+] as const
+
+export type ChatSpinOffElementKind = (typeof CHAT_SPIN_OFF_ELEMENT_KINDS)[number]
+
+export interface ChatSpinOffSource {
+  sourceConversationId: string
+  sourceMessageId: string
+  /** e.g. 'assistant-block' | 'tool-result' | 'error' | 'code-block' */
+  elementKind: ChatSpinOffElementKind
+  /** Truncated plain-text excerpt seeded into the new chat's opening context */
+  excerpt: string
+  /** Optional tool name or heading label */
+  label?: string
 }
 
 // --- Chat groups (WS57-1, spec-agents-panel-3 §3, AP1) ---

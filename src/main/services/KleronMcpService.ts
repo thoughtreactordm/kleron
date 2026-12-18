@@ -46,6 +46,7 @@ import {
   KLERON_TOOLS,
   chatToolScope,
   clearKleronToolConversation,
+  isConversationPeekable,
   kleronToolGateInput,
   exposesKleronTool,
   nudgeBlocks,
@@ -889,6 +890,7 @@ export class KleronMcpService {
   private buildServerFor(binding: McpSessionBinding): McpServer {
     const mcp = new McpServer({ name: 'kleron', version: app.getVersion() })
     const adapter = getAdapter(binding.brand)
+    const root = toolRoot(binding)
     const gateInput = kleronToolGateInput({
       nativeInteractionTools: adapter.capabilities.nativeInteractionTools,
       transport: binding.transport,
@@ -897,7 +899,12 @@ export class KleronMcpService {
       hub: binding.hub,
       cwd: binding.cwd,
       conversationId: binding.conversationId,
-      root: toolRoot(binding)
+      root,
+      chatPeekable: isConversationPeekable({
+        conversationId: binding.conversationId,
+        hub: binding.hub,
+        root
+      })
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {

@@ -437,7 +437,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
         '- **Permission Modes**: Control whether tools ask before running (`chat.permissionMode` / `chat.allowAutoPermission` are read-only for agents and changed manually in Settings → Chat).',
         '- **Effort Levels**: Tune reasoning effort per turn (capped by `chat.effortCeiling`; `max` and `ultracode` are Claude-only).',
         '- **Pinned Context Cards**: Pin files, cards, or wiki docs into a chat prompt (`contextCards.pinSelection`).',
-        '- **Chat Groups & Search**: Organize chats into named groups (`kleron_chat_group_*`) and full-text search past transcripts (`kleron_chat_search`).',
+        '- **Chat Groups & Search**: Organize chats into named groups (`kleron_chat_group_*`), read related chats — the chat this one was spun off from, its spin-offs, and its group (`kleron_chat_peek`), and full-text search past transcripts (`kleron_chat_search`).',
         '- **Chat Rolodex**: Quick-jump timeline markers for messages, tool rounds, plans, diffs, and artifacts (`chat.rolodex.enabled`).',
         '- **Voice**: Dictate prompts (Whisper / system STT) and read replies aloud (Piper / system TTS) under Settings → Voice.'
       ].join('\n')

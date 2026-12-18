@@ -772,6 +772,12 @@ describe('formatToolMessage / formatKleronTool expanded labels', () => {
     ],
     ['mcp__kleron__kleron_screenshot_artifact', { id: 'art-1' }, 'Screenshot artifact: art-1'],
     ['mcp__kleron__kleron_chat_search', { query: 'ACP' }, 'Search chats: ACP'],
+    ['mcp__kleron__kleron_chat_peek', { action: 'list' }, 'List related chats'],
+    [
+      'mcp__kleron__kleron_chat_peek',
+      { action: 'read', conversationId: 'conv-1' },
+      'Peek at related chat'
+    ],
     [
       'mcp__kleron__kleron_run_checks',
       { checks: ['lint', 'typecheck'] },
