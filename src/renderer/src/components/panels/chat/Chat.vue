@@ -160,6 +160,11 @@
             :repo="bugReportHeader.repo"
             :streaming="convIsStreaming"
           />
+          <!-- A spin-off links back to the chat it came from (WS65-3). -->
+          <ChatSpinOffHeader
+            v-else-if="spinOffParent"
+            :parent="spinOffParent"
+          />
         </div>
       </div>
 
@@ -631,6 +636,7 @@
             />
 
             <UChatPrompt
+              ref="promptRef"
               v-model="input"
               :maxrows="COMPOSER_MAX_ROWS"
               :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
@@ -779,6 +785,8 @@ import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibrary
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
 import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
 import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReportDiagnosisBar.vue'
+import ChatSpinOffHeader from '@renderer/components/chat/ChatSpinOffHeader.vue'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
@@ -1055,8 +1063,23 @@ const hasTintedHeader = computed(
   () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
 )
 const hasSquadThreadHeader = computed(() => !!(threadFamiliar.value && !popover))
+const { parentOf } = useChatSpinOff()
+const spinOffParent = computed(() => parentOf(hydratingSummary.value ?? undefined))
 const hasCustomHeader = computed(
-  () => hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value
+  () =>
+    hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value || !!spinOffParent.value
+)
+
+// A spin-off (or anything else) can ask this panel's composer for focus.
+// Immediate: a freshly opened panel takes the request made as it opened.
+const promptRef = ref<{ textareaRef?: HTMLTextAreaElement | null } | null>(null)
+watch(
+  () => chatStore.composerFocusRequest,
+  (req) => {
+    if (!req.nonce || req.key !== effectiveConvId.value) return
+    void nextTick(() => promptRef.value?.textareaRef?.focus())
+  },
+  { immediate: true }
 )
 
 const sidebarScopedConvIds = computed(() => {

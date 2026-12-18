@@ -13,6 +13,7 @@ export const CONTEXT_CARD_ICONS: Record<ContextCardType, string> = {
   'widget-output': 'i-lucide-layout-grid',
   image: 'i-lucide-image',
   'pasted-text': 'i-lucide-clipboard-paste',
+  'chat-excerpt': 'i-lucide-message-square-quote',
   entity: 'i-lucide-table-properties',
   'bug-report': 'i-lucide-bug'
 }
@@ -28,6 +29,7 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'widget-output': 'Widget',
   image: 'Image',
   'pasted-text': 'Pasted Text',
+  'chat-excerpt': 'Chat Excerpt',
   entity: 'Record',
   'bug-report': 'Bug Report'
 }

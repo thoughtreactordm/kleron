@@ -158,6 +158,7 @@
         anyVis(
           'chat.allowMultipleChats',
           'chat.showGroupIconOnTabs',
+          'chat.showSpinOffActions',
           'chat.maxConversations',
           'chat.messageWindowSize'
         )
@@ -185,6 +186,16 @@
             <SettingTierBadge setting-key="chat.showGroupIconOnTabs" />
           </template>
           <USwitch v-model="chatShowGroupIconOnTabs" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.showSpinOffActions')"
+          :label="label('chat.showSpinOffActions')"
+          :description="desc('chat.showSpinOffActions')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showSpinOffActions" />
+          </template>
+          <USwitch v-model="chatShowSpinOffActions" />
         </UFormField>
         <UFormField
           v-show="vis('chat.maxConversations')"
@@ -380,6 +391,7 @@ const settingsStore = useSettingsStore()
 
 const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
 const chatShowGroupIconOnTabs = settingModel('chat.showGroupIconOnTabs')
+const chatShowSpinOffActions = settingModel('chat.showSpinOffActions')
 const chatAllowFafo = settingModel('chat.allowFafo')
 const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
 const chatShowEffortPicker = settingModel('chat.showEffortPicker')

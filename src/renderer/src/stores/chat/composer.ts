@@ -277,6 +277,14 @@ export function createComposer(c: ComposerContext) {
     agentPickerRequest.value = { key: convId, nonce: agentPickerRequest.value.nonce + 1 }
   }
 
+  // ── Composer focus ───────────────────────────────────────────────────────
+  // Same nonce pattern: the Chat panel bound to `key` focuses its own prompt
+  // (a spin-off opens its chat and lands the cursor there, WS65-3).
+  const composerFocusRequest = ref<{ key: string | null; nonce: number }>({ key: null, nonce: 0 })
+  function requestComposerFocus(convId: string | null): void {
+    composerFocusRequest.value = { key: convId, nonce: composerFocusRequest.value.nonce + 1 }
+  }
+
   const MULTI_AGENT_ICON = 'i-lucide-layers'
 
   function setSelectedAgent(agent: AgentConfig | null): void {
@@ -339,6 +347,8 @@ export function createComposer(c: ComposerContext) {
     toggleFafo,
     agentPickerRequest,
     requestAgentPicker,
+    composerFocusRequest,
+    requestComposerFocus,
     MULTI_AGENT_ICON,
     setSelectedAgent,
     syncConversationIcon

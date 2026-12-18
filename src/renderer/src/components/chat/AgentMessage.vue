@@ -197,6 +197,16 @@
                   @click="toggleSpeak"
                 />
                 <IconButton
+                  v-if="spinOffAllowed"
+                  label="Spin off side chat"
+                  :tooltip="armed"
+                  icon="i-lucide-split"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="spinOffMessage()"
+                />
+                <IconButton
                   v-if="isLastAssistantMessage"
                   label="Retry"
                   :tooltip="armed"
@@ -224,7 +234,8 @@ import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
-import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensity } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
@@ -319,6 +330,20 @@ const proposedOpenAsks = computed(() => {
 // Retry belongs to the thread this message is rendered in — the panel that owns
 // it, not whichever conversation currently has focus.
 const { conversationId } = useChatConversation()
+provideChatMessage(computed(() => props.msg.id))
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+
+/** Spin off a side chat seeded with this reply, or the part of it that's selected. */
+function spinOffMessage(selection = ''): void {
+  if (!conversationId.value) return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: props.msg.id,
+    kind: 'assistant-block',
+    text: selection || props.msg.content
+  })
+}
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
 /** Flex gap (not space-y) scaled 1× / 1.5× / 2× with `chat.density`. */
@@ -429,7 +454,16 @@ function onMenuOpen(open: boolean): void {
             icon: 'i-lucide-copy',
             onSelect: () => void copyToClipboard(excerpt)
           }
-        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() }
+        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() },
+      ...(spinOffAllowed.value && !props.msg.streaming
+        ? [
+            {
+              label: excerpt ? 'Spin off side chat from selection' : 'Spin off side chat',
+              icon: 'i-lucide-split',
+              onSelect: () => spinOffMessage(excerpt)
+            }
+          ]
+        : [])
     ]
   ]
 }

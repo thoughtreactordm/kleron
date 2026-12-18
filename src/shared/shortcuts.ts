@@ -111,6 +111,7 @@ export type ShortcutAction =
   | 'chat.permissionMode.cycle'
   | 'chat.agent.select'
   | 'chat.attach'
+  | 'chat.spinOff'
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
   | 'chat.fafo.toggle'
@@ -400,6 +401,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.agent.select': { default: 'ctrl_alt_e' },
   // U for upload; Cmd+Opt+I would collide with Electron's devtools toggle.
   'chat.attach': { default: 'ctrl_alt_u' },
+  // Unbound by default: bind it in Settings → Keyboard Shortcuts (WS65-3).
+  'chat.spinOff': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
