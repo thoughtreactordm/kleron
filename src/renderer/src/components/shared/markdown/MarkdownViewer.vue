@@ -8,6 +8,7 @@
       ref="contentEl"
       class="wiki-prose"
       :class="compact ? 'wiki-prose--compact px-3 py-2.5' : 'mx-auto max-w-3xl px-6 py-6'"
+      v-bind="wikilinkAuxOpen"
       @click="onContentClick"
       @keydown.enter="onContentClick"
       v-html="html"
@@ -17,8 +18,9 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import type { WikilinkClickMeta, WikilinkResolver } from '@renderer/utils/markdownWikilink'
 import { renderWikiMarkdown } from '@renderer/utils/markdown'
+import { delegatedAuxOpen } from '@renderer/utils/auxOpen'
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +39,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'wikilink-click': [target: string, meta: { heading?: string; ctrlKey: boolean }]
+  'wikilink-click': [target: string, meta: WikilinkClickMeta]
 }>()
 
 const scrollEl = ref<HTMLElement | null>(null)
@@ -61,6 +63,17 @@ watch(html, () => {
     if (scrollEl.value) scrollEl.value.scrollTop = 0
   })
 })
+
+/** A middle-click on a wikilink (Q5): `meta.aux` carries the open intent. */
+const wikilinkAuxOpen = delegatedAuxOpen(
+  (el) => el.closest<HTMLElement>('[data-wikilink-target]'),
+  (el, intent) => {
+    const target = el.getAttribute('data-wikilink-target')
+    if (!target) return
+    const heading = el.getAttribute('data-wikilink-heading') ?? undefined
+    emit('wikilink-click', target, { heading, ctrlKey: false, aux: intent })
+  }
+)
 
 function onContentClick(event: MouseEvent | KeyboardEvent): void {
   const el = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-wikilink-target]')

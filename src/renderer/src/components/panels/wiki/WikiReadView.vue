@@ -50,7 +50,8 @@ import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
 import { WIKI_DIR } from '@shared/wiki'
-import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import type { WikilinkClickMeta, WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { parseFrontmatter, type FrontmatterEntry } from '@renderer/utils/frontmatter'
 import { getWikiScroll, saveWikiScroll } from '@renderer/utils/wikiScrollMemory'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
@@ -78,6 +79,7 @@ const emit = defineEmits<{
 
 const wikiIndex = useWikiIndex()
 const appStore = useAppStore()
+const { openWiki } = useWikiPanel()
 
 const viewerRef = ref<InstanceType<typeof MarkdownViewer> | null>(null)
 const docBody = ref('')
@@ -213,10 +215,7 @@ function buildWikiPath(name: string): string {
   return `${root}/${WIKI_DIR}/${name}.md`
 }
 
-async function onWikilinkClick(
-  target: string,
-  meta: { heading?: string; ctrlKey: boolean }
-): Promise<void> {
+async function onWikilinkClick(target: string, meta: WikilinkClickMeta): Promise<void> {
   let result
   try {
     result = await window.api.wikiResolveLink(target)
@@ -225,7 +224,7 @@ async function onWikilinkClick(
   }
 
   if (result.status !== 'broken' && result.target) {
-    fire(result.target.path, result.target.title, meta.ctrlKey)
+    fire(result.target.path, result.target.title, meta)
     return
   }
 
@@ -238,15 +237,18 @@ async function onWikilinkClick(
     } catch {
       /* keep derived path */
     }
-    fire(path, created.title, meta.ctrlKey)
+    fire(path, created.title, meta)
   } catch {
     /* creation failed — leave the user in place */
   }
 }
 
-function fire(path: string, title: string | undefined, newTab: boolean): void {
+function fire(path: string, title: string | undefined, meta: WikilinkClickMeta): void {
   if (!path) return
-  if (newTab) emit('navigate-new-tab', path, title)
+  // Middle-click (Q5) leaves this tab where it is: focus or open the doc in a
+  // tab of its own, or in a new Wiki panel with Shift.
+  if (meta.aux) openWiki(path, { newPanel: meta.aux.newPanel })
+  else if (meta.ctrlKey) emit('navigate-new-tab', path, title)
   else emit('navigate', path, title)
 }
 </script>

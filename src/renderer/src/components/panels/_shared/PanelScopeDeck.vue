@@ -55,6 +55,7 @@
       <!-- Capture phase so a quick-pick digit is swallowed before the input sees it. -->
       <div
         class="overflow-hidden rounded-[inherit]"
+        v-bind="rowAuxOpen"
         @keydown.capture="onQuickPick"
       >
         <UCommandPalette
@@ -72,6 +73,12 @@
           }"
         >
           <template #item-leading="{ item: raw }">
+            <!-- Lets a middle-click find its row (Q5); the palette renders no item attrs. -->
+            <span
+              v-if="deckItem(raw).aux"
+              hidden
+              :data-deck-item-id="deckItem(raw).id"
+            />
             <span
               v-if="hasNumbers && !searching"
               class="flex w-5 shrink-0 justify-center"
@@ -163,6 +170,7 @@ import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
+import { delegatedAuxOpen, type OpenIntent } from '@renderer/utils/auxOpen'
 
 interface DeckItem extends CommandPaletteItem {
   id: string
@@ -170,6 +178,8 @@ interface DeckItem extends CommandPaletteItem {
   number?: number
   stamp?: string | number
   action: () => void
+  /** Middle-click on an entry row (Q5); actions have none. */
+  aux?: (intent: OpenIntent) => void
 }
 
 /** Search results past this many stop helping; refine the query instead. */
@@ -217,7 +227,11 @@ const props = withDefaults(
   }
 )
 
-const emit = defineEmits<{ open: [value: T] }>()
+/**
+ * `intent` is set for a middle-click (Q5): a plain one opens like a pick,
+ * reusing a panel; with Shift the panel should open the entry in a new panel.
+ */
+const emit = defineEmits<{ open: [value: T, intent?: OpenIntent] }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const searchTerm = ref('')
@@ -247,9 +261,10 @@ onScopeDeckRequest(
   }
 )
 
-function select(value: T): void {
+function select(value: T, intent?: OpenIntent): void {
   open.value = false
-  emit('open', value)
+  if (intent) emit('open', value, intent)
+  else emit('open', value)
 }
 
 const deckItem = (item: CommandPaletteItem): DeckItem => item as DeckItem
@@ -264,7 +279,8 @@ function toItem(entry: RecentEntry<T>, idPrefix: string, number?: number): DeckI
     number,
     stamp: entry.stamp,
     action: run,
-    onSelect: run
+    onSelect: run,
+    aux: (intent) => select(entry.value, intent)
   }
 }
 
@@ -292,6 +308,21 @@ const numberedItems = computed(() =>
   recentSections.value.flatMap((s) => s.items).filter((i) => i.number !== undefined)
 )
 const hasNumbers = computed(() => numberedItems.value.length > 0)
+
+const rowAuxOpen = delegatedAuxOpen(
+  (el) => {
+    const id = el
+      .closest<HTMLElement>('[data-slot="item"]')
+      ?.querySelector<HTMLElement>('[data-deck-item-id]')?.dataset.deckItemId
+    if (!id) return null
+    for (const group of groups.value) {
+      const hit = (group.items as DeckItem[] | undefined)?.find((i) => i.id === id)
+      if (hit?.aux) return hit
+    }
+    return null
+  },
+  (item, intent) => item.aux?.(intent)
+)
 
 function searchItems(query: string): DeckItem[] {
   const pool = props.items ?? props.recentGroups.flatMap((g) => g.entries)

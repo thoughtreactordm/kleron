@@ -163,6 +163,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { x: number; y: number; width: number; height: number }
   >,
   'layout.allowEditorMode': true,
+  'workspace.chatToEditKeepChat': false,
+  'workspace.editToChatFocusLatest': true,
   'layout.edgeAutoHide': false,
 
   // Panels — availability

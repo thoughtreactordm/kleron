@@ -288,6 +288,7 @@
                   color="neutral"
                   icon="i-lucide-book-open"
                   :label="row.ws.spec"
+                  v-bind="auxOpenListeners((intent) => openDoc(row.ws.spec!, intent))"
                   @click="openDoc(row.ws.spec)"
                 />
                 <UTooltip
@@ -400,6 +401,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { pluralizeTypeName, reportWorkstreamError } from '@renderer/utils/workstreamLabel'

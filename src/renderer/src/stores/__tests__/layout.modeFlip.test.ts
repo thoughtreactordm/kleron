@@ -243,6 +243,40 @@ describe('layout — mode flip + dual persistence', () => {
     expect(api.panels.map((p) => p.id).sort()).toEqual(['explorer', 'terminal'].sort())
   })
 
+  it('keeps the active chat beside the editor when chatToEditKeepChat is on (Q7)', async () => {
+    useSettingsStore()._data['workspace.chatToEditKeepChat'] = true
+    writeSnapshot('editor', snapshotOf(['explorer', 'terminal']))
+    const { api } = fakeApi([chatPanelId('c1')])
+    dockviewApi.value = api
+    await layout.setWorkspaceMode('editor')
+    expect(api.panels.map((p) => p.id).sort()).toEqual(
+      ['explorer', 'terminal', chatPanelId('c1')].sort()
+    )
+  })
+
+  it('puts the chat used in Editor Mode into the chat zone on return (Q7 default)', async () => {
+    writeSnapshot('chat', snapshotOf([chatPanelId('old')]))
+    workspaceMode.value = 'editor'
+    const { api } = fakeApi(['editor', chatPanelId('recent')])
+    dockviewApi.value = api
+    await layout.setWorkspaceMode('chat')
+    const ids = api.panels.map((p) => p.id)
+    expect(ids).toContain(chatPanelId('recent'))
+    expect(ids).not.toContain(chatPanelId('old'))
+  })
+
+  it('leaves the Chat Mode chat in place when editToChatFocusLatest is off (Q7)', async () => {
+    useSettingsStore()._data['workspace.editToChatFocusLatest'] = false
+    writeSnapshot('chat', snapshotOf([chatPanelId('old')]))
+    workspaceMode.value = 'editor'
+    const { api } = fakeApi(['editor', chatPanelId('recent')])
+    dockviewApi.value = api
+    await layout.setWorkspaceMode('chat')
+    // The harness knows no conversations, so restore repairs `old` into a fresh
+    // chat; what matters is that the Editor Mode chat was not promoted.
+    expect(api.panels.map((p) => p.id)).not.toContain(chatPanelId('recent'))
+  })
+
   it('does not inspect legacy keys when a v3 Chat Mode snapshot exists', async () => {
     writeSnapshot('chat', snapshotOf([chatPanelId('canon')]))
     localStorage.setItem(LEGACY_V2_KEY, JSON.stringify(snapshotOf(['chat', 'wiki'])))

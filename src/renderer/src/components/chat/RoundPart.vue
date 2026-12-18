@@ -42,6 +42,7 @@
     <button
       v-if="cardIdFor(part)"
       class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-highlighted transition-colors"
+      v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardIdFor(part)!))"
       @click.stop="openCard(cardIdFor(part)!)"
     >
       <UIcon
@@ -100,6 +101,7 @@ import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolP
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
 import ToolResultBody from './ToolResultBody.vue'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,

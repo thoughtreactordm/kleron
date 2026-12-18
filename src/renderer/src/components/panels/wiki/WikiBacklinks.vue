@@ -33,6 +33,7 @@
         <button
           type="button"
           class="group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-elevated"
+          v-bind="auxOpenListeners((intent) => onAuxOpen(bl, intent))"
           @click="onClick(bl.source.path, bl.source.title)"
         >
           <UIcon
@@ -61,6 +62,8 @@ import { ref, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { WikiBacklink } from '@shared/wiki'
 import { onlyShown } from '@renderer/composables/spaceScope'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners, type OpenIntent } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   /** Resolution target for the current doc (filename base / title / ULID). */
@@ -93,6 +96,15 @@ async function load(): Promise<void> {
 
 function onClick(path: string, title?: string): void {
   if (path) emit('navigate', path, title)
+}
+
+const { openWiki } = useWikiPanel()
+
+/** Middle-click (Q5) keeps this doc open: the backlink opens in its own tab or panel. */
+function onAuxOpen(bl: WikiBacklink, intent: OpenIntent): void {
+  if (bl.source.path && bl.source.kind !== 'card') {
+    openWiki(bl.source.path, { newPanel: intent.newPanel })
+  }
 }
 
 watch(

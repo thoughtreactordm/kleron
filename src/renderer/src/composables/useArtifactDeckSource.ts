@@ -5,6 +5,7 @@ import { useArtifactRecents } from './useArtifactRecents'
 import { useIpcListener } from './useIpcListener'
 import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
 import { notifyError } from '@renderer/utils/notifyError'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
 /** How many entries each section surfaces. */
 const MAX_PER_GROUP = 5
@@ -44,7 +45,7 @@ export function useArtifactDeckSource(
   artifacts: Ref<ArtifactMeta[]>
   groups: ComputedRef<RecentGroup<ArtifactMeta>[]>
   items: ComputedRef<RecentEntry<ArtifactMeta>[]>
-  open: (artifact: ArtifactMeta) => void
+  open: (artifact: ArtifactMeta, intent?: OpenIntent) => void
 } {
   const { openArtifact } = useArtifactPanel()
   const { recents } = useArtifactRecents()
@@ -112,13 +113,16 @@ export function useArtifactDeckSource(
   /**
    * Fill this panel in place, unless the artifact is already showing somewhere —
    * then focus that panel rather than opening a second copy of it.
+   * Shift+middle-click (Q5) opens a new panel for it instead.
    */
-  function open(artifact: ArtifactMeta): void {
+  function open(artifact: ArtifactMeta, intent?: OpenIntent): void {
     const id = instanceId()
-    const run =
-      id && !isArtifactOpen(artifact.id)
+    const request = { id: artifact.id, title: artifact.title }
+    const run = intent?.newPanel
+      ? openArtifact(request, { newPanel: true })
+      : id && !isArtifactOpen(artifact.id)
         ? bindArtifactToInstance(id, artifact.id)
-        : openArtifact({ id: artifact.id, title: artifact.title })
+        : openArtifact(request)
     run.catch((error: unknown) =>
       notifyError({ title: `Couldn't open "${artifact.title}"`, error })
     )

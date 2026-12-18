@@ -33,6 +33,12 @@ export interface EditorOpenOptions {
   focus?: boolean
   /** Candidate roots for a relative path, tried in order; default `[appStore.currentProject?.path]`. */
   roots?: ReadonlyArray<string | null | undefined>
+  /**
+   * Open in a new Editor panel beside the current one (Shift+middle-click, Q5).
+   * A file already open in a tab is focused there instead: two buffers of one
+   * file would drift apart.
+   */
+  newPanel?: boolean
 }
 
 export interface DiffOpenOptions {
@@ -123,11 +129,17 @@ export function useEditorPanel(): {
     const language = languageFromExt(resolved)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
+    const instanceId =
+      options?.newPanel && !codeStore.findTabAcrossInstances(resolved)
+        ? layout.addInstancePanel('editor') || undefined
+        : undefined
     codeStore.openFile(resolved, content, language, {
       preview,
       reveal,
-      focus: options?.focus
+      focus: options?.focus,
+      instanceId
     })
+    if (instanceId) codeStore.setActiveInstance(instanceId)
     ensureVisible()
     return true
   }

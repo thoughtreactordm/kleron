@@ -1003,6 +1003,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { min: 'nimble' }
   },
   {
+    key: 'workspace.chatToEditKeepChat',
+    label: 'Keep Chat Open in Editor Mode',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Switching to Editor Mode keeps the chat you were in open as a panel beside the editor.',
+    group: 'layout',
+    tier: 'ungated' // sub-setting of layout.allowEditorMode
+  },
+  {
+    key: 'workspace.editToChatFocusLatest',
+    label: 'Return to the Latest Chat',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Switching back to Chat Mode shows the chat with a live turn, else the one you used last, in the chat zone.',
+    group: 'layout',
+    tier: 'ungated' // sub-setting of layout.allowEditorMode
+  },
+  {
     key: 'layout.edgeAutoHide',
     label: 'Auto-hide Edge Panels',
     valueType: 'boolean',

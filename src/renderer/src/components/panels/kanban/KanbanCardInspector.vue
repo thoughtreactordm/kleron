@@ -1048,10 +1048,12 @@ import { errorMessage } from '@shared/errorStrategy'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { KANBAN_CARD_MENU } from '@renderer/composables/useKanbanCardMenu'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import type { WikilinkClickMeta } from '@renderer/utils/markdownWikilink'
 import {
   NO_AGENT,
   NO_EFFORT,
@@ -1127,6 +1129,7 @@ const emit = defineEmits<{
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const chatStore = useChatStore()
+const layout = useLayoutStore()
 const sidePanel = useKanbanSidePanel()
 const cardMenu = inject(KANBAN_CARD_MENU)!
 const { openDoc } = useWikiPanel()
@@ -1427,15 +1430,17 @@ function cancelBodyEdit(): void {
   })
 }
 
-function onWikilinkClick(target: string): void {
+function onWikilinkClick(target: string, meta?: WikilinkClickMeta): void {
   const byId =
     kanban.cardByTaskId(target) ??
     kanban.allCards.find((c) => c.workstreamId?.toLowerCase() === target.toLowerCase())
   if (byId) {
-    emit('open-card', byId.taskId)
+    // Middle-click (Q5) opens the card as its own tab instead of swapping this one.
+    if (meta?.aux) layout.openKanbanCardPanel(byId.taskId, byId.title)
+    else emit('open-card', byId.taskId)
     return
   }
-  openDoc(target)
+  openDoc(target, { newPanel: meta?.aux?.newPanel })
 }
 
 onMounted(() => {

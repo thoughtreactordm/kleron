@@ -5,6 +5,7 @@
     :data-message-id="msg.id"
     class="chat-msg-root"
     :class="grouped ? 'pt-0.5 pb-1' : 'py-1'"
+    v-bind="fileRefAuxOpen"
   >
     <SquadJobLine
       v-if="squadPart.type === 'squad-job-line'"
@@ -43,6 +44,7 @@
     v-else-if="jobChat && isJobBrief(msg)"
     :msg="msg"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
   <!-- User message -->
@@ -54,6 +56,7 @@
     :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
     :user-context="userContext"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
   <!-- Agent message -->
@@ -68,6 +71,7 @@
     :grouped="grouped"
     :edit-proposed="editProposed"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
     @select-choice="(part, key) => emit('selectChoice', part, key)"
     @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
     @approve-plan="(part) => emit('approvePlan', part)"
@@ -160,7 +164,8 @@ const emit = defineEmits<{
 // Shared file-reference preview overlay + delegated markdown click handler.
 // Owned here so user, agent-text, and fallback markdown all funnel into one
 // overlay instance.
-const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, closePreview } = useFileRefPreview()
+const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, fileRefAuxOpen, closePreview } =
+  useFileRefPreview()
 
 /** The squad job this chat belongs to, if any (WS37-13). */
 const jobChat = useSquadJobChat()

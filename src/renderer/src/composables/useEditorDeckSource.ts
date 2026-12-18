@@ -11,6 +11,7 @@ import {
 import { runExplorerCommand } from './useExplorerState'
 import type { ScopeDeckAction } from './useScopeDeck'
 import { parseArtifactPath } from '@shared/artifacts'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
 /** Text the Editor can open at all: media and artifacts have panels of their own. */
 function isEditorFile(path: string): boolean {
@@ -43,7 +44,7 @@ export function useEditorDeckSource(
   items: Ref<RecentEntry<string>[]>
   loading: Ref<boolean>
   actions: ScopeDeckAction[]
-  open: (path: string) => Promise<void>
+  open: (path: string, intent?: OpenIntent) => Promise<void>
 } {
   const codeStore = useCodeStore()
   const editorPanel = useEditorPanel()
@@ -55,14 +56,19 @@ export function useEditorDeckSource(
     active: opts.listRecentsWhileClosed ? undefined : deckOpen
   })
 
-  async function open(path: string): Promise<void> {
+  /** A pick (or middle-click) fills this editor; Shift+middle-click a new one (Q5). */
+  async function open(path: string, intent?: OpenIntent): Promise<void> {
     // The click may not have marked this panel active yet, and `openFile` resolves
     // its target from the active instance — so the file would land in whichever
     // editor the user last touched rather than the one they picked from.
     const id = instanceId()
     if (id) codeStore.setActiveInstance(id)
     // `openFile` reports its own failure and resolves false rather than throwing.
-    const opened = await editorPanel.openFile(path, { pin: true, focus: true })
+    const opened = await editorPanel.openFile(path, {
+      pin: true,
+      focus: true,
+      newPanel: intent?.newPanel
+    })
     if (!opened) {
       // Deleted, renamed, or moved out from under the list — drop it rather than
       // leaving a row that does nothing when clicked.
