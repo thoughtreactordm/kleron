@@ -7,6 +7,7 @@ import { PassThrough } from 'stream'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import { expect, it, vi } from 'vitest'
 import { AppServerRpc } from '../appServerRpc'
+import { inlineImageBlocks } from '@shared/agentImages'
 import { CodexAppServerSession } from '../appServerSession'
 
 const h = vi.hoisted(() => ({ spawn: vi.fn(), release: vi.fn() }))
@@ -153,7 +154,7 @@ it('resumes legacy history, journals reloads and rejects stale completions and d
     conversationId: 'legacy',
     cwd: '/workspace',
     resumeSessionId: 'old',
-    model: 'm',
+    model: 'gpt-5.5',
     effort: 'high'
   })
   async function reply(id: number, method: string, result: unknown): Promise<void> {
@@ -172,7 +173,7 @@ it('resumes legacy history, journals reloads and rejects stale completions and d
   expect(sent.at(-1)).toMatchObject({
     params: {
       threadId: 'old',
-      model: 'm',
+      model: 'gpt-5.5',
       effort: 'high',
       cwd: '/workspace',
       input: [{ text: expect.stringContaining('Advanced') }]
@@ -193,8 +194,18 @@ it('resumes legacy history, journals reloads and rejects stale completions and d
   complete('old', 'live')
   complete('old', 'live')
   await vi.waitFor(() => expect(journal.activeTurn(terminal)).toBeNull())
-  expect(session.sendUser('legacy', 'second')).toBe(true)
+  const images = inlineImageBlocks(['data:image/png;base64,YQ==', 'data:image/png;base64,Yg=='])
+  expect(session.sendUser('legacy', 'second', images)).toBe(true)
   await reply(5, 'turn/start', { turn: { id: 'second' } })
+  expect(sent.at(-1)).toMatchObject({
+    params: {
+      input: [
+        { type: 'text' },
+        { type: 'image', url: 'data:image/png;base64,YQ==' },
+        { type: 'image', url: 'data:image/png;base64,Yg==' }
+      ]
+    }
+  })
   await vi.waitFor(() => expect(journal.has(terminal)).toBe(true))
   child.emit('exit', 1)
   expect(journal.has(terminal)).toBe(false)
@@ -279,7 +290,7 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
   const notify = (method: string, params: object): boolean =>
     push({ method, params: { threadId: 't', turnId: 'a', ...params } })
-  const started = session.start({ conversationId: 'c', cwd: '/workspace' })
+  const started = session.start({ conversationId: 'c', cwd: '/workspace', model: 'gpt-5.5' })
   await vi.waitFor(() => expect(sent).toHaveLength(1))
   push({ id: 1, result: { userAgent: 'fake' } })
   await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
@@ -311,7 +322,9 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   ])
   expect(events[5]).toMatchObject({ replaceSegment: true, content: 'plan' })
   expect(events[6].content).toBe('llo')
-  expect(session.sendUser('c', 'second')).toBe(true)
+  expect(session.sendUser('c', 'second', inlineImageBlocks(['data:image/png;base64,YQ==']))).toBe(
+    true
+  )
   await vi.waitFor(() => expect(sent[4]?.method).toBe('turn/start'))
   push({ id: 4, result: { turn: { id: 'b' } } })
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn:start'))
@@ -329,6 +342,10 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
   push({ id: 5, error: { code: -1 } })
   await vi.waitFor(() => expect(events.at(-1)?.message).toBe('interrupted'))
   expect(rejected).toHaveBeenCalledOnce()
+  expect(session.sendUser('c', 'next')).toBe(true)
+  await vi.waitFor(() =>
+    expect(sent[7]).toMatchObject({ method: 'turn/start', params: { input: [{ type: 'text' }] } })
+  )
   expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(2)
   session.stopAll()
 })

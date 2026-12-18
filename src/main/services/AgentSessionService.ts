@@ -21,6 +21,8 @@ import {
   type ClaudePermissionMode,
   type PermissionDecision
 } from './ClaudeStreamSession'
+import { codexTransport } from '@shared/agentImages'
+import { CodexAppServerSession } from '../adapters/codex/appServerSession'
 import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
@@ -332,4 +334,6 @@ export class AgentSessionService {
   }
 }
 
-export const agentSessionService = new AgentSessionService()
+export const agentSessionService = new AgentSessionService(
+  codexTransport() === 'app-server' ? new CodexAppServerSession() : codexExecSession
+)

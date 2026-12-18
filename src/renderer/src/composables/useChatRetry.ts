@@ -3,9 +3,10 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { notifyError } from '@renderer/utils/notifyError'
+import { inlineImageBlocks, type AgentImageBlock } from '@shared/agentImages'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
-import { usesStreamSession } from './useAgentConfig'
+import { usesStreamSession, supportsInlineImages } from './useAgentConfig'
 import { endStreamSession, waitForParserEvent } from './useChatSend'
 
 export interface ChatRetryOptions {
@@ -81,6 +82,11 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     const { userMsg } = chatStore.removeLastTurn(convId)
     if (!userMsg) return
 
+    function retryImages(msg: Pick<ChatMessage, 'parts'>): AgentImageBlock[] | undefined {
+      if (!supportsInlineImages(agent)) return undefined
+      const uris = msg.parts?.flatMap((p) => (p.type === 'image' ? [p.dataUri] : []))
+      return uris?.length ? inlineImageBlocks(uris) : undefined
+    }
     const retryContent = userMsg.content
     const retryDisplay = userMsg.displayContent
 
@@ -107,7 +113,7 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     // WS20-9: replay needs EVERY prior user turn, but the panel's messages are
     // only the loaded tail window — read the full thread from the DB (fall back
     // to the window if that fails) so the reconstructed session isn't missing old turns.
-    const replayHistory: Pick<ChatMessage, 'role' | 'content'>[] = await window.api
+    const replayHistory: Pick<ChatMessage, 'role' | 'content' | 'parts'>[] = await window.api
       .chatGetMessages(convId)
       .catch(() => chatStore.getMessagesFor(convId))
     const userMsgs = replayHistory.filter((m) => m.role === 'user')
@@ -151,7 +157,7 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
             ['turn:end', 'agent:complete', 'agent:error'],
             120_000
           )
-          const sent = await window.api.claudeStreamSendUser(convId, msg.content)
+          const sent = await window.api.claudeStreamSendUser(convId, msg.content, retryImages(msg))
           if (!sent) throw new Error('Session died before replay message could be sent')
           const result = await turnDone
           if (result.type === 'agent:error' || result.type === 'agent:complete') {
@@ -179,6 +185,7 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       role: 'user',
       content: retryContent,
       displayContent: retryDisplay,
+      parts: userMsg.parts,
       timestamp: new Date().toISOString()
     }
     chatStore.addMessageTo(convId, newUserMsg)
@@ -191,8 +198,9 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       return
     }
 
+    const images = retryImages(userMsg)
     chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-    const sent = await window.api.claudeStreamSendUser(convId, retryContent)
+    const sent = await window.api.claudeStreamSendUser(convId, retryContent, images)
     if (!sent) {
       chatStore.completeAgentMessage(terminalId, true, 'error')
       restorePromptToInput()

@@ -1,11 +1,15 @@
-// =============================================================================
-// Agent image content blocks — the Anthropic stream-json `image` block shape.
-//
-// Vision-capable Claude stream-json sessions accept image content inline on the
-// user message (`content` becomes an array of blocks). Non-vision / non-Claude
-// transports instead receive a temp-file path in the prompt text and Read it.
-// This type is the wire shape for the native (inline) path.
-// =============================================================================
+import { getOpenAIModelCapability } from './modelCapabilities'
+
+// Shared by the production session selector and composer until WS61 cutover.
+export function codexTransport(): 'exec' | 'app-server' {
+  return 'exec'
+}
+
+export function codexNativeImages(model?: string, transport = codexTransport()): boolean {
+  return transport === 'app-server' && !!getOpenAIModelCapability(model)?.supportsVisionInput
+}
+
+// Claude wire shape, also used to carry inline bytes across the preload bridge.
 
 export interface AgentImageBlock {
   type: 'image'
@@ -30,4 +34,12 @@ export function dataUriToImageBlock(dataUri: unknown): AgentImageBlock | null {
     type: 'image',
     source: { type: 'base64', media_type: match[1], data: match[2] }
   }
+}
+
+export function inlineImageBlocks(uris: unknown[]): AgentImageBlock[] {
+  return uris.map((uri) => {
+    const block = dataUriToImageBlock(uri)
+    if (!block) throw new Error('Image data is missing. Remove the image and pin it again.')
+    return block
+  })
 }
