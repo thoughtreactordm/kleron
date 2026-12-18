@@ -79,6 +79,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   protected abstract readonly command: string
   /** True when the prompt goes to stdin; false when `buildTurnArgs` carries it. */
   protected abstract readonly promptViaStdin: boolean
+  protected readonly usesCliParser: boolean = true
 
   /** Build argv for one turn (resume when `entry.resumeId` is set). */
   protected abstract buildTurnArgs(entry: E, prompt: string): string[]
@@ -122,7 +123,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
    * the first turn and after a mode or feature change. MCP-gated like the steers
    * on the other brands: it names Kleron tools.
    */
-  private withModeSteer(entry: E, text: string): string {
+  protected withModeSteer(entry: E, text: string): string {
     if (!entry.mcpToken) return text
     const steer = sessionSteer(entry.cwd, entry.conversationId)
     if (!steer || steer === entry.modeSteerSent) return text
@@ -208,7 +209,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       await this.onMcpIssued?.(entry, mcp.endpoint).catch(logMcpFailure)
     }
 
-    streamParserService.attach(terminalId, agentLabel, this.brand, 'stream-session', model)
+    if (this.usesCliParser)
+      streamParserService.attach(terminalId, agentLabel, this.brand, 'stream-session', model)
 
     this.sessions.set(conversationId, entry)
     entry.idle.reset()
@@ -406,7 +408,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
     releaseSessionMcp(conversationId)
     this.onStop?.(entry)
-    streamParserService.detach(entry.terminalId, 0)
+    if (this.usesCliParser) streamParserService.detach(entry.terminalId, 0)
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
   }
 
