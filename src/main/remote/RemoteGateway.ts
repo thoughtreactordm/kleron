@@ -20,6 +20,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   remoteEventAllowed,
   remoteInvokeAllowed,
+  remoteNeedsSpace,
   remoteSendAllowed
 } from '@shared/remote/allowlist'
 import type {
@@ -782,17 +783,27 @@ export class RemoteGateway {
       return
     }
 
-    const addressed = this.requestSpace(req)
-    if ('error' in addressed) {
-      console.warn('[remote] request refused for its space', {
-        channel,
-        reason: addressed.error
-      })
-      appendRemoteAudit({ deviceId: device.id, action: 'refused:space', target: channel })
-      this.reply(res, 403, { ok: false, error: addressed.error, code: 'forbidden' })
-      return
+    // Three channels are *about* spaces rather than inside one, and a desktop
+    // sitting on the Hub has no live space to name (§3.8, R1-9). They run
+    // outside `runInSpace`, so nothing resolves against a space at all.
+    const needsSpace = remoteNeedsSpace(channel)
+    let space = ''
+    if (needsSpace) {
+      const addressed = this.requestSpace(req)
+      if ('error' in addressed) {
+        console.warn('[remote] request refused for its space', {
+          channel,
+          reason: addressed.error
+        })
+        appendRemoteAudit({ deviceId: device.id, action: 'refused:space', target: channel })
+        this.reply(res, 403, { ok: false, error: addressed.error, code: 'forbidden' })
+        return
+      }
+      space = addressed.space
     }
-    const { space } = addressed
+
+    /** Runs `fn` in the request's space, or plainly for a space-free channel. */
+    const inSpace = <T>(fn: () => T): T => (needsSpace ? this.host.runInSpace(space, fn) : fn())
 
     appendRemoteAudit({ deviceId: device.id, action: kind, target: channel })
 
@@ -802,9 +813,7 @@ export class RemoteGateway {
     let safeArgs: unknown[]
     try {
       const start = channel === 'claudeStream:start'
-      const known = start
-        ? await this.host.runInSpace(space, () => this.sessionIdsForStart(callArgs))
-        : []
+      const known = start ? await inSpace(() => this.sessionIdsForStart(callArgs)) : []
       const worktree = start ? this.worktreeForStart(callArgs) : null
       safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, known, worktree))
     } catch (err) {
@@ -817,16 +826,14 @@ export class RemoteGateway {
 
     try {
       if (kind === 'send') {
-        this.host.runInSpace(space, () => this.host.send(channel as IpcSendChannel, safeArgs))
+        inSpace(() => this.host.send(channel as IpcSendChannel, safeArgs))
         this.reply(res, 200, { ok: true, result: null })
         return
       }
       // Inside the space for the whole await: AsyncLocalStorage follows the
       // async resources a handler creates, so everything the handler reaches
       // resolves against this request's space rather than the visible one.
-      const result = await this.host.runInSpace(space, () =>
-        this.host.invoke(channel as IpcInvokeChannel, safeArgs)
-      )
+      const result = await inSpace(() => this.host.invoke(channel as IpcInvokeChannel, safeArgs))
       // Only now: a decision that threw on the way to the CLI has to stay
       // answerable, so the phone can retry it (review).
       if (channel === 'claudeStream:respondToPermission') this.retireDecision(safeArgs)

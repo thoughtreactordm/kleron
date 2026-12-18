@@ -228,6 +228,36 @@ export const REMOTE_DENIED_PREFIXES = [
  */
 export const REMOTE_PREFIX_EXCEPTIONS = ['spaces:list', 'space:list', 'space:open'] as const
 
+/**
+ * The channels a device may call **without naming a live space** (§3.8, R1-9).
+ *
+ * Every other call carries `X-Kleron-Space` and is refused when the space is
+ * not open, which is the whole of §3.8. These are the exception because they
+ * are *about* spaces rather than inside one: a desktop sitting on the Hub has
+ * no live space, and without them a phone could not even see what there is to
+ * open — R1-7 would let it wake a space only once one was already awake.
+ * `settings:getAll` joins them so the space screen still wears the desktop's
+ * theme (D14) on a desktop with nothing open.
+ *
+ * Safe because none of them reads the workspace: two list the registry and the
+ * live set, `space:open` is bounded by `knownSpacePaths` and opens hidden, and
+ * settings are app-global (`settingsService`, no project file). They run
+ * outside `runInSpace`, so nothing resolves against a space at all.
+ */
+export const REMOTE_SPACE_FREE_INVOKE = [
+  'spaces:list',
+  'space:list',
+  'space:open',
+  'settings:getAll'
+] as const
+
+const SPACE_FREE = new Set<string>(REMOTE_SPACE_FREE_INVOKE)
+
+/** Whether `channel` may be called without naming a live space (§3.8, R1-9). */
+export function remoteNeedsSpace(channel: string): boolean {
+  return !SPACE_FREE.has(channel)
+}
+
 const READ_INVOKE = new Set<string>(REMOTE_READ_INVOKE)
 const CONTROL_INVOKE = new Set<string>(REMOTE_CONTROL_INVOKE)
 const SEND = new Set<string>(REMOTE_SEND)

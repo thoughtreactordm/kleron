@@ -26,8 +26,10 @@ import {
   REMOTE_EVENTS,
   REMOTE_READ_INVOKE,
   REMOTE_SEND,
+  REMOTE_SPACE_FREE_INVOKE,
   remoteEventAllowed,
   remoteInvokeAllowed,
+  remoteNeedsSpace,
   remoteSendAllowed
 } from '../allowlist'
 import { SECRET_SETTING_KEYS, SETTINGS_DEFAULTS, isSecretSettingKey } from '../../settings'
@@ -328,6 +330,34 @@ describe('settings credentials are covered by the existing secret redaction', ()
     expect(remoteInvokeAllowed('read', 'settings:getAll')).toBe(true)
     for (const key of SECRET_SETTING_KEYS) {
       expect(isSecretSettingKey(key)).toBe(true)
+    }
+  })
+})
+
+describe('the channels answered without a space (R1-9)', () => {
+  it('matches a literal list, so widening it takes a deliberate edit', () => {
+    expect([...REMOTE_SPACE_FREE_INVOKE].sort()).toEqual([
+      'settings:getAll',
+      'space:list',
+      'space:open',
+      'spaces:list'
+    ])
+  })
+
+  it('needs a space for everything else', () => {
+    expect(remoteNeedsSpace('chat:listConversations')).toBe(true)
+    expect(remoteNeedsSpace('space:close')).toBe(true)
+    for (const channel of REMOTE_SPACE_FREE_INVOKE) {
+      expect(remoteNeedsSpace(channel)).toBe(false)
+    }
+  })
+
+  it('only exempts channels a device may call at all', () => {
+    // The space requirement is a second gate, not a replacement for the scope
+    // one: exempting a channel that is not on either allowlist would read as
+    // "allowed without a space" when it is in fact refused outright.
+    for (const channel of REMOTE_SPACE_FREE_INVOKE) {
+      expect(remoteInvokeAllowed('control', channel)).toBe(true)
     }
   })
 })

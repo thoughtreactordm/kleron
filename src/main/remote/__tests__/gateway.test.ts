@@ -1021,6 +1021,57 @@ describe('a chat a device creates belongs to the space it named (R1-8)', () => {
   })
 })
 
+describe('a desktop with no space open (R1-9)', () => {
+  beforeEach(() => {
+    // The desktop is sitting on the Hub: nothing is live, so there is no space
+    // for a device to name.
+    spaceRoots.clear()
+  })
+
+  it('still answers the channels that are about spaces', async () => {
+    const token = await pair('control')
+    for (const channel of ['spaces:list', 'space:list']) {
+      expect((await rpc(token, channel, [], 'invoke', null)).body.ok).toBe(true)
+    }
+    const opened = await rpc(
+      token,
+      'space:open',
+      [{ kind: 'project', path: PARKED_PROJECT }],
+      'invoke',
+      null
+    )
+    expect(opened.body.ok).toBe(true)
+    // Outside any space: nothing in these handlers resolves against one, and
+    // there is none to resolve against.
+    expect(ranIn).toEqual([])
+  })
+
+  it('still reads the theme, so the space screen looks like Kleron', async () => {
+    const token = await pair('read')
+    const res = await rpc(token, 'settings:getAll', [], 'invoke', null)
+    expect(res.body.ok).toBe(true)
+    expect(ranIn).toEqual([])
+  })
+
+  it('refuses everything else, with the message naming the space', async () => {
+    const token = await pair('control')
+    const res = await rpc(token, 'chat:listConversations', [], 'invoke', SPACE)
+    expect(res.status).toBe(403)
+    expect(res.body.error).toContain('not open on the desktop')
+    expect(calls.invoke).toEqual([])
+  })
+
+  it('still refuses a read device the open, and the rest of the family', async () => {
+    const token = await pair('read')
+    expect(
+      (await rpc(token, 'space:open', [{ kind: 'project', path: PARKED_PROJECT }], 'invoke', null))
+        .status
+    ).toBe(403)
+    expect((await rpc(token, 'space:close', [SPACE], 'invoke', null)).status).toBe(403)
+    expect(calls.invoke).toEqual([])
+  })
+})
+
 describe('opening a space from a device (R1-7)', () => {
   it('lets a read device see which spaces exist and which are open', async () => {
     const token = await pair('read')

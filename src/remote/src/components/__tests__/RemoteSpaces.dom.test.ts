@@ -222,4 +222,53 @@ describe('RemoteSpaces', () => {
     expect(wrapper.text()).not.toContain('Not open')
     wrapper.unmount()
   })
+
+  describe('a desktop with no space open (R1-9)', () => {
+    beforeEach(() => {
+      // The desktop is on the Hub: the registry still holds every space it has
+      // ever opened, and none of them is live.
+      stubWindowApi({
+        spacesList: vi.fn(() => Promise.resolve(REGISTRY)),
+        spaceList: vi.fn(() => Promise.resolve([])),
+        spaceOpen
+      })
+    })
+
+    it('stands in for the chats, with no way back and every space to open', async () => {
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: true, dismissable: false }
+      })
+      await settle()
+      expect([...rows(wrapper).keys()]).toEqual(['kleron', 'Docs', 'Parked'])
+      // A back button would lead nowhere: there is no space to show behind it.
+      expect(wrapper.find('[aria-label="Back to chats"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Open on the desktop')
+      expect(wrapper.text()).toContain('Nothing is open on the desktop')
+      wrapper.unmount()
+    })
+
+    it('tells a read device it cannot wake one from here', async () => {
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: false, dismissable: false }
+      })
+      await settle()
+      // Listed, so the person can see the phone is not the thing that is
+      // empty — but pressing one is refused, so the rows are disabled.
+      expect([...rows(wrapper).values()].every((b) => b.disabled)).toBe(true)
+      expect(wrapper.text()).toContain('cannot open one')
+      wrapper.unmount()
+    })
+
+    it('opens the space it was given, then switches to it', async () => {
+      const { wrapper } = mountInApp(RemoteSpaces, {
+        props: { current: '', live: [], canAct: true, dismissable: false }
+      })
+      await settle()
+      await wrapper.findAll('li button')[2].trigger('click')
+      await settle()
+      expect(spaceOpen).toHaveBeenCalledWith({ kind: 'project', path: '/code/parked' })
+      expect(emitted(wrapper, 'switch')).toEqual([['space-parked']])
+      wrapper.unmount()
+    })
+  })
 })

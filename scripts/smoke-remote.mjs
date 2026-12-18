@@ -46,6 +46,13 @@ let pushFrame = null
 /** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
 const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
 
+/**
+ * `SMOKE_NO_SPACES=1`: the desktop starts on the Hub with nothing open (R1-9).
+ * The run then begins at the space screen and the phone wakes the space the
+ * rest of it uses — the case a phone hits when the desk was left on the Hub.
+ */
+const NO_SPACES = process.env.SMOKE_NO_SPACES === '1'
+
 /** The visible space the stub reports, and the one every call must name (§3.8). */
 const SPACE = 'space-smoke'
 /** The space header on every `/rpc` and `/events` the client made. */
@@ -59,10 +66,12 @@ let revoked = false
  * `space:open` adds one, which is what makes a phone's switch to a space the
  * desktop did not have open an end-to-end check rather than a mock.
  */
-const liveSpaces = [
-  { id: 'space-hidden', name: 'Docs', visible: false },
-  { id: SPACE, name: 'kleron', visible: true }
-]
+const liveSpaces = NO_SPACES
+  ? []
+  : [
+      { id: 'space-hidden', name: 'Docs', visible: false },
+      { id: SPACE, name: 'kleron', visible: true }
+    ]
 
 const NOW = Date.now()
 const CONVERSATION = { id: 'c1', title: 'Hello from the desktop', updatedAt: NOW }
@@ -263,15 +272,19 @@ function reply(channel, args) {
         pmRoot: `/code/${space.name.toLowerCase()}`,
         visible: space.visible
       }))
-    case 'space:open':
+    case 'space:open': {
       opened.push(args[0])
       // From here on every recorded call is post-switch: the switch request
       // itself still names the space the client was on when it asked.
       spacesNamed.clear()
+      // Whichever registry entry the path belongs to, so a run that starts with
+      // nothing open (`SMOKE_NO_SPACES=1`) can wake the space it then uses.
+      const entry = reply('spaces:list', []).find((e) => e.location.path === args[0]?.path)
       // Hidden, as `openSpaceInMain` opens it: a phone never moves what the
       // desktop is showing (R1-7).
-      liveSpaces.push({ id: 'space-parked', name: 'Parked', visible: false })
-      return { ok: true, spaceId: 'space-parked', unavailable: [] }
+      liveSpaces.push({ id: entry.id, name: entry.name, visible: false })
+      return { ok: true, spaceId: entry.id, unavailable: [] }
+    }
     default:
       return null
   }
@@ -444,6 +457,46 @@ try {
   await page.getByPlaceholder('Paste or type the code').fill('0'.repeat(32))
   await page.getByRole('button', { name: 'Pair' }).click()
 
+  // ── Nothing open at the desk (R1-9) ───────────────────────────────────────
+  // Before anything else, because it is what the phone meets first: a desktop
+  // sitting on the Hub has no space to address, so the client boots into the
+  // space screen and the person wakes one from there.
+  if (NO_SPACES) {
+    await page.waitForSelector('text=Nothing is open on the desktop', { timeout: 20_000 })
+    check('a desktop with nothing open lands on the space screen', true)
+    check(
+      'the calls it got that far with named no space',
+      spacesNamed.size === 1 && spacesNamed.has(null),
+      [...spacesNamed].map((space) => space ?? 'none').join(', ')
+    )
+    check(
+      'there is no way back to chats there are none of',
+      (await page.getByRole('button', { name: 'Back to chats' }).count()) === 0
+    )
+    const woken = page.getByRole('button', { name: 'kleron' })
+    await woken.waitFor({ timeout: 10_000 })
+    check(
+      SCOPE === 'control'
+        ? 'a control device may wake a space from the phone'
+        : 'a read device sees the spaces it may not wake, disabled',
+      (await woken.isEnabled()) === (SCOPE === 'control')
+    )
+    if (SCOPE === 'control') {
+      await woken.click()
+    } else {
+      // Someone sits down at the desk and opens it: a read device cannot, and
+      // the rest of the run needs a space to address.
+      liveSpaces.push({ id: SPACE, name: 'kleron', visible: true })
+      await page.reload()
+    }
+    // What the picker section at the end switches to, which the desktop had
+    // open from the start in an ordinary run.
+    liveSpaces.push({ id: 'space-hidden', name: 'Docs', visible: false })
+    await page.waitForSelector('text=Hello from the desktop', { timeout: 20_000 })
+    check('the phone picks up the space it just woke', true)
+    spacesNamed.clear()
+  }
+
   await page.waitForSelector('text=Hello from the desktop', { timeout: 20_000 })
   check('a conversation loads over /rpc', true)
 
@@ -612,8 +665,8 @@ try {
   if (control) {
     check(
       'picking a closed space opens it on the desktop',
-      opened.length === 1 && opened[0]?.path === '/code/parked',
-      JSON.stringify(opened[0] ?? null)
+      opened.filter((o) => o?.path === '/code/parked').length === 1,
+      JSON.stringify(opened.at(-1) ?? null)
     )
   }
   check(

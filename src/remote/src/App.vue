@@ -42,6 +42,16 @@
       />
     </div>
 
+    <RemoteSpaces
+      v-else-if="phase === 'no-space'"
+      class="flex-1 overflow-hidden"
+      current=""
+      :live="[]"
+      :can-act="canAct"
+      :dismissable="false"
+      @switch="switchSpace"
+    />
+
     <RemoteShell
       v-else
       class="flex-1 overflow-hidden"
@@ -56,7 +66,9 @@
 /**
  * The gate (spec-kleron-remote §3.5).
  *
- * Three states and nothing else: not paired, bridging, or running the shell.
+ * Not paired, bridging, or running the shell — plus the one case in between:
+ * a desktop with no space open at all, where the bridge is up but only the
+ * space channels work (R1-9), so the space screen stands in for the chats.
  * Everything below the shell is the renderer's own components over `window.api`.
  */
 import { onMounted, ref, shallowRef } from 'vue'
@@ -68,6 +80,7 @@ import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
 import PairScreen from './components/PairScreen.vue'
 import ConnectionBanner from './components/ConnectionBanner.vue'
 import RemoteShell from './components/RemoteShell.vue'
+import RemoteSpaces from './components/RemoteSpaces.vue'
 
 /**
  * `localStorage` here; the Capacitor shell swaps in a keystore-backed store at
@@ -77,10 +90,12 @@ const store = browserCredentialStore()
 
 let stopTheme: (() => void) | null = null
 
-const phase = ref<'loading' | 'unpaired' | 'bridging' | 'ready' | 'failed'>('loading')
+const phase = ref<'loading' | 'unpaired' | 'bridging' | 'no-space' | 'ready' | 'failed'>('loading')
 const bootError = ref<string | null>(null)
 /** The space the bridge addresses (§3.8). Known once the bridge is up. */
 const space = ref('')
+/** Whether this device may open a space (D10), for the `no-space` screen. */
+const canAct = ref(false)
 const status = shallowRef<RemoteConnectionStatus>({
   state: 'connecting',
   error: null,
@@ -102,6 +117,7 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
       () => void signOut()
     )
     space.value = booted.space
+    canAct.value = booted.session.device.scope === 'control'
     // Remember it, so the next launch comes back to the space the person was
     // last looking at rather than whatever the desktop happens to be showing.
     if (credentials.space !== booted.space) {
@@ -114,7 +130,11 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
       console.warn('[remote-client] could not follow the desktop theme', err)
       return null
     })
-    phase.value = 'ready'
+    // Nothing is open at the desk (R1-9). The bridge is up — the three space
+    // channels answer without a space — so the person gets the space screen
+    // and can wake one, instead of an error screen whose only cure is at the
+    // desk they are away from.
+    phase.value = booted.space ? 'ready' : 'no-space'
   } catch (err) {
     // A revoked device, or the desktop's kill switch: no amount of retrying
     // fixes it, so the token goes and the phone asks to pair again rather than

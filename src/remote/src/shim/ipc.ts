@@ -24,8 +24,13 @@ export interface RemoteIpcConfig {
   token: string
   /**
    * The space every request is addressed to (§3.8). The desktop refuses a
-   * request that names none, so this is not optional: the client picks one
-   * from `/session` before it builds the bridge.
+   * request that names none, so the client picks one from `/session` before it
+   * builds the bridge.
+   *
+   * Empty only while the desktop has no space open at all (R1-9): the three
+   * channels that are *about* spaces are answered without one, which is how a
+   * phone wakes a space from a desktop sitting on the Hub. Nothing else works
+   * until it has.
    */
   space: string
   onStatus(status: RemoteConnectionStatus): void
@@ -136,7 +141,10 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.token}`,
-        'X-Kleron-Space': config.space
+        // Omitted rather than sent empty when there is no space to name: the
+        // gateway reads the header's absence, and a blank one would only read
+        // as a client that forgot it.
+        ...(config.space ? { 'X-Kleron-Space': config.space } : {})
       },
       body: JSON.stringify({ kind, channel, args })
     })

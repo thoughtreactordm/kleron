@@ -2,6 +2,7 @@
   <div class="flex h-full flex-col overflow-hidden">
     <header class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-2">
       <UButton
+        v-if="dismissable"
         icon="i-lucide-chevron-left"
         color="neutral"
         variant="ghost"
@@ -9,11 +10,12 @@
         aria-label="Back to chats"
         @click="$emit('close')"
       />
-      <div class="min-w-0 flex-1">
+      <div
+        class="min-w-0 flex-1"
+        :class="dismissable ? '' : 'pl-2'"
+      >
         <p class="truncate text-sm font-medium">Spaces</p>
-        <p class="truncate text-xs text-muted">
-          {{ canAct ? 'Pick one to look at' : 'Read only: you can look at the ones already open' }}
-        </p>
+        <p class="truncate text-xs text-muted">{{ subtitle }}</p>
       </div>
     </header>
 
@@ -28,7 +30,10 @@
         class="m-3"
       />
 
-      <p class="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-muted uppercase">
+      <p
+        v-if="liveNow.length > 0"
+        class="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-muted uppercase"
+      >
         Open on the desktop
       </p>
       <ul>
@@ -105,14 +110,23 @@ import type { SpaceEntry } from '@shared/spaces'
 import type { RemoteSpaceInfo } from '@shared/remote/types'
 import { localPath } from '@shared/spaces'
 
-const props = defineProps<{
-  /** The space this client is addressing. */
-  current: string
-  /** The spaces open on the desktop, as `/session` reported them. */
-  live: RemoteSpaceInfo[]
-  /** Whether this device may call `space:open` (D10). */
-  canAct: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** The space this client is addressing. */
+    current: string
+    /** The spaces open on the desktop, as `/session` reported them. */
+    live: RemoteSpaceInfo[]
+    /** Whether this device may call `space:open` (D10). */
+    canAct: boolean
+    /**
+     * Whether there is anything to go back to. False when the desktop has no
+     * space open at all (R1-9): the shell shows this screen in place of the
+     * chats, so a back button would lead nowhere.
+     */
+    dismissable?: boolean
+  }>(),
+  { dismissable: true }
+)
 
 const emit = defineEmits<{
   /** Look at this space instead. The shell persists it and reloads. */
@@ -138,6 +152,15 @@ const failure = ref<string | null>(null)
  * exactly this (R1-7); it carries no names, so they come from the registry.
  */
 const liveNow = ref<RemoteSpaceInfo[]>(props.live)
+
+const subtitle = computed(() => {
+  if (liveNow.value.length === 0) {
+    return props.canAct
+      ? 'Nothing is open on the desktop. Pick one to open it.'
+      : 'Read only: nothing is open on the desktop, and this device cannot open one.'
+  }
+  return props.canAct ? 'Pick one to look at' : 'Read only: you can look at the ones already open'
+})
 
 const closed = computed(() => {
   const open = new Set(liveNow.value.map((space) => space.id))

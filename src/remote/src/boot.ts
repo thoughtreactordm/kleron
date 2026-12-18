@@ -18,7 +18,10 @@ export interface RemoteBootResult {
   ipc: RemoteIpc
   /** What the desktop said at boot, including the spaces it has open (§3.8). */
   session: RemoteSessionInfo
-  /** The space this bridge addresses. Every `/rpc` call names it. */
+  /**
+   * The space this bridge addresses, and that every `/rpc` call names. Empty
+   * when the desktop has no space open (R1-9); only the space channels work.
+   */
   space: string
 }
 
@@ -59,13 +62,11 @@ export async function bootRemoteBridge(
   // `/session` is the one route that names no space, so it is where a client
   // holding only a token finds one (§3.8).
   const session = await fetchRemoteSession(credentials.baseUrl, credentials.token)
-  const space = chooseSpace(credentials.space, session.spaces)
-  if (!space) {
-    // The desktop is running with no space open — every `/rpc` call would be
-    // refused, so the client says so once rather than per request.
-    throw new Error('No space is open on the desktop. Open one there, then try again.')
-  }
-  const ipc = configureRemoteIpc({ ...credentials, space: space.id })
+  // Empty when the desktop has no space open at all: the bridge is still built,
+  // because the three space channels are answered without one (R1-9) and that
+  // is how the phone wakes a space. The caller shows the space screen for it.
+  const space = chooseSpace(credentials.space, session.spaces)?.id ?? ''
+  const ipc = configureRemoteIpc({ ...credentials, space })
 
   // Imported for its side effect: it assembles `window.api` from the same
   // domain modules the desktop preload uses, unchanged. Nothing is re-exported
@@ -80,6 +81,8 @@ export async function bootRemoteBridge(
     throw new Error('window.api was not assembled. Check the contextIsolated define.')
   }
 
-  ipc.connect()
-  return { api, ipc, session, space: space.id }
+  // No space, no stream: `/events` is refused without one, and there is
+  // nothing to hear about until a space is open.
+  if (space) ipc.connect()
+  return { api, ipc, session, space }
 }
