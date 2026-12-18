@@ -315,6 +315,7 @@
         <MarkdownViewer
           v-else-if="entry.meta.type === 'markdown'"
           :content="content ?? ''"
+          @wikilink-click="(target, meta) => openDoc(target, { newPanel: meta.aux?.newPanel })"
         />
 
         <!-- Unreachable through the store (it validates on ingest and on read),
@@ -378,6 +379,7 @@ import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import {
   getArtifactEntry,
   ensureArtifactLoaded,
@@ -407,6 +409,7 @@ const props = defineProps<{
 
 const toast = useToast()
 const layout = useLayoutStore()
+const { openDoc } = useWikiPanel()
 const grid = useSpaceGrid()
 const { startWidgetCreation } = useWidgetCreation()
 

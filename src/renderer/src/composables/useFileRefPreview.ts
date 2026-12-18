@@ -3,6 +3,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { openExternal } from '@renderer/utils/openExternal'
+import { delegatedAuxOpen, type AuxOpenListeners } from '@renderer/utils/auxOpen'
 
 interface ActiveFileRef {
   filePath: string
@@ -17,6 +18,8 @@ export interface UseFileRefPreviewReturn {
   activeFileRef: Ref<ActiveFileRef | null>
   fileRefOverlayStyle: ComputedRef<Record<string, string>>
   onMarkdownClick: (event: MouseEvent) => void
+  /** Middle-click on a `.chat-file-ref` pill (Q5), bound on each message root. */
+  fileRefAuxOpen: AuxOpenListeners
   closePreview: () => void
 }
 
@@ -161,6 +164,19 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     }
   }
 
+  // Middle-click opens the file pinned, reusing its tab; Shift+middle-click
+  // opens it in a new panel. The whole pill opens: no preview-toggle zone.
+  const fileRefAuxOpen = delegatedAuxOpen(
+    (el) => el.closest<HTMLElement>('.chat-file-ref'),
+    (ref, intent) => {
+      const path = ref.dataset.path
+      if (!path) return
+      const line = ref.dataset.line ? parseInt(ref.dataset.line, 10) : undefined
+      activeFileRef.value = null
+      void openChatFile(path, { line, roots: fileRoots(), pin: true, newPanel: intent.newPanel })
+    }
+  )
+
   /** Close the active preview overlay */
   function closePreview(): void {
     activeFileRef.value = null
@@ -186,6 +202,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     activeFileRef,
     fileRefOverlayStyle,
     onMarkdownClick,
+    fileRefAuxOpen,
     closePreview
   }
 }

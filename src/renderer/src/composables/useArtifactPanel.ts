@@ -171,7 +171,7 @@ export function disposeArtifactInstance(instanceId: string): void {
 }
 
 export function useArtifactPanel(): {
-  openArtifact: (request: ArtifactOpenRequest) => Promise<void>
+  openArtifact: (request: ArtifactOpenRequest, opts?: { newPanel?: boolean }) => Promise<void>
   openLatestArtifact: () => Promise<boolean>
 } {
   const layout = useLayoutStore()
@@ -182,7 +182,10 @@ export function useArtifactPanel(): {
    * before the store read resolves — a bare id, or the `{ id, version }` a
    * parsed explorer path yields.
    */
-  async function openArtifact(request: ArtifactOpenRequest): Promise<void> {
+  async function openArtifact(
+    request: ArtifactOpenRequest,
+    opts?: { newPanel?: boolean }
+  ): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
 
@@ -195,8 +198,9 @@ export function useArtifactPanel(): {
       : request
 
     // Reuse the existing panel for this artifact — a re-published version
-    // refreshes it in place rather than stacking up duplicates.
-    for (const [id, entry] of entries) {
+    // refreshes it in place rather than stacking up duplicates. Shift+middle-
+    // click (Q5) asks for a second panel instead.
+    for (const [id, entry] of opts?.newPanel ? [] : entries) {
       if (entry.artifactId !== artifactId) continue
       const panel = api.getPanel(id)
       if (!panel) continue

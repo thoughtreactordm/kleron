@@ -31,6 +31,7 @@
             color="neutral"
             variant="ghost"
             class="justify-between"
+            v-bind="auxOpenListeners((intent) => emit('open', entry.value, intent))"
             @click="emit('open', entry.value)"
           >
             <span class="flex min-w-0 items-center gap-2">
@@ -66,6 +67,7 @@
  * recent entries. Each panel supplies its own entries and open handler.
  */
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { auxOpenListeners, type OpenIntent } from '@renderer/utils/auxOpen'
 import PanelEmpty from './PanelEmpty.vue'
 import type { RecentGroup } from '@renderer/composables/useRecentDiskFiles'
 
@@ -81,5 +83,6 @@ withDefaults(
   { description: undefined, wide: false }
 )
 
-const emit = defineEmits<{ open: [value: T] }>()
+/** `intent` is set for a middle-click (Q5); see `PanelScopeDeck`. */
+const emit = defineEmits<{ open: [value: T, intent?: OpenIntent] }>()
 </script>

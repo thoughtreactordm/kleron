@@ -8,6 +8,8 @@ import { useSpaceGrid } from './spaceGrids'
 import { useIpcListener } from './useIpcListener'
 import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
 import type { ScopeDeckAction } from './useScopeDeck'
+import { openWikiInNewPanel } from './useWikiPanel'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
 /** How many recent entries to surface. */
 const MAX_SHOWN = 8
@@ -36,7 +38,7 @@ export function useWikiDeckSource(
   groups: ComputedRef<RecentGroup<WikiDoc>[]>
   items: ComputedRef<RecentEntry<WikiDoc>[]>
   actions: ScopeDeckAction[]
-  open: (doc: WikiDoc) => void
+  open: (doc: WikiDoc, intent?: OpenIntent) => void
   create: () => void
 } {
   const wikiStore = useWikiStore()
@@ -115,12 +117,12 @@ export function useWikiDeckSource(
     wikiStore.newDoc(instanceId())
   }
 
-  function open(doc: WikiDoc): void {
+  /** A pick (or middle-click) opens here; Shift+middle-click a new Wiki panel (Q5). */
+  function open(doc: WikiDoc, intent?: OpenIntent): void {
     const root = appStore.currentProject?.path ?? ''
-    wikiStore.openTab(
-      { path: `${root}/${WIKI_DIR}/${doc.name}.md`, title: doc.title },
-      instanceId()
-    )
+    const path = `${root}/${WIKI_DIR}/${doc.name}.md`
+    if (intent?.newPanel && openWikiInNewPanel(path, { title: doc.title })) return
+    wikiStore.openTab({ path, title: doc.title }, instanceId())
   }
 
   const actions: ScopeDeckAction[] = [

@@ -28,6 +28,7 @@
           aria-roledescription="card"
           :aria-label="isSelected ? `${card.title}, selected` : card.title"
           :data-kanban-card="card.taskId"
+          v-bind="cardAuxOpen"
           @dragstart="onDragStart"
           @dragend="onDragEnd"
           @click.stop="onCardClick"
@@ -449,6 +450,7 @@ import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import {
   KANBAN_CARD_MENU,
   preventContextMenuFocusRestore,
@@ -593,6 +595,12 @@ const repoLabel = computed(() =>
 function openPr(): void {
   if (props.card.prUrl) void openExternal(props.card.prUrl)
 }
+
+// Middle-click (Q5) opens or focuses the card's own tab; a card has one tab,
+// so Shift+middle-click lands on the same one.
+const cardAuxOpen = auxOpenListeners(() => {
+  useLayoutStore().openKanbanCardPanel(props.card.taskId, props.card.title)
+})
 
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'

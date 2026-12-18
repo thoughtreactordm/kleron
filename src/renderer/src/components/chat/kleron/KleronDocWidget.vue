@@ -36,6 +36,7 @@
         color="neutral"
         size="xs"
         class="shrink-0"
+        v-bind="auxOpenListeners((intent) => openDoc(spec.name, intent))"
         @click="openDoc(spec.name)"
       />
     </div>
@@ -59,6 +60,7 @@ import { docExcerpt, docSnapshotOf, type WidgetSpec } from '@renderer/utils/kler
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   spec: Extract<WidgetSpec, { kind: 'doc' }>

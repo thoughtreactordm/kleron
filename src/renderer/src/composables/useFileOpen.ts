@@ -36,6 +36,11 @@ export interface OpenFileOptions {
    * the wiki, markdown and media panels manage their own focus.
    */
   focus?: boolean
+  /**
+   * Open in a new panel beside the current one where the target's panel takes
+   * several instances (Shift+middle-click, Q5). See `EditorOpenOptions.newPanel`.
+   */
+  newPanel?: boolean
 }
 
 /** True when `filepath` lives inside a project's `.kleron/` directory. */
@@ -79,7 +84,8 @@ export function useFileOpen(): {
       pin: !(options?.preview ?? true),
       line: options?.reveal?.line,
       column: options?.reveal?.column,
-      focus: options?.focus
+      focus: options?.focus,
+      newPanel: options?.newPanel
     })
   }
 
@@ -93,7 +99,7 @@ export function useFileOpen(): {
     if (!options?.raw) {
       const artifact = parseArtifactPath(filepath)
       if (artifact) {
-        await openArtifact(artifact)
+        await openArtifact(artifact, { newPanel: options?.newPanel })
         return true
       }
     }
@@ -101,7 +107,7 @@ export function useFileOpen(): {
     if (ext === 'md') {
       const target = markdownTarget(filepath)
       if (target === 'wiki') {
-        openWiki(filepath)
+        openWiki(filepath, { newPanel: options?.newPanel })
         return true
       }
       if (target === 'prose') {
@@ -129,7 +135,7 @@ export function useFileOpen(): {
         const found = await lookupProjectFile(filepath, roots)
         const target = found.path ? markdownTarget(found.path) : 'editor'
         if (found.path && target !== 'editor') {
-          if (target === 'wiki') openWiki(found.path)
+          if (target === 'wiki') openWiki(found.path, { newPanel: options?.newPanel })
           else await openProse(found.path)
           return
         }

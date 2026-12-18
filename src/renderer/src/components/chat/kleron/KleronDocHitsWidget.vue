@@ -9,6 +9,7 @@
       block
       :disabled="hit.deleted"
       :ui="{ base: 'items-start justify-start gap-1.5 px-1' }"
+      v-bind="auxOpenListeners((intent) => openDoc(hit.name, intent))"
       @click="openDoc(hit.name)"
     >
       <UIcon
@@ -50,6 +51,7 @@ import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'
 import KleronListFooter from './KleronListFooter.vue'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   spec: Extract<WidgetSpec, { kind: 'doc-hits' }>

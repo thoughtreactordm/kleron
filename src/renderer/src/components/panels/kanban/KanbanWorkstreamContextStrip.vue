@@ -34,6 +34,7 @@
           icon="i-lucide-book-open"
           :label="workstream.spec"
           class="h-6"
+          v-bind="auxOpenListeners((intent) => openDoc(workstream.spec!, intent))"
           @click="openDoc(workstream.spec)"
         />
         <UTooltip
@@ -214,6 +215,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { notifyError } from '@renderer/utils/notifyError'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'

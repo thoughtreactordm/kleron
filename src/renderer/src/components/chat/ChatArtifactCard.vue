@@ -9,6 +9,7 @@
         : 'border-default hover:border-primary/50 hover:bg-elevated/60'
     "
     :aria-label="missing ? undefined : `${isOpen ? 'Reopen' : 'Open'} artifact ${title}`"
+    v-bind="artifactAuxOpen"
     @click="open"
   >
     <span
@@ -63,6 +64,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { ArtifactType } from '@shared/artifacts'
+import { auxOpenListeners, type OpenIntent } from '@renderer/utils/auxOpen'
 import {
   artifactExists,
   isArtifactOpen,
@@ -104,13 +106,19 @@ onMounted(async () => {
   exists.value = await artifactExists(props.artifactId)
 })
 
-function open(): void {
+function open(intent?: OpenIntent): void {
   if (missing.value) return
-  void openArtifact({
-    id: props.artifactId,
-    type: props.artifactType,
-    title: props.title,
-    version: props.version
-  })
+  void openArtifact(
+    {
+      id: props.artifactId,
+      type: props.artifactType,
+      title: props.title,
+      version: props.version
+    },
+    { newPanel: intent?.newPanel }
+  )
 }
+
+// Middle-click (Q5) opens like a click; Shift+middle-click opens a second panel.
+const artifactAuxOpen = auxOpenListeners((intent) => open(intent))
 </script>

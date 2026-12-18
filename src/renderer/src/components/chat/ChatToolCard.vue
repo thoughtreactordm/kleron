@@ -107,6 +107,7 @@
         <button
           v-if="cardId"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
+          v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardId!))"
           @click.stop="openCard(cardId)"
         >
           <UIcon
@@ -239,6 +240,7 @@ import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }

@@ -109,6 +109,7 @@
         @update:model-value="setSelection"
         @update:expanded="setExpanded"
         @open="onOpen"
+        @open-aux="onOpenAux"
         @move="onMove"
         @drop-blocked="onDropBlocked"
         @drop-files="onDropFiles"
@@ -222,6 +223,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { GitFileStatusValue } from '@renderer/types'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{ folder: WorkspaceFolder; showHeader: boolean }>()
 
@@ -817,6 +819,12 @@ function onOpen(item: FileNavItem, via: FileNavOpenVia): void {
     clickTimer = null
     void openFile(path, { preview: true })
   }, 200)
+}
+
+/** Middle-click opens pinned, reusing a tab; Shift+middle-click a new panel (Q5). */
+function onOpenAux(item: FileNavItem, intent: OpenIntent): void {
+  if (item.kind !== 'file' || !item.path) return
+  void openFile(item.path, { preview: false, newPanel: intent.newPanel })
 }
 
 onBeforeUnmount(() => {
