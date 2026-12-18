@@ -1,3 +1,5 @@
+import { watchAccount } from './account'
+import { CodexUsage, discoverModels } from './telemetry'
 import { codexNativeImages, type AgentImageBlock } from '@shared/agentImages'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { evaluateAcpExecution } from '../acp/executionPolicy'
@@ -13,6 +15,8 @@ import { AppServerRpc } from './appServerRpc'
 import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
 
 type Turn = {
+  compacted?: boolean
+  effectiveModel?: string
   requests: Set<string | number>
   pending?: { id: string | number; item: string; controller: AbortController; event?: StreamEvent }
   interactive: boolean
@@ -30,6 +34,7 @@ type Entry = CodexSessionEntry & {
   rpc?: AppServerRpc
   turn?: Turn
   ready?: boolean
+  usage?: CodexUsage
 }
 
 /** Inject explicitly into AgentSessionService for compatibility tests only. */
@@ -108,7 +113,18 @@ export class CodexAppServerSession extends CodexExecSession {
         })
         await entry.rpc.initialize()
         if (entry.dead) throw new Error('Codex disconnected during initialization')
+        const account = watchAccount(entry.rpc, () => !!entry.dead)
+        entry.rpc.onNotification = (method, params) => account(method, record(params))
+        const codexModels = await discoverModels(entry.rpc).catch(() => {
+          // Older servers can lack discovery. Keep the static picker and omit unverified effort.
+          return []
+        })
+        const selected = codexModels.find((m) =>
+          entry.model ? m.model === entry.model : m.default
+        )
+        if (!selected?.efforts.some((e) => e === entry.effort)) entry.effort = undefined
         const threadId = opts.resumeSessionId
+        entry.usage = new CodexUsage(!!threadId)
         const ownedElsewhere = (thread: string): boolean =>
           this.sessions
             .ids()
@@ -143,6 +159,12 @@ export class CodexAppServerSession extends CodexExecSession {
           (threadId && threadId !== acknowledged)
         )
           throw new Error('Invalid Codex thread. Reconnect or start a new chat.')
+        const actual = record(result).model
+        if (typeof actual === 'string' && actual !== entry.model) {
+          entry.model = actual
+          if (!codexModels.find((m) => m.model === actual)?.efforts.some((e) => e === entry.effort))
+            entry.effort = undefined
+        }
         entry.resumeId = acknowledged
         entry.ready = true
         entry.rpc.onApproval = (rpcId, method, params) => {
@@ -160,6 +182,7 @@ export class CodexAppServerSession extends CodexExecSession {
           const turn = entry.turn
           const data = record(params)
           if (entry.dead) return
+          account(method, data)
           if (!turn || turn.finishing) return
           // Notifications may share a read with the start response.
           if (!turn.id) {
@@ -167,7 +190,11 @@ export class CodexAppServerSession extends CodexExecSession {
             turn.early.push([method, data])
           } else this.receive(entry, turn, method, data)
         }
-        this.emit(entry, 'agent:started', 'Codex connected')
+        this.emit(entry, 'agent:started', 'Codex connected', { codexModels })
+        if (entry.model && entry.model !== opts.model)
+          this.emit(entry, 'agent:config', 'Codex selected model', {
+            config: { model: entry.model }
+          })
         if (previousStatus === 'failed' || previousStatus === 'interrupted')
           this.emit(
             entry,
@@ -204,7 +231,7 @@ export class CodexAppServerSession extends CodexExecSession {
         agentLabel: entry.agentLabel,
         timestamp: Date.now(),
         sessionId: entry.resumeId,
-        model: entry.model,
+        model: entry.turn?.effectiveModel ?? entry.model,
         ...extra
       } satisfies StreamEvent
     ])
@@ -235,6 +262,7 @@ export class CodexAppServerSession extends CodexExecSession {
       segments: new Map(),
       completed: new Set()
     }
+    entry.usage?.begin()
     entry.turn = turn
     entry.idle.clear()
     void this.dispatch(entry, turn, text, images)
@@ -426,6 +454,12 @@ export class CodexAppServerSession extends CodexExecSession {
     const final = record(data.turn)
     const id = method === 'turn/completed' ? final.id : data.turnId
     if (id !== turn.id && !(method === 'warning' && id == null)) return
+    if (method === 'thread/compacted') return this.compacted(entry, turn)
+    if (method === 'thread/tokenUsage/updated') {
+      const usage = entry.usage?.update(data.tokenUsage)
+      if (usage) this.emit(entry, 'agent:usage', 'Codex usage', usage)
+      return
+    }
     if (method === 'turn/plan/updated' && Array.isArray(data.plan)) {
       const plan = data.plan.map((step) => record(step))
       if (plan.every((step) => typeof step.step === 'string' && step.step.trim()))
@@ -450,6 +484,7 @@ export class CodexAppServerSession extends CodexExecSession {
         typeof message === 'string' ? message : 'Codex is retrying.'
       )
     } else if (method === 'model/rerouted' && typeof data.toModel === 'string') {
+      turn.effectiveModel = data.toModel
       this.emit(entry, 'agent:config', 'Codex changed model', {
         model: data.toModel,
         config: { model: data.toModel }
@@ -481,11 +516,23 @@ export class CodexAppServerSession extends CodexExecSession {
     }
   }
 
+  private compacted(entry: Entry, turn: Turn): void {
+    if (turn.compacted) return
+    turn.compacted = true
+    this.emit(entry, 'agent:usage', 'Codex compacted context', {
+      usageSource: 'codex',
+      contextCompacted: true
+    })
+    this.emit(entry, 'agent:warning', 'Codex compacted the conversation context.')
+  }
+
   private snapshot(entry: Entry, turn: Turn, item: Record<string, unknown>): void {
     const id = item.id
     if (typeof id !== 'string' || turn.completed.has(id)) return
     if (turn.pending?.item === id) this.cancelApproval(entry, turn, true)
-    if (item.type === 'plan' && typeof item.text === 'string')
+    if (item.type === 'contextCompaction') {
+      this.compacted(entry, turn)
+    } else if (item.type === 'plan' && typeof item.text === 'string')
       this.segment(entry, turn, id, 'Draft plan (advisory)\n\n' + item.text, true)
     else if (item.type === 'agentMessage' && typeof item.text === 'string')
       this.segment(entry, turn, id, item.text, true)

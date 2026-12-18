@@ -70,10 +70,13 @@ export class AppServerRpc {
       return Promise.reject(new Error('Codex connection unavailable'))
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => this.close('Codex request timed out. Check thread history before retrying.'),
-        this.timeout
-      )
+      const timer = setTimeout(() => {
+        // Metadata reads cannot execute work. Drop late replies without killing a live turn.
+        if (['model/list', 'account/read', 'account/rateLimits/read'].includes(method)) {
+          this.pending.delete(id)
+          reject(new Error('Codex metadata request timed out.'))
+        } else this.close('Codex request timed out. Check thread history before retrying.')
+      }, this.timeout)
       this.pending.set(id, { resolve, reject, timer })
       try {
         this.write({ id, method, params })

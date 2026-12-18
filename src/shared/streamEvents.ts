@@ -287,6 +287,13 @@ export interface StreamEvent {
   costUsd?: number
   /** Brand/source that produced this usage snapshot. */
   usageSource?: UsageSource
+  codexModels?: Array<{
+    model: string
+    label: string
+    efforts: import('./modelCapabilities').ReasoningEffort[]
+    default: boolean
+  }>
+  contextCompacted?: boolean
   /** Input token count (session-wide). */
   inputTokens?: number
   /** Output token count (session-wide). */
