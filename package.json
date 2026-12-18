@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.30.0",
+  "version": "0.30.0-alpha.1",
   "description": "A development engine for you and your agents",
   "main": "./out/main/index.js",
   "workspaces": [
