@@ -68,6 +68,9 @@ export const useAppStore = defineStore('app', () => {
     }
   })
 
+  /** The live set as main last announced it. Read after an await, never before. */
+  let latestLive: LiveSpace[] = []
+
   // A space main made live that this window has no tile for: today a remote
   // device's `space:open` (spec-kleron-remote R1-7). Subscribed here rather
   // than in the bootstrap because the handler is this store's own state, and
@@ -268,8 +271,17 @@ export const useAppStore = defineStore('app', () => {
    * tile in the strip, which is how the person finds it.
    */
   async function adoptNewLiveSpaces(live: LiveSpace[]): Promise<void> {
+    latestLive = live
+    // Main rebroadcasts the whole live set on every show, hide, suspend and
+    // close, so "nothing new here" is the common case by far — and it must not
+    // cost a registry read.
+    if (live.every((space) => openSpaces.has(space.id))) return
     const entries = await window.api.spacesList()
-    for (const space of unknownLiveSpaces(live, entries)) {
+    // `latestLive` rather than the snapshot this call arrived with: a space
+    // closed or suspended while the registry read was in flight is gone from
+    // the newer set, and adopting it from the stale one would leave a tile for
+    // a space main no longer has.
+    for (const space of unknownLiveSpaces(latestLive, entries)) {
       adoptHidden(space.id, space.open, space.project)
     }
   }

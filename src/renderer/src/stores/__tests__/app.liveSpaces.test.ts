@@ -26,9 +26,12 @@ describe('app store — a space opened outside this window (R1-7)', () => {
   let app: ReturnType<typeof useAppStore>
   let emit: (spaces: LiveSpace[]) => void
   let entries: SpaceEntry[]
+  /** The harness's `window.api`, for a test that re-stubs one method. */
+  let mockApi: Record<string, unknown>
 
   beforeEach(() => {
     const mock = setupHarness()
+    mockApi = mock.api
     entries = [ENTRY]
     emit = () => {}
     mock.api.onSpaceLiveChanged = vi.fn((cb: (spaces: LiveSpace[]) => void) => {
@@ -67,15 +70,46 @@ describe('app store — a space opened outside this window (R1-7)', () => {
     expect(app.projectFor(ENTRY.id)).toEqual({ path: '/code/parked', name: 'parked' })
   })
 
+  // The two negative cases await the store's own method rather than the
+  // subscription: `liveSpaceIds` is already empty on tick 0, so a `waitFor`
+  // that it stays empty passes before the registry read has even resolved —
+  // and would pass just as well against code that adopted them (review).
   it('skips a space the registry has no entry for', async () => {
     entries = []
-    emit([live()])
-    await vi.waitFor(() => expect(entries).toEqual([]))
+    await app.adoptNewLiveSpaces([live()])
     expect(app.liveSpaceIds).toEqual([])
   })
 
   it('skips a space with no PM root, which has nothing to open', async () => {
-    emit([live({ pmRoot: null })])
-    await vi.waitFor(() => expect(app.liveSpaceIds).toEqual([]))
+    await app.adoptNewLiveSpaces([live({ pmRoot: null })])
+    expect(app.liveSpaceIds).toEqual([])
+  })
+
+  it('reads the registry only when the live set holds something new', async () => {
+    // Every show, hide, suspend and close rebroadcasts the whole set, so the
+    // common case is a frame with nothing new in it.
+    await app.adoptNewLiveSpaces([live()])
+    const reads = (window.api.spacesList as ReturnType<typeof vi.fn>).mock.calls.length
+    await app.adoptNewLiveSpaces([live()])
+    expect((window.api.spacesList as ReturnType<typeof vi.fn>).mock.calls.length).toBe(reads)
+  })
+
+  it('does not adopt a space that was closed while the registry was being read', async () => {
+    // The registry read is an await, and the live set moves under it: a space
+    // closed meanwhile is gone from the newer frame, and adopting it from the
+    // stale one would leave a tile for a space main no longer has.
+    let release = (): void => {}
+    mockApi.spacesList = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(entries)
+        })
+    )
+    const adopting = app.adoptNewLiveSpaces([live()])
+    // Main's next frame, after the close: this space is no longer live.
+    void app.adoptNewLiveSpaces([])
+    release()
+    await adopting
+    expect(app.liveSpaceIds).toEqual([])
   })
 })

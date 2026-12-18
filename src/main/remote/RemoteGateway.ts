@@ -549,18 +549,20 @@ export class RemoteGateway {
     }
   }
 
-  private writeFrame(sub: Subscriber, frame: RemoteEventFrame): void {
+  /** Writes `frame` to `sub`, or returns false when it is not for its space. */
+  private writeFrame(sub: Subscriber, frame: RemoteEventFrame): boolean {
     // Filtered here rather than in `fanOut` so a resume is filtered too: the
     // replay ring is one ring for the whole gateway, and a phone that dozed
     // must not wake to another space's frames. An untagged frame is for
     // everyone, which is what `isForSpace` says of a missing tag.
-    if (!isForSpace(frame.args[0] as { spaceIds?: string[] } | undefined, sub.space)) return
+    if (!isForSpace(frame.args[0] as { spaceIds?: string[] } | undefined, sub.space)) return false
     try {
       sub.res.write(`id: ${frame.epoch}:${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`)
     } catch {
       // The phone went away mid-write (doze, tunnel drop). The 'close' handler
       // registered in handleEvents removes the subscriber; nothing to do here.
     }
+    return true
   }
 
   // ── Routing ───────────────────────────────────────────────────────────────
@@ -724,13 +726,12 @@ export class RemoteGateway {
     if (typeof raw === 'string' && raw.length > 0) {
       const resume = this.parseLastEventId(raw)
       const missed = this.missedSince(resume.seq)
-      rlog('resume', {
-        deviceId: device.id,
-        lastId: raw,
-        sameRun: resume.sameRun,
-        replayed: missed.length
-      })
-      for (const frame of missed) this.writeFrame(sub, frame)
+      // Counted as written, not as held: the ring is one ring for the whole
+      // gateway and `writeFrame` drops another space's frames (§3.8), so the
+      // ring's own length would overstate what this device got (review).
+      let replayed = 0
+      for (const frame of missed) if (this.writeFrame(sub, frame)) replayed++
+      rlog('resume', { deviceId: device.id, lastId: raw, sameRun: resume.sameRun, replayed })
     }
 
     const keepAlive = setInterval(() => {

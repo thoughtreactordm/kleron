@@ -631,9 +631,12 @@ describe('runInSpace — a request resolves against its own space (§3.8)', () =
   })
 
   it('leaves the desktop resolving the visible space after a request in another', async () => {
-    // The singleton-capture risk §3.8 names: AsyncLocalStorage follows async
-    // resources, so work started inside a request could otherwise carry that
-    // request's space into a later desktop call.
+    // Half of the singleton-capture risk §3.8 names, and the half a test can
+    // state plainly: once the request's own async work is done, a desktop call
+    // resolves the visible space again. The other half — a long-lived object
+    // first created inside a request — is held off by reading the store in one
+    // place and never storing what it returns, which no test can pin; see the
+    // Risk note in §3.8 (review).
     open('a', A)
     open('b', B)
     showSpace('a')
@@ -643,6 +646,41 @@ describe('runInSpace — a request resolves against its own space (§3.8)', () =
       inside = getPmRoot()
     })
     expect(inside).toBe(B)
+    expect(getPmRoot()).toBe(A)
+  })
+
+  it('keeps two requests in flight at once apart', async () => {
+    // The R1-5 row asks for this one by name. The gateway's own test drives a
+    // stub `runInSpace`, so this is the only place `AsyncLocalStorage` itself
+    // is held to it: both requests are inside their space across an await
+    // barrier, interleaved, and neither sees the other's.
+    open('a', A)
+    open('b', B)
+    showSpace('a')
+    let releaseA = (): void => {}
+    let releaseB = (): void => {}
+    const waitA = new Promise<void>((r) => (releaseA = r))
+    const waitB = new Promise<void>((r) => (releaseB = r))
+    const seen: Record<string, string[]> = { a: [], b: [] }
+
+    const first = runInSpace('a', async () => {
+      seen.a.push(getPmRoot() ?? 'none')
+      releaseB()
+      await waitA
+      // Resumed after the other request ran its whole body in between.
+      seen.a.push(getPmRoot() ?? 'none')
+    })
+    const second = runInSpace('b', async () => {
+      await waitB
+      seen.b.push(getPmRoot() ?? 'none')
+      releaseA()
+      await Promise.resolve()
+      seen.b.push(getPmRoot() ?? 'none')
+    })
+    await Promise.all([first, second])
+
+    expect(seen).toEqual({ a: [A, A], b: [B, B] })
+    // And the desktop is where it was.
     expect(getPmRoot()).toBe(A)
   })
 

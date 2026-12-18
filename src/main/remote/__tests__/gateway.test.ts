@@ -1144,6 +1144,30 @@ describe('the space a request names (§3.8)', () => {
     expect(frames.map((f) => (f.args[0] as { n: number }).n)).toEqual([2, 3])
   })
 
+  it('filters a resume too, not only live frames', async () => {
+    // Why the filter lives in `writeFrame` rather than `fanOut`: the replay
+    // ring is one ring for the whole gateway, so a phone that dozed while
+    // another space was busy must not wake to that space's frames.
+    const token = await pair('read')
+    const first = await fetch(url('/events'), { headers: auth(token, SPACE) })
+    emit('kanban:changed', [{ n: 1, spaceIds: [SPACE] }])
+    const [seen] = await readFrames(first, 1)
+    expect(seen.args[0]).toEqual({ n: 1, spaceIds: [SPACE] })
+
+    // Dozing. The server learns of the close a tick later, so without this the
+    // frames below are written to the first socket and nothing is replayed.
+    await vi.waitFor(() => expect(gateway.subscriberCount()).toBe(0))
+    emit('kanban:changed', [{ n: 2, spaceIds: [OTHER_SPACE] }])
+    emit('kanban:changed', [{ n: 3, spaceIds: [SPACE] }])
+    emit('kanban:changed', [{ n: 4 }])
+
+    const resumed = await fetch(url('/events'), {
+      headers: { ...auth(token, SPACE), 'Last-Event-ID': `${seen.epoch}:${seen.seq}` }
+    })
+    const replayed = await readFrames(resumed, 2)
+    expect(replayed.map((f) => (f.args[0] as { n: number }).n)).toEqual([3, 4])
+  })
+
   it('lists the live spaces on /session, which names no space itself', async () => {
     const token = await pair('read')
     // The bootstrap: every /rpc call must already name a space, so the first
