@@ -146,8 +146,10 @@ interface SessionBridgeState {
    * `startMonotonic` is the request's MonotonicTime (seconds), for durations.
    */
   pendingNetwork: Map<string, { eventId: string; startMonotonic: number }>
-  /** Whether the strip wants this session's events (domains claimed). */
-  enabled: boolean
+  /** Whether the strip wants this session's events (pushed via IPC batch). */
+  uiEnabled: boolean
+  /** In-process observers (e.g. BR8 micro-recording correlation). */
+  observers: Set<(item: InsightBatchItem) => void>
 }
 
 // -----------------------------------------------------------------------------
@@ -185,7 +187,7 @@ export class InsightsBridge {
    */
   async enable(sessionId: string): Promise<void> {
     let state = this.sessions.get(sessionId)
-    if (state?.enabled) return
+    if (state?.uiEnabled) return
 
     const manager = getPreviewSessionManager()
     if (!manager.get(sessionId)) {
@@ -198,11 +200,70 @@ export class InsightsBridge {
         unsubscribeCdp: null,
         eventCounter: 0,
         pendingNetwork: new Map(),
-        enabled: false
+        uiEnabled: false,
+        observers: new Set()
       }
       this.sessions.set(sessionId, state)
     }
-    state.enabled = true
+    state.uiEnabled = true
+    await this.ensureListening(sessionId, state)
+  }
+
+  /**
+   * Stop listening and release this bridge's domain claims if no in-process
+   * recording observer still needs them. Idempotent.
+   */
+  async disable(sessionId: string): Promise<void> {
+    const state = this.sessions.get(sessionId)
+    if (!state?.uiEnabled) return
+    state.uiEnabled = false
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
+    await this.teardownIfUnused(sessionId, state)
+  }
+
+  /**
+   * Subscribe an in-process listener (used by BR8 micro-recordings) to live
+   * console/network/error events even when the Insights UI panel is closed.
+   * Returns an idempotent async unsubscribe function.
+   */
+  async subscribeRecording(
+    sessionId: string,
+    listener: (item: InsightBatchItem) => void
+  ): Promise<() => Promise<void>> {
+    const manager = getPreviewSessionManager()
+    if (!manager.get(sessionId)) {
+      throw new Error(`[InsightsBridge] no session id="${sessionId}"`)
+    }
+
+    let state = this.sessions.get(sessionId)
+    if (!state) {
+      state = {
+        sessionId,
+        unsubscribeCdp: null,
+        eventCounter: 0,
+        pendingNetwork: new Map(),
+        uiEnabled: false,
+        observers: new Set()
+      }
+      this.sessions.set(sessionId, state)
+    }
+    state.observers.add(listener)
+    await this.ensureListening(sessionId, state)
+
+    let active = true
+    return async () => {
+      if (!active) return
+      active = false
+      const current = this.sessions.get(sessionId)
+      if (!current) return
+      current.observers.delete(listener)
+      await this.teardownIfUnused(sessionId, current)
+    }
+  }
+
+  private async ensureListening(sessionId: string, state: SessionBridgeState): Promise<void> {
+    if (state.unsubscribeCdp) return
+    const manager = getPreviewSessionManager()
     state.unsubscribeCdp = manager.onCdpEvent(sessionId, (method, params) => {
       this.handleCdpEvent(sessionId, method, params)
     })
@@ -216,17 +277,11 @@ export class InsightsBridge {
     )
   }
 
-  /**
-   * Stop listening and release this bridge's domain claims. Idempotent. The
-   * manager only disables a domain once no other consumer holds it, so the
-   * agent's readback keeps capturing after the panel closes.
-   */
-  async disable(sessionId: string): Promise<void> {
-    const state = this.sessions.get(sessionId)
-    if (!state?.enabled) return
-    state.enabled = false
+  private async teardownIfUnused(sessionId: string, state: SessionBridgeState): Promise<void> {
+    if (state.uiEnabled || state.observers.size > 0) return
+    if (!state.unsubscribeCdp) return
 
-    state.unsubscribeCdp?.()
+    state.unsubscribeCdp()
     state.unsubscribeCdp = null
     state.pendingNetwork.clear()
 
@@ -258,7 +313,7 @@ export class InsightsBridge {
    * Check whether insights are currently enabled for a session.
    */
   isEnabled(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.enabled ?? false
+    return this.sessions.get(sessionId)?.uiEnabled ?? false
   }
 
   // ---------------------------------------------------------------------------
@@ -506,6 +561,17 @@ export class InsightsBridge {
   // their own sessionId, so one bridge-wide FIFO keeps ordering across
   // sessions and keeps each update behind the event it patches.
   private enqueue(sessionId: string, item: InsightBatchItem): void {
+    const state = this.sessions.get(sessionId)
+    if (state && state.observers.size > 0) {
+      for (const observer of state.observers) {
+        try {
+          observer(item)
+        } catch (err) {
+          console.warn('[InsightsBridge] recording observer threw:', err)
+        }
+      }
+    }
+    if (!state?.uiEnabled) return
     this.pending.push({ sessionId, item })
     if (this.flushTimer) return
     this.flushTimer = setTimeout(() => this.flush(), INSIGHTS_FLUSH_WINDOW_MS)

@@ -44,6 +44,7 @@ export interface BrowserAnnotationFrame {
   timestampMs: number
   imagePath: string
   caption: string
+  thumbDataUri?: string
 }
 
 export interface BrowserAnnotationCorrelatedEvent {
@@ -80,6 +81,7 @@ export interface BrowserAnnotationTextHighlightItem {
 
 export interface BrowserAnnotationMicroRecordingItem {
   id: string
+  recordingId?: string
   index: number
   kind: 'micro-recording'
   note: string

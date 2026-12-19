@@ -236,6 +236,8 @@ export function commandPanelId(commandId: string): string | null {
     commandId === 'browser:close-tab' ||
     commandId === 'browser:toggle-annotate-mode' ||
     commandId === 'browser:toggle-review-tray' ||
+    commandId === 'browser:start-micro-recording-viewport' ||
+    commandId === 'browser:start-micro-recording-region' ||
     commandId.startsWith('preview:')
   ) {
     return 'preview'
@@ -427,6 +429,20 @@ const BROWSER_SEEDS: CommandSeed[] = [
     aliases: ['Review Tray', 'Toggle Review Tray', 'Preview: Review Tray'],
     category: 'Browser',
     icon: 'i-lucide-clipboard-list'
+  },
+  {
+    id: 'browser:start-micro-recording-viewport',
+    label: 'Browser: Start Micro-Recording (Viewport)',
+    aliases: ['Record Viewport', 'Start Browser Recording'],
+    category: 'Browser',
+    icon: 'i-lucide-video'
+  },
+  {
+    id: 'browser:start-micro-recording-region',
+    label: 'Browser: Start Micro-Recording (Region)',
+    aliases: ['Record Region', 'Record Marquee', 'Start Region Recording'],
+    category: 'Browser',
+    icon: 'i-lucide-crop'
   },
   {
     id: 'preview:start',

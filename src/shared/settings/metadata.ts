@@ -956,6 +956,33 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     tier: 'ungated' // sub-setting of the Browser panel
   },
+  {
+    key: 'browser.microRecordingFps',
+    label: 'Micro-Recording Frame Rate',
+    valueType: 'number',
+    default: 10,
+    description:
+      'Capture rate (Hz) for Browser viewport and region micro-recordings (10 or 15 fps).',
+    group: 'preview',
+    agentAccess: 'write-gated',
+    enum: ['10', '15'],
+    uiControl: 'segmented',
+    tier: 'ungated' // sub-setting of the Browser panel
+  },
+  {
+    key: 'browser.microRecordingMaxSeconds',
+    label: 'Micro-Recording Max Duration',
+    valueType: 'number',
+    default: 10,
+    description:
+      'Maximum capture length in seconds (3–15) before a Browser micro-recording stops automatically.',
+    group: 'preview',
+    agentAccess: 'write-gated',
+    min: 3,
+    max: 15,
+    step: 1,
+    tier: 'ungated' // sub-setting of the Browser panel
+  },
 
   // ── Context Cards ──────────────────────────────────────────────────────
   {

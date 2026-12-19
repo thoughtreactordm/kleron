@@ -1151,6 +1151,49 @@ export class PreviewSessionManager extends EventEmitter {
     return capture
   }
 
+  getActiveViewMetrics(sessionId: string): {
+    bounds: Electron.Rectangle
+    visible: boolean
+    tabId: string | null
+    pageUrl: string | null
+  } | null {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return null
+    const active = getActiveTab(record)
+    const wc = record.view.webContents
+    return {
+      bounds: record.view.getBounds(),
+      visible: record.lastVisible,
+      tabId: record.activeTabId ?? null,
+      pageUrl: wc.getURL() || active?.url || record.session.url || null
+    }
+  }
+
+  async captureViewFrame(
+    sessionId: string,
+    dipRect?: Electron.Rectangle
+  ): Promise<Electron.NativeImage | null> {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return null
+    if (!record.lastVisible) return null
+    const view = record.view
+    const wc = view.webContents
+    if (dipRect) {
+      const bounds = view.getBounds()
+      if (bounds.width <= 0 || bounds.height <= 0) return null
+      const viewW = Math.max(1, Math.round(bounds.width))
+      const viewH = Math.max(1, Math.round(bounds.height))
+      const x = Math.min(viewW - 1, Math.max(0, Math.round(dipRect.x)))
+      const y = Math.min(viewH - 1, Math.max(0, Math.round(dipRect.y)))
+      const width = Math.min(viewW - x, Math.max(1, Math.round(dipRect.width)))
+      const height = Math.min(viewH - y, Math.max(1, Math.round(dipRect.height)))
+      const img = await wc.capturePage({ x, y, width, height })
+      return img.isEmpty() ? null : img
+    }
+    const img = await wc.capturePage()
+    return img.isEmpty() ? null : img
+  }
+
   // ---------------------------------------------------------------------------
   // CDP escape hatch
   // ---------------------------------------------------------------------------

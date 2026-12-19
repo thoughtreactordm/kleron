@@ -105,7 +105,7 @@ function sameRgb(
  * Avoids importing anything from outside the browser page realm.
  */
 const IN_PAGE_HELPER_SCRIPT = `(() => {
-  if (window.__kleronAnnotations && window.__kleronAnnotations.__version === 2) {
+  if (window.__kleronAnnotations && window.__kleronAnnotations.__version === 3) {
     return true;
   }
 
@@ -162,7 +162,14 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
   function isInsideOverlay(node) {
     let cur = node;
     while (cur) {
-      if (cur.nodeType === 1 && cur.id === OVERLAY_ID) return true;
+      if (
+        cur.nodeType === 1 &&
+        (cur.id === OVERLAY_ID ||
+          cur.id === '__kleron-recording-overlay' ||
+          cur.getAttribute?.('data-kleron-internal') === 'true')
+      ) {
+        return true;
+      }
       if (cur.parentNode) {
         cur = cur.parentNode;
       } else if (cur.host) {
@@ -815,7 +822,7 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
   }
 
   window.__kleronAnnotations = {
-    __version: 2,
+    __version: 3,
     extractDomNode,
     extractHoverInfo,
     setTheme,
