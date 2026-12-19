@@ -47,6 +47,35 @@ function reindexItems(items: BrowserAnnotationItem[]): void {
   }
 }
 
+type MicroRecordingCleanupFn = (recordingId: string) => void | Promise<void>
+
+let microRecordingCleanupHandler: MicroRecordingCleanupFn | null = null
+
+export function setMicroRecordingCleanupHandler(handler: MicroRecordingCleanupFn | null): void {
+  microRecordingCleanupHandler = handler
+}
+
+function cleanupMicroRecordings(items: readonly (BrowserAnnotationItem | undefined)[]): void {
+  for (const item of items) {
+    if (!item || item.kind !== 'micro-recording') continue
+    const recId = item.recordingId ?? item.id
+    if (!recId) continue
+    try {
+      const fn =
+        microRecordingCleanupHandler ??
+        ((id: string) => window.kleron?.preview?.cleanupMicroRecording?.(id))
+      const res = fn(recId)
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        void (res as Promise<void>).catch((err) => {
+          console.warn('[browserReviewTray] micro-recording cleanup failed:', err)
+        })
+      }
+    } catch (err) {
+      console.warn('[browserReviewTray] micro-recording cleanup threw:', err)
+    }
+  }
+}
+
 export interface AddDomNodeOptions {
   id?: string
   note?: string
@@ -256,11 +285,12 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
     const slot = slotFor(spaceId)
     const idx = slot.items.findIndex((i) => i.id === itemId)
     if (idx < 0) return
-    slot.items.splice(idx, 1)
+    const [removed] = slot.items.splice(idx, 1)
     reindexItems(slot.items)
     if (slot.targetItemId === itemId) slot.targetItemId = null
     if (slot.hoveredItemId === itemId) slot.hoveredItemId = null
     if (slot.activeItemId === itemId) slot.activeItemId = null
+    cleanupMicroRecordings([removed])
   }
 
   function removeNodeFromItem(itemId: string, nodeIndex: number, spaceId?: SlotKey): void {
@@ -277,14 +307,18 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
 
   function clear(spaceId?: SlotKey): void {
     const slot = slotFor(spaceId)
+    const removed = slot.items
     slot.items = []
     slot.targetItemId = null
     slot.hoveredItemId = null
     slot.activeItemId = null
+    cleanupMicroRecordings(removed)
   }
 
   function dropSpace(spaceId: SlotKey): void {
+    const removed = slots.peek(spaceId)?.items ?? []
     slots.drop(spaceId)
+    cleanupMicroRecordings(removed)
   }
 
   return {

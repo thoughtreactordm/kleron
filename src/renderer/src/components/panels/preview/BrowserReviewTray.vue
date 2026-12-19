@@ -260,16 +260,83 @@
           </button>
         </div>
 
-        <!-- Micro-recording forward-compatible summary (WS66-5) -->
+        <!-- Micro-recording summary, keyframe thumbnails & correlated events (WS66-5) -->
         <div
           v-else
-          class="type-micro text-muted space-y-0.5"
+          class="space-y-1.5"
         >
-          <div>
-            {{ (item.durationMs / 1000).toFixed(1) }}s @ {{ item.fps }} fps · {{ item.scope }}
+          <div class="flex flex-wrap items-center gap-1.5 type-micro text-muted">
+            <span class="tabular-nums">
+              {{ (item.durationMs / 1000).toFixed(1) }}s @ {{ item.fps }} fps · {{ item.scope }}
+            </span>
+            <UBadge
+              v-if="item.scope === 'region' && item.cropRect"
+              :label="`${Math.round(item.cropRect.w)}×${Math.round(item.cropRect.h)}`"
+              size="xs"
+              color="neutral"
+              variant="subtle"
+              class="tabular-nums"
+            />
           </div>
-          <div>
-            {{ item.annotatedFrames.length }} frames · {{ item.correlatedEvents.length }} events
+
+          <div
+            v-if="item.annotatedFrames.length > 0"
+            class="flex items-start gap-1.5 overflow-x-auto pb-0.5"
+          >
+            <div
+              v-for="frame in item.annotatedFrames"
+              :key="frame.frameIndex"
+              class="shrink-0 w-24 space-y-0.5"
+            >
+              <img
+                v-if="frame.thumbDataUri"
+                :src="frame.thumbDataUri"
+                :alt="frame.caption || `Frame ${frame.frameIndex + 1}`"
+                class="h-12 w-24 rounded border border-default object-cover bg-elevated/40 block"
+              />
+              <div
+                v-else
+                class="h-12 w-24 rounded border border-default bg-elevated/40 flex items-center justify-center type-micro text-muted"
+              >
+                #{{ frame.frameIndex + 1 }}
+              </div>
+              <div class="type-micro text-muted font-mono tabular-nums truncate">
+                #{{ frame.frameIndex + 1 }} · +{{ frame.timestampMs }}ms
+              </div>
+              <div class="type-micro text-default truncate">
+                {{ frame.caption || 'Key frame' }}
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="item.correlatedEvents.length > 0"
+            class="space-y-0.5 pt-0.5"
+          >
+            <div
+              v-for="(ev, idx) in item.correlatedEvents.slice(0, 3)"
+              :key="idx"
+              class="flex items-center gap-1 min-w-0 type-micro"
+            >
+              <UBadge
+                :label="ev.source"
+                size="xs"
+                :color="ev.source === 'network' ? 'warning' : 'error'"
+                variant="subtle"
+                class="shrink-0"
+              />
+              <span class="font-mono text-muted tabular-nums shrink-0"
+                >+{{ ev.timestampMs }}ms</span
+              >
+              <span class="text-muted truncate">{{ ev.summary }}</span>
+            </div>
+            <UBadge
+              v-if="item.correlatedEvents.length > 3"
+              :label="`+${item.correlatedEvents.length - 3} more events`"
+              size="xs"
+              color="neutral"
+              variant="subtle"
+            />
           </div>
         </div>
 
