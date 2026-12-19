@@ -19,14 +19,17 @@ import type {
   ChatMessagesPageOptions,
   ChatSpinOffElementKind,
   ChatSpinOffSource,
+  CompactionCheckpoint,
   Conversation,
   ConversationOrigin,
   ConversationSummary,
   ChatSearchResult,
   SearchMessagesOptions,
   CreateChatGroupInput,
+  CreateCompactionCheckpointInput,
   CreateConversationInput,
   UpdateChatGroupInput,
+  UpdateCompactionCheckpointInput,
   UpdateConversationInput,
   CreateMessageInput,
   PersistedChatMessage,
@@ -142,7 +145,11 @@ const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string[]
     omit: ['id']
   },
   { table: 'agent_runs', where: 'conversation_id IN (SELECT value FROM json_each(?))' },
-  { table: 'subagent_runs', where: 'conversationId IN (SELECT value FROM json_each(?))' }
+  { table: 'subagent_runs', where: 'conversationId IN (SELECT value FROM json_each(?))' },
+  {
+    table: 'chat_compaction_checkpoints',
+    where: 'conversation_id IN (SELECT value FROM json_each(?))'
+  }
 ]
 
 /** The narrow surface the move needs, shared by better-sqlite3 and node:sqlite. */
@@ -1306,6 +1313,119 @@ export function compactConversationMessages(
     const rows = listIds.all(conversationId) as { id: string }[]
     rows.forEach((row, i) => renumber.run(i, row.id))
   })()
+}
+
+// --- Compaction checkpoints (spec-chat-compaction CC2, CC6) ---
+// Non-destructive, unlike compactConversationMessages above: a checkpoint
+// points at the last message it stands in for, and every message stays.
+
+interface CompactionCheckpointRow {
+  id: string
+  conversation_id: string
+  up_to_message_id: string
+  summary: string
+  trigger: string
+  pre_tokens: number | null
+  post_tokens: number | null
+  model: string | null
+  created_at: number
+  updated_at: number
+}
+
+function rowToCheckpoint(row: CompactionCheckpointRow): CompactionCheckpoint {
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    upToMessageId: row.up_to_message_id,
+    summary: row.summary,
+    trigger: row.trigger === 'manual' || row.trigger === 'detected' ? row.trigger : 'auto',
+    preTokens: row.pre_tokens,
+    postTokens: row.post_tokens,
+    model: row.model,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+function getCompactionCheckpoint(db: Database.Database, id: string): CompactionCheckpoint | null {
+  const row = stmt(db, 'SELECT * FROM chat_compaction_checkpoints WHERE id = ?').get(id) as
+    CompactionCheckpointRow | undefined
+  return row ? rowToCheckpoint(row) : null
+}
+
+export function insertCompactionCheckpoint(
+  projectPath: string,
+  input: CreateCompactionCheckpointInput
+): CompactionCheckpoint {
+  const db = getChatDatabase(projectPath)
+  const now = Date.now()
+  const checkpoint: CompactionCheckpoint = {
+    id: crypto.randomUUID(),
+    conversationId: input.conversationId,
+    upToMessageId: input.upToMessageId,
+    summary: input.summary,
+    trigger: input.trigger ?? 'auto',
+    preTokens: input.preTokens ?? null,
+    postTokens: input.postTokens ?? null,
+    model: input.model ?? null,
+    createdAt: now,
+    updatedAt: now
+  }
+  stmt(
+    db,
+    `INSERT INTO chat_compaction_checkpoints
+       (id, conversation_id, up_to_message_id, summary, trigger, pre_tokens, post_tokens, model, created_at, updated_at)
+     VALUES
+       (@id, @conversationId, @upToMessageId, @summary, @trigger, @preTokens, @postTokens, @model, @createdAt, @updatedAt)`
+  ).run(checkpoint)
+  return checkpoint
+}
+
+/** The conversation's newest checkpoint, the one a replay starts from. */
+export function getLatestCompactionCheckpoint(
+  projectPath: string,
+  conversationId: string
+): CompactionCheckpoint | null {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(
+    db,
+    `SELECT * FROM chat_compaction_checkpoints WHERE conversation_id = ?
+     ORDER BY created_at DESC, rowid DESC LIMIT 1`
+  ).get(conversationId) as CompactionCheckpointRow | undefined
+  return row ? rowToCheckpoint(row) : null
+}
+
+/** Edit a checkpoint (the user corrected its summary). Null when it is gone. */
+export function updateCompactionCheckpoint(
+  projectPath: string,
+  id: string,
+  updates: UpdateCompactionCheckpointInput
+): CompactionCheckpoint | null {
+  const db = getChatDatabase(projectPath)
+  const sets = ['updated_at = @updatedAt']
+  const params: Record<string, unknown> = { id, updatedAt: Date.now() }
+  if (updates.summary !== undefined) {
+    sets.push('summary = @summary')
+    params.summary = updates.summary
+  }
+  if (updates.postTokens !== undefined) {
+    sets.push('post_tokens = @postTokens')
+    params.postTokens = updates.postTokens
+  }
+  db.prepare(`UPDATE chat_compaction_checkpoints SET ${sets.join(', ')} WHERE id = @id`).run(params)
+  return getCompactionCheckpoint(db, id)
+}
+
+/** Count one more compaction on the conversation; returns the new count (0 when it is gone). */
+export function incrementCompactionCount(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  stmt(db, 'UPDATE conversations SET compaction_count = compaction_count + 1 WHERE id = ?').run(
+    conversationId
+  )
+  const row = stmt(db, 'SELECT compaction_count FROM conversations WHERE id = ?').get(
+    conversationId
+  ) as { compaction_count: number } | undefined
+  return row?.compaction_count ?? 0
 }
 
 // --- Full-text search ---

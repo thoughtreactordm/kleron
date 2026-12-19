@@ -3,6 +3,7 @@ import type { ArtifactType } from './artifacts'
 import type { ContextCardType } from './contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
 import type { DiffCardFile, DiffOmitted } from './diffCard'
+import type { CompactionTrigger } from './streamEvents'
 
 // Chat message shapes that cross the process boundary: the main process
 // persists and reads them (ChatDatabase, Hub tools), the renderer renders them.
@@ -157,3 +158,28 @@ export type ChatMessagePart =
       action: 'do' | 'dismiss' | 'take-over'
       context: string
     }
+  | CompactionDividerPart
+  | HandoffLinkPart
+
+/**
+ * A context compaction, stored on a `role: 'system'` row (spec-chat-compaction
+ * CC2). The messages before it stay in the transcript: compaction never deletes.
+ */
+export interface CompactionDividerPart {
+  type: 'compaction-divider'
+  trigger: CompactionTrigger
+  preTokens?: number
+  postTokens?: number
+  /** Present when Kleron generated or received a summary (editable for HTTP/Ollama checkpoints). */
+  summary?: string
+  checkpointId?: string
+  editable?: boolean
+}
+
+/** A link between a chat and the fresh chat it was continued in (spec-chat-compaction CC7). */
+export interface HandoffLinkPart {
+  type: 'handoff-link'
+  direction: 'from' | 'to'
+  conversationId: string
+  conversationTitle: string
+}

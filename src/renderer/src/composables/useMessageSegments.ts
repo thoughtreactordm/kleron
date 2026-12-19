@@ -684,7 +684,8 @@ export function buildSegments(
       continue
     }
     // Pin previews are a user-only transcript part rendered by UserMessage.vue,
-    // and squad rows (job lines, route cards) and Verify's stuck row by ChatMessageItem.vue.
+    // and squad rows (job lines, route cards), Verify's stuck row and the
+    // compaction/handoff system rows (spec-chat-compaction) by ChatMessageItem.vue.
     if (
       part.type === 'kanban-card' ||
       part.type === 'context-card' ||
@@ -692,7 +693,9 @@ export function buildSegments(
       part.type === 'squad-route' ||
       part.type === 'squad-reaction' ||
       part.type === 'squad-ask-answer' ||
-      part.type === 'verify-stuck'
+      part.type === 'verify-stuck' ||
+      part.type === 'compaction-divider' ||
+      part.type === 'handoff-link'
     ) {
       continue
     }
