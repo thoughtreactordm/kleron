@@ -1356,6 +1356,14 @@ function getCompactionCheckpoint(db: Database.Database, id: string): CompactionC
   return row ? rowToCheckpoint(row) : null
 }
 
+/** One checkpoint by id, or null when it is gone. */
+export function getCompactionCheckpointById(
+  projectPath: string,
+  id: string
+): CompactionCheckpoint | null {
+  return getCompactionCheckpoint(getChatDatabase(projectPath), id)
+}
+
 export function insertCompactionCheckpoint(
   projectPath: string,
   input: CreateCompactionCheckpointInput

@@ -35,6 +35,7 @@
     v-else-if="msg.role === 'system' && compactionPart"
     :data-message-id="msg.id"
     :part="compactionPart"
+    :message-id="msg.id"
   />
 
   <!-- System: centered muted -->
