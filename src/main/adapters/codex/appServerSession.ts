@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { CodexActivity, record } from './activity'
 import { clipToolResult, type BackgroundTask, type StreamEvent } from '@shared/streamEvents'
 import { broadcast } from '../../services/windowBroadcast'
+import { recordCompaction } from '../../services/StreamParserService'
 import { spawn } from 'child_process'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { resolveSpawnTarget } from '../../platform/executable'
@@ -22,6 +23,12 @@ import {
 } from './session'
 
 type Turn = {
+  /**
+   * A context compaction in this turn (spec-chat-compaction CC2, §4): opened by
+   * `thread/compact/start` or a `contextCompaction` item, then `done` once the
+   * server reports it, waiting for the next usage update to give `postTokens`.
+   */
+  compaction?: { trigger: 'auto' | 'manual'; preTokens?: number; started?: boolean; done?: boolean }
   compacted?: boolean
   effectiveModel?: string
   requests: Set<string | number>
@@ -325,6 +332,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const entry: Entry | undefined = this.sessions.get(id)
     const turn = this.openTurn(entry)
     if (!turn) return false
+    this.compactionStarted(entry!, turn, 'manual')
     void this.startCompaction(entry!, turn)
     return true
   }
@@ -586,6 +594,8 @@ export class CodexAppServerSession extends CodexExecSession {
     if (method === 'thread/compacted') return this.compacted(entry, turn)
     if (method === 'thread/tokenUsage/updated') {
       const usage = entry.usage?.update(data.tokenUsage)
+      // A finished compaction's first usage update is its post-compaction size.
+      if (turn.compaction?.done) this.compactionCompleted(entry, turn, usage?.contextUsedTokens)
       if (usage) this.emit(entry, 'agent:usage', 'Codex usage', usage)
       return
     }
@@ -600,6 +610,7 @@ export class CodexAppServerSession extends CodexExecSession {
     }
     if (method === 'item/started') {
       const item = record(data.item)
+      if (item.type === 'contextCompaction') this.compactionStarted(entry, turn, 'auto')
       if (typeof item.id === 'string' && !turn.completed.has(item.id))
         turn.activity?.item(item, false)
       return
@@ -645,14 +656,66 @@ export class CodexAppServerSession extends CodexExecSession {
     }
   }
 
+  /**
+   * Open a compaction on the shared `agent:compaction` contract (CC2): the
+   * HUD shows it running and the usage store stops inferring one (CC9).
+   */
+  private compactionStarted(entry: Entry, turn: Turn, trigger: 'auto' | 'manual'): void {
+    if (turn.compaction?.started) return
+    const preTokens = entry.usage?.contextTokens
+    turn.compaction = {
+      trigger: turn.compaction?.trigger ?? trigger,
+      started: true,
+      ...(preTokens != null && { preTokens })
+    }
+    this.compactionEvent(entry, 'Compacting context…', { compactionPhase: 'started' })
+  }
+
+  /** The server compacted the thread; `completed` waits for the size after it. */
   private compacted(entry: Entry, turn: Turn): void {
     if (turn.compacted) return
     turn.compacted = true
-    this.emit(entry, 'agent:usage', 'Codex compacted context', {
-      usageSource: 'codex',
-      contextCompacted: true
+    if (!turn.compaction?.started) this.compactionStarted(entry, turn, 'auto')
+    turn.compaction!.done = true
+  }
+
+  /** Close the turn's compaction once: one divider and one count (CC3). */
+  private compactionCompleted(entry: Entry, turn: Turn, postTokens?: number): void {
+    const compaction = turn.compaction
+    if (!compaction?.done) return
+    turn.compaction = undefined
+    const { trigger, preTokens } = compaction
+    this.compactionEvent(entry, `Context compacted (${trigger})`, {
+      compactionPhase: 'completed',
+      compactionTrigger: trigger,
+      ...(preTokens != null && { compactionPreTokens: preTokens }),
+      ...(postTokens != null && { compactionPostTokens: postTokens })
     })
-    this.emit(entry, 'agent:warning', 'Codex compacted the conversation context.')
+  }
+
+  /** The turn ended with a compaction open: close it, or fail it if the server never reported it. */
+  private settleCompaction(entry: Entry, turn: Turn, status: string): void {
+    const compaction = turn.compaction
+    if (!compaction?.started) return
+    if (compaction.done) return this.compactionCompleted(entry, turn)
+    turn.compaction = undefined
+    const error = status === 'completed' ? 'Codex did not report a compaction' : status
+    this.compactionEvent(entry, `Context compaction failed: ${error}`, {
+      compactionPhase: 'failed',
+      compactionError: error
+    })
+  }
+
+  private compactionEvent(entry: Entry, message: string, extra: Partial<StreamEvent>): void {
+    // This transport bypasses StreamParserService, so it records its own phases (CC10).
+    recordCompaction(entry.terminalId, this.brand, {
+      type: 'agent:compaction',
+      message,
+      agentId: entry.terminalId,
+      timestamp: Date.now(),
+      ...extra
+    })
+    this.emit(entry, 'agent:compaction', message, extra)
   }
 
   private snapshot(entry: Entry, turn: Turn, item: Record<string, unknown>): void {
@@ -746,6 +809,7 @@ export class CodexAppServerSession extends CodexExecSession {
   private async finish(entry: Entry, turn: Turn, status: string): Promise<void> {
     if (turn.finishing) return
     turn.finishing = true
+    this.settleCompaction(entry, turn, status)
     this.cancelApproval(entry, turn)
     if (turn.steering) await turn.steering
     await this.afterTurn(entry)
