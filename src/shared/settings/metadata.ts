@@ -1243,6 +1243,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
   },
   {
+    key: 'chat.compaction.driftWarningCount',
+    label: 'Context Drift Warning',
+    valueType: 'number',
+    default: 3,
+    description:
+      'After this many context compactions in one chat, the usage bar suggests continuing in a fresh chat.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 1,
+    max: 20,
+    step: 1,
+    tier: 'ungated' // HUD display threshold: compaction visibility is on in every mode (CC11)
+  },
+  {
     key: 'usage.readLogin.claude',
     label: 'Check Plan Usage',
     valueType: 'boolean',

@@ -69,21 +69,68 @@
         </div>
       </UTooltip>
 
-      <!-- Context window bar -->
-      <div
-        v-if="contextPct !== null"
-        class="flex items-center gap-1.5"
+      <!-- Context window bar and compaction count; details in the popover
+           (spec-chat-compaction CC3, §6.1) -->
+      <UPopover
+        v-if="contextPct !== null || compactionCount > 0"
+        :ui="{ content: 'w-72' }"
       >
-        <span class="text-dimmed">Ctx.</span>
-        <UProgress
-          :model-value="contextPct"
-          :color="contextBarColor"
+        <UButton
+          color="neutral"
+          variant="ghost"
           size="xs"
-          class="hidden w-12 @md:flex @3xl:w-20"
-          :ui="{ base: 'h-1.5' }"
-        />
-        <span :class="contextTextColor">{{ contextPct }}%</span>
-      </div>
+          :aria-label="contextButtonLabel"
+          :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+        >
+          <template v-if="contextPct !== null">
+            <span class="text-dimmed">Ctx.</span>
+            <UProgress
+              :model-value="contextPct"
+              :color="contextBarColor"
+              size="xs"
+              class="hidden w-12 @md:flex @3xl:w-20"
+              :ui="{ base: 'h-1.5' }"
+            />
+            <span :class="contextTextColor">{{ contextPct }}%</span>
+          </template>
+          <UBadge
+            v-if="compactionCount > 0"
+            :label="`${compactionCount}×`"
+            :color="driftReached ? 'warning' : 'neutral'"
+            variant="subtle"
+            size="xs"
+            class="font-mono"
+          />
+          <UIcon
+            v-if="compaction?.isCompacting"
+            name="i-lucide-loader-2"
+            class="size-3 animate-spin text-dimmed"
+          />
+        </UButton>
+
+        <template #content>
+          <div class="space-y-1.5 p-3 font-sans text-xs">
+            <div class="pb-1 font-medium">Context</div>
+            <div
+              v-for="row in contextRows"
+              :key="row.label"
+              class="flex items-center justify-between gap-3"
+            >
+              <span class="text-muted">{{ row.label }}</span>
+              <span class="font-mono">{{ row.value }}</span>
+            </div>
+            <UAlert
+              v-if="driftNudge"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-triangle-alert"
+              :title="driftNudge.title"
+              :description="driftNudge.description"
+              :ui="{ root: 'mt-2 p-2', title: 'text-xs', description: 'text-xs' }"
+            />
+          </div>
+        </template>
+      </UPopover>
 
       <!-- Provider plan usage: one session bar inline, sized like Ctx. Weekly,
            per-model and credit details are in the popover. -->
@@ -229,6 +276,8 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usageTextClass } from '@renderer/utils/usageText'
+import { compactionTokenSpan } from '@renderer/utils/compaction'
+import { timeAgo } from '@renderer/utils/timeAgo'
 import ProviderUsageDetails from './ProviderUsageDetails.vue'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { swallowTransient } from '@shared/errorStrategy'
@@ -359,6 +408,74 @@ const contextTextColor = computed(() => {
   if (pct < 50) return 'text-success'
   if (pct < 75) return 'text-warning'
   return 'text-error'
+})
+
+// ── Compaction (spec-chat-compaction CC3) ──────────────────────────────────
+
+const compaction = computed(() => usageStore.compactionFor(conversationId.value))
+const compactionCount = computed(() => compaction.value?.count ?? 0)
+
+/** Compactions after which the HUD nudges toward a fresh chat. */
+const driftWarningCount = computed(
+  () => (settingsStore.get('chat.compaction.driftWarningCount') as number) || 3
+)
+const driftReached = computed(() => compactionCount.value >= driftWarningCount.value)
+
+/** Context fill at which the popover warns that a compaction is close. */
+const CONTEXT_NUDGE_PCT = 80
+
+const driftNudge = computed<{ title: string; description: string } | null>(() => {
+  if (driftReached.value) {
+    return {
+      title: `Compacted ${compactionCount.value} times`,
+      description:
+        'Each compaction drops some detail, so answers can drift. A fresh chat with a short brief starts clean.'
+    }
+  }
+  if ((contextPct.value ?? 0) >= CONTEXT_NUDGE_PCT) {
+    return {
+      title: `Context ${contextPct.value}% full`,
+      description:
+        'The agent will compact it soon. Finish the current step first, or start a fresh chat.'
+    }
+  }
+  return null
+})
+
+const contextRows = computed(() => {
+  const s = snapshot.value
+  const rows: { label: string; value: string }[] = []
+  if (s?.contextUsedTokens && s.contextLimit) {
+    rows.push({
+      label: 'Used',
+      value: `${formatTokens(s.contextUsedTokens)} / ${formatTokens(s.contextLimit)} (${contextPct.value}%)`
+    })
+  } else if (contextPct.value !== null) {
+    rows.push({ label: 'Used', value: `${contextPct.value}%` })
+  }
+  const c = compaction.value
+  if (c?.isCompacting) rows.push({ label: 'Now', value: 'compacting…' })
+  rows.push({ label: 'Compactions', value: String(compactionCount.value) })
+  if (c?.lastCompactedAt) {
+    const trigger = c.lastTrigger ? ` · ${c.lastTrigger}` : ''
+    rows.push({
+      label: 'Last compacted',
+      value: `${timeAgo(c.lastCompactedAt, now.value)}${trigger}`
+    })
+  }
+  const span = compactionTokenSpan(c?.lastPreTokens, c?.lastPostTokens)
+  if (span) rows.push({ label: 'Last shrank', value: span })
+  return rows
+})
+
+const contextButtonLabel = computed(() => {
+  const parts = ['Context details']
+  if (contextPct.value !== null) parts.push(`${contextPct.value}% used`)
+  if (compactionCount.value > 0)
+    parts.push(
+      `compacted ${compactionCount.value} ${compactionCount.value === 1 ? 'time' : 'times'}`
+    )
+  return parts.join(', ')
 })
 
 const turnCount = computed(() => {
@@ -589,6 +706,7 @@ const infoButtonClass = computed<string | null>(() => {
 const hasContent = computed(
   () =>
     !!replaySummary.value ||
+    compactionCount.value > 0 ||
     !!sessionChip.value ||
     !!usageNotice.value ||
     (!!snapshot.value &&

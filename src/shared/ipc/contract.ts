@@ -865,6 +865,8 @@ export interface IpcInvokeMap {
     conversationId: string
     groupId: string | null
   }) => void | null
+  /** Count one compaction on the chat; returns the new total, null when its space is gone (spec-chat-compaction CC3). */
+  'chat:recordCompaction': (conversationId: string) => number | null
 
   'claudeStream:start': (opts: {
     conversationId: string

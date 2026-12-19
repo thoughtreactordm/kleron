@@ -434,6 +434,8 @@ export interface SettingsSchema {
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
+  /** Compactions in one chat before the HUD nudges toward a fresh chat (spec-chat-compaction CC3) */
+  'chat.compaction.driftWarningCount': number
   /**
    * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
    * Off: neither runs.

@@ -27,6 +27,8 @@ export interface Conversation {
   handoffFromId?: string | null
   /** Element-level spin-off provenance metadata (WS65-1). Null when not spun off. */
   spinOffSource?: ChatSpinOffSource | null
+  /** Context compactions recorded on this chat (spec-chat-compaction CC3). */
+  compactionCount?: number
 }
 
 /**

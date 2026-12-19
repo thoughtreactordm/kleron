@@ -22,7 +22,8 @@ import {
   updateGroup,
   reorderGroups,
   deleteGroup,
-  setConversationGroup
+  setConversationGroup,
+  incrementCompactionCount
 } from '../services/ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
 import { getSpacePmRoot } from '../services/projectState'
@@ -257,4 +258,10 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
       return undefined
     }
   )
+
+  handleIpc('chat:recordCompaction', (_event, conversationId: string) => {
+    const projectKey = projectFor(conversationId)
+    if (!projectKey) return dropped('recordCompaction', conversationId)
+    return incrementCompactionCount(projectKey, conversationId)
+  })
 }

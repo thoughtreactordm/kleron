@@ -9,7 +9,8 @@
           'chat.permissionMode',
           'chat.autoTitleRemote',
           'chat.hud.providerUsage',
-          'chat.hud.bottomBarUsage'
+          'chat.hud.bottomBarUsage',
+          'chat.compaction.driftWarningCount'
         )
       "
     >
@@ -89,6 +90,13 @@
           :description="desc('chat.hud.bottomBarUsage')"
         >
           <USwitch v-model="chatHudBottomBarUsage" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.compaction.driftWarningCount')"
+          :label="label('chat.compaction.driftWarningCount')"
+          :description="desc('chat.compaction.driftWarningCount')"
+        >
+          <SettingControl setting-key="chat.compaction.driftWarningCount" />
         </UFormField>
       </div>
     </div>
