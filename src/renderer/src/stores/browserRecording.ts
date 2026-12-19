@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 import { notifyError } from '@renderer/utils/notifyError'
 import { spaceSlots, type SlotKey } from '@renderer/composables/spaceScope'
@@ -73,6 +74,23 @@ function resetSlotState(slot: BrowserRecordingSlot): void {
   slot.correlatedErrorCount = 0
   slot.pendingClip = null
   slot.theme = null
+}
+
+function toPlain<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) {
+    return raw.map((item) => toPlain(item)) as unknown as T
+  }
+  const proto = Object.getPrototypeOf(raw)
+  if (proto === Object.prototype || proto === null) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      out[k] = toPlain(v)
+    }
+    return out as T
+  }
+  return raw
 }
 
 const DEFAULT_IDLE_SLOT: BrowserRecordingSlot = Object.freeze(emptySlot())
@@ -167,13 +185,16 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
 
     try {
       await exitCompetingModes(targetSessionId, opts.spaceId)
+      const plainTheme = opts.theme ? toPlain(opts.theme) : undefined
+      const plainCropRect = opts.cropRect ? toPlain(opts.cropRect) : undefined
+      const plainViewport = opts.viewport ? toPlain(opts.viewport) : undefined
       const res = await bridge.startMicroRecording(targetSessionId, {
         scope: opts.scope,
         fps: nextFps,
         maxSeconds: nextMaxSeconds,
-        ...(opts.cropRect ? { cropRect: opts.cropRect } : {}),
-        ...(opts.viewport ? { viewport: opts.viewport } : {}),
-        ...(opts.theme ? { theme: opts.theme } : {})
+        ...(plainCropRect ? { cropRect: plainCropRect } : {}),
+        ...(plainViewport ? { viewport: plainViewport } : {}),
+        ...(plainTheme ? { theme: plainTheme } : {})
       })
       slot.phase = 'recording'
       slot.sessionId = targetSessionId
@@ -187,7 +208,7 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
       slot.elapsedMs = 0
       slot.correlatedErrorCount = 0
       slot.pendingClip = null
-      slot.theme = opts.theme ?? null
+      slot.theme = plainTheme ?? null
       return true
     } catch (error) {
       resetSlotState(slot)
@@ -295,14 +316,15 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
     const { fps: nextFps, maxSeconds: nextMaxSeconds } = readSettings()
     try {
       await exitCompetingModes(targetSessionId, opts.spaceId)
+      const plainTheme = opts.theme ? toPlain(opts.theme) : undefined
       slot.phase = 'selecting-region'
       slot.sessionId = targetSessionId
       slot.scope = 'region'
       slot.fps = nextFps
       slot.maxSeconds = nextMaxSeconds
-      slot.theme = opts.theme ?? null
+      slot.theme = plainTheme ?? null
       await bridge.startRecordingRegionSelect(targetSessionId, {
-        ...(opts.theme ? { theme: opts.theme } : {})
+        ...(plainTheme ? { theme: plainTheme } : {})
       })
       return true
     } catch (error) {
@@ -386,7 +408,7 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
     try {
       const { item } = await bridge.commitMicroRecording(clip.sessionId, {
         recordingId: clip.recordingId,
-        keyframes: payload.keyframes,
+        keyframes: toPlain(payload.keyframes),
         note: payload.note
       })
       useBrowserReviewTrayStore().addItem({ ...item, index: 1 }, spaceId)
