@@ -47,6 +47,14 @@ describe('Browser rebrand (BR1)', () => {
       label: 'Browser: Toggle Review Tray',
       category: 'Browser'
     })
+    expect(byId.get('browser:start-micro-recording-viewport')).toMatchObject({
+      label: 'Browser: Start Micro-Recording (Viewport)',
+      category: 'Browser'
+    })
+    expect(byId.get('browser:start-micro-recording-region')).toMatchObject({
+      label: 'Browser: Start Micro-Recording (Region)',
+      category: 'Browser'
+    })
 
     expect(byId.get('view:preview')?.label).toBe('Browser Panel')
     expect(byId.get('view:preview')?.aliases).toContain('Preview Panel')
@@ -73,6 +81,8 @@ describe('Browser rebrand (BR1)', () => {
     expect(commandPanelId('browser:close-tab')).toBe('preview')
     expect(commandPanelId('browser:toggle-annotate-mode')).toBe('preview')
     expect(commandPanelId('browser:toggle-review-tray')).toBe('preview')
+    expect(commandPanelId('browser:start-micro-recording-viewport')).toBe('preview')
+    expect(commandPanelId('browser:start-micro-recording-region')).toBe('preview')
     expect(commandPanelId('preview:start')).toBe('preview')
     expect(commandPanelId('browser:toggle-docked-insights')).toBe('insights')
     expect(commandPanelId('browser:undock-insights')).toBe('insights')

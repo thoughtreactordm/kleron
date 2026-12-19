@@ -83,6 +83,7 @@ const recordingItem: BrowserAnnotationItem = {
   fps: 10,
   durationMs: 2500,
   scope: 'region',
+  cropRect: { x: 10, y: 20, w: 320, h: 180 },
   annotatedFrames: [
     { frameIndex: 3, timestampMs: 300, imagePath: '/tmp/frame-3.png', caption: 'Jump start' }
   ],
@@ -110,8 +111,18 @@ describe('reviewFormat', () => {
     expect(md).toContain('> Ship faster with\n> zero friction')
     expect(md).toContain('**URL:** http://localhost:5173/about')
     expect(md).toContain('### 4. Micro-Recording (2.5s @ 10 fps, region)')
+    expect(md).toContain('- **Region:** x: 10, y: 20, 320×180')
     expect(md).toContain('/tmp/frame-3.png')
     expect(md).toContain('[console] 320ms: Resize loop warning')
+  })
+
+  it('applies imagePathOverrides for promoted micro-recording frame paths', () => {
+    const md = formatReviewBundleMarkdown([recordingItem], {
+      pageUrl: 'http://localhost:5173/pricing',
+      imagePathOverrides: { '/tmp/frame-3.png': '/tmp/kleron-attachments/durable-3.jpg' }
+    })
+    expect(md).toContain('/tmp/kleron-attachments/durable-3.jpg')
+    expect(md).not.toContain('/tmp/frame-3.png')
   })
 
   it('derives concise Kanban titles and priority', () => {
