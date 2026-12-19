@@ -702,6 +702,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-list-x'
   },
   {
+    id: 'chat:compact-context',
+    label: 'Chat: Compact Context',
+    category: 'Chat',
+    icon: 'i-lucide-fold-vertical'
+  },
+  {
     id: 'chat:expand-all-subagents',
     label: 'Chat: Expand All Subagents',
     category: 'Chat',

@@ -1,4 +1,4 @@
-import type { AgentBrand, KleronAgentAdapter } from './types'
+import type { AdapterCapabilities, AgentBrand, KleronAgentAdapter } from './types'
 import { CLAUDE_ADAPTER } from './claude'
 import { CODEX_ADAPTER } from './codex'
 import { CURSOR_ADAPTER } from './cursor'
@@ -61,6 +61,13 @@ export function canSteerLive(brand: AgentBrand | undefined): boolean {
 /** Whether a running session takes an owner instruction between tool calls (see `steerBetweenTools`). */
 export function canSteerBetweenTools(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.steerBetweenTools === true
+}
+
+/** How a live session of this brand compacts on request, or undefined when it can't (see `manualCompact`). */
+export function manualCompactOf(
+  brand: AgentBrand | undefined
+): AdapterCapabilities['manualCompact'] | undefined {
+  return brand ? ADAPTERS[brand]?.capabilities.manualCompact : undefined
 }
 
 /**

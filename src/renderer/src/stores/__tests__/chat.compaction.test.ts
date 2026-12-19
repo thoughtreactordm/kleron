@@ -37,6 +37,36 @@ describe('chat compaction', () => {
     destroyStdoutParser()
   })
 
+  it('drops a /compact bubble that ends empty but keeps its divider', async () => {
+    chat.markCommandBubble(chat.startAgentMessage(term, 'Claude'))
+    h.emitParserEvent(streamEvent('agent:compaction', term, { compactionPhase: 'started' }))
+    h.emitParserEvent(
+      streamEvent('agent:compaction', term, {
+        compactionPhase: 'completed',
+        compactionTrigger: 'manual'
+      })
+    )
+    await settle()
+    h.emitParserEvent(streamEvent('turn:end', term))
+    await settle()
+
+    const messages = chat.getMessagesFor(convId)
+    expect(messages.filter((m) => m.role === 'agent')).toHaveLength(0)
+    expect(dividers(messages)).toHaveLength(1)
+    expect(api('chatAddMessage')).not.toHaveBeenCalledWith(
+      convId,
+      expect.objectContaining({ role: 'agent' })
+    )
+  })
+
+  it('keeps a /compact bubble that showed something', async () => {
+    chat.markCommandBubble(chat.startAgentMessage(term, 'Codex'))
+    chat.appendPart(term, { type: 'error', text: 'Codex compacted the conversation context.' })
+    h.emitParserEvent(streamEvent('turn:end', term))
+    await settle()
+    expect(chat.getMessagesFor(convId).filter((m) => m.role === 'agent')).toHaveLength(1)
+  })
+
   it('shows compacting while started, then persists a divider and counts it on completed', async () => {
     api('chatRecordCompaction').mockResolvedValueOnce(4)
     chat.startAgentMessage(term, 'Claude')

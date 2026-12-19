@@ -773,7 +773,7 @@ import {
   usesStreamSession,
   supportsInlineImages
 } from '@renderer/composables/useAgentConfig'
-import { useChatSend } from '@renderer/composables/useChatSend'
+import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
 import {
@@ -1026,7 +1026,7 @@ const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null)
 const { agents } = useAgentConfig()
-const { sendMessage, drainQueue } = useChatSend()
+const { sendMessage, drainQueue, compactConversation } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -1321,7 +1321,26 @@ const {
       ...(command.hint ? { argumentHint: command.hint } : {}),
       source: 'agent'
     }))
-  )
+  ),
+  // Handled in onSubmit. `/compact` only where this chat's agent can compact on request.
+  builtinCommands: computed(() => [
+    {
+      name: 'clear',
+      description: 'Start a fresh chat here; this one stays in the sidebar',
+      source: 'kleron'
+    },
+    ...(effectiveConvId.value &&
+    !compactUnsupportedReason(chatStore.agentConfigFor(effectiveConvId.value))
+      ? [
+          {
+            name: 'compact',
+            description: "Summarize older turns to free up the agent's context",
+            argumentHint: '[focus]',
+            source: 'kleron'
+          }
+        ]
+      : [])
+  ])
 })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
@@ -1912,6 +1931,17 @@ async function onSubmit(): Promise<void> {
   if (text === '/clear') {
     void clearChatThread()
     input.value = ''
+    return
+  }
+
+  // `/compact [focus]` compacts the agent's context instead of sending a turn
+  // (spec-chat-compaction CC4). The welcome draft has no session to compact.
+  const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
+  if (compact && effectiveConvId.value) {
+    input.value = ''
+    compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
+      notifyError({ title: "Couldn't compact context", error: err })
+    )
     return
   }
 

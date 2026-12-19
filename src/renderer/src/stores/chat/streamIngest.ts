@@ -70,6 +70,16 @@ export function createStreamIngest(c: StreamIngestContext) {
   } = c
 
   const sessionEndStates = reactive(new Map<string, SessionEndReason>())
+  /**
+   * Bubbles opened for a command turn (`/compact`). One that ends with no
+   * output is dropped rather than saved as "no output": the compaction divider
+   * already says what happened.
+   */
+  const commandBubbles = new Set<string>()
+
+  function markCommandBubble(messageId: string): void {
+    commandBubbles.add(messageId)
+  }
   function getSessionStatus(convId: string): SessionStatus {
     const s = convStates.get(convId)
     if (s && (s.streamingTurnTerminalId !== null || s.activeTerminalId !== null)) return 'streaming'
@@ -1140,7 +1150,9 @@ export function createStreamIngest(c: StreamIngestContext) {
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
 
-    if (found) {
+    if (found && commandBubbles.delete(found.msg.id) && !found.msg.parts?.length) {
+      found.state.messages.splice(found.state.messages.indexOf(found.msg), 1)
+    } else if (found) {
       const { state, msg, convKey } = found
       if (endReason === 'error' && msg.brand === 'openai' && state.messageQueue.length)
         state.queuePaused = true
@@ -1277,6 +1289,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     findStreamingMessage,
     addMessage,
     startAgentMessage,
+    markCommandBubble,
     setBackgroundWaiting,
     ensureResumeMessage,
     relabelStreamingMessage,

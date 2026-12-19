@@ -116,7 +116,9 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'stream-session', // resumes via a persisted ACP session id, not a resume-exec re-spawn
     permissionModes: ['default', 'auto'],
     taskSource: 'none',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    // agy advertises `/compact` in its ACP `available_commands_update`.
+    manualCompact: 'slash'
   },
   mcpInjection: NO_MCP_INJECTION,
   // A delegate's shell is gated in-process (`agyPermissionVerdict`). A gated

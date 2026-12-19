@@ -51,6 +51,7 @@ import type {
   DiagnosisWorkspaceRemoveInput
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
+import type { ChatCompactResult } from '../chat'
 import type {
   ChatCreateTarget,
   ChatGroup,
@@ -907,6 +908,12 @@ export interface IpcInvokeMap {
   } | null
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
+  /**
+   * Compact a chat's live agent session now, with an optional focus for the
+   * summary (spec-chat-compaction CC4, §3.4). Sessions are keyed by
+   * conversation, so it takes no project path.
+   */
+  'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
   // speech
   'speech:synthesize': (payload: {
     id: string

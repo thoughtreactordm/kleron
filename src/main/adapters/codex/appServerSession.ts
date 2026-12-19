@@ -35,6 +35,8 @@ type Turn = {
   stopping?: boolean
   steering?: Promise<void>
   finishing?: boolean
+  /** A server-started turn (`thread/compact/start`): its id arrives on `turn/started`. */
+  awaitingStart?: boolean
 }
 type Entry = CodexSessionEntry & {
   children?: Map<string, BackgroundTask>
@@ -223,6 +225,8 @@ export class CodexAppServerSession extends CodexExecSession {
           if (!turn || turn.finishing) return
           // Notifications may share a read with the start response.
           if (!turn.id) {
+            if (turn.awaitingStart && method === 'turn/started')
+              return this.adoptStarted(entry, turn, data)
             if (turn.early.length >= 4096) return this.stop(id)
             turn.early.push([method, data])
           } else this.receive(entry, turn, method, data)
@@ -305,9 +309,30 @@ export class CodexAppServerSession extends CodexExecSession {
 
   override sendUser(id: string, text: string, images: AgentImageBlock[] = []): boolean {
     const entry: Entry | undefined = this.sessions.get(id)
+    if (images.length && entry && !codexNativeImages(entry.model, 'app-server')) return false
+    const turn = this.openTurn(entry)
+    if (!turn) return false
+    void this.dispatch(entry!, turn, text, images)
+    return true
+  }
+
+  /**
+   * Compact the thread now (`thread/compact/start`, spec-chat-compaction CC4).
+   * The server runs it as a turn of its own, so it streams and ends like one.
+   * False when the session can't take a turn now.
+   */
+  compact(id: string): boolean {
+    const entry: Entry | undefined = this.sessions.get(id)
+    const turn = this.openTurn(entry)
+    if (!turn) return false
+    void this.startCompaction(entry!, turn)
+    return true
+  }
+
+  /** Claim the session for a new turn, or null when it can't take one. */
+  private openTurn(entry: Entry | undefined): Turn | null {
     // The renderer owns queued messages. Never accept work we cannot dispatch.
-    if (!entry?.ready || entry.dead || entry.turn) return false
-    if (images.length && !codexNativeImages(entry.model, 'app-server')) return false
+    if (!entry?.ready || entry.dead || entry.turn) return null
     const turn: Turn = {
       requests: new Set(),
       interactive: entry.permissionMode === 'default',
@@ -318,8 +343,35 @@ export class CodexAppServerSession extends CodexExecSession {
     entry.usage?.begin()
     entry.turn = turn
     entry.idle.clear()
-    void this.dispatch(entry, turn, text, images)
-    return true
+    return turn
+  }
+
+  private async startCompaction(entry: Entry, turn: Turn): Promise<void> {
+    try {
+      await this.beforeSpawn(entry)
+      if (entry.dead) return await this.afterTurn(entry)
+      await entry.rpc!.request('thread/compact/start', { threadId: entry.resumeId })
+      if (entry.dead || turn.id) return
+      // `turn/started` may share a read with the response and already be queued.
+      const index = turn.early.findIndex(([method]) => method === 'turn/started')
+      if (index < 0) {
+        turn.awaitingStart = true
+        return
+      }
+      const [[, data]] = turn.early.splice(index, 1)
+      this.adoptStarted(entry, turn, data)
+    } catch {
+      // The request may have reached the server. Close through the uncertain outcome path.
+      if (!entry.dead) this.stop(entry.conversationId)
+    }
+  }
+
+  /** Take a server-started turn's id from its `turn/started` notification. */
+  private adoptStarted(entry: Entry, turn: Turn, data: Record<string, unknown>): void {
+    turn.awaitingStart = false
+    const { id } = record(data.turn)
+    if (typeof id !== 'string' || !id.trim()) return this.stop(entry.conversationId)
+    this.adopt(entry, turn, id)
   }
 
   private async dispatch(
@@ -356,25 +408,33 @@ export class CodexAppServerSession extends CodexExecSession {
       if (entry.dead) return
       const { id, status } = record(record(result).turn)
       if (typeof id !== 'string' || !id.trim()) throw new Error('Missing turn ID')
-      turn.id = id
-      turn.activity = new CodexActivity(
-        [entry.conversationId, entry.resumeId!, id],
-        (entry.children ??= new Map()),
-        (type, message, extra) => this.emit(entry, type, message, extra)
-      )
-      this.emit(entry, 'turn:start', 'Turn started (Codex)')
-      for (const [method, data, approval] of turn.early) {
-        if (approval) this.approve(entry, turn, method, data)
-        else this.receive(entry, turn, method, data)
-      }
-      turn.early = []
-      if (status === 'completed' || status === 'failed' || status === 'interrupted')
-        this.receive(entry, turn, 'turn/completed', record(result))
-      if (turn.stopping && !turn.finishing) this.sendInterrupt(entry, turn)
+      const done = status === 'completed' || status === 'failed' || status === 'interrupted'
+      this.adopt(entry, turn, id, done ? record(result) : undefined)
     } catch {
       // Dispatch may have reached the server. Close through the uncertain outcome path.
       if (!entry.dead) this.stop(entry.conversationId)
     }
+  }
+
+  /**
+   * The turn has its id: start tracking it and replay what arrived before.
+   * `completed` is the start response of a turn that already ended.
+   */
+  private adopt(entry: Entry, turn: Turn, id: string, completed?: Record<string, unknown>): void {
+    turn.id = id
+    turn.activity = new CodexActivity(
+      [entry.conversationId, entry.resumeId!, id],
+      (entry.children ??= new Map()),
+      (type, message, extra) => this.emit(entry, type, message, extra)
+    )
+    this.emit(entry, 'turn:start', 'Turn started (Codex)')
+    for (const [method, data, approval] of turn.early) {
+      if (approval) this.approve(entry, turn, method, data)
+      else this.receive(entry, turn, method, data)
+    }
+    turn.early = []
+    if (completed) this.receive(entry, turn, 'turn/completed', completed)
+    if (turn.stopping && !turn.finishing) this.sendInterrupt(entry, turn)
   }
 
   /**

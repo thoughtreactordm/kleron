@@ -73,6 +73,7 @@
            (spec-chat-compaction CC3, §6.1) -->
       <UPopover
         v-if="contextPct !== null || compactionCount > 0"
+        v-model:open="contextOpen"
         :ui="{ content: 'w-72' }"
       >
         <UButton
@@ -128,6 +129,37 @@
               :description="driftNudge.description"
               :ui="{ root: 'mt-2 p-2', title: 'text-xs', description: 'text-xs' }"
             />
+            <form
+              v-if="conversationId"
+              class="flex items-center gap-1.5 pt-2"
+              @submit.prevent="compactNow"
+            >
+              <UInput
+                v-model="compactFocus"
+                size="xs"
+                placeholder="Focus (optional)"
+                aria-label="What the compacted summary should focus on"
+                :disabled="!!compactBlocked"
+                class="min-w-0 flex-1"
+              />
+              <UTooltip
+                :text="compactBlocked ?? 'Summarize older turns to free up context'"
+                :content="{ side: 'top' }"
+              >
+                <!-- A disabled button gets no pointer events: the span carries the tooltip. -->
+                <span class="inline-flex">
+                  <UButton
+                    type="submit"
+                    label="Compact now"
+                    icon="i-lucide-fold-vertical"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :disabled="!!compactBlocked"
+                  />
+                </span>
+              </UTooltip>
+            </form>
           </div>
         </template>
       </UPopover>
@@ -275,6 +307,8 @@ import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGr
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
+import { notifyError } from '@renderer/utils/notifyError'
 import { usageTextClass } from '@renderer/utils/usageText'
 import { compactionTokenSpan } from '@renderer/utils/compaction'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -467,6 +501,34 @@ const contextRows = computed(() => {
   if (span) rows.push({ label: 'Last shrank', value: span })
   return rows
 })
+
+// ── Manual compaction (spec-chat-compaction CC4, §6.1) ─────────────────────
+
+const { compactConversation } = useChatSend()
+const contextOpen = ref(false)
+const compactFocus = ref('')
+
+/** Why Compact now is disabled (its tooltip), or null when it can run. */
+const compactBlocked = computed<string | null>(() => {
+  const id = conversationId.value
+  if (!id) return 'Start the chat first.'
+  const unsupported = compactUnsupportedReason(chatStore.agentConfigFor(id))
+  if (unsupported) return unsupported
+  if (compaction.value?.isCompacting) return 'Compacting now…'
+  if (chatStore.isStreamingFor(id)) return 'Compact once this turn ends.'
+  return null
+})
+
+function compactNow(): void {
+  const id = conversationId.value
+  if (!id || compactBlocked.value) return
+  const focus = compactFocus.value
+  compactFocus.value = ''
+  contextOpen.value = false
+  compactConversation(id, focus).catch((err) =>
+    notifyError({ title: "Couldn't compact context", error: err })
+  )
+}
 
 const contextButtonLabel = computed(() => {
   const parts = ['Context details']

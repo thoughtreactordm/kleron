@@ -35,7 +35,9 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false,
     // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
     sessionResume: true,
-    liveSteer: true
+    liveSteer: true,
+    // `codex exec` has no compact command; App Server has `thread/compact/start`.
+    ...(codexTransport() === 'app-server' && { manualCompact: 'native' as const })
   },
   mcpInjection: {
     kind: 'codex-config-overrides',
