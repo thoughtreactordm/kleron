@@ -108,6 +108,21 @@ describe('insightsFeed — host mode & preserved state (BR2)', () => {
     expect(store.selectedEventId).toBeNull()
   })
 
+  it('clears feed on active tab switch and drops stale events from previous tab', () => {
+    store.syncSession('s1', 'space-a', 'tab-1')
+    store.applyBatch([eventItem({ ...request('r1', 1), tabId: 'tab-1' })])
+    expect(store.events.map((e) => e.id)).toEqual(['r1'])
+
+    store.syncSession('s1', 'space-a', 'tab-2')
+    expect(store.events).toEqual([])
+
+    store.applyBatch([
+      eventItem({ ...request('stale', 2), tabId: 'tab-1' }),
+      eventItem({ ...request('fresh', 3), tabId: 'tab-2' })
+    ])
+    expect(store.events.map((e) => e.id)).toEqual(['fresh'])
+  })
+
   it('applies default tab only once and retains lifted filter state', () => {
     store.applyDefaultTabOnce('network')
     expect(store.activeTab).toBe('network')
