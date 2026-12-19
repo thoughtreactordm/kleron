@@ -130,6 +130,36 @@ export interface CapturedTextHighlight {
 }
 
 // -----------------------------------------------------------------------------
+// Overlay theme payload (synced from Kleron's resolved theme tokens)
+// -----------------------------------------------------------------------------
+
+export interface AnnotationRgb {
+  r: number
+  g: number
+  b: number
+}
+
+export interface AnnotationOverlayTheme {
+  mode: 'light' | 'dark'
+  primaryHex: string
+  primaryStrongHex: string
+  primaryRgb: AnnotationRgb
+  textHex: string
+  textStrongHex: string
+  textRgb: AnnotationRgb
+  surfaceHex: string
+  surfaceElevatedHex: string
+  borderHex: string
+  textBaseHex: string
+  textMutedHex: string
+  onPrimaryHex: string
+  onTextHex: string
+  fontSans: string
+  fontMono: string
+  radius: string
+}
+
+// -----------------------------------------------------------------------------
 // IPC channels & payloads
 // -----------------------------------------------------------------------------
 
@@ -147,6 +177,7 @@ export type AnnotationChannel = (typeof ANNOTATION_CHANNELS)[keyof typeof ANNOTA
 
 export interface SetAnnotateModeRequest {
   mode: BrowserAnnotateMode
+  theme?: AnnotationOverlayTheme
 }
 
 export interface CaptureTextSelectionResponse {
@@ -155,6 +186,7 @@ export interface CaptureTextSelectionResponse {
 
 export interface SyncAnnotationPinsRequest {
   pins: AnnotationOverlayPin[]
+  theme?: AnnotationOverlayTheme
 }
 
 export interface ScrollToAnnotationRequest {

@@ -1,7 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BrowserAnnotationController, type AnnotationEventSink } from './annotationController'
+import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import type { PreviewSessionManager } from './PreviewSessionManager'
 import type { PickerController } from './picker'
+
+const sampleTheme: AnnotationOverlayTheme = {
+  mode: 'dark',
+  primaryHex: '#10b981',
+  primaryStrongHex: '#6ee7b7',
+  primaryRgb: { r: 16, g: 185, b: 129 },
+  textHex: '#f59e0b',
+  textStrongHex: '#fcd34d',
+  textRgb: { r: 245, g: 158, b: 11 },
+  surfaceHex: '#111827',
+  surfaceElevatedHex: '#1f2937',
+  borderHex: '#374151',
+  textBaseHex: '#f9fafb',
+  textMutedHex: '#9ca3af',
+  onPrimaryHex: '#052e16',
+  onTextHex: '#111827',
+  fontSans: 'Inter, sans-serif',
+  fontMono: 'JetBrains Mono, monospace',
+  radius: '8px'
+}
 
 interface AnnotationHarness {
   controller: BrowserAnnotationController
@@ -71,6 +92,7 @@ function createHarness(): AnnotationHarness {
     exitPicker: vi.fn(async () => {
       multiPicking = false
     }),
+    updateHighlightTheme: vi.fn(async () => undefined),
     isMultiPicking: vi.fn(() => multiPicking)
   } as unknown as PickerController
 
@@ -116,6 +138,65 @@ describe('BrowserAnnotationController', () => {
     await h.controller.setMode('s1', 'off')
     expect(h.controller.getMode('s1')).toBe('off')
     expect(h.sink.onModeChanged).toHaveBeenLastCalledWith({ sessionId: 's1', mode: 'off' })
+  })
+
+  it('forwards theme RGB to picker, pushes theme with syncPins, and renders hover pill only in dom mode', async () => {
+    const h = createHarness()
+
+    await h.controller.setMode('s1', 'dom', sampleTheme)
+    expect(h.picker.enterPicker).toHaveBeenCalledWith('s1', {
+      multi: true,
+      highlightRgb: sampleTheme.primaryRgb
+    })
+
+    const nextTheme: AnnotationOverlayTheme = {
+      ...sampleTheme,
+      primaryHex: '#ec4899',
+      primaryRgb: { r: 236, g: 72, b: 153 }
+    }
+    await h.controller.syncPins('s1', [], nextTheme)
+    expect(h.picker.updateHighlightTheme).toHaveBeenCalledWith('s1', nextTheme.primaryRgb)
+    expect(h.sendCommand).toHaveBeenCalledWith(
+      's1',
+      'Runtime.evaluate',
+      expect.objectContaining({
+        expression: expect.stringContaining('window.__kleronAnnotations.setTheme(')
+      })
+    )
+
+    h.sendCommand.mockImplementation(async (_sid: string, method: string) => {
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'hover-obj' } }
+      if (method === 'Runtime.callFunctionOn') {
+        return {
+          result: {
+            value: {
+              selector: 'button.submit',
+              label: 'button.submit',
+              width: 120,
+              height: 36,
+              rawSource: '1:/repo/src/Form.vue:42:3:Form'
+            }
+          }
+        }
+      }
+      return { result: { value: true } }
+    })
+
+    await h.controller.handleMultiDomHover('s1', 77)
+    expect(h.sendCommand).toHaveBeenCalledWith(
+      's1',
+      'Runtime.evaluate',
+      expect.objectContaining({
+        expression: expect.stringContaining('"sourceLabel":"Form.vue:42"')
+      })
+    )
+
+    // Exiting dom mode stops hover pill updates.
+    h.sendCommand.mockClear()
+    await h.controller.setMode('s1', 'off')
+    h.sendCommand.mockClear()
+    await h.controller.handleMultiDomHover('s1', 88)
+    expect(h.sendCommand).not.toHaveBeenCalled()
   })
 
   it('extracts multi-picked DOM nodes with normalized source bindings', async () => {

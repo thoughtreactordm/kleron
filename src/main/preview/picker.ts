@@ -46,6 +46,7 @@
 
 import type { PreviewSessionManager } from './PreviewSessionManager'
 import type { PreviewError } from '@shared/preview/types'
+import type { AnnotationRgb } from '@shared/preview/annotations'
 
 // -----------------------------------------------------------------------------
 // Narrow CDP event payload shapes — we only care about the two Overlay methods
@@ -92,15 +93,21 @@ const SINGLE_HIGHLIGHT_CONFIG = {
   marginColor: { r: 246, g: 178, b: 107, a: 0.25 }
 } as const
 
-const MULTI_HIGHLIGHT_CONFIG = {
-  showInfo: true,
-  showRulers: false,
-  showExtensionLines: false,
-  contentColor: { r: 59, g: 130, b: 246, a: 0.24 },
-  paddingColor: { r: 16, g: 185, b: 129, a: 0.2 },
-  borderColor: { r: 245, g: 158, b: 11, a: 0.35 },
-  marginColor: { r: 249, g: 115, b: 22, a: 0.18 }
-} as const
+const DEFAULT_MULTI_RGB: AnnotationRgb = { r: 59, g: 130, b: 246 }
+
+function buildMultiHighlightConfig(rgb: AnnotationRgb = DEFAULT_MULTI_RGB): object {
+  return {
+    // Suppress Chrome's generic DevTools tooltip; BrowserAnnotationController paints
+    // a Kleron-themed hover outline and floating pill inside the Shadow DOM overlay.
+    showInfo: false,
+    showRulers: false,
+    showExtensionLines: false,
+    contentColor: { r: rgb.r, g: rgb.g, b: rgb.b, a: 0.12 },
+    paddingColor: { r: rgb.r, g: rgb.g, b: rgb.b, a: 0.05 },
+    borderColor: { r: rgb.r, g: rgb.g, b: rgb.b, a: 0.4 },
+    marginColor: { r: 0, g: 0, b: 0, a: 0 }
+  }
+}
 
 export class PickerError extends Error {
   readonly previewError: PreviewError
@@ -120,6 +127,8 @@ interface PickerState {
   lastHoverNodeId: number | null
   /** When true, picking stays active and re-arms Overlay.setInspectMode for multi-node sweeps. */
   multi: boolean
+  /** Optional theme RGB for multi-pick inspect highlight. */
+  highlightRgb?: AnnotationRgb
 }
 
 /**
@@ -146,8 +155,12 @@ export class PickerController {
    * concurrent enters so listeners never stack. Pass `{ multi: true }` for
    * Review Tray multi-DOM-node annotation sweeps.
    */
-  async enterPicker(sessionId: string, options?: { multi?: boolean }): Promise<void> {
+  async enterPicker(
+    sessionId: string,
+    options?: { multi?: boolean; highlightRgb?: AnnotationRgb }
+  ): Promise<void> {
     const multi = Boolean(options?.multi)
+    const highlightRgb = options?.highlightRgb
 
     const inFlight = this.entering.get(sessionId)
     if (inFlight) {
@@ -155,7 +168,8 @@ export class PickerController {
       const active = this.states.get(sessionId)
       if (active) {
         active.multi = multi
-        await this.applyInspectMode(sessionId, multi).catch(() => {
+        if (highlightRgb) active.highlightRgb = highlightRgb
+        await this.applyInspectMode(sessionId, multi, active.highlightRgb).catch(() => {
           // Session may have exited or navigated while awaiting the prior enter.
         })
       }
@@ -165,15 +179,16 @@ export class PickerController {
     const existing = this.states.get(sessionId)
     if (existing) {
       existing.multi = multi
+      if (highlightRgb) existing.highlightRgb = highlightRgb
       try {
-        await this.applyInspectMode(sessionId, multi)
+        await this.applyInspectMode(sessionId, multi, existing.highlightRgb)
       } catch (err) {
         throw wrapCdpError(err, 'cdp_error', 'Overlay.setInspectMode failed')
       }
       return
     }
 
-    const enterPromise = this.activatePicker(sessionId, multi)
+    const enterPromise = this.activatePicker(sessionId, multi, highlightRgb)
     this.entering.set(sessionId, enterPromise)
     try {
       await enterPromise
@@ -184,7 +199,21 @@ export class PickerController {
     }
   }
 
-  private async activatePicker(sessionId: string, multi: boolean): Promise<void> {
+  /** Update the themed inspect-overlay color on an actively multi-picking session. */
+  async updateHighlightTheme(sessionId: string, highlightRgb?: AnnotationRgb): Promise<void> {
+    const state = this.states.get(sessionId)
+    if (!state || !state.multi || !highlightRgb) return
+    state.highlightRgb = highlightRgb
+    await this.applyInspectMode(sessionId, true, highlightRgb).catch(() => {
+      // Session may have exited, navigated, or detached while re-theming.
+    })
+  }
+
+  private async activatePicker(
+    sessionId: string,
+    multi: boolean,
+    highlightRgb?: AnnotationRgb
+  ): Promise<void> {
     // Claim the CDP domains we need. DOM must be enabled before any
     // DOM.describeNode call; Overlay before setInspectMode. Claims are held
     // (never released) and re-armed on every debugger re-attach.
@@ -217,10 +246,10 @@ export class PickerController {
     } catch (err) {
       throw wrapCdpError(err, 'detached', 'failed to subscribe to CDP events')
     }
-    this.states.set(sessionId, { unsubscribe, lastHoverNodeId: null, multi })
+    this.states.set(sessionId, { unsubscribe, lastHoverNodeId: null, multi, highlightRgb })
 
     try {
-      await this.applyInspectMode(sessionId, multi)
+      await this.applyInspectMode(sessionId, multi, highlightRgb)
     } catch (err) {
       // Roll back the listener subscription so we don't leak a handler for
       // a session where picker mode never actually activated.
@@ -234,10 +263,14 @@ export class PickerController {
     }
   }
 
-  private async applyInspectMode(sessionId: string, multi: boolean): Promise<void> {
+  private async applyInspectMode(
+    sessionId: string,
+    multi: boolean,
+    highlightRgb?: AnnotationRgb
+  ): Promise<void> {
     await this.manager.sendCommand(sessionId, 'Overlay.setInspectMode', {
       mode: 'searchForNode',
-      highlightConfig: multi ? MULTI_HIGHLIGHT_CONFIG : SINGLE_HIGHLIGHT_CONFIG
+      highlightConfig: multi ? buildMultiHighlightConfig(highlightRgb) : SINGLE_HIGHLIGHT_CONFIG
     })
   }
 
@@ -327,9 +360,10 @@ export class PickerController {
     state.lastHoverNodeId = null
     // Re-arm inspect mode because Chromium turns searchForNode off after a pick.
     void (async () => {
-      if (!this.states.get(sessionId)?.multi) return
+      const current = this.states.get(sessionId)
+      if (!current?.multi) return
       try {
-        await this.applyInspectMode(sessionId, true)
+        await this.applyInspectMode(sessionId, true, current.highlightRgb)
       } catch {
         // Session may have navigated, exited, or closed while re-arming.
       }

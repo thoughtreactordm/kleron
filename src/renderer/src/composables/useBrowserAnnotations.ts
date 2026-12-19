@@ -22,6 +22,8 @@ import type {
   SyncAnnotationPinsRequest
 } from '@shared/preview/annotations'
 import { buildAnnotationOverlayPins } from '@shared/preview/reviewFormat'
+import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
+import { currentTheme } from '@renderer/composables/useThemeSync'
 import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
@@ -97,6 +99,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
 
   const spaceId = computed(() => spaceGrid?.spaceId ?? null)
   const isShownGrid = (): boolean => (spaceGrid ? spaceGrid.shown.value : true)
+  const overlayTheme = computed(() => buildAnnotationOverlayTheme(currentTheme.value))
   const bridge = getAnnotationBridge()
 
   async function syncPinsNow(): Promise<void> {
@@ -114,7 +117,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
       activeItemId
     })
     try {
-      await bridge.syncAnnotationPins(session.id, { pins })
+      await bridge.syncAnnotationPins(session.id, { pins, theme: overlayTheme.value })
     } catch {
       // Transient teardown or mid-navigation race; next watch tick re-syncs.
     }
@@ -187,8 +190,10 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
         Boolean(session?.debuggerAttached),
         toValue(options.activeTabId),
         toValue(options.activePageUrl),
+        reviewTrayStore.annotateModeFor(sid),
         reviewTrayStore.hoveredItemIdFor(sid),
         reviewTrayStore.activeItemIdFor(sid),
+        currentTheme.value,
         items
           .map((i) =>
             i.kind === 'dom-nodes'
@@ -259,7 +264,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
     reviewTrayStore.setTrayOpen(true, sid)
 
     try {
-      await bridge.setAnnotateMode(session.id, { mode })
+      await bridge.setAnnotateMode(session.id, { mode, theme: overlayTheme.value })
       reviewTrayStore.setAnnotateModeState(mode, sid)
     } catch (error) {
       reviewTrayStore.setAnnotateModeState('off', sid)

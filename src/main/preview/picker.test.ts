@@ -115,6 +115,32 @@ describe('PickerController', () => {
     expect(picker.isMultiPicking('s1')).toBe(true)
   })
 
+  it('passes showInfo: false and themed highlightRgb in multi-pick mode and updates live', async () => {
+    const fake = createFakeManager()
+    const sink: PickerEventSink = { onHover: vi.fn(), onPick: vi.fn() }
+    const picker = new PickerController(fake.manager, sink)
+
+    await picker.enterPicker('s1', { multi: true, highlightRgb: { r: 16, g: 185, b: 129 } })
+    expect(fake.sendCommand).toHaveBeenCalledWith('s1', 'Overlay.setInspectMode', {
+      mode: 'searchForNode',
+      highlightConfig: expect.objectContaining({
+        showInfo: false,
+        contentColor: { r: 16, g: 185, b: 129, a: 0.12 },
+        marginColor: { r: 0, g: 0, b: 0, a: 0 }
+      })
+    })
+
+    fake.sendCommand.mockClear()
+    await picker.updateHighlightTheme('s1', { r: 236, g: 72, b: 153 })
+    expect(fake.sendCommand).toHaveBeenCalledWith('s1', 'Overlay.setInspectMode', {
+      mode: 'searchForNode',
+      highlightConfig: expect.objectContaining({
+        showInfo: false,
+        contentColor: { r: 236, g: 72, b: 153, a: 0.12 }
+      })
+    })
+  })
+
   it('drops late hover resolutions after picker exits', async () => {
     const fake = createFakeManager()
     let resolveDescribe!: (value: { node: { backendNodeId: number } }) => void

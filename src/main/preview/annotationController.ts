@@ -1,19 +1,21 @@
 // =============================================================================
 // Browser Review Tray — Annotation Controller (WS66-4, BR6 & BR7)
 // =============================================================================
-// Coordinates multi-DOM-node picking, highlighted-text capture, on-page
-// numbered Shadow DOM pin overlays, and scroll-to-target behavior over CDP.
+// Coordinates multi-DOM-node picking, highlighted-text capture, themed on-page
+// numbered Shadow DOM pin overlays, Kleron-styled DOM hover pills, temporary
+// scoped `::selection` styling, and scroll-to-target behavior over CDP.
 //
 // In-page helper code is installed idempotently on `window.__kleronAnnotations`
 // and renders ALL overlays inside an open ShadowRoot (`pointer-events: none`)
 // on `#__kleron-annotation-overlay`, tearing down the host and listeners when
-// the pin list becomes empty.
+// both the pin list and hover state are empty.
 // =============================================================================
 
 import type {
   AnnotationDomPickedEvent,
   AnnotationModeChangedEvent,
   AnnotationOverlayPin,
+  AnnotationOverlayTheme,
   AnnotationTextCapturedEvent,
   BrowserAnnotateMode,
   BrowserAnnotationDomNode,
@@ -45,6 +47,14 @@ interface RawDomNodeExtract {
   htmlSnippet: string
   rawSource: string | null
   pageUrl: string
+}
+
+interface RawHoverExtract {
+  selector: string
+  label: string
+  width: number
+  height: number
+  rawSource: string | null
 }
 
 interface RawTextCapture {
@@ -82,26 +92,72 @@ function safeRecordDiagnostic(
   }
 }
 
+function sameRgb(
+  a: AnnotationOverlayTheme['primaryRgb'] | undefined,
+  b: AnnotationOverlayTheme['primaryRgb'] | undefined
+): boolean {
+  if (!a || !b) return false
+  return a.r === b.r && a.g === b.g && a.b === b.b
+}
+
 /**
  * Self-contained in-page runtime installed onto `window.__kleronAnnotations`.
  * Avoids importing anything from outside the browser page realm.
  */
 const IN_PAGE_HELPER_SCRIPT = `(() => {
-  if (window.__kleronAnnotations && window.__kleronAnnotations.__version === 1) {
+  if (window.__kleronAnnotations && window.__kleronAnnotations.__version === 2) {
     return true;
   }
 
   const OVERLAY_ID = '__kleron-annotation-overlay';
+  const SELECTION_STYLE_ID = '__kleron-annotation-selection-style';
   const MAX_DEPTH = ${MAX_SOURCE_DEPTH};
   const MAX_QUOTE = ${MAX_QUOTE_LEN};
   const MAX_SNIPPET = ${MAX_HTML_SNIPPET_LEN};
   const BINDING_NAME = ${JSON.stringify(TEXT_BINDING_NAME)};
 
+  const DEFAULT_THEME = {
+    mode: 'dark',
+    primaryHex: '#3b82f6',
+    primaryStrongHex: '#60a5fa',
+    primaryRgb: { r: 59, g: 130, b: 246 },
+    textHex: '#f59e0b',
+    textStrongHex: '#fbbf24',
+    textRgb: { r: 245, g: 158, b: 11 },
+    surfaceHex: '#18181b',
+    surfaceElevatedHex: '#27272a',
+    borderHex: '#3f3f46',
+    textBaseHex: '#f4f4f5',
+    textMutedHex: '#a1a1aa',
+    onPrimaryHex: '#ffffff',
+    onTextHex: '#18181b',
+    fontSans: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+    fontMono: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    radius: '6px'
+  };
+
+  let currentTheme = DEFAULT_THEME;
   let currentPins = [];
+  let currentHover = null;
   let rafId = null;
   let listenersAttached = false;
   let textModeActive = false;
   let textTimer = null;
+
+  function rgbCss(rgb, alpha) {
+    const r = rgb && Number.isFinite(rgb.r) ? rgb.r : 59;
+    const g = rgb && Number.isFinite(rgb.g) ? rgb.g : 130;
+    const b = rgb && Number.isFinite(rgb.b) ? rgb.b : 246;
+    return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
+  }
+
+  function clampedRadius(raw, maxPx) {
+    const n = parseFloat(raw);
+    if (!Number.isFinite(n) || n < 0) return '4px';
+    const isRem = typeof raw === 'string' && raw.trim().endsWith('rem');
+    const px = isRem ? n * 16 : n;
+    return Math.min(maxPx, Math.max(0, px)) + 'px';
+  }
 
   function isInsideOverlay(node) {
     let cur = node;
@@ -250,6 +306,24 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     return chain.join(' >>> ');
   }
 
+  function shortElementLabel(el) {
+    const tag = (el.tagName || 'div').toLowerCase();
+    let label = tag;
+    if (el.id && el.id !== OVERLAY_ID) {
+      label += '#' + el.id;
+    } else if (el.classList && el.classList.length > 0) {
+      let added = 0;
+      for (let i = 0; i < el.classList.length && added < 2; i++) {
+        const cls = el.classList[i];
+        if (!cls || cls.length > 28) continue;
+        if (/[:[\\]/]/.test(cls)) continue;
+        label += '.' + cls;
+        added++;
+      }
+    }
+    return label.length > 44 ? label.slice(0, 43) + '…' : label;
+  }
+
   function findNearestSourceAttr(el) {
     let cur = el && el.nodeType === 1 ? el : el && el.parentElement ? el.parentElement : null;
     for (let i = 0; i < MAX_DEPTH && cur; i++) {
@@ -306,6 +380,19 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     };
   }
 
+  function extractHoverInfo(el) {
+    if (!el || el.nodeType !== 1 || isInsideOverlay(el)) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    return {
+      selector: buildUniqueSelector(el),
+      label: shortElementLabel(el),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      rawSource: findNearestSourceAttr(el)
+    };
+  }
+
   function findQuoteRects(container, quote) {
     if (!container || !quote) return [];
     const target = quote.trim();
@@ -329,11 +416,31 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
       const range = document.createRange();
       range.setStart(startEntry.node, idx - startEntry.start);
       range.setEnd(endEntry.node, endIdx - endEntry.start);
-      const list = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
-      return list;
+      return Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
     } catch {
       return [];
     }
+  }
+
+  function syncSelectionStyle() {
+    let styleEl = document.getElementById(SELECTION_STYLE_ID);
+    if (!textModeActive) {
+      if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+      return;
+    }
+    const t = currentTheme || DEFAULT_THEME;
+    const isDark = t.mode === 'dark';
+    const css =
+      '::selection { background: ' +
+      rgbCss(t.textRgb, isDark ? 0.38 : 0.32) +
+      ' !important; color: inherit !important; }';
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = SELECTION_STYLE_ID;
+      styleEl.setAttribute('data-kleron-internal', 'true');
+      (document.head || document.documentElement).appendChild(styleEl);
+    }
+    styleEl.textContent = css;
   }
 
   function getOrCreateOverlayRoot() {
@@ -373,44 +480,42 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     if (rafId !== null) return;
     rafId = requestAnimationFrame(() => {
       rafId = null;
-      paintPins();
+      paintOverlay();
     });
   }
 
-  function paintPins() {
-    if (!currentPins || currentPins.length === 0) {
-      removeOverlay();
-      return;
-    }
-    ensureListeners();
-    const shadow = getOrCreateOverlayRoot();
-    shadow.innerHTML = '';
-
-    const style = document.createElement('style');
-    style.textContent = \`
+  function buildStylesheet(t) {
+    const isDark = t.mode === 'dark';
+    const boxRadius = clampedRadius(t.radius, 6);
+    const pillRadius = clampedRadius(t.radius, 8);
+    const shadow = isDark
+      ? '0 4px 14px rgba(0, 0, 0, 0.45)'
+      : '0 4px 14px rgba(0, 0, 0, 0.16)';
+    return \`
       .k-pin-box {
         position: fixed;
         box-sizing: border-box;
         pointer-events: none;
-        border-radius: 3px;
-        border: 2px solid rgba(59, 130, 246, 0.85);
-        background: rgba(59, 130, 246, 0.08);
+        border-radius: \${boxRadius};
+        border: 1.5px solid \${rgbCss(t.primaryRgb, 0.85)};
+        background: \${rgbCss(t.primaryRgb, isDark ? 0.12 : 0.08)};
       }
       .k-pin-box.active {
-        border-color: rgba(37, 99, 235, 1);
-        background: rgba(59, 130, 246, 0.16);
-        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+        border-color: \${t.primaryStrongHex};
+        background: \${rgbCss(t.primaryRgb, isDark ? 0.22 : 0.16)};
+        box-shadow: 0 0 0 2px \${rgbCss(t.primaryRgb, 0.3)};
       }
       .k-text-rect {
         position: fixed;
         pointer-events: none;
         border-radius: 2px;
-        background: rgba(245, 158, 11, 0.28);
-        border-bottom: 2px solid rgba(217, 119, 6, 0.9);
+        background: \${rgbCss(t.textRgb, isDark ? 0.28 : 0.24)};
+        border-bottom: 2px solid \${t.textHex};
       }
       .k-text-rect.active {
-        background: rgba(245, 158, 11, 0.42);
-        box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.85);
+        background: \${rgbCss(t.textRgb, isDark ? 0.42 : 0.36)};
+        border-bottom-color: \${t.textStrongHex};
+        box-shadow: 0 0 0 1px \${rgbCss(t.textRgb, 0.5)};
       }
       .k-badge {
         position: fixed;
@@ -423,75 +528,196 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font: 600 11px/1 ui-sans-serif, system-ui, -apple-system, sans-serif;
-        color: #ffffff;
-        background: #2563eb;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+        font: 600 11px/1 \${t.fontSans};
+        color: \${t.onPrimaryHex};
+        background: \${t.primaryHex};
+        box-shadow: 0 1px 4px rgba(0, 0, 0, \${isDark ? '0.45' : '0.24'}), 0 0 0 1.5px \${t.surfaceHex};
       }
       .k-badge.text {
-        background: #d97706;
+        color: \${t.onTextHex};
+        background: \${t.textHex};
       }
       .k-badge.active {
-        transform: scale(1.12);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 0 2px #ffffff;
+        transform: scale(1.1);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, \${isDark ? '0.55' : '0.3'}), 0 0 0 2px \${t.surfaceHex};
+      }
+      .k-hover-box {
+        position: fixed;
+        box-sizing: border-box;
+        pointer-events: none;
+        border-radius: \${boxRadius};
+        border: 1.5px dashed \${t.primaryHex};
+        background: \${rgbCss(t.primaryRgb, 0.06)};
+      }
+      .k-hover-pill {
+        position: fixed;
+        pointer-events: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: min(360px, calc(100vw - 8px));
+        padding: 3px 8px;
+        box-sizing: border-box;
+        border-radius: \${pillRadius};
+        background: \${t.surfaceElevatedHex};
+        border: 1px solid \${t.borderHex};
+        color: \${t.textBaseHex};
+        font: 500 11px/1.25 \${t.fontMono};
+        box-shadow: \${shadow};
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .k-hover-label {
+        color: \${t.primaryStrongHex};
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .k-hover-size {
+        color: \${t.textMutedHex};
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .k-hover-src {
+        color: \${t.textBaseHex};
+        padding-left: 6px;
+        border-left: 1px solid \${t.borderHex};
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
     \`;
+  }
+
+  function paintOverlay() {
+    const hasPins = Array.isArray(currentPins) && currentPins.length > 0;
+    const hasHover = Boolean(currentHover && currentHover.selector);
+    if (!hasPins && !hasHover) {
+      removeOverlay();
+      return;
+    }
+
+    ensureListeners();
+    const shadow = getOrCreateOverlayRoot();
+    shadow.innerHTML = '';
+
+    const style = document.createElement('style');
+    style.textContent = buildStylesheet(currentTheme || DEFAULT_THEME);
     shadow.appendChild(style);
 
-    for (const pin of currentPins) {
-      const targets = Array.isArray(pin.targets) ? pin.targets : [];
-      for (const target of targets) {
-        const el = resolveElement(target.selector);
-        if (!el || !el.isConnected) continue;
+    if (hasPins) {
+      for (const pin of currentPins) {
+        const targets = Array.isArray(pin.targets) ? pin.targets : [];
+        for (const target of targets) {
+          const el = resolveElement(target.selector);
+          if (!el || !el.isConnected) continue;
 
-        if (pin.kind === 'text-highlight') {
-          let rects = findQuoteRects(el, target.quote);
-          if (rects.length === 0) {
-            const fallback = el.getBoundingClientRect();
-            if (fallback.width === 0 && fallback.height === 0) continue;
-            rects = [fallback];
+          if (pin.kind === 'text-highlight') {
+            let rects = findQuoteRects(el, target.quote);
+            if (rects.length === 0) {
+              const fallback = el.getBoundingClientRect();
+              if (fallback.width === 0 && fallback.height === 0) continue;
+              rects = [fallback];
+            }
+            for (const r of rects) {
+              const mark = document.createElement('div');
+              mark.className = pin.active ? 'k-text-rect active' : 'k-text-rect';
+              mark.style.left = r.left + 'px';
+              mark.style.top = r.top + 'px';
+              mark.style.width = r.width + 'px';
+              mark.style.height = r.height + 'px';
+              shadow.appendChild(mark);
+            }
+            const first = rects[0];
+            const badge = document.createElement('div');
+            badge.className = pin.active ? 'k-badge text active' : 'k-badge text';
+            badge.textContent = String(target.label);
+            badge.style.left = Math.max(4, first.left - 10) + 'px';
+            badge.style.top = Math.max(4, first.top - 12) + 'px';
+            shadow.appendChild(badge);
+          } else {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) continue;
+            const box = document.createElement('div');
+            box.className = pin.active ? 'k-pin-box active' : 'k-pin-box';
+            box.style.left = r.left + 'px';
+            box.style.top = r.top + 'px';
+            box.style.width = r.width + 'px';
+            box.style.height = r.height + 'px';
+            shadow.appendChild(box);
+
+            const badge = document.createElement('div');
+            badge.className = pin.active ? 'k-badge active' : 'k-badge';
+            badge.textContent = String(target.label);
+            badge.style.left = Math.max(4, r.left - 10) + 'px';
+            badge.style.top = Math.max(4, r.top - 10) + 'px';
+            shadow.appendChild(badge);
           }
-          for (const r of rects) {
-            const mark = document.createElement('div');
-            mark.className = pin.active ? 'k-text-rect active' : 'k-text-rect';
-            mark.style.left = r.left + 'px';
-            mark.style.top = r.top + 'px';
-            mark.style.width = r.width + 'px';
-            mark.style.height = r.height + 'px';
-            shadow.appendChild(mark);
-          }
-          const first = rects[0];
-          const badge = document.createElement('div');
-          badge.className = pin.active ? 'k-badge text active' : 'k-badge text';
-          badge.textContent = String(target.label);
-          badge.style.left = Math.max(4, first.left - 10) + 'px';
-          badge.style.top = Math.max(4, first.top - 12) + 'px';
-          shadow.appendChild(badge);
-        } else {
-          const r = el.getBoundingClientRect();
-          if (r.width === 0 && r.height === 0) continue;
+        }
+      }
+    }
+
+    if (hasHover) {
+      const el = resolveElement(currentHover.selector);
+      if (el && el.isConnected) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
           const box = document.createElement('div');
-          box.className = pin.active ? 'k-pin-box active' : 'k-pin-box';
+          box.className = 'k-hover-box';
           box.style.left = r.left + 'px';
           box.style.top = r.top + 'px';
           box.style.width = r.width + 'px';
           box.style.height = r.height + 'px';
           shadow.appendChild(box);
 
-          const badge = document.createElement('div');
-          badge.className = pin.active ? 'k-badge active' : 'k-badge';
-          badge.textContent = String(target.label);
-          badge.style.left = Math.max(4, r.left - 10) + 'px';
-          badge.style.top = Math.max(4, r.top - 10) + 'px';
-          shadow.appendChild(badge);
+          const pill = document.createElement('div');
+          pill.className = 'k-hover-pill';
+
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'k-hover-label';
+          labelSpan.textContent = String(currentHover.label || 'element');
+          pill.appendChild(labelSpan);
+
+          if (currentHover.sizeText) {
+            const sizeSpan = document.createElement('span');
+            sizeSpan.className = 'k-hover-size';
+            sizeSpan.textContent = String(currentHover.sizeText);
+            pill.appendChild(sizeSpan);
+          }
+
+          if (currentHover.sourceLabel) {
+            const srcSpan = document.createElement('span');
+            srcSpan.className = 'k-hover-src';
+            srcSpan.textContent = String(currentHover.sourceLabel);
+            pill.appendChild(srcSpan);
+          }
+
+          const top = r.top >= 28 ? r.top - 26 : Math.min(window.innerHeight - 26, r.bottom + 6);
+          const left = Math.max(4, Math.min(r.left, window.innerWidth - 180));
+          pill.style.left = left + 'px';
+          pill.style.top = Math.max(4, top) + 'px';
+          shadow.appendChild(pill);
         }
       }
     }
   }
 
+  function setTheme(theme) {
+    if (theme && typeof theme === 'object') {
+      currentTheme = theme;
+    }
+    syncSelectionStyle();
+    if ((currentPins && currentPins.length > 0) || currentHover) {
+      paintOverlay();
+    }
+  }
+
   function renderPins(pins) {
     currentPins = Array.isArray(pins) ? pins : [];
-    paintPins();
+    paintOverlay();
+  }
+
+  function setHover(hover) {
+    currentHover = hover && hover.selector ? hover : null;
+    paintOverlay();
   }
 
   function scrollToTarget(selector) {
@@ -532,7 +758,7 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     try {
       sel.removeAllRanges();
     } catch {
-      // Best-effort clear so the amber pin overlay replaces the transient selection.
+      // Best-effort clear so the themed pin overlay replaces the transient selection.
     }
     return payload;
   }
@@ -569,8 +795,12 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
 
   function setTextMode(enabled) {
     const next = Boolean(enabled);
-    if (next === textModeActive) return;
+    if (next === textModeActive) {
+      syncSelectionStyle();
+      return;
+    }
     textModeActive = next;
+    syncSelectionStyle();
     if (textTimer !== null) {
       clearTimeout(textTimer);
       textTimer = null;
@@ -585,9 +815,12 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
   }
 
   window.__kleronAnnotations = {
-    __version: 1,
+    __version: 2,
     extractDomNode,
+    extractHoverInfo,
+    setTheme,
     renderPins,
+    setHover,
     scrollToTarget,
     captureSelection,
     setTextMode
@@ -615,6 +848,8 @@ function normalizeTextCapture(
 export class BrowserAnnotationController {
   private readonly modes = new Map<string, BrowserAnnotateMode>()
   private readonly textUnsubscribers = new Map<string, () => void>()
+  private readonly themes = new Map<string, AnnotationOverlayTheme>()
+  private readonly hoverSeq = new Map<string, number>()
 
   constructor(
     private readonly manager: PreviewSessionManager,
@@ -626,13 +861,30 @@ export class BrowserAnnotationController {
     return this.modes.get(sessionId) ?? 'off'
   }
 
-  async setMode(sessionId: string, mode: BrowserAnnotateMode): Promise<void> {
+  async setMode(
+    sessionId: string,
+    mode: BrowserAnnotateMode,
+    theme?: AnnotationOverlayTheme
+  ): Promise<void> {
+    if (theme) this.themes.set(sessionId, theme)
+    const effectiveTheme = theme ?? this.themes.get(sessionId)
     const prev = this.getMode(sessionId)
-    if (prev === mode) return
+    if (prev === mode) {
+      if (mode === 'dom' && effectiveTheme) {
+        await this.picker.updateHighlightTheme(sessionId, effectiveTheme.primaryRgb)
+      }
+      if (effectiveTheme) {
+        await this.pushThemeIfReady(sessionId, effectiveTheme)
+      }
+      return
+    }
 
     // Tear down the prior mode cleanly before activating the next.
-    if (prev === 'dom' && this.picker.isMultiPicking(sessionId)) {
-      await this.picker.exitPicker(sessionId)
+    if (prev === 'dom') {
+      await this.clearHover(sessionId)
+      if (this.picker.isMultiPicking(sessionId)) {
+        await this.picker.exitPicker(sessionId)
+      }
     }
     if (prev === 'text') {
       await this.disableTextMode(sessionId)
@@ -645,8 +897,14 @@ export class BrowserAnnotationController {
     }
 
     if (mode === 'dom') {
-      await this.picker.enterPicker(sessionId, { multi: true })
+      await this.picker.enterPicker(sessionId, {
+        multi: true,
+        ...(effectiveTheme ? { highlightRgb: effectiveTheme.primaryRgb } : {})
+      })
       this.modes.set(sessionId, 'dom')
+      if (effectiveTheme) {
+        await this.pushThemeIfReady(sessionId, effectiveTheme)
+      }
       this.sink.onModeChanged({ sessionId, mode: 'dom' })
       return
     }
@@ -668,8 +926,11 @@ export class BrowserAnnotationController {
         this.handleTextBindingPayload(sessionId, p.payload)
       })
       await this.ensureHelperInstalled(sessionId)
+      const themeExpr = effectiveTheme
+        ? `window.__kleronAnnotations.setTheme(${JSON.stringify(effectiveTheme)}); `
+        : ''
       await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
-        expression: 'window.__kleronAnnotations.setTextMode(true)',
+        expression: `${themeExpr}window.__kleronAnnotations.setTextMode(true)`,
         returnByValue: true
       })
       this.textUnsubscribers.set(sessionId, unsubscribe)
@@ -689,9 +950,84 @@ export class BrowserAnnotationController {
     }
   }
 
+  async handleMultiDomHover(sessionId: string, backendNodeId: number): Promise<void> {
+    if (this.getMode(sessionId) !== 'dom') return
+    const session = this.manager.get(sessionId)
+    if (!session || session.status !== 'ready' || !session.debuggerAttached) return
+
+    const seq = (this.hoverSeq.get(sessionId) ?? 0) + 1
+    this.hoverSeq.set(sessionId, seq)
+
+    let objectId: string | undefined
+    try {
+      await this.manager.enableDomain(sessionId, 'DOM', ANNOTATE_OWNER)
+      await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
+      await this.ensureHelperInstalled(sessionId)
+      if (this.hoverSeq.get(sessionId) !== seq || this.getMode(sessionId) !== 'dom') return
+
+      const resolved = await this.manager.sendCommand<DomResolveNodeResult>(
+        sessionId,
+        'DOM.resolveNode',
+        { backendNodeId }
+      )
+      objectId = resolved.object?.objectId
+      if (!objectId || this.hoverSeq.get(sessionId) !== seq || this.getMode(sessionId) !== 'dom') {
+        return
+      }
+
+      const evalRes = await this.manager.sendCommand<RuntimeEvaluateResult<RawHoverExtract | null>>(
+        sessionId,
+        'Runtime.callFunctionOn',
+        {
+          objectId,
+          functionDeclaration:
+            'function() { return window.__kleronAnnotations.extractHoverInfo(this); }',
+          returnByValue: true
+        }
+      )
+      if (this.hoverSeq.get(sessionId) !== seq || this.getMode(sessionId) !== 'dom') return
+      const raw = evalRes.result?.value
+      if (!raw || !raw.selector) {
+        await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
+          expression: 'window.__kleronAnnotations.setHover(null)',
+          returnByValue: true
+        })
+        return
+      }
+
+      const parsed = parseAndNormalizeSourceBinding(raw.rawSource, session.projectRoot)
+      const sourceLabel = parsed
+        ? `${parsed.file.split('/').pop() ?? parsed.file}:${parsed.line}`
+        : undefined
+      const hoverPayload = {
+        selector: raw.selector,
+        label: raw.label,
+        sizeText: `${raw.width}×${raw.height}`,
+        ...(sourceLabel ? { sourceLabel } : {})
+      }
+      await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
+        expression: `window.__kleronAnnotations.setHover(${JSON.stringify(hoverPayload)})`,
+        returnByValue: true
+      })
+    } catch {
+      // Hover pill updates are best-effort; transient detached nodes are skipped.
+    } finally {
+      if (objectId) {
+        await this.manager
+          .sendCommand(sessionId, 'Runtime.releaseObject', { objectId })
+          .catch(() => {
+            // Best-effort remote handle release; node or session may already be gone.
+          })
+      }
+    }
+  }
+
   async handleMultiDomPick(sessionId: string, backendNodeId: number): Promise<void> {
     const session = this.manager.get(sessionId)
     if (!session) return
+
+    // Invalidate any in-flight hover so it never lands on top of a pick.
+    this.hoverSeq.set(sessionId, (this.hoverSeq.get(sessionId) ?? 0) + 1)
 
     let objectId: string | undefined
     try {
@@ -790,14 +1126,33 @@ export class BrowserAnnotationController {
     return normalizeTextCapture(raw, session.projectRoot)
   }
 
-  async syncPins(sessionId: string, pins: AnnotationOverlayPin[]): Promise<void> {
+  async syncPins(
+    sessionId: string,
+    pins: AnnotationOverlayPin[],
+    theme?: AnnotationOverlayTheme
+  ): Promise<void> {
+    const prevTheme = this.themes.get(sessionId)
+    if (theme) this.themes.set(sessionId, theme)
+    const effectiveTheme = theme ?? prevTheme
+
+    if (
+      theme &&
+      this.getMode(sessionId) === 'dom' &&
+      !sameRgb(prevTheme?.primaryRgb, theme.primaryRgb)
+    ) {
+      await this.picker.updateHighlightTheme(sessionId, theme.primaryRgb)
+    }
+
     const session = this.manager.get(sessionId)
     if (!session || session.status !== 'ready' || !session.debuggerAttached) return
 
     await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
     await this.ensureHelperInstalled(sessionId)
+    const themeExpr = effectiveTheme
+      ? `window.__kleronAnnotations.setTheme(${JSON.stringify(effectiveTheme)}); `
+      : ''
     await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
-      expression: `window.__kleronAnnotations.renderPins(${JSON.stringify(pins)})`,
+      expression: `${themeExpr}window.__kleronAnnotations.renderPins(${JSON.stringify(pins)})`,
       returnByValue: true
     })
   }
@@ -819,6 +1174,7 @@ export class BrowserAnnotationController {
   }
 
   forget(sessionId: string): void {
+    this.hoverSeq.delete(sessionId)
     const unsub = this.textUnsubscribers.get(sessionId)
     if (unsub) {
       this.textUnsubscribers.delete(sessionId)
@@ -834,6 +1190,33 @@ export class BrowserAnnotationController {
       this.sink.onModeChanged({ sessionId, mode: 'off' })
     } else {
       this.modes.delete(sessionId)
+    }
+  }
+
+  private async pushThemeIfReady(sessionId: string, theme: AnnotationOverlayTheme): Promise<void> {
+    const session = this.manager.get(sessionId)
+    if (!session || session.status !== 'ready' || !session.debuggerAttached) return
+    try {
+      await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
+      await this.ensureHelperInstalled(sessionId)
+      await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
+        expression: `window.__kleronAnnotations.setTheme(${JSON.stringify(theme)})`,
+        returnByValue: true
+      })
+    } catch {
+      // Session may be navigating or detached while updating overlay theme.
+    }
+  }
+
+  private async clearHover(sessionId: string): Promise<void> {
+    this.hoverSeq.set(sessionId, (this.hoverSeq.get(sessionId) ?? 0) + 1)
+    try {
+      await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
+        expression: 'window.__kleronAnnotations && window.__kleronAnnotations.setHover(null)',
+        returnByValue: true
+      })
+    } catch {
+      // Session may already be navigated, crashed, or detached.
     }
   }
 

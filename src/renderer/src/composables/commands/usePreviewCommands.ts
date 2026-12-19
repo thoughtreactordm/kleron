@@ -10,7 +10,10 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { resolvePreviewRoot } from '../usePreviewRoot'
 import { useInsightsHost } from '../useInsightsHost'
 import { useProjectLifecycle } from '../useProjectLifecycle'
+import { currentTheme } from '../useThemeSync'
 import { notifyError } from '@renderer/utils/notifyError'
+import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
+import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { PreviewSession } from '@shared/preview/preview'
 
@@ -82,7 +85,10 @@ export function usePreviewCommands(): void {
       window as unknown as {
         kleron?: {
           preview?: {
-            setAnnotateMode?: (sessionId: string, req: { mode: typeof nextMode }) => Promise<void>
+            setAnnotateMode?: (
+              sessionId: string,
+              req: { mode: typeof nextMode; theme?: AnnotationOverlayTheme }
+            ) => Promise<void>
           }
         }
       }
@@ -95,7 +101,10 @@ export function usePreviewCommands(): void {
       return
     }
     try {
-      await bridge.setAnnotateMode(session.id, { mode: nextMode })
+      await bridge.setAnnotateMode(session.id, {
+        mode: nextMode,
+        theme: buildAnnotationOverlayTheme(currentTheme.value)
+      })
       reviewTrayStore.setAnnotateModeState(nextMode)
     } catch (err) {
       reviewTrayStore.setAnnotateModeState('off')

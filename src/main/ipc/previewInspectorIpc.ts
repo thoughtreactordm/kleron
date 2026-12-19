@@ -158,12 +158,22 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   let annotations: BrowserAnnotationController | null = null
 
+  const annotateHover = throttleProgress(
+    (payload: { sessionId: string; backendNodeId: number }) => {
+      void annotations?.handleMultiDomHover(payload.sessionId, payload.backendNodeId)
+    },
+    { intervalMs: BATCH_WINDOW_MS, trailing: true }
+  )
+
   // Push-event sink: the picker controller calls these when Overlay events
   // fire; single-pick events forward to `preview:picker:pick` while multi-pick
   // events flow to `BrowserAnnotationController` (keeping WS-C single-pick
   // ContextCard creation cleanly separated from WS66-4 Annotate Mode).
   const sink: PickerEventSink = {
     onHover(payload) {
+      if (annotations?.getMode(payload.sessionId) === 'dom') {
+        annotateHover.push(payload)
+      }
       const window = getMainWindow()
       if (!window || window.isDestroyed()) return
       // The picker controller only carries a backendNodeId today; the
@@ -385,7 +395,7 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         ANNOTATION_CHANNELS.SET_MODE,
         envelope,
         async (sessionId, req) => {
-          await annotations.setMode(sessionId, req.mode)
+          await annotations.setMode(sessionId, req.mode, req.theme)
         }
       )
   )
@@ -412,7 +422,7 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         ANNOTATION_CHANNELS.SYNC_PINS,
         envelope,
         async (sessionId, req) => {
-          await annotations.syncPins(sessionId, req.pins)
+          await annotations.syncPins(sessionId, req.pins, req.theme)
         }
       )
   )
