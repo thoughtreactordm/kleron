@@ -26,7 +26,8 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     nativeInteractionTools: false,
     mcp: 'streamable-http',
     planFlow: 'emulated',
-    multiTurn: 'resume-exec',
+    // App Server keeps one process and thread per chat; exec re-spawns with `resume`.
+    multiTurn: codexTransport() === 'app-server' ? 'stream-session' : 'resume-exec',
     // App Server answers native approvals, so Default (ask before leaving the sandbox) is real there.
     permissionModes:
       codexTransport() === 'app-server' ? ['default', 'auto', 'plan'] : ['auto', 'plan'],

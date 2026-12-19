@@ -581,6 +581,9 @@ export function usesStreamSession(
   // kickoff()'s one-shot terminal spawn — see @shared/adapters.
   if (hasNoCliTransport(agent.brand)) return true
   const adapter = adapterOf(agent)
+  // Codex on App Server has no one-shot fallback, so `chat.codexMultiTurn` no longer applies to it.
+  if (adapter?.brand === 'openai' && adapter.capabilities.multiTurn === 'stream-session')
+    return true
   return adapter?.capabilities.multiTurn === 'resume-exec' && !!settings.get('chat.codexMultiTurn')
 }
 

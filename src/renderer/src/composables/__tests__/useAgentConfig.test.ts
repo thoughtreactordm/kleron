@@ -116,6 +116,19 @@ describe('usesStreamSession', () => {
     expect(usesStreamSession(codex, settingsWith())).toBe(false)
   })
 
+  it('always runs Codex on App Server as a session, whatever chat.codexMultiTurn says', () => {
+    const base = adapterOf(agent({ brand: 'openai' }))!
+    const appServer = {
+      ...base,
+      capabilities: { ...base.capabilities, multiTurn: 'stream-session' as const }
+    }
+    expect(usesStreamSession(agent({ brand: 'openai', adapter: appServer }), settingsWith())).toBe(
+      true
+    )
+    // Claude's stream-session adapter still follows its own switch.
+    expect(usesStreamSession(agent({ brand: 'claude' }), settingsWith())).toBe(false)
+  })
+
   it('builds the provisional Antigravity agent like a discovered one', () => {
     setActivePinia(createPinia())
     expect(useAgentConfig().getAgentById('antigravity:m-1')).toMatchObject({
