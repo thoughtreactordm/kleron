@@ -421,11 +421,17 @@ import InsightsDetailPane from './InsightsDetailPane.vue'
 import InsightsSearch from './InsightsSearch.vue'
 import { a11yFindingToContextCard, a11yFindingsBatchToContextCard } from './insightFormat'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
-import { useBrowserReviewTrayHook } from '@renderer/composables/useBrowserReviewTrayHook'
+import { useSpaceGrid } from '@renderer/composables/spaceGrids'
+import {
+  a11yDraftId,
+  useBrowserReviewTrayHook
+} from '@renderer/composables/useBrowserReviewTrayHook'
+import { useBrowserReviewDispatch } from '@renderer/composables/useBrowserReviewDispatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   A11Y_IMPACTS,
@@ -447,11 +453,15 @@ const props = withDefaults(
 )
 
 const feedStore = useInsightsFeedStore()
+const reviewTrayStore = useBrowserReviewTrayStore()
 const contextCardsStore = useContextCardsStore()
 const layoutStore = useLayoutStore()
 const editorPanel = useEditorPanel()
 const { previewRoot } = usePreviewRoot()
-const reviewTray = useBrowserReviewTrayHook()
+const spaceGrid = useSpaceGrid()
+const reviewSpaceId = computed(() => spaceGrid?.spaceId ?? null)
+const reviewTray = useBrowserReviewTrayHook(reviewSpaceId)
+const { sendReviewTrayToChat } = useBrowserReviewDispatch()
 
 const auditResult = computed(() => feedStore.a11yResult)
 const filteredFindings = computed(() => feedStore.a11yFilteredFindings)
@@ -593,12 +603,8 @@ function sendVisibleToChat(): void {
   )
 }
 
-function draftId(finding: A11yFinding): string {
-  return `a11y:${finding.ruleId}:${finding.selector}`
-}
-
 function isInTray(finding: A11yFinding): boolean {
-  return reviewTray.hasItem(draftId(finding))
+  return reviewTray.hasItem(a11yDraftId(finding))
 }
 
 function addToReviewTray(finding: A11yFinding): void {
@@ -612,25 +618,21 @@ function addToReviewTray(finding: A11yFinding): void {
 const reviewTrayMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
-      label: 'Send tray findings to Chat',
-      icon: 'i-lucide-pin',
+      label: 'Open Review Tray',
+      icon: 'i-lucide-panel-right-open',
       onSelect: () => {
-        const queued = reviewTray.items.value
-        if (queued.length === 0) return
-        const synthetic: A11yFinding[] = queued.map((item) => ({
-          id: item.id,
-          ruleId: item.a11y?.ruleId ?? 'a11y',
-          impact: item.a11y?.impact ?? 'moderate',
-          category: 'other',
-          summary: item.a11y?.summary ?? item.note,
-          selector: item.selector,
-          snippet: item.htmlSnippet,
-          ...(item.sourceBinding ? { sourceBinding: item.sourceBinding } : {}),
-          ...(item.a11y?.helpUrl ? { helpUrl: item.a11y.helpUrl } : {})
-        }))
-        contextCardsStore.add(
-          a11yFindingsBatchToContextCard(synthetic, auditResult.value?.url ?? props.pageUrl)
-        )
+        reviewTrayStore.setTrayOpen(true, reviewSpaceId.value)
+        layoutStore.ensurePanel('preview')
+      }
+    },
+    {
+      label: 'Send tray findings to Chat',
+      icon: 'i-lucide-send',
+      onSelect: () => {
+        void sendReviewTrayToChat({
+          spaceId: reviewSpaceId.value,
+          pageUrl: auditResult.value?.url ?? props.pageUrl
+        })
       }
     },
     {

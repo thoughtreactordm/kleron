@@ -1,15 +1,20 @@
 // =============================================================================
-// Browser Review Tray Handoff Hook (WS66-3 → WS66-4 seam)
+// Browser Review Tray Handoff Hook (WS66-3 → WS66-4 unified seam)
 // =============================================================================
-// Holds queued Review Tray annotation drafts until the WS66-4 Review Tray
-// registers its handler via `registerBrowserReviewTrayHandler()`. Any items
-// added beforehand are retained locally (and drained upon registration) so
-// Accessibility findings can be added to the Review Tray today without
-// coupling to WS66-4 internals.
+// Backed directly by `useBrowserReviewTrayStore` when no custom handler is
+// registered, so Accessibility findings appear inside the Review Tray with
+// live deduplication, "In Tray" badges, and full structured dispatch. If a
+// caller explicitly registers an external handler (e.g. unit tests), the
+// legacy queue + drain path stays supported.
 // =============================================================================
 
-import { computed, ref, type ComputedRef } from 'vue'
+import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import type { A11yFinding, A11yImpact, A11ySourceBinding } from '@shared/preview/insights'
+import type {
+  BrowserAnnotationDomNode,
+  BrowserAnnotationDomNodesItem
+} from '@shared/preview/annotations'
+import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 
 export interface BrowserReviewTrayDraft {
   id: string
@@ -45,6 +50,58 @@ export function registerBrowserReviewTrayHandler(handler: BrowserReviewTrayHandl
   }
 }
 
+export function a11yDraftId(finding: Pick<A11yFinding, 'ruleId' | 'selector'>): string {
+  return `a11y:${finding.ruleId}:${finding.selector}`
+}
+
+function inferTagFromSelector(selector: string): string {
+  const segment = selector.split('>>>').pop()?.split('>').pop()?.trim() ?? ''
+  const match = /^[a-zA-Z][a-zA-Z0-9-]*/.exec(segment)
+  return match ? match[0].toLowerCase() : 'element'
+}
+
+export function draftToDomNode(draft: BrowserReviewTrayDraft): BrowserAnnotationDomNode {
+  return {
+    selector: draft.selector,
+    tag: inferTagFromSelector(draft.selector),
+    rect: draft.rect
+      ? {
+          x: draft.rect.x,
+          y: draft.rect.y,
+          w: draft.rect.width,
+          h: draft.rect.height
+        }
+      : { x: 0, y: 0, w: 0, h: 0 },
+    htmlSnippet: draft.htmlSnippet,
+    ...(draft.sourceBinding ? { sourceBinding: { ...draft.sourceBinding } } : {})
+  }
+}
+
+function domItemToDraft(item: BrowserAnnotationDomNodesItem): BrowserReviewTrayDraft {
+  const firstNode = item.nodes[0]
+  return {
+    id: item.id,
+    kind: 'dom-nodes',
+    selector: firstNode?.selector ?? '',
+    ...(firstNode
+      ? {
+          rect: {
+            x: firstNode.rect.x,
+            y: firstNode.rect.y,
+            width: firstNode.rect.w,
+            height: firstNode.rect.h
+          }
+        }
+      : {}),
+    htmlSnippet: firstNode?.htmlSnippet ?? '',
+    ...(firstNode?.sourceBinding ? { sourceBinding: { ...firstNode.sourceBinding } } : {}),
+    note: item.note,
+    ...(item.pageUrl ? { pageUrl: item.pageUrl } : {}),
+    ...(item.a11y ? { a11y: { ...item.a11y } } : {}),
+    createdAt: item.createdAt
+  }
+}
+
 export function a11yFindingToReviewDraft(
   finding: A11yFinding,
   pageUrl?: string | null
@@ -57,7 +114,7 @@ export function a11yFindingToReviewDraft(
     .join('\n')
 
   return {
-    id: `a11y:${finding.ruleId}:${finding.selector}`,
+    id: a11yDraftId(finding),
     kind: 'dom-nodes',
     selector: finding.selector,
     ...(finding.rect ? { rect: { ...finding.rect } } : {}),
@@ -75,7 +132,7 @@ export function a11yFindingToReviewDraft(
   }
 }
 
-export function useBrowserReviewTrayHook(): {
+export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | null | undefined>): {
   items: ComputedRef<readonly BrowserReviewTrayDraft[]>
   addItem: (draft: BrowserReviewTrayDraft) => boolean
   hasItem: (id: string) => boolean
@@ -83,27 +140,54 @@ export function useBrowserReviewTrayHook(): {
   clearItems: () => void
   a11yFindingToReviewDraft: typeof a11yFindingToReviewDraft
 } {
-  const items = computed<readonly BrowserReviewTrayDraft[]>(() => queuedItems.value)
+  const resolveSpaceId = (): string | null | undefined =>
+    spaceId === undefined ? undefined : toValue(spaceId)
+
+  const items = computed<readonly BrowserReviewTrayDraft[]>(() => {
+    if (externalHandler) return queuedItems.value
+    const store = useBrowserReviewTrayStore()
+    return store
+      .itemsFor(resolveSpaceId())
+      .filter((i): i is BrowserAnnotationDomNodesItem => i.kind === 'dom-nodes')
+      .map(domItemToDraft)
+  })
+
   function addItem(draft: BrowserReviewTrayDraft): boolean {
     if (externalHandler) {
       externalHandler(draft)
       return true
     }
-    if (queuedItems.value.some((i) => i.id === draft.id)) return false
-    queuedItems.value = [...queuedItems.value, draft]
-    return true
+    const store = useBrowserReviewTrayStore()
+    const res = store.addDomNode(draftToDomNode(draft), {
+      id: draft.id,
+      note: draft.note,
+      pageUrl: draft.pageUrl,
+      a11y: draft.a11y,
+      createdAt: draft.createdAt,
+      spaceId: resolveSpaceId()
+    })
+    return res.added
   }
 
   function hasItem(id: string): boolean {
-    return queuedItems.value.some((i) => i.id === id)
+    if (externalHandler) return queuedItems.value.some((i) => i.id === id)
+    return useBrowserReviewTrayStore().hasItem(id, resolveSpaceId())
   }
 
   function removeItem(id: string): void {
-    queuedItems.value = queuedItems.value.filter((i) => i.id !== id)
+    if (externalHandler) {
+      queuedItems.value = queuedItems.value.filter((i) => i.id !== id)
+      return
+    }
+    useBrowserReviewTrayStore().removeItem(id, resolveSpaceId())
   }
 
   function clearItems(): void {
-    queuedItems.value = []
+    if (externalHandler) {
+      queuedItems.value = []
+      return
+    }
+    useBrowserReviewTrayStore().clear(resolveSpaceId())
   }
 
   return {
