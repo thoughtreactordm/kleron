@@ -12,6 +12,8 @@ import { buildAgentSpawnEnv } from '../../platform/environment'
 import { resolveSpawnTarget } from '../../platform/executable'
 import { settingsService } from '../../services/SettingsService'
 import { AppServerRpc } from './appServerRpc'
+import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
+import { codexHookOverride } from '@shared/adapters/codex'
 import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
 
 type Turn = {
@@ -76,9 +78,8 @@ export class CodexAppServerSession extends CodexExecSession {
 
   override async start(opts: Parameters<CodexExecSession['start']>[0]): Promise<string> {
     const id = opts.conversationId
-    // Exec's hook trust override has no proven App Server equivalent.
-    if (opts.toolGate || opts.permissionHandler)
-      throw new Error('Codex App Server cannot enforce this tool policy')
+    // Tool gates run through a trusted PreToolUse hook (`./hookTrust`). Codex has no handler route.
+    if (opts.permissionHandler) throw new Error('Codex App Server cannot route permission requests')
     if (this.starting.has(id)) throw new Error('Codex is already connecting')
     const current: Entry | undefined = this.sessions.get(id)
     if (current?.turn) throw new Error('Codex is still processing this conversation')
@@ -99,20 +100,49 @@ export class CodexAppServerSession extends CodexExecSession {
         const policy = sandbox
           ? codexChatSandboxArgs(true) // No writable Git roots outside a guarded turn.
           : ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"']
-        const args = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
+        const gate = entry.gateHook
+        const hook = gate && {
+          args: codexHookOverride(gate.invocation),
+          expected: {
+            command: gate.invocation.command('pretooluse-hook'),
+            matcher: gate.invocation.scope === 'tools' ? '*' : 'Bash'
+          }
+        }
+        let args = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
+        if (hook) args.push(...hook.args)
         if (token && args.some((arg) => arg.includes(token)))
           throw new Error('Unsafe workspace configuration')
-        const target = resolveSpawnTarget(this.command, args)
-        const child = spawn(target.command, target.args, {
-          cwd: entry.cwd,
-          env: { ...buildAgentSpawnEnv(), KLERON_MCP_TOKEN: undefined, ...entry.mcpEnv },
-          stdio: 'pipe'
-        })
-        entry.rpc = new AppServerRpc(child, () => {
+        if (hook) {
+          await verifyGateScript(gate.scriptPath)
+          // A throwaway server reads the hook's hash; the session's own starts with it trusted.
+          const probe = this.connect(entry, args, () => {})
+          try {
+            await probe.initialize()
+            const found = findKleronHook(
+              await probe.request('hooks/list', { cwds: [entry.cwd] }),
+              hook.expected
+            )
+            if (!found) throw new Error("Codex did not load Kleron's policy hook")
+            args = [...args, ...trustOverride(found)]
+          } finally {
+            probe.close()
+          }
+          if (start.signal.aborted || entry.dead) throw new Error('Codex connection cancelled')
+        }
+        entry.rpc = this.connect(entry, args, () => {
           if (this.sessions.get(id) === entry) this.stop(id)
         })
         await entry.rpc.initialize()
         if (entry.dead) throw new Error('Codex disconnected during initialization')
+        if (hook) {
+          // Fail closed: an untrusted hook is skipped, so every tool call would run ungated.
+          const listed = findKleronHook(
+            await entry.rpc.request('hooks/list', { cwds: [entry.cwd] }),
+            hook.expected
+          )
+          if (!listed?.trusted)
+            throw new Error("Codex would not trust Kleron's policy hook, so this chat can't start.")
+        }
         const account = watchAccount(entry.rpc, () => !!entry.dead)
         entry.rpc.onNotification = (method, params) => account(method, record(params))
         const codexModels = await discoverModels(entry.rpc).catch(() => {
@@ -215,6 +245,22 @@ export class CodexAppServerSession extends CodexExecSession {
     } finally {
       this.starting.delete(id)
     }
+  }
+
+  /** One App Server child for this session's cwd, credentials and gate. No listening port. */
+  private connect(entry: Entry, args: string[], disconnected: () => void): AppServerRpc {
+    const target = resolveSpawnTarget(this.command, args)
+    const child = spawn(target.command, target.args, {
+      cwd: entry.cwd,
+      env: {
+        ...buildAgentSpawnEnv(),
+        KLERON_MCP_TOKEN: undefined,
+        ...entry.mcpEnv,
+        ...entry.gateHook?.env
+      },
+      stdio: 'pipe'
+    })
+    return new AppServerRpc(child, disconnected)
   }
 
   private emit(

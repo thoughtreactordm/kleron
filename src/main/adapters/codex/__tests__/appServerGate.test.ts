@@ -1,0 +1,171 @@
+vi.mock('../../../kleron-tools/modeSteer', () => ({ sessionSteer: () => 'Advanced' }))
+import { EventEmitter } from 'events'
+import { PassThrough } from 'stream'
+import type { ChildProcessWithoutNullStreams } from 'child_process'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { CodexAppServerSession } from '../appServerSession'
+import { CODEX_SESSION_HOOK_KEY } from '../hookTrust'
+
+vi.mock('../account', () => ({ watchAccount: () => () => {} }))
+vi.mock('../telemetry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../telemetry')>()),
+  discoverModels: async () => [{ model: 'gpt-5.5', efforts: ['high'] }]
+}))
+const h = vi.hoisted(() => ({ spawn: vi.fn(), verify: vi.fn(), close: vi.fn() }))
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  spawn: h.spawn
+}))
+vi.mock('../hookTrust', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hookTrust')>()),
+  verifyGateScript: h.verify
+}))
+vi.mock('../../../services/SettingsService', () => ({ settingsService: { get: () => true } }))
+vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
+vi.mock('../../../services/StreamParserService', () => ({
+  streamParserService: { attach: vi.fn(), detach: vi.fn() }
+}))
+vi.mock('../../../services/delegate/shellGate', () => ({}))
+vi.mock('../../../services/gateHook', () => ({
+  openGateHook: async () => ({
+    args: ['--dangerously-bypass-hook-trust', '-c', 'hooks.PreToolUse=[]'],
+    env: { KLERON_SHELL_GATE_URL: 'http://gate', ELECTRON_RUN_AS_NODE: '1' },
+    invocation: { command: () => 'HOOK', hookDir: '/h', scope: 'tools' },
+    scriptPath: '/h/shell-gate.cjs',
+    close: h.close
+  })
+}))
+vi.mock('../../../platform/environment', () => ({ buildAgentSpawnEnv: () => ({}) }))
+vi.mock('../../../platform/executable', () => ({
+  resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
+}))
+vi.mock('../../../util/resolveCwd', () => ({ resolveAgentCwd: (cwd: string) => cwd }))
+vi.mock('../../../services/sessionMcp', () => ({
+  bindCliSessionMcp: async ({ conversationId: id }: { conversationId: string }) => ({
+    endpoint: { sessionToken: id },
+    args: ['-c', 'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"'],
+    env: { KLERON_MCP_TOKEN: 'secret-' + id }
+  }),
+  releaseSessionMcp: vi.fn()
+}))
+
+type Fake = { child: ChildProcessWithoutNullStreams; sent: Record<string, unknown>[] }
+function fake(): Fake {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: vi.fn(),
+    exitCode: null,
+    signalCode: null
+  }) as unknown as ChildProcessWithoutNullStreams
+  const sent: Record<string, unknown>[] = []
+  child.stdin.on('data', (data) => {
+    for (const line of data.toString().split('\n')) if (line) sent.push(JSON.parse(line))
+  })
+  return { child, sent }
+}
+
+const HASH = 'sha256:' + 'b'.repeat(64)
+const hook = (trustStatus: string, change: object = {}): object => ({
+  key: CODEX_SESSION_HOOK_KEY,
+  eventName: 'preToolUse',
+  handlerType: 'command',
+  command: 'HOOK',
+  matcher: '*',
+  enabled: true,
+  source: 'sessionFlags',
+  currentHash: HASH,
+  trustStatus,
+  ...change
+})
+const reply = (f: Fake, id: number, result: unknown): void => {
+  f.child.stdout.push(JSON.stringify({ id, result }) + '\n')
+}
+const listing = (...hooks: object[]): object => ({
+  data: [{ cwd: '/w', hooks, errors: [], warnings: [] }]
+})
+const opts = {
+  conversationId: 'c',
+  cwd: '/w',
+  projectRoot: '/w',
+  toolGate: { decide: () => ({ allow: true }) } as never
+}
+
+beforeEach(() => {
+  h.spawn.mockReset()
+  h.verify.mockReset()
+  h.close.mockReset()
+})
+
+it('trusts only the vetted gate hook, without the exec bypass flag, before any thread starts', async () => {
+  const session = new CodexAppServerSession()
+  const [probe, server] = [fake(), fake()]
+  h.spawn.mockReturnValueOnce(probe.child).mockReturnValueOnce(server.child)
+  const started = session.start(opts)
+  await vi.waitFor(() => expect(probe.sent).toMatchObject([{ method: 'initialize' }]))
+  const [, probeArgs, probeOptions] = h.spawn.mock.calls[0]
+  expect(probeArgs).not.toContain('--dangerously-bypass-hook-trust')
+  expect(probeArgs.join(' ')).toContain('hooks.PreToolUse=[{matcher="*"')
+  expect(probeArgs.join(' ')).not.toContain('hooks.state')
+  expect(probeOptions.env).toMatchObject({ KLERON_SHELL_GATE_URL: 'http://gate' })
+  expect(h.verify).toHaveBeenCalledWith('/h/shell-gate.cjs')
+  reply(probe, 1, { userAgent: 'fake' })
+  await vi.waitFor(() =>
+    expect(probe.sent[2]).toMatchObject({ method: 'hooks/list', params: { cwds: ['/w'] } })
+  )
+  reply(
+    probe,
+    2,
+    listing(hook('untrusted', { source: 'user', key: '/u:pre_tool_use:0:0' }), hook('untrusted'))
+  )
+  await vi.waitFor(() => expect(server.sent).toMatchObject([{ method: 'initialize' }]))
+  expect(probe.child.kill).toHaveBeenCalled()
+  const [, args] = h.spawn.mock.calls[1]
+  expect(args.at(-1)).toBe(`hooks.state={"${CODEX_SESSION_HOOK_KEY}"={trusted_hash="${HASH}"}}`)
+  expect(args.join(' ')).not.toContain('secret')
+  reply(server, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(server.sent[2]).toMatchObject({ method: 'hooks/list' }))
+  reply(server, 2, listing(hook('trusted')))
+  await vi.waitFor(() => expect(server.sent[3]).toMatchObject({ method: 'thread/start' }))
+  reply(server, 3, { thread: { id: 't' } })
+  await started
+  expect(session.getSessionId('c')).toBe('t')
+  session.stop('c')
+  await vi.waitFor(() => expect(h.close).toHaveBeenCalled())
+})
+
+it('fails closed when Codex lists a different hook or will not trust ours', async () => {
+  const session = new CodexAppServerSession()
+  const probe = fake()
+  h.spawn.mockReturnValueOnce(probe.child)
+  const foreign = session.start(opts)
+  await vi.waitFor(() => expect(probe.sent).toHaveLength(1))
+  reply(probe, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(probe.sent).toHaveLength(3))
+  reply(probe, 2, listing(hook('untrusted', { command: 'SOMEONE ELSE' })))
+  await expect(foreign).rejects.toThrow('policy hook')
+  expect(h.spawn).toHaveBeenCalledTimes(1)
+
+  const [again, server] = [fake(), fake()]
+  h.spawn.mockReturnValueOnce(again.child).mockReturnValueOnce(server.child)
+  const untrusted = session.start({ ...opts, conversationId: 'd' })
+  await vi.waitFor(() => expect(again.sent).toHaveLength(1))
+  reply(again, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(again.sent).toHaveLength(3))
+  reply(again, 2, listing(hook('untrusted')))
+  await vi.waitFor(() => expect(server.sent).toHaveLength(1))
+  reply(server, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(server.sent).toHaveLength(3))
+  reply(server, 2, listing(hook('modified')))
+  await expect(untrusted).rejects.toThrow('trust')
+  expect(server.sent.some((m) => m.method === 'thread/start')).toBe(false)
+  expect(server.child.kill).toHaveBeenCalled()
+})
+
+it('refuses before spawning when the gate script is not protected', async () => {
+  const session = new CodexAppServerSession()
+  h.verify.mockRejectedValueOnce(new Error('not protected (permissions)'))
+  await expect(session.start(opts)).rejects.toThrow('not protected')
+  expect(h.spawn).not.toHaveBeenCalled()
+})

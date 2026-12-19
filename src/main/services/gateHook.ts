@@ -17,7 +17,12 @@ import { dirname, join } from 'path'
 import { placeWorkspaceFiles } from '../util/workspaceFiles'
 import { ulid } from 'ulid'
 import { getAdapter } from '../../shared/adapters'
-import type { AgentBrand, GateHookScope, GateHookWire } from '../../shared/adapters/types'
+import type {
+  AgentBrand,
+  GateHookScope,
+  GateHookWire,
+  ShellHookInvocation
+} from '../../shared/adapters/types'
 import type { GateHandler } from './KleronMcpService'
 import {
   SHELL_GATE_URL_ENV,
@@ -30,6 +35,10 @@ import type { ShellHookSpawn } from './delegate/cliRunner'
 
 /** A gate hook attached for one spawn (or one session's spawns). */
 export interface OpenGateHook extends ShellHookSpawn {
+  /** The hook as the brand's recipe saw it, for a transport that registers it itself (Codex App Server). */
+  invocation: ShellHookInvocation
+  /** The relay script every hook command runs. */
+  scriptPath: string
   close(): Promise<void>
 }
 
@@ -155,12 +164,16 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
     // Per run, not shared: a concurrent run rewriting a shared script could
     // let a hook read it half-written, and a crashed hook fails open.
     const scriptPath = join(hookDir, GATE_SCRIPT_NAME)
-    await fs.mkdir(hookDir, { recursive: true })
+    await fs.mkdir(hookDir, { recursive: true, mode: 0o700 })
     if (opts.sharedScript) await writeIfChanged(scriptPath, shellHookScriptSource())
-    else await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
+    else {
+      // Owner-only: a trusted hook is only as safe as the script it runs.
+      await fs.chmod(hookDir, 0o700)
+      await fs.writeFile(scriptPath, shellHookScriptSource(), { encoding: 'utf-8', mode: 0o600 })
+    }
     const command = (wire: GateHookWire): string =>
       shellHookCommand(process.execPath, scriptPath, wire)
-    const hook = { command, hookDir, scope: opts.scope }
+    const hook: ShellHookInvocation = { command, hookDir, scope: opts.scope }
     for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
       const file = join(hookDir, rel)
       await fs.mkdir(dirname(file), { recursive: true })
@@ -188,6 +201,8 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
     return {
       args: recipe.buildArgs?.(hook) ?? [],
       env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },
+      invocation: hook,
+      scriptPath,
       close
     }
   } catch (err) {

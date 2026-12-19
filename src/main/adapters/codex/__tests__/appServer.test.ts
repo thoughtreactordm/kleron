@@ -117,7 +117,9 @@ it('isolates workspace credentials, fails closed on gates and releases each chil
     cwd: '/workspace/' + id,
     projectRoot: '/workspace/' + id
   })
-  await expect(session.start({ ...opts('g'), toolGate: {} as never })).rejects.toThrow('policy')
+  await expect(
+    session.start({ ...opts('g'), permissionHandler: (() => {}) as never })
+  ).rejects.toThrow('permission requests')
   for (const { child } of children) h.spawn.mockReturnValueOnce(child)
   const starts = ['one', 'two'].map((id) => session.start(opts(id)))
   await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(2))
