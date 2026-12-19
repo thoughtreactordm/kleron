@@ -69,7 +69,7 @@ export interface CodexSessionEntry extends PerTurnSessionEntry {
 }
 
 export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
-  protected readonly logTag = 'CodexExecSession'
+  protected readonly logTag: string = 'CodexExecSession'
   // Codex's brand id predates the rename; it is persisted in settings and the
   // chat DB, so it stays `'openai'`.
   protected readonly brand = 'openai'
