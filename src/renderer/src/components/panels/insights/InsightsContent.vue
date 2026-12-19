@@ -99,6 +99,12 @@
         :active-session-id="activeSessionId"
         :active-tab-id="activeTabId"
       />
+      <AccessibilityTab
+        v-else-if="feedStore.activeTab === 'a11y'"
+        :active-session-id="activeSessionId"
+        :active-tab-id="activeTabId"
+        :page-url="activeTabUrl"
+      />
     </div>
   </div>
 </template>
@@ -119,6 +125,7 @@ import type { InsightsDockEdge } from '@shared/preview/insights'
 import ConsoleTab from './ConsoleTab.vue'
 import NetworkTab from './NetworkTab.vue'
 import StorageTab from './StorageTab.vue'
+import AccessibilityTab from './AccessibilityTab.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -156,6 +163,12 @@ const activeSession = computed(() => {
 
 const activeSessionId = computed(() => activeSession.value?.id ?? null)
 const activeTabId = computed(() => activeSession.value?.activeTabId ?? null)
+const activeTabUrl = computed(() => {
+  const session = activeSession.value
+  if (!session) return null
+  const tab = session.activeTabId ? session.tabs.find((t) => t.id === session.activeTabId) : null
+  return tab?.url ?? session.url ?? null
+})
 
 const readySessionId = computed(() => {
   const session = activeSession.value
@@ -189,7 +202,13 @@ const tabItems = computed<TabsItem[]>(() =>
         icon: 'i-lucide-globe',
         count: feedStore.networkEventCount
       },
-      { value: 'storage', label: 'Storage', icon: 'i-lucide-database', count: 0 }
+      { value: 'storage', label: 'Storage', icon: 'i-lucide-database', count: 0 },
+      {
+        value: 'a11y',
+        label: 'Accessibility',
+        icon: 'i-lucide-accessibility',
+        count: feedStore.a11yFindingCount
+      }
     ] as const
   ).map(({ count, ...tab }) => ({
     ...tab,

@@ -3459,7 +3459,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Which tab opens by default in Insights.',
     group: 'preview',
     agentAccess: 'write-gated',
-    enum: ['console', 'network', 'storage']
+    enum: ['console', 'network', 'storage', 'a11y']
   },
 
   // ── Widgets ────────────────────────────────────────────────────────────────

@@ -925,7 +925,7 @@ export interface SettingsSchema {
 
   // Insights
   /** Which tab opens by default in the Insights panel */
-  'insights.defaultTab': 'console' | 'network' | 'storage'
+  'insights.defaultTab': 'console' | 'network' | 'storage' | 'a11y'
 
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */

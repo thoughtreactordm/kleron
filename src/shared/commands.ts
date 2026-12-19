@@ -241,6 +241,7 @@ export function commandPanelId(commandId: string): string | null {
   if (
     commandId === 'browser:toggle-docked-insights' ||
     commandId === 'browser:undock-insights' ||
+    commandId === 'browser:run-a11y-audit' ||
     commandId.startsWith('insights:')
   ) {
     return 'insights'
@@ -392,6 +393,18 @@ const BROWSER_SEEDS: CommandSeed[] = [
     aliases: ['Preview: Undock Insights', 'Insights: Undock to Panel'],
     category: 'Browser',
     icon: 'i-lucide-external-link'
+  },
+  {
+    id: 'browser:run-a11y-audit',
+    label: 'Browser: Run Accessibility Audit',
+    aliases: [
+      'Run Accessibility Audit',
+      'Accessibility Audit',
+      'Preview: Run Accessibility Audit',
+      'A11y Audit'
+    ],
+    category: 'Browser',
+    icon: 'i-lucide-accessibility'
   },
   {
     id: 'preview:start',
@@ -901,6 +914,13 @@ const INSIGHTS_SEEDS: CommandSeed[] = [
     label: 'Insights: Show Storage',
     category: 'Panels',
     icon: 'i-lucide-database'
+  },
+  {
+    id: 'insights:show-a11y',
+    label: 'Insights: Show Accessibility',
+    aliases: ['Insights: Accessibility', 'Show Accessibility Audit'],
+    category: 'Panels',
+    icon: 'i-lucide-accessibility'
   },
   {
     id: 'insights:clear-tab',

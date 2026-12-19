@@ -75,6 +75,7 @@ export function usePanelCommands(): void {
   registerAction('insights:show-console', () => showInsightsTab('console'))
   registerAction('insights:show-network', () => showInsightsTab('network'))
   registerAction('insights:show-storage', () => showInsightsTab('storage'))
+  registerAction('insights:show-a11y', () => showInsightsTab('a11y'))
   registerAction('insights:clear-tab', () => feedStore.clearAll())
   registerAction('insights:refresh-storage', () => {
     showInsightsTab('storage')

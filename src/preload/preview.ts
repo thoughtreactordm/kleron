@@ -42,6 +42,8 @@ import {
 } from '../shared/preview/types'
 import {
   INSIGHTS_CHANNELS,
+  type A11yAuditResult,
+  type A11yHighlightRequest,
   type InsightsChannel,
   type InsightBatchItem
 } from '../shared/preview/insights'
@@ -125,9 +127,11 @@ export interface PreviewApi {
   // Raw escape hatch — payload contract owned by the caller
   raw<T = unknown>(sessionId: string, req: RawRequest): Promise<RawResponse<T>>
 
-  // Insights (WS-E)
+  // Insights (WS-E, BR5)
   insightsEnable(sessionId: string): Promise<void>
   insightsDisable(sessionId: string): Promise<void>
+  runA11yAudit(sessionId: string): Promise<A11yAuditResult>
+  highlightA11yTarget(sessionId: string, req: A11yHighlightRequest): Promise<void>
 
   // Push-event subscriptions — return unsubscribe
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
@@ -165,11 +169,19 @@ export const previewApi: PreviewApi = {
   raw: <T = unknown>(sessionId: string, req: RawRequest) =>
     request<RawRequest, RawResponse<T>>(PREVIEW_CHANNELS.RAW, sessionId, req),
 
-  // Insights (WS-E)
+  // Insights (WS-E, BR5)
   insightsEnable: (sessionId) =>
     request<Record<string, never>, void>(INSIGHTS_CHANNELS.ENABLE, sessionId, {}),
   insightsDisable: (sessionId) =>
     request<Record<string, never>, void>(INSIGHTS_CHANNELS.DISABLE, sessionId, {}),
+  runA11yAudit: (sessionId) =>
+    request<Record<string, never>, A11yAuditResult>(
+      INSIGHTS_CHANNELS.RUN_A11Y_AUDIT,
+      sessionId,
+      {}
+    ),
+  highlightA11yTarget: (sessionId, req) =>
+    request<A11yHighlightRequest, void>(INSIGHTS_CHANNELS.HIGHLIGHT_A11Y_TARGET, sessionId, req),
 
   onPickerHover: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_HOVER, cb),
   onPickerPick: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_PICK, cb),
