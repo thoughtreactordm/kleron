@@ -211,7 +211,7 @@ Codex's payload has no `mcp_server` field. MCP identity comes from the `mcp__<se
 
 **Resource finding.** Under `TasksMax=128`, Codex panicked spawning worker threads (`os error 11`). In that state one `apply_patch` deny ran with no hook call at all, and the file was written. Codex fails open when the hook process cannot start. The gate preflight cannot catch exhaustion that begins after start, so any per-agent cgroup cap (WS16 hardening card) must leave Codex generous task headroom.
 
-**Still open for the Policy gate:** Git protection with `chat.codexSandbox` on (writable git roots, S9 config guard) across start and resume; two concurrent gated chats in Electron with separate credentials and gate routes (unit-tested with fake children only); disconnect while an approval is pending; a real Familiar job and kanban card routed through App Server.
+**Still open for the Policy gate:** Git protection with `chat.codexSandbox` on (writable git roots, S9 config guard) across start and resume; two concurrent *gated* chats with separate gate routes (two concurrent ungated chats passed in Electron, see below; gated ones are unit-tested with fake children only); a real Familiar job and kanban card routed through App Server. Disconnect during a pending approval passed in Electron (below).
 
 #### WS61-10 · Electron trial on App Server · 2026-12-18
 
@@ -243,7 +243,11 @@ Codex's payload has no `mcp_server` field. MCP identity comes from the `mcp__<se
 | Deny | Codex reported "Rejected by user" to the model. The target file outside the workspace was not created. |
 | Allow once | The command ran outside the sandbox. The file was created, and the turn completed. |
 | Hint | After a hard reload (new bundle hash) the picker showed the Codex-specific Default hint, and the transcript survived the reload. |
+| Disconnect mid-approval | With the approval card up, the trial's `codex app-server` child was SIGKILLed. The card was withdrawn, the turn ended with "Codex disconnected. The outcome is uncertain", the command did not run, and the composer went idle. The next send spawned a new server, resumed the same thread (48 → 50 items) and opened with "The previous Codex turn did not complete". |
+| Two concurrent chats | Chat B (new) and chat A streamed slow replies at the same time (about 6 s overlap). Two `codex app-server` children, each with its own MCP token. B ran on a fresh thread (4 items) and A continued its own (52 items). Each transcript held only its own reply. |
+
+Note: the server's `-c sandbox_mode` and `approval_policy` stay at the Auto values. Default's sandbox comes from the per-turn `sandboxPolicy` and `approvalPolicy`, which the escalation checks above show Codex honours.
 
 **Resource note.** Chromium moves Electron's main process into its own `app-electron-<pid>.scope`, and agent CLIs spawned by main land there too, outside a `systemd-run` unit wrapped around the launch. The trial capped that scope with `systemctl --user set-property --runtime`. It is also why Kleron's own agents share `app-kleron-*.scope` (WS16 hardening card).
 
-**Not run:** Familiar and kanban ownership, two concurrent Codex chats, disconnect during approval, live Claude, Cursor, ACP and HTTP smokes, and real (non-mock) inference.
+**Not run:** Familiar and kanban ownership, Git protection (S9) under the sandbox across start and resume, live Claude, Cursor, ACP and HTTP smokes, and real (non-mock) inference.
