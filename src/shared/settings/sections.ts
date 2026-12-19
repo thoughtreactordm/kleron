@@ -226,11 +226,11 @@ export const SETTINGS_SECTIONS = [
   },
   {
     id: 'preview',
-    label: 'Preview',
+    label: 'Browser',
     icon: 'i-lucide-play',
     category: 'Workspace',
-    description: 'The preview dev server, its build configurations, and the Insights dev tools.',
-    keywords: 'insights dev server browser'
+    description: 'The Browser dev server, its build configurations, and the Insights dev tools.',
+    keywords: 'preview insights dev server browser'
   },
 
   // ── Projects ─────────────────────────────────────────────────────────────

@@ -39,7 +39,7 @@
       :description="
         feedStore.networkEventCount
           ? 'Try another search or status.'
-          : 'Requests the preview makes appear here.'
+          : 'Requests the Browser makes appear here.'
       "
     />
     <UTable
@@ -158,9 +158,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
-import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useInsightsFeedStore, type NetworkStatusFilter } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, NetworkDetail } from '@shared/preview/insights'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -176,9 +176,7 @@ import {
   shortPath
 } from './insightFormat'
 
-type StatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
-
-const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+const STATUS_FILTERS: { value: NetworkStatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: '2xx', label: '2xx' },
   { value: '3xx', label: '3xx' },
@@ -204,7 +202,10 @@ const columns: TableColumn<InsightEvent>[] = [
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
-const statusFilter = ref<StatusFilter>('all')
+const statusFilter = computed<NetworkStatusFilter>({
+  get: () => feedStore.networkStatusFilter,
+  set: (v) => feedStore.setNetworkStatusFilter(v)
+})
 
 // The header search, shared with Console through the store.
 const search = computed({

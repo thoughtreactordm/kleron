@@ -19,6 +19,12 @@ export type InsightCategory = 'error' | 'network' | 'console' | 'a11y'
 
 export type InsightSeverity = 'info' | 'warn' | 'error'
 
+/** Single source of truth for where Insights is mounted per space (BR2). */
+export type InsightsHostMode = 'closed' | 'docked' | 'panel'
+
+/** Edge inside the Browser panel where docked Insights attaches (BR2). */
+export type InsightsDockEdge = 'bottom' | 'right'
+
 // -----------------------------------------------------------------------------
 // Per-category detail payloads (discriminated by `category`)
 // -----------------------------------------------------------------------------

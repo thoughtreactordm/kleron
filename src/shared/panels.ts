@@ -206,9 +206,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'preview',
     featureKey: 'panels.enabled.preview',
     minTier: 'nimble',
-    title: 'Preview',
+    title: 'Browser',
     icon: 'i-lucide-monitor',
-    keywords: ['browser', 'web', 'app'],
+    keywords: ['preview', 'browser', 'web', 'app'],
     defaultSlot: 'right',
     minWidth: 280
   },

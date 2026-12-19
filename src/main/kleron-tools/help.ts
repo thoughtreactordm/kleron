@@ -66,12 +66,12 @@ const PANEL_DESCRIPTIONS: Record<string, string> = {
   editor:
     'CodeMirror 6 code editor with tabbed files, diff review mode, syntax highlighting, and LSP IntelliSense.',
   preview:
-    'Embedded live preview of your local dev server with viewport controls, screenshots, and optional agent control.',
+    'Embedded Browser for your local dev server with viewport controls, screenshots, docked Insights, and optional agent control.',
   media: 'Image, audio (with waveform), video, and PDF viewer.',
   artifact:
     'Interactive rendered artifacts (HTML, SVG, Mermaid, charts, code) published by agents into the project.',
   insights:
-    'Developer tools paired with Preview: console logs, network requests, and DOM/element inspection.',
+    'Developer tools paired with Browser (docked inside Browser or standalone): console logs, network requests, and storage inspection.',
   wellbeing: 'Configurable hydration, posture, get-up, and extended-usage break reminders.',
   settings:
     'Application, Chat, Agents, Models & Providers, Workspace, and Projects configuration screen.',
@@ -516,12 +516,13 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
   },
   {
     id: 'preview',
-    title: 'Live Preview, Insights & Artifacts',
+    title: 'Browser, Insights & Artifacts',
     summary:
-      'Embedded dev server preview, Insights console/network tools, optional agent preview control, and interactive Artifacts.',
+      'Embedded dev server Browser, docked or standalone Insights console/network/storage tools, optional agent control, and interactive Artifacts.',
     aliases: ['insights', 'artifacts', 'browser', 'dev-server'],
     keywords: [
       'preview',
+      'browser',
       'insights',
       'artifact',
       'screenshot',
@@ -534,9 +535,9 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     relatedTopics: ['panels', 'settings'],
     buildContent: () =>
       [
-        '- **Live Preview** (Nimble+, `panels.enabled.preview`): Runs and embeds your project’s dev server inside Kleron with zoom, viewport presets, element picker, and screenshots.',
-        '- **Insights** (Nimble+, `panels.enabled.insights`): Live console logs and network requests paired with Preview.',
-        '- **Agent Preview Control** (Advanced, `agents.preview.control`, manual Settings toggle): Lets agents navigate, take screenshots, inspect DOM snapshots, and read console/network logs (`kleron_preview_*`). Executing JS (`agents.preview.allowEvaluate`) and clicking/typing (`agents.preview.allowInput`) require separate manual opt-ins and per-session approval.',
+        '- **Browser** (Nimble+, `panels.enabled.preview`): Formerly Preview. Runs and embeds your project’s dev server inside Kleron with zoom, viewport presets, element picker, screenshots, and docked Insights.',
+        '- **Insights** (Nimble+, `panels.enabled.insights`): Live console logs, network requests, and storage paired with Browser — docked inside Browser by default (`browser.insightsDefaultDock`) or undockable to a standalone panel.',
+        '- **Agent Browser Control** (Advanced, `agents.preview.control`, manual Settings toggle): Lets agents navigate, take screenshots, inspect DOM snapshots, and read console/network logs (`kleron_preview_*`). Executing JS (`agents.preview.allowEvaluate`) and clicking/typing (`agents.preview.allowInput`) require separate manual opt-ins and per-session approval.',
         '- **Artifacts** (Lite+, `artifacts.enabled`): Rich interactive HTML, SVG, Mermaid, or code documents published by agents (`kleron_create_artifact`) into the project artifact store, constrained by `artifacts.networkAllowlist`.'
       ].join('\n')
   },

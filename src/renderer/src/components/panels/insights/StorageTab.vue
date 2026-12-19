@@ -62,7 +62,7 @@
       variant="subtle"
       icon="i-lucide-circle-alert"
       title="Could not read storage"
-      description="The preview session may have ended."
+      description="The Browser session may have ended."
       :actions="[{ label: 'Retry', color: 'error', variant: 'soft', onClick: () => loadEntries() }]"
       class="m-2 w-auto shrink-0"
     />
@@ -199,6 +199,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
+import { useInsightsFeedStore, type StorageType } from '@renderer/stores/insightsFeed'
 import type { TableColumn, TableRow } from '@nuxt/ui'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -217,7 +218,7 @@ const props = defineProps<{
   activeSessionId: string | null
 }>()
 
-type StorageType = 'localStorage' | 'sessionStorage'
+const feedStore = useInsightsFeedStore()
 
 const STORAGE_ITEMS: { label: string; value: StorageType }[] = [
   { label: 'Local', value: 'localStorage' },
@@ -230,11 +231,17 @@ const columns: TableColumn<StorageEntry>[] = [
   { id: 'size', header: 'Size', meta: { class: { th: 'w-20 text-end', td: 'w-20' } } }
 ]
 
-const storageType = ref<StorageType>('localStorage')
+const storageType = computed<StorageType>({
+  get: () => feedStore.storageType,
+  set: (v) => feedStore.setStorageType(v)
+})
 const entries = ref<StorageEntry[]>([])
 const loading = ref(false)
 const error = ref(false)
-const search = ref('')
+const search = computed({
+  get: () => feedStore.storageSearch,
+  set: (v: string) => feedStore.setStorageSearch(v)
+})
 const selectedKey = ref<string | null>(null)
 const editValue = ref('')
 
@@ -264,7 +271,7 @@ function reportFailure(title: string, err: unknown): void {
   notifyError({
     title,
     error: err,
-    description: 'The preview session may have ended. Reload the preview and try again.'
+    description: 'The Browser session may have ended. Reload the Browser and try again.'
   })
 }
 

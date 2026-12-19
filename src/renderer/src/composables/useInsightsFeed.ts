@@ -1,14 +1,14 @@
 // =============================================================================
-// Phase X — WS-E — useInsightsFeed composable
+// Phase X — WS-E — useInsightsFeed composable (ref-counted for BR2)
 // =============================================================================
 // Subscribes to `preview:insights:*` push events from the preload bridge and
 // routes them into `useInsightsFeedStore`. Manages CDP domain enable/disable
 // lifecycle tied to the active preview session.
 //
-// Mount this composable ONCE in the InsightsStrip component. It auto-disposes
-// subscriptions via `onScopeDispose`.
-//
-// Reference: WS-E — Insights Strip §IPC wiring
+// Ref-counted with a zero-delay release grace timer so swapping Insights
+// between docked inside Browser and standalone panel mode (or flipping dock
+// edge bottom <-> right) on the same session never disables CDP, never
+// duplicates batch listeners, and never wipes the feed.
 // =============================================================================
 
 import { watch, onScopeDispose, type Ref } from 'vue'
@@ -16,60 +16,137 @@ import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import type { InsightBatchItem } from '@shared/preview/insights'
 import { swallowTransient } from '@shared/errorStrategy'
 
-export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
-  const store = useInsightsFeedStore()
+let batchListenerRefs = 0
+let unsubBatchListener: (() => void) | null = null
+let pendingBatchUnsubTimer: ReturnType<typeof setTimeout> | null = null
 
-  const api = window.kleron?.preview
+const sessionRefCounts = new Map<string, number>()
+const activeSessionIds = new Set<string>()
+const pendingDisableTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function getPreviewApi(): NonNullable<Window['kleron']>['preview'] | undefined {
+  return window.kleron?.preview
+}
+
+function acquireBatchListener(): void {
+  if (pendingBatchUnsubTimer !== null) {
+    clearTimeout(pendingBatchUnsubTimer)
+    pendingBatchUnsubTimer = null
+  }
+  batchListenerRefs += 1
+  if (unsubBatchListener) return
+  const api = getPreviewApi()
+  if (!api) return
+  unsubBatchListener = api.onInsightBatch((items: InsightBatchItem[]) => {
+    useInsightsFeedStore().applyBatch(items)
+  })
+}
+
+function releaseBatchListener(): void {
+  batchListenerRefs = Math.max(0, batchListenerRefs - 1)
+  if (batchListenerRefs > 0) return
+  if (pendingBatchUnsubTimer !== null) clearTimeout(pendingBatchUnsubTimer)
+  pendingBatchUnsubTimer = setTimeout(() => {
+    pendingBatchUnsubTimer = null
+    if (batchListenerRefs > 0) return
+    unsubBatchListener?.()
+    unsubBatchListener = null
+  }, 0)
+}
+
+function acquireSession(sessionId: string, spaceId?: string | null): void {
+  const pendingTimer = pendingDisableTimers.get(sessionId)
+  if (pendingTimer !== undefined) {
+    clearTimeout(pendingTimer)
+    pendingDisableTimers.delete(sessionId)
+  }
+
+  const nextCount = (sessionRefCounts.get(sessionId) ?? 0) + 1
+  sessionRefCounts.set(sessionId, nextCount)
+
+  if (activeSessionIds.has(sessionId)) return
+
+  const api = getPreviewApi()
   if (!api) return
 
-  // -- Push-event subscriptions (always active while mounted) ----------------
-  // Main coalesces events and updates into one ordered batch; apply in order so
-  // each update lands after the event it patches.
-  const unsubBatch = api.onInsightBatch((items: InsightBatchItem[]) => store.applyBatch(items))
+  useInsightsFeedStore().syncSession(sessionId, spaceId)
+  activeSessionIds.add(sessionId)
 
-  // -- CDP domain enable/disable lifecycle -----------------------------------
-  // Enable insights CDP domains when a session becomes active; disable when
-  // the session changes or the component unmounts.
-  let enabledSessionId: string | null = null
+  void api.insightsEnable(sessionId).catch((err) => {
+    activeSessionIds.delete(sessionId)
+    console.error('[useInsightsFeed] Failed to enable insights for session:', sessionId, err)
+  })
+}
 
-  async function enableForSession(sessionId: string | null): Promise<void> {
-    // Disable the previous session's domains
-    if (enabledSessionId && enabledSessionId !== sessionId) {
-      try {
-        await api!.insightsDisable(enabledSessionId)
-      } catch {
-        // Session may already be gone — safe to ignore
-      }
-      enabledSessionId = null
+function releaseSession(sessionId: string): void {
+  const current = sessionRefCounts.get(sessionId) ?? 0
+  if (current <= 1) {
+    sessionRefCounts.delete(sessionId)
+    if (pendingDisableTimers.has(sessionId)) {
+      clearTimeout(pendingDisableTimers.get(sessionId)!)
     }
-
-    if (!sessionId) return
-
-    // Reset the feed for the new session
-    store.resetForSession(sessionId)
-
-    try {
-      await api!.insightsEnable(sessionId)
-      enabledSessionId = sessionId
-    } catch (err) {
-      console.error('[useInsightsFeed] Failed to enable insights for session:', sessionId, err)
-    }
+    const timer = setTimeout(() => {
+      pendingDisableTimers.delete(sessionId)
+      if (sessionRefCounts.has(sessionId)) return
+      if (!activeSessionIds.delete(sessionId)) return
+      const api = getPreviewApi()
+      if (!api) return
+      api.insightsDisable(sessionId).catch(swallowTransient(undefined, 'insights disable'))
+    }, 0)
+    pendingDisableTimers.set(sessionId, timer)
+  } else {
+    sessionRefCounts.set(sessionId, current - 1)
   }
+}
+
+export function resetInsightsFeedManagerForTests(): void {
+  if (pendingBatchUnsubTimer !== null) {
+    clearTimeout(pendingBatchUnsubTimer)
+    pendingBatchUnsubTimer = null
+  }
+  unsubBatchListener?.()
+  unsubBatchListener = null
+  batchListenerRefs = 0
+
+  for (const timer of pendingDisableTimers.values()) {
+    clearTimeout(timer)
+  }
+  pendingDisableTimers.clear()
+  sessionRefCounts.clear()
+  activeSessionIds.clear()
+}
+
+export function useInsightsFeed(
+  activeSessionId: Ref<string | null>,
+  spaceId?: string | null
+): void {
+  if (!getPreviewApi()) return
+
+  acquireBatchListener()
+
+  let boundSessionId: string | null = null
 
   watch(
     activeSessionId,
     (id) => {
-      void enableForSession(id)
+      if (id === boundSessionId) return
+      if (boundSessionId) {
+        releaseSession(boundSessionId)
+        boundSessionId = null
+      }
+      if (id) {
+        boundSessionId = id
+        acquireSession(id, spaceId)
+      }
     },
     { immediate: true }
   )
 
-  // -- Cleanup ---------------------------------------------------------------
   onScopeDispose(() => {
-    unsubBatch()
-    if (enabledSessionId) {
-      api.insightsDisable(enabledSessionId).catch(swallowTransient(undefined, 'insights disable'))
-      enabledSessionId = null
+    if (boundSessionId) {
+      releaseSession(boundSessionId)
+      boundSessionId = null
     }
+    releaseBatchListener()
   })
 }

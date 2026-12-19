@@ -33,7 +33,11 @@
         />
       </UFormField>
 
-      <div v-show="anyVis('preview.captureScreenshots', 'insights.defaultTab')">
+      <div
+        v-show="
+          anyVis('preview.captureScreenshots', 'insights.defaultTab', 'browser.insightsDefaultDock')
+        "
+      >
         <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
           <UFormField
@@ -53,6 +57,16 @@
               :items="INSIGHTS_TAB_ITEMS"
             />
           </UFormField>
+          <UFormField
+            v-show="vis('browser.insightsDefaultDock')"
+            :label="label('browser.insightsDefaultDock')"
+            :description="desc('browser.insightsDefaultDock')"
+          >
+            <SettingControl
+              setting-key="browser.insightsDefaultDock"
+              :items="INSIGHTS_DOCK_ITEMS"
+            />
+          </UFormField>
         </div>
       </div>
 
@@ -60,7 +74,7 @@
         v-show="vis('preview.buildConfigs')"
         ref="listRef"
         title="Build configs"
-        description="Saved for this project only. The star marks the one Preview runs."
+        description="Saved for this project only. The star marks the one Browser runs."
         :groups="groups"
         :columns="columns"
         :expandable="() => true"
@@ -94,7 +108,7 @@
         </template>
 
         <template #active-cell="{ row }">
-          <UTooltip :text="isActive(row.original) ? 'Preview runs this config' : 'Run this one'">
+          <UTooltip :text="isActive(row.original) ? 'Browser runs this config' : 'Run this one'">
             <UButton
               icon="i-lucide-star"
               size="xs"
@@ -282,6 +296,11 @@ const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
   { label: 'Console', value: 'console' },
   { label: 'Network', value: 'network' },
   { label: 'Storage', value: 'storage' }
+]
+
+const INSIGHTS_DOCK_ITEMS: Array<{ label: string; value: 'bottom' | 'right' }> = [
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Right', value: 'right' }
 ]
 
 // ── Build configs (PV2–PV7) ───────────────────────────────────────────────

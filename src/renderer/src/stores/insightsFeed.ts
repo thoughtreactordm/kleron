@@ -13,9 +13,20 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { InsightBatchItem, InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
+import type {
+  InsightBatchItem,
+  InsightEvent,
+  InsightEventUpdate,
+  InsightsDockEdge,
+  InsightsHostMode
+} from '@shared/preview/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { spaceSlots } from '../composables/spaceScope'
+
+export type { InsightsHostMode, InsightsDockEdge }
+export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
+export type NetworkStatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
+export type StorageType = 'localStorage' | 'sessionStorage'
 
 /** Fields searched per category (beyond the universal `summary`). */
 function getSearchableDetailText(event: InsightEvent): string {
@@ -35,18 +46,28 @@ function getSearchableDetailText(event: InsightEvent): string {
 export type InsightsTab = 'console' | 'network' | 'storage'
 
 export const useInsightsFeedStore = defineStore('insightsFeed', () => {
-  // Each live space keeps its own feed (WS35-11); `events` and the selection
-  // are the shown space's, and events land in it. The tab, search and cap are
-  // panel preferences, shared.
+  // Each live space keeps its own feed and Insights host mode (WS35-11, BR2);
+  // `events`, selection, and hostMode are the shown space's, while tab/filter
+  // preferences and retention cap stay shared across dock <-> undock swaps.
   const slots = spaceSlots(() => ({
     events: [] as InsightEvent[],
-    selectedEventId: null as string | null
+    selectedEventId: null as string | null,
+    hostMode: 'closed' as InsightsHostMode,
+    dockEdgeOverride: null as InsightsDockEdge | null,
+    lastSessionId: null as string | null
   }))
   const events = slots.field('events')
   const activeTab = ref<InsightsTab>('console')
+  let defaultTabApplied = false
   const searchQuery = ref('')
   const retentionCap = ref(1000)
   const selectedEventId = slots.field('selectedEventId')
+  const hostMode = slots.field('hostMode')
+  const dockEdgeOverride = slots.field('dockEdgeOverride')
+  const consoleHiddenLevels = ref<Set<ConsoleLevel>>(new Set())
+  const networkStatusFilter = ref<NetworkStatusFilter>('all')
+  const storageType = ref<StorageType>('localStorage')
+  const storageSearch = ref('')
 
   const consoleEvents = computed<InsightEvent[]>(() =>
     events.value.filter((e) => e.category === 'console' || e.category === 'error')
@@ -143,8 +164,83 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     }
   }
 
+  interface InsightsSpaceSlot {
+    events: InsightEvent[]
+    selectedEventId: string | null
+    hostMode: InsightsHostMode
+    dockEdgeOverride: InsightsDockEdge | null
+    lastSessionId: string | null
+  }
+
+  function slotFor(spaceId?: string | null): InsightsSpaceSlot {
+    return spaceId != null ? slots.for(spaceId) : slots.shown
+  }
+
+  function hostModeFor(spaceId?: string | null): InsightsHostMode {
+    return spaceId != null ? (slots.peek(spaceId)?.hostMode ?? 'closed') : slots.shown.hostMode
+  }
+
+  function dockEdgeOverrideFor(spaceId?: string | null): InsightsDockEdge | null {
+    return spaceId != null
+      ? (slots.peek(spaceId)?.dockEdgeOverride ?? null)
+      : slots.shown.dockEdgeOverride
+  }
+
+  function setHostMode(mode: InsightsHostMode, spaceId?: string | null): void {
+    slotFor(spaceId).hostMode = mode
+  }
+
+  function setDockEdgeOverride(edge: InsightsDockEdge | null, spaceId?: string | null): void {
+    slotFor(spaceId).dockEdgeOverride = edge
+  }
+
+  function onStandalonePanelOpened(spaceId?: string | null): void {
+    slotFor(spaceId).hostMode = 'panel'
+  }
+
+  function onStandalonePanelClosed(spaceId?: string | null): void {
+    const slot = slotFor(spaceId)
+    // Never clobber 'docked' during a 'panel' -> 'docked' handoff.
+    if (slot.hostMode === 'panel') {
+      slot.hostMode = 'closed'
+    }
+  }
+
+  function syncSession(sessionId: string, spaceId?: string | null): void {
+    const slot = slotFor(spaceId)
+    if (slot.lastSessionId === sessionId) return
+    slot.lastSessionId = sessionId
+    slot.events = []
+    slot.selectedEventId = null
+  }
+
+  function applyDefaultTabOnce(tab: InsightsTab): void {
+    if (defaultTabApplied) return
+    defaultTabApplied = true
+    activeTab.value = tab
+  }
+
+  function toggleConsoleLevel(level: ConsoleLevel): void {
+    const next = new Set(consoleHiddenLevels.value)
+    if (next.has(level)) next.delete(level)
+    else next.add(level)
+    consoleHiddenLevels.value = next
+  }
+
+  function setNetworkStatusFilter(filter: NetworkStatusFilter): void {
+    networkStatusFilter.value = filter
+  }
+
+  function setStorageType(type: StorageType): void {
+    storageType.value = type
+  }
+
+  function setStorageSearch(query: string): void {
+    storageSearch.value = query
+  }
+
   function resetForSession(sessionId: string): void {
-    void sessionId
+    slots.shown.lastSessionId = sessionId
     events.value = []
     selectedEventId.value = null
   }
@@ -184,12 +280,30 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     searchQuery,
     retentionCap,
     selectedEventId,
+    hostMode,
+    dockEdgeOverride,
+    consoleHiddenLevels,
+    networkStatusFilter,
+    storageType,
+    storageSearch,
     consoleEvents,
     networkEvents,
     filteredEvents,
     consoleEventCount,
     networkEventCount,
     selectedEvent,
+    hostModeFor,
+    dockEdgeOverrideFor,
+    setHostMode,
+    setDockEdgeOverride,
+    onStandalonePanelOpened,
+    onStandalonePanelClosed,
+    syncSession,
+    applyDefaultTabOnce,
+    toggleConsoleLevel,
+    setNetworkStatusFilter,
+    setStorageType,
+    setStorageSearch,
     ingest,
     applyBatch,
     update,

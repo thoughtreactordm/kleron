@@ -3,6 +3,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
+import { useInsightsHost } from '../useInsightsHost'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
@@ -68,8 +69,7 @@ export function usePanelCommands(): void {
 
   // Insights tab commands
   function showInsightsTab(tab: InsightsTab): void {
-    layoutStore.ensurePanel('insights')
-    feedStore.setActiveTab(tab)
+    useInsightsHost().showTab(tab)
   }
 
   registerAction('insights:show-console', () => showInsightsTab('console'))

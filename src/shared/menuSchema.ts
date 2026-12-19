@@ -211,7 +211,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Git Panel', action: 'view:git', kbds: ['ctrl', 'shift', 'g'] },
         { label: 'History Panel', action: 'view:history', kbds: ['ctrl', 'shift', 'h'] },
         { label: 'Editor Panel', action: 'view:editor', kbds: ['ctrl', 'shift', 'd'] },
-        { label: 'Preview Panel', action: 'view:preview', kbds: ['ctrl', 'shift', 'v'] },
+        { label: 'Browser Panel', action: 'view:preview', kbds: ['ctrl', 'shift', 'v'] },
         { label: 'Insights Panel', action: 'view:insights', kbds: ['ctrl', 'shift', 'i'] },
         { label: 'Wellbeing Panel', action: 'view:wellbeing' }
       ],

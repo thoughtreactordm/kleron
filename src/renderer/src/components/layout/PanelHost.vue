@@ -106,6 +106,7 @@ import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
+import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
@@ -298,6 +299,9 @@ function onReady(event: DockviewReadyEvent): void {
   let ejecting = false
   event.api.onDidAddPanel((added) => {
     if (ejecting || !isShownGrid()) return
+    if (!isDockRebuilding() && panelKind(added.id) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelOpened(grid.spaceId)
+    }
     if (panelKind(added.id) === 'chat') {
       layout.syncChatZoneConvId(event.api, 'onDidAddPanel')
       return
@@ -376,6 +380,9 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidRemovePanel((removed) => {
     if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
+    if (!isDockRebuilding() && panelKind(removed.id) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelClosed(grid.spaceId)
+    }
     const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
     const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
     if (isChatPanel) {

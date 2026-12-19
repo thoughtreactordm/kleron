@@ -16,6 +16,7 @@ import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useSettingsNavigationStore } from './settingsNavigation'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
+import { useInsightsFeedStore } from './insightsFeed'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import {
   PANEL_METADATA,
@@ -1134,6 +1135,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /** Close every docked or popped-out panel whose flag is now off, then persist. */
   function closeUnavailablePanels(): void {
+    if (!panelAvailable('insights')) {
+      useInsightsFeedStore().setHostMode('closed')
+    }
     for (const id of [...poppedOutPanels.value]) {
       if (panelAvailable(id)) continue
       poppedOutPanels.value.delete(id)
@@ -1628,6 +1632,31 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  function closePanel(panelId: string): boolean {
+    let closed = false
+    const api = dockviewApi.value
+    if (api) {
+      const existing = findMountedPanel(api, panelId)
+      if (existing) {
+        // Closing the last panel in a rail must drop the rail at once, as
+        // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
+        // auto-collapses and the next reopen tabs into it unseen.
+        const wasInRail = existing.group.api.location.type === 'edge'
+        api.removePanel(existing)
+        if (wasInRail) cleanupEmptyEdgeGroups(api)
+        closed = true
+      }
+    }
+    if (poppedOutPanels.value.has(panelId)) {
+      poppedOutPanels.value.delete(panelId)
+      window.api.popoutClose(panelId).catch((err) => {
+        console.warn('[layout] popout close failed', err)
+      })
+      closed = true
+    }
+    return closed
+  }
+
   function togglePanel(panelId: string): void {
     if (panelId === 'chat') {
       void launchConversation()
@@ -1635,14 +1664,8 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = findMountedPanel(api, panelId)
-    if (existing) {
-      // Closing the last panel in a rail must drop the rail at once, as
-      // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
-      // auto-collapses and the next reopen tabs into it unseen.
-      const wasInRail = existing.group.api.location.type === 'edge'
-      api.removePanel(existing)
-      if (wasInRail) cleanupEmptyEdgeGroups(api)
+    if (findMountedPanel(api, panelId)) {
+      closePanel(panelId)
     } else {
       const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
       if (guardPanel(baseId)) {
@@ -2757,6 +2780,9 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     if (result) {
       poppedOutPanels.value.add(panelId)
+      if (panelKind(panelId) === 'insights') {
+        useInsightsFeedStore().onStandalonePanelOpened()
+      }
       persistLayout()
     }
   }
@@ -2787,6 +2813,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function handlePopoutClosed(panelId: string): void {
     poppedOutPanels.value.delete(panelId)
+    if (panelKind(panelId) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelClosed()
+    }
   }
 
   function isPoppedOut(panelId: string): boolean {
@@ -3097,6 +3126,7 @@ export const useLayoutStore = defineStore('layout', () => {
     applyCustomPreset,
     saveCustomPreset,
     deleteCustomPreset,
+    closePanel,
     togglePanel,
     addInstancePanel,
     openConversationPanel,

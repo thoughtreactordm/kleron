@@ -51,7 +51,7 @@
       :description="
         feedStore.consoleEventCount
           ? 'Try another search, or show more levels.'
-          : 'Logs and errors from the preview appear here.'
+          : 'Logs and errors from the Browser appear here.'
       "
     />
 
@@ -226,7 +226,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch } from 'vue'
-import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useInsightsFeedStore, type ConsoleLevel } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/preview/insights'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -244,10 +244,8 @@ const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
 // ---------------------------------------------------------------------------
-// Level filter (local to this tab)
+// Level filter (persisted in feedStore across dock <-> undock)
 // ---------------------------------------------------------------------------
-
-type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
 
 interface LevelDef {
   id: ConsoleLevel
@@ -269,16 +267,10 @@ const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
   LevelDef
 >
 
-const hiddenLevels = ref<Set<ConsoleLevel>>(new Set())
+const hiddenLevels = computed(() => feedStore.consoleHiddenLevels)
 
 function toggleLevel(level: ConsoleLevel): void {
-  if (hiddenLevels.value.has(level)) {
-    hiddenLevels.value.delete(level)
-  } else {
-    hiddenLevels.value.add(level)
-  }
-  // Trigger reactivity on the Set
-  hiddenLevels.value = new Set(hiddenLevels.value)
+  feedStore.toggleConsoleLevel(level)
 }
 
 // ---------------------------------------------------------------------------

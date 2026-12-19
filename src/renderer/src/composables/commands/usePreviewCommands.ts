@@ -6,6 +6,7 @@ import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { resolvePreviewRoot } from '../usePreviewRoot'
+import { useInsightsHost } from '../useInsightsHost'
 import { useProjectLifecycle } from '../useProjectLifecycle'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { SettingsSchema } from '@shared/settings/schema'
@@ -20,7 +21,7 @@ export function usePreviewCommands(): void {
     const projectRoot = resolvePreviewRoot()
     if (!projectRoot) {
       notifyError({
-        title: "Couldn't start the preview",
+        title: "Couldn't start the Browser",
         description: 'No folder is open. Open a project first.'
       })
       return
@@ -34,10 +35,13 @@ export function usePreviewCommands(): void {
     try {
       await usePreviewSessionsStore().createFromActiveConfig(projectRoot, projectRoot)
     } catch (err) {
-      notifyError({ title: "Couldn't start the preview", error: err })
+      notifyError({ title: "Couldn't start the Browser", error: err })
     }
   }
 
+  registerAction('browser:open', () => useLayoutStore().ensurePanel('preview'))
+  registerAction('browser:toggle-docked-insights', () => useInsightsHost().toggleDocked())
+  registerAction('browser:undock-insights', () => useInsightsHost().undockToPanel())
   registerAction('preview:start', startPreview)
 
   // An agent tool needs a painted surface (start, screenshot, click, type):

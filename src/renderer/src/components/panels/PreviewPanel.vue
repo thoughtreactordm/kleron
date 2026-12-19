@@ -38,7 +38,7 @@
           <UInput
             ref="urlBarRef"
             v-model="urlInput"
-            aria-label="Preview URL"
+            aria-label="Browser URL"
             size="sm"
             variant="outline"
             color="neutral"
@@ -106,9 +106,23 @@
             @click="captureScreenshots = !captureScreenshots"
           />
 
+          <!-- Insights docked toggle -->
+          <IconButton
+            v-if="insightsPanelEnabled"
+            :label="isInsightsDocked ? 'Hide Insights' : 'Open Insights'"
+            :aria-pressed="isInsightsDocked"
+            icon="i-lucide-zap"
+            size="xs"
+            :variant="isInsightsDocked ? 'solid' : 'ghost'"
+            :color="isInsightsDocked ? 'primary' : 'neutral'"
+            :disabled="inPopout"
+            data-testid="browser-insights-toggle"
+            @click="toggleDockedInsights"
+          />
+
           <!-- Play / Stop toggle -->
           <IconButton
-            :label="hasActiveSession ? 'Stop preview' : 'Start preview'"
+            :label="hasActiveSession ? 'Stop Browser' : 'Start Browser'"
             :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
             size="xs"
             variant="ghost"
@@ -129,7 +143,7 @@
             name="i-lucide-bot"
             class="size-4 shrink-0"
           />
-          <span class="text-xs font-medium truncate">An agent is controlling this preview</span>
+          <span class="text-xs font-medium truncate">An agent is controlling this Browser</span>
         </div>
         <UButton
           label="Stop"
@@ -146,165 +160,201 @@
       <PanelEmpty
         v-if="inPopout"
         icon="i-lucide-picture-in-picture-2"
-        title="The preview only renders in the main window"
-        description="Dock this panel back into the main window to see the live preview."
+        title="The Browser only renders in the main window"
+        description="Dock this panel back into the main window to see the live Browser."
       />
 
-      <!-- Preview area. The web content is an OS-level WebContentsView overlay
+      <!-- Browser area. The web content is an OS-level WebContentsView overlay
            managed by main; this div is its positioning reference. -->
-      <div
-        v-else
-        ref="previewAreaRef"
-        class="flex-1 relative min-h-0"
-      >
-        <div
-          v-if="!activeSession"
-          class="absolute inset-0 z-1 flex flex-col"
-        >
-          <PanelEmpty
-            v-if="startError"
-            icon="i-lucide-circle-alert"
-            title="The preview didn't start"
-            :description="startError"
+      <template v-else>
+        <DefineBrowserSurface>
+          <div
+            ref="previewAreaRef"
+            class="flex-1 relative min-h-0 size-full"
           >
-            <template #action>
-              <div class="flex flex-col items-center gap-4">
-                <UButton
-                  label="Try again"
-                  icon="i-lucide-refresh-cw"
-                  size="sm"
-                  @click="startSession"
-                />
-                <PreviewAttachUrl @attach="attachToUrl" />
-              </div>
-            </template>
-          </PanelEmpty>
-          <!-- Native (Electron/Tauri) or command-less folder with no saved
-               config: there is no web page to run (WS18-12 G2). -->
-          <PanelEmpty
-            v-else-if="nothingToPreview"
-            icon="i-lucide-monitor-off"
-            title="Nothing to preview here"
-            :description="projectSupport?.reason"
-          >
-            <template #action>
-              <div class="flex flex-col items-center gap-4">
-                <UButton
-                  label="Configure a command anyway"
-                  icon="i-lucide-settings"
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  @click="openSettingsAt({ section: 'preview' })"
-                />
-                <PreviewAttachUrl @attach="attachToUrl" />
-              </div>
-            </template>
-          </PanelEmpty>
-          <PanelEmpty
-            v-else
-            icon="i-lucide-monitor"
-            title="No preview session"
-            :description="hasProject ? undefined : 'Open a project to start a preview.'"
-          >
-            <template
-              v-if="hasProject"
-              #action
+            <div
+              v-if="!activeSession"
+              class="absolute inset-0 z-1 flex flex-col"
             >
-              <div class="flex flex-col items-center gap-4">
-                <UButton
-                  label="Start Preview"
-                  icon="i-lucide-play"
-                  size="sm"
-                  @click="startSession"
-                />
-                <PreviewAttachUrl @attach="attachToUrl" />
-              </div>
-            </template>
-          </PanelEmpty>
-        </div>
+              <PanelEmpty
+                v-if="startError"
+                icon="i-lucide-circle-alert"
+                title="The Browser didn't start"
+                :description="startError"
+              >
+                <template #action>
+                  <div class="flex flex-col items-center gap-4">
+                    <UButton
+                      label="Try again"
+                      icon="i-lucide-refresh-cw"
+                      size="sm"
+                      @click="startSession"
+                    />
+                    <PreviewAttachUrl @attach="attachToUrl" />
+                  </div>
+                </template>
+              </PanelEmpty>
+              <!-- Native (Electron/Tauri) or command-less folder with no saved
+                   config: there is no web page to run (WS18-12 G2). -->
+              <PanelEmpty
+                v-else-if="nothingToPreview"
+                icon="i-lucide-monitor-off"
+                title="Nothing to run in Browser"
+                :description="projectSupport?.reason"
+              >
+                <template #action>
+                  <div class="flex flex-col items-center gap-4">
+                    <UButton
+                      label="Configure a command anyway"
+                      icon="i-lucide-settings"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      @click="openSettingsAt({ section: 'preview' })"
+                    />
+                    <PreviewAttachUrl @attach="attachToUrl" />
+                  </div>
+                </template>
+              </PanelEmpty>
+              <PanelEmpty
+                v-else
+                icon="i-lucide-monitor"
+                title="No Browser session"
+                :description="hasProject ? undefined : 'Open a project to start a Browser session.'"
+              >
+                <template
+                  v-if="hasProject"
+                  #action
+                >
+                  <div class="flex flex-col items-center gap-4">
+                    <UButton
+                      label="Start Browser"
+                      icon="i-lucide-play"
+                      size="sm"
+                      @click="startSession"
+                    />
+                    <PreviewAttachUrl @attach="attachToUrl" />
+                  </div>
+                </template>
+              </PanelEmpty>
+            </div>
 
-        <div
-          v-else-if="activeSession.status === 'starting'"
-          class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-10 text-muted animate-spin"
-          />
-          <p class="type-supporting text-muted">Starting preview…</p>
-        </div>
-
-        <div
-          v-else-if="activeSession.status === 'crashed'"
-          class="absolute inset-0 z-1 flex flex-col"
-        >
-          <PanelEmpty
-            icon="i-lucide-triangle-alert"
-            title="Preview crashed"
-            :description="previewSessionsStore.lastFailure ?? undefined"
-          >
-            <template #action>
-              <div class="flex flex-col items-center gap-4">
-                <UButton
-                  label="Restart"
-                  icon="i-lucide-refresh-cw"
-                  size="sm"
-                  @click="restartSession"
-                />
-                <PreviewAttachUrl @attach="attachToUrl" />
-              </div>
-            </template>
-          </PanelEmpty>
-        </div>
-
-        <div
-          v-else-if="activeSession.status === 'sleeping'"
-          class="absolute inset-0 z-1 flex flex-col"
-        >
-          <PanelEmpty
-            icon="i-lucide-moon"
-            title="Preview is asleep"
-            description="It was paused to make room for another preview. The dev server is still running."
-          >
-            <template #action>
-              <UButton
-                label="Wake"
-                icon="i-lucide-sun"
-                size="sm"
-                @click="wakeSession"
+            <div
+              v-else-if="activeSession.status === 'starting'"
+              class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
+            >
+              <UIcon
+                name="i-lucide-loader-circle"
+                class="size-10 text-muted animate-spin"
               />
-            </template>
-          </PanelEmpty>
-        </div>
+              <p class="type-supporting text-muted">Starting Browser…</p>
+            </div>
 
-        <div
-          v-else-if="activeSession.status === 'stopped'"
-          class="absolute inset-0 z-1 flex flex-col"
+            <div
+              v-else-if="activeSession.status === 'crashed'"
+              class="absolute inset-0 z-1 flex flex-col"
+            >
+              <PanelEmpty
+                icon="i-lucide-triangle-alert"
+                title="Browser crashed"
+                :description="previewSessionsStore.lastFailure ?? undefined"
+              >
+                <template #action>
+                  <div class="flex flex-col items-center gap-4">
+                    <UButton
+                      label="Restart"
+                      icon="i-lucide-refresh-cw"
+                      size="sm"
+                      @click="restartSession"
+                    />
+                    <PreviewAttachUrl @attach="attachToUrl" />
+                  </div>
+                </template>
+              </PanelEmpty>
+            </div>
+
+            <div
+              v-else-if="activeSession.status === 'sleeping'"
+              class="absolute inset-0 z-1 flex flex-col"
+            >
+              <PanelEmpty
+                icon="i-lucide-moon"
+                title="Browser is asleep"
+                description="It was paused to make room for another Browser session. The dev server is still running."
+              >
+                <template #action>
+                  <UButton
+                    label="Wake"
+                    icon="i-lucide-sun"
+                    size="sm"
+                    @click="wakeSession"
+                  />
+                </template>
+              </PanelEmpty>
+            </div>
+
+            <div
+              v-else-if="activeSession.status === 'stopped'"
+              class="absolute inset-0 z-1 flex flex-col"
+            >
+              <PanelEmpty
+                icon="i-lucide-square"
+                title="Browser stopped"
+              >
+                <template #action>
+                  <UButton
+                    label="Start Browser"
+                    icon="i-lucide-play"
+                    size="sm"
+                    @click="startSession"
+                  />
+                </template>
+              </PanelEmpty>
+            </div>
+
+            <!-- Screenshot swap: static frame shown while overlays/drags are active -->
+            <img
+              v-if="screenshotUri"
+              :src="screenshotUri"
+              alt=""
+              class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
+            />
+          </div>
+        </DefineBrowserSurface>
+
+        <USplitter
+          v-if="isInsightsDocked"
+          :key="`browser-insights-${insightsDockEdge}`"
+          :orientation="insightsDockEdge === 'bottom' ? 'vertical' : 'horizontal'"
+          :items="insightsSplitterItems"
+          :auto-save-id="`kleron:browser-insights:${insightsDockEdge}`"
+          :hit-area-margins="{ coarse: 8, fine: 4 }"
+          class="flex-1 min-h-0"
+          :ui="{
+            handle:
+              insightsDockEdge === 'bottom'
+                ? 'h-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
+                : 'w-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
+          }"
+          data-testid="browser-insights-splitter"
         >
-          <PanelEmpty
-            icon="i-lucide-square"
-            title="Preview stopped"
-          >
-            <template #action>
-              <UButton
-                label="Start Preview"
-                icon="i-lucide-play"
-                size="sm"
-                @click="startSession"
-              />
-            </template>
-          </PanelEmpty>
-        </div>
+          <template #surface>
+            <ReuseBrowserSurface />
+          </template>
+          <template #insights>
+            <InsightsContent
+              mode="docked"
+              :dock-edge="insightsDockEdge"
+              :space-id="insightsSpaceId"
+              @undock="insightsHost.undockToPanel(insightsSpaceId)"
+              @close="insightsHost.closeDocked(insightsSpaceId)"
+              @toggle-dock-edge="insightsHost.toggleDockEdge(insightsSpaceId)"
+            />
+          </template>
+        </USplitter>
 
-        <!-- Screenshot swap: static frame shown while overlays/drags are active -->
-        <img
-          v-if="screenshotUri"
-          :src="screenshotUri"
-          alt=""
-          class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
-        />
-      </div>
+        <ReuseBrowserSurface v-else />
+      </template>
     </div>
   </DockviewProviders>
 </template>
@@ -312,24 +362,28 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
+import InsightsContent from './insights/InsightsContent.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { usePreview } from '@renderer/composables/usePreview'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
+import { useInsightsHost } from '@renderer/composables/useInsightsHost'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { notifyError } from '@renderer/utils/notifyError'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, SplitterItem } from '@nuxt/ui'
 import {
   PREVIEW_ZOOM_MAX,
   PREVIEW_ZOOM_MIN,
@@ -354,6 +408,10 @@ const previewStore = usePreviewStore()
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()
 const contextCardsStore = useContextCardsStore()
+const layoutStore = useLayoutStore()
+const insightsHost = useInsightsHost()
+const spaceGrid = useSpaceGrid()
+const [DefineBrowserSurface, ReuseBrowserSurface] = createReusableTemplate()
 
 // The preview targets the active repo (Picker) by default, like the terminal —
 // so a multi-folder workspace runs the dev server in the selected folder.
@@ -658,7 +716,7 @@ watch(
 async function startSession(): Promise<void> {
   if (!projectRoot.value) {
     notifyError({
-      title: "Couldn't start the preview",
+      title: "Couldn't start the Browser",
       description: 'No folder is open. Open a project first.'
     })
     return
@@ -670,7 +728,7 @@ async function startSession(): Promise<void> {
     await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
   } catch (err) {
     startError.value = err instanceof Error ? err.message : String(err)
-    notifyError({ title: "Couldn't start the preview", error: err })
+    notifyError({ title: "Couldn't start the Browser", error: err })
   }
 }
 
@@ -682,7 +740,7 @@ async function attachToUrl(url: string): Promise<void> {
     await previewSessionsStore.attachToUrl(projectRoot.value, projectRoot.value, url)
   } catch (err) {
     startError.value = err instanceof Error ? err.message : String(err)
-    notifyError({ title: `Couldn't open ${url} in the preview`, error: err })
+    notifyError({ title: `Couldn't open ${url} in Browser`, error: err })
   }
 }
 
@@ -691,7 +749,7 @@ async function stopSession(): Promise<void> {
   try {
     await previewSessionsStore.stop(activeSession.value.id)
   } catch (err) {
-    notifyError({ title: "Couldn't stop the preview", error: err })
+    notifyError({ title: "Couldn't stop the Browser", error: err })
   }
 }
 
@@ -700,7 +758,7 @@ async function restartSession(): Promise<void> {
   try {
     await previewSessionsStore.restart(activeSession.value.id)
   } catch (err) {
-    notifyError({ title: "Couldn't restart the preview", error: err })
+    notifyError({ title: "Couldn't restart the Browser", error: err })
   }
 }
 
@@ -710,7 +768,7 @@ async function wakeSession(): Promise<void> {
     await previewSessionsStore.wake(activeSession.value.id)
   } catch (err) {
     notifyError({
-      title: "Couldn't wake the preview",
+      title: "Couldn't wake the Browser",
       error: err,
       actions: [{ label: 'Restart', icon: 'i-lucide-refresh-cw', onClick: restartSession }]
     })
@@ -765,7 +823,7 @@ async function goForward(): Promise<void> {
 }
 
 function reload(): Promise<void> {
-  return sendPageCommand('reload the preview', 'Page.reload')
+  return sendPageCommand('reload the Browser', 'Page.reload')
 }
 
 async function navigateToUrl(): Promise<void> {
@@ -834,12 +892,48 @@ watch(
   { immediate: true }
 )
 
+// ── Docked Insights (BR2) ─────────────────────────────────────────────────
+
+const insightsSpaceId = computed(() => spaceGrid?.spaceId ?? null)
+const insightsPanelEnabled = computed(() => layoutStore.isPanelAvailable('insights'))
+const isInsightsDocked = computed(
+  () =>
+    !inPopout &&
+    insightsPanelEnabled.value &&
+    insightsHost.hostModeFor(insightsSpaceId.value) === 'docked'
+)
+const insightsDockEdge = computed(() => insightsHost.dockEdgeFor(insightsSpaceId.value))
+
+const insightsSplitterItems: SplitterItem[] = [
+  {
+    id: 'surface',
+    slot: 'surface',
+    order: 1,
+    defaultSize: 65,
+    minSize: 25,
+    maxSize: 85,
+    class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
+  },
+  {
+    id: 'insights',
+    slot: 'insights',
+    order: 2,
+    defaultSize: 35,
+    minSize: 15,
+    maxSize: 75,
+    class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
+  }
+]
+
+function toggleDockedInsights(): void {
+  insightsHost.toggleDocked({ spaceId: insightsSpaceId.value, ensureBrowserOpen: false })
+}
+
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
 // Classify the folder (web / native / none) for the empty state — only while
 // this panel's space is the shown one so a warm background space never
 // overwrites the shown space's detection result, and returning refreshes it.
-const spaceGrid = useSpaceGrid()
 watch(
   [projectRoot, () => spaceGrid?.shown.value ?? true],
   ([root, shown]) => {

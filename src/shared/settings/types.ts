@@ -348,15 +348,17 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
-  // Preview
+  // Preview / Browser
   /** Capture element screenshots during picker inspections */
   'preview.captureScreenshots': boolean
-  /** Automatically start the preview dev server when a project is opened */
+  /** Automatically start the Browser dev server when a project is opened */
   'preview.autoStartOnProjectOpen': boolean
-  /** Which folder the preview dev server targets: the active repo (Picker) or the PM root */
+  /** Which folder the Browser dev server targets: the active repo (Picker) or the PM root */
   'preview.defaultCwd': WorkingDirScope
-  /** Page zoom new preview sessions start at (1 = 100%) */
+  /** Page zoom new Browser sessions start at (1 = 100%) */
   'preview.defaultZoom': number
+  /** Where Insights docks inside the Browser panel by default */
+  'browser.insightsDefaultDock': 'bottom' | 'right'
 
   // Context Cards
   /** Maximum number of pinned context cards */

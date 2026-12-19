@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useInsightsFeedStore } from '../insightsFeed'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
 import type { InsightBatchItem, InsightEvent } from '@shared/preview/insights'
 
 function request(id: string, timestamp: number): InsightEvent {
@@ -46,5 +47,83 @@ describe('insightsFeed — applyBatch', () => {
   it('keeps timestamp order when an event arrives late', () => {
     store.applyBatch([eventItem(request('r2', 2)), eventItem(request('r1', 1))])
     expect(store.events.map((e) => e.id)).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('insightsFeed — host mode & preserved state (BR2)', () => {
+  let store: ReturnType<typeof useInsightsFeedStore>
+
+  beforeEach(() => {
+    shownSpaceId.value = 'space-a'
+    setActivePinia(createPinia())
+    store = useInsightsFeedStore()
+  })
+
+  it('tracks hostMode transitions without clobbering docked on standalone close', () => {
+    expect(store.hostModeFor('space-a')).toBe('closed')
+    store.setHostMode('docked', 'space-a')
+    expect(store.hostModeFor('space-a')).toBe('docked')
+
+    store.onStandalonePanelOpened('space-a')
+    expect(store.hostModeFor('space-a')).toBe('panel')
+
+    // Transition panel -> docked, then Dockview fires remove for standalone
+    store.setHostMode('docked', 'space-a')
+    store.onStandalonePanelClosed('space-a')
+    expect(store.hostModeFor('space-a')).toBe('docked')
+
+    // Closing standalone while mode is 'panel' returns to 'closed'
+    store.onStandalonePanelOpened('space-a')
+    store.onStandalonePanelClosed('space-a')
+    expect(store.hostModeFor('space-a')).toBe('closed')
+  })
+
+  it('isolates hostMode and dockEdgeOverride per space', () => {
+    store.setHostMode('docked', 'space-a')
+    store.setDockEdgeOverride('right', 'space-a')
+
+    expect(store.hostModeFor('space-b')).toBe('closed')
+    expect(store.dockEdgeOverrideFor('space-b')).toBeNull()
+
+    shownSpaceId.value = 'space-b'
+    expect(store.hostMode).toBe('closed')
+    expect(store.dockEdgeOverride).toBeNull()
+
+    shownSpaceId.value = 'space-a'
+    expect(store.hostMode).toBe('docked')
+    expect(store.dockEdgeOverride).toBe('right')
+  })
+
+  it('preserves events on same sessionId and clears on new sessionId', () => {
+    store.syncSession('s1', 'space-a')
+    store.applyBatch([eventItem(request('r1', 1))])
+    store.select('r1')
+
+    store.syncSession('s1', 'space-a')
+    expect(store.events.map((e) => e.id)).toEqual(['r1'])
+    expect(store.selectedEventId).toBe('r1')
+
+    store.syncSession('s2', 'space-a')
+    expect(store.events).toEqual([])
+    expect(store.selectedEventId).toBeNull()
+  })
+
+  it('applies default tab only once and retains lifted filter state', () => {
+    store.applyDefaultTabOnce('network')
+    expect(store.activeTab).toBe('network')
+
+    store.setActiveTab('storage')
+    store.applyDefaultTabOnce('console')
+    expect(store.activeTab).toBe('storage')
+
+    store.toggleConsoleLevel('debug')
+    store.setNetworkStatusFilter('4xx')
+    store.setStorageType('sessionStorage')
+    store.setStorageSearch('token')
+
+    expect(store.consoleHiddenLevels.has('debug')).toBe(true)
+    expect(store.networkStatusFilter).toBe('4xx')
+    expect(store.storageType).toBe('sessionStorage')
+    expect(store.storageSearch).toBe('token')
   })
 })

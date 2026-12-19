@@ -127,11 +127,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'explorer.search.maxResults': 2000,
   'explorer.deleteUndoSeconds': 8,
 
-  // Preview
+  // Preview / Browser
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
   'preview.defaultCwd': 'activeRepo',
   'preview.defaultZoom': 1,
+  'browser.insightsDefaultDock': 'bottom',
 
   // Context Cards
   'contextCards.maxPinned': 5,

@@ -24,7 +24,7 @@ export type CommandCategory =
   | 'Layout'
   | 'Panels'
   | 'Context'
-  | 'Preview'
+  | 'Browser'
   | 'Editor'
   | 'Terminal'
   | 'Git'
@@ -42,7 +42,7 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Layout',
   'Panels',
   'Context',
-  'Preview',
+  'Browser',
   'Editor',
   'Terminal',
   'Git',
@@ -63,6 +63,8 @@ export interface Command {
   /** Callable handler. Populated by useCommandRegistry; no-op until registered. */
   action: () => void
   icon?: string
+  /** Legacy or alternate searchable labels (matched in palette search, never displayed). */
+  aliases?: string[]
   /**
    * The action puts focus somewhere itself (an inline edit, a moved card), so the
    * palette must not hand focus back to where it was opened on close.
@@ -163,6 +165,10 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
 // Static seed registry — one entry per menu leaf
 // ---------------------------------------------------------------------------
 
+const MENU_ACTION_ALIASES: Partial<Record<MenuOwnedActionId, string[]>> = {
+  'view:preview': ['Preview Panel', 'Toggle Preview']
+}
+
 function buildCommandSeed(): CommandSeed[] {
   const seeds: CommandSeed[] = []
 
@@ -172,11 +178,13 @@ function buildCommandSeed(): CommandSeed[] {
         // Palette commands are seeded by their own group below; hidden leaves
         // act on focus the palette itself holds while open.
         if (leaf.paletteHidden || isPaletteCommandAction(leaf.action)) continue
+        const aliases = MENU_ACTION_ALIASES[leaf.action]
         seeds.push({
           id: leaf.action,
           label: leaf.label,
           category: MENU_ACTION_CATEGORY[leaf.action],
-          icon: MENU_ACTION_ICON[leaf.action]
+          icon: MENU_ACTION_ICON[leaf.action],
+          ...(aliases ? { aliases } : {})
         })
       }
     }
@@ -195,7 +203,8 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
     id: `panel:focus-${meta.id}`,
     label: `Focus ${meta.title} Panel`,
     category: 'Panels' as CommandCategory,
-    icon: meta.icon
+    icon: meta.icon,
+    ...(meta.id === 'preview' ? { aliases: ['Focus Preview Panel', 'Preview: Focus'] } : {})
   }))
 
 /** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
@@ -220,6 +229,16 @@ export function commandPanelId(commandId: string): string | null {
     commandId === 'widgets:restart-backend'
   ) {
     return 'widget'
+  }
+  if (commandId === 'browser:open' || commandId.startsWith('preview:')) {
+    return 'preview'
+  }
+  if (
+    commandId === 'browser:toggle-docked-insights' ||
+    commandId === 'browser:undock-insights' ||
+    commandId.startsWith('insights:')
+  ) {
+    return 'insights'
   }
   const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
   return match && PANEL_METADATA[match[1]] ? match[1] : null
@@ -326,74 +345,110 @@ const CONTEXT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Preview command seeds — palette-only
+// Browser command seeds — palette-only (legacy `preview:*` ids preserved)
 // ---------------------------------------------------------------------------
 
-const PREVIEW_SEEDS: CommandSeed[] = [
+const BROWSER_SEEDS: CommandSeed[] = [
+  {
+    id: 'browser:open',
+    label: 'Browser: Open / Focus',
+    aliases: ['Preview: Open', 'Open Preview', 'Open Browser'],
+    category: 'Browser',
+    icon: 'i-lucide-monitor'
+  },
+  {
+    id: 'browser:toggle-docked-insights',
+    label: 'Browser: Toggle Docked Insights',
+    aliases: [
+      'Preview: Toggle Docked Insights',
+      'Toggle Insights Drawer',
+      'Insights: Toggle Docked'
+    ],
+    category: 'Browser',
+    icon: 'i-lucide-zap'
+  },
+  {
+    id: 'browser:undock-insights',
+    label: 'Browser: Undock Insights',
+    aliases: ['Preview: Undock Insights', 'Insights: Undock to Panel'],
+    category: 'Browser',
+    icon: 'i-lucide-external-link'
+  },
   {
     id: 'preview:start',
-    label: 'Start Preview',
-    category: 'Preview',
+    label: 'Browser: Start',
+    aliases: ['Start Preview', 'Preview: Start'],
+    category: 'Browser',
     icon: 'i-lucide-play'
   },
   {
     id: 'preview:stop',
-    label: 'Stop Preview',
-    category: 'Preview',
+    label: 'Browser: Stop',
+    aliases: ['Stop Preview', 'Preview: Stop'],
+    category: 'Browser',
     icon: 'i-lucide-square'
   },
   {
     id: 'preview:reload',
-    label: 'Reload Preview',
-    category: 'Preview',
+    label: 'Browser: Reload',
+    aliases: ['Reload Preview', 'Preview: Reload'],
+    category: 'Browser',
     icon: 'i-lucide-refresh-cw'
   },
   {
     id: 'preview:switch-config',
-    label: 'Switch Build Config',
-    category: 'Preview',
+    label: 'Browser: Switch Build Config',
+    aliases: ['Switch Build Config', 'Preview: Switch Build Config'],
+    category: 'Browser',
     icon: 'i-lucide-settings-2'
   },
   {
     id: 'preview:toggle-picker',
-    label: 'Toggle Picker Mode',
-    category: 'Preview',
+    label: 'Browser: Toggle Picker Mode',
+    aliases: ['Toggle Picker Mode', 'Preview: Toggle Picker Mode'],
+    category: 'Browser',
     icon: 'i-lucide-crosshair'
   },
   {
     id: 'preview:focus-url-bar',
-    label: 'Focus Preview URL Bar',
-    category: 'Preview',
+    label: 'Browser: Focus URL Bar',
+    aliases: ['Focus Preview URL Bar', 'Preview: Focus URL Bar'],
+    category: 'Browser',
     icon: 'i-lucide-link'
   },
   {
     id: 'preview:toggle-screenshot-capture',
-    label: 'Toggle Screenshot Capture',
-    category: 'Preview',
+    label: 'Browser: Toggle Screenshot Capture',
+    aliases: ['Toggle Screenshot Capture', 'Preview: Toggle Screenshot Capture'],
+    category: 'Browser',
     icon: 'i-lucide-camera'
   },
   {
     id: 'preview:capture-screenshot',
-    label: 'Capture Element Screenshot',
-    category: 'Preview',
+    label: 'Browser: Capture Element Screenshot',
+    aliases: ['Capture Element Screenshot', 'Preview: Capture Element Screenshot'],
+    category: 'Browser',
     icon: 'i-lucide-camera'
   },
   {
     id: 'preview:zoom-in',
-    label: 'Zoom In Preview',
-    category: 'Preview',
+    label: 'Browser: Zoom In',
+    aliases: ['Zoom In Preview', 'Preview: Zoom In'],
+    category: 'Browser',
     icon: 'i-lucide-zoom-in'
   },
   {
     id: 'preview:zoom-out',
-    label: 'Zoom Out Preview',
-    category: 'Preview',
+    label: 'Browser: Zoom Out',
+    aliases: ['Zoom Out Preview', 'Preview: Zoom Out'],
+    category: 'Browser',
     icon: 'i-lucide-zoom-out'
   },
   {
     id: 'preview:zoom-reset',
-    label: 'Reset Preview Zoom',
-    category: 'Preview',
+    label: 'Browser: Reset Zoom',
+    aliases: ['Reset Preview Zoom', 'Preview: Reset Zoom'],
+    category: 'Browser',
     icon: 'i-lucide-scan-search'
   }
 ]
@@ -1502,7 +1557,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...PRESET_SEEDS,
   ...MODE_SEEDS,
   ...CONTEXT_SEEDS,
-  ...PREVIEW_SEEDS,
+  ...BROWSER_SEEDS,
   ...EXPLORER_SEEDS,
   ...WORKSPACE_SEEDS,
   ...AGENT_SEEDS,

@@ -890,7 +890,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of the Explorer panel
   },
 
-  // ── Preview ─────────────────────────────────────────────────────────────
+  // ── Preview / Browser ───────────────────────────────────────────────────
   {
     key: 'preview.captureScreenshots',
     label: 'Capture Screenshots',
@@ -905,7 +905,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Auto-Start on Project Open',
     valueType: 'boolean',
     default: false,
-    description: 'Automatically start the preview dev server when a project is opened.',
+    description: 'Automatically start the Browser dev server when a project is opened.',
     group: 'preview',
     agentAccess: 'read'
   },
@@ -914,7 +914,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Target Folder',
     valueType: 'string',
     default: 'activeRepo',
-    description: 'Which folder the preview dev server runs in: the active repo or the PM root.',
+    description: 'Which folder the Browser dev server runs in: the active repo or the PM root.',
     group: 'preview',
     agentAccess: 'write-gated',
     enum: ['activeRepo', 'pmRoot']
@@ -925,12 +925,23 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 1,
     description:
-      'Page zoom new preview sessions start at (1 = 100%). Change it live from the preview toolbar.',
+      'Page zoom new Browser sessions start at (1 = 100%). Change it live from the Browser toolbar.',
     group: 'preview',
     agentAccess: 'write-gated',
     min: 0.25,
     max: 5,
     uiControl: 'select'
+  },
+  {
+    key: 'browser.insightsDefaultDock',
+    label: 'Insights Default Dock',
+    valueType: 'string',
+    default: 'bottom',
+    description: 'Where Insights docks inside the Browser panel by default: bottom or right.',
+    group: 'preview',
+    agentAccess: 'write-gated',
+    enum: ['bottom', 'right'],
+    tier: 'ungated' // sub-setting of the Browser panel
   },
 
   // ── Context Cards ──────────────────────────────────────────────────────
@@ -1171,7 +1182,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   panelEnabled('editor', 'Editor', 'nimble'),
   panelEnabled('terminal', 'Terminal', 'nimble'),
   panelEnabled('git', 'Git', 'nimble'),
-  panelEnabled('preview', 'Preview', 'nimble'),
+  panelEnabled('preview', 'Browser', 'nimble'),
   panelEnabled('agents', 'Agents', 'nimble'),
   panelEnabled('insights', 'Insights', 'nimble'),
   panelEnabled('media', 'Media', 'lite'),
@@ -2046,31 +2057,31 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'agents.preview.control',
-    label: 'Let Agents Drive the Preview',
+    label: 'Let Agents Drive the Browser',
     valueType: 'boolean',
     default: true,
     description:
-      'Let agents navigate, reload and read the live preview. Each session asks for approval first.',
+      'Let agents navigate, reload and read the live Browser. Each session asks for approval first.',
     group: 'bridge',
     agentAccess: 'read',
     tier: { min: 'advanced' }
   },
   {
     key: 'agents.preview.allowEvaluate',
-    label: 'Allow Preview Evaluate',
+    label: 'Allow Browser Evaluate',
     valueType: 'boolean',
     default: false,
-    description: 'Let agents run JavaScript in the preview, after a separate per-session approval.',
+    description: 'Let agents run JavaScript in the Browser, after a separate per-session approval.',
     group: 'bridge',
     agentAccess: 'read'
   },
   {
     key: 'agents.preview.allowInput',
-    label: 'Allow Preview Input',
+    label: 'Allow Browser Input',
     valueType: 'boolean',
     default: false,
     description:
-      'Let agents click, type and scroll in the preview, after a separate per-session approval.',
+      'Let agents click, type and scroll in the Browser, after a separate per-session approval.',
     group: 'bridge',
     agentAccess: 'read'
   },
@@ -3432,7 +3443,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Insights Default Tab',
     valueType: 'string',
     default: 'console',
-    description: 'Which tab opens by default in the Insights panel.',
+    description: 'Which tab opens by default in Insights.',
     group: 'preview',
     agentAccess: 'write-gated',
     enum: ['console', 'network', 'storage']
