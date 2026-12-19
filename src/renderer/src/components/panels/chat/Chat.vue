@@ -1322,9 +1322,14 @@ const {
       source: 'agent'
     }))
   ),
-  // Handled in onSubmit. Only where this chat's agent can compact on request.
-  builtinCommands: computed(() =>
-    effectiveConvId.value &&
+  // Handled in onSubmit. `/compact` only where this chat's agent can compact on request.
+  builtinCommands: computed(() => [
+    {
+      name: 'clear',
+      description: 'Start a fresh chat here; this one stays in the sidebar',
+      source: 'kleron'
+    },
+    ...(effectiveConvId.value &&
     !compactUnsupportedReason(chatStore.agentConfigFor(effectiveConvId.value))
       ? [
           {
@@ -1334,8 +1339,8 @@ const {
             source: 'kleron'
           }
         ]
-      : []
-  )
+      : [])
+  ])
 })
 
 function scrollItemIntoView(el: HTMLElement | null): void {

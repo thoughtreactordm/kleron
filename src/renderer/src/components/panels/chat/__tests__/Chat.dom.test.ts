@@ -116,12 +116,15 @@ describe('Chat', () => {
       )
 
     await type(composer, '/re')
+    // The built-in /clear matches too ("f-re-sh"), and built-ins come first.
     expect(items().map((b) => b.querySelector('.font-medium')?.textContent)).toEqual([
+      '/clear',
       '/review',
       '/release'
     ])
 
     // Arrow keys move the highlight; Enter picks it into the composer.
+    press('ArrowDown', {}, composer)
     press('ArrowDown', {}, composer)
     press('Enter', {}, composer)
     await settle()
@@ -140,6 +143,13 @@ describe('Chat', () => {
     canCompact.value = false
     await type(composer, '/compa')
     expect(document.body.textContent).not.toContain('/compact')
+  })
+
+  it('always lists /clear', async () => {
+    const composer = await mountChat()
+    await type(composer, '/cle')
+    expect(document.body.textContent).toContain('/clear')
+    expect(document.body.textContent).toContain('Start a fresh chat here')
   })
 
   it('closes the slash-command typeahead on Escape without leaving the composer', async () => {
