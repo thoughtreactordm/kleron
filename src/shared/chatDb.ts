@@ -1,5 +1,5 @@
 import type { ChatMessagePart, ChatMessageRole } from './chat'
-import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
+import type { BackgroundTask, CompactionTrigger, SubagentStep, UsageSource } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */
 export interface PersistedComposerSelection {
@@ -187,6 +187,38 @@ export interface CreateChatGroupInput {
   iconKind?: ChatGroupIconKind
   iconValue?: string
   color?: string | null
+}
+
+/**
+ * A compaction checkpoint (spec-chat-compaction CC6): the summary that stands
+ * in for every message up to and including `upToMessageId`, which stay stored.
+ */
+export interface CompactionCheckpoint {
+  id: string
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger: CompactionTrigger
+  preTokens: number | null
+  postTokens: number | null
+  model: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateCompactionCheckpointInput {
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger?: CompactionTrigger
+  preTokens?: number | null
+  postTokens?: number | null
+  model?: string | null
+}
+
+export interface UpdateCompactionCheckpointInput {
+  summary?: string
+  postTokens?: number | null
 }
 
 export interface UpdateChatGroupInput {

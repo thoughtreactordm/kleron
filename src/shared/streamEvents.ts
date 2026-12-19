@@ -36,6 +36,8 @@ export type StreamEventType =
   | 'agent:config'
   /** The agent replaced its advertised slash-command list (ACP `available_commands_update`). */
   | 'agent:commands'
+  /** The agent's context is being, or was, compacted (spec-chat-compaction CC1). */
+  | 'agent:compaction'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -43,6 +45,14 @@ export type StreamEventType =
 /** Out-of-turn background task completion notice, as a standalone message without opening a streaming turn. */
 
 export type TransportMode = 'one-shot' | 'stream-session'
+
+/** Where an `agent:compaction` event sits in a compaction's life. */
+export type CompactionPhase = 'started' | 'completed' | 'failed'
+/**
+ * What set a compaction off: the harness on its own (`auto`), the user
+ * (`manual`), or Kleron inferring one from a usage drop (`detected`, CC9).
+ */
+export type CompactionTrigger = 'auto' | 'manual' | 'detected'
 
 export type UsageSource =
   | 'claude'
@@ -376,6 +386,16 @@ export interface StreamEvent {
   config?: AgentConfigReport
   /** The agent's advertised slash commands — present on `agent:commands`. An empty list clears the menu. */
   commands?: AgentCommand[]
+  /** Compaction fields — present on `agent:compaction` (spec-chat-compaction §3.1). */
+  compactionPhase?: CompactionPhase
+  /** Absent on `started`: Claude only names the trigger at the boundary. */
+  compactionTrigger?: CompactionTrigger
+  compactionPreTokens?: number
+  compactionPostTokens?: number
+  compactionSummary?: string
+  compactionCheckpointId?: string
+  /** Why it failed — present on `phase: 'failed'` when the harness says. */
+  compactionError?: string
 }
 
 /** One agent-advertised slash command (ACP `available_commands_update` entry). */

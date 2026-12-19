@@ -6,12 +6,14 @@
 // (`queueBroadcast`), one `parser:event` array per frame.
 
 import { broadcast, queueBroadcast } from './windowBroadcast'
-import type {
-  StreamEvent,
-  AgentCostData,
-  HandoffData,
-  TransportMode,
-  PermissionRequest
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import {
+  STREAM_TERMINAL_PREFIX,
+  type StreamEvent,
+  type AgentCostData,
+  type HandoffData,
+  type TransportMode,
+  type PermissionRequest
 } from '../../shared/streamEvents'
 import { ClaudeStreamParser } from './ClaudeStreamParser'
 import { CodexParser } from './CodexParserService'
@@ -27,6 +29,30 @@ interface StreamParserAdapter {
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
   supersedeInterruptedTurn?(): void
+}
+
+/** One `compaction` diagnostics record per compaction phase (spec-chat-compaction CC10). */
+function recordCompaction(tabId: string, brand: string | undefined, event: StreamEvent): void {
+  const failed = event.compactionPhase === 'failed'
+  getDiagnosticsLog().record({
+    src: 'main',
+    level: failed ? 'warn' : 'info',
+    tag: 'compaction',
+    msg: `context compaction ${event.compactionPhase ?? 'event'}`,
+    data: {
+      tabId,
+      ...(tabId.startsWith(STREAM_TERMINAL_PREFIX) && {
+        conversationId: tabId.slice(STREAM_TERMINAL_PREFIX.length)
+      }),
+      brand: brand ?? 'claude',
+      stage: 'native',
+      phase: event.compactionPhase,
+      trigger: event.compactionTrigger,
+      preTokens: event.compactionPreTokens,
+      postTokens: event.compactionPostTokens,
+      ...(failed && { error: event.compactionError })
+    }
+  })
 }
 
 export class StreamParserService {
@@ -51,6 +77,7 @@ export class StreamParserService {
         onPermissionRequest(event.permission)
         return
       }
+      if (event.type === 'agent:compaction') recordCompaction(tabId, agentBrand, event)
       queueBroadcast('parser:event', event)
     }
     const emitCostFn = (cost: AgentCostData): void => {
