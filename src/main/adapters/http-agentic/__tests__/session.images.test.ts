@@ -71,6 +71,14 @@ vi.mock('../providers/resolve', () => ({
     listModels: async () => []
   })
 }))
+vi.mock('../checkpointStore', () => ({
+  loadForResume: () => null,
+  saveCheckpoint: () => null,
+  editCheckpoint: () => null,
+  latestCheckpointId: () => null,
+  summarizeCheckpoint: async () => null,
+  recordCheckpoint: () => {}
+}))
 vi.mock('../loop', () => ({
   runLoop: async (args: { messages: ChatMessage[] }) => {
     capturedHistories.push(args.messages.map((m) => ({ ...m })))

@@ -1257,6 +1257,45 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // HUD display threshold: compaction visibility is on in every mode (CC11)
   },
   {
+    key: 'chat.compaction.httpEnabled',
+    label: 'Compact HTTP & Ollama Chats',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'As an Ollama or HTTP gateway chat fills up, shorten old tool output and fold old turns into a summary.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    tier: { min: 'lite' } // keeps long local chats working; no setup, useful in every mode (CC11)
+  },
+  {
+    key: 'chat.compaction.httpTriggerRatio',
+    label: 'HTTP & Ollama Compaction Threshold',
+    valueType: 'number',
+    default: 0.78,
+    description:
+      'How full the context window gets (0.5 = half) before old turns fold into a summary.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 0.5,
+    max: 0.95,
+    step: 0.01,
+    tier: 'ungated' // sub-setting of chat.compaction.httpEnabled
+  },
+  {
+    key: 'chat.compaction.httpKeepToolTurns',
+    label: 'Recent Tool Rounds Kept',
+    valueType: 'number',
+    default: 4,
+    description:
+      'How many of the latest tool rounds keep their full output when older tool output is shortened.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 1,
+    max: 20,
+    step: 1,
+    tier: 'ungated' // sub-setting of chat.compaction.httpEnabled
+  },
+  {
     key: 'usage.readLogin.claude',
     label: 'Check Plan Usage',
     valueType: 'boolean',

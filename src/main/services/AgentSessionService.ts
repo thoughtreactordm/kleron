@@ -89,8 +89,11 @@ interface AgentSessionImpl {
   lostResume?(conversationId: string): boolean
   /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
   steer?(conversationId: string, text: string, rejected?: () => void): boolean
-  /** Start a compaction turn (`manualCompact: 'native'`); false when the session can't take one now. */
-  compact?(conversationId: string): boolean
+  /**
+   * Start a compaction turn (`manualCompact: 'native'` or `'kleron'`): false
+   * while the session is busy, a reason when it refuses for another one.
+   */
+  compact?(conversationId: string, focus?: string): boolean | string
   stopAll(): void
 }
 
@@ -268,7 +271,8 @@ export class AgentSessionService {
   /**
    * Compact a live session's context now (spec-chat-compaction CC4): a
    * `'slash'` brand takes `/compact [focus]` as its next turn, Codex App
-   * Server a `thread/compact/start`. The compaction then streams through the
+   * Server a `thread/compact/start`, and an HTTP brand folds its older turns
+   * into a checkpoint (Kleron's own compactor). The compaction then streams through the
    * session's usual events, so the chat shows it like any other turn.
    */
   compact(conversationId: string, focus?: string): ChatCompactResult {
@@ -284,8 +288,12 @@ export class AgentSessionService {
       const sent =
         how === 'slash'
           ? this.sendUser(conversationId, topic ? `/compact ${topic}` : '/compact')
-          : (this.resolve(conversationId)?.compact?.(conversationId) ?? false)
-      if (!sent) error = 'The agent is still busy with a turn.'
+          : (this.resolve(conversationId)?.compact?.(
+              conversationId,
+              ...(how === 'kleron' && topic ? [topic] : [])
+            ) ?? false)
+      if (typeof sent === 'string') error = sent
+      else if (!sent) error = 'The agent is still busy with a turn.'
     }
     getDiagnosticsLog().record({
       src: 'main',

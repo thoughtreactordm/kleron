@@ -135,6 +135,8 @@ export const chatApi = {
     invokeIpc('claudeStream:getActiveTurn', conversationId),
   chatCompact: (conversationId: string, focus?: string) =>
     invokeIpc('chat:compact', { conversationId, focus }),
+  chatUpdateCompactionCheckpoint: (conversationId: string, checkpointId: string, summary: string) =>
+    invokeIpc('chat:updateCompactionCheckpoint', { conversationId, checkpointId, summary }),
   chatDistillToWiki: (input: ChatDistillInput) => invokeIpc('chat:distillToWiki', input),
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void

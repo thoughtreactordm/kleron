@@ -26,7 +26,13 @@ import {
 } from '../markerFallbackParser'
 import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { HttpProvider } from './providers/types'
-import type { ChatMessage, ToolCall, ToolDefinition, OllamaThinkSetting } from './request'
+import {
+  TOOL_IMAGES_PREFIX,
+  type ChatMessage,
+  type ToolCall,
+  type ToolDefinition,
+  type OllamaThinkSetting
+} from './request'
 import type { ToolResult, ToolResultImage } from './tools/coreTools'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
@@ -98,6 +104,11 @@ export interface RunLoopArgs {
   reasoningEffort?: ReasoningEffort
   /** Resolved per-model Ollama runtime; forwarded to the provider (see `NormalizedRequest`). */
   ollamaRuntime?: ResolvedOllamaRuntime
+  /**
+   * The messages a request goes out with, derived from the history without
+   * changing it (chat compaction's tool-output pruning). Unset sends the history.
+   */
+  replayView?(messages: ChatMessage[]): ChatMessage[]
 }
 
 const DEFAULT_MAX_ITERATIONS = 25
@@ -300,8 +311,10 @@ function pushSteer({ messages, takeSteer }: RunLoopArgs): boolean {
   return true
 }
 
-/** Marks the loop's image turns so a later capture can supersede them. */
-const TOOL_IMAGES_PREFIX = '[Image output from'
+/** The messages one provider call sends: the history, or its replay view. */
+function requestMessages({ messages, replayView }: RunLoopArgs): ChatMessage[] {
+  return replayView ? replayView(messages) : messages
+}
 
 /**
  * Feed tool-result images back as one user turn after the tool replies (most
@@ -339,11 +352,12 @@ const MALFORMED_TOOL_CALL_CORRECTION =
  * propagates and the session drops to the marker grammar.
  */
 async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
-  const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
+  const { provider, model, tools, temperature, numCtx, signal, emit } = args
   // Set once the server has refused a tool call it could not parse: the retry
   // carries a correction, which is never written into the session history.
   let corrected = false
   for (let attempt = 0; ; attempt++) {
+    const messages = requestMessages(args)
     const body = provider.buildBody({
       model,
       messages: corrected
@@ -416,7 +430,7 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
     pushSteer(args)
     const body = provider.buildBody({
       model,
-      messages,
+      messages: requestMessages(args),
       tools,
       temperature,
       numCtx,
@@ -480,7 +494,7 @@ async function finishAtLimit(args: RunLoopArgs, maxIterations: number): Promise<
   messages.push({ role: 'user', content: WRAP_UP_INSTRUCTION })
   const body = provider.buildBody({
     model,
-    messages,
+    messages: requestMessages(args),
     tools: [],
     temperature,
     numCtx,

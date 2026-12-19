@@ -436,6 +436,12 @@ export interface SettingsSchema {
   'chat.hud.bottomBarUsage': boolean
   /** Compactions in one chat before the HUD nudges toward a fresh chat (spec-chat-compaction CC3) */
   'chat.compaction.driftWarningCount': number
+  /** Prune old tool output and fold old turns into a checkpoint summary on HTTP and local Ollama chats (spec-chat-compaction CC5) */
+  'chat.compaction.httpEnabled': boolean
+  /** Share of the context window at which an HTTP/Ollama chat folds old turns into a checkpoint (0.5–0.95) */
+  'chat.compaction.httpTriggerRatio': number
+  /** Recent tool rounds whose full output an HTTP/Ollama chat keeps when it prunes old tool output */
+  'chat.compaction.httpKeepToolTurns': number
   /**
    * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
    * Off: neither runs.

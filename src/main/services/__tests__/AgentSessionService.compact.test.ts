@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // `chat:compact` (spec-chat-compaction CC4): slash brands take `/compact
-// [focus]` as a turn, Codex App Server a native compact request, and brands
+// [focus]` as a turn, Codex App Server a native compact request, the HTTP
+// brands Kleron's own checkpoint compactor (with the focus), and brands
 // without manual compaction refuse with a reason. Every request is logged.
 
 const h = vi.hoisted(() => {
@@ -89,17 +90,35 @@ describe('AgentSessionService.compact', () => {
     expect(h.codex.sendUser).not.toHaveBeenCalled()
   })
 
-  it.each(['kiro', 'cursor', 'ollama'])(
-    'refuses on %s, which has no manual compaction',
+  it.each(['ollama', 'openrouter', 'vercel-gateway'])(
+    "runs Kleron's own compactor with the focus on %s",
     async (brand) => {
       const svc = await started(brand)
-      const result = svc.compact('c1')
-      expect(result.ok).toBe(false)
-      expect(result.error).toMatch(/can't compact/)
-      for (const impl of [h.kiro, h.cursor, h.http]) expect(impl.sendUser).not.toHaveBeenCalled()
-      expect(h.record).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn' }))
+      expect(svc.compact('c1', ' the auth bug ')).toEqual({ ok: true })
+      expect(h.http.compact).toHaveBeenCalledWith('c1', 'the auth bug')
+      expect(h.http.sendUser).not.toHaveBeenCalled()
     }
   )
+
+  it('reports the reason an HTTP session gives for refusing', async () => {
+    const svc = await started('ollama')
+    h.http.compact.mockReturnValue('This chat has no earlier turns to compact yet.')
+    expect(svc.compact('c1')).toEqual({
+      ok: false,
+      error: 'This chat has no earlier turns to compact yet.'
+    })
+    h.http.compact.mockReturnValue(false)
+    expect(svc.compact('c1').error).toMatch(/still busy/)
+  })
+
+  it.each(['kiro', 'cursor'])('refuses on %s, which has no manual compaction', async (brand) => {
+    const svc = await started(brand)
+    const result = svc.compact('c1')
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/can't compact/)
+    for (const impl of [h.kiro, h.cursor, h.http]) expect(impl.sendUser).not.toHaveBeenCalled()
+    expect(h.record).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn' }))
+  })
 
   it('refuses without a live session, and when the session is mid-turn', async () => {
     expect(new AgentSessionService(h.codex as never).compact('none').ok).toBe(false)

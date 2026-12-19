@@ -1,7 +1,3 @@
-import fs from 'fs'
-import path from 'path'
-import { app } from 'electron'
-import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
 import {
   distillPrompt,
   distillSlice,
@@ -12,21 +8,15 @@ import {
   type ChatDistillDraft,
   type ChatDistillInput
 } from '../../shared/chatDistill'
-import type { RouteHints } from '../../shared/delegate/route'
 import {
   getCompactionCheckpointById,
   getConversation,
   getMessagesByConversation
 } from './ChatDatabase'
-import { hostCompletion } from './delegate'
+import { summarizeChat } from './chatSummarize'
 import { agentSessionService } from './AgentSessionService'
 import { wikiService } from './WikiService'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
-
-const DISTILL_OWNER = `${DETACHED_TASK_OWNER_PREFIX}chat-distill`
-const DISTILL_TIMEOUT_SECONDS = 120
-const WRITING_CHEAP: RouteHints = { taskClass: 'writing', maxTier: 'cheap' }
-const WRITING_LOCAL: RouteHints = { taskClass: 'writing', maxTier: 'local' }
 
 /**
  * Draft a wiki doc from a chat, or from the part of it a compaction checkpoint
@@ -72,23 +62,12 @@ export async function distillChatToWiki(
     ...(existing && { existingDoc: { title: existing.title, body: existing.body } })
   })
 
-  const scratch = path.join(app.getPath('userData'), 'chat-distill-scratch')
-  fs.mkdirSync(scratch, { recursive: true })
-  const run = (hints: RouteHints, explicit?: string): ReturnType<typeof hostCompletion> =>
-    hostCompletion({
-      owner: DISTILL_OWNER,
-      prompt,
-      cwd: scratch,
-      hints,
-      ...(explicit && { explicit }),
-      timeoutSeconds: DISTILL_TIMEOUT_SECONDS
-    })
-
   const live = agentSessionService.getAgent(input.conversationId)
-  const localModel = live?.brand === 'ollama' && live.model ? `ollama:${live.model}` : undefined
-  const done = localModel
-    ? await run(WRITING_LOCAL, localModel)
-    : ((await run(WRITING_CHEAP)) ?? (await run(WRITING_LOCAL)))
+  const done = await summarizeChat({
+    job: 'chat-distill',
+    prompt,
+    ...(live?.brand === 'ollama' && live.model && { localModel: `ollama:${live.model}` })
+  })
 
   const fallbackTitle = input.title?.trim() || existing?.title || conversation.title || 'Chat notes'
   if (!done) {
