@@ -126,10 +126,16 @@ export function useNativeViewOverlay(options: {
    * skip the spaced card's bottom corner inset so the frame isn't clipped.
    */
   ignoreBottomInset?: Ref<boolean>
+  /**
+   * Synchronously hide the native view while true (e.g. while dragging an
+   * adjacent splitter sash so OS-level WebContentsView cannot steal pointer
+   * events or lock the drag). Also requests a retained frame swap.
+   */
+  suspendView?: Ref<boolean>
   /** Extra per-heartbeat work while a session is bound (e.g. dead-view recovery). */
   onHeartbeat?: () => void
 }): NativeViewOverlay {
-  const { session, areaRef, panelVisible, ignoreBottomInset, onHeartbeat } = options
+  const { session, areaRef, panelVisible, ignoreBottomInset, suspendView, onHeartbeat } = options
   const effectiveBottomInset = computed<number | null>(() =>
     ignoreBottomInset?.value ? null : spacedBottomInset.value
   )
@@ -148,11 +154,12 @@ export function useNativeViewOverlay(options: {
    * toaster has already picked the freest corner, so the rest stay live.
    */
   const toastOverlap = ref(false)
+  const extraSwap = computed(() => toastOverlap.value || Boolean(suspendView?.value))
   const { toastRects } = useOverlayObserver()
 
   const { isSwapped, wantsSwap, screenshotUri } = useWebviewScreenSwap(sessionId, {
     manageVisibility: false,
-    extraSwap: toastOverlap,
+    extraSwap,
     veiled,
     gridHidden
   })
@@ -247,9 +254,14 @@ export function useNativeViewOverlay(options: {
     // A zero-sized rect means the panel is collapsed or detached from layout;
     // showing the overlay then strands it at its last good bounds.
     const measured = rect.width > 0 && rect.height > 0
-    if (measured) reportBounds(id, rect)
+    const suspended = suspendView?.value ?? false
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
+    if (suspended) {
+      pushVisible(id, false)
+      return
+    }
+    if (measured) reportBounds(id, rect)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
     const wanted = laidOut && !isSwapped.value && !veiled.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
@@ -361,6 +373,23 @@ export function useNativeViewOverlay(options: {
     },
     { flush: 'sync' }
   )
+
+  // Synchronously drop the native view on pointerdown so an adjacent splitter
+  // sash can never lose pointermove/pointerup to the OS-level WebContentsView.
+  if (suspendView) {
+    watch(
+      suspendView,
+      (suspended) => {
+        if (suspended) {
+          stopSettle()
+          sync()
+        } else {
+          scheduleSync()
+        }
+      },
+      { flush: 'sync' }
+    )
+  }
 
   // A session change (removal, repo switch, config switch) must take the old
   // view down: nothing else will, and it would keep painting over the panel.

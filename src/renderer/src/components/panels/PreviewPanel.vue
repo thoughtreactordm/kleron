@@ -415,18 +415,35 @@
           :orientation="insightsDockEdge === 'bottom' ? 'vertical' : 'horizontal'"
           :items="insightsSplitterItems"
           :auto-save-id="`kleron:browser-insights:${insightsDockEdge}`"
-          :hit-area-margins="{ coarse: 8, fine: 4 }"
+          :hit-area-margins="{ coarse: 10, fine: 4 }"
           class="flex-1 min-h-0"
           :ui="{
             handle:
               insightsDockEdge === 'bottom'
-                ? 'h-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
-                : 'w-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
+                ? 'group relative h-1.5 w-full shrink-0 flex items-center justify-center cursor-row-resize bg-default'
+                : 'group relative w-1.5 h-full shrink-0 flex items-center justify-center cursor-col-resize bg-default'
           }"
           data-testid="browser-insights-splitter"
+          @dragging="handleInsightsSplitterDragging"
         >
           <template #surface>
             <ReuseBrowserSurface />
+          </template>
+          <template #resize-handle>
+            <span
+              :class="
+                insightsDockEdge === 'bottom'
+                  ? 'h-px w-full bg-(--ui-border) group-hover:h-0.5 group-hover:bg-primary group-data-[resize-handle-state=hover]:h-0.5 group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:h-0.5 group-data-[resize-handle-state=drag]:bg-primary transition-colors'
+                  : 'w-px h-full bg-(--ui-border) group-hover:w-0.5 group-hover:bg-primary group-data-[resize-handle-state=hover]:w-0.5 group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:w-0.5 group-data-[resize-handle-state=drag]:bg-primary transition-colors'
+              "
+            />
+            <span
+              :class="
+                insightsDockEdge === 'bottom'
+                  ? 'pointer-events-none absolute h-0.5 w-8 rounded-full bg-accented group-hover:bg-primary group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:bg-primary transition-colors'
+                  : 'pointer-events-none absolute w-0.5 h-8 rounded-full bg-accented group-hover:bg-primary group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:bg-primary transition-colors'
+              "
+            />
           </template>
           <template #insights>
             <InsightsContent
@@ -697,12 +714,46 @@ const activeChromeMeta = computed(() => {
 // bounds dedupe + rAF settle + heartbeat, and the old view hidden whenever the
 // bound session changes (stop, removal, repo switch).
 
+const insightsSplitterDragging = ref(false)
+let releaseSplitterDragListeners: (() => void) | null = null
+
 const { screenshotUri, inPopout, scheduleSync } = useNativeViewOverlay({
   session: activeSession,
   areaRef: previewAreaRef,
   panelVisible,
-  ignoreBottomInset: isEmulatedViewport
+  ignoreBottomInset: isEmulatedViewport,
+  suspendView: insightsSplitterDragging
 })
+
+function clearSplitterDragListeners(): void {
+  releaseSplitterDragListeners?.()
+  releaseSplitterDragListeners = null
+}
+
+function endInsightsSplitterDrag(): void {
+  clearSplitterDragListeners()
+  if (!insightsSplitterDragging.value) return
+  insightsSplitterDragging.value = false
+  void nextTick(() => scheduleSync())
+}
+
+function handleInsightsSplitterDragging(_index: number, dragging: boolean): void {
+  if (dragging) {
+    clearSplitterDragListeners()
+    insightsSplitterDragging.value = true
+    const onEnd = (): void => endInsightsSplitterDrag()
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', onEnd)
+    releaseSplitterDragListeners = () => {
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', onEnd)
+    }
+    return
+  }
+  endInsightsSplitterDrag()
+}
 
 async function handleUpdateViewport(spec: ViewportSpec | null): Promise<void> {
   const session = activeSession.value
@@ -1199,6 +1250,10 @@ function toggleDockedInsights(): void {
   insightsHost.toggleDocked({ spaceId: insightsSpaceId.value, ensureBrowserOpen: false })
 }
 
+watch([isInsightsDocked, insightsDockEdge], () => {
+  endInsightsSplitterDrag()
+})
+
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
 // Classify the folder (web / native / none) for the empty state — only while
@@ -1234,6 +1289,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearSplitterDragListeners()
+  insightsSplitterDragging.value = false
   if (scaleRafId !== null) {
     cancelAnimationFrame(scaleRafId)
     scaleRafId = null
