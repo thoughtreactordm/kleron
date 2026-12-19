@@ -15,10 +15,11 @@ import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { currentWindowChrome } from '../window/windowTheme'
-import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
+import { clampPreviewZoom, isFixedViewport, stepPreviewZoom } from '@shared/preview/preview'
 import { captureRetentionScreenshot } from './previewRetention'
 import {
   PREVIEW_NAV_TIMEOUT_MS,
+  buildDeviceMetricsOverrideParams,
   fallbackTabTitle,
   getActiveTab,
   syncRecordFromTabs,
@@ -322,13 +323,20 @@ export class PreviewViewHost {
     if (changed) this.events.emitChanged(record.session)
   }
 
+  /** Current zoom factor of the host BrowserWindow, defaulting to 1 in headless/mocked contexts. */
+  getParentZoomFactor(): number {
+    const host = this.parentWindow
+    if (!host || host.isDestroyed()) return 1
+    const fn = host.webContents?.getZoomFactor
+    return typeof fn === 'function' ? fn.call(host.webContents) : 1
+  }
+
   /**
    * Renderer CSS px → window DIP, which is what `setBounds` takes.
    * Rounded because Electron's setBounds requires integers.
    */
   private toWindowBounds(bounds: Bounds): Bounds {
-    const host = this.parentWindow
-    const zoom = host && !host.isDestroyed() ? host.webContents.getZoomFactor() : 1
+    const zoom = this.getParentZoomFactor()
     return {
       x: Math.round(bounds.x * zoom),
       y: Math.round(bounds.y * zoom),
@@ -342,6 +350,7 @@ export class PreviewViewHost {
    * the host zoom changes.
    */
   reapplyBounds(records: Iterable<InternalPreviewSessionRecord>): void {
+    const appZoom = this.getParentZoomFactor()
     for (const record of records) {
       const view = record.view
       if (!view || !record.lastBounds || view.webContents.isDestroyed()) continue
@@ -349,6 +358,25 @@ export class PreviewViewHost {
         view.setBounds(this.toWindowBounds(record.lastBounds))
       } catch {
         // Removed mid-call; the next setBounds reconciles.
+      }
+      const active = getActiveTab(record)
+      if (
+        active?.viewportOverride &&
+        isFixedViewport(active.viewportOverride) &&
+        view.webContents.debugger.isAttached()
+      ) {
+        void view.webContents.debugger
+          .sendCommand(
+            'Emulation.setDeviceMetricsOverride',
+            buildDeviceMetricsOverrideParams(
+              active.viewportOverride,
+              active.viewportFitScale,
+              appZoom
+            )
+          )
+          .catch(() => {
+            // Best-effort zoom sync; next resize or armTabDebugger re-applies.
+          })
       }
     }
   }
@@ -422,6 +450,7 @@ export class PreviewViewHost {
         state: 'active',
         lastFocusedAt: Date.now(),
         viewportOverride: null,
+        viewportFitScale: 1,
         scrollY: 0,
         canGoBack: false,
         canGoForward: false,
@@ -1015,16 +1044,23 @@ export class PreviewViewHost {
       }
       if (freshView && !preserveViewportOverride) {
         tab.viewportOverride = null
+        tab.viewportFitScale = 1
       }
       record.viewportOverride = tab.viewportOverride
       if (tab.viewportOverride) {
         try {
-          await dbg.sendCommand('Emulation.setDeviceMetricsOverride', {
-            width: tab.viewportOverride.width,
-            height: tab.viewportOverride.height,
-            deviceScaleFactor: tab.viewportOverride.deviceScaleFactor,
-            mobile: tab.viewportOverride.mobile
-          })
+          await boundedWait(
+            dbg.sendCommand(
+              'Emulation.setDeviceMetricsOverride',
+              buildDeviceMetricsOverrideParams(
+                tab.viewportOverride,
+                tab.viewportFitScale,
+                this.getParentZoomFactor()
+              )
+            ),
+            ARM_ENABLE_TIMEOUT_MS,
+            'Emulation.setDeviceMetricsOverride'
+          )
         } catch (err) {
           console.warn(`[PreviewSession ${record.session.id}] re-apply viewport failed:`, err)
         }

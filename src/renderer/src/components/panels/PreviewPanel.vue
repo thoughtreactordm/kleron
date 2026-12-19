@@ -98,6 +98,19 @@
             </UTooltip>
           </UDropdownMenu>
 
+          <!-- Responsive viewport toolbar toggle -->
+          <IconButton
+            label="Toggle Responsive Toolbar"
+            :aria-pressed="showViewportBar"
+            icon="i-lucide-monitor-smartphone"
+            size="xs"
+            :variant="showViewportBar ? 'solid' : 'ghost'"
+            :color="showViewportBar ? 'primary' : 'neutral'"
+            :disabled="!hasActiveSession"
+            data-testid="browser-viewport-toggle"
+            @click="showViewportBar = !showViewportBar"
+          />
+
           <!-- Picker toggle -->
           <IconButton
             label="Pick an element"
@@ -148,6 +161,15 @@
         </div>
       </PanelHeader>
 
+      <!-- Responsive viewport & DPR toolbar (BR4) -->
+      <BrowserViewportBar
+        v-if="hasActiveSession && showViewportBar && !inPopout"
+        :viewport="activeViewport"
+        :fit-scale="viewportFit.scale"
+        :disabled="!activeSession?.debuggerAttached"
+        @update:viewport="handleUpdateViewport"
+      />
+
       <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
            Always visible while a grant is live; the Stop button revokes it. -->
       <div
@@ -185,156 +207,205 @@
       <template v-else>
         <DefineBrowserSurface>
           <div
-            ref="previewAreaRef"
-            class="flex-1 relative min-h-0 size-full"
+            ref="stageRef"
+            :class="
+              isEmulatedViewport
+                ? 'flex-1 relative min-h-0 size-full overflow-hidden bg-muted/40 flex items-center justify-center p-4'
+                : 'flex-1 relative min-h-0 size-full flex flex-col'
+            "
+            data-testid="browser-viewport-stage"
           >
             <div
-              v-if="!activeSession"
-              class="absolute inset-0 z-1 flex flex-col"
+              :class="
+                isEmulatedViewport
+                  ? 'flex flex-col shrink-0 rounded-md border border-accented bg-default shadow-sm overflow-hidden'
+                  : 'flex-1 flex flex-col min-h-0 size-full'
+              "
+              :style="
+                isEmulatedViewport ? { width: `${viewportFit.displayWidth + 2}px` } : undefined
+              "
             >
-              <PanelEmpty
-                v-if="startError"
-                icon="i-lucide-circle-alert"
-                title="The Browser didn't start"
-                :description="startError"
+              <!-- Subtle device-frame header when emulating a fixed viewport -->
+              <div
+                v-if="isEmulatedViewport && activeViewport"
+                class="h-6 shrink-0 flex items-center justify-between gap-2 px-2 border-b border-default bg-elevated type-micro text-muted"
+                data-testid="browser-viewport-chrome"
               >
-                <template #action>
-                  <div class="flex flex-col items-center gap-4">
-                    <UButton
-                      label="Try again"
-                      icon="i-lucide-refresh-cw"
-                      size="sm"
-                      @click="startSession"
-                    />
-                    <PreviewAttachUrl @attach="attachToUrl" />
-                  </div>
-                </template>
-              </PanelEmpty>
-              <!-- Native (Electron/Tauri) or command-less folder with no saved
-                   config: there is no web page to run (WS18-12 G2). -->
-              <PanelEmpty
-                v-else-if="nothingToPreview"
-                icon="i-lucide-monitor-off"
-                title="Nothing to run in Browser"
-                :description="projectSupport?.reason"
+                <div class="flex items-center gap-1 min-w-0">
+                  <UIcon
+                    :name="activePresetIcon"
+                    class="size-3 shrink-0"
+                  />
+                  <span class="truncate">{{ activePresetLabel }}</span>
+                </div>
+                <span class="tabular-nums shrink-0">{{ activeChromeMeta }}</span>
+              </div>
+
+              <div
+                ref="previewAreaRef"
+                :class="
+                  isEmulatedViewport ? 'relative shrink-0' : 'flex-1 relative min-h-0 size-full'
+                "
+                :style="
+                  isEmulatedViewport
+                    ? {
+                        width: `${viewportFit.displayWidth}px`,
+                        height: `${viewportFit.displayHeight}px`
+                      }
+                    : undefined
+                "
               >
-                <template #action>
-                  <div class="flex flex-col items-center gap-4">
-                    <UButton
-                      label="Configure a command anyway"
-                      icon="i-lucide-settings"
-                      size="sm"
-                      color="neutral"
-                      variant="outline"
-                      @click="openSettingsAt({ section: 'preview' })"
-                    />
-                    <PreviewAttachUrl @attach="attachToUrl" />
-                  </div>
-                </template>
-              </PanelEmpty>
-              <PanelEmpty
-                v-else
-                icon="i-lucide-monitor"
-                title="No Browser session"
-                :description="hasProject ? undefined : 'Open a project to start a Browser session.'"
-              >
-                <template
-                  v-if="hasProject"
-                  #action
+                <div
+                  v-if="!activeSession"
+                  class="absolute inset-0 z-1 flex flex-col"
                 >
-                  <div class="flex flex-col items-center gap-4">
-                    <UButton
-                      label="Start Browser"
-                      icon="i-lucide-play"
-                      size="sm"
-                      @click="startSession"
-                    />
-                    <PreviewAttachUrl @attach="attachToUrl" />
-                  </div>
-                </template>
-              </PanelEmpty>
-            </div>
+                  <PanelEmpty
+                    v-if="startError"
+                    icon="i-lucide-circle-alert"
+                    title="The Browser didn't start"
+                    :description="startError"
+                  >
+                    <template #action>
+                      <div class="flex flex-col items-center gap-4">
+                        <UButton
+                          label="Try again"
+                          icon="i-lucide-refresh-cw"
+                          size="sm"
+                          @click="startSession"
+                        />
+                        <PreviewAttachUrl @attach="attachToUrl" />
+                      </div>
+                    </template>
+                  </PanelEmpty>
+                  <!-- Native (Electron/Tauri) or command-less folder with no saved
+                   config: there is no web page to run (WS18-12 G2). -->
+                  <PanelEmpty
+                    v-else-if="nothingToPreview"
+                    icon="i-lucide-monitor-off"
+                    title="Nothing to run in Browser"
+                    :description="projectSupport?.reason"
+                  >
+                    <template #action>
+                      <div class="flex flex-col items-center gap-4">
+                        <UButton
+                          label="Configure a command anyway"
+                          icon="i-lucide-settings"
+                          size="sm"
+                          color="neutral"
+                          variant="outline"
+                          @click="openSettingsAt({ section: 'preview' })"
+                        />
+                        <PreviewAttachUrl @attach="attachToUrl" />
+                      </div>
+                    </template>
+                  </PanelEmpty>
+                  <PanelEmpty
+                    v-else
+                    icon="i-lucide-monitor"
+                    title="No Browser session"
+                    :description="
+                      hasProject ? undefined : 'Open a project to start a Browser session.'
+                    "
+                  >
+                    <template
+                      v-if="hasProject"
+                      #action
+                    >
+                      <div class="flex flex-col items-center gap-4">
+                        <UButton
+                          label="Start Browser"
+                          icon="i-lucide-play"
+                          size="sm"
+                          @click="startSession"
+                        />
+                        <PreviewAttachUrl @attach="attachToUrl" />
+                      </div>
+                    </template>
+                  </PanelEmpty>
+                </div>
 
-            <div
-              v-else-if="activeSession.status === 'starting'"
-              class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
-            >
-              <UIcon
-                name="i-lucide-loader-circle"
-                class="size-10 text-muted animate-spin"
-              />
-              <p class="type-supporting text-muted">Starting Browser…</p>
-            </div>
-
-            <div
-              v-else-if="activeSession.status === 'crashed'"
-              class="absolute inset-0 z-1 flex flex-col"
-            >
-              <PanelEmpty
-                icon="i-lucide-triangle-alert"
-                title="Browser crashed"
-                :description="previewSessionsStore.lastFailure ?? undefined"
-              >
-                <template #action>
-                  <div class="flex flex-col items-center gap-4">
-                    <UButton
-                      label="Restart"
-                      icon="i-lucide-refresh-cw"
-                      size="sm"
-                      @click="restartSession"
-                    />
-                    <PreviewAttachUrl @attach="attachToUrl" />
-                  </div>
-                </template>
-              </PanelEmpty>
-            </div>
-
-            <div
-              v-else-if="activeSession.status === 'sleeping'"
-              class="absolute inset-0 z-1 flex flex-col"
-            >
-              <PanelEmpty
-                icon="i-lucide-moon"
-                title="Browser is asleep"
-                description="It was paused to make room for another Browser session. The dev server is still running."
-              >
-                <template #action>
-                  <UButton
-                    label="Wake"
-                    icon="i-lucide-sun"
-                    size="sm"
-                    @click="wakeSession"
+                <div
+                  v-else-if="activeSession.status === 'starting'"
+                  class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
+                >
+                  <UIcon
+                    name="i-lucide-loader-circle"
+                    class="size-10 text-muted animate-spin"
                   />
-                </template>
-              </PanelEmpty>
-            </div>
+                  <p class="type-supporting text-muted">Starting Browser…</p>
+                </div>
 
-            <div
-              v-else-if="activeSession.status === 'stopped'"
-              class="absolute inset-0 z-1 flex flex-col"
-            >
-              <PanelEmpty
-                icon="i-lucide-square"
-                title="Browser stopped"
-              >
-                <template #action>
-                  <UButton
-                    label="Start Browser"
-                    icon="i-lucide-play"
-                    size="sm"
-                    @click="startSession"
-                  />
-                </template>
-              </PanelEmpty>
-            </div>
+                <div
+                  v-else-if="activeSession.status === 'crashed'"
+                  class="absolute inset-0 z-1 flex flex-col"
+                >
+                  <PanelEmpty
+                    icon="i-lucide-triangle-alert"
+                    title="Browser crashed"
+                    :description="previewSessionsStore.lastFailure ?? undefined"
+                  >
+                    <template #action>
+                      <div class="flex flex-col items-center gap-4">
+                        <UButton
+                          label="Restart"
+                          icon="i-lucide-refresh-cw"
+                          size="sm"
+                          @click="restartSession"
+                        />
+                        <PreviewAttachUrl @attach="attachToUrl" />
+                      </div>
+                    </template>
+                  </PanelEmpty>
+                </div>
 
-            <!-- Screenshot swap: static frame shown while overlays/drags are active -->
-            <img
-              v-if="screenshotUri"
-              :src="screenshotUri"
-              alt=""
-              class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
-            />
+                <div
+                  v-else-if="activeSession.status === 'sleeping'"
+                  class="absolute inset-0 z-1 flex flex-col"
+                >
+                  <PanelEmpty
+                    icon="i-lucide-moon"
+                    title="Browser is asleep"
+                    description="It was paused to make room for another Browser session. The dev server is still running."
+                  >
+                    <template #action>
+                      <UButton
+                        label="Wake"
+                        icon="i-lucide-sun"
+                        size="sm"
+                        @click="wakeSession"
+                      />
+                    </template>
+                  </PanelEmpty>
+                </div>
+
+                <div
+                  v-else-if="activeSession.status === 'stopped'"
+                  class="absolute inset-0 z-1 flex flex-col"
+                >
+                  <PanelEmpty
+                    icon="i-lucide-square"
+                    title="Browser stopped"
+                  >
+                    <template #action>
+                      <UButton
+                        label="Start Browser"
+                        icon="i-lucide-play"
+                        size="sm"
+                        @click="startSession"
+                      />
+                    </template>
+                  </PanelEmpty>
+                </div>
+
+                <!-- Screenshot swap: static frame shown while overlays/drags are active -->
+                <img
+                  v-if="screenshotUri"
+                  :src="screenshotUri"
+                  alt=""
+                  class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
+                />
+              </div>
+            </div>
           </div>
         </DefineBrowserSurface>
 
@@ -385,6 +456,7 @@ import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import BrowserTabBar from './preview/BrowserTabBar.vue'
+import BrowserViewportBar from './preview/BrowserViewportBar.vue'
 import InsightsContent from './insights/InsightsContent.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
@@ -405,9 +477,14 @@ import {
   PREVIEW_ZOOM_MAX,
   PREVIEW_ZOOM_MIN,
   PREVIEW_ZOOM_PRESETS,
-  formatPreviewZoom
+  VIEWPORT_PRESETS,
+  computeViewportFit,
+  formatPreviewZoom,
+  isFixedViewport,
+  matchViewportPreset,
+  type PreviewSession,
+  type ViewportSpec
 } from '@shared/preview/preview'
-import type { PreviewSession } from '@shared/preview/preview'
 import type { ShortcutAction } from '@shared/shortcuts'
 import type { ContextCard } from '@shared/contextCards'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
@@ -436,7 +513,10 @@ const { previewRoot } = usePreviewRoot()
 
 // ── Refs ──────────────────────────────────────────────────────────────────
 
+const stageRef = ref<HTMLElement | null>(null)
 const previewAreaRef = ref<HTMLElement | null>(null)
+const stageSize = ref({ width: 0, height: 0 })
+const showViewportBar = ref(true)
 const urlBarRef = ref<{ $el: HTMLElement } | null>(null)
 const urlInput = ref('')
 /** A start that threw before any session existed (shown in place of the empty state). */
@@ -574,16 +654,120 @@ const zoomItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
+const activeViewport = computed<ViewportSpec | null>(
+  () => activeTab.value?.viewportOverride ?? null
+)
+const isEmulatedViewport = computed(
+  () => hasActiveSession.value && isFixedViewport(activeViewport.value)
+)
+const viewportFit = computed(() =>
+  computeViewportFit(
+    stageSize.value.width,
+    stageSize.value.height,
+    isEmulatedViewport.value ? activeViewport.value : null
+  )
+)
+
+const activePresetMeta = computed(() => {
+  const spec = activeViewport.value
+  if (!isFixedViewport(spec)) return null
+  const id =
+    spec.presetId && spec.presetId !== 'responsive'
+      ? spec.presetId
+      : matchViewportPreset(spec.width, spec.height, spec.mobile).presetId
+  const preset = VIEWPORT_PRESETS.find((p) => p.id === id)
+  return preset ?? { shortLabel: 'Custom', icon: 'i-lucide-sliders-horizontal' }
+})
+
+const activePresetLabel = computed(() => activePresetMeta.value?.shortLabel ?? 'Custom')
+const activePresetIcon = computed(
+  () => activePresetMeta.value?.icon ?? 'i-lucide-sliders-horizontal'
+)
+const activeChromeMeta = computed(() => {
+  const spec = activeViewport.value
+  if (!isFixedViewport(spec)) return ''
+  const parts = [`${Math.round(spec.width)} × ${Math.round(spec.height)}`]
+  if (spec.deviceScaleFactor > 0) parts.push(`${spec.deviceScaleFactor}x`)
+  if (viewportFit.value.scale < 0.995) parts.push(`${Math.round(viewportFit.value.scale * 100)}%`)
+  return parts.join(' · ')
+})
+
 // ── Native view overlay (bounds, visibility, screen swap, pop-out) ───────
 // Shared with the Artifact panel (WS18-9): the single visibility writer, with
 // bounds dedupe + rAF settle + heartbeat, and the old view hidden whenever the
 // bound session changes (stop, removal, repo switch).
 
-const { screenshotUri, inPopout } = useNativeViewOverlay({
+const { screenshotUri, inPopout, scheduleSync } = useNativeViewOverlay({
   session: activeSession,
   areaRef: previewAreaRef,
-  panelVisible
+  panelVisible,
+  ignoreBottomInset: isEmulatedViewport
 })
+
+async function handleUpdateViewport(spec: ViewportSpec | null): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  const measured = stageSize.value.width > 0 && stageSize.value.height > 0
+  const fitScale = measured
+    ? computeViewportFit(
+        stageSize.value.width,
+        stageSize.value.height,
+        isFixedViewport(spec) ? spec : null
+      ).scale
+    : 1
+  await previewSessionsStore.setViewport(session.id, spec, fitScale)
+  await nextTick()
+  scheduleSync()
+}
+
+// Auto-open the responsive toolbar when an agent or restore sets an override.
+watch(activeViewport, (spec) => {
+  if (spec !== null) showViewportBar.value = true
+})
+
+watch(isEmulatedViewport, () => {
+  void nextTick(() => scheduleSync())
+})
+
+let scaleRafId: number | null = null
+watch(
+  () => viewportFit.value.scale,
+  (scale) => {
+    const session = activeSession.value
+    if (
+      !session ||
+      !isEmulatedViewport.value ||
+      stageSize.value.width <= 0 ||
+      stageSize.value.height <= 0
+    ) {
+      return
+    }
+    if (scaleRafId !== null) cancelAnimationFrame(scaleRafId)
+    scaleRafId = requestAnimationFrame(() => {
+      scaleRafId = null
+      previewSessionsStore.setViewportFitScale(session.id, scale)
+    })
+  }
+)
+
+let stageResizeObserver: ResizeObserver | null = null
+watch(
+  stageRef,
+  (el) => {
+    stageResizeObserver?.disconnect()
+    stageResizeObserver = null
+    if (!el) return
+    const update = (): void => {
+      const rect = el.getBoundingClientRect()
+      stageSize.value = { width: rect.width, height: rect.height }
+      scheduleSync()
+    }
+    update()
+    stageResizeObserver = new ResizeObserver(update)
+    stageResizeObserver.observe(el)
+  },
+  { immediate: true }
+)
 
 // ── Preview composable (picker event subscription + CDP bridge wiring) ───
 
@@ -1050,6 +1234,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (scaleRafId !== null) {
+    cancelAnimationFrame(scaleRafId)
+    scaleRafId = null
+  }
+  stageResizeObserver?.disconnect()
+  stageResizeObserver = null
   window.removeEventListener('preview:focus-url-bar', focusUrlBar)
   window.removeEventListener('preview:capture-screenshot', handleCaptureScreenshot)
   disposeVisibilityWatch?.dispose()

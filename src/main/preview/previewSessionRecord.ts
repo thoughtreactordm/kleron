@@ -7,12 +7,13 @@ import type { WebContentsView } from 'electron'
 import type { DevServerRun } from './devServerRun'
 import type { CdpDomainRefs } from './cdpDomains'
 import type { SettleOutcome } from './previewSettle'
-import type {
-  BrowserTab,
-  BrowserTabState,
-  PreviewFailure,
-  PreviewSession,
-  ViewportSpec
+import {
+  isFixedViewport,
+  type BrowserTab,
+  type BrowserTabState,
+  type PreviewFailure,
+  type PreviewSession,
+  type ViewportSpec
 } from '@shared/preview/preview'
 
 /** Bounded wait for an agent-driven navigate/reload to finish loading (WS18-2). */
@@ -27,6 +28,8 @@ export interface InternalBrowserTab {
   state: BrowserTabState
   lastFocusedAt: number
   viewportOverride: ViewportSpec | null
+  /** Renderer-computed zoom-to-fit scale (0.1..1) for fixed emulated viewports; main-only. */
+  viewportFitScale: number
   scrollY: number
   canGoBack: boolean
   canGoForward: boolean
@@ -127,8 +130,33 @@ export interface InternalPreviewSessionRecord {
   viewportOverride: PreviewViewportOverride | null
 }
 
-/** `Emulation.setDeviceMetricsOverride` params an agent set (WS18-13). */
+/** `Emulation.setDeviceMetricsOverride` params an agent or toolbar set (WS18-13, BR4). */
 export type PreviewViewportOverride = ViewportSpec
+
+/**
+ * Build CDP `Emulation.setDeviceMetricsOverride` params, omitting `scale` when
+ * the combined fit/app zoom is ~1 so unscaled payloads stay minimal and compatible.
+ */
+export function buildDeviceMetricsOverrideParams(
+  override: ViewportSpec,
+  fitScale = 1,
+  appZoom = 1
+): Record<string, unknown> {
+  const fixed = isFixedViewport(override)
+  const params: Record<string, unknown> = {
+    width: fixed ? Math.round(override.width) : 0,
+    height: fixed ? Math.round(override.height) : 0,
+    deviceScaleFactor: override.deviceScaleFactor,
+    mobile: override.mobile
+  }
+  if (fixed) {
+    const effectiveScale = Math.max(0.1, fitScale * appZoom)
+    if (Math.abs(effectiveScale - 1) > 0.001) {
+      params.scale = Number(effectiveScale.toFixed(4))
+    }
+  }
+  return params
+}
 
 /** What navigate / reload report back to the agent tools. */
 export interface PreviewLoadResult {

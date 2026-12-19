@@ -121,10 +121,18 @@ export function useNativeViewOverlay(options: {
    * time the user clicked into another panel.
    */
   panelVisible: Ref<boolean>
+  /**
+   * When true (e.g. a centered emulated device frame inside a padded stage),
+   * skip the spaced card's bottom corner inset so the frame isn't clipped.
+   */
+  ignoreBottomInset?: Ref<boolean>
   /** Extra per-heartbeat work while a session is bound (e.g. dead-view recovery). */
   onHeartbeat?: () => void
 }): NativeViewOverlay {
-  const { session, areaRef, panelVisible, onHeartbeat } = options
+  const { session, areaRef, panelVisible, ignoreBottomInset, onHeartbeat } = options
+  const effectiveBottomInset = computed<number | null>(() =>
+    ignoreBottomInset?.value ? null : spacedBottomInset.value
+  )
   const sessionId = computed(() => session.value?.id ?? null)
 
   const inPopout = new URLSearchParams(window.location.search).has('popout')
@@ -235,7 +243,7 @@ export function useNativeViewOverlay(options: {
       pushVisible(id, false)
       return
     }
-    const rect = viewRect(el.getBoundingClientRect(), spacedBottomInset.value)
+    const rect = viewRect(el.getBoundingClientRect(), effectiveBottomInset.value)
     // A zero-sized rect means the panel is collapsed or detached from layout;
     // showing the overlay then strands it at its last good bounds.
     const measured = rect.width > 0 && rect.height > 0
@@ -331,7 +339,7 @@ export function useNativeViewOverlay(options: {
       wantsSwap,
       toastRects,
       () => session.value?.status,
-      spacedBottomInset,
+      effectiveBottomInset,
       veiled,
       stripReserved
     ],

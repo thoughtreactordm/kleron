@@ -29,7 +29,11 @@ import {
   type SettleOutcome,
   type SettleSource
 } from './previewSettle'
-import { clampPreviewZoom, normalizeManualPreviewUrl } from '@shared/preview/preview'
+import {
+  clampPreviewZoom,
+  isFixedViewport,
+  normalizeManualPreviewUrl
+} from '@shared/preview/preview'
 import type {
   BrowserTab,
   CreateBrowserTabOptions,
@@ -43,6 +47,7 @@ import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
 import {
   PREVIEW_NAV_TIMEOUT_MS,
+  buildDeviceMetricsOverrideParams,
   fallbackTabTitle,
   getActiveTab,
   syncRecordFromTabs,
@@ -343,6 +348,7 @@ export class PreviewSessionManager extends EventEmitter {
       state: activate ? 'active' : 'warm',
       lastFocusedAt: now,
       viewportOverride: null,
+      viewportFitScale: 1,
       scrollY: 0,
       canGoBack: false,
       canGoForward: false,
@@ -1006,32 +1012,69 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   /**
-   * Emulate a viewport size on the session's page (kleron_preview_viewport), or
-   * clear it with `null`. Kept on the record so a debugger re-attach re-applies
-   * it instead of silently snapping back to the panel size.
+   * Emulate a viewport size on the session's active tab (`kleron_preview_viewport`
+   * and responsive toolbar), or clear it with `null`. Kept on the tab record so
+   * debugger re-attaches, tab switches, and hibernation restores re-apply it.
    */
   async setViewportOverride(
     sessionId: string,
-    override: PreviewViewportOverride | null
+    override: PreviewViewportOverride | null,
+    fitScale?: number
   ): Promise<void> {
     const record = this.liveViewOrThrow(sessionId, 'setViewportOverride')
     const dbg = record.view!.webContents.debugger
     if (!dbg.isAttached()) throw new Error('The preview debugger is not attached.')
-    if (override) {
-      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', {
-        width: override.width,
-        height: override.height,
-        deviceScaleFactor: override.deviceScaleFactor,
-        mobile: override.mobile
-      })
+    const active = getActiveTab(record)
+    const normalized =
+      override && ((override.width > 0 && override.height > 0) || override.deviceScaleFactor > 0)
+        ? { ...override }
+        : null
+    if (normalized) {
+      const nextFit =
+        fitScale !== undefined
+          ? Math.min(1, Math.max(0.1, fitScale))
+          : isFixedViewport(normalized)
+            ? (active?.viewportFitScale ?? 1)
+            : 1
+      await dbg.sendCommand(
+        'Emulation.setDeviceMetricsOverride',
+        buildDeviceMetricsOverrideParams(normalized, nextFit, this.view.getParentZoomFactor())
+      )
+      if (active) active.viewportFitScale = nextFit
     } else {
       await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+      if (active) active.viewportFitScale = 1
     }
-    const active = getActiveTab(record)
-    if (active) active.viewportOverride = override
-    record.viewportOverride = override
+    if (active) active.viewportOverride = normalized
+    record.viewportOverride = normalized
     syncRecordFromTabs(record)
     this.emitChanged(record.session)
+  }
+
+  /**
+   * Update only the zoom-to-fit scale of the active tab's fixed viewport
+   * override while the panel resizes. Does not emit `session:changed` so
+   * resize drags never trigger a renderer feedback loop.
+   */
+  async setViewportFitScale(sessionId: string, scale: number): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record || record.session.status !== 'ready' || !record.view) return
+    if (record.view.webContents.isDestroyed()) return
+    const dbg = record.view.webContents.debugger
+    if (!dbg.isAttached()) return
+    const active = getActiveTab(record)
+    if (!active?.viewportOverride || !isFixedViewport(active.viewportOverride)) return
+    const clamped = Number.isFinite(scale) ? Math.min(1, Math.max(0.1, scale)) : 1
+    if (Math.abs(active.viewportFitScale - clamped) < 0.002) return
+    active.viewportFitScale = clamped
+    await dbg.sendCommand(
+      'Emulation.setDeviceMetricsOverride',
+      buildDeviceMetricsOverrideParams(
+        active.viewportOverride,
+        clamped,
+        this.view.getParentZoomFactor()
+      )
+    )
   }
 
   /** The active tab's current viewport emulation, or null when the page fills the panel. */

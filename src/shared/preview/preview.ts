@@ -266,14 +266,185 @@ export type HmrSignal =
 
 export type BrowserTabState = 'active' | 'warm' | 'hibernated'
 
+export type ViewportPresetId =
+  'responsive' | 'mobile-sm' | 'mobile-lg' | 'tablet' | 'desktop' | 'custom'
+
+export type ViewportDpr = 1 | 2 | 3
+
+export const VIEWPORT_DPR_OPTIONS: readonly ViewportDpr[] = [1, 2, 3] as const
+export const VIEWPORT_MIN_DIM = 50
+export const VIEWPORT_MAX_DIM = 4096
+
 export interface ViewportSpec {
-  presetId?: string
+  presetId?: ViewportPresetId
+  /** Effective (already-oriented) CSS px width; 0 means responsive width. */
   width: number
+  /** Effective (already-oriented) CSS px height; 0 means responsive height. */
   height: number
   /** 0 keeps display DPR (used by agent viewport tool); presets use 1 | 2 | 3. */
   deviceScaleFactor: number
   mobile: boolean
   rotated?: boolean
+}
+
+export interface ViewportPreset {
+  id: Exclude<ViewportPresetId, 'custom'>
+  label: string
+  shortLabel: string
+  icon: string
+  width: number
+  height: number
+  deviceScaleFactor: ViewportDpr
+  mobile: boolean
+}
+
+export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
+  {
+    id: 'responsive',
+    label: 'Responsive',
+    shortLabel: 'Responsive',
+    icon: 'i-lucide-maximize-2',
+    width: 0,
+    height: 0,
+    deviceScaleFactor: 1,
+    mobile: false
+  },
+  {
+    id: 'mobile-sm',
+    label: 'Mobile S (375×667)',
+    shortLabel: 'Mobile S',
+    icon: 'i-lucide-smartphone',
+    width: 375,
+    height: 667,
+    deviceScaleFactor: 2,
+    mobile: true
+  },
+  {
+    id: 'mobile-lg',
+    label: 'Mobile L (430×932)',
+    shortLabel: 'Mobile L',
+    icon: 'i-lucide-smartphone',
+    width: 430,
+    height: 932,
+    deviceScaleFactor: 3,
+    mobile: true
+  },
+  {
+    id: 'tablet',
+    label: 'Tablet (768×1024)',
+    shortLabel: 'Tablet',
+    icon: 'i-lucide-tablet',
+    width: 768,
+    height: 1024,
+    deviceScaleFactor: 2,
+    mobile: true
+  },
+  {
+    id: 'desktop',
+    label: 'Desktop (1280×800)',
+    shortLabel: 'Desktop',
+    icon: 'i-lucide-monitor',
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false
+  }
+] as const
+
+export function clampViewportDimension(value: number): number {
+  if (!Number.isFinite(value)) return VIEWPORT_MIN_DIM
+  return Math.min(VIEWPORT_MAX_DIM, Math.max(VIEWPORT_MIN_DIM, Math.round(value)))
+}
+
+export function isFixedViewport(spec: ViewportSpec | null | undefined): spec is ViewportSpec {
+  return Boolean(spec && spec.width > 0 && spec.height > 0)
+}
+
+export function viewportSpecFromPreset(
+  presetId: Exclude<ViewportPresetId, 'custom'>,
+  dprOverride?: ViewportDpr
+): ViewportSpec | null {
+  if (presetId === 'responsive') {
+    if (dprOverride === undefined) return null
+    return {
+      presetId: 'responsive',
+      width: 0,
+      height: 0,
+      deviceScaleFactor: dprOverride,
+      mobile: false
+    }
+  }
+  const preset = VIEWPORT_PRESETS.find((p) => p.id === presetId)
+  if (!preset) return null
+  return {
+    presetId: preset.id,
+    width: preset.width,
+    height: preset.height,
+    deviceScaleFactor: dprOverride ?? preset.deviceScaleFactor,
+    mobile: preset.mobile,
+    rotated: false
+  }
+}
+
+export function rotateViewportSpec(spec: ViewportSpec): ViewportSpec {
+  if (!isFixedViewport(spec)) return spec
+  return {
+    ...spec,
+    width: spec.height,
+    height: spec.width,
+    rotated: !spec.rotated
+  }
+}
+
+export function matchViewportPreset(
+  width: number,
+  height: number,
+  mobile?: boolean
+): { presetId: ViewportPresetId; rotated: boolean } {
+  for (const preset of VIEWPORT_PRESETS) {
+    if (preset.id === 'responsive') continue
+    if (mobile !== undefined && preset.mobile !== mobile) continue
+    if (preset.width === width && preset.height === height) {
+      return { presetId: preset.id, rotated: false }
+    }
+    if (preset.width === height && preset.height === width) {
+      return { presetId: preset.id, rotated: true }
+    }
+  }
+  return { presetId: 'custom', rotated: false }
+}
+
+export interface ViewportFitResult {
+  emulated: boolean
+  displayWidth: number
+  displayHeight: number
+  scale: number
+}
+
+export function computeViewportFit(
+  stageWidth: number,
+  stageHeight: number,
+  spec: ViewportSpec | null | undefined,
+  paddingPx = 16,
+  chromeHeaderPx = 24
+): ViewportFitResult {
+  if (!isFixedViewport(spec)) {
+    return {
+      emulated: false,
+      displayWidth: Math.max(0, Math.floor(stageWidth)),
+      displayHeight: Math.max(0, Math.floor(stageHeight)),
+      scale: 1
+    }
+  }
+  const availW = Math.max(1, stageWidth - paddingPx * 2)
+  const availH = Math.max(1, stageHeight - paddingPx * 2 - chromeHeaderPx)
+  const scale = Math.min(1, availW / spec.width, availH / spec.height)
+  return {
+    emulated: true,
+    displayWidth: Math.max(1, Math.floor(spec.width * scale)),
+    displayHeight: Math.max(1, Math.floor(spec.height * scale)),
+    scale
+  }
 }
 
 export interface BrowserTab {
