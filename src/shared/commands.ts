@@ -234,6 +234,8 @@ export function commandPanelId(commandId: string): string | null {
     commandId === 'browser:open' ||
     commandId === 'browser:new-tab' ||
     commandId === 'browser:close-tab' ||
+    commandId === 'browser:toggle-annotate-mode' ||
+    commandId === 'browser:toggle-review-tray' ||
     commandId.startsWith('preview:')
   ) {
     return 'preview'
@@ -405,6 +407,26 @@ const BROWSER_SEEDS: CommandSeed[] = [
     ],
     category: 'Browser',
     icon: 'i-lucide-accessibility'
+  },
+  {
+    id: 'browser:toggle-annotate-mode',
+    label: 'Browser: Toggle Annotate Mode (DOM / Text)',
+    aliases: [
+      'Toggle Annotate Mode',
+      'Annotate Mode',
+      'Browser: Annotate',
+      'Preview: Toggle Annotate Mode',
+      'DOM / Text Annotate'
+    ],
+    category: 'Browser',
+    icon: 'i-lucide-highlighter'
+  },
+  {
+    id: 'browser:toggle-review-tray',
+    label: 'Browser: Toggle Review Tray',
+    aliases: ['Review Tray', 'Toggle Review Tray', 'Preview: Review Tray'],
+    category: 'Browser',
+    icon: 'i-lucide-clipboard-list'
   },
   {
     id: 'preview:start',
@@ -1747,6 +1769,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:zoom-reset': 'preview.zoomReset',
   'browser:new-tab': 'browser.newTab',
   'browser:close-tab': 'browser.closeTab',
+  'browser:toggle-annotate-mode': 'browser.toggleAnnotateMode',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   'explorer:rename': 'explorer.rename',

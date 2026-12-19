@@ -47,6 +47,17 @@ import {
   type InsightsChannel,
   type InsightBatchItem
 } from '../shared/preview/insights'
+import {
+  ANNOTATION_CHANNELS,
+  type AnnotationChannel,
+  type AnnotationDomPickedEvent,
+  type AnnotationModeChangedEvent,
+  type AnnotationTextCapturedEvent,
+  type CaptureTextSelectionResponse,
+  type ScrollToAnnotationRequest,
+  type SetAnnotateModeRequest,
+  type SyncAnnotationPinsRequest
+} from '../shared/preview/annotations'
 
 /**
  * Wraps a typed Error around a PreviewError so consumers can either catch by
@@ -57,7 +68,7 @@ export interface PreviewRequestError extends Error {
 }
 
 function makeError(
-  channel: PreviewChannel | InsightsChannel,
+  channel: PreviewChannel | InsightsChannel | AnnotationChannel,
   error: PreviewError
 ): PreviewRequestError {
   const err = new Error(`[${channel}] ${error.code}: ${error.message}`) as PreviewRequestError
@@ -66,7 +77,7 @@ function makeError(
 }
 
 async function request<TRequest, TResponse>(
-  channel: PreviewChannel | InsightsChannel,
+  channel: PreviewChannel | InsightsChannel | AnnotationChannel,
   sessionId: string,
   payload: TRequest
 ): Promise<TResponse> {
@@ -91,7 +102,7 @@ async function request<TRequest, TResponse>(
 }
 
 function subscribe<P>(
-  channel: PreviewChannel | InsightsChannel,
+  channel: PreviewChannel | InsightsChannel | AnnotationChannel,
   callback: (payload: P) => void
 ): () => void {
   const handler = (_: unknown, payload: P): void => callback(payload)
@@ -133,6 +144,12 @@ export interface PreviewApi {
   runA11yAudit(sessionId: string): Promise<A11yAuditResult>
   highlightA11yTarget(sessionId: string, req: A11yHighlightRequest): Promise<void>
 
+  // Browser Review Tray annotations (WS66-4, BR6 & BR7)
+  setAnnotateMode(sessionId: string, req: SetAnnotateModeRequest): Promise<void>
+  captureTextSelection(sessionId: string): Promise<CaptureTextSelectionResponse>
+  syncAnnotationPins(sessionId: string, req: SyncAnnotationPinsRequest): Promise<void>
+  scrollToAnnotationTarget(sessionId: string, req: ScrollToAnnotationRequest): Promise<void>
+
   // Push-event subscriptions — return unsubscribe
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
@@ -142,6 +159,9 @@ export interface PreviewApi {
   onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
   /** Events and in-place updates, in emission order, coalesced by main. */
   onInsightBatch(callback: (items: InsightBatchItem[]) => void): () => void
+  onAnnotationDomPicked(callback: (event: AnnotationDomPickedEvent) => void): () => void
+  onAnnotationTextCaptured(callback: (event: AnnotationTextCapturedEvent) => void): () => void
+  onAnnotationModeChanged(callback: (event: AnnotationModeChangedEvent) => void): () => void
 }
 
 export const previewApi: PreviewApi = {
@@ -183,11 +203,28 @@ export const previewApi: PreviewApi = {
   highlightA11yTarget: (sessionId, req) =>
     request<A11yHighlightRequest, void>(INSIGHTS_CHANNELS.HIGHLIGHT_A11Y_TARGET, sessionId, req),
 
+  // Browser Review Tray annotations (WS66-4, BR6 & BR7)
+  setAnnotateMode: (sessionId, req) =>
+    request<SetAnnotateModeRequest, void>(ANNOTATION_CHANNELS.SET_MODE, sessionId, req),
+  captureTextSelection: (sessionId) =>
+    request<Record<string, never>, CaptureTextSelectionResponse>(
+      ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
+      sessionId,
+      {}
+    ),
+  syncAnnotationPins: (sessionId, req) =>
+    request<SyncAnnotationPinsRequest, void>(ANNOTATION_CHANNELS.SYNC_PINS, sessionId, req),
+  scrollToAnnotationTarget: (sessionId, req) =>
+    request<ScrollToAnnotationRequest, void>(ANNOTATION_CHANNELS.SCROLL_TO_TARGET, sessionId, req),
+
   onPickerHover: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_HOVER, cb),
   onPickerPick: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_PICK, cb),
   onSessionNavigated: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_NAVIGATED, cb),
   onSessionHmr: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_HMR, cb),
   onSessionCrashed: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_CRASHED, cb),
   onSessionSwapped: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_SWAPPED, cb),
-  onInsightBatch: (cb) => subscribe(INSIGHTS_CHANNELS.BATCH, cb)
+  onInsightBatch: (cb) => subscribe(INSIGHTS_CHANNELS.BATCH, cb),
+  onAnnotationDomPicked: (cb) => subscribe(ANNOTATION_CHANNELS.DOM_PICKED, cb),
+  onAnnotationTextCaptured: (cb) => subscribe(ANNOTATION_CHANNELS.TEXT_CAPTURED, cb),
+  onAnnotationModeChanged: (cb) => subscribe(ANNOTATION_CHANNELS.MODE_CHANGED, cb)
 }

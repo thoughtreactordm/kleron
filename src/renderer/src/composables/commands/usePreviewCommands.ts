@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
+import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -9,7 +10,10 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { resolvePreviewRoot } from '../usePreviewRoot'
 import { useInsightsHost } from '../useInsightsHost'
 import { useProjectLifecycle } from '../useProjectLifecycle'
+import { currentTheme } from '../useThemeSync'
 import { notifyError } from '@renderer/utils/notifyError'
+import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
+import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { PreviewSession } from '@shared/preview/preview'
 
@@ -57,6 +61,62 @@ export function usePreviewCommands(): void {
     const feedStore = useInsightsFeedStore()
     feedStore.syncSession(session.id, undefined, session.activeTabId ?? null)
     void feedStore.runA11yAudit(session.id, session.activeTabId ?? null)
+  })
+  registerAction('browser:toggle-annotate-mode', async () => {
+    useLayoutStore().ensurePanel('preview')
+    const projectRoot = resolvePreviewRoot()
+    const session = projectRoot ? usePreviewSessionsStore().sessionForProject(projectRoot) : null
+    if (!session || session.status !== 'ready' || !session.debuggerAttached) {
+      notifyError({
+        title: "Couldn't toggle annotate mode",
+        description: 'Open and load a Browser tab first, then try again.'
+      })
+      return
+    }
+    const reviewTrayStore = useBrowserReviewTrayStore()
+    const current = reviewTrayStore.annotateMode
+    const nextMode = current === 'off' ? 'dom' : current === 'dom' ? 'text' : 'off'
+    if (nextMode !== 'off') {
+      const previewStore = usePreviewStore()
+      if (previewStore.pickerActive) await previewStore.exitPickerMode()
+      reviewTrayStore.setTrayOpen(true)
+    }
+    const bridge = (
+      window as unknown as {
+        kleron?: {
+          preview?: {
+            setAnnotateMode?: (
+              sessionId: string,
+              req: { mode: typeof nextMode; theme?: AnnotationOverlayTheme }
+            ) => Promise<void>
+          }
+        }
+      }
+    ).kleron?.preview
+    if (!bridge?.setAnnotateMode) {
+      notifyError({
+        title: "Couldn't toggle annotate mode",
+        description: 'The Browser annotation bridge is unavailable.'
+      })
+      return
+    }
+    try {
+      await bridge.setAnnotateMode(session.id, {
+        mode: nextMode,
+        theme: buildAnnotationOverlayTheme(currentTheme.value)
+      })
+      reviewTrayStore.setAnnotateModeState(nextMode)
+    } catch (err) {
+      reviewTrayStore.setAnnotateModeState('off')
+      notifyError({ title: "Couldn't toggle annotate mode", error: err })
+    }
+  })
+  registerAction('browser:toggle-review-tray', () => {
+    const reviewTrayStore = useBrowserReviewTrayStore()
+    const nextOpen = reviewTrayStore.toggleTray()
+    if (nextOpen) {
+      useLayoutStore().ensurePanel('preview')
+    }
   })
   registerAction('preview:start', startPreview)
 

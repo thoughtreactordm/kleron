@@ -39,6 +39,14 @@ describe('Browser rebrand (BR1)', () => {
       label: 'Browser: Close Tab',
       category: 'Browser'
     })
+    expect(byId.get('browser:toggle-annotate-mode')).toMatchObject({
+      label: 'Browser: Toggle Annotate Mode (DOM / Text)',
+      category: 'Browser'
+    })
+    expect(byId.get('browser:toggle-review-tray')).toMatchObject({
+      label: 'Browser: Toggle Review Tray',
+      category: 'Browser'
+    })
 
     expect(byId.get('view:preview')?.label).toBe('Browser Panel')
     expect(byId.get('view:preview')?.aliases).toContain('Preview Panel')
@@ -63,6 +71,8 @@ describe('Browser rebrand (BR1)', () => {
     expect(commandPanelId('browser:open')).toBe('preview')
     expect(commandPanelId('browser:new-tab')).toBe('preview')
     expect(commandPanelId('browser:close-tab')).toBe('preview')
+    expect(commandPanelId('browser:toggle-annotate-mode')).toBe('preview')
+    expect(commandPanelId('browser:toggle-review-tray')).toBe('preview')
     expect(commandPanelId('preview:start')).toBe('preview')
     expect(commandPanelId('browser:toggle-docked-insights')).toBe('insights')
     expect(commandPanelId('browser:undock-insights')).toBe('insights')

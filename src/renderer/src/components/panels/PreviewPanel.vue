@@ -123,6 +123,52 @@
             @click="togglePicker"
           />
 
+          <!-- Annotate Mode toggle (BR7) -->
+          <IconButton
+            label="Annotate page (DOM / Text)"
+            :aria-pressed="annotateMode !== 'off'"
+            icon="i-lucide-highlighter"
+            size="xs"
+            :variant="annotateMode !== 'off' ? 'solid' : 'ghost'"
+            :color="
+              annotateMode === 'text' ? 'warning' : annotateMode === 'dom' ? 'primary' : 'neutral'
+            "
+            :disabled="!hasActiveSession || !activeSession?.debuggerAttached || inPopout"
+            data-testid="browser-annotate-toggle"
+            @click="toggleAnnotateButton"
+          />
+
+          <!-- Review Tray toggle (BR6) -->
+          <UTooltip
+            v-if="reviewItems.length > 0"
+            text="Toggle Review Tray"
+          >
+            <UButton
+              :label="String(reviewItems.length)"
+              icon="i-lucide-clipboard-list"
+              size="xs"
+              :variant="isReviewTrayOpen ? 'solid' : 'soft'"
+              :color="isReviewTrayOpen ? 'primary' : 'neutral'"
+              :aria-pressed="isReviewTrayOpen"
+              :disabled="inPopout"
+              class="shrink-0 tabular-nums"
+              data-testid="browser-review-tray-toggle"
+              @click="toggleReviewTray"
+            />
+          </UTooltip>
+          <IconButton
+            v-else
+            label="Toggle Review Tray"
+            :aria-pressed="isReviewTrayOpen"
+            icon="i-lucide-clipboard-list"
+            size="xs"
+            :variant="isReviewTrayOpen ? 'solid' : 'ghost'"
+            :color="isReviewTrayOpen ? 'primary' : 'neutral'"
+            :disabled="inPopout"
+            data-testid="browser-review-tray-toggle"
+            @click="toggleReviewTray"
+          />
+
           <!-- Screenshot capture toggle -->
           <IconButton
             label="Capture screenshots"
@@ -170,6 +216,18 @@
         @update:viewport="handleUpdateViewport"
       />
 
+      <!-- Multi-DOM-node / Highlighted-text annotate mode bar (BR7) -->
+      <BrowserAnnotateBar
+        v-if="hasActiveSession && annotateMode !== 'off' && !inPopout"
+        :mode="annotateMode"
+        :target-item-index="targetItemIndex"
+        :disabled="!activeSession?.debuggerAttached"
+        @update:mode="setAnnotateMode"
+        @clear-target="reviewTrayStore.setTargetItemId(null, insightsSpaceId)"
+        @capture-text="captureTextSelection"
+        @done="setAnnotateMode('off')"
+      />
+
       <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
            Always visible while a grant is live; the Stop button revokes it. -->
       <div
@@ -207,205 +265,266 @@
       <template v-else>
         <DefineBrowserSurface>
           <div
-            ref="stageRef"
-            :class="
-              isEmulatedViewport
-                ? 'flex-1 relative min-h-0 size-full overflow-hidden bg-muted/40 flex items-center justify-center p-4'
-                : 'flex-1 relative min-h-0 size-full flex flex-col'
-            "
-            data-testid="browser-viewport-stage"
+            ref="reviewSplitRef"
+            class="flex-1 min-h-0 size-full flex flex-row overflow-hidden"
           >
             <div
+              ref="stageRef"
               :class="
                 isEmulatedViewport
-                  ? 'flex flex-col shrink-0 rounded-md border border-accented bg-default shadow-sm overflow-hidden'
-                  : 'flex-1 flex flex-col min-h-0 size-full'
+                  ? 'flex-1 relative min-w-0 min-h-0 h-full overflow-hidden bg-muted/40 flex items-center justify-center p-4'
+                  : 'flex-1 relative min-w-0 min-h-0 h-full flex flex-col'
               "
-              :style="
-                isEmulatedViewport ? { width: `${viewportFit.displayWidth + 2}px` } : undefined
-              "
+              data-testid="browser-viewport-stage"
             >
-              <!-- Subtle device-frame header when emulating a fixed viewport -->
               <div
-                v-if="isEmulatedViewport && activeViewport"
-                class="h-6 shrink-0 flex items-center justify-between gap-2 px-2 border-b border-default bg-elevated type-micro text-muted"
-                data-testid="browser-viewport-chrome"
-              >
-                <div class="flex items-center gap-1 min-w-0">
-                  <UIcon
-                    :name="activePresetIcon"
-                    class="size-3 shrink-0"
-                  />
-                  <span class="truncate">{{ activePresetLabel }}</span>
-                </div>
-                <span class="tabular-nums shrink-0">{{ activeChromeMeta }}</span>
-              </div>
-
-              <div
-                ref="previewAreaRef"
                 :class="
-                  isEmulatedViewport ? 'relative shrink-0' : 'flex-1 relative min-h-0 size-full'
+                  isEmulatedViewport
+                    ? 'flex flex-col shrink-0 rounded-md border border-accented bg-default shadow-sm overflow-hidden'
+                    : 'flex-1 flex flex-col min-h-0 size-full'
                 "
                 :style="
-                  isEmulatedViewport
-                    ? {
-                        width: `${viewportFit.displayWidth}px`,
-                        height: `${viewportFit.displayHeight}px`
-                      }
-                    : undefined
+                  isEmulatedViewport ? { width: `${viewportFit.displayWidth + 2}px` } : undefined
                 "
               >
+                <!-- Subtle device-frame header when emulating a fixed viewport -->
                 <div
-                  v-if="!activeSession"
-                  class="absolute inset-0 z-1 flex flex-col"
+                  v-if="isEmulatedViewport && activeViewport"
+                  class="h-6 shrink-0 flex items-center justify-between gap-2 px-2 border-b border-default bg-elevated type-micro text-muted"
+                  data-testid="browser-viewport-chrome"
                 >
-                  <PanelEmpty
-                    v-if="startError"
-                    icon="i-lucide-circle-alert"
-                    title="The Browser didn't start"
-                    :description="startError"
+                  <div class="flex items-center gap-1 min-w-0">
+                    <UIcon
+                      :name="activePresetIcon"
+                      class="size-3 shrink-0"
+                    />
+                    <span class="truncate">{{ activePresetLabel }}</span>
+                  </div>
+                  <span class="tabular-nums shrink-0">{{ activeChromeMeta }}</span>
+                </div>
+
+                <div
+                  ref="previewAreaRef"
+                  :class="
+                    isEmulatedViewport ? 'relative shrink-0' : 'flex-1 relative min-h-0 size-full'
+                  "
+                  :style="
+                    isEmulatedViewport
+                      ? {
+                          width: `${viewportFit.displayWidth}px`,
+                          height: `${viewportFit.displayHeight}px`
+                        }
+                      : undefined
+                  "
+                >
+                  <div
+                    v-if="!activeSession"
+                    class="absolute inset-0 z-1 flex flex-col"
                   >
-                    <template #action>
-                      <div class="flex flex-col items-center gap-4">
-                        <UButton
-                          label="Try again"
-                          icon="i-lucide-refresh-cw"
-                          size="sm"
-                          @click="startSession"
-                        />
-                        <PreviewAttachUrl @attach="attachToUrl" />
-                      </div>
-                    </template>
-                  </PanelEmpty>
-                  <!-- Native (Electron/Tauri) or command-less folder with no saved
-                   config: there is no web page to run (WS18-12 G2). -->
-                  <PanelEmpty
-                    v-else-if="nothingToPreview"
-                    icon="i-lucide-monitor-off"
-                    title="Nothing to run in Browser"
-                    :description="projectSupport?.reason"
-                  >
-                    <template #action>
-                      <div class="flex flex-col items-center gap-4">
-                        <UButton
-                          label="Configure a command anyway"
-                          icon="i-lucide-settings"
-                          size="sm"
-                          color="neutral"
-                          variant="outline"
-                          @click="openSettingsAt({ section: 'preview' })"
-                        />
-                        <PreviewAttachUrl @attach="attachToUrl" />
-                      </div>
-                    </template>
-                  </PanelEmpty>
-                  <PanelEmpty
-                    v-else
-                    icon="i-lucide-monitor"
-                    title="No Browser session"
-                    :description="
-                      hasProject ? undefined : 'Open a project to start a Browser session.'
-                    "
-                  >
-                    <template
-                      v-if="hasProject"
-                      #action
+                    <PanelEmpty
+                      v-if="startError"
+                      icon="i-lucide-circle-alert"
+                      title="The Browser didn't start"
+                      :description="startError"
                     >
-                      <div class="flex flex-col items-center gap-4">
+                      <template #action>
+                        <div class="flex flex-col items-center gap-4">
+                          <UButton
+                            label="Try again"
+                            icon="i-lucide-refresh-cw"
+                            size="sm"
+                            @click="startSession"
+                          />
+                          <PreviewAttachUrl @attach="attachToUrl" />
+                        </div>
+                      </template>
+                    </PanelEmpty>
+                    <!-- Native (Electron/Tauri) or command-less folder with no saved
+                   config: there is no web page to run (WS18-12 G2). -->
+                    <PanelEmpty
+                      v-else-if="nothingToPreview"
+                      icon="i-lucide-monitor-off"
+                      title="Nothing to run in Browser"
+                      :description="projectSupport?.reason"
+                    >
+                      <template #action>
+                        <div class="flex flex-col items-center gap-4">
+                          <UButton
+                            label="Configure a command anyway"
+                            icon="i-lucide-settings"
+                            size="sm"
+                            color="neutral"
+                            variant="outline"
+                            @click="openSettingsAt({ section: 'preview' })"
+                          />
+                          <PreviewAttachUrl @attach="attachToUrl" />
+                        </div>
+                      </template>
+                    </PanelEmpty>
+                    <PanelEmpty
+                      v-else
+                      icon="i-lucide-monitor"
+                      title="No Browser session"
+                      :description="
+                        hasProject ? undefined : 'Open a project to start a Browser session.'
+                      "
+                    >
+                      <template
+                        v-if="hasProject"
+                        #action
+                      >
+                        <div class="flex flex-col items-center gap-4">
+                          <UButton
+                            label="Start Browser"
+                            icon="i-lucide-play"
+                            size="sm"
+                            @click="startSession"
+                          />
+                          <PreviewAttachUrl @attach="attachToUrl" />
+                        </div>
+                      </template>
+                    </PanelEmpty>
+                  </div>
+
+                  <div
+                    v-else-if="activeSession.status === 'starting'"
+                    class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
+                  >
+                    <UIcon
+                      name="i-lucide-loader-circle"
+                      class="size-10 text-muted animate-spin"
+                    />
+                    <p class="type-supporting text-muted">Starting Browser…</p>
+                  </div>
+
+                  <div
+                    v-else-if="activeSession.status === 'crashed'"
+                    class="absolute inset-0 z-1 flex flex-col"
+                  >
+                    <PanelEmpty
+                      icon="i-lucide-triangle-alert"
+                      title="Browser crashed"
+                      :description="previewSessionsStore.lastFailure ?? undefined"
+                    >
+                      <template #action>
+                        <div class="flex flex-col items-center gap-4">
+                          <UButton
+                            label="Restart"
+                            icon="i-lucide-refresh-cw"
+                            size="sm"
+                            @click="restartSession"
+                          />
+                          <PreviewAttachUrl @attach="attachToUrl" />
+                        </div>
+                      </template>
+                    </PanelEmpty>
+                  </div>
+
+                  <div
+                    v-else-if="activeSession.status === 'sleeping'"
+                    class="absolute inset-0 z-1 flex flex-col"
+                  >
+                    <PanelEmpty
+                      icon="i-lucide-moon"
+                      title="Browser is asleep"
+                      description="It was paused to make room for another Browser session. The dev server is still running."
+                    >
+                      <template #action>
+                        <UButton
+                          label="Wake"
+                          icon="i-lucide-sun"
+                          size="sm"
+                          @click="wakeSession"
+                        />
+                      </template>
+                    </PanelEmpty>
+                  </div>
+
+                  <div
+                    v-else-if="activeSession.status === 'stopped'"
+                    class="absolute inset-0 z-1 flex flex-col"
+                  >
+                    <PanelEmpty
+                      icon="i-lucide-square"
+                      title="Browser stopped"
+                    >
+                      <template #action>
                         <UButton
                           label="Start Browser"
                           icon="i-lucide-play"
                           size="sm"
                           @click="startSession"
                         />
-                        <PreviewAttachUrl @attach="attachToUrl" />
-                      </div>
-                    </template>
-                  </PanelEmpty>
-                </div>
+                      </template>
+                    </PanelEmpty>
+                  </div>
 
-                <div
-                  v-else-if="activeSession.status === 'starting'"
-                  class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
-                >
-                  <UIcon
-                    name="i-lucide-loader-circle"
-                    class="size-10 text-muted animate-spin"
+                  <!-- Screenshot swap: static frame shown while overlays/drags are active -->
+                  <img
+                    v-if="screenshotUri"
+                    :src="screenshotUri"
+                    alt=""
+                    class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
                   />
-                  <p class="type-supporting text-muted">Starting Browser…</p>
                 </div>
-
-                <div
-                  v-else-if="activeSession.status === 'crashed'"
-                  class="absolute inset-0 z-1 flex flex-col"
-                >
-                  <PanelEmpty
-                    icon="i-lucide-triangle-alert"
-                    title="Browser crashed"
-                    :description="previewSessionsStore.lastFailure ?? undefined"
-                  >
-                    <template #action>
-                      <div class="flex flex-col items-center gap-4">
-                        <UButton
-                          label="Restart"
-                          icon="i-lucide-refresh-cw"
-                          size="sm"
-                          @click="restartSession"
-                        />
-                        <PreviewAttachUrl @attach="attachToUrl" />
-                      </div>
-                    </template>
-                  </PanelEmpty>
-                </div>
-
-                <div
-                  v-else-if="activeSession.status === 'sleeping'"
-                  class="absolute inset-0 z-1 flex flex-col"
-                >
-                  <PanelEmpty
-                    icon="i-lucide-moon"
-                    title="Browser is asleep"
-                    description="It was paused to make room for another Browser session. The dev server is still running."
-                  >
-                    <template #action>
-                      <UButton
-                        label="Wake"
-                        icon="i-lucide-sun"
-                        size="sm"
-                        @click="wakeSession"
-                      />
-                    </template>
-                  </PanelEmpty>
-                </div>
-
-                <div
-                  v-else-if="activeSession.status === 'stopped'"
-                  class="absolute inset-0 z-1 flex flex-col"
-                >
-                  <PanelEmpty
-                    icon="i-lucide-square"
-                    title="Browser stopped"
-                  >
-                    <template #action>
-                      <UButton
-                        label="Start Browser"
-                        icon="i-lucide-play"
-                        size="sm"
-                        @click="startSession"
-                      />
-                    </template>
-                  </PanelEmpty>
-                </div>
-
-                <!-- Screenshot swap: static frame shown while overlays/drags are active -->
-                <img
-                  v-if="screenshotUri"
-                  :src="screenshotUri"
-                  alt=""
-                  class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
-                />
               </div>
             </div>
+
+            <template v-if="isReviewTrayOpen">
+              <div
+                role="separator"
+                tabindex="0"
+                aria-label="Resize Review Tray"
+                aria-orientation="vertical"
+                :aria-valuenow="Math.round(reviewTrayWidth)"
+                :aria-valuemin="REVIEW_TRAY_WIDTH_MIN"
+                :aria-valuemax="REVIEW_TRAY_WIDTH_MAX"
+                :class="panelSashClass('horizontal', { mode: 'native-view' })"
+                :data-sash-active="reviewTraySplitterDragging || undefined"
+                data-testid="browser-review-tray-sash"
+                @pointerdown="startReviewTraySplitDrag"
+                @dblclick="resetReviewTrayWidth"
+                @keydown="onReviewTraySplitKeydown"
+              />
+
+              <div
+                class="shrink-0 h-full min-h-0 min-w-0 overflow-hidden"
+                :style="{ width: `${reviewTrayWidth}px` }"
+              >
+                <BrowserReviewTray
+                  :items="reviewItems"
+                  :annotate-mode="annotateMode"
+                  :target-item-id="targetItemId"
+                  :active-item-id="activeItemId"
+                  :active-tab-id="activeTab?.id ?? null"
+                  :active-page-url="activePageUrl"
+                  :has-active-session="hasActiveSession && Boolean(activeSession?.debuggerAttached)"
+                  :can-create-kanban="hasProject"
+                  :sending-to-chat="sendingReviewToChat"
+                  :creating-kanban="creatingReviewKanban"
+                  @close="reviewTrayStore.setTrayOpen(false, insightsSpaceId)"
+                  @clear="reviewTrayStore.clear(insightsSpaceId)"
+                  @start-mode="setAnnotateMode"
+                  @update-note="(id, note) => reviewTrayStore.updateNote(id, note, insightsSpaceId)"
+                  @delete-item="(id) => reviewTrayStore.removeItem(id, insightsSpaceId)"
+                  @delete-node="
+                    (id, idx) => reviewTrayStore.removeNodeFromItem(id, idx, insightsSpaceId)
+                  "
+                  @toggle-target="handleToggleReviewTarget"
+                  @hover-item="(id) => reviewTrayStore.setHoveredItemId(id, insightsSpaceId)"
+                  @select-item="(id) => reviewTrayStore.setActiveItemId(id, insightsSpaceId)"
+                  @locate-item="scrollToAnnotation"
+                  @jump-source="jumpToSourceBinding"
+                  @send-to-chat="handleSendReviewToChat"
+                  @create-kanban="handleCreateReviewKanban"
+                />
+              </div>
+
+              <div
+                v-if="reviewTraySplitterDragging"
+                class="fixed inset-0 z-50 cursor-ew-resize"
+              />
+            </template>
           </div>
         </DefineBrowserSurface>
 
@@ -487,14 +606,19 @@ import { panelSashClass } from './_shared/panelSash'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import BrowserTabBar from './preview/BrowserTabBar.vue'
 import BrowserViewportBar from './preview/BrowserViewportBar.vue'
+import BrowserAnnotateBar from './preview/BrowserAnnotateBar.vue'
+import BrowserReviewTray from './preview/BrowserReviewTray.vue'
 import InsightsContent from './insights/InsightsContent.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
+import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { usePreview } from '@renderer/composables/usePreview'
+import { useBrowserAnnotations } from '@renderer/composables/useBrowserAnnotations'
+import { useBrowserReviewDispatch } from '@renderer/composables/useBrowserReviewDispatch'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
 import { useInsightsHost } from '@renderer/composables/useInsightsHost'
@@ -530,12 +654,14 @@ const props = defineProps<{
 
 const previewSessionsStore = usePreviewSessionsStore()
 const previewStore = usePreviewStore()
+const reviewTrayStore = useBrowserReviewTrayStore()
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()
 const contextCardsStore = useContextCardsStore()
 const layoutStore = useLayoutStore()
 const insightsHost = useInsightsHost()
 const spaceGrid = useSpaceGrid()
+const insightsSpaceId = computed(() => spaceGrid?.spaceId ?? null)
 const [DefineBrowserSurface, ReuseBrowserSurface] = createReusableTemplate()
 
 // The preview targets the active repo (Picker) by default, like the terminal —
@@ -729,16 +855,155 @@ const activeChromeMeta = computed(() => {
 // bound session changes (stop, removal, repo switch).
 
 const dockedSplitRef = ref<HTMLElement | null>(null)
+const reviewSplitRef = ref<HTMLElement | null>(null)
 const insightsSplitterDragging = ref(false)
+const reviewTraySplitterDragging = ref(false)
 let releaseSplitterDragListeners: (() => void) | null = null
+let releaseReviewTrayDragListeners: (() => void) | null = null
 
 const { screenshotUri, inPopout, scheduleSync, forceSync } = useNativeViewOverlay({
   session: activeSession,
   areaRef: previewAreaRef,
   panelVisible,
   ignoreBottomInset: isEmulatedViewport,
-  suspendView: insightsSplitterDragging
+  suspendView: computed(() => insightsSplitterDragging.value || reviewTraySplitterDragging.value)
 })
+
+const REVIEW_TRAY_WIDTH_KEY = 'kleron:browser-review-tray-width'
+const REVIEW_TRAY_WIDTH_DEFAULT = 320
+const REVIEW_TRAY_WIDTH_MIN = 240
+const REVIEW_TRAY_WIDTH_MAX = 520
+const REVIEW_STAGE_MIN_WIDTH = 220
+
+function clampReviewTrayWidth(width: number, containerWidth?: number): number {
+  const maxByContainer =
+    containerWidth && containerWidth > 0
+      ? Math.max(REVIEW_TRAY_WIDTH_MIN, containerWidth - REVIEW_STAGE_MIN_WIDTH)
+      : REVIEW_TRAY_WIDTH_MAX
+  const upper = Math.min(REVIEW_TRAY_WIDTH_MAX, maxByContainer)
+  if (!Number.isFinite(width)) return REVIEW_TRAY_WIDTH_DEFAULT
+  return Math.min(upper, Math.max(REVIEW_TRAY_WIDTH_MIN, width))
+}
+
+function readReviewTrayWidth(): number {
+  try {
+    const raw = localStorage.getItem(REVIEW_TRAY_WIDTH_KEY)
+    if (raw === null) return REVIEW_TRAY_WIDTH_DEFAULT
+    return clampReviewTrayWidth(Number(raw))
+  } catch {
+    // Storage may be unavailable; fall back to default width.
+    return REVIEW_TRAY_WIDTH_DEFAULT
+  }
+}
+
+function writeReviewTrayWidth(width: number): void {
+  try {
+    localStorage.setItem(REVIEW_TRAY_WIDTH_KEY, String(Math.round(width)))
+  } catch {
+    // Storage quota or restricted context; keep in-memory width only.
+  }
+}
+
+const reviewTrayWidth = ref(readReviewTrayWidth())
+
+function clearReviewTrayDragListeners(): void {
+  releaseReviewTrayDragListeners?.()
+  releaseReviewTrayDragListeners = null
+}
+
+function endReviewTraySplitDrag(persist = true): void {
+  clearReviewTrayDragListeners()
+  if (!reviewTraySplitterDragging.value) return
+  if (persist) {
+    writeReviewTrayWidth(reviewTrayWidth.value)
+  }
+  reviewTraySplitterDragging.value = false
+  void nextTick(() => forceSync())
+}
+
+function startReviewTraySplitDrag(event: PointerEvent): void {
+  if (event.button !== 0) return
+  const container = reviewSplitRef.value
+  const sash = event.currentTarget as HTMLElement | null
+  if (!container || !sash) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  endReviewTraySplitDrag(false)
+
+  const pointerId = event.pointerId
+  try {
+    sash.setPointerCapture(pointerId)
+  } catch {
+    // Capture can fail on synthetic events; window listeners still finish the drag.
+  }
+
+  // Synchronously hides the WebContentsView before pointerdown returns.
+  reviewTraySplitterDragging.value = true
+
+  const updateFromPointer = (moveEvent: PointerEvent): void => {
+    const rect = container.getBoundingClientRect()
+    if (rect.width <= 0) return
+    reviewTrayWidth.value = clampReviewTrayWidth(rect.right - moveEvent.clientX, rect.width)
+  }
+
+  const onMove = (moveEvent: PointerEvent): void => {
+    if (moveEvent.pointerId !== pointerId) return
+    if ((moveEvent.buttons & 1) === 0) {
+      endReviewTraySplitDrag(true)
+      return
+    }
+    updateFromPointer(moveEvent)
+  }
+
+  const onEnd = (endEvent: PointerEvent): void => {
+    if (endEvent.pointerId !== pointerId) return
+    endReviewTraySplitDrag(true)
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onEnd)
+  window.addEventListener('pointercancel', onEnd)
+  sash.addEventListener('lostpointercapture', onEnd)
+
+  releaseReviewTrayDragListeners = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onEnd)
+    window.removeEventListener('pointercancel', onEnd)
+    sash.removeEventListener('lostpointercapture', onEnd)
+    if (sash.hasPointerCapture?.(pointerId)) {
+      try {
+        sash.releasePointerCapture(pointerId)
+      } catch {
+        // Capture already released by Chromium.
+      }
+    }
+  }
+}
+
+function resetReviewTrayWidth(): void {
+  const containerWidth = reviewSplitRef.value?.getBoundingClientRect().width
+  reviewTrayWidth.value = clampReviewTrayWidth(REVIEW_TRAY_WIDTH_DEFAULT, containerWidth)
+  writeReviewTrayWidth(reviewTrayWidth.value)
+  void nextTick(() => forceSync())
+}
+
+function onReviewTraySplitKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return
+  const next = separatorKeyValue(event, reviewTrayWidth.value, {
+    min: REVIEW_TRAY_WIDTH_MIN,
+    max: REVIEW_TRAY_WIDTH_MAX,
+    step: 16
+  })
+  if (next === null) return
+  event.preventDefault()
+  const containerWidth = reviewSplitRef.value?.getBoundingClientRect().width
+  // Invert left/right so Left widens the right-docked tray and Right narrows it.
+  const delta = next - reviewTrayWidth.value
+  reviewTrayWidth.value = clampReviewTrayWidth(reviewTrayWidth.value - delta, containerWidth)
+  writeReviewTrayWidth(reviewTrayWidth.value)
+  void nextTick(() => scheduleSync())
+}
 
 const INSIGHTS_SPLIT_DEFAULT = 65
 const INSIGHTS_SPLIT_MIN = 25
@@ -961,6 +1226,92 @@ watch(
 // syncs it to the store automatically.
 const { captureScreenshot } = usePreview({
   activeSessionId: computed(() => activeSession.value?.id ?? null)
+})
+
+// ── Review Tray & multi-DOM / text annotations (WS66-4, BR6 & BR7) ───────
+
+const activePageUrl = computed(() => activeTab.value?.url ?? activeSession.value?.url ?? null)
+const reviewItems = computed(() => reviewTrayStore.itemsFor(insightsSpaceId.value))
+const isReviewTrayOpen = computed(
+  () => !inPopout && reviewTrayStore.isTrayOpen(insightsSpaceId.value)
+)
+const annotateMode = computed(() => reviewTrayStore.annotateModeFor(insightsSpaceId.value))
+const targetItemId = computed(() => reviewTrayStore.targetItemIdFor(insightsSpaceId.value))
+const activeItemId = computed(() => reviewTrayStore.activeItemIdFor(insightsSpaceId.value))
+const targetItemIndex = computed(() => {
+  const id = targetItemId.value
+  if (!id) return null
+  return reviewItems.value.find((i) => i.id === id)?.index ?? null
+})
+
+const sendingReviewToChat = ref(false)
+const creatingReviewKanban = ref(false)
+
+const { setAnnotateMode, captureTextSelection, scrollToAnnotation, jumpToSourceBinding } =
+  useBrowserAnnotations({
+    activeSession,
+    activeTabId: computed(() => activeTab.value?.id ?? null),
+    activePageUrl
+  })
+
+const { sendReviewTrayToChat, createKanbanCardFromReviewTray } = useBrowserReviewDispatch()
+
+function toggleReviewTray(): void {
+  reviewTrayStore.toggleTray(insightsSpaceId.value)
+  void nextTick(() => scheduleSync())
+}
+
+async function toggleAnnotateButton(): Promise<void> {
+  if (annotateMode.value !== 'off') {
+    await setAnnotateMode('off')
+  } else {
+    await setAnnotateMode('dom')
+  }
+}
+
+async function handleToggleReviewTarget(itemId: string): Promise<void> {
+  const sid = insightsSpaceId.value
+  if (targetItemId.value === itemId) {
+    reviewTrayStore.setTargetItemId(null, sid)
+    return
+  }
+  reviewTrayStore.setTargetItemId(itemId, sid)
+  reviewTrayStore.setActiveItemId(itemId, sid)
+  if (
+    annotateMode.value !== 'dom' &&
+    hasActiveSession.value &&
+    activeSession.value?.debuggerAttached
+  ) {
+    await setAnnotateMode('dom')
+  }
+}
+
+async function handleSendReviewToChat(): Promise<void> {
+  if (sendingReviewToChat.value) return
+  sendingReviewToChat.value = true
+  try {
+    await sendReviewTrayToChat({ spaceId: insightsSpaceId.value, pageUrl: activePageUrl.value })
+  } finally {
+    sendingReviewToChat.value = false
+  }
+}
+
+async function handleCreateReviewKanban(): Promise<void> {
+  if (creatingReviewKanban.value) return
+  creatingReviewKanban.value = true
+  try {
+    await createKanbanCardFromReviewTray({
+      spaceId: insightsSpaceId.value,
+      pageUrl: activePageUrl.value
+    })
+  } finally {
+    creatingReviewKanban.value = false
+  }
+}
+
+watch(isReviewTrayOpen, () => {
+  endReviewTraySplitDrag(false)
+  void nextTick(() => scheduleSync())
 })
 
 // ── Screenshot capture toggle ──────────────────────────────────────────
@@ -1268,10 +1619,38 @@ async function togglePicker(): Promise<void> {
   if (previewStore.pickerActive) {
     await previewStore.exitPickerMode()
   } else {
+    if (annotateMode.value !== 'off') {
+      await setAnnotateMode('off')
+    }
     if (activeSession.value) {
       previewStore.setActiveSession(activeSession.value.id)
     }
     await previewStore.enterPickerMode()
+  }
+}
+
+function handleEscapeKey(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (spaceGrid && !spaceGrid.shown.value) return
+
+  if (annotateMode.value !== 'off') {
+    const active = document.activeElement
+    if (
+      active instanceof HTMLElement &&
+      (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT') &&
+      active.closest('[data-testid="browser-review-tray"]')
+    ) {
+      active.blur()
+      return
+    }
+    event.preventDefault()
+    void setAnnotateMode('off')
+    return
+  }
+
+  if (previewStore.pickerActive) {
+    event.preventDefault()
+    void previewStore.exitPickerMode()
   }
 }
 
@@ -1348,7 +1727,6 @@ watch(
 
 // ── Docked Insights (BR2) ─────────────────────────────────────────────────
 
-const insightsSpaceId = computed(() => spaceGrid?.spaceId ?? null)
 const insightsPanelEnabled = computed(() => layoutStore.isPanelAvailable('insights'))
 const isInsightsDocked = computed(
   () =>
@@ -1402,6 +1780,7 @@ onMounted(() => {
 
   window.addEventListener('preview:focus-url-bar', focusUrlBar)
   window.addEventListener('preview:capture-screenshot', handleCaptureScreenshot)
+  window.addEventListener('keydown', handleEscapeKey)
 
   disposeVisibilityWatch =
     props.params?.api?.onDidVisibilityChange?.((e) => {
@@ -1411,7 +1790,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearSplitterDragListeners()
+  clearReviewTrayDragListeners()
   insightsSplitterDragging.value = false
+  reviewTraySplitterDragging.value = false
   if (scaleRafId !== null) {
     cancelAnimationFrame(scaleRafId)
     scaleRafId = null
@@ -1420,6 +1801,7 @@ onBeforeUnmount(() => {
   stageResizeObserver = null
   window.removeEventListener('preview:focus-url-bar', focusUrlBar)
   window.removeEventListener('preview:capture-screenshot', handleCaptureScreenshot)
+  window.removeEventListener('keydown', handleEscapeKey)
   disposeVisibilityWatch?.dispose()
   disposeVisibilityWatch = null
   // The overlay composable hides the view; the session itself persists.

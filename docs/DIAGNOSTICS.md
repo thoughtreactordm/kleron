@@ -102,7 +102,7 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - window: `window:created`, `window:navigation`, `window:did-finish-load`, `window:did-fail-load`, `window:render-process-gone`, `window:unresponsive`, `window:responsive`, `window:preload-error`
 - process: `main:stall`, `process:uncaughtException`, `process:unhandledRejection`, `startup`, `console`
 - spaces: `space:open`, `space:show`, `space:hide`, `space:suspend`, `space:close`, `space:restore`
-- browser: `browser:tab-hibernated`, `browser:tab-restored`, `browser:tab-restore-failed`, `browser:popup-blocked` (with `sessionId` and `tabId` in `data`), `browser:a11y-audit` (`sessionId`, `tabId`, `engine`, `count`, `durationMs`), `browser:a11y-audit-failed` (`sessionId`, `tabId`, `error`)
+- browser: `browser:tab-hibernated`, `browser:tab-restored`, `browser:tab-restore-failed`, `browser:popup-blocked` (with `sessionId` and `tabId` in `data`), `browser:a11y-audit` (`sessionId`, `tabId`, `engine`, `count`, `durationMs`), `browser:a11y-audit-failed` (`sessionId`, `tabId`, `error`), `browser:annotate-error` (`sessionId`, optional `backendNodeId`, `error`)
 - git and permissions: `git:repo-unreadable`, `git:repo-recovered`, `git:checkout-confirm`, `permission:denied`
 - trackers: `[trackers]` prefixed console lines (never log credentials, API tokens, or raw auth headers)
 - kanban recovery: `[kanban:recovery]` and `[kanban:mirror]` prefixed console lines (auto-restoring or mirroring locally-excluded board/workstream files across git checkouts and merges; carry `pmRoot`, `restoredBoard`, `restoredWorkstreams`, and `restoredCards` in `data`)
