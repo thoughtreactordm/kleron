@@ -111,9 +111,9 @@ describe('usesStreamSession', () => {
   })
 
   it('follows chat.codexMultiTurn for resume-exec adapters', () => {
-    const codex = agent({ brand: 'openai' })
-    expect(usesStreamSession(codex, settingsWith('chat.codexMultiTurn'))).toBe(true)
-    expect(usesStreamSession(codex, settingsWith())).toBe(false)
+    const cursor = agent({ brand: 'cursor' })
+    expect(usesStreamSession(cursor, settingsWith('chat.codexMultiTurn'))).toBe(true)
+    expect(usesStreamSession(cursor, settingsWith())).toBe(false)
   })
 
   it('always runs Codex on App Server as a session, whatever chat.codexMultiTurn says', () => {

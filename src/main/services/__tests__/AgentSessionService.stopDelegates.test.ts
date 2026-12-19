@@ -27,7 +27,12 @@ const h = vi.hoisted(() => {
 vi.mock('../SettingsService', () => ({ settingsService: { get: h.getSetting } }))
 
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude }))
-vi.mock('../../adapters/codex/appServerSession', () => ({}))
+// The production singleton picks App Server by `codexTransport()`; hand it the same fake.
+vi.mock('../../adapters/codex/appServerSession', () => ({
+  CodexAppServerSession: function CodexAppServerSession() {
+    return h.codex
+  }
+}))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
