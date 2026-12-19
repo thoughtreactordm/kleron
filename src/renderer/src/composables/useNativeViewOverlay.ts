@@ -212,6 +212,17 @@ export function useNativeViewOverlay(options: {
     window.api.previewSetVisible(id, next)
   }
 
+  function pushVisibleSync(id: string, next: boolean): void {
+    resetPushedFor(id)
+    if (next === pushedVisible) return
+    pushedVisible = next
+    if (typeof window.api.previewSetVisibleSync === 'function') {
+      window.api.previewSetVisibleSync(id, next)
+    } else {
+      window.api.previewSetVisible(id, next)
+    }
+  }
+
   /** Deduped, so an unchanged rectangle doesn't re-run App.vue's readers. */
   function publishRect(id: string, rect: Rect | null): void {
     const prev = nativeViewRects.get(id)
@@ -258,7 +269,7 @@ export function useNativeViewOverlay(options: {
     const laidOut = panelVisible.value && measured
     publishRect(id, laidOut ? rect : null)
     if (suspended) {
-      pushVisible(id, false)
+      pushVisibleSync(id, false)
       return
     }
     if (measured) reportBounds(id, rect)
@@ -384,7 +395,7 @@ export function useNativeViewOverlay(options: {
           stopSettle()
           sync()
         } else {
-          scheduleSync()
+          forceSync()
         }
       },
       { flush: 'sync' }

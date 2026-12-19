@@ -409,43 +409,69 @@
           </div>
         </DefineBrowserSurface>
 
-        <USplitter
+        <div
           v-if="isInsightsDocked"
-          :key="`browser-insights-${insightsDockEdge}`"
-          :orientation="insightsDockEdge === 'bottom' ? 'vertical' : 'horizontal'"
-          :items="insightsSplitterItems"
-          :auto-save-id="`kleron:browser-insights:${insightsDockEdge}`"
-          :hit-area-margins="{ coarse: 10, fine: 4 }"
-          class="flex-1 min-h-0"
-          :ui="{
-            handle:
-              insightsDockEdge === 'bottom'
-                ? 'group relative h-1.5 w-full shrink-0 flex items-center justify-center cursor-row-resize bg-default'
-                : 'group relative w-1.5 h-full shrink-0 flex items-center justify-center cursor-col-resize bg-default'
-          }"
+          ref="dockedSplitRef"
+          :class="
+            insightsDockEdge === 'bottom'
+              ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+              : 'flex-1 min-h-0 flex flex-row overflow-hidden'
+          "
           data-testid="browser-insights-splitter"
-          @dragging="handleInsightsSplitterDragging"
         >
-          <template #surface>
+          <div
+            class="flex flex-col min-w-0 min-h-0 overflow-hidden"
+            :style="{ flex: `${insightsSurfaceRatio} 1 0%` }"
+          >
             <ReuseBrowserSurface />
-          </template>
-          <template #resize-handle>
+          </div>
+
+          <div
+            role="separator"
+            tabindex="0"
+            aria-label="Resize Insights pane"
+            :aria-orientation="insightsDockEdge === 'bottom' ? 'horizontal' : 'vertical'"
+            :aria-valuenow="Math.round(insightsSurfaceRatio)"
+            :aria-valuemin="INSIGHTS_SPLIT_MIN"
+            :aria-valuemax="INSIGHTS_SPLIT_MAX"
+            :class="[
+              'group relative shrink-0 select-none touch-none flex items-center justify-center bg-default transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+              insightsDockEdge === 'bottom'
+                ? 'h-2 w-full cursor-row-resize'
+                : 'w-2 h-full cursor-col-resize',
+              insightsSplitterDragging ? 'bg-primary/15' : 'hover:bg-primary/10'
+            ]"
+            data-testid="browser-insights-sash"
+            @pointerdown="startInsightsSplitDrag"
+            @dblclick="resetInsightsSplitRatio"
+            @keydown="onInsightsSplitKeydown"
+          >
             <span
-              :class="
-                insightsDockEdge === 'bottom'
-                  ? 'h-px w-full bg-(--ui-border) group-hover:h-0.5 group-hover:bg-primary group-data-[resize-handle-state=hover]:h-0.5 group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:h-0.5 group-data-[resize-handle-state=drag]:bg-primary transition-colors'
-                  : 'w-px h-full bg-(--ui-border) group-hover:w-0.5 group-hover:bg-primary group-data-[resize-handle-state=hover]:w-0.5 group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:w-0.5 group-data-[resize-handle-state=drag]:bg-primary transition-colors'
-              "
+              :class="[
+                'transition-colors',
+                insightsDockEdge === 'bottom' ? 'w-full' : 'h-full',
+                insightsSplitterDragging
+                  ? insightsDockEdge === 'bottom'
+                    ? 'h-0.5 bg-primary'
+                    : 'w-0.5 bg-primary'
+                  : insightsDockEdge === 'bottom'
+                    ? 'h-px bg-(--ui-border) group-hover:h-0.5 group-hover:bg-primary'
+                    : 'w-px bg-(--ui-border) group-hover:w-0.5 group-hover:bg-primary'
+              ]"
             />
             <span
-              :class="
-                insightsDockEdge === 'bottom'
-                  ? 'pointer-events-none absolute h-0.5 w-8 rounded-full bg-accented group-hover:bg-primary group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:bg-primary transition-colors'
-                  : 'pointer-events-none absolute w-0.5 h-8 rounded-full bg-accented group-hover:bg-primary group-data-[resize-handle-state=hover]:bg-primary group-data-[resize-handle-state=drag]:bg-primary transition-colors'
-              "
+              :class="[
+                'pointer-events-none absolute rounded-full transition-colors',
+                insightsDockEdge === 'bottom' ? 'h-1 w-10' : 'w-1 h-10',
+                insightsSplitterDragging ? 'bg-primary' : 'bg-accented group-hover:bg-primary'
+              ]"
             />
-          </template>
-          <template #insights>
+          </div>
+
+          <div
+            class="flex flex-col min-w-0 min-h-0 overflow-hidden"
+            :style="{ flex: `${100 - insightsSurfaceRatio} 1 0%` }"
+          >
             <InsightsContent
               mode="docked"
               :dock-edge="insightsDockEdge"
@@ -454,8 +480,16 @@
               @close="insightsHost.closeDocked(insightsSpaceId)"
               @toggle-dock-edge="insightsHost.toggleDockEdge(insightsSpaceId)"
             />
-          </template>
-        </USplitter>
+          </div>
+
+          <div
+            v-if="insightsSplitterDragging"
+            :class="[
+              'fixed inset-0 z-50',
+              insightsDockEdge === 'bottom' ? 'cursor-row-resize' : 'cursor-col-resize'
+            ]"
+          />
+        </div>
 
         <ReuseBrowserSurface v-else />
       </template>
@@ -487,9 +521,10 @@ import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay
 import { useInsightsHost } from '@renderer/composables/useInsightsHost'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { notifyError } from '@renderer/utils/notifyError'
+import { separatorKeyValue } from '@renderer/utils/separatorKeys'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
-import type { DropdownMenuItem, SplitterItem } from '@nuxt/ui'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import {
   PREVIEW_ZOOM_MAX,
   PREVIEW_ZOOM_MIN,
@@ -714,10 +749,11 @@ const activeChromeMeta = computed(() => {
 // bounds dedupe + rAF settle + heartbeat, and the old view hidden whenever the
 // bound session changes (stop, removal, repo switch).
 
+const dockedSplitRef = ref<HTMLElement | null>(null)
 const insightsSplitterDragging = ref(false)
 let releaseSplitterDragListeners: (() => void) | null = null
 
-const { screenshotUri, inPopout, scheduleSync } = useNativeViewOverlay({
+const { screenshotUri, inPopout, scheduleSync, forceSync } = useNativeViewOverlay({
   session: activeSession,
   areaRef: previewAreaRef,
   panelVisible,
@@ -725,34 +761,152 @@ const { screenshotUri, inPopout, scheduleSync } = useNativeViewOverlay({
   suspendView: insightsSplitterDragging
 })
 
+const INSIGHTS_SPLIT_DEFAULT = 65
+const INSIGHTS_SPLIT_MIN = 25
+const INSIGHTS_SPLIT_MAX = 85
+
+function insightsSplitStorageKey(edge: 'bottom' | 'right'): string {
+  return `kleron:browser-insights-ratio:${edge}`
+}
+
+function clampInsightsRatio(value: number): number {
+  if (!Number.isFinite(value)) return INSIGHTS_SPLIT_DEFAULT
+  return Math.min(INSIGHTS_SPLIT_MAX, Math.max(INSIGHTS_SPLIT_MIN, value))
+}
+
+function readInsightsSplitRatio(edge: 'bottom' | 'right'): number {
+  try {
+    const raw = localStorage.getItem(insightsSplitStorageKey(edge))
+    if (raw === null) return INSIGHTS_SPLIT_DEFAULT
+    const parsed = Number(raw)
+    return clampInsightsRatio(parsed)
+  } catch {
+    // Storage may be unavailable; fall back to default ratio.
+    return INSIGHTS_SPLIT_DEFAULT
+  }
+}
+
+function writeInsightsSplitRatio(edge: 'bottom' | 'right', ratio: number): void {
+  try {
+    localStorage.setItem(insightsSplitStorageKey(edge), String(ratio))
+  } catch {
+    // Storage quota or restricted context; keep in-memory ratio only.
+  }
+}
+
+const insightsSurfaceRatio = ref(INSIGHTS_SPLIT_DEFAULT)
+
 function clearSplitterDragListeners(): void {
   releaseSplitterDragListeners?.()
   releaseSplitterDragListeners = null
 }
 
-function endInsightsSplitterDrag(): void {
+function endInsightsSplitterDrag(persist = true): void {
   clearSplitterDragListeners()
   if (!insightsSplitterDragging.value) return
+  if (persist) {
+    writeInsightsSplitRatio(insightsDockEdge.value, insightsSurfaceRatio.value)
+  }
   insightsSplitterDragging.value = false
-  void nextTick(() => scheduleSync())
+  void nextTick(() => forceSync())
 }
 
-function handleInsightsSplitterDragging(_index: number, dragging: boolean): void {
-  if (dragging) {
-    clearSplitterDragListeners()
-    insightsSplitterDragging.value = true
-    const onEnd = (): void => endInsightsSplitterDrag()
-    window.addEventListener('pointerup', onEnd)
-    window.addEventListener('pointercancel', onEnd)
-    window.addEventListener('blur', onEnd)
-    releaseSplitterDragListeners = () => {
-      window.removeEventListener('pointerup', onEnd)
-      window.removeEventListener('pointercancel', onEnd)
-      window.removeEventListener('blur', onEnd)
-    }
-    return
+function startInsightsSplitDrag(event: PointerEvent): void {
+  if (event.button !== 0) return
+  const container = dockedSplitRef.value
+  const sash = event.currentTarget as HTMLElement | null
+  if (!container || !sash) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  endInsightsSplitterDrag(false)
+
+  const pointerId = event.pointerId
+  const edge = insightsDockEdge.value
+  try {
+    sash.setPointerCapture(pointerId)
+  } catch {
+    // Capture can fail on synthetic events; window listeners still finish the drag.
   }
-  endInsightsSplitterDrag()
+
+  // Synchronously hides the WebContentsView before pointerdown returns.
+  insightsSplitterDragging.value = true
+
+  const updateFromPointer = (moveEvent: PointerEvent): void => {
+    const rect = container.getBoundingClientRect()
+    const total = edge === 'bottom' ? rect.height : rect.width
+    if (total <= 0) return
+    const offset = edge === 'bottom' ? moveEvent.clientY - rect.top : moveEvent.clientX - rect.left
+    insightsSurfaceRatio.value = clampInsightsRatio((offset / total) * 100)
+  }
+
+  const onMove = (moveEvent: PointerEvent): void => {
+    if (moveEvent.pointerId !== pointerId) return
+    // Self-heal if mouseup occurred outside renderer without firing pointerup.
+    if ((moveEvent.buttons & 1) === 0) {
+      endInsightsSplitterDrag(true)
+      return
+    }
+    updateFromPointer(moveEvent)
+  }
+
+  const onEnd = (endEvent: PointerEvent): void => {
+    if (endEvent.pointerId !== pointerId) return
+    endInsightsSplitterDrag(true)
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onEnd)
+  window.addEventListener('pointercancel', onEnd)
+  sash.addEventListener('lostpointercapture', onEnd)
+
+  releaseSplitterDragListeners = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onEnd)
+    window.removeEventListener('pointercancel', onEnd)
+    sash.removeEventListener('lostpointercapture', onEnd)
+    if (sash.hasPointerCapture?.(pointerId)) {
+      try {
+        sash.releasePointerCapture(pointerId)
+      } catch {
+        // Capture already released by Chromium.
+      }
+    }
+  }
+}
+
+function resetInsightsSplitRatio(): void {
+  insightsSurfaceRatio.value = INSIGHTS_SPLIT_DEFAULT
+  writeInsightsSplitRatio(insightsDockEdge.value, INSIGHTS_SPLIT_DEFAULT)
+  void nextTick(() => forceSync())
+}
+
+function onInsightsSplitKeydown(event: KeyboardEvent): void {
+  const isBottom = insightsDockEdge.value === 'bottom'
+  if (isBottom && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return
+  if (!isBottom && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) return
+
+  if (isBottom) {
+    const nextBottom = separatorKeyValue(event, 100 - insightsSurfaceRatio.value, {
+      min: 100 - INSIGHTS_SPLIT_MAX,
+      max: 100 - INSIGHTS_SPLIT_MIN,
+      step: 2
+    })
+    if (nextBottom === null) return
+    event.preventDefault()
+    insightsSurfaceRatio.value = clampInsightsRatio(100 - nextBottom)
+  } else {
+    const next = separatorKeyValue(event, insightsSurfaceRatio.value, {
+      min: INSIGHTS_SPLIT_MIN,
+      max: INSIGHTS_SPLIT_MAX,
+      step: 2
+    })
+    if (next === null) return
+    event.preventDefault()
+    insightsSurfaceRatio.value = clampInsightsRatio(next)
+  }
+  writeInsightsSplitRatio(insightsDockEdge.value, insightsSurfaceRatio.value)
+  void nextTick(() => scheduleSync())
 }
 
 async function handleUpdateViewport(spec: ViewportSpec | null): Promise<void> {
@@ -1225,33 +1379,21 @@ const isInsightsDocked = computed(
 )
 const insightsDockEdge = computed(() => insightsHost.dockEdgeFor(insightsSpaceId.value))
 
-const insightsSplitterItems: SplitterItem[] = [
-  {
-    id: 'surface',
-    slot: 'surface',
-    order: 1,
-    defaultSize: 65,
-    minSize: 25,
-    maxSize: 85,
-    class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
+watch(
+  insightsDockEdge,
+  (edge) => {
+    endInsightsSplitterDrag(false)
+    insightsSurfaceRatio.value = readInsightsSplitRatio(edge)
   },
-  {
-    id: 'insights',
-    slot: 'insights',
-    order: 2,
-    defaultSize: 35,
-    minSize: 15,
-    maxSize: 75,
-    class: 'flex flex-col min-w-0 min-h-0 overflow-hidden'
-  }
-]
+  { immediate: true }
+)
 
 function toggleDockedInsights(): void {
   insightsHost.toggleDocked({ spaceId: insightsSpaceId.value, ensureBrowserOpen: false })
 }
 
-watch([isInsightsDocked, insightsDockEdge], () => {
-  endInsightsSplitterDrag()
+watch(isInsightsDocked, () => {
+  endInsightsSplitterDrag(false)
 })
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { invokeIpc, sendIpc, onIpc } from '../ipc'
+import { invokeIpc, sendIpc, sendSyncIpc, onIpc } from '../ipc'
 import type {
   BrowserTab,
   CreateBrowserTabOptions,
@@ -25,6 +25,12 @@ export const previewPanelApi = {
   ) => sendIpc('preview:setBounds', { sessionId, bounds }),
   previewSetVisible: (sessionId: string, visible: boolean) =>
     sendIpc('preview:setVisible', { sessionId, visible }),
+  /**
+   * Synchronous hide/show for splitter drag start so Chromium unmaps the
+   * WebContentsView before `pointerdown` returns and cannot steal `pointermove`/`pointerup`.
+   */
+  previewSetVisibleSync: (sessionId: string, visible: boolean): boolean =>
+    sendSyncIpc('preview:setVisibleSync', { sessionId, visible }),
   /** Page zoom for the embedded view (1 = 100%); main clamps and re-applies across navigations. */
   previewSetZoom: (sessionId: string, factor: number) =>
     sendIpc('preview:setZoom', { sessionId, factor }),

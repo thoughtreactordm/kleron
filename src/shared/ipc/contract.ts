@@ -1307,6 +1307,8 @@ export interface IpcSendSyncMap {
   'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
+  // preview
+  'preview:setVisibleSync': (payload: { sessionId: string; visible: boolean }) => boolean
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap

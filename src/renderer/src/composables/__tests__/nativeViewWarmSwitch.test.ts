@@ -348,10 +348,12 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
 
     ;(hMock.api.previewSetVisible as Mock).mockClear()
     ;(hMock.api.previewSetBounds as Mock).mockClear()
+    const syncSpy = vi.fn(() => true)
+    ;(hMock.api as Record<string, unknown>).previewSetVisibleSync = syncSpy
 
     // Synchronous hide on pointerdown — before async previewCapturePage resolves.
     suspendView.value = true
-    expect(hMock.api.previewSetVisible).toHaveBeenCalledWith('sess-suspend', false)
+    expect(syncSpy).toHaveBeenCalledWith('sess-suspend', false)
     await nextTick()
 
     // Resolving the capture after release must not wedge the view hidden.

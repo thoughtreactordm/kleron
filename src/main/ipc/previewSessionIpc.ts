@@ -18,7 +18,7 @@ import type {
   PreviewSession,
   ViewportSpec
 } from '@shared/preview/preview'
-import { handleIpc, onIpcMessage } from './typedIpc'
+import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /**
  * Wire the manager's lifecycle EventEmitter to a renderer push channel.
@@ -84,6 +84,14 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
   onIpcMessage('preview:setVisible', (_event, payload: { sessionId: string; visible: boolean }) => {
     manager.setVisible(payload.sessionId, payload.visible)
   })
+
+  handleSyncIpc(
+    'preview:setVisibleSync',
+    (_event, payload: { sessionId: string; visible: boolean }): boolean => {
+      manager.setVisible(payload.sessionId, payload.visible)
+      return true
+    }
+  )
 
   onIpcMessage('preview:setZoom', (_event, payload: { sessionId: string; factor: number }) => {
     manager.setZoom(payload.sessionId, payload.factor)
