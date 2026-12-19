@@ -35,7 +35,12 @@
 
       <div
         v-show="
-          anyVis('preview.captureScreenshots', 'insights.defaultTab', 'browser.insightsDefaultDock')
+          anyVis(
+            'preview.captureScreenshots',
+            'insights.defaultTab',
+            'browser.insightsDefaultDock',
+            'browser.maxWarmTabs'
+          )
         "
       >
         <p class="type-section-label text-muted mb-4">Inspection</p>
@@ -66,6 +71,13 @@
               setting-key="browser.insightsDefaultDock"
               :items="INSIGHTS_DOCK_ITEMS"
             />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.maxWarmTabs')"
+            :label="label('browser.maxWarmTabs')"
+            :description="desc('browser.maxWarmTabs')"
+          >
+            <SettingControl setting-key="browser.maxWarmTabs" />
           </UFormField>
         </div>
       </div>

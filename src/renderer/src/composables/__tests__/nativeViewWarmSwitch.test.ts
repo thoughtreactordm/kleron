@@ -74,6 +74,8 @@ function makeSession(
       devCommand: 'npm run dev'
     },
     status,
+    tabs: [],
+    activeTabId: null,
     devServerPtyId: null,
     url: 'http://localhost:5173',
     staticUrl: null,

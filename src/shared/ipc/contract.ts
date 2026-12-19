@@ -194,6 +194,8 @@ import type {
 import type { PermissionDecision } from '../permissions'
 import type { PopoutDispatch } from '../popout'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewSession,
   ProjectSupport
@@ -1012,6 +1014,17 @@ export interface IpcInvokeMap {
   'preview:go-back': (sessionId: string) => void
   'preview:go-forward': (sessionId: string) => void
   'preview:capturePage': (sessionId: string) => string | null
+  'preview:tab:create': (payload: {
+    sessionId: string
+    opts?: CreateBrowserTabOptions
+  }) => BrowserTab
+  'preview:tab:switch': (payload: { sessionId: string; tabId: string }) => BrowserTab
+  'preview:tab:close': (payload: { sessionId: string; tabId: string }) => void
+  'preview:tab:reorder': (payload: {
+    sessionId: string
+    tabId: string
+    toIndex: number
+  }) => BrowserTab[]
   'preview:revokeAgentControl': (conversationId: string) => void
   'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig
 

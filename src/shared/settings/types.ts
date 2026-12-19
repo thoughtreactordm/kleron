@@ -359,6 +359,8 @@ export interface SettingsSchema {
   'preview.defaultZoom': number
   /** Where Insights docks inside the Browser panel by default */
   'browser.insightsDefaultDock': 'bottom' | 'right'
+  /** Max live Browser tabs kept warm in memory before hibernating inactive tabs */
+  'browser.maxWarmTabs': number
 
   // Context Cards
   /** Maximum number of pinned context cards */

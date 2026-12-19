@@ -96,4 +96,39 @@ describe('useInsightsFeed — ref-counted handoff (BR2)', () => {
     expect(insightsDisable).toHaveBeenCalledWith('s1')
     expect(unsub).toHaveBeenCalledTimes(1)
   })
+
+  it('clears events on tab switch without disabling the session Insights subscription', async () => {
+    const store = useInsightsFeedStore()
+    const sessionRef = ref<string | null>('s1')
+    const tabRef = ref<string | null>('tab-a')
+    const scope = effectScope()
+    scope.run(() => useInsightsFeed(sessionRef, 'space-1', tabRef))
+
+    batchHandler?.([
+      {
+        kind: 'event',
+        event: {
+          id: 'e-tab-a',
+          timestamp: 1,
+          category: 'console',
+          severity: 'info',
+          sessionId: 's1',
+          tabId: 'tab-a',
+          summary: 'from A',
+          detail: { category: 'console', level: 'log', args: ['from A'] }
+        } as InsightEvent
+      }
+    ])
+    expect(store.events.map((e) => e.id)).toEqual(['e-tab-a'])
+
+    tabRef.value = 'tab-b'
+    await Promise.resolve()
+
+    expect(store.events).toEqual([])
+    expect(insightsDisable).not.toHaveBeenCalled()
+    expect(insightsEnable).toHaveBeenCalledTimes(1)
+
+    scope.stop()
+    vi.runAllTimers()
+  })
 })

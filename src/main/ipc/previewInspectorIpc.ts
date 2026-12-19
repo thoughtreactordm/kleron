@@ -187,6 +187,9 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
   manager.on('session:view-disposed', (data: { sessionId: string }) => {
     picker.forget(data.sessionId)
   })
+  manager.on('session:tab-switched', (data: { sessionId: string }) => {
+    picker.forget(data.sessionId)
+  })
 
   // A navigation replaces the document: inspect mode and every nodeId die with
   // it (E11). Exit picking and tell the renderer, which drops its picking
@@ -197,6 +200,7 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     if (!window || window.isDestroyed()) return
     const event: SessionNavigatedEvent = {
       sessionId: data.sessionId,
+      ...(data.tabId ? { tabId: data.tabId } : {}),
       url: data.url,
       canGoBack: data.canGoBack,
       canGoForward: data.canGoForward

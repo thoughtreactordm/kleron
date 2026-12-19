@@ -109,6 +109,8 @@ export interface InsightEvent {
   severity: InsightSeverity
   /** Preview session this event came from (matches WS-C session id). */
   sessionId: string
+  /** Browser tab this event came from (WS66-2). */
+  tabId?: string
   /** Short, feed-row-sized summary. One line, no formatting. */
   summary: string
   /** Category-specific payload. Discriminated by `category`. */

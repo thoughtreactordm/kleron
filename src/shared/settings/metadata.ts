@@ -943,6 +943,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['bottom', 'right'],
     tier: 'ungated' // sub-setting of the Browser panel
   },
+  {
+    key: 'browser.maxWarmTabs',
+    label: 'Max Warm Tabs',
+    valueType: 'number',
+    default: 4,
+    description: 'Maximum live Browser tabs kept warm in memory before inactive tabs hibernate.',
+    group: 'preview',
+    agentAccess: 'write-gated',
+    min: 1,
+    max: 8,
+    step: 1,
+    tier: 'ungated' // sub-setting of the Browser panel
+  },
 
   // ── Context Cards ──────────────────────────────────────────────────────
   {

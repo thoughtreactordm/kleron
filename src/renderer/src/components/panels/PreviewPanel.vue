@@ -1,6 +1,22 @@
 <template>
   <DockviewProviders>
     <div class="size-full overflow-hidden flex flex-col">
+      <!-- In-panel Browser tab strip (WS66-2 / BR3) -->
+      <BrowserTabBar
+        v-if="
+          activeSession &&
+          activeSession.tabs.length > 0 &&
+          (activeSession.status === 'ready' || activeSession.status === 'sleeping')
+        "
+        :tabs="activeSession.tabs"
+        :active-tab-id="activeSession.activeTabId"
+        @select="handleSelectTab"
+        @close="handleCloseTab"
+        @close-others="handleCloseOtherTabs"
+        @new="handleNewTab"
+        @reorder="handleReorderTab"
+      />
+
       <!-- Toolbar. Its height feeds the native view's rect, which
            useNativeViewOverlay measures from the preview area below. -->
       <PanelHeader>
@@ -368,6 +384,7 @@ import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
+import BrowserTabBar from './preview/BrowserTabBar.vue'
 import InsightsContent from './insights/InsightsContent.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
@@ -445,6 +462,12 @@ const activeSession = computed((): PreviewSession | null => {
   return previewSessionsStore.sessionForProject(projectRoot.value)
 })
 
+const activeTab = computed(() => {
+  const session = activeSession.value
+  if (!session || !session.activeTabId) return null
+  return session.tabs.find((t) => t.id === session.activeTabId) ?? null
+})
+
 const hasActiveSession = computed(
   () => activeSession.value !== null && activeSession.value.status === 'ready'
 )
@@ -452,8 +475,10 @@ const hasActiveSession = computed(
 const navState = computed(() =>
   activeSession.value ? previewSessionsStore.navigationState(activeSession.value.id) : null
 )
-const canGoBack = computed(() => navState.value?.canGoBack ?? false)
-const canGoForward = computed(() => navState.value?.canGoForward ?? false)
+const canGoBack = computed(() => activeTab.value?.canGoBack ?? navState.value?.canGoBack ?? false)
+const canGoForward = computed(
+  () => activeTab.value?.canGoForward ?? navState.value?.canGoForward ?? false
+)
 
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
@@ -882,12 +907,73 @@ async function togglePicker(): Promise<void> {
   }
 }
 
+// ── Browser tab handlers (WS66-2 / BR3) ───────────────────────────────────
+
+async function handleSelectTab(tabId: string): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await previewSessionsStore.switchTab(session.id, tabId)
+  } catch (err) {
+    notifyError({ title: "Couldn't switch Browser tab", error: err })
+  }
+}
+
+async function handleCloseTab(tabId: string): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await previewSessionsStore.closeTab(session.id, tabId)
+  } catch (err) {
+    notifyError({ title: "Couldn't close Browser tab", error: err })
+  }
+}
+
+async function handleCloseOtherTabs(keepTabId: string): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  const others = session.tabs.filter((t) => t.id !== keepTabId).map((t) => t.id)
+  try {
+    for (const id of others) {
+      await previewSessionsStore.closeTab(session.id, id)
+    }
+  } catch (err) {
+    notifyError({ title: "Couldn't close other Browser tabs", error: err })
+  }
+}
+
+async function handleNewTab(): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    if (session.status === 'sleeping') {
+      await previewSessionsStore.wake(session.id)
+    }
+    await previewSessionsStore.createTab(session.id)
+    await nextTick()
+    focusUrlBar()
+  } catch (err) {
+    notifyError({ title: "Couldn't open a new Browser tab", error: err })
+  }
+}
+
+async function handleReorderTab(tabId: string, toIndex: number): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await previewSessionsStore.reorderTab(session.id, tabId, toIndex)
+  } catch (err) {
+    notifyError({ title: "Couldn't reorder Browser tab", error: err })
+  }
+}
+
 // ── URL sync ──────────────────────────────────────────────────────────────
 
 watch(
-  () => activeSession.value?.url,
+  () => activeTab.value?.url ?? activeSession.value?.url,
   (url) => {
-    if (url) urlInput.value = url
+    if (!url) return
+    urlInput.value = url === 'about:blank' ? '' : url
   },
   { immediate: true }
 )

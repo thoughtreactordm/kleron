@@ -44,6 +44,47 @@ export function usePreviewCommands(): void {
   registerAction('browser:undock-insights', () => useInsightsHost().undockToPanel())
   registerAction('preview:start', startPreview)
 
+  registerAction('browser:new-tab', async () => {
+    const projectRoot = resolvePreviewRoot()
+    if (!projectRoot) {
+      notifyError({
+        title: "Couldn't open a new tab",
+        description: 'No folder is open. Open a project first.'
+      })
+      return
+    }
+    useLayoutStore().ensurePanel('preview')
+    const sessionsStore = usePreviewSessionsStore()
+    try {
+      const existing = sessionsStore.sessionForProject(projectRoot)
+      if (existing?.status === 'ready') {
+        await sessionsStore.createTab(existing.id)
+      } else if (existing?.status === 'sleeping') {
+        await sessionsStore.wake(existing.id)
+        await sessionsStore.createTab(existing.id)
+      } else {
+        await sessionsStore.attachToUrl(projectRoot, projectRoot, 'about:blank')
+      }
+      await nextTick()
+      window.dispatchEvent(new CustomEvent('preview:focus-url-bar'))
+    } catch (err) {
+      notifyError({ title: "Couldn't open a new tab", error: err })
+    }
+  })
+
+  registerAction('browser:close-tab', async () => {
+    const projectRoot = resolvePreviewRoot()
+    if (!projectRoot) return
+    const sessionsStore = usePreviewSessionsStore()
+    const session = sessionsStore.sessionForProject(projectRoot)
+    if (!session?.activeTabId) return
+    try {
+      await sessionsStore.closeTab(session.id, session.activeTabId)
+    } catch (err) {
+      notifyError({ title: "Couldn't close the tab", error: err })
+    }
+  })
+
   // An agent tool needs a painted surface (start, screenshot, click, type):
   // show the panel without taking focus from chat (WS18-7 D6).
   window.api.onKleronOpenPreview(() => useLayoutStore().revealPanel('preview'))

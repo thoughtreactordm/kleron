@@ -1,5 +1,9 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
-import type { CreatePreviewSessionOptions } from '@shared/preview/preview'
+import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
+  CreatePreviewSessionOptions
+} from '@shared/preview/preview'
 import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
 
 export const previewPanelApi = {
@@ -32,6 +36,14 @@ export const previewPanelApi = {
   previewGoBack: (sessionId: string) => invokeIpc('preview:go-back', sessionId),
   previewGoForward: (sessionId: string) => invokeIpc('preview:go-forward', sessionId),
   previewCapturePage: (sessionId: string) => invokeIpc('preview:capturePage', sessionId),
+  previewCreateTab: (sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> =>
+    invokeIpc('preview:tab:create', { sessionId, opts }),
+  previewSwitchTab: (sessionId: string, tabId: string): Promise<BrowserTab> =>
+    invokeIpc('preview:tab:switch', { sessionId, tabId }),
+  previewCloseTab: (sessionId: string, tabId: string): Promise<void> =>
+    invokeIpc('preview:tab:close', { sessionId, tabId }),
+  previewReorderTab: (sessionId: string, tabId: string, toIndex: number): Promise<BrowserTab[]> =>
+    invokeIpc('preview:tab:reorder', { sessionId, tabId, toIndex }),
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on
    * `payload.type` — see PreviewSessionEvents in @shared/preview/preview for

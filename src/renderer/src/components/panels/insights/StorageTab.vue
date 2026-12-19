@@ -216,6 +216,7 @@ interface StorageEntry {
 
 const props = defineProps<{
   activeSessionId: string | null
+  activeTabId?: string | null
 }>()
 
 const feedStore = useInsightsFeedStore()
@@ -238,6 +239,7 @@ const storageType = computed<StorageType>({
 const entries = ref<StorageEntry[]>([])
 const loading = ref(false)
 const error = ref(false)
+let loadSeq = 0
 const search = computed({
   get: () => feedStore.storageSearch,
   set: (v: string) => feedStore.setStorageSearch(v)
@@ -291,6 +293,7 @@ async function loadEntries(): Promise<void> {
   const api = window.kleron?.preview
   if (!api) return
 
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
 
@@ -298,6 +301,7 @@ async function loadEntries(): Promise<void> {
     const result = await api.evaluate<string>(sessionId, {
       expression: `JSON.stringify(Object.entries(${storageType.value}))`
     })
+    if (seq !== loadSeq) return
     const pairs: [string, string][] = JSON.parse(result.result)
     entries.value = pairs.map(([key, value]) => ({
       key,
@@ -305,10 +309,11 @@ async function loadEntries(): Promise<void> {
       size: new Blob([value]).size
     }))
   } catch {
+    if (seq !== loadSeq) return
     error.value = true
     entries.value = []
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -421,14 +426,11 @@ watch(storageType, () => {
   loadEntries()
 })
 
-watch(
-  () => props.activeSessionId,
-  () => {
-    selectedKey.value = null
-    entries.value = []
-    loadEntries()
-  }
-)
+watch([() => props.activeSessionId, () => props.activeTabId], () => {
+  selectedKey.value = null
+  entries.value = []
+  loadEntries()
+})
 
 onMounted(() => {
   loadEntries()
@@ -441,7 +443,8 @@ onScopeDispose(() => {
 // Auto-refresh on navigation
 const api = window.kleron?.preview
 if (api) {
-  const unsub = api.onSessionNavigated(() => {
+  const unsub = api.onSessionNavigated((event) => {
+    if (event.sessionId !== props.activeSessionId) return
     loadEntries()
   })
   onScopeDispose(() => unsub())
