@@ -44,8 +44,10 @@ type Entry = CodexSessionEntry & {
   usage?: CodexUsage
 }
 
-/** Inject explicitly into AgentSessionService for compatibility tests only. */
+/** Interactive Codex chat over `codex app-server`; AgentSessionService picks it by `codexTransport()`. */
 export class CodexAppServerSession extends CodexExecSession {
+  // Diagnostics must say which transport ran the turn.
+  protected override readonly logTag = 'CodexAppServerSession'
   protected override readonly usesCliParser = false
   private missing = new Set<string>()
 
