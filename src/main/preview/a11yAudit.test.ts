@@ -269,40 +269,102 @@ describe('a11yAudit (BR5)', () => {
     expect(mockDisableDomain).toHaveBeenCalledTimes(3)
   })
 
-  it('highlights by backendNodeId, falls back to shadow-piercing selector, and clears highlight', async () => {
-    mockSendCommand.mockResolvedValue({})
+  it('highlights via Overlay.highlightNode, falls back on empty resolveNode, throws node_gone, and clears cleanly', async () => {
+    mockSendCommand.mockImplementation(
+      async (_sessionId: string, method: string, params?: Record<string, unknown>) => {
+        if (method === 'DOM.resolveNode' && params?.backendNodeId === 42) {
+          return { object: { objectId: 'obj-42' } }
+        }
+        return {}
+      }
+    )
 
     await highlightA11yTarget('session-1', {
       selector: '#save-btn',
       backendNodeId: 42,
-      scrollIntoView: true
+      scrollIntoView: true,
+      impact: 'critical'
     })
-    expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'DOM.scrollIntoViewIfNeeded', {
-      backendNodeId: 42
-    })
-    expect(mockHighlight).toHaveBeenCalledWith(expect.anything(), 42)
 
+    // Holds DOM/Overlay/Runtime under a11y-highlight so Overlay.disable does not wipe the highlight.
+    expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-highlight')
+    expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'Overlay', 'a11y-highlight')
+    expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-highlight')
+    expect(mockDisableDomain).not.toHaveBeenCalledWith('session-1', 'Overlay', 'a11y-highlight')
+    expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'DOM.getDocument', { depth: 0 })
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'session-1',
+      'Runtime.callFunctionOn',
+      expect.objectContaining({ objectId: 'obj-42' })
+    )
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'session-1',
+      'Overlay.highlightNode',
+      expect.objectContaining({
+        backendNodeId: 42,
+        highlightConfig: expect.objectContaining({
+          showInfo: true,
+          showAccessibilityInfo: true,
+          contentColor: expect.objectContaining({ r: 239, g: 68, b: 68 })
+        })
+      })
+    )
+    expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'Runtime.releaseObject', {
+      objectId: 'obj-42'
+    })
+
+    // Falls back to selector resolution when DOM.resolveNode returns no objectId
     vi.clearAllMocks()
     mockSendCommand.mockImplementation(async (_sessionId: string, method: string) => {
-      if (method === 'Runtime.evaluate') {
+      if (method === 'DOM.resolveNode') return { object: {} }
+      if (method === 'Runtime.evaluate')
         return { result: { type: 'object', objectId: 'obj-shadow' } }
-      }
-      if (method === 'DOM.describeNode') {
-        return { node: { backendNodeId: 77 } }
-      }
+      if (method === 'DOM.describeNode') return { node: { backendNodeId: 77 } }
       return {}
     })
     await highlightA11yTarget('session-1', {
       selector: 'custom-host >>> .inner-btn',
-      scrollIntoView: false
+      backendNodeId: 999,
+      scrollIntoView: false,
+      impact: 'serious'
     })
-    expect(mockHighlight).toHaveBeenCalledWith(expect.anything(), 77)
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'session-1',
+      'Overlay.highlightNode',
+      expect.objectContaining({
+        backendNodeId: 77,
+        highlightConfig: expect.objectContaining({
+          contentColor: expect.objectContaining({ r: 245, g: 158, b: 11 })
+        })
+      })
+    )
     expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'Runtime.releaseObject', {
       objectId: 'obj-shadow'
     })
 
+    // Throws node_gone when neither backendNodeId nor selector resolves to a live node
     vi.clearAllMocks()
+    mockSendCommand.mockImplementation(async (_sessionId: string, method: string) => {
+      if (method === 'DOM.resolveNode') return { object: {} }
+      if (method === 'Runtime.evaluate') return { result: { type: 'object' } }
+      return {}
+    })
+    await expect(
+      highlightA11yTarget('session-1', {
+        selector: '#missing',
+        backendNodeId: 123,
+        scrollIntoView: false
+      })
+    ).rejects.toMatchObject({ previewError: { code: 'node_gone' } })
+
+    // Clear hides overlay, cleans up legacy outline, and releases a11y-highlight domain claims
+    vi.clearAllMocks()
+    mockSendCommand.mockResolvedValue({})
     await highlightA11yTarget('session-1', { clear: true })
+    expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'Overlay.hideHighlight', undefined)
     expect(mockHighlight).toHaveBeenCalledWith(expect.anything(), null)
+    expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Overlay', 'a11y-highlight')
+    expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-highlight')
+    expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-highlight')
   })
 })

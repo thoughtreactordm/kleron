@@ -26,6 +26,7 @@ import { highlight as cdpHighlight, toPreviewError, type CdpSession } from './cd
 import { parseSourceBinding } from './source-binding'
 
 const AUDIT_OWNER = 'a11y-audit'
+const HIGHLIGHT_OWNER = 'a11y-highlight'
 const MAX_FINDINGS = 200
 const MAX_BACKEND_RESOLVES = 100
 const AXE_EVAL_TIMEOUT_MS = 20_000
@@ -111,6 +112,50 @@ interface CdpGetPropertiesResult {
 
 interface CdpDescribeNodeResult {
   node?: { backendNodeId?: number }
+}
+
+interface CdpResolveNodeResult {
+  object?: { objectId?: string }
+}
+
+interface CdpRgba {
+  r: number
+  g: number
+  b: number
+  a: number
+}
+
+interface CdpHighlightConfig {
+  showInfo: boolean
+  showAccessibilityInfo: boolean
+  showRulers: boolean
+  showExtensionLines: boolean
+  contentColor: CdpRgba
+  paddingColor: CdpRgba
+  borderColor: CdpRgba
+  marginColor: CdpRgba
+}
+
+function buildHighlightConfig(impact?: A11yImpact): CdpHighlightConfig {
+  let contentColor: CdpRgba = { r: 59, g: 130, b: 246, a: 0.28 }
+  let borderColor: CdpRgba = { r: 37, g: 99, b: 235, a: 0.9 }
+  if (impact === 'critical') {
+    contentColor = { r: 239, g: 68, b: 68, a: 0.28 }
+    borderColor = { r: 220, g: 38, b: 38, a: 0.9 }
+  } else if (impact === 'serious') {
+    contentColor = { r: 245, g: 158, b: 11, a: 0.28 }
+    borderColor = { r: 217, g: 119, b: 6, a: 0.9 }
+  }
+  return {
+    showInfo: true,
+    showAccessibilityInfo: true,
+    showRulers: false,
+    showExtensionLines: false,
+    contentColor,
+    paddingColor: { r: 147, g: 196, b: 125, a: 0.2 },
+    borderColor,
+    marginColor: { r: 246, g: 178, b: 107, a: 0.2 }
+  }
 }
 
 function emptyCounts(): Record<A11yImpact, number> {
@@ -265,19 +310,40 @@ function buildAxeRunExpression(): string {
       },
       resultTypes: ['violations', 'passes']
     });
+    const flattenTarget = (target) => {
+      if (!Array.isArray(target)) return target ? [String(target)] : [];
+      const out = [];
+      for (const entry of target) {
+        if (Array.isArray(entry)) {
+          for (const nested of entry) out.push(String(nested));
+        } else if (entry !== null && entry !== undefined) {
+          out.push(String(entry));
+        }
+      }
+      return out;
+    };
+    const nextRoot = (el) => {
+      if (el.shadowRoot) return el.shadowRoot;
+      try {
+        if (el.contentDocument) return el.contentDocument;
+      } catch {
+        // Cross-origin iframe; cannot inspect contentDocument.
+      }
+      return el;
+    };
     const resolveTarget = (target) => {
-      if (!Array.isArray(target) || target.length === 0) return null;
+      const parts = flattenTarget(target);
+      if (parts.length === 0) return null;
       let root = document;
       let el = null;
-      for (const part of target) {
-        const sel = String(part);
+      for (const sel of parts) {
         try {
           el = root.querySelector(sel);
         } catch {
           return null;
         }
         if (!el) return null;
-        root = el.shadowRoot || el;
+        root = nextRoot(el);
       }
       return el;
     };
@@ -301,9 +367,9 @@ function buildAxeRunExpression(): string {
       for (let i = 0; i < nodes.length; i += 1) {
         if (findings.length >= ${MAX_FINDINGS}) break;
         const node = nodes[i];
-        const selector = Array.isArray(node.target)
-          ? node.target.map((p) => String(p)).join(${JSON.stringify(SHADOW_SEPARATOR)})
-          : String(node.target || '');
+        const flatParts = flattenTarget(node.target);
+        const selector =
+          flatParts.length > 0 ? flatParts.join(${JSON.stringify(SHADOW_SEPARATOR)}) : '';
         const el = resolveTarget(node.target);
         const targetIndex = targets.length;
         targets.push(el);
@@ -496,10 +562,10 @@ function sortAndCountFindings(findings: A11yFinding[]): {
   return { findings: sorted, counts }
 }
 
-async function resolveBackendNodeBySelector(
+async function resolveElementObjectBySelector(
   cdp: CdpSession,
   selector: string
-): Promise<number | null> {
+): Promise<string | null> {
   if (!selector.trim()) return null
   const expr = `(() => {
     const parts = ${JSON.stringify(selector.split(SHADOW_SEPARATOR))};
@@ -514,7 +580,17 @@ async function resolveBackendNodeBySelector(
         return null;
       }
       if (!el) return null;
-      root = el.shadowRoot || el;
+      if (el.shadowRoot) {
+        root = el.shadowRoot;
+      } else {
+        let frameDoc = null;
+        try {
+          frameDoc = el.contentDocument || null;
+        } catch {
+          // Cross-origin iframe; stop descending.
+        }
+        root = frameDoc || el;
+      }
     }
     return el;
   })()`
@@ -522,17 +598,7 @@ async function resolveBackendNodeBySelector(
     expression: expr,
     returnByValue: false
   })
-  const objectId = evaluated?.result?.objectId
-  if (!objectId) return null
-  try {
-    const described = await cdp.sendCommand<CdpDescribeNodeResult>('DOM.describeNode', {
-      objectId
-    })
-    const id = described?.node?.backendNodeId
-    return typeof id === 'number' && id > 0 ? id : null
-  } finally {
-    await releaseObjects(cdp, [objectId])
-  }
+  return evaluated?.result?.objectId ?? null
 }
 
 export async function runA11yAudit(sessionId: string): Promise<A11yAuditResult> {
@@ -671,32 +737,48 @@ export async function highlightA11yTarget(
   const { manager, cdp } = getLiveCdpSession(sessionId)
 
   if ('clear' in req) {
-    await cdpHighlight(cdp, null)
+    await cdp.sendCommand('Overlay.hideHighlight').catch(() => {
+      // Best-effort hide; debugger may already have cleared the overlay.
+    })
+    await cdpHighlight(cdp, null).catch(() => {
+      // Best-effort cleanup of any legacy CSS selection outline.
+    })
+    await Promise.allSettled([
+      manager.disableDomain(sessionId, 'Overlay', HIGHLIGHT_OWNER),
+      manager.disableDomain(sessionId, 'DOM', HIGHLIGHT_OWNER),
+      manager.disableDomain(sessionId, 'Runtime', HIGHLIGHT_OWNER)
+    ])
     return
   }
 
+  // Hold DOM/Overlay/Runtime under HIGHLIGHT_OWNER until explicitly cleared:
+  // Overlay.disable() immediately erases the compositor highlight.
   await Promise.all([
-    manager.enableDomain(sessionId, 'DOM', AUDIT_OWNER),
-    manager.enableDomain(sessionId, 'Runtime', AUDIT_OWNER)
+    manager.enableDomain(sessionId, 'DOM', HIGHLIGHT_OWNER),
+    manager.enableDomain(sessionId, 'Overlay', HIGHLIGHT_OWNER),
+    manager.enableDomain(sessionId, 'Runtime', HIGHLIGHT_OWNER)
   ])
 
+  await cdp.sendCommand('DOM.getDocument', { depth: 0 }).catch(() => {
+    // Best-effort DOM root initialization so resolveNode/highlightNode recognize document nodes.
+  })
+
+  let targetId: number | null =
+    req.backendNodeId && req.backendNodeId > 0 ? req.backendNodeId : null
+  let objectId: string | null = null
+
   try {
-    let targetId = req.backendNodeId && req.backendNodeId > 0 ? req.backendNodeId : null
-    const shouldScroll = req.scrollIntoView !== false
-
-    const applyHighlight = async (backendNodeId: number): Promise<void> => {
-      if (shouldScroll) {
-        await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {
-          // Best-effort scroll; element may already be visible or non-scrollable.
-        })
-      }
-      await cdpHighlight(cdp, backendNodeId)
-    }
-
     if (targetId !== null) {
       try {
-        await applyHighlight(targetId)
-        return
+        const resolved = await cdp.sendCommand<CdpResolveNodeResult>('DOM.resolveNode', {
+          backendNodeId: targetId
+        })
+        const oid = resolved?.object?.objectId
+        if (typeof oid === 'string' && oid.length > 0) {
+          objectId = oid
+        } else {
+          targetId = null
+        }
       } catch (err) {
         const tagged = toPreviewError(err, 'internal')
         if (tagged.previewError.code !== 'node_gone') throw err
@@ -705,18 +787,53 @@ export async function highlightA11yTarget(
       }
     }
 
-    const resolvedId = await resolveBackendNodeBySelector(cdp, req.selector)
-    if (resolvedId !== null) {
-      await applyHighlight(resolvedId)
-      return
+    if (!objectId) {
+      const selectorObjId = await resolveElementObjectBySelector(cdp, req.selector)
+      if (selectorObjId) {
+        objectId = selectorObjId
+        const described = await cdp.sendCommand<CdpDescribeNodeResult>('DOM.describeNode', {
+          objectId
+        })
+        const id = described?.node?.backendNodeId
+        if (typeof id === 'number' && id > 0) {
+          targetId = id
+        }
+      }
     }
 
-    // Target node is no longer present; clear any stale outline instead of leaving it up.
-    await cdpHighlight(cdp, null)
+    if (!objectId || targetId === null) {
+      throw toPreviewError(new Error('Could not find target element in the page.'), 'node_gone')
+    }
+
+    if (req.scrollIntoView !== false) {
+      let scrolled = true
+      await cdp
+        .sendCommand('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration:
+            "function() { if (typeof this.scrollIntoView === 'function') this.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' }); }",
+          returnByValue: true
+        })
+        .catch(() => {
+          // Fall back to DOM.scrollIntoViewIfNeeded when callFunctionOn fails.
+          scrolled = false
+        })
+      if (!scrolled) {
+        await cdp
+          .sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId: targetId })
+          .catch(() => {
+            // Best-effort scroll; element may already be visible or non-scrollable.
+          })
+      }
+    }
+
+    await cdp.sendCommand('Overlay.highlightNode', {
+      backendNodeId: targetId,
+      highlightConfig: buildHighlightConfig(req.impact)
+    })
   } finally {
-    await Promise.allSettled([
-      manager.disableDomain(sessionId, 'DOM', AUDIT_OWNER),
-      manager.disableDomain(sessionId, 'Runtime', AUDIT_OWNER)
-    ])
+    if (objectId) {
+      await releaseObjects(cdp, [objectId])
+    }
   }
 }

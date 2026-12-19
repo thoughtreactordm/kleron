@@ -422,6 +422,7 @@ import InsightsSearch from './InsightsSearch.vue'
 import { a11yFindingToContextCard, a11yFindingsBatchToContextCard } from './insightFormat'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useBrowserReviewTrayHook } from '@renderer/composables/useBrowserReviewTrayHook'
@@ -447,6 +448,7 @@ const props = withDefaults(
 
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
+const layoutStore = useLayoutStore()
 const editorPanel = useEditorPanel()
 const { previewRoot } = usePreviewRoot()
 const reviewTray = useBrowserReviewTrayHook()
@@ -532,11 +534,13 @@ async function clearHighlight(sessionId: string | null = props.activeSessionId):
 
 async function highlightFinding(finding: A11yFinding): Promise<void> {
   if (!props.activeSessionId || !window.kleron?.preview?.highlightA11yTarget) return
+  layoutStore.revealPanel('preview')
   try {
     await window.kleron.preview.highlightA11yTarget(props.activeSessionId, {
       selector: finding.selector,
       backendNodeId: finding.backendNodeId,
-      scrollIntoView: true
+      scrollIntoView: true,
+      impact: finding.impact
     })
   } catch (err) {
     notifyError({

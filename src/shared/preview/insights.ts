@@ -178,7 +178,8 @@ export interface A11yAuditResult {
 }
 
 export type A11yHighlightRequest =
-  { selector: string; backendNodeId?: number; scrollIntoView?: boolean } | { clear: true }
+  | { selector: string; backendNodeId?: number; scrollIntoView?: boolean; impact?: A11yImpact }
+  | { clear: true }
 
 export function classifyA11yCategory(ruleId: string, tags: readonly string[] = []): A11yCategory {
   const id = ruleId.toLowerCase()
