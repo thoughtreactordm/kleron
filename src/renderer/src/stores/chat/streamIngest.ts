@@ -516,14 +516,34 @@ export function createStreamIngest(c: StreamIngestContext) {
         }
         break
       case 'agent:reasoning':
-        appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'text',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
       case 'agent:background-complete':
         appendBackgroundCompletion(terminalId, event)
         break
       case 'agent:thinking':
-        appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'thinking',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
+      case 'agent:tool-progress': {
+        const match = (part: ChatMessagePart): boolean =>
+          part.type === 'tool-use' && part.callId === event.callId
+        const part =
+          pendingParts.get(terminalId)?.find(match) ??
+          findStreamingMessage(terminalId)?.msg.parts?.find(match)
+        if (part?.type === 'tool-use')
+          part.toolInput = { ...part.toolInput, progress: event.content }
+        break
+      }
       case 'agent:tool-use':
       case 'agent:file-edit':
       case 'agent:shell-cmd': {
@@ -692,7 +712,11 @@ export function createStreamIngest(c: StreamIngestContext) {
     // would duplicate parts. (startAgentMessage marks the conv hydrated, so this
     // path is normally unreachable for such turns — the check is belt-and-braces.)
     if (findStreamingMessage(snapshot.terminalId)) return
-    for (const event of snapshot.events) ingestStreamEvent(event)
+    for (const event of snapshot.events) {
+      if (event.type === 'agent:permission-request' && event.permission)
+        c.ingestPermissionRequest(event.agentId, event.permission)
+      else ingestStreamEvent(event)
+    }
     persistentStreamConvIds.add(conversationId)
   }
 
@@ -948,7 +972,16 @@ export function createStreamIngest(c: StreamIngestContext) {
       // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
-        if (last?.type === part.type) {
+        if (part.segmentId) {
+          const existing = msg.parts.find(
+            (p) => p.type === part.type && p.segmentId === part.segmentId
+          )
+          if (existing?.type === part.type) {
+            existing.text = part.replaceSegment ? part.text : existing.text + part.text
+            appendedToStreaming = true
+            continue
+          }
+        } else if (last?.type === part.type && !last.segmentId) {
           last.text += part.text
           appendedToStreaming = true
           continue
@@ -1024,6 +1057,8 @@ export function createStreamIngest(c: StreamIngestContext) {
 
     if (found) {
       const { state, msg, convKey } = found
+      if (endReason === 'error' && msg.brand === 'openai' && state.messageQueue.length)
+        state.queuePaused = true
       msg.streaming = false
       // Live rendering ran off `parts`; build the flat content once now for
       // persistence, the no-parts fallback, copy, and diff/plan enhancement.

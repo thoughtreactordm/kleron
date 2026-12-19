@@ -11,8 +11,8 @@ export type ChatMessageRole = 'user' | 'agent' | 'system'
 
 /** A discrete block of content within an agent message. */
 export type ChatMessagePart =
-  | { type: 'text'; text: string }
-  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string; segmentId?: string; replaceSegment?: boolean }
+  | { type: 'thinking'; text: string; segmentId?: string; replaceSegment?: boolean }
   | {
       type: 'tool-use'
       toolName: string

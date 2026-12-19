@@ -10,6 +10,7 @@ export type StreamEventType =
   | 'agent:started'
   | 'agent:reasoning'
   | 'agent:tool-use'
+  | 'agent:tool-progress'
   | 'agent:tool-result'
   | 'agent:cost-update'
   | 'agent:complete'
@@ -160,7 +161,7 @@ export function clipToolResult(
  *  jobs all normalize to this. Later events may carry only the fields they
  *  learned (e.g. `result` on done) — consumers merge, never replace. */
 export interface SubagentDetails {
-  source: 'claude-native' | 'antigravity-native' | 'kleron-delegate'
+  source: 'codex-native' | 'claude-native' | 'antigravity-native' | 'kleron-delegate'
   /** The exact prompt the parent gave the subagent. */
   prompt?: string
   /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
@@ -249,6 +250,9 @@ export interface PermissionRequest {
 }
 
 export interface StreamEvent {
+  /** Turn-scoped answer or summary segment. */
+  segmentId?: string
+  replaceSegment?: boolean
   type: StreamEventType
   /** Terminal tab ID — unique key for this agent run. */
   agentId: string
@@ -283,6 +287,13 @@ export interface StreamEvent {
   costUsd?: number
   /** Brand/source that produced this usage snapshot. */
   usageSource?: UsageSource
+  codexModels?: Array<{
+    model: string
+    label: string
+    efforts: import('./modelCapabilities').ReasoningEffort[]
+    default: boolean
+  }>
+  contextCompacted?: boolean
   /** Input token count (session-wide). */
   inputTokens?: number
   /** Output token count (session-wide). */

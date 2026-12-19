@@ -1,4 +1,10 @@
-import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } from './types'
+import {
+  GATE_HOOK_TIMEOUT_S,
+  type KleronAgentAdapter,
+  type KleronMcpEndpoint,
+  type ShellHookInvocation
+} from './types'
+import { codexTransport } from '../agentImages'
 
 /**
  * Codex (OpenAI) — first non-Claude brand with full parity. No native
@@ -20,8 +26,11 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     nativeInteractionTools: false,
     mcp: 'streamable-http',
     planFlow: 'emulated',
-    multiTurn: 'resume-exec',
-    permissionModes: ['auto', 'plan'],
+    // App Server keeps one process and thread per chat; exec re-spawns with `resume`.
+    multiTurn: codexTransport() === 'app-server' ? 'stream-session' : 'resume-exec',
+    // App Server answers native approvals, so Default (ask before leaving the sandbox) is real there.
+    permissionModes:
+      codexTransport() === 'app-server' ? ['default', 'auto', 'plan'] : ['auto', 'plan'],
     taskSource: 'todo-list',
     usesMarkerFallback: false,
     // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
@@ -64,15 +73,20 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
   // as `apply_patch`, MCP calls as `mcp__<server>__<tool>`), but a
   // `-c`-injected hook is SILENTLY skipped until it has persisted trust — so the
   // bypass flag is required (verified on 0.153.2). It also runs the user's own
-  // enabled-but-untrusted hooks for that invocation.
+  // enabled-but-untrusted hooks for that invocation. App Server ignores the
+  // flag and trusts the hook by its hash instead (`adapters/codex/hookTrust.ts`).
   shellGate: {
     wire: 'pretooluse-hook',
-    buildArgs: (hook): string[] => [
-      '--dangerously-bypass-hook-trust',
-      '-c',
-      `hooks.PreToolUse=[{matcher=${JSON.stringify(hook.scope === 'tools' ? '*' : 'Bash')},` +
-        `hooks=[{type="command",command=${JSON.stringify(hook.command('pretooluse-hook'))},` +
-        `timeout=${GATE_HOOK_TIMEOUT_S}}]}]`
-    ]
+    buildArgs: (hook): string[] => ['--dangerously-bypass-hook-trust', ...codexHookOverride(hook)]
   }
+}
+
+/** The `-c` override that registers Kleron's gate as Codex's one session-flag `PreToolUse` hook. */
+export function codexHookOverride(hook: ShellHookInvocation): string[] {
+  return [
+    '-c',
+    `hooks.PreToolUse=[{matcher=${JSON.stringify(hook.scope === 'tools' ? '*' : 'Bash')},` +
+      `hooks=[{type="command",command=${JSON.stringify(hook.command('pretooluse-hook'))},` +
+      `timeout=${GATE_HOOK_TIMEOUT_S}}]}]`
+  ]
 }

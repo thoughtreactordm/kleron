@@ -64,7 +64,20 @@ export const useUsageStore = defineStore('usage', () => {
 
   function ingest(event: StreamEvent): void {
     if (event.type !== 'agent:usage') return
-    const prev = byTerminalId.value[event.agentId] ?? { updatedAt: 0 }
+    const prev: AgentUsageSnapshot = { ...(byTerminalId.value[event.agentId] ?? { updatedAt: 0 }) }
+    if (event.contextCompacted) {
+      delete prev.contextUsedTokens
+      delete prev.contextPercentUsed
+    }
+    if (event.usageSource === 'codex' && event.contextUsedTokens != null) {
+      delete prev.costUsd
+      delete prev.turnCostUsd
+      delete prev.turnInputTokens
+      delete prev.turnOutputTokens
+      delete prev.turnCacheReadTokens
+      delete prev.contextPercentUsed
+      delete prev.contextLimit
+    }
     byTerminalId.value[event.agentId] = {
       usageSource: event.usageSource ?? prev.usageSource,
       inputTokens: event.inputTokens ?? prev.inputTokens,

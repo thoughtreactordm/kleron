@@ -768,7 +768,11 @@ import { scrollEdgeFadeMask } from '@renderer/composables/useScrollFade'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
+import {
+  useAgentConfig,
+  usesStreamSession,
+  supportsInlineImages
+} from '@renderer/composables/useAgentConfig'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
@@ -831,7 +835,7 @@ import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
 import type { ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
-import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
+import { inlineImageBlocks, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
@@ -1793,16 +1797,13 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
 
-  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
+  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude and Codex
   // stream sessions take them as inline content blocks; every other transport
   // gets a persisted temp-file path baked into the prompt text and Reads it.
   const agent = composerAgent.value
   const imageCards = convPinnedCards.value.filter((c) => c.type === 'image')
   const useNativeImages =
-    !!agent &&
-    usesStreamSession(agent, settingsStore) &&
-    agent.brand === 'claude' &&
-    !!agent.supportsVision
+    !!agent && usesStreamSession(agent, settingsStore) && supportsInlineImages(agent)
 
   // Snapshot the pinned images as inline message parts — these render in the
   // transcript and persist with the message regardless of how they reach the
@@ -1832,9 +1833,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
   if (imageCards.length > 0 && useNativeImages) {
-    imageBlocks = imageCards
-      .map((c) => dataUriToImageBlock(c.content))
-      .filter((b): b is AgentImageBlock => b !== null)
+    imageBlocks = inlineImageBlocks(imageCards.map((c) => c.content))
     serializeOpts = { imageMode: 'native' }
   } else if (imageCards.length > 0) {
     serializeOpts = {

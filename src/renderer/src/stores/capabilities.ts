@@ -78,5 +78,6 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     return capabilityHint(id, _map.value[id])
   }
 
-  return { isDetecting, hydrated, hydrate, refresh, isAvailable, result, hintFor }
+  const codexModels = ref<import('@shared/streamEvents').StreamEvent['codexModels']>()
+  return { codexModels, isDetecting, hydrated, hydrate, refresh, isAvailable, result, hintFor }
 })

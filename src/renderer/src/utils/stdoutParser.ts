@@ -1,3 +1,4 @@
+import { useCapabilitiesStore } from '../stores/capabilities'
 import type { StreamEvent } from '@shared/streamEvents'
 import { isExecutorStreamTerminalId } from '@shared/executors'
 import { useTerminalStore } from '../stores/terminal'
@@ -16,6 +17,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:started',
   'agent:reasoning',
   'agent:tool-use',
+  'agent:tool-progress',
   'agent:tool-result',
   'agent:thinking',
   'agent:file-edit',
@@ -71,6 +73,7 @@ export function initStdoutParser(): void {
     // persist (no conversations row).
     if (isExecutorStreamTerminalId(event.agentId)) return
 
+    if (event.codexModels) useCapabilitiesStore().codexModels = event.codexModels
     // Usage snapshots feed the chat HUD only. Replay events must not stamp the
     // conversation's live snapshot; route them to replay cost tracking instead (F14).
     if (event.type === 'agent:usage') {

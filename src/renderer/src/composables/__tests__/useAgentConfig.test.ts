@@ -1,3 +1,4 @@
+import { useCapabilitiesStore } from '../../stores/capabilities'
 import { afterEach, describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -14,6 +15,18 @@ import { resolveEffectiveEffort } from '@shared/agents/chatBounds'
 import type { AgentConfig } from '@renderer/types'
 
 describe('useAgentConfig', () => {
+  it('uses discovered Codex effort levels while retaining persisted IDs', () => {
+    setActivePinia(createPinia())
+    const { agents, availableAgents } = useAgentConfig()
+    useCapabilitiesStore().codexModels = [
+      { model: 'new', label: 'New', efforts: ['low'], default: true }
+    ]
+    expect(agents.value.some((a) => a.id === 'codex-gpt-5.5')).toBe(true)
+    expect(availableAgents.value.filter((a) => a.brand === 'openai')).toMatchObject([
+      { id: 'codex-new', validEfforts: ['low'] }
+    ])
+  })
+
   it('registers the complete GPT 5.6 family for Codex', () => {
     setActivePinia(createPinia())
 
@@ -98,9 +111,22 @@ describe('usesStreamSession', () => {
   })
 
   it('follows chat.codexMultiTurn for resume-exec adapters', () => {
-    const codex = agent({ brand: 'openai' })
-    expect(usesStreamSession(codex, settingsWith('chat.codexMultiTurn'))).toBe(true)
-    expect(usesStreamSession(codex, settingsWith())).toBe(false)
+    const cursor = agent({ brand: 'cursor' })
+    expect(usesStreamSession(cursor, settingsWith('chat.codexMultiTurn'))).toBe(true)
+    expect(usesStreamSession(cursor, settingsWith())).toBe(false)
+  })
+
+  it('always runs Codex on App Server as a session, whatever chat.codexMultiTurn says', () => {
+    const base = adapterOf(agent({ brand: 'openai' }))!
+    const appServer = {
+      ...base,
+      capabilities: { ...base.capabilities, multiTurn: 'stream-session' as const }
+    }
+    expect(usesStreamSession(agent({ brand: 'openai', adapter: appServer }), settingsWith())).toBe(
+      true
+    )
+    // Claude's stream-session adapter still follows its own switch.
+    expect(usesStreamSession(agent({ brand: 'claude' }), settingsWith())).toBe(false)
   })
 
   it('builds the provisional Antigravity agent like a discovered one', () => {

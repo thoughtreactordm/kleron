@@ -53,6 +53,14 @@ export const PERMISSION_MODES: PermissionModeInfo[] = [
   }
 ]
 
+/**
+ * Hints that differ by brand. Codex's Default keeps the chat in its sandbox and
+ * only asks before leaving it, not before every edit or command (WS61-10).
+ */
+const BRAND_MODE_HINTS: Partial<Record<string, Partial<Record<PermissionMode, string>>>> = {
+  openai: { default: 'Work freely inside the sandbox. Ask before anything that leaves it.' }
+}
+
 /** Ollama context-window stops (`ollama.numCtx`). */
 export const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
@@ -152,11 +160,13 @@ export function useComposerTuning(
 
   const activeMode = computed(() => {
     const stored = chatStore.permissionModeFor(convId.value)
-    return (
+    const mode =
       availableModes.value.find((m) => m.value === stored) ??
       availableModes.value[0] ??
       PERMISSION_MODES[0]
-    )
+    const brand = agent.value?.brand
+    const hint = brand ? BRAND_MODE_HINTS[brand]?.[mode.value] : undefined
+    return hint ? { ...mode, hint } : mode
   })
   function setMode(value: PermissionMode): void {
     chatStore.setPermissionModeFor(convId.value, value)

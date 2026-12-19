@@ -52,6 +52,15 @@ export class TurnJournal {
         entry.events[entry.events.length - 1] = { ...last, content: last.content! + event.content }
         continue
       }
+      if (event.type === 'agent:tool-progress') {
+        const index = entry.events.findIndex(
+          (e) => e.type === event.type && e.callId === event.callId
+        )
+        if (index >= 0) {
+          entry.events[index] = event
+          continue
+        }
+      }
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
         // Retain index 0 (turn:start) so replay always has the bubble-creating event.

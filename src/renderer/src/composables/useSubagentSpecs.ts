@@ -19,7 +19,7 @@ import type { SubagentStep } from '@shared/streamEvents'
 /** One subagent a tool call spawned, as parsed from its (persisted) tool input. */
 export interface SubagentSpec {
   /** Which subagent mechanism spawned this child. */
-  source?: 'kleron-delegate' | 'claude-native' | 'antigravity-native'
+  source?: 'kleron-delegate' | 'codex-native' | 'claude-native' | 'antigravity-native'
   /** The exact prompt the parent gave this subagent. */
   prompt?: string
   /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
@@ -89,9 +89,9 @@ export function subagentSpecsFromToolUse(
   if (!toolName) return []
   const input = asRecord(toolInput)
 
-  if (toolName === 'Agent' || toolName === 'Task') {
+  if (toolName === 'codex_spawn_agent' || toolName === 'Agent' || toolName === 'Task') {
     const spec: SubagentSpec = {
-      source: 'claude-native',
+      source: toolName === 'codex_spawn_agent' ? 'codex-native' : 'claude-native',
       prompt: str(input.prompt),
       role: str(input.subagent_type),
       model: str(input.model),

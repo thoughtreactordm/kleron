@@ -81,11 +81,12 @@ export async function requestKleronDecision(opts: {
   request: KleronDecisionRequest
   detachable?: boolean
   /** The owner gave up (its turn ended): cancel this interaction and drop its card. */
+  nativeApproval?: boolean
   signal?: AbortSignal
 }): Promise<PermissionDecision> {
   const { conversationId, request, signal } = opts
   signal?.throwIfAborted()
-  const requestId = kleronMcpInteractionBroker.nextRequestId()
+  const requestId = kleronMcpInteractionBroker.nextRequestId(opts.nativeApproval)
   const dropCard = (): void => {
     broadcast('kleronMcp:interaction-cancelled', { conversationId, requestId })
   }

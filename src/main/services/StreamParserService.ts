@@ -21,7 +21,8 @@ interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
   finalize(exitCode?: number, diedMidTurn?: string): void
-  completeStaleTurn?(): void
+  beginTurn?(): void
+  completeStaleTurn?(reason?: string): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
@@ -102,8 +103,12 @@ export class StreamParserService {
     this.parsers.get(tabId)?.feedStderr?.(data)
   }
 
-  completeStaleTurn(tabId: string): void {
-    this.parsers.get(tabId)?.completeStaleTurn?.()
+  beginTurn(tabId: string): void {
+    this.parsers.get(tabId)?.beginTurn?.()
+  }
+
+  completeStaleTurn(tabId: string, reason?: string): void {
+    this.parsers.get(tabId)?.completeStaleTurn?.(reason)
   }
 
   /** True if the terminal's agent has in-flight background tasks (Claude only). */

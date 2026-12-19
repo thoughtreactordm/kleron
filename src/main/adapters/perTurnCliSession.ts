@@ -14,6 +14,7 @@
 // injection, revoke on stop) so a new brand can't forget any step of it.
 // Subclasses supply argv, resume-id capture, and optional hooks.
 
+import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
@@ -78,8 +79,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   protected abstract readonly command: string
   /** True when the prompt goes to stdin; false when `buildTurnArgs` carries it. */
   protected abstract readonly promptViaStdin: boolean
-  /** Raw substring that must appear in a chunk before it's probed for a resume id. */
-  protected abstract readonly resumeIdProbe: string
+  protected readonly usesCliParser: boolean = true
 
   /** Build argv for one turn (resume when `entry.resumeId` is set). */
   protected abstract buildTurnArgs(entry: E, prompt: string): string[]
@@ -123,7 +123,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
    * the first turn and after a mode or feature change. MCP-gated like the steers
    * on the other brands: it names Kleron tools.
    */
-  private withModeSteer(entry: E, text: string): string {
+  protected withModeSteer(entry: E, text: string): string {
     if (!entry.mcpToken) return text
     const steer = sessionSteer(entry.cwd, entry.conversationId)
     if (!steer || steer === entry.modeSteerSent) return text
@@ -209,7 +209,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       await this.onMcpIssued?.(entry, mcp.endpoint).catch(logMcpFailure)
     }
 
-    streamParserService.attach(terminalId, agentLabel, this.brand, 'stream-session', model)
+    if (this.usesCliParser)
+      streamParserService.attach(terminalId, agentLabel, this.brand, 'stream-session', model)
 
     this.sessions.set(conversationId, entry)
     entry.idle.reset()
@@ -278,6 +279,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       stdio: ['pipe', 'pipe', 'pipe']
     })
     entry.proc = proc
+    const resumeLines = new LineFramer()
+    let spawnError: string | undefined
+    streamParserService.beginTurn(entry.terminalId)
 
     if (this.promptViaStdin) proc.stdin?.write(prompt, 'utf-8')
     proc.stdin?.end()
@@ -287,7 +291,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       const data = chunk.toString('utf-8')
       queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feed(entry.terminalId, data)
-      this.captureResumeId(entry, data)
+      if (!entry.resumeId) this.captureResumeId(entry, resumeLines.push(data))
       entry.idle.reset()
     })
 
@@ -300,7 +304,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
     proc.on('error', (err) => {
       this.slog('spawn-error', conversationId, { error: err.message })
-      entry.proc = null
+      spawnError = err.message
     })
 
     // The turn process exits between turns; the SESSION stays alive (parser
@@ -308,21 +312,23 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // the parser buffer and ensure the turn bubble is completed — the process
     // may exit without emitting its completion event (crash, API error,
     // missing trailing newline on the last JSONL line).
-    proc.on('close', () => {
+    proc.on('close', (code, signal) => {
+      if (!entry.resumeId) this.captureResumeId(entry, [resumeLines.flush()])
+      const reason = spawnError ?? signal ?? `exit code ${code}`
       let after: void | Promise<void>
       try {
         after = this.afterTurn?.(entry)
       } catch (err) {
         after = Promise.reject(err)
       }
-      if (!after) return this.nextTurn(entry)
+      if (!after) return this.nextTurn(entry, reason)
       // `proc` still holds the closed process while this runs, so a prompt
       // sent meanwhile queues rather than spawning mid-cleanup.
       after
         .catch((err: unknown) => {
           this.slog('after-turn-failed', conversationId, { error: String(err) })
         })
-        .finally(() => this.nextTurn(entry))
+        .finally(() => this.nextTurn(entry, reason))
         .catch((err: unknown) => {
           this.slog('next-turn-failed', conversationId, { error: String(err) })
         })
@@ -332,10 +338,10 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   /** Close out a finished turn, then spawn the next queued one. */
-  private nextTurn(entry: E): void {
+  private nextTurn(entry: E, reason: string): void {
     const { conversationId } = entry
     if (this.sessions.get(conversationId) !== entry) return
-    streamParserService.completeStaleTurn(entry.terminalId)
+    streamParserService.completeStaleTurn(entry.terminalId, reason)
     entry.proc = null
     entry.idle.reset()
     if (entry.queued.length && !entry.dead) {
@@ -343,23 +349,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     }
   }
 
-  /** Best-effort resume-id capture from the raw output chunk. */
-  private captureResumeId(entry: E, data: string): void {
-    if (entry.resumeId || !data.includes(this.resumeIdProbe)) return
-    try {
-      for (const line of data.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed.startsWith('{')) continue
-        const resumeId = this.resumeIdFrom(JSON.parse(trimmed))
-        if (resumeId) {
-          entry.resumeId = resumeId
-          this.slog('resume-captured', entry.conversationId, { resumeId })
-          return
-        }
+  private captureResumeId(entry: E, lines: string[]): void {
+    for (const line of lines) {
+      const obj = parseJsonLine<Record<string, unknown>>(line)
+      const resumeId = obj && this.resumeIdFrom(obj)
+      if (resumeId) {
+        entry.resumeId = resumeId
+        this.slog('resume-captured', entry.conversationId, { resumeId })
+        return
       }
-    } catch {
-      // Partial chunk — the parser's own buffering handles the rest; this is
-      // only a fast-path probe for the resume anchor.
     }
   }
 
@@ -368,7 +366,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
     this.slog('interrupt', conversationId)
-    entry.proc?.kill('SIGINT')
+    if (entry.proc?.kill('SIGINT')) streamParserService.markTurnInterrupted(entry.terminalId)
   }
 
   /**
@@ -410,7 +408,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
     releaseSessionMcp(conversationId)
     this.onStop?.(entry)
-    streamParserService.detach(entry.terminalId, 0)
+    if (this.usesCliParser) streamParserService.detach(entry.terminalId, 0)
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
   }
 
