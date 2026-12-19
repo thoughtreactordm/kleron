@@ -189,6 +189,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.autoTitleRemote': true,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,
+  'chat.compaction.driftWarningCount': 3,
   'usage.readLogin.claude': true,
   'usage.readLogin.codex': true,
   'usage.readLogin.antigravity': true,

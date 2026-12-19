@@ -29,6 +29,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:artifact',
   'agent:screenshot',
   'agent:background-complete',
+  'agent:compaction',
   'turn:start',
   'turn:end',
   'turn:waiting'
@@ -83,7 +84,10 @@ export function initStdoutParser(): void {
         }
         return
       }
-      usageStore.ingest(event)
+      // A sharp context drop with no native compaction reported is a silent
+      // one (spec-chat-compaction CC9): route it like the harness had said so.
+      const detected = usageStore.ingest(event)
+      if (detected) chatStore.ingestStreamEvent(detected)
       return
     }
 
@@ -139,6 +143,8 @@ export function initStdoutParser(): void {
       // Explicit background completions bypass `hasActiveTerminal` to ensure they are routed
       // even when the turn is no longer active (e.g., after `turn:end`).
       event.type === 'agent:background-complete' ||
+      // A compaction is the conversation's whether or not a turn is open on it.
+      event.type === 'agent:compaction' ||
       event.type === 'turn:end' ||
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'

@@ -95,6 +95,8 @@ export const chatApi = {
   chatDeleteGroup: (id: string, scope?: ChatScope) => invokeIpc('chat:deleteGroup', id, scope),
   chatSetConversationGroup: (conversationId: string, groupId: string | null) =>
     invokeIpc('chat:setConversationGroup', { conversationId, groupId }),
+  chatRecordCompaction: (conversationId: string) =>
+    invokeIpc('chat:recordCompaction', conversationId),
   onChatGroupsChanged: (callback: () => void): (() => void) =>
     onIpc('chat:groups-changed', callback),
 

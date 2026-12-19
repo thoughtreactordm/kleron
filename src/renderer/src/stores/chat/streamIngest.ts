@@ -2,6 +2,9 @@
 
 import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
+import type { CompactionDividerPart } from '@shared/chat'
+import { compactionLabel } from '@renderer/utils/compaction'
+import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { BackgroundTask, StreamEvent } from '@shared/streamEvents'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
@@ -463,6 +466,84 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * An `agent:compaction` event, native or inferred from a usage drop
+   * (spec-chat-compaction CC2, CC3, CC9). Every phase updates the
+   * conversation's live state in the usage store; `completed` also adds a
+   * `compaction-divider` system row, persists it and counts it in the db.
+   */
+  function ingestCompaction(event: StreamEvent): void {
+    const usage = useUsageStore()
+    const convKey = ownerKeyOf(event.agentId)
+    const divides =
+      event.compactionPhase === 'completed' &&
+      !!convKey &&
+      convKey !== DRAFT_KEY &&
+      !isExecutorSessionId(convKey)
+    // The id is the event's own, so a journaled turn replayed after a reload
+    // finds the row it already wrote instead of counting it again.
+    const id = `compaction-${event.agentId}-${event.timestamp}`
+    if (divides && convStates.get(convKey!)?.messages.some((m) => m.id === id)) return
+    usage.ingestCompaction(event)
+    if (!divides) return
+    // Native phases are recorded main-side; only Kleron knows of an inferred one.
+    if (event.compactionTrigger === 'detected') {
+      diagEvent('compaction', 'context compaction detected from a usage drop', {
+        tabId: event.agentId,
+        conversationId: convKey,
+        stage: 'detected',
+        phase: 'completed',
+        trigger: 'detected',
+        preTokens: event.compactionPreTokens,
+        postTokens: event.compactionPostTokens
+      })
+    }
+    const part: CompactionDividerPart = {
+      type: 'compaction-divider',
+      trigger: event.compactionTrigger ?? 'auto',
+      ...(event.compactionPreTokens != null && { preTokens: event.compactionPreTokens }),
+      ...(event.compactionPostTokens != null && { postTokens: event.compactionPostTokens }),
+      ...(event.compactionSummary && { summary: event.compactionSummary }),
+      ...(event.compactionCheckpointId && { checkpointId: event.compactionCheckpointId })
+    }
+    const msg: ChatMessage = markRaw({
+      id,
+      role: 'system',
+      content: compactionLabel(part),
+      timestamp: new Date(event.timestamp).toISOString(),
+      parts: [part]
+    })
+    void appendCompactionDivider(convKey!, event.agentId, msg).catch(
+      reportPersistFailure('context compaction divider')
+    )
+  }
+
+  async function appendCompactionDivider(
+    convKey: string,
+    terminalId: string,
+    msg: ChatMessage
+  ): Promise<void> {
+    // The row's sort order is its place in the loaded window, so load it first.
+    await c.hydrateConversation(convKey)
+    const state = ensureConvState(convKey)
+    if (state.messages.some((m) => m.id === msg.id)) return
+    // A compaction before the reply's first output sits above its empty bubble.
+    const found = findStreamingMessage(terminalId)
+    const empty =
+      found?.convKey === convKey &&
+      !found.msg.content &&
+      !found.msg.parts?.length &&
+      !pendingParts.get(terminalId)?.length
+    const at = empty ? state.messages.indexOf(found!.msg) : -1
+    if (at >= 0) state.messages.splice(at, 0, msg)
+    else state.messages.push(msg)
+    state.hydrated = true
+    if (convKey === keyFor(_currentConvId.value)) notifyScroll()
+    if (!(await c.persistMessage(convKey, msg))) return
+    const count = await window.api.chatRecordCompaction(convKey)
+    if (count != null) useUsageStore().setCompactionCount(convKey, count)
+  }
+
+  /**
    * A turn's own `turn:start` reports the model that actually replied. Relabel
    * the open bubble only when that names a different model than the label shows
    * (a fallback model), so a normal turn never flips.
@@ -664,6 +745,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         if (key) setAgentCommands(key, event.commands ?? [])
         break
       }
+      case 'agent:compaction':
+        ingestCompaction(event)
+        break
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.
@@ -684,6 +768,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         appendPart(terminalId, { type: 'error', text: event.message })
         break
       case 'turn:end':
+        useUsageStore().settleCompaction(ownerKeyOf(terminalId))
         notifyTurnComplete(terminalId)
         completeAgentMessage(terminalId, false)
         break

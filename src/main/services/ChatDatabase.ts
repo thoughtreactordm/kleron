@@ -263,6 +263,8 @@ interface ConversationRow {
   // Spin-off provenance (026, WS65-1).
   handoff_from_id: string | null
   spin_off_source: string | null
+  // Compactions recorded (027, WS62).
+  compaction_count?: number
 }
 
 const VALID_SPIN_OFF_ELEMENT_KINDS = new Set<string>(CHAT_SPIN_OFF_ELEMENT_KINDS)
@@ -395,7 +397,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     origin: parseOrigin(row.origin),
     groupId: row.group_id ?? null,
     handoffFromId: row.handoff_from_id ?? null,
-    spinOffSource: parseSpinOffSource(row.spin_off_source)
+    spinOffSource: parseSpinOffSource(row.spin_off_source),
+    compactionCount: row.compaction_count ?? 0
   }
 }
 
