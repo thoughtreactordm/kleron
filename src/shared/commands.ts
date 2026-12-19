@@ -230,7 +230,12 @@ export function commandPanelId(commandId: string): string | null {
   ) {
     return 'widget'
   }
-  if (commandId === 'browser:open' || commandId.startsWith('preview:')) {
+  if (
+    commandId === 'browser:open' ||
+    commandId === 'browser:new-tab' ||
+    commandId === 'browser:close-tab' ||
+    commandId.startsWith('preview:')
+  ) {
     return 'preview'
   }
   if (
@@ -355,6 +360,20 @@ const BROWSER_SEEDS: CommandSeed[] = [
     aliases: ['Preview: Open', 'Open Preview', 'Open Browser'],
     category: 'Browser',
     icon: 'i-lucide-monitor'
+  },
+  {
+    id: 'browser:new-tab',
+    label: 'Browser: New Tab',
+    aliases: ['Preview: New Tab', 'New Browser Tab'],
+    category: 'Browser',
+    icon: 'i-lucide-plus'
+  },
+  {
+    id: 'browser:close-tab',
+    label: 'Browser: Close Tab',
+    aliases: ['Preview: Close Tab', 'Close Browser Tab'],
+    category: 'Browser',
+    icon: 'i-lucide-x'
   },
   {
     id: 'browser:toggle-docked-insights',
@@ -1706,6 +1725,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:zoom-in': 'preview.zoomIn',
   'preview:zoom-out': 'preview.zoomOut',
   'preview:zoom-reset': 'preview.zoomReset',
+  'browser:new-tab': 'browser.newTab',
+  'browser:close-tab': 'browser.closeTab',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   'explorer:rename': 'explorer.rename',

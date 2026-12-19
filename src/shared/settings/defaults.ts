@@ -133,6 +133,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'preview.defaultCwd': 'activeRepo',
   'preview.defaultZoom': 1,
   'browser.insightsDefaultDock': 'bottom',
+  'browser.maxWarmTabs': 4,
 
   // Context Cards
   'contextCards.maxPinned': 5,

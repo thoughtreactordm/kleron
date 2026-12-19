@@ -47,7 +47,13 @@ export default defineConfig(({ mode }) => {
       build: {
         target: nodeTarget,
         sourcemap,
-        externalizeDeps: false
+        externalizeDeps: false,
+        rolldownOptions: {
+          input: {
+            index: resolve('src/preload/index.ts'),
+            browserTab: resolve('src/preload/browserTab.ts')
+          }
+        }
       }
     },
     renderer: {

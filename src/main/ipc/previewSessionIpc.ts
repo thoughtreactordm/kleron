@@ -7,10 +7,12 @@
 // Reference: WS-A — Preview Session Layer §IPC channels.
 // =============================================================================
 
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { revokeAgentPreviewControl } from '../preview/previewAgentControl'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewFailure,
   PreviewSession
@@ -108,8 +110,53 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     return manager.capturePage(sessionId)
   })
 
+  handleIpc(
+    'preview:tab:create',
+    async (
+      _event,
+      payload: { sessionId: string; opts?: CreateBrowserTabOptions }
+    ): Promise<BrowserTab> => {
+      return manager.createTab(payload.sessionId, payload.opts)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:switch',
+    async (_event, payload: { sessionId: string; tabId: string }): Promise<BrowserTab> => {
+      return manager.switchTab(payload.sessionId, payload.tabId)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:close',
+    async (_event, payload: { sessionId: string; tabId: string }): Promise<void> => {
+      await manager.closeTab(payload.sessionId, payload.tabId)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:reorder',
+    (_event, payload: { sessionId: string; tabId: string; toIndex: number }): BrowserTab[] => {
+      return manager.reorderTab(payload.sessionId, payload.tabId, payload.toIndex)
+    }
+  )
+
   if (forwardingInstalled) return
   forwardingInstalled = true
+
+  ipcMain.on('preview:tab:auxclick-open', (event, payload: { url?: unknown }) => {
+    if (!payload || typeof payload.url !== 'string') return
+    const owner = manager.findSessionByWebContents(event.sender)
+    if (!owner) return
+    void manager
+      .openLinkInNewTab(owner.sessionId, payload.url, {
+        activate: false,
+        disposition: 'background-tab'
+      })
+      .catch((err) => {
+        console.warn(`[PreviewSession ${owner.sessionId}] auxclick open failed:`, err)
+      })
+  })
 
   type EventType = 'changed' | 'url-detected' | 'crashed' | 'failed'
   function push(type: EventType, payload: unknown): void {

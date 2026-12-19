@@ -166,7 +166,7 @@ interface SessionBridgeState {
 export class InsightsBridge {
   private sessions = new Map<string, SessionBridgeState>()
   private getMainWindow: () => BrowserWindow | null
-  private pending: InsightBatchItem[] = []
+  private pending: Array<{ sessionId: string; item: InsightBatchItem }> = []
   private flushTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(getMainWindow: () => BrowserWindow | null) {
@@ -242,6 +242,16 @@ export class InsightsBridge {
    */
   dropViewState(sessionId: string): void {
     this.sessions.get(sessionId)?.pendingNetwork.clear()
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
+  }
+
+  /**
+   * Drop in-flight network and unflushed batch entries when the session switches
+   * active Browser tabs so stale events never bleed into the newly focused tab.
+   */
+  rebindTab(sessionId: string): void {
+    this.sessions.get(sessionId)?.pendingNetwork.clear()
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
   }
 
   /**
@@ -471,21 +481,23 @@ export class InsightsBridge {
   private emit(sessionId: string, fields: Omit<InsightEvent, 'id' | 'sessionId'>): void {
     const state = this.sessions.get(sessionId)
     if (!state) return
+    const tabId = getPreviewSessionManager().getActiveTabId(sessionId) ?? undefined
 
     const event: InsightEvent = {
       id: this.nextEventId(state),
       sessionId,
+      ...(tabId ? { tabId } : {}),
       ...fields
     }
     this.emitRaw(sessionId, event)
   }
 
-  private emitRaw(_sessionId: string, event: InsightEvent): void {
-    this.enqueue({ kind: 'event', event })
+  private emitRaw(sessionId: string, event: InsightEvent): void {
+    this.enqueue(sessionId, { kind: 'event', event })
   }
 
-  private emitUpdate(_sessionId: string, update: InsightEventUpdate): void {
-    this.enqueue({ kind: 'update', update })
+  private emitUpdate(sessionId: string, update: InsightEventUpdate): void {
+    this.enqueue(sessionId, { kind: 'update', update })
   }
 
   // A chatty page logs or fetches far faster than the strip can usefully
@@ -493,16 +505,17 @@ export class InsightsBridge {
   // Coalesce everything over a short window into one IPC send. Items carry
   // their own sessionId, so one bridge-wide FIFO keeps ordering across
   // sessions and keeps each update behind the event it patches.
-  private enqueue(item: InsightBatchItem): void {
-    this.pending.push(item)
+  private enqueue(sessionId: string, item: InsightBatchItem): void {
+    this.pending.push({ sessionId, item })
     if (this.flushTimer) return
     this.flushTimer = setTimeout(() => this.flush(), INSIGHTS_FLUSH_WINDOW_MS)
   }
 
   private flush(): void {
     this.flushTimer = null
-    const batch = this.pending
+    const batch = this.pending.map((entry) => entry.item)
     this.pending = []
+    if (batch.length === 0) return
     const window = this.getMainWindow()
     if (!window || window.isDestroyed()) return
     window.webContents.send(INSIGHTS_CHANNELS.BATCH, batch)
@@ -620,8 +633,10 @@ export function initInsightsBridge(getMainWindow: () => BrowserWindow | null): I
   if (instance) return instance
   const bridge = new InsightsBridge(getMainWindow)
   instance = bridge
-  getPreviewSessionManager().on('session:view-disposed', (e: { sessionId: string }) =>
+  const manager = getPreviewSessionManager()
+  manager.on('session:view-disposed', (e: { sessionId: string }) =>
     bridge.dropViewState(e.sessionId)
   )
+  manager.on('session:tab-switched', (e: { sessionId: string }) => bridge.rebindTab(e.sessionId))
   return bridge
 }

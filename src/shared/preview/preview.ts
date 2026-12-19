@@ -87,6 +87,10 @@ export interface PreviewSession {
   // Project capability
   projectSupport: ProjectSupport
 
+  // Browser tabs (WS66-2 / BR3)
+  tabs: BrowserTab[]
+  activeTabId: string | null
+
   // Runtime state
   status: PreviewStatus
   devServerPtyId: string | null
@@ -260,6 +264,42 @@ export type HmrSignal =
   | { kind: 'hmr-error'; message: string }
   | { kind: 'compile-error'; message: string; file: string; line?: number; column?: number }
 
+export type BrowserTabState = 'active' | 'warm' | 'hibernated'
+
+export interface ViewportSpec {
+  presetId?: string
+  width: number
+  height: number
+  /** 0 keeps display DPR (used by agent viewport tool); presets use 1 | 2 | 3. */
+  deviceScaleFactor: number
+  mobile: boolean
+  rotated?: boolean
+}
+
+export interface BrowserTab {
+  id: string
+  url: string
+  title: string
+  faviconUrl?: string
+  state: BrowserTabState
+  lastFocusedAt: number
+  viewportOverride?: ViewportSpec | null
+  scrollY?: number
+  canGoBack?: boolean
+  canGoForward?: boolean
+}
+
+export interface CreateBrowserTabOptions {
+  url?: string
+  activate?: boolean
+}
+
+export interface BrowserTabSwitchedEvent {
+  sessionId: string
+  previousTabId: string | null
+  activeTabId: string
+}
+
 /**
  * Event payloads emitted by PreviewSessionManager. Intentionally serializable
  * so they can ride the IPC bus to the renderer without transformation.
@@ -269,6 +309,7 @@ export interface PreviewSessionEvents {
   'session:url-detected': { session: PreviewSession; url: string }
   'session:crashed': { session: PreviewSession; reason: string }
   'session:failed': { session: PreviewSession; failure: PreviewFailure }
+  'session:tab-switched': BrowserTabSwitchedEvent
   /** Emitted by WS-A's Vite HMR websocket tap; consumed by WS-D's hmrWatcher. */
   'session:hmr-signal': { sessionId: string; signal: HmrSignal }
 }
