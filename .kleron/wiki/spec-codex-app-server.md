@@ -172,7 +172,7 @@ Allow automatic exec fallback only before submission when compatibility and equi
 |---|---|
 | Continuity | Linux, signed-in codex-cli 0.179.0, disposable cwd, no-tool prompts. Started exec with read-only sandbox, resumed its ID over stdio with read-only and approval never, completed a second turn, then restarted the server. Same ID, one then two history entries with expected answers. Both starts rejected an unknown UUID. A distinct fresh server thread completed a turn. Electron reload, restart, transcript recovery and absence of repeated tool effects remain open. |
 | Policy | Gate enforcement verified live (see the follow-up below). Shell, file and MCP allow and deny passed in a squad worktree through the real relay, codec and squad hard lines. permissionHandler is still refused, and no brand but Claude, Kiro, agy and Muse accepts one. Still open: Git protection with `chat.codexSandbox` on, live credential isolation between two concurrent chats, disconnect during a pending approval, and a real Familiar job routed through App Server. |
-| Interaction | Adapter and queue tests passed. Production selector has no Electron trial switch. Still need an isolated trial build for streaming, tools, images, Plan, stop, steer, queue, usage and correct Familiar and kanban ownership. |
+| Interaction | Isolated Electron trial passed for streaming, stop, queue, steer, shell and patch tools with worktree Apply, Plan, images, usage, reload and restart (see the trial below). Blocked: Default (interactive approval) mode is not selectable, because the shared adapter still advertises exec's `permissionModes`. Familiar and kanban ownership not yet run. |
 | Compatibility | 1,052 targeted Vitest tests passed in 90 files across session service, Codex, Cursor, ACP, HTTP, Claude stream, images, queue, Familiar and kanban filters. Added production fresh/resume routing and simulated incompatible handshake, missing executable and malformed JSON alongside crash coverage. One-shot Codex CLI passed. Claude Code 2.1.352 and Cursor Agent 2026.11.22-e9042b2 version checks only. Live Claude, Cursor, ACP and HTTP smokes, older Codex support floor and integrated lint, typecheck and full tests remain open. |
 | Rollback | Same exec-origin ID after server turn and restart passed `codex exec resume` on 0.179.0. Asked for the prior answer without supplying it and received WS61_NEXT. Server-origin evidence above used a mock provider. Incompatible-ID recovery in Electron and policy parity remain unverified. |
 
@@ -212,3 +212,27 @@ Codex's payload has no `mcp_server` field. MCP identity comes from the `mcp__<se
 **Resource finding.** Under `TasksMax=128`, Codex panicked spawning worker threads (`os error 11`). In that state one `apply_patch` deny ran with no hook call at all, and the file was written. Codex fails open when the hook process cannot start. The gate preflight cannot catch exhaustion that begins after start, so any per-agent cgroup cap (WS16 hardening card) must leave Codex generous task headroom.
 
 **Still open for the Policy gate:** Git protection with `chat.codexSandbox` on (writable git roots, S9 config guard) across start and resume; two concurrent gated chats in Electron with separate credentials and gate routes (unit-tested with fake children only); disconnect while an approval is pending; a real Familiar job and kanban card routed through App Server.
+
+#### WS61-10 · Electron trial on App Server · 2026-12-18
+
+**Setup.** A throwaway worktree of `ws61/cutover` at `b25b1118` with `codexTransport()` returning `'app-server'` (never committed), built with `electron-vite build` into its own out dir. It ran under Xvfb with an isolated HOME and XDG_CONFIG_HOME, no credentials, and a loopback mock Responses provider configured in the isolated `~/.codex/config.toml`. The mock streamed word deltas and issued shell or patch calls on a marker. The app was driven over CDP. Chat GPT-5.5, Auto mode, a throwaway git project as the space. `ps` confirmed one `codex app-server --listen stdio://` child per conversation, with no `codex exec`.
+
+| Check | Result |
+|---|---|
+| Streaming | Deltas rendered live in one bubble, and the composer switched to queue mode with Stop. |
+| Stop | "Stopped by you"; the mock saw the stream aborted; the next send worked. |
+| Queue | A message typed mid-turn showed as queued and was sent after `turn/completed`, on the same thread (history 8 → 10 items). |
+| Steer | "Send now" on a queued message went through `turn/steer`. Codex cut the in-flight sampling and resampled with the instruction. One answer per message, no error. |
+| Tools | Shell and apply_patch ran in the chat's isolated worktree, with edit card, Turn diff and "2 files changed". Apply staged both files in the checkout. |
+| Plan | Plan mode prompt reached the model; the turn ended normally. Emulated, not enforced. |
+| Images | A pasted PNG reached the model as one native `input_image`, with a preview in the bubble. |
+| Usage | HUD totals matched the mock exactly (14 requests: 16.9K in, 560 out, 14.0K cache read). No double counting. |
+| Reload | Transcript restored; the next turn continued the same thread (30 → 32 items). |
+| Restart | Full app restart: transcript restored, next turn resumed the thread over App Server (34 items). |
+| Escalation in Auto | Approvals are never asked in Auto mode, so Codex itself rejected `require_escalated` ("approval policy is Never"). Fails safe. |
+
+**Blocker found: Default mode unreachable.** `CODEX_ADAPTER.capabilities` is static and exec-shaped (`permissionModes: ['auto','plan']`, `multiTurn: 'resume-exec'`), so the picker greys out Default and interactive approvals cannot be exercised. Capabilities must follow the transport. Default is only truthful inside a sandbox: with `danger-full-access`, `on-request` never prompts. So Default needs either a forced `workspace-write` sandbox for that session or to be offered only while `chat.codexSandbox` is on.
+
+**Resource note.** Chromium moves Electron's main process into its own `app-electron-<pid>.scope`, and agent CLIs spawned by main land there too, outside a `systemd-run` unit wrapped around the launch. The trial capped that scope with `systemctl --user set-property --runtime`. It is also why Kleron's own agents share `app-kleron-*.scope` (WS16 hardening card).
+
+**Not run:** interactive approvals (blocked above), Familiar and kanban ownership, two concurrent Codex chats, disconnect during approval, live Claude, Cursor, ACP and HTTP smokes, and real (non-mock) inference.
