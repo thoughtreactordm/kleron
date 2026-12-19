@@ -192,10 +192,7 @@
             :items="verticalSplitterItems"
             :hit-area-margins="{ coarse: 8, fine: 4 }"
             class="flex-1 min-h-0"
-            :ui="{
-              handle:
-                'h-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
-            }"
+            :ui="{ handle: panelSashClass('vertical') }"
             data-kanban-vertical-splitter
             @layout="onVerticalLayout"
           >
@@ -321,6 +318,7 @@
 
 <script setup lang="ts">
 import { notifyError } from '@renderer/utils/notifyError'
+import { panelSashClass } from '../_shared/panelSash'
 import {
   ref,
   computed,

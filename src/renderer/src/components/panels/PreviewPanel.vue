@@ -434,39 +434,17 @@
             :aria-valuenow="Math.round(insightsSurfaceRatio)"
             :aria-valuemin="INSIGHTS_SPLIT_MIN"
             :aria-valuemax="INSIGHTS_SPLIT_MAX"
-            :class="[
-              'group relative shrink-0 select-none touch-none flex items-center justify-center bg-default transition-colors focus-visible:outline-2 focus-visible:outline-primary',
-              insightsDockEdge === 'bottom'
-                ? 'h-2 w-full cursor-row-resize'
-                : 'w-2 h-full cursor-col-resize',
-              insightsSplitterDragging ? 'bg-primary/15' : 'hover:bg-primary/10'
-            ]"
+            :class="
+              panelSashClass(insightsDockEdge === 'bottom' ? 'vertical' : 'horizontal', {
+                mode: 'native-view'
+              })
+            "
+            :data-sash-active="insightsSplitterDragging || undefined"
             data-testid="browser-insights-sash"
             @pointerdown="startInsightsSplitDrag"
             @dblclick="resetInsightsSplitRatio"
             @keydown="onInsightsSplitKeydown"
-          >
-            <span
-              :class="[
-                'transition-colors',
-                insightsDockEdge === 'bottom' ? 'w-full' : 'h-full',
-                insightsSplitterDragging
-                  ? insightsDockEdge === 'bottom'
-                    ? 'h-0.5 bg-primary'
-                    : 'w-0.5 bg-primary'
-                  : insightsDockEdge === 'bottom'
-                    ? 'h-px bg-(--ui-border) group-hover:h-0.5 group-hover:bg-primary'
-                    : 'w-px bg-(--ui-border) group-hover:w-0.5 group-hover:bg-primary'
-              ]"
-            />
-            <span
-              :class="[
-                'pointer-events-none absolute rounded-full transition-colors',
-                insightsDockEdge === 'bottom' ? 'h-1 w-10' : 'w-1 h-10',
-                insightsSplitterDragging ? 'bg-primary' : 'bg-accented group-hover:bg-primary'
-              ]"
-            />
-          </div>
+          />
 
           <div
             class="flex flex-col min-w-0 min-h-0 overflow-hidden"
@@ -486,7 +464,7 @@
             v-if="insightsSplitterDragging"
             :class="[
               'fixed inset-0 z-50',
-              insightsDockEdge === 'bottom' ? 'cursor-row-resize' : 'cursor-col-resize'
+              insightsDockEdge === 'bottom' ? 'cursor-ns-resize' : 'cursor-ew-resize'
             ]"
           />
         </div>
@@ -505,6 +483,7 @@ import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
+import { panelSashClass } from './_shared/panelSash'
 import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import BrowserTabBar from './preview/BrowserTabBar.vue'
 import BrowserViewportBar from './preview/BrowserViewportBar.vue'

@@ -369,6 +369,153 @@ html:not(.dark) {
   .chat-card-pre--expanded {
     max-height: 14rem;
   }
+
+  /*
+   * In-panel resize sashes (Browser docked Insights, Kanban card splits).
+   * Mirrors Kleron's Dockview panel sashes in PanelHost.vue across flush
+   * mode (1px hairline -> secondary on hover/drag over a delayed 4px
+   * border-accented track) and spaced mode (rounded inset secondary bar
+   * sized from --kleron-panel-gap-px and --kleron-panel-radius).
+   */
+  .kleron-sash {
+    --kleron-sash-radius: var(--kleron-panel-radius, var(--radius-xl));
+    --kleron-sash-bar: clamp(2px, calc(var(--kleron-panel-gap-px, 0px) / 2), 4px);
+    --kleron-sash-inset: min(var(--kleron-sash-radius), 25%);
+  }
+
+  .kleron-sash::before,
+  .kleron-sash::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+  }
+
+  /* Flush mode — ::before is the 4px hover/active track, ::after is the
+     centered 1px divider line. Delay applies only on hover entry so moving
+     the pointer away clears the track immediately, matching dockview.css. */
+  .kleron-sash::before {
+    background-color: transparent;
+    transition: background-color 0.1s ease-in-out;
+  }
+
+  .kleron-sash::after {
+    background-color: var(--ui-border);
+    transition: background-color 0.15s ease;
+  }
+
+  .kleron-sash--bar-x::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 4px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-x::after {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-y::before {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 4px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash--bar-y::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      [data-resize-handle-state='hover']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0.2s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :active,
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
+
+  /* Spaced mode — keep a quiet 1px resting seam on ::before since both
+     panes share one panel card, and illuminate the Dockview spaced-mode
+     rounded inset secondary bar on ::after on hover/drag. */
+  html[data-panel-spacing='spaced'] .kleron-sash::before {
+    background-color: var(--ui-border);
+    transition: none;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::before {
+    height: 1px;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::before {
+    width: 1px;
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash::after {
+    background-color: transparent;
+    border-radius: var(--kleron-sash-radius);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::after {
+    left: var(--kleron-sash-inset);
+    right: var(--kleron-sash-inset);
+    height: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::after {
+    top: var(--kleron-sash-inset);
+    bottom: var(--kleron-sash-inset);
+    width: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
 }
 
 /* Custom scrollbars — themed via Nuxt UI CSS variables */

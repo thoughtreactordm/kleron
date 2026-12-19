@@ -169,10 +169,7 @@
       :items="horizontalItems"
       :hit-area-margins="{ coarse: 8, fine: 4 }"
       class="flex-1 min-h-0"
-      :ui="{
-        handle:
-          'w-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
-      }"
+      :ui="{ handle: panelSashClass('horizontal') }"
       @layout="onHorizontalLayout"
     >
       <!-- Left Pane: Editorial (inline title, execution/kickoff bar, description) -->
@@ -1034,6 +1031,7 @@
 
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
+import { panelSashClass } from '../_shared/panelSash'
 import type { ContextMenuItem, DropdownMenuItem, SplitterItem } from '@nuxt/ui'
 import type {
   KanbanCard,
