@@ -171,7 +171,7 @@ Allow automatic exec fallback only before submission when compatibility and equi
 | Gate | Result |
 |---|---|
 | Continuity | Linux, signed-in codex-cli 0.179.0, disposable cwd, no-tool prompts. Started exec with read-only sandbox, resumed its ID over stdio with read-only and approval never, completed a second turn, then restarted the server. Same ID, one then two history entries with expected answers. Both starts rejected an unknown UUID. A distinct fresh server thread completed a turn. Electron reload, restart, transcript recovery and absence of repeated tool effects remain open. |
-| Policy | Blocked. `src/main/adapters/codex/appServerSession.ts` rejects toolGate and permissionHandler because equivalent hook enforcement is unproven. Fake children cover scoped credentials and approval handling. Still require live allowed and denied shell, file and MCP actions in checkout and squad worktree, Git protection, credential isolation and disconnect during approval. |
+| Policy | Gate enforcement verified live (see the follow-up below). Shell, file and MCP allow and deny passed in a squad worktree through the real relay, codec and squad hard lines. permissionHandler is still refused, and no brand but Claude, Kiro, agy and Muse accepts one. Still open: Git protection with `chat.codexSandbox` on, live credential isolation between two concurrent chats, disconnect during a pending approval, and a real Familiar job routed through App Server. |
 | Interaction | Adapter and queue tests passed. Production selector has no Electron trial switch. Still need an isolated trial build for streaming, tools, images, Plan, stop, steer, queue, usage and correct Familiar and kanban ownership. |
 | Compatibility | 1,052 targeted Vitest tests passed in 90 files across session service, Codex, Cursor, ACP, HTTP, Claude stream, images, queue, Familiar and kanban filters. Added production fresh/resume routing and simulated incompatible handshake, missing executable and malformed JSON alongside crash coverage. One-shot Codex CLI passed. Claude Code 2.1.352 and Cursor Agent 2026.11.22-e9042b2 version checks only. Live Claude, Cursor, ACP and HTTP smokes, older Codex support floor and integrated lint, typecheck and full tests remain open. |
 | Rollback | Same exec-origin ID after server turn and restart passed `codex exec resume` on 0.179.0. Asked for the prior answer without supplying it and received WS61_NEXT. Server-origin evidence above used a mock provider. Incompatible-ID recovery in Electron and policy parity remain unverified. |
@@ -183,3 +183,32 @@ Allow automatic exec fallback only before submission when compatibility and equi
 Real stdio App Server, disposable HOME and CODEX_HOME, loopback Responses mock issuing `exec_command` with `touch executed`, workspace-write and approvals never. Injected a wildcard PreToolUse command via session flags. With no stored trust the command ran despite a denying hook, including with the bypass flag before the subcommand. After the subcommand the flag was rejected. A dotted CLI override for trust reported untrusted. Persisting `hooks.state."<key>".trusted_hash` in disposable config.toml using the expected hook's hooks/list key and currentHash reported trusted. Exit 2 blocked the command and no file appeared. Exit 0 created the file.
 
 This proves shell enforcement is possible. Scope trust to the vetted Kleron command with protected script contents, verify trusted status before sending and fail closed on mismatch. Do not auto-trust arbitrary discovered hooks. Still verify real Kleron credentials, history, file and MCP tools and squad restrictions with isolated configuration.
+
+#### WS61-10 · trusted gate hook on App Server · 2026-12-18
+
+**Implemented** (`7df844b2`). A gated App Server session (a `toolGate`: squad worktree, Familiar thread or caller-supplied) now starts like this:
+
+1. `verifyGateScript` checks the relay script. It must be Kleron's unchanged source, a regular file, owned by the user, with no group or other write on it or its directory. Per-run gate directories are now created 0700 with a 0600 script for every brand.
+2. A throwaway server starts with Kleron's hook as the only session-flag `PreToolUse` hook (`codexHookOverride`, with no exec bypass flag). `hooks/list` for the cwd must show exactly one session-flag hook with key `/<session-flags>/config.toml:pre_tool_use:0:0`, our exact command, matcher `*`, enabled, not async, and a well-formed `sha256:` hash (`findKleronHook`).
+3. The session's server starts with `-c hooks.state={"<key>"={trusted_hash="<hash>"}}` (`trustOverride`, which accepts only that key and a validated hash). It must list the hook as `trusted` before `thread/start`, or the start fails.
+
+No config file is written. An inline `hooks.state` override merges with the user's `config.toml`, so their own trusted hooks stay trusted (probe: user hook trusted from file and Kleron's hook trusted inline, both reported `trusted`). The dotted form fails because the key contains a dot. Behavior change from exec: exec's bypass flag also ran the user's enabled-but-untrusted hooks, and App Server runs only trusted ones.
+
+**Live evidence** (codex-cli 0.179.0, Linux, gitignored harness `.claude/ws61-live/harness.ts`). Each scenario used a disposable HOME, CODEX_HOME and repo with a linked squad worktree, inside a `systemd-run` scope capped at 1.5 GB and 512 tasks. A bounded in-process Responses mock issued one tool call. The chain was the real relay script, `codexHookOverride`, `hookTrust`, `AppServerRpc`, `answerToolHook` (`pretooluse-hook` codec) and `hardLinesGate`, unsandboxed with approvals off, so the hook was the only boundary. All 8 passed:
+
+| Scenario | Hook payload | Gate | Outcome |
+|---|---|---|---|
+| shell allow, `touch shell-ok` | `Bash` | allow | file created |
+| shell deny, `git config core.hooksPath …` | `Bash` | deny (hard line) | config unchanged |
+| patch allow, Add File | `apply_patch`, patch in `tool_input.command` | allow | file created |
+| patch deny, Add File under a protected path | `apply_patch` | deny (`patchFiles` + protected path) | no file |
+| MCP allow, `kleron_wiki_read` | `mcp__kleron__kleron_wiki_read` | allow | stub ran |
+| MCP deny, `kleron_change_settings` | `mcp__kleron__kleron_change_settings` | deny (self-modification) | stub not called |
+| control: same deny, no trust override | none | not consulted | command ran (trust is what enforces) |
+| control: unreachable gate URL | `Bash` | relay refusal | blocked (fails closed) |
+
+Codex's payload has no `mcp_server` field. MCP identity comes from the `mcp__<server>__<tool>` name (`kleronTool`), which is unambiguous only while no other server is named `kleron`; Kleron's own `-c mcp_servers.kleron` override takes that name. With gpt-5.5, Codex defers MCP tools behind `tool_search`, so the harness used an unknown model id to expose them directly; the hook fires on the MCP call either way.
+
+**Resource finding.** Under `TasksMax=128`, Codex panicked spawning worker threads (`os error 11`). In that state one `apply_patch` deny ran with no hook call at all, and the file was written. Codex fails open when the hook process cannot start. The gate preflight cannot catch exhaustion that begins after start, so any per-agent cgroup cap (WS16 hardening card) must leave Codex generous task headroom.
+
+**Still open for the Policy gate:** Git protection with `chat.codexSandbox` on (writable git roots, S9 config guard) across start and resume; two concurrent gated chats in Electron with separate credentials and gate routes (unit-tested with fake children only); disconnect while an approval is pending; a real Familiar job and kanban card routed through App Server.
