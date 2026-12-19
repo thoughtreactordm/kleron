@@ -268,7 +268,6 @@
         :disabled="!activeSession?.debuggerAttached"
         @update:mode="setAnnotateMode"
         @clear-target="reviewTrayStore.setTargetItemId(null, insightsSpaceId)"
-        @capture-text="captureTextSelection"
         @done="setAnnotateMode('off')"
       />
 
@@ -1473,12 +1472,11 @@ watch(recordingPhase, () => {
   void nextTick(() => scheduleSync())
 })
 
-const { setAnnotateMode, captureTextSelection, scrollToAnnotation, jumpToSourceBinding } =
-  useBrowserAnnotations({
-    activeSession,
-    activeTabId: computed(() => activeTab.value?.id ?? null),
-    activePageUrl
-  })
+const { setAnnotateMode, scrollToAnnotation, jumpToSourceBinding } = useBrowserAnnotations({
+  activeSession,
+  activeTabId: computed(() => activeTab.value?.id ?? null),
+  activePageUrl
+})
 
 const { sendReviewTrayToChat, createKanbanCardFromReviewTray } = useBrowserReviewDispatch()
 

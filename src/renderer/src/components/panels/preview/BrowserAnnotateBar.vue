@@ -54,24 +54,16 @@
       </template>
       <span
         v-else-if="mode === 'dom'"
-        class="type-micro text-muted truncate"
+        class="text-xs text-muted truncate"
       >
-        Click page elements to drop numbered pins
+        Click elements on the page to drop numbered pins
       </span>
-      <template v-else-if="mode === 'text'">
-        <span class="type-micro text-muted truncate"> Highlight text on the page to annotate </span>
-        <UButton
-          label="Pin selection"
-          icon="i-lucide-quote"
-          size="xs"
-          variant="soft"
-          color="warning"
-          class="shrink-0"
-          :disabled="disabled"
-          data-testid="annotate-capture-text-btn"
-          @click="emit('capture-text')"
-        />
-      </template>
+      <span
+        v-else-if="mode === 'text'"
+        class="text-xs text-muted truncate"
+      >
+        Drag over text on the page — pins automatically on release
+      </span>
     </div>
 
     <div class="ml-auto flex items-center gap-1 shrink-0">
@@ -111,7 +103,6 @@ withDefaults(
 const emit = defineEmits<{
   'update:mode': [mode: BrowserAnnotateMode]
   'clear-target': []
-  'capture-text': []
   done: []
 }>()
 </script>

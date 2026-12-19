@@ -1,45 +1,17 @@
 <template>
   <UModal
     :open="isOpen"
-    title="Review Micro-Recording"
-    description="Scrub frames, pin annotated keyframes, and inspect correlated Insights events."
+    title="Review Recording"
+    :description="headerDescription"
     :ui="{ content: 'sm:max-w-4xl' }"
     @update:open="onModalOpenChange"
   >
     <template #body>
       <div
         v-if="clip && currentFrame"
-        class="space-y-3"
+        class="space-y-4"
         data-testid="micro-recording-scrubber"
       >
-        <!-- Header metadata badges -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <UBadge
-            :label="scopeBadgeLabel"
-            :icon="clip.scope === 'region' ? 'i-lucide-crop' : 'i-lucide-monitor'"
-            size="xs"
-            color="primary"
-            variant="subtle"
-          />
-          <UBadge
-            :label="`${durationLabel}s · ${clip.frames.length} frames @ ${clip.fps} Hz`"
-            size="xs"
-            color="neutral"
-            variant="subtle"
-            class="tabular-nums"
-          />
-          <UBadge
-            :label="`${clip.correlatedEvents.length} correlated ${clip.correlatedEvents.length === 1 ? 'event' : 'events'}`"
-            :icon="
-              clip.correlatedEvents.length > 0 ? 'i-lucide-triangle-alert' : 'i-lucide-activity'
-            "
-            size="xs"
-            :color="clip.correlatedEvents.length > 0 ? 'error' : 'neutral'"
-            variant="subtle"
-            class="tabular-nums"
-          />
-        </div>
-
         <!-- Preview stage (single frame or rendered contact sheet preview) -->
         <div
           v-if="sheetPreviewUri"
@@ -96,38 +68,31 @@
         </div>
         <div
           v-else
-          class="relative rounded-md border border-default bg-elevated/40 overflow-hidden flex items-center justify-center min-h-48"
+          class="relative rounded-lg border border-default bg-elevated/30 overflow-hidden flex items-center justify-center min-h-52"
         >
           <img
             :src="activeFrameSrc"
             :alt="`Recorded frame ${currentIndex + 1} at ${currentFrame.timestampMs}ms`"
             class="max-h-[42vh] w-full object-contain select-none"
           />
-          <div
-            class="absolute top-2 left-2 flex items-center gap-1.5 px-2 py-0.5 rounded bg-inverted/80 text-inverted type-micro font-mono tabular-nums backdrop-blur-xs"
-          >
-            <span>Frame {{ currentIndex + 1 }} / {{ clip.frames.length }}</span>
-            <span class="opacity-70">·</span>
-            <span>+{{ currentFrame.timestampMs }}ms</span>
-          </div>
           <UBadge
             v-if="isCurrentFramePinned"
             label="Pinned"
             icon="i-lucide-pin"
             size="xs"
             color="primary"
-            variant="solid"
-            class="absolute top-2 right-2"
+            variant="soft"
+            class="absolute top-2.5 right-2.5"
           />
         </div>
 
         <!-- Transport & scrubber slider -->
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UButton
               :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"
               :aria-label="playing ? 'Pause playback' : 'Play recording'"
-              size="xs"
+              size="sm"
               color="neutral"
               variant="outline"
               data-testid="scrubber-play-toggle"
@@ -136,12 +101,16 @@
             <IconButton
               label="Previous frame"
               icon="i-lucide-chevron-left"
-              size="xs"
+              size="sm"
               variant="ghost"
               color="neutral"
               :disabled="currentIndex <= 0"
               @click="stepFrame(-1)"
             />
+            <span class="text-xs font-mono tabular-nums text-muted shrink-0">
+              {{ currentIndex + 1 }}/{{ clip.frames.length }} ·
+              {{ (currentFrame.timestampMs / 1000).toFixed(1) }}s
+            </span>
             <div class="flex-1 min-w-0 px-1">
               <USlider
                 v-model="currentIndex"
@@ -187,7 +156,7 @@
             <IconButton
               label="Next frame"
               icon="i-lucide-chevron-right"
-              size="xs"
+              size="sm"
               variant="ghost"
               color="neutral"
               :disabled="currentIndex >= maxFrameIndex"
@@ -195,25 +164,35 @@
             />
             <div
               v-if="clip.frames.length > 1"
-              class="flex items-center gap-0.5 pl-1 border-l border-default shrink-0"
+              class="flex items-center gap-0.5 pl-1.5 border-l border-default shrink-0"
             >
-              <UButton
-                label="In"
+              <UTooltip :text="`Set trim start to frame #${currentIndex + 1}`">
+                <UButton
+                  label="In"
+                  size="xs"
+                  variant="ghost"
+                  :color="isTrimmed ? 'primary' : 'neutral'"
+                  data-testid="scrubber-set-in"
+                  @click="setRangeStart"
+                />
+              </UTooltip>
+              <UTooltip :text="`Set trim end to frame #${currentIndex + 1}`">
+                <UButton
+                  label="Out"
+                  size="xs"
+                  variant="ghost"
+                  :color="isTrimmed ? 'primary' : 'neutral'"
+                  data-testid="scrubber-set-out"
+                  @click="setRangeEnd"
+                />
+              </UTooltip>
+              <UBadge
+                v-if="isTrimmed"
+                :label="`#${rangeStart + 1}–#${rangeEnd + 1}`"
                 size="xs"
-                variant="ghost"
-                :color="isTrimmed ? 'primary' : 'neutral'"
-                :title="`Set trim start to frame #${currentIndex + 1}`"
-                data-testid="scrubber-set-in"
-                @click="setRangeStart"
-              />
-              <UButton
-                label="Out"
-                size="xs"
-                variant="ghost"
-                :color="isTrimmed ? 'primary' : 'neutral'"
-                :title="`Set trim end to frame #${currentIndex + 1}`"
-                data-testid="scrubber-set-out"
-                @click="setRangeEnd"
+                color="neutral"
+                variant="subtle"
+                class="tabular-nums"
               />
               <UButton
                 v-if="isTrimmed"
@@ -230,7 +209,7 @@
           <!-- Filmstrip thumbnails -->
           <div
             ref="filmstripRef"
-            class="flex items-center gap-1 overflow-x-auto pb-1 pt-0.5"
+            class="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5"
             aria-label="Recorded frames filmstrip"
           >
             <button
@@ -238,13 +217,13 @@
               :key="frame.frameIndex"
               :data-frame-index="frame.frameIndex"
               type="button"
-              class="relative shrink-0 rounded border overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              class="relative shrink-0 rounded-md border overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               :class="[
                 frame.frameIndex === currentIndex
-                  ? 'border-primary ring-2 ring-primary/40'
+                  ? 'border-primary ring-2 ring-primary/35'
                   : isOutsideRange(frame.frameIndex)
                     ? 'border-default opacity-35 hover:opacity-75'
-                    : 'border-default opacity-80 hover:opacity-100'
+                    : 'border-default opacity-85 hover:opacity-100'
               ]"
               :aria-label="`Jump to frame ${frame.frameIndex + 1} at ${frame.timestampMs}ms`"
               @click="jumpToFrame(frame.frameIndex)"
@@ -252,36 +231,32 @@
               <img
                 :src="frame.thumbDataUri"
                 :alt="`Frame ${frame.frameIndex + 1}`"
-                class="h-11 w-16 object-cover block"
-              />
-              <span
-                v-if="exportMode === 'contact-sheet' && sampledFrameSet.has(frame.frameIndex)"
-                class="absolute top-0.5 left-0.5 size-1.5 rounded-xs bg-primary/90 ring-1 ring-default"
+                class="h-12 w-18 object-cover block"
               />
               <span
                 v-if="pinnedMap.has(frame.frameIndex)"
-                class="absolute top-0.5 right-0.5 size-2 rounded-full bg-primary ring-1 ring-default"
+                class="absolute top-1 right-1 size-2 rounded-full bg-primary ring-1 ring-default"
               />
               <span
                 v-if="eventFrameSet.has(frame.frameIndex)"
-                class="absolute bottom-0.5 right-0.5 size-2 rounded-full bg-error ring-1 ring-default"
+                class="absolute bottom-1 right-1 size-2 rounded-full bg-error ring-1 ring-default"
               />
             </button>
           </div>
         </div>
 
-        <!-- Pin frame + note row -->
-        <div class="flex items-center gap-1.5">
+        <!-- Frame annotation row -->
+        <div class="flex items-center gap-2">
           <UInput
             v-model="frameNoteInput"
             size="sm"
             class="flex-1 min-w-0"
-            :placeholder="`Annotate frame #${currentIndex + 1} (Enter to pin)…`"
+            :placeholder="`Add a note to frame #${currentIndex + 1} (Enter to pin)…`"
             data-testid="scrubber-frame-note"
             @keydown.enter.prevent="pinCurrentFrame"
           />
           <UButton
-            :label="isCurrentFramePinned ? 'Update note' : 'Pin frame + note'"
+            :label="isCurrentFramePinned ? 'Update' : 'Pin frame'"
             icon="i-lucide-pin"
             size="sm"
             color="primary"
@@ -299,132 +274,100 @@
           />
         </div>
 
-        <!-- Pinned keyframes + correlated Insights timeline -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-          <div class="space-y-2 rounded-md border border-default p-2.5 bg-elevated/30">
-            <div class="flex items-center justify-between gap-2">
-              <span class="type-micro font-medium text-default">Pinned Keyframes</span>
-              <UBadge
-                :label="
-                  pinnedList.length > 0 ? `${pinnedList.length} pinned` : 'Auto start/mid/end'
-                "
-                size="xs"
-                :color="pinnedList.length > 0 ? 'primary' : 'neutral'"
-                variant="subtle"
-                class="tabular-nums"
-              />
-            </div>
-
-            <div
-              v-if="pinnedList.length === 0"
-              class="type-micro text-muted py-1"
+        <!-- Pinned keyframe chips (hidden when empty) -->
+        <div
+          v-if="pinnedList.length > 0"
+          class="flex flex-wrap items-center gap-1.5"
+        >
+          <div
+            v-for="pin in pinnedList"
+            :key="pin.frameIndex"
+            class="inline-flex items-center gap-1 rounded-md border border-default bg-elevated/40 pl-2 pr-0.5 py-0.5 max-w-full"
+          >
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 text-xs text-default min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
+              @click="jumpToFrame(pin.frameIndex)"
             >
-              {{
-                exportMode === 'contact-sheet'
-                  ? 'No close-ups pinned. Export packs the contact sheet grid into one compact image.'
-                  : 'No frames pinned yet. Leave empty to auto-sample Start, Middle, and End keyframes.'
-              }}
-            </div>
-            <div
-              v-else
-              class="space-y-1 max-h-28 overflow-y-auto"
-            >
-              <div
-                v-for="pin in pinnedList"
-                :key="pin.frameIndex"
-                class="flex items-center gap-1 rounded px-1.5 py-0.5 bg-default border border-default hover:border-primary/50 transition-colors"
-              >
-                <button
-                  type="button"
-                  class="flex items-center gap-1.5 flex-1 min-w-0 text-left py-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
-                  @click="jumpToFrame(pin.frameIndex)"
-                >
-                  <UBadge
-                    :label="`#${pin.frameIndex + 1}`"
-                    size="xs"
-                    color="primary"
-                    variant="subtle"
-                    class="shrink-0 tabular-nums"
-                  />
-                  <span class="type-micro text-muted font-mono tabular-nums shrink-0">
-                    +{{ clip.frames[pin.frameIndex]?.timestampMs ?? 0 }}ms
-                  </span>
-                  <span class="type-micro text-default truncate flex-1 min-w-0">
-                    {{ pin.caption }}
-                  </span>
-                </button>
-                <IconButton
-                  label="Remove pinned keyframe"
-                  icon="i-lucide-x"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  @click="unpinFrame(pin.frameIndex)"
-                />
-              </div>
-            </div>
-
-            <UTextarea
-              v-model="clipNote"
+              <span class="font-mono text-muted tabular-nums shrink-0">
+                #{{ pin.frameIndex + 1 }} ·
+                {{ ((clip.frames[pin.frameIndex]?.timestampMs ?? 0) / 1000).toFixed(1) }}s
+              </span>
+              <span class="truncate max-w-48">{{ pin.caption }}</span>
+            </button>
+            <IconButton
+              label="Remove pinned keyframe"
+              icon="i-lucide-x"
               size="xs"
-              placeholder="Overall clip note (optional)…"
-              aria-label="Overall recording note"
-              autoresize
-              :rows="2"
-              :maxrows="4"
-              class="w-full"
-              data-testid="scrubber-clip-note"
+              variant="ghost"
+              color="neutral"
+              @click="unpinFrame(pin.frameIndex)"
             />
           </div>
+        </div>
 
-          <div class="space-y-2 rounded-md border border-default p-2.5 bg-elevated/30">
-            <div class="flex items-center justify-between gap-2">
-              <span class="type-micro font-medium text-default">Correlated Insights Timeline</span>
-              <span class="type-micro text-muted tabular-nums">
-                {{ clip.correlatedEvents.length }}
+        <!-- Correlated Insights errors (hidden when empty) -->
+        <div
+          v-if="clip.correlatedEvents.length > 0"
+          class="rounded-lg border border-error/30 bg-error/5 p-2.5 space-y-1.5"
+        >
+          <div class="flex items-center gap-1.5 text-xs text-error">
+            <UIcon
+              name="i-lucide-triangle-alert"
+              class="size-3.5 shrink-0"
+            />
+            <span class="tabular-nums">
+              {{ clip.correlatedEvents.length }}
+              {{
+                clip.correlatedEvents.length === 1
+                  ? 'console/network error'
+                  : 'console/network errors'
+              }}
+              during clip
+            </span>
+          </div>
+          <div class="space-y-1 max-h-32 overflow-y-auto">
+            <button
+              v-for="(ev, idx) in clip.correlatedEvents"
+              :key="idx"
+              type="button"
+              class="w-full flex items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-error/10 transition-colors cursor-pointer"
+              @click="jumpToTimestamp(ev.timestampMs)"
+            >
+              <UBadge
+                :label="ev.source"
+                size="xs"
+                :color="ev.source === 'network' ? 'warning' : 'error'"
+                variant="subtle"
+                class="shrink-0"
+              />
+              <span class="font-mono text-muted tabular-nums shrink-0">
+                +{{ ev.timestampMs }}ms
               </span>
-            </div>
-
-            <div
-              v-if="clip.correlatedEvents.length === 0"
-              class="type-micro text-muted py-2"
-            >
-              No console errors or failed network requests during this clip.
-            </div>
-            <div
-              v-else
-              class="space-y-1 max-h-40 overflow-y-auto"
-            >
-              <button
-                v-for="(ev, idx) in clip.correlatedEvents"
-                :key="idx"
-                type="button"
-                class="w-full flex items-start gap-1.5 rounded px-1.5 py-1 bg-default border border-default hover:border-error/50 transition-colors text-left"
-                @click="jumpToTimestamp(ev.timestampMs)"
-              >
-                <UBadge
-                  :label="ev.source"
-                  size="xs"
-                  :color="ev.source === 'network' ? 'warning' : 'error'"
-                  variant="subtle"
-                  class="shrink-0 mt-0.5"
-                />
-                <span class="type-micro font-mono text-muted tabular-nums shrink-0 mt-0.5">
-                  +{{ ev.timestampMs }}ms
-                </span>
-                <span class="type-micro text-default break-words flex-1 min-w-0">
-                  {{ ev.summary }}
-                </span>
-              </button>
-            </div>
+              <span class="text-default truncate flex-1 min-w-0">
+                {{ ev.summary }}
+              </span>
+            </button>
           </div>
         </div>
-        <!-- Export mode & contact sheet density controls -->
-        <div
-          class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-default px-2.5 py-1.5 bg-elevated/30"
-        >
+
+        <!-- Overall clip note -->
+        <UTextarea
+          v-model="clipNote"
+          size="sm"
+          placeholder="Add an overall note for the agent (optional)…"
+          aria-label="Overall recording note"
+          autoresize
+          :rows="2"
+          :maxrows="4"
+          class="w-full"
+          data-testid="scrubber-clip-note"
+        />
+
+        <!-- Single calm export row -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
           <div class="flex flex-wrap items-center gap-2">
-            <UFieldGroup size="xs">
+            <UFieldGroup size="sm">
               <UButton
                 label="Contact Sheet"
                 icon="i-lucide-layout-grid"
@@ -435,7 +378,7 @@
                 @click="exportMode = 'contact-sheet'"
               />
               <UButton
-                label="Keyframes Only"
+                label="Keyframes"
                 icon="i-lucide-pin"
                 :color="exportMode === 'keyframes' ? 'primary' : 'neutral'"
                 :variant="exportMode === 'keyframes' ? 'soft' : 'outline'"
@@ -445,30 +388,24 @@
               />
             </UFieldGroup>
 
-            <UFieldGroup
+            <USelect
               v-if="exportMode === 'contact-sheet'"
-              size="xs"
-            >
-              <UButton
-                v-for="countOption in MICRO_RECORDING_CONTACT_SHEET_COUNTS"
-                :key="countOption"
-                :label="String(countOption)"
-                :color="sheetDensity === countOption ? 'primary' : 'neutral'"
-                :variant="sheetDensity === countOption ? 'soft' : 'outline'"
-                :aria-pressed="sheetDensity === countOption"
-                class="tabular-nums"
-                :data-testid="`scrubber-density-${countOption}`"
-                @click="sheetDensity = countOption"
-              />
-            </UFieldGroup>
+              v-model="sheetDensity"
+              :items="densityItems"
+              value-key="value"
+              size="sm"
+              aria-label="Contact sheet frame count"
+              class="w-30"
+              data-testid="scrubber-density-select"
+            />
 
             <UButton
               v-if="exportMode === 'contact-sheet'"
-              :label="sheetPreviewUri ? 'Refresh Preview' : 'Preview Sheet'"
+              :label="sheetPreviewUri ? 'Refresh' : 'Preview'"
               icon="i-lucide-eye"
-              size="xs"
+              size="sm"
               color="neutral"
-              variant="soft"
+              variant="ghost"
               :loading="buildingSheet"
               :disabled="!clip || clip.frames.length === 0 || buildingSheet"
               data-testid="scrubber-preview-sheet-btn"
@@ -476,7 +413,7 @@
             />
           </div>
 
-          <span class="type-micro text-muted tabular-nums">
+          <span class="text-xs text-muted tabular-nums">
             {{ exportSummaryLabel }}
           </span>
         </div>
@@ -488,14 +425,16 @@
         <UButton
           label="Discard"
           icon="i-lucide-trash-2"
+          size="sm"
           color="neutral"
           variant="ghost"
           data-testid="scrubber-discard-btn"
           @click="handleDiscard"
         />
         <UButton
-          :label="commitButtonLabel"
+          label="Add to Review Tray"
           icon="i-lucide-clipboard-plus"
+          size="sm"
           color="primary"
           variant="solid"
           :loading="committing || buildingSheet"
@@ -581,7 +520,24 @@ const sampledIndices = computed(() => {
   return sampleRecordingRange(count, rangeStart.value, rangeEnd.value, sheetDensity.value)
 })
 
-const sampledFrameSet = computed(() => new Set(sampledIndices.value))
+const densityItems = MICRO_RECORDING_CONTACT_SHEET_COUNTS.map((value) => ({
+  label: `${value} frames`,
+  value
+}))
+
+const headerDescription = computed(() => {
+  if (!props.clip) return 'Scrub frames and annotate what to send to the Review Tray.'
+  const parts = [
+    scopeBadgeLabel.value,
+    `${durationLabel.value}s`,
+    `${props.clip.frames.length} frames @ ${props.clip.fps} Hz`
+  ]
+  if (props.clip.correlatedEvents.length > 0) {
+    const n = props.clip.correlatedEvents.length
+    parts.push(`${n} correlated ${n === 1 ? 'error' : 'errors'}`)
+  }
+  return parts.join(' · ')
+})
 
 const exportSummaryLabel = computed(() => {
   if (!props.clip || props.clip.frames.length === 0) return ''
@@ -591,17 +547,17 @@ const exportSummaryLabel = computed(() => {
     const endSec = (
       (props.clip.frames[indices[indices.length - 1]]?.timestampMs ?? 0) / 1000
     ).toFixed(1)
-    const base = `1 storyboard grid (${indices.length} frames, ${startSec}s–${endSec}s)`
+    const base = `${indices.length}-frame grid · ${startSec}s–${endSec}s`
     if (pinnedList.value.length > 0) {
-      return `${base} + ${pinnedList.value.length} pinned`
+      return `${base} + ${pinnedList.value.length} ${pinnedList.value.length === 1 ? 'pin' : 'pins'}`
     }
     return base
   }
   if (pinnedList.value.length > 0) {
-    return `${pinnedList.value.length} pinned full-res ${pinnedList.value.length === 1 ? 'frame' : 'frames'}`
+    return `${pinnedList.value.length} pinned ${pinnedList.value.length === 1 ? 'frame' : 'frames'}`
   }
   const autoCount = selectRecordingKeyframes(props.clip.frames.length, []).length
-  return `${autoCount} auto-sampled ${autoCount === 1 ? 'frame' : 'frames'} (Start / Mid / End)`
+  return `${autoCount} auto-sampled ${autoCount === 1 ? 'frame' : 'frames'}`
 })
 
 const scopeBadgeLabel = computed(() => {
@@ -637,22 +593,6 @@ const eventMarkers = computed(() => {
 })
 
 const eventFrameSet = computed(() => new Set(eventMarkers.value.map((m) => m.frameIndex)))
-
-const commitButtonLabel = computed(() => {
-  const count = props.clip?.frames.length ?? 0
-  if (exportMode.value === 'contact-sheet') {
-    const pinnedCount = pinnedList.value.length
-    if (pinnedCount > 0) {
-      return `Add Contact Sheet + ${pinnedCount} Pinned to Review Tray`
-    }
-    return `Add Contact Sheet (${sampledIndices.value.length} frames) to Review Tray`
-  }
-  if (pinnedList.value.length > 0) {
-    return `Add ${pinnedList.value.length} Pinned ${pinnedList.value.length === 1 ? 'Keyframe' : 'Keyframes'} to Review Tray`
-  }
-  const autoCount = selectRecordingKeyframes(count, []).length
-  return `Add ${autoCount} Auto-Sampled ${autoCount === 1 ? 'Frame' : 'Frames'} to Review Tray`
-})
 
 function isOutsideRange(frameIndex: number): boolean {
   return frameIndex < rangeStart.value || frameIndex > rangeEnd.value
