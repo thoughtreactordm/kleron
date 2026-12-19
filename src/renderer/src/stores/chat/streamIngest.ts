@@ -531,6 +531,36 @@ export function createStreamIngest(c: StreamIngestContext) {
     )
   }
 
+  /**
+   * Save an edited HTTP/Ollama checkpoint summary from its divider (CC6): the
+   * checkpoint the next turn's replay reads, then the divider row that shows
+   * it. Throws with the main side's reason when the checkpoint can't be saved.
+   */
+  async function editCompactionSummary(
+    conversationId: string,
+    messageId: string,
+    checkpointId: string,
+    summary: string
+  ): Promise<void> {
+    const text = summary.trim()
+    const res = await window.api.chatUpdateCompactionCheckpoint(conversationId, checkpointId, text)
+    if (!res.ok) throw new Error(res.error ?? 'The checkpoint could not be saved.')
+    const state = convStates.get(conversationId)
+    const idx = state?.messages.findIndex((m) => m.id === messageId) ?? -1
+    if (!state || idx < 0) return
+    const raw = toRaw(state.messages[idx])
+    const parts = (raw.parts ?? []).map((p) =>
+      p.type === 'compaction-divider' && p.checkpointId === checkpointId
+        ? { ...p, summary: text }
+        : p
+    )
+    const updated: ChatMessage = markRaw({ ...raw, parts })
+    state.messages[idx] = updated
+    if (!(await c.persistMessageUpdate(conversationId, updated))) {
+      throw new Error('The checkpoint was saved, but its divider could not be updated.')
+    }
+  }
+
   async function appendCompactionDivider(
     convKey: string,
     terminalId: string,
@@ -1299,6 +1329,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     relabelStreamingMessage,
     ingestAgentCommands,
     ingestStreamEvent,
+    editCompactionSummary,
     replayActiveTurn,
     pendingParts,
     flushRafId,

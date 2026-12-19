@@ -32,7 +32,11 @@ interface StreamParserAdapter {
 }
 
 /** One `compaction` diagnostics record per compaction phase (spec-chat-compaction CC10). */
-function recordCompaction(tabId: string, brand: string | undefined, event: StreamEvent): void {
+export function recordCompaction(
+  tabId: string,
+  brand: string | undefined,
+  event: StreamEvent
+): void {
   const failed = event.compactionPhase === 'failed'
   getDiagnosticsLog().record({
     src: 'main',

@@ -164,6 +164,67 @@ describe('chat compaction', () => {
     expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(2)
   })
 
+  it('counts a Codex compaction closed at turn end once, with no inferred drop after it', async () => {
+    // The Codex app-server shape: started, completed without postTokens at the
+    // turn's end, then the next turn's usage shows the drop (WS62-7).
+    h.emitParserEvent(
+      streamEvent('agent:usage', term, { usageSource: 'codex', contextUsedTokens: 150_000 })
+    )
+    h.emitParserEvent(streamEvent('agent:compaction', term, { compactionPhase: 'started' }))
+    h.emitParserEvent(
+      streamEvent('agent:compaction', term, {
+        compactionPhase: 'completed',
+        compactionTrigger: 'manual',
+        compactionPreTokens: 150_000
+      })
+    )
+    h.emitParserEvent(streamEvent('turn:end', term))
+    h.emitParserEvent(
+      streamEvent('agent:usage', term, { usageSource: 'codex', contextUsedTokens: 30_000 })
+    )
+    await settle()
+    expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(1)
+    expect(usage.compactionFor(convId)).toMatchObject({ lastTrigger: 'manual' })
+    expect(dividers(chat.getMessagesFor(convId))).toHaveLength(1)
+  })
+
+  it('saves an edited checkpoint summary and rewrites its divider (CC6)', async () => {
+    h.emitParserEvent(
+      streamEvent('agent:compaction', term, {
+        compactionPhase: 'completed',
+        compactionTrigger: 'auto',
+        compactionSummary: 'old summary',
+        compactionCheckpointId: 'cp1'
+      })
+    )
+    await settle()
+    const [row] = dividers(chat.getMessagesFor(convId))
+    await chat.editCompactionSummary(convId, row.id, 'cp1', '  new summary  ')
+    expect(api('chatUpdateCompactionCheckpoint')).toHaveBeenCalledWith(convId, 'cp1', 'new summary')
+    const [edited] = dividers(chat.getMessagesFor(convId))
+    expect(edited.parts?.[0]).toMatchObject({ summary: 'new summary', editable: true })
+    expect(api('chatUpdateMessage')).toHaveBeenCalledWith(convId, row.id, expect.any(String), [
+      expect.objectContaining({ summary: 'new summary' })
+    ])
+  })
+
+  it('reports a checkpoint the main side would not save, leaving the divider alone', async () => {
+    api('chatUpdateCompactionCheckpoint').mockResolvedValueOnce({ ok: false, error: 'gone' })
+    h.emitParserEvent(
+      streamEvent('agent:compaction', term, {
+        compactionPhase: 'completed',
+        compactionSummary: 'old summary',
+        compactionCheckpointId: 'cp1'
+      })
+    )
+    await settle()
+    const [row] = dividers(chat.getMessagesFor(convId))
+    await expect(chat.editCompactionSummary(convId, row.id, 'cp1', 'new')).rejects.toThrow('gone')
+    expect(dividers(chat.getMessagesFor(convId))[0].parts?.[0]).toMatchObject({
+      summary: 'old summary'
+    })
+  })
+
   it('does not infer across a new session', () => {
     h.emitParserEvent(
       streamEvent('agent:usage', term, { contextUsedTokens: 150_000, sessionStartedAt: 1 })

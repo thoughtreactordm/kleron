@@ -131,6 +131,7 @@ export function createApiMock(): ApiMock {
     chatDeleteGroup: vi.fn(async () => {}),
     chatSetConversationGroup: vi.fn(async () => {}),
     chatRecordCompaction: vi.fn(async () => 1),
+    chatUpdateCompactionCheckpoint: vi.fn(async () => ({ ok: true })),
 
     // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),

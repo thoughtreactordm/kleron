@@ -23,7 +23,8 @@ vi.mock('child_process', async (importOriginal) => ({
 vi.mock('../../../services/SettingsService', () => ({ settingsService: { get: () => true } }))
 vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/StreamParserService', () => ({
-  streamParserService: { attach: vi.fn(), detach: vi.fn() }
+  streamParserService: { attach: vi.fn(), detach: vi.fn() },
+  recordCompaction: vi.fn()
 }))
 import { kleronMcpInteractionBroker as broker } from '../../../services/KleronMcpInteractionBroker'
 vi.mock('../../../services/delegate/shellGate', () => ({}))
@@ -367,7 +368,13 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
       contextLimit: 100
     })
   )
-  expect(events.filter((e) => e.contextCompacted)).toHaveLength(1)
+  // thread/compacted and the item both report it: one compaction, closed by the usage after it.
+  const compactions = events.filter((e) => e.type === 'agent:compaction')
+  expect(compactions).toMatchObject([
+    { compactionPhase: 'started' },
+    { compactionPhase: 'completed', compactionTrigger: 'auto', compactionPostTokens: 40 }
+  ])
+  expect(events.indexOf(compactions[1])).toBe(events.length - 2)
   const rejected = vi.fn()
   expect(session.steer('c', 'redirect', rejected)).toBe(true)
   session.interrupt('c')
@@ -637,7 +644,11 @@ it('runs a manual compaction as a server-started turn and frees the session afte
   )
   child.stdout.push(notify('turn/completed', { turn: { id: 'c1', status: 'completed' } }))
   await vi.waitFor(() => expect(session.sendUser('compact', 'after')).toBe(true))
-  expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['turn:start', 'agent:warning']))
+  // No usage update followed, so the turn's end closes it without postTokens.
+  expect(events.filter((e) => e.type === 'agent:compaction')).toMatchObject([
+    { compactionPhase: 'started' },
+    { compactionPhase: 'completed', compactionTrigger: 'manual' }
+  ])
   await reply(5, 'turn/start', { turn: { id: 't2' } })
   child.stdout.push(notify('turn/completed', { turn: { id: 't2', status: 'completed' } }))
 
