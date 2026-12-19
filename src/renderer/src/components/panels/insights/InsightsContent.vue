@@ -97,6 +97,7 @@
       <StorageTab
         v-else-if="feedStore.activeTab === 'storage'"
         :active-session-id="activeSessionId"
+        :active-tab-id="activeTabId"
       />
     </div>
   </div>
@@ -154,6 +155,7 @@ const activeSession = computed(() => {
 })
 
 const activeSessionId = computed(() => activeSession.value?.id ?? null)
+const activeTabId = computed(() => activeSession.value?.activeTabId ?? null)
 
 const readySessionId = computed(() => {
   const session = activeSession.value
@@ -162,7 +164,7 @@ const readySessionId = computed(() => {
 })
 
 // Wire ref-counted IPC subscriptions + CDP domain lifecycle
-useInsightsFeed(readySessionId, props.spaceId ?? spaceGrid?.spaceId ?? null)
+useInsightsFeed(readySessionId, props.spaceId ?? spaceGrid?.spaceId ?? null, activeTabId)
 
 // Apply default tab from settings once per app session so dock <-> undock
 // never resets the tab the user switched to.

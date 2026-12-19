@@ -54,7 +54,8 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     selectedEventId: null as string | null,
     hostMode: 'closed' as InsightsHostMode,
     dockEdgeOverride: null as InsightsDockEdge | null,
-    lastSessionId: null as string | null
+    lastSessionId: null as string | null,
+    lastTabId: null as string | null
   }))
   const events = slots.field('events')
   const activeTab = ref<InsightsTab>('console')
@@ -122,6 +123,10 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function insert(event: InsightEvent): void {
+    // Drop stale events emitted for a tab that is no longer active in the shown space.
+    if (event.tabId && slots.shown.lastTabId && event.tabId !== slots.shown.lastTabId) {
+      return
+    }
     // Insert in timestamp order (events usually arrive in order, so
     // appending is the common case). Binary search only if out of order.
     if (
@@ -170,6 +175,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     hostMode: InsightsHostMode
     dockEdgeOverride: InsightsDockEdge | null
     lastSessionId: string | null
+    lastTabId: string | null
   }
 
   function slotFor(spaceId?: string | null): InsightsSpaceSlot {
@@ -206,10 +212,16 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     }
   }
 
-  function syncSession(sessionId: string, spaceId?: string | null): void {
+  function syncSession(
+    sessionId: string | null,
+    spaceId?: string | null,
+    tabId?: string | null
+  ): void {
     const slot = slotFor(spaceId)
-    if (slot.lastSessionId === sessionId) return
+    const normalizedTabId = tabId ?? null
+    if (slot.lastSessionId === sessionId && slot.lastTabId === normalizedTabId) return
     slot.lastSessionId = sessionId
+    slot.lastTabId = normalizedTabId
     slot.events = []
     slot.selectedEventId = null
   }

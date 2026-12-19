@@ -54,7 +54,7 @@ function releaseBatchListener(): void {
   }, 0)
 }
 
-function acquireSession(sessionId: string, spaceId?: string | null): void {
+function acquireSession(sessionId: string, spaceId?: string | null, tabId?: string | null): void {
   const pendingTimer = pendingDisableTimers.get(sessionId)
   if (pendingTimer !== undefined) {
     clearTimeout(pendingTimer)
@@ -64,12 +64,15 @@ function acquireSession(sessionId: string, spaceId?: string | null): void {
   const nextCount = (sessionRefCounts.get(sessionId) ?? 0) + 1
   sessionRefCounts.set(sessionId, nextCount)
 
-  if (activeSessionIds.has(sessionId)) return
+  if (activeSessionIds.has(sessionId)) {
+    useInsightsFeedStore().syncSession(sessionId, spaceId, tabId)
+    return
+  }
 
   const api = getPreviewApi()
   if (!api) return
 
-  useInsightsFeedStore().syncSession(sessionId, spaceId)
+  useInsightsFeedStore().syncSession(sessionId, spaceId, tabId)
   activeSessionIds.add(sessionId)
 
   void api.insightsEnable(sessionId).catch((err) => {
@@ -118,7 +121,8 @@ export function resetInsightsFeedManagerForTests(): void {
 
 export function useInsightsFeed(
   activeSessionId: Ref<string | null>,
-  spaceId?: string | null
+  spaceId?: string | null,
+  activeTabId?: Ref<string | null>
 ): void {
   if (!getPreviewApi()) return
 
@@ -136,11 +140,18 @@ export function useInsightsFeed(
       }
       if (id) {
         boundSessionId = id
-        acquireSession(id, spaceId)
+        acquireSession(id, spaceId, activeTabId?.value ?? null)
       }
     },
     { immediate: true }
   )
+
+  if (activeTabId) {
+    watch(activeTabId, (tabId) => {
+      if (!activeSessionId.value) return
+      useInsightsFeedStore().syncSession(activeSessionId.value, spaceId, tabId ?? null)
+    })
+  }
 
   onScopeDispose(() => {
     if (boundSessionId) {
