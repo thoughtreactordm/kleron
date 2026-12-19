@@ -119,7 +119,7 @@
             size="xs"
             :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
             :color="previewStore.pickerActive ? 'primary' : 'neutral'"
-            :disabled="!hasActiveSession"
+            :disabled="!hasActiveSession || recordingPhase === 'recording'"
             @click="togglePicker"
           />
 
@@ -133,10 +133,54 @@
             :color="
               annotateMode === 'text' ? 'warning' : annotateMode === 'dom' ? 'primary' : 'neutral'
             "
-            :disabled="!hasActiveSession || !activeSession?.debuggerAttached || inPopout"
+            :disabled="
+              !hasActiveSession ||
+              !activeSession?.debuggerAttached ||
+              inPopout ||
+              recordingPhase === 'recording'
+            "
             data-testid="browser-annotate-toggle"
             @click="toggleAnnotateButton"
           />
+
+          <!-- Micro-Recording controls (BR8) -->
+          <UButton
+            v-if="recordingPhase === 'recording'"
+            :label="`Stop ${recordingElapsedLabel}s`"
+            icon="i-lucide-square"
+            size="xs"
+            color="error"
+            variant="solid"
+            class="shrink-0 tabular-nums animate-pulse"
+            data-testid="browser-record-stop"
+            @click="handleStopRecording"
+          />
+          <UButton
+            v-else-if="recordingPhase === 'selecting-region'"
+            label="Cancel Region"
+            icon="i-lucide-x"
+            size="xs"
+            color="primary"
+            variant="soft"
+            class="shrink-0"
+            data-testid="browser-record-cancel-region"
+            @click="handleCancelRegionSelect"
+          />
+          <UDropdownMenu
+            v-else
+            :items="recordMenuItems"
+            :content="{ align: 'end' }"
+          >
+            <IconButton
+              label="Record micro-clip"
+              icon="i-lucide-video"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="!hasActiveSession || !activeSession?.debuggerAttached || inPopout"
+              data-testid="browser-record-menu"
+            />
+          </UDropdownMenu>
 
           <!-- Review Tray toggle (BR6) -->
           <UTooltip
@@ -224,8 +268,27 @@
         :disabled="!activeSession?.debuggerAttached"
         @update:mode="setAnnotateMode"
         @clear-target="reviewTrayStore.setTargetItemId(null, insightsSpaceId)"
-        @capture-text="captureTextSelection"
         @done="setAnnotateMode('off')"
+      />
+
+      <!-- Micro-recording active / marquee guidance bar (BR8) -->
+      <BrowserRecordingBar
+        v-if="
+          hasActiveSession &&
+          !inPopout &&
+          (recordingPhase === 'selecting-region' || recordingPhase === 'recording')
+        "
+        :phase="recordingPhase"
+        :scope="recordingState.scope"
+        :fps="recordingState.fps"
+        :max-seconds="recordingState.maxSeconds"
+        :crop-rect="recordingState.cropRect"
+        :frame-count="recordingState.frameCount"
+        :elapsed-ms="recordingState.elapsedMs"
+        :correlated-error-count="recordingState.correlatedErrorCount"
+        @stop="handleStopRecording"
+        @cancel="handleCancelRecordingBar"
+        @switch-to-viewport="handleStartViewportRecording"
       />
 
       <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
@@ -515,6 +578,7 @@
                   @select-item="(id) => reviewTrayStore.setActiveItemId(id, insightsSpaceId)"
                   @locate-item="scrollToAnnotation"
                   @jump-source="jumpToSourceBinding"
+                  @preview-recording-frame="handlePreviewRecordingFrame"
                   @send-to-chat="handleSendReviewToChat"
                   @create-kanban="handleCreateReviewKanban"
                 />
@@ -590,6 +654,13 @@
 
         <ReuseBrowserSurface v-else />
       </template>
+
+      <BrowserFrameScrubberModal
+        :clip="pendingRecordingClip"
+        :committing="committingRecording"
+        @commit="handleCommitRecording"
+        @discard="handleDiscardRecording"
+      />
     </div>
   </DockviewProviders>
 </template>
@@ -607,11 +678,25 @@ import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import BrowserTabBar from './preview/BrowserTabBar.vue'
 import BrowserViewportBar from './preview/BrowserViewportBar.vue'
 import BrowserAnnotateBar from './preview/BrowserAnnotateBar.vue'
+import BrowserRecordingBar from './preview/BrowserRecordingBar.vue'
+import BrowserFrameScrubberModal from './preview/BrowserFrameScrubberModal.vue'
 import BrowserReviewTray from './preview/BrowserReviewTray.vue'
 import InsightsContent from './insights/InsightsContent.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
+import { useBrowserRecordingStore } from '@renderer/stores/browserRecording'
+import { useMediaPanel } from '@renderer/composables/useMediaPanel'
+import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
+import type {
+  BrowserAnnotationFrame,
+  BrowserAnnotationMicroRecordingItem
+} from '@shared/preview/annotations'
+import type {
+  MicroRecordingContactSheetInput,
+  MicroRecordingKeyframeInput
+} from '@shared/preview/recording'
+import { currentTheme } from '@renderer/composables/useThemeSync'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -861,12 +946,20 @@ const reviewTraySplitterDragging = ref(false)
 let releaseSplitterDragListeners: (() => void) | null = null
 let releaseReviewTrayDragListeners: (() => void) | null = null
 
+const recordingStore = useBrowserRecordingStore()
+recordingStore.subscribeEvents()
+
 const { screenshotUri, inPopout, scheduleSync, forceSync } = useNativeViewOverlay({
   session: activeSession,
   areaRef: previewAreaRef,
   panelVisible,
   ignoreBottomInset: isEmulatedViewport,
-  suspendView: computed(() => insightsSplitterDragging.value || reviewTraySplitterDragging.value)
+  suspendView: computed(
+    () =>
+      insightsSplitterDragging.value ||
+      reviewTraySplitterDragging.value ||
+      Boolean(recordingStore.pendingClipFor(insightsSpaceId.value))
+  )
 })
 
 const REVIEW_TRAY_WIDTH_KEY = 'kleron:browser-review-tray-width'
@@ -1247,12 +1340,143 @@ const targetItemIndex = computed(() => {
 const sendingReviewToChat = ref(false)
 const creatingReviewKanban = ref(false)
 
-const { setAnnotateMode, captureTextSelection, scrollToAnnotation, jumpToSourceBinding } =
-  useBrowserAnnotations({
-    activeSession,
-    activeTabId: computed(() => activeTab.value?.id ?? null),
-    activePageUrl
+// ── Micro-recordings (WS66-5, BR8) ───────────────────────────────────────
+
+const committingRecording = ref(false)
+const recordingState = computed(() => recordingStore.stateFor(insightsSpaceId.value))
+const recordingPhase = computed(() => recordingState.value.phase)
+const pendingRecordingClip = computed(() => recordingState.value.pendingClip)
+const recordingElapsedLabel = computed(() => (recordingState.value.elapsedMs / 1000).toFixed(1))
+
+const recordMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Record Viewport',
+      icon: 'i-lucide-video',
+      onSelect: () => {
+        void handleStartViewportRecording()
+      }
+    },
+    {
+      label: 'Record Region',
+      icon: 'i-lucide-crop',
+      onSelect: () => {
+        void handleStartRegionSelect()
+      }
+    }
+  ]
+])
+
+async function handleStartViewportRecording(): Promise<void> {
+  const session = activeSession.value
+  if (!session?.debuggerAttached) return
+  await recordingStore.startViewportRecording(session.id, {
+    spaceId: insightsSpaceId.value,
+    theme: buildAnnotationOverlayTheme(currentTheme.value)
   })
+}
+
+async function handleStartRegionSelect(): Promise<void> {
+  const session = activeSession.value
+  if (!session?.debuggerAttached) return
+  await recordingStore.startRegionSelect(session.id, {
+    spaceId: insightsSpaceId.value,
+    theme: buildAnnotationOverlayTheme(currentTheme.value)
+  })
+}
+
+async function handleCancelRegionSelect(): Promise<void> {
+  await recordingStore.cancelRegionSelect(insightsSpaceId.value)
+}
+
+async function handleStopRecording(): Promise<void> {
+  await recordingStore.stopRecording(insightsSpaceId.value)
+}
+
+async function handleCancelRecordingBar(): Promise<void> {
+  if (recordingPhase.value === 'selecting-region') {
+    await recordingStore.cancelRegionSelect(insightsSpaceId.value)
+  } else {
+    await recordingStore.cancelRecording(insightsSpaceId.value)
+  }
+}
+
+async function handleCommitRecording(payload: {
+  keyframes: MicroRecordingKeyframeInput[]
+  note: string
+  contactSheet?: MicroRecordingContactSheetInput
+}): Promise<void> {
+  if (committingRecording.value) return
+  committingRecording.value = true
+  try {
+    await recordingStore.commitPendingClip(payload, insightsSpaceId.value)
+  } finally {
+    committingRecording.value = false
+  }
+}
+
+async function handleDiscardRecording(): Promise<void> {
+  await recordingStore.discardPendingClip(insightsSpaceId.value)
+}
+
+const mediaPanel = useMediaPanel()
+
+async function handlePreviewRecordingFrame(
+  item: BrowserAnnotationMicroRecordingItem,
+  frame: BrowserAnnotationFrame
+): Promise<void> {
+  const recordingId = item.recordingId ?? item.id
+  let dataUri: string | null = null
+  if (window.kleron?.preview?.readRecordingFrameDataUri && frame.imagePath) {
+    try {
+      const res = await window.kleron.preview.readRecordingFrameDataUri(
+        recordingId,
+        frame.imagePath
+      )
+      dataUri = res.dataUri
+    } catch {
+      // Fall back to thumbnail if temporary frame file is no longer readable.
+    }
+  }
+  if (!dataUri && frame.thumbDataUri?.startsWith('data:image/')) {
+    dataUri = frame.thumbDataUri
+  }
+  if (!dataUri) {
+    notifyError({
+      title: "Couldn't open recording preview",
+      description: 'The temporary frame image is no longer available.'
+    })
+    return
+  }
+
+  const opened = mediaPanel.openMediaDataUri({
+    key: `micro-recording:${recordingId}:${frame.imagePath}`,
+    title: frame.caption || `Frame #${frame.frameIndex + 1}`,
+    dataUri
+  })
+  if (!opened) {
+    notifyError({
+      title: "Couldn't open in Media panel",
+      description: 'Enable the Media panel in Layout settings to preview recorded frames.',
+      actions: [
+        {
+          label: 'Open settings',
+          onClick: () => openSettingsAt({ section: 'layout' })
+        }
+      ]
+    })
+  }
+}
+
+watch(recordingPhase, () => {
+  void nextTick(() => scheduleSync())
+})
+
+const { setAnnotateMode, scrollToAnnotation, jumpToSourceBinding } = useBrowserAnnotations({
+  activeSession,
+  activeTabId: computed(() => activeTab.value?.id ?? null),
+  activePageUrl
+})
 
 const { sendReviewTrayToChat, createKanbanCardFromReviewTray } = useBrowserReviewDispatch()
 
@@ -1262,6 +1486,9 @@ function toggleReviewTray(): void {
 }
 
 async function toggleAnnotateButton(): Promise<void> {
+  if (recordingPhase.value === 'selecting-region') {
+    await handleCancelRegionSelect()
+  }
   if (annotateMode.value !== 'off') {
     await setAnnotateMode('off')
   } else {
@@ -1619,6 +1846,9 @@ async function togglePicker(): Promise<void> {
   if (previewStore.pickerActive) {
     await previewStore.exitPickerMode()
   } else {
+    if (recordingPhase.value === 'selecting-region') {
+      await handleCancelRegionSelect()
+    }
     if (annotateMode.value !== 'off') {
       await setAnnotateMode('off')
     }
@@ -1632,6 +1862,18 @@ async function togglePicker(): Promise<void> {
 function handleEscapeKey(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented) return
   if (spaceGrid && !spaceGrid.shown.value) return
+
+  if (recordingPhase.value === 'selecting-region') {
+    event.preventDefault()
+    void handleCancelRegionSelect()
+    return
+  }
+
+  if (recordingPhase.value === 'recording') {
+    event.preventDefault()
+    void handleStopRecording()
+    return
+  }
 
   if (annotateMode.value !== 'off') {
     const active = document.activeElement

@@ -39,7 +39,9 @@
             'preview.captureScreenshots',
             'insights.defaultTab',
             'browser.insightsDefaultDock',
-            'browser.maxWarmTabs'
+            'browser.maxWarmTabs',
+            'browser.microRecordingFps',
+            'browser.microRecordingMaxSeconds'
           )
         "
       >
@@ -78,6 +80,23 @@
             :description="desc('browser.maxWarmTabs')"
           >
             <SettingControl setting-key="browser.maxWarmTabs" />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.microRecordingFps')"
+            :label="label('browser.microRecordingFps')"
+            :description="desc('browser.microRecordingFps')"
+          >
+            <SettingControl
+              setting-key="browser.microRecordingFps"
+              :items="MICRO_RECORDING_FPS_ITEMS"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.microRecordingMaxSeconds')"
+            :label="label('browser.microRecordingMaxSeconds')"
+            :description="desc('browser.microRecordingMaxSeconds')"
+          >
+            <SettingControl setting-key="browser.microRecordingMaxSeconds" />
           </UFormField>
         </div>
       </div>
@@ -314,6 +333,11 @@ const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
 const INSIGHTS_DOCK_ITEMS: Array<{ label: string; value: 'bottom' | 'right' }> = [
   { label: 'Bottom', value: 'bottom' },
   { label: 'Right', value: 'right' }
+]
+
+const MICRO_RECORDING_FPS_ITEMS: Array<{ label: string; value: 10 | 15 }> = [
+  { label: '10 Hz', value: 10 },
+  { label: '15 Hz', value: 15 }
 ]
 
 // ── Build configs (PV2–PV7) ───────────────────────────────────────────────

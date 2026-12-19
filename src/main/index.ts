@@ -30,6 +30,10 @@ import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerPreviewSessionHandlers } from './ipc/previewSessionIpc'
 import { registerPreviewInspectorHandlers } from './ipc/previewInspectorIpc'
 import { registerPreviewInsightsHandlers } from './ipc/previewInsightsIpc'
+import {
+  registerPreviewRecordingHandlers,
+  disposeAllMicroRecordings
+} from './ipc/previewRecordingIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import {
@@ -305,6 +309,7 @@ app.whenReady().then(() => {
   registerPreviewSessionHandlers(() => getMainWindow())
   registerPreviewInspectorHandlers(() => getMainWindow())
   initInsightsBridge(() => getMainWindow())
+  registerPreviewRecordingHandlers(() => getMainWindow())
   initPreviewReadback()
   registerPreviewInsightsHandlers()
   registerEditorOpenExternalHandlers()
@@ -480,6 +485,7 @@ app.on('before-quit', () => {
 // already destroyed and never ran that handler. Idempotent: stopped
 // sessions are gone from the registries.
 app.on('will-quit', () => {
+  disposeAllMicroRecordings()
   agentSessionService.stopAll()
 })
 

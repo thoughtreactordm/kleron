@@ -361,6 +361,10 @@ export interface SettingsSchema {
   'browser.insightsDefaultDock': 'bottom' | 'right'
   /** Max live Browser tabs kept warm in memory before hibernating inactive tabs */
   'browser.maxWarmTabs': number
+  /** Capture rate (Hz) for Browser micro-recordings (10 or 15 fps) */
+  'browser.microRecordingFps': 10 | 15
+  /** Maximum capture length (seconds) for Browser micro-recordings (3–15) */
+  'browser.microRecordingMaxSeconds': number
 
   // Context Cards
   /** Maximum number of pinned context cards */

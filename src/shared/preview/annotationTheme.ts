@@ -51,6 +51,7 @@ export function buildAnnotationOverlayTheme(theme: SelectedTheme): AnnotationOve
   const primaryStrongHex = hex.step('primary', isDark ? 300 : 600)
   const textHex = hex.token('accent.warning')
   const textStrongHex = hex.step('warning', isDark ? 300 : 600)
+  const errorHex = hex.token('accent.error')
   const surfaceHex = hex.token('surface.base')
   const surfaceElevatedHex = hex.token('surface.elevated')
   const borderHex = hex.token('border.accented')
@@ -75,6 +76,8 @@ export function buildAnnotationOverlayTheme(theme: SelectedTheme): AnnotationOve
     textMutedHex,
     onPrimaryHex: pickBestForeground(primaryHex, foregroundCandidates),
     onTextHex: pickBestForeground(textHex, foregroundCandidates),
+    errorHex,
+    onErrorHex: pickBestForeground(errorHex, foregroundCandidates),
     fontSans:
       theme.resolved.tokens.get('type.body.family') ??
       'ui-sans-serif, system-ui, -apple-system, sans-serif',

@@ -66,7 +66,7 @@ function pushNodeDetails(lines: string[], node: BrowserAnnotationDomNode, prefix
 
 export function formatReviewItemMarkdown(
   item: BrowserAnnotationItem,
-  opts?: { defaultPageUrl?: string | null }
+  opts?: { defaultPageUrl?: string | null; imagePathOverrides?: Record<string, string> }
 ): string {
   const lines: string[] = []
   const defaultNorm = normalizeUrlForPinMatch(opts?.defaultPageUrl)
@@ -127,17 +127,22 @@ export function formatReviewItemMarkdown(
     return lines.join('\n')
   }
 
-  // Forward-compatible micro-recording format (WS66-5).
+  // Micro-recording format (WS66-5).
   const durationSec = (item.durationMs / 1000).toFixed(1)
   lines.push(
     `### ${item.index}. Micro-Recording (${durationSec}s @ ${item.fps} fps, ${item.scope})`
   )
+  if (item.scope === 'region' && item.cropRect) {
+    const regionRef = formatAnnotationRect(item.cropRect)
+    if (regionRef) lines.push(`- **Region:** ${regionRef}`)
+  }
   if (item.note.trim()) lines.push(`- **Note:** ${item.note.trim()}`)
   if (item.annotatedFrames.length > 0) {
     lines.push('- **Frames:**')
     for (const frame of item.annotatedFrames) {
+      const resolvedPath = opts?.imagePathOverrides?.[frame.imagePath] ?? frame.imagePath
       lines.push(
-        `  - Frame ${frame.frameIndex} (${frame.timestampMs}ms): ${frame.caption || 'Key frame'} — \`${frame.imagePath}\``
+        `  - Frame ${frame.frameIndex} (${frame.timestampMs}ms): ${frame.caption || 'Key frame'} — \`${resolvedPath}\``
       )
     }
   }
@@ -153,7 +158,7 @@ export function formatReviewItemMarkdown(
 
 export function formatReviewBundleMarkdown(
   items: readonly BrowserAnnotationItem[],
-  opts?: { pageUrl?: string | null; heading?: string }
+  opts?: { pageUrl?: string | null; heading?: string; imagePathOverrides?: Record<string, string> }
 ): string {
   if (items.length === 0) return ''
   const defaultHeading = `Browser Review (${items.length} ${items.length === 1 ? 'item' : 'items'})`
@@ -162,7 +167,10 @@ export function formatReviewBundleMarkdown(
     headerLines.push(`Page: ${opts.pageUrl}`)
   }
   const sections = items.map((item) =>
-    formatReviewItemMarkdown(item, { defaultPageUrl: opts?.pageUrl })
+    formatReviewItemMarkdown(item, {
+      defaultPageUrl: opts?.pageUrl,
+      imagePathOverrides: opts?.imagePathOverrides
+    })
   )
   return `${headerLines.join('\n')}\n\n${sections.join('\n\n')}`
 }

@@ -3,6 +3,7 @@ import { useCommandRegistry } from '../useCommandRegistry'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
+import { useBrowserRecordingStore } from '@renderer/stores/browserRecording'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -118,6 +119,48 @@ export function usePreviewCommands(): void {
       useLayoutStore().ensurePanel('preview')
     }
   })
+
+  async function runStartMicroRecording(scope: 'viewport' | 'region'): Promise<void> {
+    const projectRoot = resolvePreviewRoot()
+    const session = projectRoot ? usePreviewSessionsStore().sessionForProject(projectRoot) : null
+    if (!session || session.status !== 'ready' || !session.debuggerAttached) {
+      notifyError({
+        title: "Couldn't start micro-recording",
+        description: 'Start or attach a Browser session first.'
+      })
+      return
+    }
+    const recordingStore = useBrowserRecordingStore()
+    const toast = useToast()
+    if (recordingStore.phase === 'recording') {
+      toast.add({
+        title: 'A micro-recording is already running',
+        description: 'Stop it first before starting a new clip.',
+        color: 'warning',
+        icon: 'i-lucide-video'
+      })
+      return
+    }
+    if (recordingStore.phase === 'scrubbing') {
+      toast.add({
+        title: 'Finish or discard the current recording in the scrubber first.',
+        color: 'warning',
+        icon: 'i-lucide-film'
+      })
+      return
+    }
+    useLayoutStore().ensurePanel('preview')
+    recordingStore.subscribeEvents()
+    const theme = buildAnnotationOverlayTheme(currentTheme.value)
+    if (scope === 'viewport') {
+      await recordingStore.startViewportRecording(session.id, { theme })
+    } else {
+      await recordingStore.startRegionSelect(session.id, { theme })
+    }
+  }
+
+  registerAction('browser:start-micro-recording-viewport', () => runStartMicroRecording('viewport'))
+  registerAction('browser:start-micro-recording-region', () => runStartMicroRecording('region'))
   registerAction('preview:start', startPreview)
 
   registerAction('browser:new-tab', async () => {

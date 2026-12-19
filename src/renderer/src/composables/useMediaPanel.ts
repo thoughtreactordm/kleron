@@ -2,6 +2,7 @@ import { reactive, type Ref } from 'vue'
 import type { DockviewApi } from 'dockview-core'
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 import { createProjectRecents } from '@renderer/composables/useProjectRecents'
 import { panelKind } from '@shared/panelId'
@@ -244,11 +245,88 @@ export function disposeMediaInstance(instanceId: string): void {
   entries.delete(instanceId)
 }
 
+export interface OpenMediaDataUriOptions {
+  /** Stable virtual key used to reuse an existing tab for the same preview. */
+  key: string
+  /** Display title shown in the Media panel tab and header. */
+  title: string
+  /** Base64 data URI (e.g. `data:image/jpeg;base64,...`). */
+  dataUri: string
+  kind?: MediaKind
+}
+
+function dataUriToBlob(dataUri: string): Blob | null {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUri)
+  if (!match) return null
+  try {
+    const binary = atob(match[2])
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return new Blob([bytes], { type: match[1] })
+  } catch {
+    return null
+  }
+}
+
 export function useMediaPanel(): {
   openMedia: (filepath: string) => Promise<void>
+  openMediaDataUri: (opts: OpenMediaDataUriOptions) => boolean
 } {
   const appStore = useAppStore()
   const layout = useLayoutStore()
+  const settingsStore = useSettingsStore()
+
+  function openMediaDataUri(opts: OpenMediaDataUriOptions): boolean {
+    if (settingsStore.get('panels.enabled.media') === false) return false
+    const api = dockviewApi.value
+    if (!api) return false
+
+    const blob = dataUriToBlob(opts.dataUri)
+    if (!blob) return false
+    const url = URL.createObjectURL(blob)
+    const entry: MediaEntry = {
+      path: opts.key,
+      name: opts.title,
+      kind: opts.kind ?? 'image',
+      url,
+      error: null
+    }
+
+    // Reuse an existing tab showing the same transient key.
+    const showing = instanceShowing(opts.key)
+    if (showing) {
+      commit(showing, entry)
+      const panel = api.getPanel(showing)
+      panel?.api.setTitle(mediaTabLabel(opts.title))
+      panel?.api.setActive()
+      return true
+    }
+
+    // Fill an empty media panel without binding a persisted `path` param so
+    // layout restore never tries to read a virtual key from disk.
+    const empty = emptyInstances(api)[0]
+    if (empty) {
+      commit(empty, entry)
+      const panel = api.getPanel(empty)
+      panel?.api.setTitle(mediaTabLabel(opts.title))
+      panel?.api.setActive()
+      return true
+    }
+
+    const instanceId = layout.addInstancePanel('media', {
+      title: mediaTabLabel(opts.title),
+      extraParams: {}
+    })
+    if (!instanceId) {
+      URL.revokeObjectURL(url)
+      return false
+    }
+    commit(instanceId, entry)
+    api.getPanel(instanceId)?.api.setActive()
+    return true
+  }
 
   async function openMedia(filepath: string): Promise<void> {
     const api = dockviewApi.value
@@ -283,5 +361,5 @@ export function useMediaPanel(): {
     api.getPanel(instanceId)?.api.setActive()
   }
 
-  return { openMedia }
+  return { openMedia, openMediaDataUri }
 }

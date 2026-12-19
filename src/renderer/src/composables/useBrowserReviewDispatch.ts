@@ -11,6 +11,7 @@
 import { nextTick } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import type { KanbanCard } from '@shared/kanban'
+import type { BrowserAnnotationFrame, BrowserAnnotationItem } from '@shared/preview/annotations'
 import {
   deriveReviewKanbanPriority,
   deriveReviewKanbanTitle,
@@ -35,6 +36,56 @@ export interface ReviewKanbanDispatchOptions extends ReviewDispatchOptions {
   title?: string
 }
 
+interface PromotedFrame {
+  frame: BrowserAnnotationFrame
+  dataUri: string
+  filePath: string
+}
+
+async function promoteMicroRecordingFrames(
+  items: readonly BrowserAnnotationItem[]
+): Promise<{ pathOverrides: Record<string, string>; chatImages: PromotedFrame[] }> {
+  const pathOverrides: Record<string, string> = {}
+  const chatImages: PromotedFrame[] = []
+  const previewBridge = window.kleron?.preview
+  const writeImage = window.api?.attachmentsWriteImage
+
+  for (const item of items) {
+    if (item.kind !== 'micro-recording') continue
+    const recordingId = item.recordingId ?? item.id
+    for (const frame of item.annotatedFrames) {
+      let dataUri: string | null = null
+      if (previewBridge?.readRecordingFrameDataUri && frame.imagePath) {
+        try {
+          const res = await previewBridge.readRecordingFrameDataUri(recordingId, frame.imagePath)
+          dataUri = res.dataUri
+        } catch {
+          // Fall back to embedded thumbnail when temp file is no longer readable.
+        }
+      }
+      if (!dataUri && frame.thumbDataUri?.startsWith('data:image/')) {
+        dataUri = frame.thumbDataUri
+      }
+      if (!dataUri || !dataUri.startsWith('data:image/')) continue
+
+      let durablePath = frame.imagePath
+      if (writeImage) {
+        try {
+          durablePath = await writeImage(dataUri)
+        } catch {
+          // Keep original scratch path if durable attachment copy fails.
+        }
+      }
+      if (frame.imagePath && durablePath) {
+        pathOverrides[frame.imagePath] = durablePath
+      }
+      chatImages.push({ frame, dataUri, filePath: durablePath })
+    }
+  }
+
+  return { pathOverrides, chatImages }
+}
+
 export function useBrowserReviewDispatch(): {
   sendReviewTrayToChat: (opts?: ReviewDispatchOptions) => Promise<boolean>
   createKanbanCardFromReviewTray: (opts?: ReviewKanbanDispatchOptions) => Promise<KanbanCard | null>
@@ -52,10 +103,15 @@ export function useBrowserReviewDispatch(): {
     if (items.length === 0) return false
 
     const effectivePageUrl = opts.pageUrl ?? items.find((i) => i.pageUrl)?.pageUrl ?? null
-    const bundle = formatReviewBundleMarkdown(items, { pageUrl: effectivePageUrl })
-    if (!bundle) return false
 
     try {
+      const { pathOverrides, chatImages } = await promoteMicroRecordingFrames(items)
+      const bundle = formatReviewBundleMarkdown(items, {
+        pageUrl: effectivePageUrl,
+        imagePathOverrides: pathOverrides
+      })
+      if (!bundle) return false
+
       const convId =
         chatStore.spaceConversationId ??
         chatStore.sortedConversations[0]?.id ??
@@ -70,31 +126,28 @@ export function useBrowserReviewDispatch(): {
       const nextDraft = existingDraft ? `${existingDraft}\n\n${bundle}` : bundle
       chatStore.setDraftFor(convId, nextDraft)
 
-      // Forward-compat (WS66-5): pin any annotated micro-recording keyframes as image cards.
-      for (const item of items) {
-        if (item.kind !== 'micro-recording') continue
-        for (const frame of item.annotatedFrames) {
-          if (!frame.imagePath) continue
-          const card: ContextCard = {
-            id: crypto.randomUUID(),
-            type: 'image',
-            title: frame.caption || `Recording frame #${frame.frameIndex}`,
-            summary: `${frame.timestampMs}ms`,
-            content: frame.imagePath,
-            source: {
-              panelId: 'preview',
-              metadata: {
-                imagePath: frame.imagePath,
-                frameIndex: frame.frameIndex,
-                timestampMs: frame.timestampMs,
-                caption: frame.caption
-              }
-            },
-            pinned: true,
-            createdAt: Date.now()
-          }
-          contextCardsStore.add(card, convId)
+      for (const { frame, dataUri, filePath } of chatImages) {
+        const card: ContextCard = {
+          id: crypto.randomUUID(),
+          type: 'image',
+          title: frame.caption || `Recording frame #${frame.frameIndex + 1}`,
+          summary: `${frame.timestampMs}ms`,
+          content: dataUri,
+          source: {
+            panelId: 'preview',
+            metadata: {
+              category: 'image',
+              filePath,
+              imagePath: filePath,
+              frameIndex: frame.frameIndex,
+              timestampMs: frame.timestampMs,
+              caption: frame.caption
+            }
+          },
+          pinned: true,
+          createdAt: Date.now()
         }
+        contextCardsStore.add(card, convId)
       }
 
       await nextTick()
@@ -144,10 +197,14 @@ export function useBrowserReviewDispatch(): {
     const effectivePageUrl = opts.pageUrl ?? items.find((i) => i.pageUrl)?.pageUrl ?? null
     const title =
       opts.title?.trim() || deriveReviewKanbanTitle(items, { pageUrl: effectivePageUrl })
-    const body = formatReviewBundleMarkdown(items, { pageUrl: effectivePageUrl })
     const priority = deriveReviewKanbanPriority(items)
 
     try {
+      const { pathOverrides } = await promoteMicroRecordingFrames(items)
+      const body = formatReviewBundleMarkdown(items, {
+        pageUrl: effectivePageUrl,
+        imagePathOverrides: pathOverrides
+      })
       const created = await kanbanStore.createCard({
         title,
         body,

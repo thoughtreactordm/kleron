@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useBrowserReviewTrayStore } from '../browserReviewTray'
+import { setMicroRecordingCleanupHandler, useBrowserReviewTrayStore } from '../browserReviewTray'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import {
   a11yDraftId,
@@ -9,11 +9,13 @@ import {
   useBrowserReviewTrayHook
 } from '@renderer/composables/useBrowserReviewTrayHook'
 import type { A11yFinding } from '@shared/preview/insights'
+import type { BrowserAnnotationMicroRecordingItem } from '@shared/preview/annotations'
 
 describe('useBrowserReviewTrayStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     registerBrowserReviewTrayHandler(null)
+    setMicroRecordingCleanupHandler(null)
     shownSpaceId.value = 'space-a'
   })
 
@@ -132,5 +134,39 @@ describe('useBrowserReviewTrayStore', () => {
     hook.clearItems()
     expect(store.items).toHaveLength(0)
     expect(hook.hasItem(a11yDraftId(finding))).toBe(false)
+  })
+
+  it('cleans up temporary micro-recording directories on removeItem, clear, and dropSpace', () => {
+    const cleaned: string[] = []
+    setMicroRecordingCleanupHandler((id) => {
+      cleaned.push(id)
+    })
+    const store = useBrowserReviewTrayStore()
+
+    const makeRec = (id: string, recordingId: string): BrowserAnnotationMicroRecordingItem => ({
+      id,
+      recordingId,
+      index: 1,
+      kind: 'micro-recording' as const,
+      note: 'clip',
+      fps: 10 as const,
+      durationMs: 1200,
+      scope: 'viewport' as const,
+      annotatedFrames: [],
+      correlatedEvents: [],
+      createdAt: 1
+    })
+
+    store.addItem(makeRec('item-1', 'rec-one-1234'))
+    store.removeItem('item-1')
+    expect(cleaned).toEqual(['rec-one-1234'])
+
+    store.addItem(makeRec('item-2', 'rec-two-1234'))
+    store.clear()
+    expect(cleaned).toEqual(['rec-one-1234', 'rec-two-1234'])
+
+    store.addItem(makeRec('item-3', 'rec-three-1234'), 'space-b')
+    store.dropSpace('space-b')
+    expect(cleaned).toEqual(['rec-one-1234', 'rec-two-1234', 'rec-three-1234'])
   })
 })
