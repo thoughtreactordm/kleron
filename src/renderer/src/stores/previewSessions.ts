@@ -21,7 +21,8 @@ import type {
   CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewSession,
-  ProjectSupport
+  ProjectSupport,
+  ViewportSpec
 } from '@shared/preview/preview'
 import type { SessionNavigatedEvent } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -354,6 +355,52 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     setZoom(sessionId, stepPreviewZoom(session.zoomFactor, direction))
   }
 
+  // ── Responsive viewport & DPR (BR4) ───────────────────────────────────────
+
+  function patchActiveTabViewport(sessionId: string, viewport: ViewportSpec | null): void {
+    const idx = sessions.value.findIndex((s) => s.id === sessionId)
+    if (idx === -1) return
+    const session = sessions.value[idx]
+    if (!session.activeTabId) return
+    const nextTabs = session.tabs.map((tab) =>
+      tab.id === session.activeTabId
+        ? { ...tab, viewportOverride: viewport ? { ...viewport } : null }
+        : tab
+    )
+    sessions.value[idx] = { ...session, tabs: nextTabs }
+  }
+
+  async function setViewport(
+    sessionId: string,
+    viewport: ViewportSpec | null,
+    fitScale?: number
+  ): Promise<ViewportSpec | null> {
+    const session = sessions.value.find((s) => s.id === sessionId)
+    const activeTab = session?.activeTabId
+      ? session.tabs.find((t) => t.id === session.activeTabId)
+      : null
+    const previous = activeTab?.viewportOverride ? { ...activeTab.viewportOverride } : null
+    const plainViewport = viewport ? { ...viewport } : null
+    patchActiveTabViewport(sessionId, plainViewport)
+    try {
+      const applied = await window.api.previewSetViewport(sessionId, plainViewport, fitScale)
+      patchActiveTabViewport(sessionId, applied)
+      return applied
+    } catch (err) {
+      patchActiveTabViewport(sessionId, previous)
+      notifyError({
+        title: "Couldn't update Browser viewport",
+        description: 'Make sure the Browser tab is loaded and try again.',
+        error: err
+      })
+      return previous
+    }
+  }
+
+  function setViewportFitScale(sessionId: string, scale: number): void {
+    window.api.previewSetViewportScale(sessionId, scale)
+  }
+
   /**
    * Restart an existing session in place — preserves the session id so the
    * BUILD tab strip and any UI keyed on the id stay put. Used by the
@@ -463,6 +510,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     wake,
     setZoom,
     stepZoom,
+    setViewport,
+    setViewportFitScale,
     detectSupport,
     clear
   }

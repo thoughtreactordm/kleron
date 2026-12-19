@@ -1,8 +1,9 @@
-import { invokeIpc, sendIpc, onIpc } from '../ipc'
+import { invokeIpc, sendIpc, sendSyncIpc, onIpc } from '../ipc'
 import type {
   BrowserTab,
   CreateBrowserTabOptions,
-  CreatePreviewSessionOptions
+  CreatePreviewSessionOptions,
+  ViewportSpec
 } from '@shared/preview/preview'
 import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
 
@@ -24,9 +25,25 @@ export const previewPanelApi = {
   ) => sendIpc('preview:setBounds', { sessionId, bounds }),
   previewSetVisible: (sessionId: string, visible: boolean) =>
     sendIpc('preview:setVisible', { sessionId, visible }),
+  /**
+   * Synchronous hide/show for splitter drag start so Chromium unmaps the
+   * WebContentsView before `pointerdown` returns and cannot steal `pointermove`/`pointerup`.
+   */
+  previewSetVisibleSync: (sessionId: string, visible: boolean): boolean =>
+    sendSyncIpc('preview:setVisibleSync', { sessionId, visible }),
   /** Page zoom for the embedded view (1 = 100%); main clamps and re-applies across navigations. */
   previewSetZoom: (sessionId: string, factor: number) =>
     sendIpc('preview:setZoom', { sessionId, factor }),
+  /** Emulate a responsive viewport / DPR override on the active tab, or clear with null. */
+  previewSetViewport: (
+    sessionId: string,
+    viewport: ViewportSpec | null,
+    fitScale?: number
+  ): Promise<ViewportSpec | null> =>
+    invokeIpc('preview:setViewport', { sessionId, viewport, fitScale }),
+  /** Update zoom-to-fit scale for an emulated viewport during panel resize. */
+  previewSetViewportScale: (sessionId: string, scale: number) =>
+    sendIpc('preview:setViewportScale', { sessionId, scale }),
   previewSendCommand: (sessionId: string, method: string, params?: object) =>
     invokeIpc('preview:sendCommand', {
       sessionId,

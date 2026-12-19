@@ -66,7 +66,21 @@ describe('Browser rebrand (BR1)', () => {
     expect(commandPanelId('preview:start')).toBe('preview')
     expect(commandPanelId('browser:toggle-docked-insights')).toBe('insights')
     expect(commandPanelId('browser:undock-insights')).toBe('insights')
+    expect(commandPanelId('browser:run-a11y-audit')).toBe('insights')
     expect(commandPanelId('insights:show-console')).toBe('insights')
+    expect(commandPanelId('insights:show-a11y')).toBe('insights')
+  })
+
+  it('seeds Accessibility audit commands (BR5)', () => {
+    const byId = new Map(COMMAND_SEED.map((c) => [c.id, c]))
+    expect(byId.get('browser:run-a11y-audit')).toMatchObject({
+      label: 'Browser: Run Accessibility Audit',
+      category: 'Browser'
+    })
+    expect(byId.get('insights:show-a11y')).toMatchObject({
+      label: 'Insights: Show Accessibility',
+      category: 'Panels'
+    })
   })
 
   it('rebrands the preview settings section while keeping preview searchable', () => {

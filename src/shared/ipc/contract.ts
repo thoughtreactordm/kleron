@@ -198,7 +198,8 @@ import type {
   CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewSession,
-  ProjectSupport
+  ProjectSupport,
+  ViewportSpec
 } from '../preview/preview'
 import type {
   PreviewBuildConfig,
@@ -1025,6 +1026,11 @@ export interface IpcInvokeMap {
     tabId: string
     toIndex: number
   }) => BrowserTab[]
+  'preview:setViewport': (payload: {
+    sessionId: string
+    viewport: ViewportSpec | null
+    fitScale?: number
+  }) => ViewportSpec | null
   'preview:revokeAgentControl': (conversationId: string) => void
   'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig
 
@@ -1174,6 +1180,7 @@ export interface IpcSendMap {
   }) => void
   'preview:setVisible': (payload: { sessionId: string; visible: boolean }) => void
   'preview:setZoom': (payload: { sessionId: string; factor: number }) => void
+  'preview:setViewportScale': (payload: { sessionId: string; scale: number }) => void
 }
 
 export interface IpcEventMap {
@@ -1300,6 +1307,8 @@ export interface IpcSendSyncMap {
   'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
+  // preview
+  'preview:setVisibleSync': (payload: { sessionId: string; visible: boolean }) => boolean
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap

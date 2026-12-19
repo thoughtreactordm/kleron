@@ -15,9 +15,10 @@ import type {
   CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewFailure,
-  PreviewSession
+  PreviewSession,
+  ViewportSpec
 } from '@shared/preview/preview'
-import { handleIpc, onIpcMessage } from './typedIpc'
+import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /**
  * Wire the manager's lifecycle EventEmitter to a renderer push channel.
@@ -84,9 +85,37 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     manager.setVisible(payload.sessionId, payload.visible)
   })
 
+  handleSyncIpc(
+    'preview:setVisibleSync',
+    (_event, payload: { sessionId: string; visible: boolean }): boolean => {
+      manager.setVisible(payload.sessionId, payload.visible)
+      return true
+    }
+  )
+
   onIpcMessage('preview:setZoom', (_event, payload: { sessionId: string; factor: number }) => {
     manager.setZoom(payload.sessionId, payload.factor)
   })
+
+  handleIpc(
+    'preview:setViewport',
+    async (
+      _event,
+      payload: { sessionId: string; viewport: ViewportSpec | null; fitScale?: number }
+    ): Promise<ViewportSpec | null> => {
+      await manager.setViewportOverride(payload.sessionId, payload.viewport, payload.fitScale)
+      return manager.getViewportOverride(payload.sessionId)
+    }
+  )
+
+  onIpcMessage(
+    'preview:setViewportScale',
+    (_event, payload: { sessionId: string; scale: number }) => {
+      void manager.setViewportFitScale(payload.sessionId, payload.scale).catch((err) => {
+        console.warn('[preview:setViewportScale] failed:', err)
+      })
+    }
+  )
 
   handleIpc(
     'preview:sendCommand',

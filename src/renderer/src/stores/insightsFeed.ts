@@ -14,6 +14,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type {
+  A11yAuditResult,
+  A11yCategory,
+  A11yFinding,
+  A11yImpact,
   InsightBatchItem,
   InsightEvent,
   InsightEventUpdate,
@@ -27,6 +31,28 @@ export type { InsightsHostMode, InsightsDockEdge }
 export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
 export type NetworkStatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
 export type StorageType = 'localStorage' | 'sessionStorage'
+
+export interface A11yTabState {
+  result: A11yAuditResult | null
+  running: boolean
+  error: string | null
+  selectedFindingId: string | null
+}
+
+const DEFAULT_TAB_KEY = '__default__'
+
+function tabStateKey(tabId?: string | null): string {
+  return tabId || DEFAULT_TAB_KEY
+}
+
+function emptyA11yTabState(): A11yTabState {
+  return {
+    result: null,
+    running: false,
+    error: null,
+    selectedFindingId: null
+  }
+}
 
 /** Fields searched per category (beyond the universal `summary`). */
 function getSearchableDetailText(event: InsightEvent): string {
@@ -43,7 +69,7 @@ function getSearchableDetailText(event: InsightEvent): string {
   }
 }
 
-export type InsightsTab = 'console' | 'network' | 'storage'
+export type InsightsTab = 'console' | 'network' | 'storage' | 'a11y'
 
 export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   // Each live space keeps its own feed and Insights host mode (WS35-11, BR2);
@@ -55,8 +81,10 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     hostMode: 'closed' as InsightsHostMode,
     dockEdgeOverride: null as InsightsDockEdge | null,
     lastSessionId: null as string | null,
-    lastTabId: null as string | null
+    lastTabId: null as string | null,
+    a11yByTab: {} as Record<string, A11yTabState>
   }))
+  const a11yRunSeqs = new WeakMap<InsightsSpaceSlot, Map<string, number>>()
   const events = slots.field('events')
   const activeTab = ref<InsightsTab>('console')
   let defaultTabApplied = false
@@ -69,6 +97,10 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const networkStatusFilter = ref<NetworkStatusFilter>('all')
   const storageType = ref<StorageType>('localStorage')
   const storageSearch = ref('')
+  const a11yHiddenImpacts = ref<Set<A11yImpact>>(new Set())
+  const a11yCategoryFilter = ref<A11yCategory | 'all'>('all')
+  const a11ySearch = ref('')
+  const a11yAutoAudit = ref(false)
 
   const consoleEvents = computed<InsightEvent[]>(() =>
     events.value.filter((e) => e.category === 'console' || e.category === 'error')
@@ -103,6 +135,43 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const selectedEvent = computed<InsightEvent | null>(() => {
     if (!selectedEventId.value) return null
     return events.value.find((e) => e.id === selectedEventId.value) ?? null
+  })
+
+  // ── Accessibility audit state (BR5) ───────────────────────────────────────
+  const a11yState = computed<A11yTabState>(() => {
+    const key = tabStateKey(slots.shown.lastTabId)
+    return slots.shown.a11yByTab[key] ?? emptyA11yTabState()
+  })
+  const a11yResult = computed<A11yAuditResult | null>(() => a11yState.value.result)
+  const a11yFindings = computed<A11yFinding[]>(() => a11yResult.value?.findings ?? [])
+  const a11yFindingCount = computed<number>(() => a11yFindings.value.length)
+  const a11yRunning = computed<boolean>(() => a11yState.value.running)
+  const a11yError = computed<string | null>(() => a11yState.value.error)
+  const a11yFilteredFindings = computed<A11yFinding[]>(() => {
+    const query = a11ySearch.value.trim().toLowerCase()
+    const hidden = a11yHiddenImpacts.value
+    const category = a11yCategoryFilter.value
+    return a11yFindings.value.filter((f) => {
+      if (hidden.has(f.impact)) return false
+      if (category !== 'all' && f.category !== category) return false
+      if (!query) return true
+      const haystack = [
+        f.ruleId,
+        f.summary,
+        f.failureSummary ?? '',
+        f.selector,
+        f.category,
+        f.sourceBinding ? `${f.sourceBinding.file}:${f.sourceBinding.line}` : ''
+      ]
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(query)
+    })
+  })
+  const a11ySelectedFinding = computed<A11yFinding | null>(() => {
+    const id = a11yState.value.selectedFindingId
+    if (!id) return null
+    return a11yFindings.value.find((f) => f.id === id) ?? null
   })
 
   /** Add one event and enforce the cap. */
@@ -176,6 +245,30 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     dockEdgeOverride: InsightsDockEdge | null
     lastSessionId: string | null
     lastTabId: string | null
+    a11yByTab: Record<string, A11yTabState>
+  }
+
+  function ensureA11yTabState(slot: InsightsSpaceSlot, tabId?: string | null): A11yTabState {
+    const key = tabStateKey(tabId)
+    if (!slot.a11yByTab[key]) {
+      slot.a11yByTab[key] = emptyA11yTabState()
+    }
+    return slot.a11yByTab[key]
+  }
+
+  function bumpA11yRunSeq(slot: InsightsSpaceSlot, key: string): number {
+    let byTab = a11yRunSeqs.get(slot)
+    if (!byTab) {
+      byTab = new Map()
+      a11yRunSeqs.set(slot, byTab)
+    }
+    const next = (byTab.get(key) ?? 0) + 1
+    byTab.set(key, next)
+    return next
+  }
+
+  function currentA11yRunSeq(slot: InsightsSpaceSlot, key: string): number {
+    return a11yRunSeqs.get(slot)?.get(key) ?? 0
   }
 
   function slotFor(spaceId?: string | null): InsightsSpaceSlot {
@@ -219,11 +312,17 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   ): void {
     const slot = slotFor(spaceId)
     const normalizedTabId = tabId ?? null
-    if (slot.lastSessionId === sessionId && slot.lastTabId === normalizedTabId) return
+    const sessionChanged = slot.lastSessionId !== sessionId
+    if (!sessionChanged && slot.lastTabId === normalizedTabId) return
     slot.lastSessionId = sessionId
     slot.lastTabId = normalizedTabId
     slot.events = []
     slot.selectedEventId = null
+    // Clear cached a11y audits only when the session changes; tab switches keep per-tab audits.
+    if (sessionChanged) {
+      slot.a11yByTab = {}
+      a11yRunSeqs.delete(slot)
+    }
   }
 
   function applyDefaultTabOnce(tab: InsightsTab): void {
@@ -251,10 +350,86 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     storageSearch.value = query
   }
 
+  async function runA11yAudit(
+    sessionId: string,
+    tabId: string | null,
+    spaceId?: string | null
+  ): Promise<A11yAuditResult | null> {
+    const slot = slotFor(spaceId)
+    const key = tabStateKey(tabId)
+    const state = ensureA11yTabState(slot, tabId)
+    const seq = bumpA11yRunSeq(slot, key)
+    state.running = true
+    state.error = null
+    try {
+      const api = window.kleron?.preview
+      if (!api?.runA11yAudit) {
+        throw new Error('Accessibility audit bridge is unavailable.')
+      }
+      const result = await api.runA11yAudit(sessionId)
+      if (currentA11yRunSeq(slot, key) !== seq) return null
+      const latest = ensureA11yTabState(slot, tabId)
+      latest.result = result
+      latest.running = false
+      latest.error = null
+      if (
+        latest.selectedFindingId &&
+        !result.findings.some((f) => f.id === latest.selectedFindingId)
+      ) {
+        latest.selectedFindingId = null
+      }
+      return result
+    } catch (err) {
+      if (currentA11yRunSeq(slot, key) !== seq) return null
+      const latest = ensureA11yTabState(slot, tabId)
+      latest.running = false
+      latest.error = err instanceof Error ? err.message : String(err)
+      return null
+    }
+  }
+
+  function selectA11yFinding(id: string | null): void {
+    const state = ensureA11yTabState(slots.shown, slots.shown.lastTabId)
+    state.selectedFindingId = id === null || state.selectedFindingId === id ? null : id
+  }
+
+  function toggleA11yImpact(impact: A11yImpact): void {
+    const next = new Set(a11yHiddenImpacts.value)
+    if (next.has(impact)) next.delete(impact)
+    else next.add(impact)
+    a11yHiddenImpacts.value = next
+  }
+
+  function setA11yCategoryFilter(category: A11yCategory | 'all'): void {
+    a11yCategoryFilter.value = category
+  }
+
+  function setA11ySearch(query: string): void {
+    a11ySearch.value = query
+  }
+
+  function resetA11yFilters(): void {
+    a11yHiddenImpacts.value = new Set()
+    a11yCategoryFilter.value = 'all'
+    a11ySearch.value = ''
+  }
+
+  function clearA11yResults(tabId?: string | null): void {
+    const key = tabStateKey(tabId !== undefined ? tabId : slots.shown.lastTabId)
+    bumpA11yRunSeq(slots.shown, key)
+    slots.shown.a11yByTab[key] = emptyA11yTabState()
+  }
+
+  function setA11yAutoAudit(enabled: boolean): void {
+    a11yAutoAudit.value = enabled
+  }
+
   function resetForSession(sessionId: string): void {
     slots.shown.lastSessionId = sessionId
     events.value = []
     selectedEventId.value = null
+    slots.shown.a11yByTab = {}
+    a11yRunSeqs.delete(slots.shown)
   }
 
   function setActiveTab(tab: InsightsTab): void {
@@ -277,6 +452,10 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function clearAll(): void {
+    if (activeTab.value === 'a11y') {
+      clearA11yResults()
+      return
+    }
     events.value = []
     selectedEventId.value = null
   }
@@ -298,12 +477,24 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     networkStatusFilter,
     storageType,
     storageSearch,
+    a11yHiddenImpacts,
+    a11yCategoryFilter,
+    a11ySearch,
+    a11yAutoAudit,
     consoleEvents,
     networkEvents,
     filteredEvents,
     consoleEventCount,
     networkEventCount,
     selectedEvent,
+    a11yState,
+    a11yResult,
+    a11yFindings,
+    a11yFilteredFindings,
+    a11yFindingCount,
+    a11yRunning,
+    a11yError,
+    a11ySelectedFinding,
     hostModeFor,
     dockEdgeOverrideFor,
     setHostMode,
@@ -316,6 +507,14 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     setNetworkStatusFilter,
     setStorageType,
     setStorageSearch,
+    runA11yAudit,
+    selectA11yFinding,
+    toggleA11yImpact,
+    setA11yCategoryFilter,
+    setA11ySearch,
+    resetA11yFilters,
+    clearA11yResults,
+    setA11yAutoAudit,
     ingest,
     applyBatch,
     update,

@@ -306,4 +306,70 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     expect(ctrl.session.value).toBeNull()
     expect(hMock.api.artifactsCloseView).toHaveBeenCalledWith('01aaaaaaaaaaaaaaaaaaaaaaaa-arta')
   })
+
+  it('hides the native view synchronously when suspendView flips true before capture resolves', async () => {
+    const shown = ref(true)
+    const suspendView = ref(false)
+    const areaEl = fakeAreaEl()
+    let resolveCapture!: (uri: string | null) => void
+    ;(hMock.api.previewCapturePage as Mock).mockImplementation(
+      () => new Promise<string | null>((r) => (resolveCapture = r))
+    )
+    const grid: SpaceGrid = {
+      spaceId: ID_A as SpaceId,
+      shown,
+      veiled: computed(() => !shown.value),
+      tearingDown: false
+    }
+    let overlay!: ReturnType<typeof useNativeViewOverlay>
+    const Child = defineComponent({
+      setup() {
+        overlay = useNativeViewOverlay({
+          session: ref(makeSession('sess-suspend', A.path, 'ready')),
+          areaRef: ref(areaEl),
+          panelVisible: ref(true),
+          suspendView
+        })
+        return () => h('div')
+      }
+    })
+    const Host = defineComponent({
+      setup() {
+        provide(SPACE_GRID, grid)
+        return () => h(Child)
+      }
+    })
+
+    const container = mkNode('suspend')
+    renderFake(h(Host), container)
+    await nextTick()
+    overlay.forceSync()
+    expect(hMock.api.previewSetVisible).toHaveBeenCalledWith('sess-suspend', true)
+
+    ;(hMock.api.previewSetVisible as Mock).mockClear()
+    ;(hMock.api.previewSetBounds as Mock).mockClear()
+    const syncSpy = vi.fn(() => true)
+    ;(hMock.api as Record<string, unknown>).previewSetVisibleSync = syncSpy
+
+    // Synchronous hide on pointerdown — before async previewCapturePage resolves.
+    suspendView.value = true
+    expect(syncSpy).toHaveBeenCalledWith('sess-suspend', false)
+    await nextTick()
+
+    // Resolving the capture after release must not wedge the view hidden.
+    areaEl.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 600, bottom: 320, width: 600, height: 320 }) as DOMRect
+    suspendView.value = false
+    resolveCapture?.('data:image/png;base64,frame')
+    await nextTick()
+    await Promise.resolve()
+
+    expect(hMock.api.previewSetBounds).toHaveBeenCalledWith('sess-suspend', {
+      x: 0,
+      y: 0,
+      width: 600,
+      height: 320
+    })
+    expect(hMock.api.previewSetVisible).toHaveBeenLastCalledWith('sess-suspend', true)
+  })
 })

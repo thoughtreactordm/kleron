@@ -307,7 +307,8 @@ const previewDefaultZoom = computed({
 const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
   { label: 'Console', value: 'console' },
   { label: 'Network', value: 'network' },
-  { label: 'Storage', value: 'storage' }
+  { label: 'Storage', value: 'storage' },
+  { label: 'Accessibility', value: 'a11y' }
 ]
 
 const INSIGHTS_DOCK_ITEMS: Array<{ label: string; value: 'bottom' | 'right' }> = [

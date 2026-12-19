@@ -201,6 +201,7 @@ function fakeParentWindow(
 const { PreviewSessionManager, getPreviewSessionManager } = await import('./PreviewSessionManager')
 const { initInsightsBridge } = await import('./InsightsBridge')
 const { initPreviewReadback } = await import('./previewReadback')
+const { setPreviewViewport } = await import('./previewInput')
 
 async function startManualSession(
   manager: InstanceType<typeof PreviewSessionManager>,
@@ -484,5 +485,155 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(viewA.webContents.debugger.isAttached()).toBe(true)
 
     await singleton.stopAll()
+  })
+})
+
+describe('viewport emulation, fit scale, and preset sync (BR4)', () => {
+  let manager: InstanceType<typeof PreviewSessionManager>
+
+  beforeEach(() => {
+    createdViews.length = 0
+    failNextLoadUrl = null
+    settingsState['browser.maxWarmTabs'] = 4
+    settingsState['agents.preview.control'] = true
+    manager = new PreviewSessionManager()
+    manager.attachWindow(fakeParentWindow())
+  })
+
+  afterEach(async () => {
+    await manager.stopAll()
+    await getPreviewSessionManager().stopAll()
+  })
+
+  it('includes CDP scale only when fitScale differs from 1 and keeps unscaled payloads minimal', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/vp')
+    const view = createdViews[0]
+
+    await manager.setViewportOverride(
+      session.id,
+      { presetId: 'tablet', width: 768, height: 1024, deviceScaleFactor: 2, mobile: true },
+      1
+    )
+    expect(view.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setDeviceMetricsOverride',
+      {
+        width: 768,
+        height: 1024,
+        deviceScaleFactor: 2,
+        mobile: true
+      }
+    )
+
+    view.webContents.debugger.sendCommand.mockClear()
+    await manager.setViewportOverride(
+      session.id,
+      { presetId: 'desktop', width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
+      0.5
+    )
+    expect(view.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setDeviceMetricsOverride',
+      {
+        width: 1280,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+        scale: 0.5
+      }
+    )
+  })
+
+  it('updates fit scale without emitting session:changed and dedupes tiny deltas', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/fit')
+    const view = createdViews[0]
+    await manager.setViewportOverride(
+      session.id,
+      { presetId: 'desktop', width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
+      0.8
+    )
+
+    const onChanged = vi.fn()
+    manager.on('session:changed', onChanged)
+    view.webContents.debugger.sendCommand.mockClear()
+
+    // Delta < 0.002 is ignored
+    await manager.setViewportFitScale(session.id, 0.801)
+    expect(view.webContents.debugger.sendCommand).not.toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
+
+    await manager.setViewportFitScale(session.id, 0.6)
+    expect(view.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setDeviceMetricsOverride',
+      {
+        width: 1280,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+        scale: 0.6
+      }
+    )
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('supports DPR-only responsive overrides and clears when dimensions and DPR are zero', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/dpr')
+    const view = createdViews[0]
+
+    await manager.setViewportOverride(session.id, {
+      presetId: 'responsive',
+      width: 0,
+      height: 0,
+      deviceScaleFactor: 2,
+      mobile: false
+    })
+    expect(view.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setDeviceMetricsOverride',
+      {
+        width: 0,
+        height: 0,
+        deviceScaleFactor: 2,
+        mobile: false
+      }
+    )
+
+    view.webContents.debugger.sendCommand.mockClear()
+    await manager.setViewportOverride(session.id, {
+      width: 0,
+      height: 0,
+      deviceScaleFactor: 0,
+      mobile: false
+    })
+    expect(view.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.clearDeviceMetricsOverride'
+    )
+    expect(manager.getViewportOverride(session.id)).toBeNull()
+  })
+
+  it('enriches setPreviewViewport with matched presetId and rotated flag', async () => {
+    const singleton = getPreviewSessionManager()
+    singleton.attachWindow(fakeParentWindow())
+    const session = await startManualSession(singleton, 'http://localhost:5173/agent-vp')
+    const view = createdViews[0]
+    view.webContents.debugger.sendCommand.mockImplementation(async (method: string) => {
+      if (method === 'Page.getLayoutMetrics') {
+        return { cssLayoutViewport: { clientWidth: 667, clientHeight: 375 } }
+      }
+      return {}
+    })
+
+    const result = await setPreviewViewport(session.id, {
+      width: 667,
+      height: 375,
+      deviceScaleFactor: 2,
+      mobile: true
+    })
+    expect(result.override).toEqual({
+      presetId: 'mobile-sm',
+      width: 667,
+      height: 375,
+      deviceScaleFactor: 2,
+      mobile: true,
+      rotated: true
+    })
+    expect(singleton.getViewportOverride(session.id)).toEqual(result.override)
   })
 })

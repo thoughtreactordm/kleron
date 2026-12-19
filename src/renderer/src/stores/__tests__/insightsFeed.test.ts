@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useInsightsFeedStore } from '../insightsFeed'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
-import type { InsightBatchItem, InsightEvent } from '@shared/preview/insights'
+import type { A11yAuditResult, InsightBatchItem, InsightEvent } from '@shared/preview/insights'
 
 function request(id: string, timestamp: number): InsightEvent {
   return {
@@ -140,5 +140,120 @@ describe('insightsFeed — host mode & preserved state (BR2)', () => {
     expect(store.networkStatusFilter).toBe('4xx')
     expect(store.storageType).toBe('sessionStorage')
     expect(store.storageSearch).toBe('token')
+  })
+})
+
+describe('insightsFeed — accessibility audit tab (BR5)', () => {
+  let store: ReturnType<typeof useInsightsFeedStore>
+
+  const sampleResult = (tabId: string, url = 'http://localhost:5173'): A11yAuditResult => ({
+    sessionId: 's1',
+    tabId,
+    url,
+    auditedAt: 1000,
+    durationMs: 42,
+    engine: 'axe+cdp',
+    passedRulesCount: 10,
+    counts: { critical: 1, serious: 0, moderate: 1, minor: 0 },
+    findings: [
+      {
+        id: 'button-name:0',
+        ruleId: 'button-name',
+        impact: 'critical',
+        category: 'aria',
+        summary: 'Buttons must have discernible text',
+        selector: '#save',
+        snippet: '<button id="save"></button>',
+        sourceBinding: { file: 'src/Save.vue', line: 12, column: 3 }
+      },
+      {
+        id: 'color-contrast:1',
+        ruleId: 'color-contrast',
+        impact: 'moderate',
+        category: 'contrast',
+        summary: 'Low contrast label',
+        selector: '.hint',
+        snippet: '<span class="hint">Note</span>'
+      }
+    ]
+  })
+
+  beforeEach(() => {
+    shownSpaceId.value = 'space-a'
+    setActivePinia(createPinia())
+    store = useInsightsFeedStore()
+    store.syncSession('s1', 'space-a', 'tab-1')
+  })
+
+  it('stores audit results per tab and clears them only on session change', async () => {
+    const runMock = async (): Promise<A11yAuditResult> => sampleResult('tab-1')
+    ;(window as unknown as { kleron?: unknown }).kleron = {
+      preview: { runA11yAudit: runMock }
+    }
+
+    await store.runA11yAudit('s1', 'tab-1', 'space-a')
+    expect(store.a11yFindingCount).toBe(2)
+
+    store.syncSession('s1', 'space-a', 'tab-2')
+    expect(store.a11yFindingCount).toBe(0)
+
+    store.syncSession('s1', 'space-a', 'tab-1')
+    expect(store.a11yFindingCount).toBe(2)
+
+    store.syncSession('s2', 'space-a', 'tab-1')
+    expect(store.a11yFindingCount).toBe(0)
+  })
+
+  it('ignores stale audit responses after a newer run starts', async () => {
+    let resolveFirst!: (val: A11yAuditResult) => void
+    let resolveSecond!: (val: A11yAuditResult) => void
+    let calls = 0
+    ;(window as unknown as { kleron?: unknown }).kleron = {
+      preview: {
+        runA11yAudit: () => {
+          calls += 1
+          return new Promise<A11yAuditResult>((resolve) => {
+            if (calls === 1) resolveFirst = resolve
+            else resolveSecond = resolve
+          })
+        }
+      }
+    }
+
+    const first = store.runA11yAudit('s1', 'tab-1', 'space-a')
+    const second = store.runA11yAudit('s1', 'tab-1', 'space-a')
+
+    resolveSecond(sampleResult('tab-1', 'http://localhost:5173/new'))
+    await second
+    resolveFirst(sampleResult('tab-1', 'http://localhost:5173/old'))
+    await first
+
+    expect(store.a11yResult?.url).toBe('http://localhost:5173/new')
+  })
+
+  it('filters findings by impact, category, and search query and clears when activeTab is a11y', async () => {
+    ;(window as unknown as { kleron?: unknown }).kleron = {
+      preview: { runA11yAudit: async () => sampleResult('tab-1') }
+    }
+
+    await store.runA11yAudit('s1', 'tab-1', 'space-a')
+    expect(store.a11yFilteredFindings).toHaveLength(2)
+
+    store.toggleA11yImpact('critical')
+    expect(store.a11yFilteredFindings.map((f) => f.ruleId)).toEqual(['color-contrast'])
+
+    store.resetA11yFilters()
+    store.setA11yCategoryFilter('aria')
+    expect(store.a11yFilteredFindings.map((f) => f.ruleId)).toEqual(['button-name'])
+
+    store.setA11ySearch('Save.vue')
+    expect(store.a11yFilteredFindings).toHaveLength(1)
+
+    store.setA11ySearch('missing')
+    expect(store.a11yFilteredFindings).toHaveLength(0)
+
+    store.setActiveTab('a11y')
+    store.clearAll()
+    expect(store.a11yFindingCount).toBe(0)
   })
 })
