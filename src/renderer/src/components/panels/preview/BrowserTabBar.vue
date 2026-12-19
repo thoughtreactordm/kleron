@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex shrink-0 items-stretch border-b border-default bg-elevated dark:bg-neutral-950/40 overflow-x-auto"
+    class="flex shrink-0 items-stretch border-b border-default bg-elevated dark:bg-neutral-950/40"
     data-testid="browser-tab-bar"
     @dragover="onStripDragOver"
     @drop="onStripDrop"
