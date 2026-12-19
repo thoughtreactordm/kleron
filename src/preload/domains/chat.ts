@@ -132,6 +132,8 @@ export const chatApi = {
     invokeIpc('claudeStream:lostResume', conversationId),
   claudeStreamGetActiveTurn: (conversationId: string): Promise<ActiveTurnSnapshot | null> =>
     invokeIpc('claudeStream:getActiveTurn', conversationId),
+  chatCompact: (conversationId: string, focus?: string) =>
+    invokeIpc('chat:compact', { conversationId, focus }),
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void
   ): (() => void) => onIpc('stream:idle-end', callback)

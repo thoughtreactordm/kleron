@@ -1026,7 +1026,7 @@ const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null)
 const { agents } = useAgentConfig()
-const { sendMessage, drainQueue } = useChatSend()
+const { sendMessage, drainQueue, compactConversation } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -1912,6 +1912,17 @@ async function onSubmit(): Promise<void> {
   if (text === '/clear') {
     void clearChatThread()
     input.value = ''
+    return
+  }
+
+  // `/compact [focus]` compacts the agent's context instead of sending a turn
+  // (spec-chat-compaction CC4). The welcome draft has no session to compact.
+  const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
+  if (compact && effectiveConvId.value) {
+    input.value = ''
+    compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
+      notifyError({ title: "Couldn't compact context", error: err })
+    )
     return
   }
 

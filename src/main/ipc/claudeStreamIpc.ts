@@ -88,4 +88,8 @@ export function registerClaudeStreamHandlers(): void {
   handleIpc('claudeStream:getActiveTurn', (_event, conversationId: string) => {
     return agentSessionService.getActiveTurn(conversationId)
   })
+
+  handleIpc('chat:compact', (_event, payload: { conversationId: string; focus?: string }) => {
+    return agentSessionService.compact(payload.conversationId, payload.focus)
+  })
 }

@@ -34,6 +34,8 @@ export interface LateBound {
     model?: string,
     brand?: AgentBrand
   ): string
+  /** Drop this bubble at completion if it shows nothing (a `/compact` turn). */
+  markCommandBubble(messageId: string): void
   completeAgentMessage(
     terminalId: string,
     sessionEnd?: boolean,

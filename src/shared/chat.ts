@@ -176,6 +176,13 @@ export interface CompactionDividerPart {
   editable?: boolean
 }
 
+/** What `chat:compact` answers (spec-chat-compaction §3.4). `error` says why it didn't start. */
+export interface ChatCompactResult {
+  ok: boolean
+  checkpointId?: string
+  error?: string
+}
+
 /** A link between a chat and the fresh chat it was continued in (spec-chat-compaction CC7). */
 export interface HandoffLinkPart {
   type: 'handoff-link'

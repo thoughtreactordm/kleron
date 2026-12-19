@@ -11,6 +11,7 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { StreamEvent } from '@shared/streamEvents'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
+import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
 import { useKickoff } from './useKickoff'
@@ -83,6 +84,22 @@ function buildContextEnrichedPrompt(
  * turn that would have carried it was stopped before it was sent.
  */
 const owedHistory = new Set<string>()
+
+/**
+ * Why a chat on this agent can't compact its context on request, or null when
+ * it can (spec-chat-compaction CC4). The text is a disabled control's tooltip.
+ */
+export function compactUnsupportedReason(agent: AgentConfig | null): string | null {
+  if (!agent) return 'Pick an agent for this chat first.'
+  if (adapterOf(agent)?.capabilities.manualCompact) return null
+  const brand = AGENT_BRAND_LABELS[agent.brand ?? 'claude'] ?? agent.label
+  return `${brand} can't compact its context on request.`
+}
+
+/** A command turn run in place of a prompt: `/compact [focus]`. */
+interface CompactCommand {
+  focus?: string
+}
 
 export interface SendMessageOptions {
   /** Retry action for a failed agent start. Omitted, the error has no action. */
@@ -207,7 +224,8 @@ export function useChatSend() {
     prompt: string,
     imageBlocks: AgentImageBlock[] | undefined,
     convId: string,
-    onRetry?: () => void
+    onRetry?: () => void,
+    compact?: CompactCommand
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
@@ -236,7 +254,14 @@ export function useChatSend() {
     // during the (potentially slow) worktree-create + process-spawn below, rather
     // than only once the session is live. Empty-content placeholders are excluded
     // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
-    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
+    const bubbleId = chatStore.startAgentMessage(
+      terminalId,
+      agent.label,
+      agent.icon,
+      agent.model ?? '',
+      agent.brand
+    )
+    if (compact) chatStore.markCommandBubble(bubbleId)
     // Wake the brand's plan-usage poller: the HUD shows session/weekly windows
     // only for brands the user is actually chatting with.
     if (agent.brand) useUsageStore().recordActivity(agent.brand)
@@ -273,8 +298,9 @@ export function useChatSend() {
         // Genuine PRIOR history only — the current turn's user message (appended
         // before this send) must not count, or a fresh/cleared conversation would
         // treat its own first message as a resumed session (see
-        // historyBeforeCurrentTurn).
-        const hasHistory = historyBeforeCurrentTurn(messages).some(
+        // historyBeforeCurrentTurn). A compaction adds no message, so all of
+        // the thread is prior.
+        const hasHistory = (compact ? messages : historyBeforeCurrentTurn(messages)).some(
           (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
         )
 
@@ -375,6 +401,20 @@ export function useChatSend() {
         }
       }
 
+      if (compact && needsContextInjection) {
+        // The agent's own session is gone, so the one just started holds none
+        // of the thread: there is nothing to compact. The next message still
+        // owes it the history.
+        owedHistory.add(convId)
+        chatStore.completeAgentMessage(terminalId, false, 'error')
+        notifyError({
+          title: "Couldn't compact context",
+          description:
+            "This chat's agent session couldn't be resumed, so it has no context to compact. Your next message starts a fresh session with the thread's history."
+        })
+        return
+      }
+
       if (needsContextInjection) {
         // WS20-9: the store holds only the loaded tail window. Re-injecting
         // context into a fresh CLI session needs the FULL thread, so read it
@@ -401,12 +441,28 @@ export function useChatSend() {
       // so skip them here to avoid double-injection.
       const adapter = adapterOf(agent)
       if (
+        !compact &&
         !isHttpAgenticBrand(agent.brand) &&
         adapter?.capabilities.planFlow === 'emulated' &&
         settingsStore.get('agents.planFlow.enabled') &&
         chatStore.permissionModeFor(convId) === 'plan'
       ) {
         effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
+      }
+
+      if (compact) {
+        const result = await window.api.chatCompact(convId, compact.focus)
+        if (!result.ok) {
+          chatStore.completeAgentMessage(terminalId, false, 'error')
+          notifyError({
+            title: "Couldn't compact context",
+            description: `${result.error ?? 'The agent refused it.'} Try again when it's idle.`,
+            actions: onRetry
+              ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: onRetry }]
+              : undefined
+          })
+        }
+        return
       }
 
       const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
@@ -473,7 +529,52 @@ export function useChatSend() {
     }
   }
 
-  return { sendMessage, sendOrQueue, streamSessionKickoff, drainQueue }
+  /**
+   * Compact a conversation's agent context now, with an optional focus for
+   * the summary (spec-chat-compaction CC4). Resumes the agent's session when
+   * it isn't running. The turn shows as a compaction divider; failures report
+   * with a Retry.
+   */
+  async function compactConversation(convId: string, focus?: string): Promise<void> {
+    const retry = (): void => {
+      compactConversation(convId, focus).catch((err) =>
+        notifyError({ title: "Couldn't compact context", error: err })
+      )
+    }
+    const agent = chatStore.agentConfigFor(convId)
+    const unsupported =
+      compactUnsupportedReason(agent) ??
+      (usesStreamSession(agent, settingsStore)
+        ? null
+        : "This agent doesn't keep a chat session to compact.")
+    if (unsupported || !agent) {
+      notifyError({ title: "Couldn't compact context", description: unsupported ?? undefined })
+      return
+    }
+    if (chatStore.isReadOnlyFor(convId)) {
+      notifyError({
+        title: 'Chat is read-only',
+        description: 'This conversation belongs to a closed project. Reopen that project first.'
+      })
+      return
+    }
+    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+      notifyError({
+        title: 'The agent is busy',
+        description: 'Compact the context once this turn ends.'
+      })
+      return
+    }
+    try {
+      await streamSessionKickoff(agent, '', undefined, convId, retry, {
+        focus: focus?.trim() || undefined
+      })
+    } finally {
+      chatStore.endQueueDispatch(convId)
+    }
+  }
+
+  return { sendMessage, sendOrQueue, streamSessionKickoff, drainQueue, compactConversation }
 }
 
 /**
