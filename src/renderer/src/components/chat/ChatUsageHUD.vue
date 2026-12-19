@@ -160,6 +160,16 @@
                 </span>
               </UTooltip>
             </form>
+            <UButton
+              v-if="conversationId && wikiAvailable()"
+              label="Distill to Wiki"
+              icon="i-lucide-book-up"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              block
+              @click="distillNow"
+            />
           </div>
         </template>
       </UPopover>
@@ -308,6 +318,7 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
+import { useChatDistill } from '@renderer/composables/useChatDistill'
 import { notifyError } from '@renderer/utils/notifyError'
 import { usageTextClass } from '@renderer/utils/usageText'
 import { compactionTokenSpan } from '@renderer/utils/compaction'
@@ -518,6 +529,19 @@ const compactBlocked = computed<string | null>(() => {
   if (chatStore.isStreamingFor(id)) return 'Compact once this turn ends.'
   return null
 })
+
+// ── Distill to Wiki (spec-chat-compaction CC8, §6.1) ───────────────────────
+
+const { wikiAvailable, distillToWiki } = useChatDistill()
+
+function distillNow(): void {
+  const id = conversationId.value
+  if (!id) return
+  contextOpen.value = false
+  distillToWiki({ conversationId: id }).catch((err) =>
+    notifyError({ title: "Couldn't distill to Wiki", error: err })
+  )
+}
 
 function compactNow(): void {
   const id = conversationId.value

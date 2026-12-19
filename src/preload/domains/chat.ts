@@ -1,6 +1,7 @@
 import { invokeIpc, onIpc } from '../ipc'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { ChatDistillInput } from '@shared/chatDistill'
 import type {
   ChatCreateTarget,
   ChatMessagesPage,
@@ -134,6 +135,7 @@ export const chatApi = {
     invokeIpc('claudeStream:getActiveTurn', conversationId),
   chatCompact: (conversationId: string, focus?: string) =>
     invokeIpc('chat:compact', { conversationId, focus }),
+  chatDistillToWiki: (input: ChatDistillInput) => invokeIpc('chat:distillToWiki', input),
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void
   ): (() => void) => onIpc('stream:idle-end', callback)

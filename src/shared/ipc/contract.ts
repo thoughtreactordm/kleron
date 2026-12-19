@@ -52,6 +52,7 @@ import type {
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
 import type { ChatCompactResult } from '../chat'
+import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
 import type {
   ChatCreateTarget,
   ChatGroup,
@@ -914,6 +915,7 @@ export interface IpcInvokeMap {
    * conversation, so it takes no project path.
    */
   'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
+  'chat:distillToWiki': (input: ChatDistillInput) => ChatDistillDraft
   // speech
   'speech:synthesize': (payload: {
     id: string
