@@ -234,7 +234,7 @@ describe('MicroRecordingController', () => {
   })
 
   it('captures viewport frames, correlates insights, commits only keyframes, and cleans up', async () => {
-    const { manager } = makeFakeManager()
+    const { manager, commands } = makeFakeManager()
     let frameSeq = 0
     const captureFrame = vi.fn(async () => {
       frameSeq += 1
@@ -291,6 +291,18 @@ describe('MicroRecordingController', () => {
     const clip = await controller.stopRecording('sess-1', 'manual', false)
     expect(clip).not.toBeNull()
     expect(unsubscribedInsights).toBe(true)
+    expect(
+      commands.some(
+        (c) =>
+          c.method === 'Runtime.evaluate' &&
+          JSON.stringify(c.params).includes('startCursorTracker()')
+      )
+    ).toBe(true)
+    expect(
+      commands.some(
+        (c) => c.method === 'Runtime.evaluate' && JSON.stringify(c.params).includes('clear()')
+      )
+    ).toBe(true)
     expect(clip!.frames.length).toBeGreaterThanOrEqual(4)
     // Width should be scaled down to max 1280px
     expect(clip!.frames[0].width).toBe(1280)
@@ -386,9 +398,44 @@ describe('MicroRecordingController', () => {
     ).toBe(true)
     expect(
       commands.some(
+        (c) =>
+          c.method === 'Runtime.evaluate' &&
+          JSON.stringify(c.params).includes('startCursorTracker()')
+      )
+    ).toBe(true)
+    expect(
+      commands.some(
         (c) => c.method === 'Runtime.evaluate' && JSON.stringify(c.params).includes('clear()')
       )
     ).toBe(true)
+
+    // Re-applies cursor tracker + region outline after navigation during an active clip
+    commands.length = 0
+    await controller.startRecording('sess-1', {
+      scope: 'region',
+      fps: 10,
+      maxSeconds: 3,
+      cropRect: { x: 10, y: 10, w: 120, h: 80 },
+      viewport: { width: 1000, height: 600 }
+    })
+    commands.length = 0
+    controller.handleNavigated('sess-1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(
+      commands.some(
+        (c) =>
+          c.method === 'Runtime.evaluate' &&
+          JSON.stringify(c.params).includes('showRecordingOutline')
+      )
+    ).toBe(true)
+    expect(
+      commands.some(
+        (c) =>
+          c.method === 'Runtime.evaluate' &&
+          JSON.stringify(c.params).includes('startCursorTracker()')
+      )
+    ).toBe(true)
+    await controller.cancelRecording('sess-1')
   })
 
   it('forwards marquee-selected and marquee-cancelled binding events from overlay', async () => {

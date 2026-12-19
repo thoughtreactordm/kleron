@@ -484,19 +484,25 @@ export class MicroRecordingController {
     }
   }
 
-  private async showOutline(
+  private async showRecordingOverlay(
     sessionId: string,
-    rect: BrowserAnnotationRect,
+    cropRect?: BrowserAnnotationRect,
     theme?: AnnotationOverlayTheme
   ): Promise<void> {
     try {
       await this.installOverlay(sessionId, theme)
+      if (cropRect) {
+        await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
+          expression: `window.__kleronRecordingOverlay?.showRecordingOutline(${JSON.stringify(cropRect)})`,
+          returnByValue: true
+        })
+      }
       await this.manager.sendCommand(sessionId, 'Runtime.evaluate', {
-        expression: `window.__kleronRecordingOverlay?.showRecordingOutline(${JSON.stringify(rect)})`,
+        expression: 'window.__kleronRecordingOverlay?.startCursorTracker()',
         returnByValue: true
       })
     } catch {
-      // Session may be navigating or lack Runtime access; outline is purely visual.
+      // Session may be navigating or lack Runtime access; overlay is purely visual.
     }
   }
 
@@ -584,9 +590,11 @@ export class MicroRecordingController {
       }
     }
 
-    if (scope === 'region' && cropRect) {
-      await this.showOutline(sessionId, cropRect, this.themes.get(sessionId))
-    }
+    await this.showRecordingOverlay(
+      sessionId,
+      scope === 'region' ? cropRect : undefined,
+      this.themes.get(sessionId)
+    )
 
     const active: ActiveRecording = {
       recordingId,
@@ -748,9 +756,7 @@ export class MicroRecordingController {
       ])
     }
 
-    if (active.scope === 'region') {
-      await this.clearOverlay(sessionId)
-    }
+    await this.clearOverlay(sessionId)
 
     if (active.unsubscribeInsights) {
       await active.unsubscribeInsights().catch(() => {
@@ -841,9 +847,7 @@ export class MicroRecordingController {
       clearTimeout(active.timer)
       active.timer = null
     }
-    if (active.scope === 'region') {
-      await this.clearOverlay(sessionId)
-    }
+    await this.clearOverlay(sessionId)
     if (active.unsubscribeInsights) {
       await active.unsubscribeInsights().catch(() => {
         // Session may already be disposed while releasing Insights observer.
@@ -976,8 +980,12 @@ export class MicroRecordingController {
       this.sink.onRegionCancelled({ sessionId })
     }
     const active = this.activeBySession.get(sessionId)
-    if (active && active.scope === 'region' && active.cropRect) {
-      void this.showOutline(sessionId, active.cropRect, active.theme)
+    if (active) {
+      void this.showRecordingOverlay(
+        sessionId,
+        active.scope === 'region' ? active.cropRect : undefined,
+        active.theme
+      )
     }
   }
 

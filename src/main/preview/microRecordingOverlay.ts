@@ -9,6 +9,8 @@
 //   - `showRecordingOutline(rect)`: passive dashed border placed strictly
 //     OUTSIDE `rect` (1px clearance outside the 2px border) so the outline
 //     never bleeds into captured `webContents.capturePage(cropRect)` frames.
+//   - `startCursorTracker()` / `stopCursorTracker()`: passive ring + dot cursor
+//     indicator with expanding click ripples captured inside recorded frames.
 //   - `clear()`: tears down listeners and removes the host element.
 // =============================================================================
 
@@ -18,7 +20,7 @@ export const RECORDING_OVERLAY_ID = '__kleron-recording-overlay'
 export const RECORDING_BINDING_NAME = '__kleronRecordingEmit'
 
 export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
-  if (window.__kleronRecordingOverlay && window.__kleronRecordingOverlay.__version === 1) {
+  if (window.__kleronRecordingOverlay && window.__kleronRecordingOverlay.__version === 2) {
     return true;
   }
 
@@ -46,7 +48,9 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
   let shadowRoot = null;
   let styleEl = null;
   let marqueeCleanup = null;
+  let cursorCleanup = null;
   let outlineEl = null;
+  const rippleCleanups = new Set();
 
   function rgbCss(rgb, alpha) {
     const r = Number.isFinite(rgb && rgb.r) ? Math.max(0, Math.min(255, Math.round(rgb.r))) : 59;
@@ -127,6 +131,60 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
         border-radius: 2px;
         box-shadow: 0 0 0 1px \${rgbCss(t.primaryRgb, 0.25)};
       }
+      .k-cursor {
+        position: fixed;
+        width: 18px;
+        height: 18px;
+        border-radius: 9999px;
+        box-sizing: border-box;
+        border: 2px solid \${t.primaryStrongHex};
+        background: \${rgbCss(t.primaryRgb, 0.16)};
+        box-shadow: 0 0 0 1px rgba(0,0,0,0.45);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        transition: transform 80ms ease-out, background-color 80ms ease-out;
+        z-index: 2;
+      }
+      .k-cursor.pressed {
+        transform: translate(-50%, -50%) scale(0.82);
+        background: \${rgbCss(t.primaryRgb, 0.34)};
+      }
+      .k-cursor-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 9999px;
+        box-sizing: border-box;
+        background: \${t.primaryStrongHex};
+        border: 1px solid \${t.onPrimaryHex};
+      }
+      @keyframes k-ripple-expand {
+        from {
+          width: 10px;
+          height: 10px;
+          opacity: 0.9;
+        }
+        to {
+          width: 40px;
+          height: 40px;
+          opacity: 0;
+        }
+      }
+      .k-ripple {
+        position: fixed;
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        box-sizing: border-box;
+        border: 2.5px solid \${t.primaryStrongHex};
+        box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        animation: k-ripple-expand 380ms ease-out forwards;
+        z-index: 1;
+      }
     \`;
   }
 
@@ -167,6 +225,18 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
     }
   }
 
+  function stopCursorTracker() {
+    if (cursorCleanup) {
+      const fn = cursorCleanup;
+      cursorCleanup = null;
+      fn();
+    }
+    for (const cleanup of Array.from(rippleCleanups)) {
+      cleanup();
+    }
+    rippleCleanups.clear();
+  }
+
   function removeOutline() {
     if (outlineEl) {
       outlineEl.remove();
@@ -175,7 +245,7 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
   }
 
   function maybeRemoveHost() {
-    if (!marqueeCleanup && !outlineEl && hostEl) {
+    if (!marqueeCleanup && !outlineEl && !cursorCleanup && hostEl) {
       hostEl.remove();
       hostEl = null;
       shadowRoot = null;
@@ -193,6 +263,7 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
 
   function startMarquee() {
     teardownMarquee();
+    stopCursorTracker();
     removeOutline();
     const root = ensureHost();
     if (styleEl) styleEl.textContent = buildStylesheet(currentTheme);
@@ -362,17 +433,114 @@ export const MICRO_RECORDING_OVERLAY_SCRIPT = `(() => {
     outlineEl = el;
   }
 
+  function startCursorTracker() {
+    stopCursorTracker();
+    const root = ensureHost();
+    if (styleEl) styleEl.textContent = buildStylesheet(currentTheme);
+
+    const cursorEl = document.createElement('div');
+    cursorEl.className = 'k-cursor';
+    const dotEl = document.createElement('div');
+    dotEl.className = 'k-cursor-dot';
+    cursorEl.appendChild(dotEl);
+    root.appendChild(cursorEl);
+
+    function moveCursor(x, y) {
+      cursorEl.style.left = Math.round(x) + 'px';
+      cursorEl.style.top = Math.round(y) + 'px';
+      cursorEl.style.display = 'flex';
+    }
+
+    function hideCursor() {
+      cursorEl.style.display = 'none';
+      cursorEl.classList.remove('pressed');
+    }
+
+    function spawnRipple(x, y) {
+      const ripple = document.createElement('div');
+      ripple.className = 'k-ripple';
+      ripple.style.left = Math.round(x) + 'px';
+      ripple.style.top = Math.round(y) + 'px';
+      root.appendChild(ripple);
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(timer);
+        ripple.removeEventListener('animationend', cleanup);
+        ripple.remove();
+        rippleCleanups.delete(cleanup);
+      };
+      const timer = setTimeout(cleanup, 450);
+      ripple.addEventListener('animationend', cleanup);
+      rippleCleanups.add(cleanup);
+    }
+
+    function onPointerMove(e) {
+      moveCursor(e.clientX, e.clientY);
+      if (e.buttons !== 0) {
+        cursorEl.classList.add('pressed');
+      } else {
+        cursorEl.classList.remove('pressed');
+      }
+    }
+
+    function onPointerDown(e) {
+      moveCursor(e.clientX, e.clientY);
+      cursorEl.classList.add('pressed');
+      spawnRipple(e.clientX, e.clientY);
+    }
+
+    function onPointerUp() {
+      cursorEl.classList.remove('pressed');
+    }
+
+    function onMouseLeave() {
+      hideCursor();
+    }
+
+    function onBlur() {
+      hideCursor();
+    }
+
+    const docEl = document.documentElement;
+    window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    window.addEventListener('pointerup', onPointerUp, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onPointerUp, { capture: true, passive: true });
+    if (docEl) {
+      docEl.addEventListener('mouseleave', onMouseLeave, { passive: true });
+    }
+    window.addEventListener('blur', onBlur);
+
+    cursorCleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerUp, true);
+      if (docEl) {
+        docEl.removeEventListener('mouseleave', onMouseLeave);
+      }
+      window.removeEventListener('blur', onBlur);
+      cursorEl.remove();
+    };
+  }
+
   function clear() {
     teardownMarquee();
+    stopCursorTracker();
     removeOutline();
     maybeRemoveHost();
   }
 
   window.__kleronRecordingOverlay = {
-    __version: 1,
+    __version: 2,
     setTheme,
     startMarquee,
     showRecordingOutline,
+    startCursorTracker,
+    stopCursorTracker,
     clear
   };
   return true;
