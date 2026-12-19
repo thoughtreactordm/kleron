@@ -579,6 +579,7 @@
                   @select-item="(id) => reviewTrayStore.setActiveItemId(id, insightsSpaceId)"
                   @locate-item="scrollToAnnotation"
                   @jump-source="jumpToSourceBinding"
+                  @preview-recording-frame="handlePreviewRecordingFrame"
                   @send-to-chat="handleSendReviewToChat"
                   @create-kanban="handleCreateReviewKanban"
                 />
@@ -686,7 +687,12 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { useBrowserRecordingStore } from '@renderer/stores/browserRecording'
+import { useMediaPanel } from '@renderer/composables/useMediaPanel'
 import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
+import type {
+  BrowserAnnotationFrame,
+  BrowserAnnotationMicroRecordingItem
+} from '@shared/preview/annotations'
 import type {
   MicroRecordingContactSheetInput,
   MicroRecordingKeyframeInput
@@ -1412,6 +1418,55 @@ async function handleCommitRecording(payload: {
 
 async function handleDiscardRecording(): Promise<void> {
   await recordingStore.discardPendingClip(insightsSpaceId.value)
+}
+
+const mediaPanel = useMediaPanel()
+
+async function handlePreviewRecordingFrame(
+  item: BrowserAnnotationMicroRecordingItem,
+  frame: BrowserAnnotationFrame
+): Promise<void> {
+  const recordingId = item.recordingId ?? item.id
+  let dataUri: string | null = null
+  if (window.kleron?.preview?.readRecordingFrameDataUri && frame.imagePath) {
+    try {
+      const res = await window.kleron.preview.readRecordingFrameDataUri(
+        recordingId,
+        frame.imagePath
+      )
+      dataUri = res.dataUri
+    } catch {
+      // Fall back to thumbnail if temporary frame file is no longer readable.
+    }
+  }
+  if (!dataUri && frame.thumbDataUri?.startsWith('data:image/')) {
+    dataUri = frame.thumbDataUri
+  }
+  if (!dataUri) {
+    notifyError({
+      title: "Couldn't open recording preview",
+      description: 'The temporary frame image is no longer available.'
+    })
+    return
+  }
+
+  const opened = mediaPanel.openMediaDataUri({
+    key: `micro-recording:${recordingId}:${frame.imagePath}`,
+    title: frame.caption || `Frame #${frame.frameIndex + 1}`,
+    dataUri
+  })
+  if (!opened) {
+    notifyError({
+      title: "Couldn't open in Media panel",
+      description: 'Enable the Media panel in Layout settings to preview recorded frames.',
+      actions: [
+        {
+          label: 'Open settings',
+          onClick: () => openSettingsAt({ section: 'layout' })
+        }
+      ]
+    })
+  }
 }
 
 watch(recordingPhase, () => {

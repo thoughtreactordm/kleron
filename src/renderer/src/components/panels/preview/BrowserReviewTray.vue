@@ -283,22 +283,40 @@
             v-if="item.annotatedFrames.length > 0"
             class="flex items-start gap-1.5 overflow-x-auto pb-0.5"
           >
-            <div
+            <button
               v-for="frame in item.annotatedFrames"
               :key="frame.frameIndex"
-              class="shrink-0 w-24 space-y-0.5"
+              type="button"
+              class="group shrink-0 w-24 space-y-0.5 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              :title="`Open ${frame.caption || `frame #${frame.frameIndex + 1}`} in Media panel`"
+              :aria-label="`Open ${frame.caption || `frame #${frame.frameIndex + 1}`} in Media panel`"
+              data-testid="review-recording-frame-preview"
+              @click.stop="emit('preview-recording-frame', item, frame)"
             >
-              <img
-                v-if="frame.thumbDataUri"
-                :src="frame.thumbDataUri"
-                :alt="frame.caption || `Frame ${frame.frameIndex + 1}`"
-                class="h-12 w-24 rounded border border-default object-cover bg-elevated/40 block"
-              />
               <div
-                v-else
-                class="h-12 w-24 rounded border border-default bg-elevated/40 flex items-center justify-center type-micro text-muted"
+                class="relative h-12 w-24 rounded border border-default overflow-hidden bg-elevated/40 group-hover:border-primary/70 transition-colors"
               >
-                #{{ frame.frameIndex + 1 }}
+                <img
+                  v-if="frame.thumbDataUri"
+                  :src="frame.thumbDataUri"
+                  :alt="frame.caption || `Frame ${frame.frameIndex + 1}`"
+                  class="size-full object-cover block"
+                />
+                <div
+                  v-else
+                  class="size-full flex items-center justify-center type-micro text-muted"
+                >
+                  #{{ frame.frameIndex + 1 }}
+                </div>
+                <span
+                  class="absolute top-0.5 right-0.5 size-4 rounded bg-inverted/75 text-inverted flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                  aria-hidden="true"
+                >
+                  <UIcon
+                    name="i-lucide-maximize-2"
+                    class="size-2.5"
+                  />
+                </span>
               </div>
               <div class="type-micro text-muted font-mono tabular-nums truncate">
                 #{{ frame.frameIndex + 1 }} · +{{ frame.timestampMs }}ms
@@ -306,7 +324,7 @@
               <div class="type-micro text-default truncate">
                 {{ frame.caption || 'Key frame' }}
               </div>
-            </div>
+            </button>
           </div>
 
           <div
@@ -393,7 +411,9 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import type {
   BrowserAnnotateMode,
+  BrowserAnnotationFrame,
   BrowserAnnotationItem,
+  BrowserAnnotationMicroRecordingItem,
   BrowserAnnotationSourceBinding
 } from '@shared/preview/annotations'
 import type { A11yImpact } from '@shared/preview/insights'
@@ -436,6 +456,10 @@ const emit = defineEmits<{
   'select-item': [id: string]
   'locate-item': [item: BrowserAnnotationItem]
   'jump-source': [binding: BrowserAnnotationSourceBinding]
+  'preview-recording-frame': [
+    item: BrowserAnnotationMicroRecordingItem,
+    frame: BrowserAnnotationFrame
+  ]
   'send-to-chat': []
   'create-kanban': []
 }>()

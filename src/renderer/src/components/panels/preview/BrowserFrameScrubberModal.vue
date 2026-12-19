@@ -40,8 +40,62 @@
           />
         </div>
 
-        <!-- Preview stage -->
+        <!-- Preview stage (single frame or rendered contact sheet preview) -->
         <div
+          v-if="sheetPreviewUri"
+          class="rounded-md border border-default bg-elevated/40 overflow-hidden"
+          data-testid="scrubber-sheet-preview"
+        >
+          <div
+            class="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-default bg-elevated/70"
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              <UBadge
+                label="Contact Sheet Preview"
+                icon="i-lucide-layout-grid"
+                size="xs"
+                color="primary"
+                variant="subtle"
+              />
+              <span class="type-micro text-muted tabular-nums truncate">
+                {{ sampledIndices.length }} frames
+              </span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <UButton
+                :label="sheetPreviewZoomed ? 'Fit' : 'Actual Size (1:1)'"
+                :icon="sheetPreviewZoomed ? 'i-lucide-zoom-out' : 'i-lucide-zoom-in'"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                data-testid="scrubber-sheet-zoom-toggle"
+                @click="sheetPreviewZoomed = !sheetPreviewZoomed"
+              />
+              <UButton
+                label="Back to Scrubber"
+                icon="i-lucide-arrow-left"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                data-testid="scrubber-sheet-back-btn"
+                @click="sheetPreviewUri = null"
+              />
+            </div>
+          </div>
+          <div class="max-h-[48vh] overflow-auto p-2 flex items-start justify-center">
+            <img
+              :src="sheetPreviewUri"
+              alt="Rendered motion contact sheet preview"
+              :class="
+                sheetPreviewZoomed
+                  ? 'max-w-none block select-none rounded border border-default'
+                  : 'max-h-[44vh] w-full object-contain block select-none rounded border border-default'
+              "
+            />
+          </div>
+        </div>
+        <div
+          v-else
           class="relative rounded-md border border-default bg-elevated/40 overflow-hidden flex items-center justify-center min-h-48"
         >
           <img
@@ -407,6 +461,19 @@
                 @click="sheetDensity = countOption"
               />
             </UFieldGroup>
+
+            <UButton
+              v-if="exportMode === 'contact-sheet'"
+              :label="sheetPreviewUri ? 'Refresh Preview' : 'Preview Sheet'"
+              icon="i-lucide-eye"
+              size="xs"
+              color="neutral"
+              variant="soft"
+              :loading="buildingSheet"
+              :disabled="!clip || clip.frames.length === 0 || buildingSheet"
+              data-testid="scrubber-preview-sheet-btn"
+              @click="handlePreviewSheet"
+            />
           </div>
 
           <span class="type-micro text-muted tabular-nums">
@@ -489,6 +556,9 @@ const rangeEnd = ref(0)
 const exportMode = ref<MicroRecordingExportMode>('contact-sheet')
 const sheetDensity = ref<MicroRecordingContactSheetCount>(9)
 const buildingSheet = ref(false)
+const sheetPreviewUri = ref<string | null>(null)
+const sheetPreviewZoomed = ref(false)
+const cachedSheetPreview = ref<MicroRecordingContactSheetInput | null>(null)
 const playing = ref(false)
 const frameNoteInput = ref('')
 const clipNote = ref('')
@@ -711,6 +781,68 @@ async function fetchFrame(clip: MicroRecordingClip, frameIndex: number): Promise
   }
 }
 
+function invalidateSheetPreview(): void {
+  sheetPreviewUri.value = null
+  sheetPreviewZoomed.value = false
+  cachedSheetPreview.value = null
+}
+
+async function buildContactSheet(): Promise<MicroRecordingContactSheetInput | null> {
+  const clip = props.clip
+  if (!clip) return null
+  const indices = sampleRecordingRange(
+    clip.frames.length,
+    rangeStart.value,
+    rangeEnd.value,
+    sheetDensity.value
+  )
+  const sampledFrames = indices
+    .map((idx) => clip.frames[idx])
+    .filter((f): f is NonNullable<typeof f> => Boolean(f))
+  if (sampledFrames.length === 0) return null
+
+  await Promise.all(sampledFrames.map((f) => fetchFrame(clip, f.frameIndex)))
+  const theme = buildAnnotationOverlayTheme(currentTheme.value)
+  const startMs = sampledFrames[0].timestampMs
+  const endMs = sampledFrames[sampledFrames.length - 1].timestampMs
+  const scopeLabel = clip.scope === 'region' ? 'Region' : 'Viewport'
+  const headerLabel = `Browser ${scopeLabel} · ${sampledFrames.length} frames (${(startMs / 1000).toFixed(1)}s–${(endMs / 1000).toFixed(1)}s @ ${clip.fps} Hz)`
+
+  const rendered = await renderRecordingContactSheet({
+    frames: sampledFrames,
+    frameDataUris: frameCache.value,
+    pinnedFrameSet: new Set(pinnedMap.value.keys()),
+    errorFrameSet: eventFrameSet.value,
+    headerLabel,
+    theme
+  })
+
+  return {
+    dataUri: rendered.dataUri,
+    thumbDataUri: rendered.thumbDataUri,
+    frameIndex: sampledFrames[0].frameIndex,
+    timestampMs: startMs,
+    caption: `Contact sheet (${sampledFrames.length} frames, ${startMs}ms–${endMs}ms)`
+  }
+}
+
+async function handlePreviewSheet(): Promise<void> {
+  if (!props.clip || buildingSheet.value) return
+  stopPlayback()
+  buildingSheet.value = true
+  try {
+    const built = await buildContactSheet()
+    if (!built) return
+    cachedSheetPreview.value = built
+    sheetPreviewUri.value = built.dataUri
+    sheetPreviewZoomed.value = false
+  } catch (error) {
+    notifyError({ title: "Couldn't build motion contact sheet", error })
+  } finally {
+    buildingSheet.value = false
+  }
+}
+
 async function handleCommit(): Promise<void> {
   const clip = props.clip
   if (!clip || props.committing || buildingSheet.value) return
@@ -724,45 +856,23 @@ async function handleCommit(): Promise<void> {
     return
   }
 
-  const indices = sampleRecordingRange(
-    clip.frames.length,
-    rangeStart.value,
-    rangeEnd.value,
-    sheetDensity.value
-  )
-  const sampledFrames = indices
-    .map((idx) => clip.frames[idx])
-    .filter((f): f is NonNullable<typeof f> => Boolean(f))
-  if (sampledFrames.length === 0) return
-
-  buildingSheet.value = true
-  try {
-    await Promise.all(sampledFrames.map((f) => fetchFrame(clip, f.frameIndex)))
-    const theme = buildAnnotationOverlayTheme(currentTheme.value)
-    const startMs = sampledFrames[0].timestampMs
-    const endMs = sampledFrames[sampledFrames.length - 1].timestampMs
-    const scopeLabel = clip.scope === 'region' ? 'Region' : 'Viewport'
-    const headerLabel = `Browser ${scopeLabel} · ${sampledFrames.length} frames (${(startMs / 1000).toFixed(1)}s–${(endMs / 1000).toFixed(1)}s @ ${clip.fps} Hz)`
-
-    const rendered = await renderRecordingContactSheet({
-      frames: sampledFrames,
-      frameDataUris: frameCache.value,
-      pinnedFrameSet: new Set(pinnedMap.value.keys()),
-      errorFrameSet: eventFrameSet.value,
-      headerLabel,
-      theme
-    })
-
+  if (cachedSheetPreview.value) {
     emit('commit', {
       keyframes: pinnedList.value,
       note: clipNote.value,
-      contactSheet: {
-        dataUri: rendered.dataUri,
-        thumbDataUri: rendered.thumbDataUri,
-        frameIndex: sampledFrames[0].frameIndex,
-        timestampMs: startMs,
-        caption: `Contact sheet (${sampledFrames.length} frames, ${startMs}ms–${endMs}ms)`
-      }
+      contactSheet: cachedSheetPreview.value
+    })
+    return
+  }
+
+  buildingSheet.value = true
+  try {
+    const built = await buildContactSheet()
+    if (!built) return
+    emit('commit', {
+      keyframes: pinnedList.value,
+      note: clipNote.value,
+      contactSheet: built
     })
   } catch (error) {
     notifyError({ title: "Couldn't build motion contact sheet", error })
@@ -822,6 +932,7 @@ watch(
     exportMode.value = (props.clip?.frames.length ?? 0) >= 4 ? 'contact-sheet' : 'keyframes'
     sheetDensity.value = (props.clip?.frames.length ?? 0) > 20 ? 12 : 9
     buildingSheet.value = false
+    invalidateSheetPreview()
     frameNoteInput.value = ''
     clipNote.value = ''
     pinnedMap.value = new Map()
@@ -836,6 +947,10 @@ watch(
   },
   { immediate: true }
 )
+
+watch([rangeStart, rangeEnd, sheetDensity, exportMode, pinnedMap], () => {
+  invalidateSheetPreview()
+})
 
 watch(currentIndex, (idx) => {
   frameNoteInput.value = pinnedMap.value.get(idx) ?? ''
