@@ -362,6 +362,10 @@ export function useChatSend() {
         // found the session gone (Cursor checks its store).
         if (resumeSessionId && !confirmsResume && !reportsSessionOnStart) {
           resumed = !(await window.api.claudeStreamLostResume(convId))
+        } else if (isHttpAgenticBrand(agent.brand)) {
+          // An HTTP session rebuilds its history from the stored chat (from the
+          // latest checkpoint on) unless that read failed (spec-chat-compaction CC6).
+          resumed = !(await window.api.claudeStreamLostResume(convId))
         }
 
         // Capture which brand/agent actually started this stream — unconditionally,

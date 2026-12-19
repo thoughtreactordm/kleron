@@ -4,6 +4,7 @@
 // answers, so the action always gives the user something to edit.
 
 import { normalizeWikiKey } from './wiki'
+import { clipTranscriptText } from './chatTranscript'
 import type { ChatMessagePart, ChatMessageRole } from './chat'
 
 /** What `chat:distillToWiki` takes. */
@@ -72,10 +73,10 @@ export function distillTranscript(messages: readonly DistillMessage[]): string {
       if (summary) lines.push(`[Earlier context was compacted. Its summary:]\n${summary}`)
       continue
     }
-    const text = m.content.trim()
-    if (!text) continue
-    const clipped = text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)}…` : text
-    lines.push(`${m.role === 'user' ? 'User' : 'Agent'}: ${clipped}`)
+    if (!m.content.trim()) continue
+    lines.push(
+      `${m.role === 'user' ? 'User' : 'Agent'}: ${clipTranscriptText(m.content, MESSAGE_CHARS)}`
+    )
   }
   // Keep the newest lines that fit.
   const kept: string[] = []

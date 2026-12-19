@@ -39,6 +39,12 @@ export interface ChatMessage {
   images?: ToolResultImage[]
 }
 
+/**
+ * Opens the user turn the loop feeds tool-result images back in, so a later
+ * capture (or compaction) can find and supersede it.
+ */
+export const TOOL_IMAGES_PREFIX = '[Image output from'
+
 /** OpenAI `tools[]` function descriptor — populated by the catalog (cards 3/5). */
 export interface ToolDefinition {
   type: 'function'

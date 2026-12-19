@@ -915,6 +915,15 @@ export interface IpcInvokeMap {
    * conversation, so it takes no project path.
    */
   'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
+  /**
+   * Edit an HTTP/Ollama checkpoint's summary (spec-chat-compaction CC6, §3.4):
+   * stored, and swapped into the chat's live session when it stands on it.
+   */
+  'chat:updateCompactionCheckpoint': (payload: {
+    conversationId: string
+    checkpointId: string
+    summary: string
+  }) => { ok: boolean; error?: string }
   'chat:distillToWiki': (input: ChatDistillInput) => ChatDistillDraft
   // speech
   'speech:synthesize': (payload: {

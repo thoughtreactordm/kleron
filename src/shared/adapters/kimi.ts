@@ -17,6 +17,7 @@ export const KIMI_ADAPTER: KleronAgentAdapter = {
     mcp: 'none',
     planFlow: 'none', // becomes 'emulated' when the tool loop resolves native tools
     multiTurn: 'prompt-replay',
+    manualCompact: 'kleron',
     // Same in-process loop and permission card as Ollama: Default (prompt) ⇄
     // Auto (silent); 'plan' joins when the probe finds native tools.
     permissionModes: ['default', 'auto'],

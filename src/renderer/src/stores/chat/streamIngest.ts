@@ -513,7 +513,11 @@ export function createStreamIngest(c: StreamIngestContext) {
       ...(event.compactionPreTokens != null && { preTokens: event.compactionPreTokens }),
       ...(event.compactionPostTokens != null && { postTokens: event.compactionPostTokens }),
       ...(event.compactionSummary && { summary: event.compactionSummary }),
-      ...(event.compactionCheckpointId && { checkpointId: event.compactionCheckpointId })
+      // Only Kleron's own compactor stores checkpoints, and their summaries are editable (CC6).
+      ...(event.compactionCheckpointId && {
+        checkpointId: event.compactionCheckpointId,
+        editable: true
+      })
     }
     const msg: ChatMessage = markRaw({
       id,
