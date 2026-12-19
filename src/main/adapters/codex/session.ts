@@ -98,9 +98,15 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
       : undefined
   }
 
+  /** Whether the next turn runs sandboxed. Exec follows the setting alone; App Server also reads the mode. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the App Server override reads the entry
+  protected wantsSandbox(_entry: CodexSessionEntry): boolean {
+    return settingsService.get('chat.codexSandbox') === true
+  }
+
   /** Snapshot the git command keys and hooks a sandboxed turn could plant. */
   protected async beforeSpawn(entry: CodexSessionEntry): Promise<void> {
-    entry.sandboxed = settingsService.get('chat.codexSandbox') === true
+    entry.sandboxed = this.wantsSandbox(entry)
     entry.gitGuard = undefined
     const dirs = entry.sandboxed ? codexWritableGitDirs(entry.cwd) : null
     if (!dirs) return

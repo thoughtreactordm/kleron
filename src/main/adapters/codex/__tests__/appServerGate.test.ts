@@ -11,7 +11,12 @@ vi.mock('../telemetry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../telemetry')>()),
   discoverModels: async () => [{ model: 'gpt-5.5', efforts: ['high'] }]
 }))
-const h = vi.hoisted(() => ({ spawn: vi.fn(), verify: vi.fn(), close: vi.fn() }))
+const h = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  verify: vi.fn(),
+  close: vi.fn(),
+  settings: {} as Record<string, unknown>
+}))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   spawn: h.spawn
@@ -20,7 +25,9 @@ vi.mock('../hookTrust', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../hookTrust')>()),
   verifyGateScript: h.verify
 }))
-vi.mock('../../../services/SettingsService', () => ({ settingsService: { get: () => true } }))
+vi.mock('../../../services/SettingsService', () => ({
+  settingsService: { get: (key: string) => (key in h.settings ? h.settings[key] : true) }
+}))
 vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/StreamParserService', () => ({
   streamParserService: { attach: vi.fn(), detach: vi.fn() }
@@ -96,6 +103,50 @@ beforeEach(() => {
   h.spawn.mockReset()
   h.verify.mockReset()
   h.close.mockReset()
+  h.settings = {}
+})
+
+it('runs Default-mode turns sandboxed even with the sandbox setting off', async () => {
+  h.settings = { 'chat.codexSandbox': false }
+  const session = new CodexAppServerSession()
+  const server = fake()
+  h.spawn.mockReturnValueOnce(server.child)
+  const started = session.start({ conversationId: 's', cwd: '/w', projectRoot: '/w' })
+  await vi.waitFor(() => expect(server.sent).toHaveLength(1))
+  expect(h.spawn.mock.calls[0][1]).toContain('sandbox_mode="danger-full-access"')
+  reply(server, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(server.sent[2]).toMatchObject({ method: 'thread/start' }))
+  reply(server, 2, { thread: { id: 't' } })
+  await started
+  session.setPermissionMode('s', 'default')
+  expect(session.sendUser('s', 'hi')).toBe(true)
+  await vi.waitFor(() => expect(server.sent.at(-1)).toMatchObject({ method: 'turn/start' }))
+  expect(server.sent.at(-1)!.params).toMatchObject({
+    approvalPolicy: 'on-request',
+    sandboxPolicy: { type: 'workspaceWrite', networkAccess: false }
+  })
+  session.stop('s')
+})
+
+it('runs Auto turns with full access when the sandbox setting is off', async () => {
+  h.settings = { 'chat.codexSandbox': false }
+  const session = new CodexAppServerSession()
+  const server = fake()
+  h.spawn.mockReturnValueOnce(server.child)
+  const started = session.start({ conversationId: 'a', cwd: '/w', projectRoot: '/w' })
+  await vi.waitFor(() => expect(server.sent).toHaveLength(1))
+  reply(server, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(server.sent[2]).toMatchObject({ method: 'thread/start' }))
+  reply(server, 2, { thread: { id: 't' } })
+  await started
+  session.setPermissionMode('a', 'bypassPermissions')
+  expect(session.sendUser('a', 'hi')).toBe(true)
+  await vi.waitFor(() => expect(server.sent.at(-1)).toMatchObject({ method: 'turn/start' }))
+  expect(server.sent.at(-1)!.params).toMatchObject({
+    approvalPolicy: 'never',
+    sandboxPolicy: { type: 'dangerFullAccess' }
+  })
+  session.stop('a')
 })
 
 it('trusts only the vetted gate hook, without the exec bypass flag, before any thread starts', async () => {

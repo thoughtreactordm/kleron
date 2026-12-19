@@ -14,7 +14,12 @@ import { settingsService } from '../../services/SettingsService'
 import { AppServerRpc } from './appServerRpc'
 import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
 import { codexHookOverride } from '@shared/adapters/codex'
-import { CodexExecSession, codexChatSandboxArgs, type CodexSessionEntry } from './session'
+import {
+  CodexExecSession,
+  codexChatSandboxArgs,
+  codexGitWritableRoots,
+  type CodexSessionEntry
+} from './session'
 
 type Turn = {
   compacted?: boolean
@@ -327,6 +332,14 @@ export class CodexAppServerSession extends CodexExecSession {
       const result = await entry.rpc!.request('turn/start', {
         threadId: entry.resumeId,
         approvalPolicy: turn.interactive ? 'on-request' : 'never',
+        // Per turn: Default mode is only truthful inside the sandbox (`wantsSandbox`).
+        sandboxPolicy: entry.sandboxed
+          ? {
+              type: 'workspaceWrite',
+              writableRoots: codexGitWritableRoots(entry.cwd),
+              networkAccess: false
+            }
+          : { type: 'dangerFullAccess' },
         cwd: entry.cwd,
         model: entry.model,
         effort: entry.effort,
@@ -360,6 +373,14 @@ export class CodexAppServerSession extends CodexExecSession {
       // Dispatch may have reached the server. Close through the uncertain outcome path.
       if (!entry.dead) this.stop(entry.conversationId)
     }
+  }
+
+  /**
+   * Default mode asks before Codex leaves its sandbox, so it always runs
+   * sandboxed: with full access, `on-request` never asks. Auto follows the setting.
+   */
+  protected override wantsSandbox(entry: Entry): boolean {
+    return entry.permissionMode === 'default' || super.wantsSandbox(entry)
   }
 
   pendingPermission(id: string): StreamEvent | undefined {

@@ -4,6 +4,7 @@ import {
   type KleronMcpEndpoint,
   type ShellHookInvocation
 } from './types'
+import { codexTransport } from '../agentImages'
 
 /**
  * Codex (OpenAI) — first non-Claude brand with full parity. No native
@@ -26,7 +27,9 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     mcp: 'streamable-http',
     planFlow: 'emulated',
     multiTurn: 'resume-exec',
-    permissionModes: ['auto', 'plan'],
+    // App Server answers native approvals, so Default (ask before leaving the sandbox) is real there.
+    permissionModes:
+      codexTransport() === 'app-server' ? ['default', 'auto', 'plan'] : ['auto', 'plan'],
     taskSource: 'todo-list',
     usesMarkerFallback: false,
     // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
