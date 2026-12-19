@@ -773,7 +773,7 @@ import {
   usesStreamSession,
   supportsInlineImages
 } from '@renderer/composables/useAgentConfig'
-import { useChatSend } from '@renderer/composables/useChatSend'
+import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
 import {
@@ -1321,6 +1321,20 @@ const {
       ...(command.hint ? { argumentHint: command.hint } : {}),
       source: 'agent'
     }))
+  ),
+  // Handled in onSubmit. Only where this chat's agent can compact on request.
+  builtinCommands: computed(() =>
+    effectiveConvId.value &&
+    !compactUnsupportedReason(chatStore.agentConfigFor(effectiveConvId.value))
+      ? [
+          {
+            name: 'compact',
+            description: "Summarize older turns to free up the agent's context",
+            argumentHint: '[focus]',
+            source: 'kleron'
+          }
+        ]
+      : []
   )
 })
 
