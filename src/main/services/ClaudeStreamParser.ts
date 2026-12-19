@@ -747,9 +747,54 @@ export class ClaudeStreamParser {
         return this.tasks.onTaskUpdated(obj)
       case 'task_notification':
         return this.tasks.onTaskNotification(obj)
+      case 'status':
+        return this.onStatus(obj)
+      case 'compact_boundary':
+        return this.onCompactBoundary(obj)
       default:
         return []
     }
+  }
+
+  /**
+   * `system/status`: `status: 'compacting'` opens a compaction. It closes with
+   * `status: null` plus `compact_result`; on success the `compact_boundary`
+   * that follows reports the numbers, so only a failure is emitted here.
+   * (Wire shape captured from Claude Code 2.1.352, spec-chat-compaction §4.)
+   */
+  private onStatus(obj: Record<string, unknown>): StreamEvent[] {
+    if (obj.status === 'compacting') {
+      return [
+        this.makeEvent('agent:compaction', 'Compacting context…', { compactionPhase: 'started' })
+      ]
+    }
+    const result = obj.compact_result
+    if (typeof result !== 'string' || result === 'success') return []
+    // Not seen live: a failed compaction's field names are a best guess.
+    const error =
+      typeof obj.compact_error === 'string' && obj.compact_error ? obj.compact_error : result
+    return [
+      this.makeEvent('agent:compaction', `Context compaction failed: ${error}`, {
+        compactionPhase: 'failed',
+        compactionError: error
+      })
+    ]
+  }
+
+  /** `system/compact_boundary`: a compaction finished, with its token counts. */
+  private onCompactBoundary(obj: Record<string, unknown>): StreamEvent[] {
+    const meta = (obj.compact_metadata ?? {}) as Record<string, unknown>
+    const trigger = meta.trigger === 'manual' ? 'manual' : 'auto'
+    const preTokens = this.numberField(meta, ['pre_tokens'])
+    const postTokens = this.numberField(meta, ['post_tokens'])
+    return [
+      this.makeEvent('agent:compaction', `Context compacted (${trigger})`, {
+        compactionPhase: 'completed',
+        compactionTrigger: trigger,
+        ...(preTokens != null && { compactionPreTokens: preTokens }),
+        ...(postTokens != null && { compactionPostTokens: postTokens })
+      })
+    ]
   }
 
   /** `system/init`: a new turn (and, the first time, the session) starts. */

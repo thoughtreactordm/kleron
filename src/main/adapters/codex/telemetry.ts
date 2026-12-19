@@ -101,7 +101,12 @@ function counters(value: unknown): Counts | undefined {
 export class CodexUsage {
   private previous?: Counts
   private baseline?: Counts
+  private context?: number
   constructor(private resumed: boolean) {}
+  /** The context size at the last model request: a compaction's `preTokens`. */
+  get contextTokens(): number | undefined {
+    return this.context
+  }
   begin(): void {
     this.baseline = this.previous
   }
@@ -111,6 +116,7 @@ export class CodexUsage {
       last = counters(usage.last)
     if (!total || !last) return
     this.previous = total
+    this.context = last.totalTokens
     const base = this.baseline
     const delta = (key: 'inputTokens' | 'outputTokens' | 'cacheReadTokens'): number | undefined =>
       base ? Math.max(0, total[key] - base[key]) : this.resumed ? undefined : total[key]

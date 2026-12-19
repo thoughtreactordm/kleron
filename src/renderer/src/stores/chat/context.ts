@@ -3,6 +3,7 @@
 
 import type { ChatMessage } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
+import type { Conversation } from '@shared/chatDb'
 import type { ConversationState, SessionEndReason } from './types'
 import type { createChatState } from './state'
 import type { createComposer } from './composer'
@@ -33,6 +34,8 @@ export interface LateBound {
     model?: string,
     brand?: AgentBrand
   ): string
+  /** Drop this bubble at completion if it shows nothing (a `/compact` turn). */
+  markCommandBubble(messageId: string): void
   completeAgentMessage(
     terminalId: string,
     sessionEnd?: boolean,
@@ -44,6 +47,7 @@ export interface LateBound {
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   loadConversations(): Promise<void>
+  hydrateConversation(conversationId: string, restored?: Conversation): Promise<void>
 }
 
 export type ChatStateApi = ReturnType<typeof createChatState>

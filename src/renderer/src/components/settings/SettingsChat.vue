@@ -9,7 +9,11 @@
           'chat.permissionMode',
           'chat.autoTitleRemote',
           'chat.hud.providerUsage',
-          'chat.hud.bottomBarUsage'
+          'chat.hud.bottomBarUsage',
+          'chat.compaction.driftWarningCount',
+          'chat.compaction.httpEnabled',
+          'chat.compaction.httpTriggerRatio',
+          'chat.compaction.httpKeepToolTurns'
         )
       "
     >
@@ -90,6 +94,36 @@
         >
           <USwitch v-model="chatHudBottomBarUsage" />
         </UFormField>
+        <UFormField
+          v-show="vis('chat.compaction.driftWarningCount')"
+          :label="label('chat.compaction.driftWarningCount')"
+          :description="desc('chat.compaction.driftWarningCount')"
+        >
+          <SettingControl setting-key="chat.compaction.driftWarningCount" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.compaction.httpEnabled')"
+          :label="label('chat.compaction.httpEnabled')"
+          :description="desc('chat.compaction.httpEnabled')"
+        >
+          <USwitch v-model="chatCompactionHttpEnabled" />
+        </UFormField>
+        <template v-if="chatCompactionHttpEnabled">
+          <UFormField
+            v-show="vis('chat.compaction.httpTriggerRatio')"
+            :label="label('chat.compaction.httpTriggerRatio')"
+            :description="desc('chat.compaction.httpTriggerRatio')"
+          >
+            <SettingControl setting-key="chat.compaction.httpTriggerRatio" />
+          </UFormField>
+          <UFormField
+            v-show="vis('chat.compaction.httpKeepToolTurns')"
+            :label="label('chat.compaction.httpKeepToolTurns')"
+            :description="desc('chat.compaction.httpKeepToolTurns')"
+          >
+            <SettingControl setting-key="chat.compaction.httpKeepToolTurns" />
+          </UFormField>
+        </template>
       </div>
     </div>
 
@@ -450,6 +484,7 @@ const lastComposerEffort = computed({
 const chatAutoTitleRemote = settingModel('chat.autoTitleRemote')
 const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
 const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')
+const chatCompactionHttpEnabled = settingModel('chat.compaction.httpEnabled')
 const chatWarnOnAgentSwitch = settingModel('chat.warnOnAgentSwitch')
 
 const permissionModeItems = [

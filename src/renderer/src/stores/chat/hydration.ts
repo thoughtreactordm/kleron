@@ -4,8 +4,10 @@ import { dockviewApi } from '../dockviewApi'
 import { parsePanelId } from '@shared/panelId'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useUsageStore } from '@renderer/stores/usage'
 import { markRaw, ref, toRaw, watch } from 'vue'
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
+import type { CompactionDividerPart } from '@shared/chat'
 import { isExecutorSessionId } from '@shared/executors'
 import { CHAT_MESSAGES_PAGE_SIZE, type Conversation, type CreateMessageInput } from '@shared/chatDb'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
@@ -269,6 +271,31 @@ export function createHydration(c: HydrationContext) {
     state.hasMoreOlder = page.hasMore
   }
 
+  /**
+   * Hand the HUD a hydrated chat's compaction count, and when its newest loaded
+   * divider says, when the last one happened (spec-chat-compaction CC3).
+   */
+  function seedCompaction(convId: string, count: number, messages: ChatMessage[]): void {
+    let last: Parameters<ReturnType<typeof useUsageStore>['seedCompaction']>[2]
+    for (let i = messages.length - 1; i >= 0 && !last; i--) {
+      const m = messages[i]
+      const part = m.role === 'system' ? m.parts?.find(isDivider) : undefined
+      if (part) {
+        last = {
+          at: Date.parse(m.timestamp),
+          trigger: part.trigger,
+          preTokens: part.preTokens,
+          postTokens: part.postTokens
+        }
+      }
+    }
+    useUsageStore().seedCompaction(convId, count, last)
+  }
+
+  function isDivider(p: ChatMessagePart): p is CompactionDividerPart {
+    return p.type === 'compaction-divider'
+  }
+
   // Boot, panel mount and an explicit switch can all request the same tail.
   // Keep the pending read on its own state so closing a space drops it too.
   function hydrateConversation(conversationId: string, restored?: Conversation): Promise<void> {
@@ -304,6 +331,7 @@ export function createHydration(c: HydrationContext) {
       state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
       state.hasMoreOlder = page.hasMore
       state.loadingOlder = false
+      seedCompaction(conversationId, conv?.compactionCount ?? 0, state.messages)
       // Restore the pinned working directory (WS19-14). Legacy rows persist null —
       // the composer then falls back to the live default via cwdFor().
       state.cwd = conv?.cwd ?? null

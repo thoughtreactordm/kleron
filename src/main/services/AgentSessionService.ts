@@ -31,7 +31,10 @@ import { agyAcpChat } from '../adapters/antigravity/agySession'
 import { kiroAcpSession } from '../adapters/kiro/session'
 import { museAcpSession } from '../adapters/muse/session'
 import type { AgentBrand } from '../../shared/adapters/types'
-import { isHttpAgenticBrand } from '../../shared/adapters'
+import { isHttpAgenticBrand, manualCompactOf } from '../../shared/adapters'
+import type { ChatCompactResult } from '@shared/chat'
+import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
@@ -86,6 +89,11 @@ interface AgentSessionImpl {
   lostResume?(conversationId: string): boolean
   /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
   steer?(conversationId: string, text: string, rejected?: () => void): boolean
+  /**
+   * Start a compaction turn (`manualCompact: 'native'` or `'kleron'`): false
+   * while the session is busy, a reason when it refuses for another one.
+   */
+  compact?(conversationId: string, focus?: string): boolean | string
   stopAll(): void
 }
 
@@ -258,6 +266,50 @@ export class AgentSessionService {
 
   steer(conversationId: string, text: string, rejected?: () => void): boolean {
     return this.resolve(conversationId)?.steer?.(conversationId, text, rejected) ?? false
+  }
+
+  /**
+   * Compact a live session's context now (spec-chat-compaction CC4): a
+   * `'slash'` brand takes `/compact [focus]` as its next turn, Codex App
+   * Server a `thread/compact/start`, and an HTTP brand folds its older turns
+   * into a checkpoint (Kleron's own compactor). The compaction then streams through the
+   * session's usual events, so the chat shows it like any other turn.
+   */
+  compact(conversationId: string, focus?: string): ChatCompactResult {
+    const brand = this.brandOf.get(conversationId)
+    const how = manualCompactOf(brand)
+    const topic = focus?.trim()
+    let error: string | undefined
+    if (!brand || !this.isAlive(conversationId)) {
+      error = 'This chat has no live agent session to compact.'
+    } else if (!how) {
+      error = `${AGENT_BRAND_LABELS[brand] ?? brand} can't compact its context on request.`
+    } else {
+      const sent =
+        how === 'slash'
+          ? this.sendUser(conversationId, topic ? `/compact ${topic}` : '/compact')
+          : (this.resolve(conversationId)?.compact?.(
+              conversationId,
+              ...(how === 'kleron' && topic ? [topic] : [])
+            ) ?? false)
+      if (typeof sent === 'string') error = sent
+      else if (!sent) error = 'The agent is still busy with a turn.'
+    }
+    getDiagnosticsLog().record({
+      src: 'main',
+      level: error ? 'warn' : 'info',
+      tag: 'compaction',
+      msg: error ? 'manual context compaction refused' : 'manual context compaction requested',
+      data: {
+        conversationId,
+        brand: brand ?? null,
+        stage: 'requested',
+        trigger: 'manual',
+        focus: !!topic,
+        ...(error && { error })
+      }
+    })
+    return error ? { ok: false, error } : { ok: true }
   }
 
   /** The brand, model and FAFO mode a conversation's session was started with, if any. */

@@ -15,6 +15,7 @@ export const OLLAMA_ADAPTER: KleronAgentAdapter = {
     mcp: 'none',
     planFlow: 'none', // becomes 'emulated' when the Ollama tool loop lands
     multiTurn: 'prompt-replay',
+    manualCompact: 'kleron',
     // The in-process loop gates writes through the same permission card as the
     // CLI brands, so expose the selector: Default (prompt) ⇄ Auto (silent). 'plan'
     // joins once capability detection (WS2-7) flips planFlow to 'emulated' and

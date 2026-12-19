@@ -20,6 +20,12 @@ export interface UseChatTypeaheadsOptions {
   familiars?: ComputedRef<SquadRosterEntry[]>
   /** Agent-advertised commands for the active conversation (agent:commands), as menu rows. */
   agentCommands?: ComputedRef<SlashCommand[]>
+  /**
+   * Commands Kleron runs itself instead of sending them to the agent
+   * (`/compact`). Listed first, so an agent's command of the same name doesn't
+   * replace the row.
+   */
+  builtinCommands?: ComputedRef<SlashCommand[]>
 }
 
 export interface UseChatTypeaheadsReturn {
@@ -52,7 +58,7 @@ export interface UseChatTypeaheadsReturn {
  * behavior — filtering, selection text rewrite, Escape handling — is identical.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
-  const { input, projectFiles, familiars, agentCommands } = options
+  const { input, projectFiles, familiars, agentCommands, builtinCommands } = options
   const chatStore = useChatStore()
 
   function resolveDisplayContent(text: string): string | undefined {
@@ -66,7 +72,11 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     input,
     trigger: '/',
     items: computed(() => {
-      const allCommands = [...chatStore.slashCommands, ...(agentCommands?.value ?? [])]
+      const allCommands = [
+        ...(builtinCommands?.value ?? []),
+        ...chatStore.slashCommands,
+        ...(agentCommands?.value ?? [])
+      ]
       const seenNames = new Set<string>()
       return allCommands.filter((cmd) => {
         const lowerName = cmd.name.toLowerCase()

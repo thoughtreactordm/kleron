@@ -138,6 +138,15 @@ function summarizePartText(part: ChatMessagePart): string | null {
       return `[reaction: ${part.reaction}]`
     case 'squad-ask-answer':
       return `[squad answer (${part.action}): ${clipInline(sanitizeText(part.context), MAX_PART_PREVIEW_CHARS)}]`
+    case 'compaction-divider': {
+      const tokens =
+        part.preTokens != null && part.postTokens != null
+          ? ` ${part.preTokens} → ${part.postTokens} tokens`
+          : ''
+      return `[context compacted (${part.trigger})${tokens}]`
+    }
+    case 'handoff-link':
+      return `[continued ${part.direction === 'from' ? 'from' : 'in'}: ${part.conversationTitle}]`
     case 'tool-use':
     case 'tool-result':
       return null

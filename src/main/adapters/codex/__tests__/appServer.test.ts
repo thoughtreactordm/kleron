@@ -23,7 +23,8 @@ vi.mock('child_process', async (importOriginal) => ({
 vi.mock('../../../services/SettingsService', () => ({ settingsService: { get: () => true } }))
 vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/StreamParserService', () => ({
-  streamParserService: { attach: vi.fn(), detach: vi.fn() }
+  streamParserService: { attach: vi.fn(), detach: vi.fn() },
+  recordCompaction: vi.fn()
 }))
 import { kleronMcpInteractionBroker as broker } from '../../../services/KleronMcpInteractionBroker'
 vi.mock('../../../services/delegate/shellGate', () => ({}))
@@ -367,7 +368,13 @@ it('reconciles scoped output and settles only after a concurrent steer and inter
       contextLimit: 100
     })
   )
-  expect(events.filter((e) => e.contextCompacted)).toHaveLength(1)
+  // thread/compacted and the item both report it: one compaction, closed by the usage after it.
+  const compactions = events.filter((e) => e.type === 'agent:compaction')
+  expect(compactions).toMatchObject([
+    { compactionPhase: 'started' },
+    { compactionPhase: 'completed', compactionTrigger: 'auto', compactionPostTokens: 40 }
+  ])
+  expect(events.indexOf(compactions[1])).toBe(events.length - 2)
   const rejected = vi.fn()
   expect(session.steer('c', 'redirect', rejected)).toBe(true)
   session.interrupt('c')
@@ -598,5 +605,62 @@ it('revises an advisory plan and snapshots the approval mode on execution', asyn
     params: { threadId: 't', turnId: 'b', itemId: 'file' }
   })
   await vi.waitFor(() => expect(sent[5]).toEqual({ id: 'write', result: { decision: 'decline' } }))
+  session.stopAll()
+})
+
+it('runs a manual compaction as a server-started turn and frees the session after it', async () => {
+  const session = new CodexAppServerSession()
+  const events: Array<{ type: string; message?: string }> = []
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') events.push(...(args[0] as typeof events))
+  })
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({
+    conversationId: 'compact',
+    cwd: '/workspace',
+    resumeSessionId: 'th'
+  })
+  async function reply(id: number, method: string, result: unknown, after = ''): Promise<void> {
+    await vi.waitFor(() => expect(sent.find((x) => x.id === id)).toMatchObject({ method }))
+    child.stdout.push(JSON.stringify({ id, result }) + '\n' + after)
+  }
+  const notify = (method: string, params: Record<string, unknown>): string =>
+    JSON.stringify({ method, params: { threadId: 'th', ...params } }) + '\n'
+  await reply(1, 'initialize', { userAgent: 'fake' })
+  const history = { thread: { id: 'th', turns: [] } }
+  await reply(2, 'thread/read', history)
+  await reply(3, 'thread/resume', history)
+  await pending
+
+  // `turn/started` after the response: adopted from the notification.
+  expect(session.compact('compact')).toBe(true)
+  expect(session.sendUser('compact', 'while compacting')).toBe(false)
+  await reply(4, 'thread/compact/start', {})
+  expect(sent.at(-1)).toMatchObject({ params: { threadId: 'th' } })
+  child.stdout.push(notify('turn/started', { turn: { id: 'c1' } }))
+  child.stdout.push(
+    notify('item/completed', { turnId: 'c1', item: { id: 'i1', type: 'contextCompaction' } })
+  )
+  child.stdout.push(notify('turn/completed', { turn: { id: 'c1', status: 'completed' } }))
+  await vi.waitFor(() => expect(session.sendUser('compact', 'after')).toBe(true))
+  // No usage update followed, so the turn's end closes it without postTokens.
+  expect(events.filter((e) => e.type === 'agent:compaction')).toMatchObject([
+    { compactionPhase: 'started' },
+    { compactionPhase: 'completed', compactionTrigger: 'manual' }
+  ])
+  await reply(5, 'turn/start', { turn: { id: 't2' } })
+  child.stdout.push(notify('turn/completed', { turn: { id: 't2', status: 'completed' } }))
+
+  // `turn/started` sharing the response's read: found in the early queue.
+  await vi.waitFor(() => expect(session.compact('compact')).toBe(true))
+  await vi.waitFor(() =>
+    expect(sent.find((x) => x.id === 6)).toMatchObject({ method: 'thread/compact/start' })
+  )
+  child.stdout.push(
+    notify('turn/started', { turn: { id: 'c2' } }) + JSON.stringify({ id: 6, result: {} }) + '\n'
+  )
+  child.stdout.push(notify('turn/completed', { turn: { id: 'c2', status: 'completed' } }))
+  await vi.waitFor(() => expect(session.compact('compact')).toBe(true))
   session.stopAll()
 })

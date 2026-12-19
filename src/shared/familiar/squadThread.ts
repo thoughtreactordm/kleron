@@ -8,6 +8,7 @@
 // budget, and job lines keep their links (R25).
 
 import type { ReasoningEffort } from '../modelCapabilities'
+import { estimateTokens, formatTranscript } from '../chatTranscript'
 import type { FamiliarId, Job, JobState, SquadAsk, SquadBrief, SquadFamiliarRef } from './squad'
 
 /** A Familiar as the Hub's threads need it. */
@@ -328,10 +329,7 @@ export function isJobLineMessage(m: ThreadMessageLike): boolean {
   return m.role === 'system' && !!m.parts?.some((p) => p.type === 'squad-job-line')
 }
 
-/** A rough token count: about four characters a token. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4)
-}
+export { estimateTokens }
 
 /**
  * The messages to fold into a summary once a thread's talk is past `budget`
@@ -366,18 +364,10 @@ export function compactionTranscript(
   fold: readonly ThreadMessageLike[],
   familiarName: string
 ): string {
-  return fold
-    .filter((m) => m.content.trim())
-    .map((m) => {
-      const who = m.role === 'user' ? 'Owner' : familiarName
-      const text = m.content.trim()
-      const clipped =
-        text.length > TRANSCRIPT_MESSAGE_CHARS
-          ? `${text.slice(0, TRANSCRIPT_MESSAGE_CHARS)}…`
-          : text
-      return `${who}: ${clipped}`
-    })
-    .join('\n\n')
+  return formatTranscript(fold, {
+    speaker: (m) => (m.role === 'user' ? 'Owner' : familiarName),
+    maxChars: TRANSCRIPT_MESSAGE_CHARS
+  })
 }
 
 /** The heading a compaction summary starts with, so the next compaction folds it in too. */

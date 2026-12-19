@@ -51,6 +51,8 @@ import type {
   DiagnosisWorkspaceRemoveInput
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
+import type { ChatCompactResult } from '../chat'
+import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
 import type {
   ChatCreateTarget,
   ChatGroup,
@@ -865,6 +867,8 @@ export interface IpcInvokeMap {
     conversationId: string
     groupId: string | null
   }) => void | null
+  /** Count one compaction on the chat; returns the new total, null when its space is gone (spec-chat-compaction CC3). */
+  'chat:recordCompaction': (conversationId: string) => number | null
 
   'claudeStream:start': (opts: {
     conversationId: string
@@ -905,6 +909,22 @@ export interface IpcInvokeMap {
   } | null
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
+  /**
+   * Compact a chat's live agent session now, with an optional focus for the
+   * summary (spec-chat-compaction CC4, §3.4). Sessions are keyed by
+   * conversation, so it takes no project path.
+   */
+  'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
+  /**
+   * Edit an HTTP/Ollama checkpoint's summary (spec-chat-compaction CC6, §3.4):
+   * stored, and swapped into the chat's live session when it stands on it.
+   */
+  'chat:updateCompactionCheckpoint': (payload: {
+    conversationId: string
+    checkpointId: string
+    summary: string
+  }) => { ok: boolean; error?: string }
+  'chat:distillToWiki': (input: ChatDistillInput) => ChatDistillDraft
   // speech
   'speech:synthesize': (payload: {
     id: string

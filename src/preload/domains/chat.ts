@@ -1,6 +1,7 @@
 import { invokeIpc, onIpc } from '../ipc'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { ChatDistillInput } from '@shared/chatDistill'
 import type {
   ChatCreateTarget,
   ChatMessagesPage,
@@ -95,6 +96,8 @@ export const chatApi = {
   chatDeleteGroup: (id: string, scope?: ChatScope) => invokeIpc('chat:deleteGroup', id, scope),
   chatSetConversationGroup: (conversationId: string, groupId: string | null) =>
     invokeIpc('chat:setConversationGroup', { conversationId, groupId }),
+  chatRecordCompaction: (conversationId: string) =>
+    invokeIpc('chat:recordCompaction', conversationId),
   onChatGroupsChanged: (callback: () => void): (() => void) =>
     onIpc('chat:groups-changed', callback),
 
@@ -130,6 +133,11 @@ export const chatApi = {
     invokeIpc('claudeStream:lostResume', conversationId),
   claudeStreamGetActiveTurn: (conversationId: string): Promise<ActiveTurnSnapshot | null> =>
     invokeIpc('claudeStream:getActiveTurn', conversationId),
+  chatCompact: (conversationId: string, focus?: string) =>
+    invokeIpc('chat:compact', { conversationId, focus }),
+  chatUpdateCompactionCheckpoint: (conversationId: string, checkpointId: string, summary: string) =>
+    invokeIpc('chat:updateCompactionCheckpoint', { conversationId, checkpointId, summary }),
+  chatDistillToWiki: (input: ChatDistillInput) => invokeIpc('chat:distillToWiki', input),
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void
   ): (() => void) => onIpc('stream:idle-end', callback)

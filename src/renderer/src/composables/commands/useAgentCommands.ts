@@ -19,6 +19,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
 import { useChatSpinOff } from '../useChatSpinOff'
+import { useChatSend } from '../useChatSend'
+import { useChatDistill } from '../useChatDistill'
 import { atHub } from '../hubState'
 import type { ChatGroup } from '@shared/chatDb'
 
@@ -48,6 +50,8 @@ export function useAgentCommands(): void {
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
   const spinOff = useChatSpinOff()
+  const { compactConversation } = useChatSend()
+  const { distillToWiki } = useChatDistill()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
   // panel is active we do not silently act on the last-focused conversation —
@@ -263,6 +267,32 @@ export function useAgentCommands(): void {
       icon: 'i-lucide-list-x',
       color: 'warning'
     })
+  })
+
+  // `/compact` with no focus; the composer takes `/compact <focus>` (spec-chat-compaction CC4).
+  registerAction('chat:compact-context', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({ title: 'Nothing to compact yet', icon: 'i-lucide-info' })
+      return
+    }
+    compactConversation(convId).catch((err) =>
+      notifyError({ title: "Couldn't compact context", error: err })
+    )
+  })
+
+  // Distill the active chat into a wiki doc, with a preview first (spec-chat-compaction CC8).
+  registerAction('chat:distill-to-wiki', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({ title: 'Nothing to distill yet', icon: 'i-lucide-info' })
+      return
+    }
+    distillToWiki({ conversationId: convId }).catch((err) =>
+      notifyError({ title: "Couldn't distill to Wiki", error: err })
+    )
   })
 
   registerAction('agents:toggle-codex-multiturn', () => {

@@ -25,7 +25,8 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false,
     sessionFork: true,
     sessionResume: true,
-    liveSteer: true
+    liveSteer: true,
+    manualCompact: 'slash'
   },
   mcpInjection: {
     kind: 'claude-mcp-config',

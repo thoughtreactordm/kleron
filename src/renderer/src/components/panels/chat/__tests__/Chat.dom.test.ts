@@ -1,8 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
+
+// Whether this chat's agent can compact on request: reactive, so the
+// typeahead's built-in `/compact` row follows it.
+const canCompact = ref(false)
+vi.mock('@renderer/composables/useChatSend', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/composables/useChatSend')>()),
+  compactUnsupportedReason: () => (canCompact.value ? null : 'unsupported')
+}))
 
 // The chat panel's own a11y surface (WS49-3/5): a named composer, named
 // buttons, a polite live region that speaks turn boundaries, and a slash-command
@@ -30,6 +39,7 @@ describe('Chat', () => {
     })
   })
   afterEach(() => {
+    canCompact.value = false
     wrapper?.unmount()
     document.body.innerHTML = ''
   })
@@ -106,18 +116,40 @@ describe('Chat', () => {
       )
 
     await type(composer, '/re')
+    // The built-in /clear matches too ("f-re-sh"), and built-ins come first.
     expect(items().map((b) => b.querySelector('.font-medium')?.textContent)).toEqual([
+      '/clear',
       '/review',
       '/release'
     ])
 
     // Arrow keys move the highlight; Enter picks it into the composer.
     press('ArrowDown', {}, composer)
+    press('ArrowDown', {}, composer)
     press('Enter', {}, composer)
     await settle()
     expect(composer.value).toBe('/release ')
     expect(items()).toHaveLength(0)
     expect(document.activeElement).toBe(composer)
+  })
+
+  it("lists /compact where the chat's agent can compact on request", async () => {
+    const composer = await mountChat()
+    canCompact.value = true
+    await type(composer, '/comp')
+    expect(document.body.textContent).toContain('/compact')
+    expect(document.body.textContent).toContain('[focus]')
+
+    canCompact.value = false
+    await type(composer, '/compa')
+    expect(document.body.textContent).not.toContain('/compact')
+  })
+
+  it('always lists /clear', async () => {
+    const composer = await mountChat()
+    await type(composer, '/cle')
+    expect(document.body.textContent).toContain('/clear')
+    expect(document.body.textContent).toContain('Start a fresh chat here')
   })
 
   it('closes the slash-command typeahead on Escape without leaving the composer', async () => {
