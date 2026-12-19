@@ -471,4 +471,52 @@ describe('MicroRecordingController', () => {
     })
     expect(events.cancelled).toEqual([{ sessionId: 'sess-1' }])
   })
+
+  it('allows starting viewport recording while view is transiently hidden (menu/palette closing)', async () => {
+    const { manager } = makeFakeManager()
+    let visible = false
+    manager.getActiveViewMetrics = () => ({
+      bounds: { x: 0, y: 0, width: 1000, height: 600 },
+      visible,
+      tabId: 'tab-1',
+      pageUrl: 'http://localhost:5173/dashboard'
+    })
+    let frameCount = 0
+    const captureFrame = vi.fn(async () => {
+      if (!visible) return null
+      frameCount += 1
+      return makeFakeImage(1000, 600, `vis${frameCount}`)
+    })
+
+    const controller = new MicroRecordingController({
+      manager,
+      sink,
+      tempBaseDir: tempDir,
+      now: () => fakeTime,
+      captureFrame,
+      getInsightsBridge: () => null
+    })
+
+    const started = await controller.startRecording('sess-1', {
+      scope: 'viewport',
+      fps: 10,
+      maxSeconds: 3
+    })
+    expect(started.scope).toBe('viewport')
+
+    // First tick runs while dropdown/palette is still closing (visible = false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frameCount).toBe(0)
+
+    // Overlay closes, view becomes visible again on next ticks
+    visible = true
+    fakeTime += 100
+    await vi.advanceTimersByTimeAsync(100)
+    fakeTime += 100
+    await vi.advanceTimersByTimeAsync(100)
+
+    const clip = await controller.stopRecording('sess-1', 'manual', false)
+    expect(clip).not.toBeNull()
+    expect(clip!.frames.length).toBeGreaterThanOrEqual(2)
+  })
 })

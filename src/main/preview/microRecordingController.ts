@@ -534,8 +534,8 @@ export class MicroRecordingController {
     }
 
     const metrics = this.manager.getActiveViewMetrics(sessionId)
-    if (!metrics || !metrics.visible || metrics.bounds.width <= 0 || metrics.bounds.height <= 0) {
-      throw new Error('Cannot start recording: Browser view is hidden or not ready.')
+    if (!metrics) {
+      throw new Error('Cannot start recording: Browser view is not ready.')
     }
 
     const fps = clampMicroRecordingFps(req.fps)
@@ -546,6 +546,9 @@ export class MicroRecordingController {
     let dipRect: Rectangle | undefined
 
     if (scope === 'region') {
+      if (metrics.bounds.width <= 0 || metrics.bounds.height <= 0) {
+        throw new Error('Cannot start recording: Browser view has no visible dimensions.')
+      }
       if (
         !req.cropRect ||
         !req.viewport ||
