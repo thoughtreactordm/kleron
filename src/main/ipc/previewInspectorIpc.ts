@@ -49,6 +49,13 @@ import {
   type ScreenshotResponse,
   type SessionNavigatedEvent
 } from '@shared/preview/types'
+import {
+  ANNOTATION_CHANNELS,
+  type CaptureTextSelectionResponse,
+  type ScrollToAnnotationRequest,
+  type SetAnnotateModeRequest,
+  type SyncAnnotationPinsRequest
+} from '@shared/preview/annotations'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import {
   evaluate as cdpEvaluate,
@@ -61,6 +68,7 @@ import {
 } from '../preview/cdp-wrappers'
 import { resolveEditableAncestor } from '../preview/resolve-editable-ancestor'
 import { PickerController, type PickerEventSink } from '../preview/picker'
+import { BrowserAnnotationController } from '../preview/annotationController'
 import { throttleProgress } from '../util/throttleProgress'
 import { BATCH_WINDOW_MS } from '../services/windowBroadcast'
 
@@ -148,9 +156,12 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     { intervalMs: BATCH_WINDOW_MS, trailing: true }
   )
 
+  let annotations: BrowserAnnotationController | null = null
+
   // Push-event sink: the picker controller calls these when Overlay events
-  // fire; we forward them to the renderer as `preview:picker:hover` /
-  // `preview:picker:pick`. Guarded against a closed main window.
+  // fire; single-pick events forward to `preview:picker:pick` while multi-pick
+  // events flow to `BrowserAnnotationController` (keeping WS-C single-pick
+  // ContextCard creation cleanly separated from WS66-4 Annotate Mode).
   const sink: PickerEventSink = {
     onHover(payload) {
       const window = getMainWindow()
@@ -162,33 +173,61 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       // no user-visible win. When the insights strip needs it, upgrade to
       // a batched box-model fetch.
       const event: PickerHoverEvent = {
+        sessionId: payload.sessionId,
         backendNodeId: payload.backendNodeId,
         boundingBox: { x: 0, y: 0, width: 0, height: 0 }
       }
       hover.push(event)
     },
     onPick(payload) {
+      if (payload.multi) {
+        void annotations?.handleMultiDomPick(payload.sessionId, payload.backendNodeId)
+        return
+      }
       // The held hover lands before the pick, never after it.
       hover.flush()
       const window = getMainWindow()
       if (!window || window.isDestroyed()) return
-      const event: PickerPickEvent = { backendNodeId: payload.backendNodeId }
+      const event: PickerPickEvent = {
+        sessionId: payload.sessionId,
+        backendNodeId: payload.backendNodeId
+      }
       window.webContents.send(PREVIEW_CHANNELS.PICKER_PICK, event)
     }
   }
 
   const picker = new PickerController(manager, sink)
+  annotations = new BrowserAnnotationController(manager, picker, {
+    onDomPicked(event) {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      window.webContents.send(ANNOTATION_CHANNELS.DOM_PICKED, event)
+    },
+    onTextCaptured(event) {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      window.webContents.send(ANNOTATION_CHANNELS.TEXT_CAPTURED, event)
+    },
+    onModeChanged(event) {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      window.webContents.send(ANNOTATION_CHANNELS.MODE_CHANGED, event)
+    }
+  })
 
-  // Clean up picker state on session crash or view teardown so a re-entered
-  // session starts picking from scratch.
+  // Clean up picker & annotation state on session crash or view teardown so a
+  // re-entered session starts picking from scratch.
   manager.on('session:crashed', (data: { session: { id: string } }) => {
     picker.forget(data.session.id)
+    annotations.forget(data.session.id)
   })
   manager.on('session:view-disposed', (data: { sessionId: string }) => {
     picker.forget(data.sessionId)
+    annotations.forget(data.sessionId)
   })
   manager.on('session:tab-switched', (data: { sessionId: string }) => {
     picker.forget(data.sessionId)
+    annotations.forget(data.sessionId)
   })
 
   // A navigation replaces the document: inspect mode and every nodeId die with
@@ -196,6 +235,7 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
   // state and re-resolves the selection by source.
   manager.on('session:navigated', (data: SessionNavigatedEvent) => {
     if (picker.isPicking(data.sessionId)) void picker.exitPicker(data.sessionId)
+    annotations.handleNavigated(data.sessionId)
     const window = getMainWindow()
     if (!window || window.isDestroyed()) return
     const event: SessionNavigatedEvent = {
@@ -335,5 +375,58 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       const result = await cdpRaw(buildCdpSession(sessionId), req.domain, req.method, req.params)
       return { result }
     })
+  )
+
+  // ---- preview:annotate:setMode -------------------------------------------
+  ipcMain.handle(
+    ANNOTATION_CHANNELS.SET_MODE,
+    (_event, envelope: PreviewIpcEnvelope<SetAnnotateModeRequest>) =>
+      runEnvelope<SetAnnotateModeRequest, void>(
+        ANNOTATION_CHANNELS.SET_MODE,
+        envelope,
+        async (sessionId, req) => {
+          await annotations.setMode(sessionId, req.mode)
+        }
+      )
+  )
+
+  // ---- preview:annotate:captureTextSelection ------------------------------
+  ipcMain.handle(
+    ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
+    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
+      runEnvelope<EmptyPayload, CaptureTextSelectionResponse>(
+        ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
+        envelope,
+        async (sessionId) => {
+          const capture = await annotations.captureCurrentTextSelection(sessionId)
+          return { capture }
+        }
+      )
+  )
+
+  // ---- preview:annotate:syncPins ------------------------------------------
+  ipcMain.handle(
+    ANNOTATION_CHANNELS.SYNC_PINS,
+    (_event, envelope: PreviewIpcEnvelope<SyncAnnotationPinsRequest>) =>
+      runEnvelope<SyncAnnotationPinsRequest, void>(
+        ANNOTATION_CHANNELS.SYNC_PINS,
+        envelope,
+        async (sessionId, req) => {
+          await annotations.syncPins(sessionId, req.pins)
+        }
+      )
+  )
+
+  // ---- preview:annotate:scrollToTarget ------------------------------------
+  ipcMain.handle(
+    ANNOTATION_CHANNELS.SCROLL_TO_TARGET,
+    (_event, envelope: PreviewIpcEnvelope<ScrollToAnnotationRequest>) =>
+      runEnvelope<ScrollToAnnotationRequest, void>(
+        ANNOTATION_CHANNELS.SCROLL_TO_TARGET,
+        envelope,
+        async (sessionId, req) => {
+          await annotations.scrollToTarget(sessionId, req)
+        }
+      )
   )
 }

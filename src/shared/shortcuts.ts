@@ -101,6 +101,7 @@ export type ShortcutAction =
   | 'preview.zoomReset'
   | 'browser.newTab'
   | 'browser.closeTab'
+  | 'browser.toggleAnnotateMode'
   | 'preset.orchestration'
   | 'preset.minimal'
   | 'preset.writing'
@@ -389,6 +390,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'preview.zoomReset': { default: 'ctrl_alt_0' },
   'browser.newTab': { default: 'ctrl_alt_t' },
   'browser.closeTab': { default: 'ctrl_alt_w' },
+  'browser.toggleAnnotateMode': { default: 'ctrl_k ctrl_b' },
   'preset.orchestration': { default: 'ctrl_alt_1' },
   'preset.minimal': { default: 'ctrl_alt_2' },
   'preset.writing': { default: 'ctrl_alt_3' },

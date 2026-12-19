@@ -78,9 +78,29 @@ interface DomDescribeNodeResult {
  * only needs a way to push hover / pick events out.
  */
 export interface PickerEventSink {
-  onHover(payload: { backendNodeId: number }): void
-  onPick(payload: { backendNodeId: number }): void
+  onHover(payload: { sessionId: string; backendNodeId: number }): void
+  onPick(payload: { sessionId: string; backendNodeId: number; multi: boolean }): void
 }
+
+const SINGLE_HIGHLIGHT_CONFIG = {
+  showInfo: true,
+  showRulers: false,
+  showExtensionLines: false,
+  contentColor: { r: 111, g: 168, b: 220, a: 0.3 },
+  paddingColor: { r: 147, g: 196, b: 125, a: 0.3 },
+  borderColor: { r: 255, g: 229, b: 153, a: 0.4 },
+  marginColor: { r: 246, g: 178, b: 107, a: 0.25 }
+} as const
+
+const MULTI_HIGHLIGHT_CONFIG = {
+  showInfo: true,
+  showRulers: false,
+  showExtensionLines: false,
+  contentColor: { r: 59, g: 130, b: 246, a: 0.24 },
+  paddingColor: { r: 16, g: 185, b: 129, a: 0.2 },
+  borderColor: { r: 245, g: 158, b: 11, a: 0.35 },
+  marginColor: { r: 249, g: 115, b: 22, a: 0.18 }
+} as const
 
 export class PickerError extends Error {
   readonly previewError: PreviewError
@@ -98,6 +118,8 @@ interface PickerState {
   unsubscribe: () => void
   /** Frontend nodeId of the last hover we resolved, so re-hovers skip describeNode. */
   lastHoverNodeId: number | null
+  /** When true, picking stays active and re-arms Overlay.setInspectMode for multi-node sweeps. */
+  multi: boolean
 }
 
 /**
@@ -112,6 +134,7 @@ interface PickerState {
  */
 export class PickerController {
   private readonly states = new Map<string, PickerState>()
+  private readonly entering = new Map<string, Promise<void>>()
 
   constructor(
     private readonly manager: PreviewSessionManager,
@@ -119,13 +142,49 @@ export class PickerController {
   ) {}
 
   /**
-   * Activate picker mode on a session. Idempotent: re-entering an already-
-   * picking session leaves the existing state in place so the renderer can
-   * retry after a transient IPC hiccup without accumulating listeners.
+   * Activate picker mode on a session. Idempotent and guarded against
+   * concurrent enters so listeners never stack. Pass `{ multi: true }` for
+   * Review Tray multi-DOM-node annotation sweeps.
    */
-  async enterPicker(sessionId: string): Promise<void> {
-    if (this.states.has(sessionId)) return
+  async enterPicker(sessionId: string, options?: { multi?: boolean }): Promise<void> {
+    const multi = Boolean(options?.multi)
 
+    const inFlight = this.entering.get(sessionId)
+    if (inFlight) {
+      await inFlight
+      const active = this.states.get(sessionId)
+      if (active) {
+        active.multi = multi
+        await this.applyInspectMode(sessionId, multi).catch(() => {
+          // Session may have exited or navigated while awaiting the prior enter.
+        })
+      }
+      return
+    }
+
+    const existing = this.states.get(sessionId)
+    if (existing) {
+      existing.multi = multi
+      try {
+        await this.applyInspectMode(sessionId, multi)
+      } catch (err) {
+        throw wrapCdpError(err, 'cdp_error', 'Overlay.setInspectMode failed')
+      }
+      return
+    }
+
+    const enterPromise = this.activatePicker(sessionId, multi)
+    this.entering.set(sessionId, enterPromise)
+    try {
+      await enterPromise
+    } finally {
+      if (this.entering.get(sessionId) === enterPromise) {
+        this.entering.delete(sessionId)
+      }
+    }
+  }
+
+  private async activatePicker(sessionId: string, multi: boolean): Promise<void> {
     // Claim the CDP domains we need. DOM must be enabled before any
     // DOM.describeNode call; Overlay before setInspectMode. Claims are held
     // (never released) and re-armed on every debugger re-attach.
@@ -158,21 +217,10 @@ export class PickerController {
     } catch (err) {
       throw wrapCdpError(err, 'detached', 'failed to subscribe to CDP events')
     }
-    this.states.set(sessionId, { unsubscribe, lastHoverNodeId: null })
+    this.states.set(sessionId, { unsubscribe, lastHoverNodeId: null, multi })
 
     try {
-      await this.manager.sendCommand(sessionId, 'Overlay.setInspectMode', {
-        mode: 'searchForNode',
-        highlightConfig: {
-          showInfo: true,
-          showRulers: false,
-          showExtensionLines: false,
-          contentColor: { r: 111, g: 168, b: 220, a: 0.3 },
-          paddingColor: { r: 147, g: 196, b: 125, a: 0.3 },
-          borderColor: { r: 255, g: 229, b: 153, a: 0.4 },
-          marginColor: { r: 246, g: 178, b: 107, a: 0.25 }
-        }
-      })
+      await this.applyInspectMode(sessionId, multi)
     } catch (err) {
       // Roll back the listener subscription so we don't leak a handler for
       // a session where picker mode never actually activated.
@@ -184,6 +232,13 @@ export class PickerController {
       this.states.delete(sessionId)
       throw wrapCdpError(err, 'cdp_error', 'Overlay.setInspectMode failed')
     }
+  }
+
+  private async applyInspectMode(sessionId: string, multi: boolean): Promise<void> {
+    await this.manager.sendCommand(sessionId, 'Overlay.setInspectMode', {
+      mode: 'searchForNode',
+      highlightConfig: multi ? MULTI_HIGHLIGHT_CONFIG : SINGLE_HIGHLIGHT_CONFIG
+    })
   }
 
   /**
@@ -238,25 +293,47 @@ export class PickerController {
     return this.states.has(sessionId)
   }
 
+  /** True if the given session currently has multi-node Annotate picker active. */
+  isMultiPicking(sessionId: string): boolean {
+    return Boolean(this.states.get(sessionId)?.multi)
+  }
+
   // ---------------------------------------------------------------------------
   // Private — CDP event handlers
   // ---------------------------------------------------------------------------
 
   /**
    * A click inside the inspect overlay fires `Overlay.inspectNodeRequested`
-   * with the backendNodeId of the clicked element. Forward it to the sink
-   * and immediately exit picker mode — per WS-C resolved OQ#2, pick always
-   * exits in v1.0 (multi-pick is deferred).
+   * with the backendNodeId of the clicked element. In single-pick mode we
+   * exit immediately (WS-C OQ#2). In multi-pick mode (WS66-4 / BR7), Chromium
+   * still disables inspect mode internally after firing the event, so we
+   * re-arm `Overlay.setInspectMode` to continue the review sweep.
    */
   private handleInspectNodeRequested(
     sessionId: string,
     params: OverlayInspectNodeRequestedParams
   ): void {
-    this.sink.onPick({ backendNodeId: params.backendNodeId })
-    // Fire-and-forget exit — we don't want the pick push event to wait on the
-    // setInspectMode('none') round-trip. Errors here are swallowed by
-    // exitPicker itself.
-    void this.exitPicker(sessionId)
+    const state = this.states.get(sessionId)
+    if (!state) return
+    const isMulti = state.multi
+    this.sink.onPick({ sessionId, backendNodeId: params.backendNodeId, multi: isMulti })
+    if (!isMulti) {
+      // Fire-and-forget exit — we don't want the pick push event to wait on the
+      // setInspectMode('none') round-trip. Errors here are swallowed by
+      // exitPicker itself.
+      void this.exitPicker(sessionId)
+      return
+    }
+    state.lastHoverNodeId = null
+    // Re-arm inspect mode because Chromium turns searchForNode off after a pick.
+    void (async () => {
+      if (!this.states.get(sessionId)?.multi) return
+      try {
+        await this.applyInspectMode(sessionId, true)
+      } catch {
+        // Session may have navigated, exited, or closed while re-arming.
+      }
+    })()
   }
 
   /**
@@ -280,7 +357,9 @@ export class PickerController {
         'DOM.describeNode',
         { nodeId: params.nodeId, depth: 0, pierce: false }
       )
-      this.sink.onHover({ backendNodeId: described.node.backendNodeId })
+      // Drop late hover resolutions if picker exited or restarted while awaiting.
+      if (this.states.get(sessionId) !== state) return
+      this.sink.onHover({ sessionId, backendNodeId: described.node.backendNodeId })
     } catch {
       // Hover events are best-effort — a describeNode failure (e.g. the
       // cursor left the preview before the call resolved) just means we
