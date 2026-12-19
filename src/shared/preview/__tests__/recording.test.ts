@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   clampMicroRecordingFps,
   clampMicroRecordingMaxSeconds,
+  computeContactSheetLayout,
   computeDipCropRect,
   findNearestFrameIndex,
+  normalizePinnedKeyframes,
+  sampleRecordingRange,
   selectRecordingKeyframes
 } from '../recording'
 
@@ -125,5 +128,59 @@ describe('micro-recording pure helpers', () => {
     expect(findNearestFrameIndex(frames, 100)).toBe(1)
     expect(findNearestFrameIndex(frames, 175)).toBe(2)
     expect(findNearestFrameIndex(frames, 900)).toBe(3)
+  })
+
+  it('normalizes pinned keyframes without falling back to auto-sampling', () => {
+    expect(normalizePinnedKeyframes(10, [])).toEqual([])
+    expect(
+      normalizePinnedKeyframes(10, [
+        { frameIndex: 99, caption: 'Out of bounds' },
+        { frameIndex: 4, caption: '  ' },
+        { frameIndex: 1, caption: 'Peak' }
+      ])
+    ).toEqual([
+      { frameIndex: 1, caption: 'Peak' },
+      { frameIndex: 4, caption: 'Keyframe #5' }
+    ])
+  })
+
+  it('samples trimmed frame ranges evenly and handles small or reversed bounds', () => {
+    expect(sampleRecordingRange(0, 0, 0, 6)).toEqual([])
+    expect(sampleRecordingRange(10, 0, 9, 0)).toEqual([])
+    expect(sampleRecordingRange(5, 0, 4, 9)).toEqual([0, 1, 2, 3, 4])
+    expect(sampleRecordingRange(20, 4, 12, 1)).toEqual([4])
+    expect(sampleRecordingRange(20, 12, 4, 5)).toEqual([4, 6, 8, 10, 12])
+    expect(sampleRecordingRange(30, 0, 29, 6)).toEqual([0, 6, 12, 17, 23, 29])
+  })
+
+  it('computes contact sheet layouts preserving aspect ratio within canvas limits', () => {
+    const landscape9 = computeContactSheetLayout({
+      tileCount: 9,
+      frameWidth: 1280,
+      frameHeight: 720
+    })
+    expect(landscape9.cols).toBe(3)
+    expect(landscape9.rows).toBe(3)
+    expect(landscape9.canvasWidth).toBeLessThanOrEqual(1600)
+    expect(landscape9.canvasHeight).toBeLessThanOrEqual(1600)
+    expect(Math.abs(landscape9.cellWidth / landscape9.cellHeight - 16 / 9)).toBeLessThan(0.02)
+
+    const landscape16 = computeContactSheetLayout({
+      tileCount: 16,
+      frameWidth: 1280,
+      frameHeight: 720
+    })
+    expect(landscape16.cols).toBe(4)
+    expect(landscape16.rows).toBe(4)
+
+    const portrait6 = computeContactSheetLayout({
+      tileCount: 6,
+      frameWidth: 390,
+      frameHeight: 844
+    })
+    expect(portrait6.cols).toBe(4)
+    expect(portrait6.rows).toBe(2)
+    expect(portrait6.canvasWidth).toBeLessThanOrEqual(1600)
+    expect(portrait6.canvasHeight).toBeLessThanOrEqual(1600)
   })
 })

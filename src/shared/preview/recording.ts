@@ -27,6 +27,8 @@ export const MICRO_RECORDING_JPEG_QUALITY = 76
 export const MICRO_RECORDING_THUMB_WIDTH = 120
 export const MICRO_RECORDING_THUMB_QUALITY = 55
 export const MICRO_RECORDING_MAX_CORRELATED_EVENTS = 50
+export const MICRO_RECORDING_CONTACT_SHEET_COUNTS = [6, 9, 12, 16] as const
+export const MICRO_RECORDING_MAX_CONTACT_SHEET_BYTES = 4 * 1024 * 1024
 export const RECORDING_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/
 
 // -----------------------------------------------------------------------------
@@ -37,6 +39,28 @@ export type MicroRecordingFps = (typeof MICRO_RECORDING_FPS_VALUES)[number]
 export type MicroRecordingScope = 'viewport' | 'region'
 export type MicroRecordingPhase = 'idle' | 'selecting-region' | 'recording' | 'scrubbing'
 export type MicroRecordingStopReason = 'manual' | 'max-duration' | 'tab-switched' | 'session-ended'
+export type MicroRecordingContactSheetCount = (typeof MICRO_RECORDING_CONTACT_SHEET_COUNTS)[number]
+export type MicroRecordingExportMode = 'contact-sheet' | 'keyframes'
+
+export interface MicroRecordingContactSheetInput {
+  dataUri: string
+  thumbDataUri?: string
+  frameIndex: number
+  timestampMs: number
+  caption: string
+}
+
+export interface ContactSheetLayout {
+  cols: number
+  rows: number
+  cellWidth: number
+  cellHeight: number
+  canvasWidth: number
+  canvasHeight: number
+  headerHeight: number
+  gap: number
+  padding: number
+}
 
 export interface MicroRecordingViewportSize {
   width: number
@@ -136,6 +160,7 @@ export interface CommitMicroRecordingRequest {
   recordingId: string
   keyframes: MicroRecordingKeyframeInput[]
   note: string
+  contactSheet?: MicroRecordingContactSheetInput
 }
 
 export interface CommitMicroRecordingResponse {
@@ -198,6 +223,29 @@ export function clampMicroRecordingMaxSeconds(raw: unknown): number {
 }
 
 /**
+ * Normalize explicitly pinned keyframes: filter to integer indices inside
+ * `[0, frameCount - 1]`, deduplicate (last wins), sort ascending, and default
+ * blank captions to `Keyframe #<index+1>`.
+ */
+export function normalizePinnedKeyframes(
+  frameCount: number,
+  pinned: readonly MicroRecordingKeyframeInput[]
+): MicroRecordingKeyframeInput[] {
+  if (!Number.isFinite(frameCount) || frameCount <= 0) return []
+  const count = Math.floor(frameCount)
+  const deduped = new Map<number, string>()
+  for (const kf of pinned) {
+    if (!Number.isInteger(kf.frameIndex)) continue
+    if (kf.frameIndex < 0 || kf.frameIndex >= count) continue
+    const trimmed = kf.caption.trim()
+    deduped.set(kf.frameIndex, trimmed || `Keyframe #${kf.frameIndex + 1}`)
+  }
+  return Array.from(deduped.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([frameIndex, caption]) => ({ frameIndex, caption }))
+}
+
+/**
  * Resolve final keyframes for a committed micro-recording:
  *   - If valid pinned keyframes exist, deduplicate by frameIndex (last wins),
  *     sort ascending, and supply a fallback caption when blank.
@@ -211,19 +259,8 @@ export function selectRecordingKeyframes(
   if (!Number.isFinite(frameCount) || frameCount <= 0) return []
   const count = Math.floor(frameCount)
 
-  const deduped = new Map<number, string>()
-  for (const kf of pinned) {
-    if (!Number.isInteger(kf.frameIndex)) continue
-    if (kf.frameIndex < 0 || kf.frameIndex >= count) continue
-    const trimmed = kf.caption.trim()
-    deduped.set(kf.frameIndex, trimmed || `Keyframe #${kf.frameIndex + 1}`)
-  }
-
-  if (deduped.size > 0) {
-    return Array.from(deduped.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([frameIndex, caption]) => ({ frameIndex, caption }))
-  }
+  const normalized = normalizePinnedKeyframes(count, pinned)
+  if (normalized.length > 0) return normalized
 
   if (count === 1) {
     return [{ frameIndex: 0, caption: 'Captured frame' }]
@@ -239,6 +276,115 @@ export function selectRecordingKeyframes(
     { frameIndex: Math.floor((count - 1) / 2), caption: 'Middle' },
     { frameIndex: count - 1, caption: 'End' }
   ]
+}
+
+/**
+ * Pick up to `targetCount` evenly spaced frame indices within `[rangeStart, rangeEnd]`
+ * (clamped to `[0, frameCount - 1]`), inclusive of both endpoints, sorted ascending.
+ */
+export function sampleRecordingRange(
+  frameCount: number,
+  rangeStart: number,
+  rangeEnd: number,
+  targetCount: number
+): number[] {
+  if (!Number.isFinite(frameCount) || frameCount <= 0) return []
+  if (!Number.isFinite(targetCount) || targetCount <= 0) return []
+  const count = Math.floor(frameCount)
+  const target = Math.floor(targetCount)
+
+  let start = Number.isFinite(rangeStart) ? Math.round(rangeStart) : 0
+  let end = Number.isFinite(rangeEnd) ? Math.round(rangeEnd) : count - 1
+  start = Math.min(count - 1, Math.max(0, start))
+  end = Math.min(count - 1, Math.max(0, end))
+  if (start > end) {
+    const tmp = start
+    start = end
+    end = tmp
+  }
+
+  const span = end - start + 1
+  if (span <= target) {
+    const all: number[] = []
+    for (let i = start; i <= end; i += 1) all.push(i)
+    return all
+  }
+  if (target === 1) return [start]
+
+  const picked = new Set<number>()
+  for (let i = 0; i < target; i += 1) {
+    const idx = Math.round(start + (i * (end - start)) / (target - 1))
+    picked.add(idx)
+  }
+  return Array.from(picked).sort((a, b) => a - b)
+}
+
+/**
+ * Compute grid columns, rows, tile dimensions, and final canvas dimensions for
+ * a motion contact sheet storyboard, preserving exact frame aspect ratio inside
+ * max width/height bounds without upscaling normal-sized frames.
+ */
+export function computeContactSheetLayout(opts: {
+  tileCount: number
+  frameWidth: number
+  frameHeight: number
+  maxCanvasWidth?: number
+  maxCanvasHeight?: number
+  headerHeight?: number
+  gap?: number
+  padding?: number
+}): ContactSheetLayout {
+  const tileCount = Math.max(1, Math.floor(opts.tileCount))
+  const frameWidth = Math.max(1, Math.round(opts.frameWidth))
+  const frameHeight = Math.max(1, Math.round(opts.frameHeight))
+  const maxCanvasWidth = Math.max(200, Math.round(opts.maxCanvasWidth ?? 1600))
+  const maxCanvasHeight = Math.max(200, Math.round(opts.maxCanvasHeight ?? 1600))
+  const headerHeight = Math.max(0, Math.round(opts.headerHeight ?? 36))
+  const gap = Math.max(0, Math.round(opts.gap ?? 8))
+  const padding = Math.max(0, Math.round(opts.padding ?? 12))
+
+  const aspect = frameWidth / frameHeight
+  let cols: number
+  if (aspect >= 0.85) {
+    cols = tileCount <= 1 ? 1 : tileCount <= 4 ? 2 : tileCount <= 9 ? 3 : 4
+  } else {
+    cols =
+      tileCount <= 1
+        ? 1
+        : tileCount <= 3
+          ? tileCount
+          : tileCount <= 8
+            ? 4
+            : Math.min(5, Math.ceil(Math.sqrt(tileCount * 1.4)))
+  }
+  const rows = Math.max(1, Math.ceil(tileCount / cols))
+
+  const availW = Math.max(1, maxCanvasWidth - padding * 2 - gap * (cols - 1))
+  const availH = Math.max(1, maxCanvasHeight - headerHeight - padding * 2 - gap * (rows - 1))
+  const maxCellW = availW / cols
+  const maxCellH = availH / rows
+
+  let scale = Math.min(maxCellW / frameWidth, maxCellH / frameHeight)
+  if (frameWidth >= 160 || frameHeight >= 160) {
+    scale = Math.min(1, scale)
+  }
+
+  const cellWidth = Math.max(1, Math.floor(frameWidth * scale))
+  const cellHeight = Math.max(1, Math.floor(frameHeight * scale))
+  const canvasWidth = padding * 2 + cols * cellWidth + (cols - 1) * gap
+  const canvasHeight = headerHeight + padding * 2 + rows * cellHeight + (rows - 1) * gap
+
+  return {
+    cols,
+    rows,
+    cellWidth,
+    cellHeight,
+    canvasWidth,
+    canvasHeight,
+    headerHeight,
+    gap,
+    padding
+  }
 }
 
 /**

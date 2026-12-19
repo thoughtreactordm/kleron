@@ -21,6 +21,7 @@ import {
   clampMicroRecordingFps,
   clampMicroRecordingMaxSeconds,
   type MicroRecordingClip,
+  type MicroRecordingContactSheetInput,
   type MicroRecordingFps,
   type MicroRecordingKeyframeInput,
   type MicroRecordingPhase,
@@ -390,7 +391,11 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
   }
 
   async function commitPendingClip(
-    payload: { keyframes: MicroRecordingKeyframeInput[]; note: string },
+    payload: {
+      keyframes: MicroRecordingKeyframeInput[]
+      note: string
+      contactSheet?: MicroRecordingContactSheetInput
+    },
     spaceId?: SlotKey
   ): Promise<boolean> {
     const slot = slotFor(spaceId)
@@ -406,10 +411,12 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
     }
 
     try {
+      const plainSheet = payload.contactSheet ? toPlain(payload.contactSheet) : undefined
       const { item } = await bridge.commitMicroRecording(clip.sessionId, {
         recordingId: clip.recordingId,
         keyframes: toPlain(payload.keyframes),
-        note: payload.note
+        note: payload.note,
+        ...(plainSheet ? { contactSheet: plainSheet } : {})
       })
       useBrowserReviewTrayStore().addItem({ ...item, index: 1 }, spaceId)
       resetSlotState(slot)

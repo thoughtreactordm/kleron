@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NativeImage } from 'electron'
+import type { MicroRecordingClip } from '@shared/preview/recording'
 import type { InsightBatchItem } from '@shared/preview/insights'
 import {
   MicroRecordingController,
@@ -518,5 +519,92 @@ describe('MicroRecordingController', () => {
     const clip = await controller.stopRecording('sess-1', 'manual', false)
     expect(clip).not.toBeNull()
     expect(clip!.frames.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('commits contact sheet alone or with pinned close-ups and rejects non-JPEG data URIs', async () => {
+    const { manager } = makeFakeManager()
+    const controller = new MicroRecordingController({
+      manager,
+      sink,
+      tempBaseDir: tempDir,
+      now: () => fakeTime,
+      captureFrame: vi.fn(async () => makeFakeImage(800, 600, 'sheet')),
+      getInsightsBridge: () => null
+    })
+
+    const startAndStop = async (): Promise<MicroRecordingClip> => {
+      await controller.startRecording('sess-1', { scope: 'viewport', fps: 10, maxSeconds: 3 })
+      await vi.advanceTimersByTimeAsync(0)
+      fakeTime += 100
+      await vi.advanceTimersByTimeAsync(100)
+      fakeTime += 100
+      await vi.advanceTimersByTimeAsync(100)
+      const clip = await controller.stopRecording('sess-1', 'manual', false)
+      expect(clip).not.toBeNull()
+      return clip!
+    }
+
+    const sheetB64 = Buffer.from('FAKE_JPEG_SHEET').toString('base64')
+    const sheetDataUri = `data:image/jpeg;base64,${sheetB64}`
+
+    // Rejects invalid MIME
+    const clipBad = await startAndStop()
+    await expect(
+      controller.commitRecording({
+        recordingId: clipBad.recordingId,
+        keyframes: [],
+        note: 'bad',
+        contactSheet: {
+          dataUri: 'data:image/png;base64,AAAA',
+          frameIndex: 0,
+          timestampMs: 0,
+          caption: 'Bad sheet'
+        }
+      })
+    ).rejects.toThrow()
+    await controller.discardRecording(clipBad.recordingId)
+
+    // Contact sheet only — must NOT auto-sample 3 extra Start/Mid/End frames
+    const clipOnly = await startAndStop()
+    const committedOnly = await controller.commitRecording({
+      recordingId: clipOnly.recordingId,
+      keyframes: [],
+      note: 'Full motion',
+      contactSheet: {
+        dataUri: sheetDataUri,
+        thumbDataUri: sheetDataUri,
+        frameIndex: 0,
+        timestampMs: 0,
+        caption: 'Contact sheet (3 frames)'
+      }
+    })
+    expect(committedOnly.item.annotatedFrames).toHaveLength(1)
+    expect(committedOnly.item.annotatedFrames[0].imagePath.endsWith('contact-sheet.jpg')).toBe(true)
+    const readBack = await controller.readCommittedFrameDataUri(
+      clipOnly.recordingId,
+      committedOnly.item.annotatedFrames[0].imagePath
+    )
+    expect(readBack).toBe(sheetDataUri)
+    await controller.cleanupRecording(clipOnly.recordingId)
+    await expect(stat(join(tempDir, clipOnly.recordingId))).rejects.toThrow()
+
+    // Contact sheet + 1 pinned close-up frame
+    const clipBoth = await startAndStop()
+    const committedBoth = await controller.commitRecording({
+      recordingId: clipBoth.recordingId,
+      keyframes: [{ frameIndex: 1, caption: 'Close-up' }],
+      note: 'Motion + detail',
+      contactSheet: {
+        dataUri: sheetDataUri,
+        frameIndex: 0,
+        timestampMs: 0,
+        caption: 'Contact sheet'
+      }
+    })
+    expect(committedBoth.item.annotatedFrames).toHaveLength(2)
+    expect(committedBoth.item.annotatedFrames[0].imagePath.endsWith('contact-sheet.jpg')).toBe(true)
+    expect(committedBoth.item.annotatedFrames[1].frameIndex).toBe(1)
+    expect(committedBoth.item.annotatedFrames[1].caption).toBe('Close-up')
+    await controller.cleanupRecording(clipBoth.recordingId)
   })
 })

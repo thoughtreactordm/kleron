@@ -687,7 +687,10 @@ import { usePreviewStore } from '@renderer/stores/preview'
 import { useBrowserReviewTrayStore } from '@renderer/stores/browserReviewTray'
 import { useBrowserRecordingStore } from '@renderer/stores/browserRecording'
 import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
-import type { MicroRecordingKeyframeInput } from '@shared/preview/recording'
+import type {
+  MicroRecordingContactSheetInput,
+  MicroRecordingKeyframeInput
+} from '@shared/preview/recording'
 import { currentTheme } from '@renderer/composables/useThemeSync'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
@@ -1396,6 +1399,7 @@ async function handleCancelRecordingBar(): Promise<void> {
 async function handleCommitRecording(payload: {
   keyframes: MicroRecordingKeyframeInput[]
   note: string
+  contactSheet?: MicroRecordingContactSheetInput
 }): Promise<void> {
   if (committingRecording.value) return
   committingRecording.value = true

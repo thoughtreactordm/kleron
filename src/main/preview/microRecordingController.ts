@@ -24,6 +24,7 @@ import type {
 import type { InsightBatchItem, InsightEvent, NetworkDetail } from '@shared/preview/insights'
 import {
   MICRO_RECORDING_JPEG_QUALITY,
+  MICRO_RECORDING_MAX_CONTACT_SHEET_BYTES,
   MICRO_RECORDING_MAX_CORRELATED_EVENTS,
   MICRO_RECORDING_MAX_WIDTH,
   MICRO_RECORDING_MIN_REGION_PX,
@@ -33,6 +34,7 @@ import {
   clampMicroRecordingFps,
   clampMicroRecordingMaxSeconds,
   computeDipCropRect,
+  normalizePinnedKeyframes,
   selectRecordingKeyframes,
   type CommitMicroRecordingRequest,
   type CommitMicroRecordingResponse,
@@ -890,11 +892,41 @@ export class MicroRecordingController {
       throw new Error(`No pending recording found for id "${id}"`)
     }
 
-    const chosen = selectRecordingKeyframes(pending.frames.length, req.keyframes)
     const dir = this.resolveRecordingDir(id)
     await mkdir(dir, { recursive: true })
 
     const annotatedFrames: BrowserAnnotationFrame[] = []
+    let chosen = selectRecordingKeyframes(pending.frames.length, req.keyframes)
+
+    if (req.contactSheet) {
+      const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(req.contactSheet.dataUri)
+      if (!match) {
+        throw new Error('Contact sheet must be a valid base64-encoded JPEG data URI.')
+      }
+      const bytes = Buffer.from(match[1], 'base64')
+      if (bytes.length === 0 || bytes.length > MICRO_RECORDING_MAX_CONTACT_SHEET_BYTES) {
+        throw new Error('Contact sheet JPEG is empty or exceeds the maximum size limit.')
+      }
+      const sheetPath = join(dir, 'contact-sheet.jpg')
+      await writeFile(sheetPath, bytes)
+      const clampedIndex = Math.min(
+        Math.max(0, pending.frames.length - 1),
+        Math.max(0, Math.round(req.contactSheet.frameIndex))
+      )
+      const validThumb = req.contactSheet.thumbDataUri?.startsWith('data:image/jpeg;base64,')
+        ? req.contactSheet.thumbDataUri
+        : undefined
+      annotatedFrames.push({
+        frameIndex: clampedIndex,
+        timestampMs: Math.max(0, Math.round(req.contactSheet.timestampMs)),
+        imagePath: sheetPath,
+        caption: req.contactSheet.caption.trim() || 'Motion contact sheet',
+        ...(validThumb ? { thumbDataUri: validThumb } : {})
+      })
+      // When exporting a contact sheet, only include explicitly pinned close-up frames.
+      chosen = normalizePinnedKeyframes(pending.frames.length, req.keyframes)
+    }
+
     for (const kf of chosen) {
       const frame = pending.frames[kf.frameIndex]
       if (!frame) continue

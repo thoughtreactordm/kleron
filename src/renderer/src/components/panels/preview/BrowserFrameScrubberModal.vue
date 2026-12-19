@@ -139,6 +139,38 @@
               :disabled="currentIndex >= maxFrameIndex"
               @click="stepFrame(1)"
             />
+            <div
+              v-if="clip.frames.length > 1"
+              class="flex items-center gap-0.5 pl-1 border-l border-default shrink-0"
+            >
+              <UButton
+                label="In"
+                size="xs"
+                variant="ghost"
+                :color="isTrimmed ? 'primary' : 'neutral'"
+                :title="`Set trim start to frame #${currentIndex + 1}`"
+                data-testid="scrubber-set-in"
+                @click="setRangeStart"
+              />
+              <UButton
+                label="Out"
+                size="xs"
+                variant="ghost"
+                :color="isTrimmed ? 'primary' : 'neutral'"
+                :title="`Set trim end to frame #${currentIndex + 1}`"
+                data-testid="scrubber-set-out"
+                @click="setRangeEnd"
+              />
+              <UButton
+                v-if="isTrimmed"
+                label="Reset"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                data-testid="scrubber-reset-trim"
+                @click="resetTrim"
+              />
+            </div>
           </div>
 
           <!-- Filmstrip thumbnails -->
@@ -153,11 +185,13 @@
               :data-frame-index="frame.frameIndex"
               type="button"
               class="relative shrink-0 rounded border overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              :class="
+              :class="[
                 frame.frameIndex === currentIndex
                   ? 'border-primary ring-2 ring-primary/40'
-                  : 'border-default opacity-80 hover:opacity-100'
-              "
+                  : isOutsideRange(frame.frameIndex)
+                    ? 'border-default opacity-35 hover:opacity-75'
+                    : 'border-default opacity-80 hover:opacity-100'
+              ]"
               :aria-label="`Jump to frame ${frame.frameIndex + 1} at ${frame.timestampMs}ms`"
               @click="jumpToFrame(frame.frameIndex)"
             >
@@ -165,6 +199,10 @@
                 :src="frame.thumbDataUri"
                 :alt="`Frame ${frame.frameIndex + 1}`"
                 class="h-11 w-16 object-cover block"
+              />
+              <span
+                v-if="exportMode === 'contact-sheet' && sampledFrameSet.has(frame.frameIndex)"
+                class="absolute top-0.5 left-0.5 size-1.5 rounded-xs bg-primary/90 ring-1 ring-default"
               />
               <span
                 v-if="pinnedMap.has(frame.frameIndex)"
@@ -227,8 +265,11 @@
               v-if="pinnedList.length === 0"
               class="type-micro text-muted py-1"
             >
-              No frames pinned yet. Leave empty to auto-sample Start, Middle, and End keyframes for
-              a compact Review Tray bundle.
+              {{
+                exportMode === 'contact-sheet'
+                  ? 'No close-ups pinned. Export packs the contact sheet grid into one compact image.'
+                  : 'No frames pinned yet. Leave empty to auto-sample Start, Middle, and End keyframes.'
+              }}
             </div>
             <div
               v-else
@@ -324,6 +365,54 @@
             </div>
           </div>
         </div>
+        <!-- Export mode & contact sheet density controls -->
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-default px-2.5 py-1.5 bg-elevated/30"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <UFieldGroup size="xs">
+              <UButton
+                label="Contact Sheet"
+                icon="i-lucide-layout-grid"
+                :color="exportMode === 'contact-sheet' ? 'primary' : 'neutral'"
+                :variant="exportMode === 'contact-sheet' ? 'soft' : 'outline'"
+                :aria-pressed="exportMode === 'contact-sheet'"
+                data-testid="scrubber-mode-sheet"
+                @click="exportMode = 'contact-sheet'"
+              />
+              <UButton
+                label="Keyframes Only"
+                icon="i-lucide-pin"
+                :color="exportMode === 'keyframes' ? 'primary' : 'neutral'"
+                :variant="exportMode === 'keyframes' ? 'soft' : 'outline'"
+                :aria-pressed="exportMode === 'keyframes'"
+                data-testid="scrubber-mode-keyframes"
+                @click="exportMode = 'keyframes'"
+              />
+            </UFieldGroup>
+
+            <UFieldGroup
+              v-if="exportMode === 'contact-sheet'"
+              size="xs"
+            >
+              <UButton
+                v-for="countOption in MICRO_RECORDING_CONTACT_SHEET_COUNTS"
+                :key="countOption"
+                :label="String(countOption)"
+                :color="sheetDensity === countOption ? 'primary' : 'neutral'"
+                :variant="sheetDensity === countOption ? 'soft' : 'outline'"
+                :aria-pressed="sheetDensity === countOption"
+                class="tabular-nums"
+                :data-testid="`scrubber-density-${countOption}`"
+                @click="sheetDensity = countOption"
+              />
+            </UFieldGroup>
+          </div>
+
+          <span class="type-micro text-muted tabular-nums">
+            {{ exportSummaryLabel }}
+          </span>
+        </div>
       </div>
     </template>
 
@@ -342,8 +431,8 @@
           icon="i-lucide-clipboard-plus"
           color="primary"
           variant="solid"
-          :loading="committing"
-          :disabled="!clip || clip.frames.length === 0 || committing"
+          :loading="committing || buildingSheet"
+          :disabled="!clip || clip.frames.length === 0 || committing || buildingSheet"
           data-testid="scrubber-commit-btn"
           @click="handleCommit"
         />
@@ -355,10 +444,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
+import { currentTheme } from '@renderer/composables/useThemeSync'
+import { renderRecordingContactSheet } from '@renderer/utils/contactSheet'
+import { notifyError } from '@renderer/utils/notifyError'
+import { buildAnnotationOverlayTheme } from '@shared/preview/annotationTheme'
 import {
+  MICRO_RECORDING_CONTACT_SHEET_COUNTS,
   findNearestFrameIndex,
+  sampleRecordingRange,
   selectRecordingKeyframes,
   type MicroRecordingClip,
+  type MicroRecordingContactSheetCount,
+  type MicroRecordingContactSheetInput,
+  type MicroRecordingExportMode,
   type MicroRecordingKeyframeInput
 } from '@shared/preview/recording'
 
@@ -375,11 +473,22 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  commit: [payload: { keyframes: MicroRecordingKeyframeInput[]; note: string }]
+  commit: [
+    payload: {
+      keyframes: MicroRecordingKeyframeInput[]
+      note: string
+      contactSheet?: MicroRecordingContactSheetInput
+    }
+  ]
   discard: []
 }>()
 
 const currentIndex = ref(0)
+const rangeStart = ref(0)
+const rangeEnd = ref(0)
+const exportMode = ref<MicroRecordingExportMode>('contact-sheet')
+const sheetDensity = ref<MicroRecordingContactSheetCount>(9)
+const buildingSheet = ref(false)
 const playing = ref(false)
 const frameNoteInput = ref('')
 const clipNote = ref('')
@@ -394,6 +503,36 @@ let activeClipId: string | null = null
 const isOpen = computed(() => props.clip !== null)
 const maxFrameIndex = computed(() => Math.max(0, (props.clip?.frames.length ?? 1) - 1))
 const currentFrame = computed(() => props.clip?.frames[currentIndex.value] ?? null)
+const isTrimmed = computed(() => rangeStart.value > 0 || rangeEnd.value < maxFrameIndex.value)
+
+const sampledIndices = computed(() => {
+  const count = props.clip?.frames.length ?? 0
+  if (count === 0) return []
+  return sampleRecordingRange(count, rangeStart.value, rangeEnd.value, sheetDensity.value)
+})
+
+const sampledFrameSet = computed(() => new Set(sampledIndices.value))
+
+const exportSummaryLabel = computed(() => {
+  if (!props.clip || props.clip.frames.length === 0) return ''
+  if (exportMode.value === 'contact-sheet') {
+    const indices = sampledIndices.value
+    const startSec = ((props.clip.frames[indices[0]]?.timestampMs ?? 0) / 1000).toFixed(1)
+    const endSec = (
+      (props.clip.frames[indices[indices.length - 1]]?.timestampMs ?? 0) / 1000
+    ).toFixed(1)
+    const base = `1 storyboard grid (${indices.length} frames, ${startSec}s–${endSec}s)`
+    if (pinnedList.value.length > 0) {
+      return `${base} + ${pinnedList.value.length} pinned`
+    }
+    return base
+  }
+  if (pinnedList.value.length > 0) {
+    return `${pinnedList.value.length} pinned full-res ${pinnedList.value.length === 1 ? 'frame' : 'frames'}`
+  }
+  const autoCount = selectRecordingKeyframes(props.clip.frames.length, []).length
+  return `${autoCount} auto-sampled ${autoCount === 1 ? 'frame' : 'frames'} (Start / Mid / End)`
+})
 
 const scopeBadgeLabel = computed(() => {
   if (!props.clip) return ''
@@ -431,12 +570,42 @@ const eventFrameSet = computed(() => new Set(eventMarkers.value.map((m) => m.fra
 
 const commitButtonLabel = computed(() => {
   const count = props.clip?.frames.length ?? 0
+  if (exportMode.value === 'contact-sheet') {
+    const pinnedCount = pinnedList.value.length
+    if (pinnedCount > 0) {
+      return `Add Contact Sheet + ${pinnedCount} Pinned to Review Tray`
+    }
+    return `Add Contact Sheet (${sampledIndices.value.length} frames) to Review Tray`
+  }
   if (pinnedList.value.length > 0) {
     return `Add ${pinnedList.value.length} Pinned ${pinnedList.value.length === 1 ? 'Keyframe' : 'Keyframes'} to Review Tray`
   }
   const autoCount = selectRecordingKeyframes(count, []).length
   return `Add ${autoCount} Auto-Sampled ${autoCount === 1 ? 'Frame' : 'Frames'} to Review Tray`
 })
+
+function isOutsideRange(frameIndex: number): boolean {
+  return frameIndex < rangeStart.value || frameIndex > rangeEnd.value
+}
+
+function setRangeStart(): void {
+  rangeStart.value = Math.min(maxFrameIndex.value, Math.max(0, currentIndex.value))
+  if (rangeEnd.value < rangeStart.value) {
+    rangeEnd.value = rangeStart.value
+  }
+}
+
+function setRangeEnd(): void {
+  rangeEnd.value = Math.min(maxFrameIndex.value, Math.max(0, currentIndex.value))
+  if (rangeStart.value > rangeEnd.value) {
+    rangeStart.value = rangeEnd.value
+  }
+}
+
+function resetTrim(): void {
+  rangeStart.value = 0
+  rangeEnd.value = maxFrameIndex.value
+}
 
 function framePercent(index: number): number {
   const max = maxFrameIndex.value
@@ -458,13 +627,13 @@ function togglePlay(): void {
     stopPlayback()
     return
   }
-  if (currentIndex.value >= maxFrameIndex.value) {
-    currentIndex.value = 0
+  if (currentIndex.value < rangeStart.value || currentIndex.value >= rangeEnd.value) {
+    currentIndex.value = rangeStart.value
   }
   playing.value = true
   const intervalMs = Math.max(40, Math.round(1000 / props.clip.fps))
   playTimer = setInterval(() => {
-    if (!props.clip || currentIndex.value >= maxFrameIndex.value) {
+    if (!props.clip || currentIndex.value >= rangeEnd.value) {
       stopPlayback()
       return
     }
@@ -542,13 +711,64 @@ async function fetchFrame(clip: MicroRecordingClip, frameIndex: number): Promise
   }
 }
 
-function handleCommit(): void {
-  if (!props.clip || props.committing) return
+async function handleCommit(): Promise<void> {
+  const clip = props.clip
+  if (!clip || props.committing || buildingSheet.value) return
   stopPlayback()
-  emit('commit', {
-    keyframes: pinnedList.value,
-    note: clipNote.value
-  })
+
+  if (exportMode.value === 'keyframes') {
+    emit('commit', {
+      keyframes: pinnedList.value,
+      note: clipNote.value
+    })
+    return
+  }
+
+  const indices = sampleRecordingRange(
+    clip.frames.length,
+    rangeStart.value,
+    rangeEnd.value,
+    sheetDensity.value
+  )
+  const sampledFrames = indices
+    .map((idx) => clip.frames[idx])
+    .filter((f): f is NonNullable<typeof f> => Boolean(f))
+  if (sampledFrames.length === 0) return
+
+  buildingSheet.value = true
+  try {
+    await Promise.all(sampledFrames.map((f) => fetchFrame(clip, f.frameIndex)))
+    const theme = buildAnnotationOverlayTheme(currentTheme.value)
+    const startMs = sampledFrames[0].timestampMs
+    const endMs = sampledFrames[sampledFrames.length - 1].timestampMs
+    const scopeLabel = clip.scope === 'region' ? 'Region' : 'Viewport'
+    const headerLabel = `Browser ${scopeLabel} · ${sampledFrames.length} frames (${(startMs / 1000).toFixed(1)}s–${(endMs / 1000).toFixed(1)}s @ ${clip.fps} Hz)`
+
+    const rendered = await renderRecordingContactSheet({
+      frames: sampledFrames,
+      frameDataUris: frameCache.value,
+      pinnedFrameSet: new Set(pinnedMap.value.keys()),
+      errorFrameSet: eventFrameSet.value,
+      headerLabel,
+      theme
+    })
+
+    emit('commit', {
+      keyframes: pinnedList.value,
+      note: clipNote.value,
+      contactSheet: {
+        dataUri: rendered.dataUri,
+        thumbDataUri: rendered.thumbDataUri,
+        frameIndex: sampledFrames[0].frameIndex,
+        timestampMs: startMs,
+        caption: `Contact sheet (${sampledFrames.length} frames, ${startMs}ms–${endMs}ms)`
+      }
+    })
+  } catch (error) {
+    notifyError({ title: "Couldn't build motion contact sheet", error })
+  } finally {
+    buildingSheet.value = false
+  }
 }
 
 function handleDiscard(): void {
@@ -597,6 +817,11 @@ watch(
     if (nextId === activeClipId) return
     activeClipId = nextId
     currentIndex.value = 0
+    rangeStart.value = 0
+    rangeEnd.value = Math.max(0, (props.clip?.frames.length ?? 1) - 1)
+    exportMode.value = (props.clip?.frames.length ?? 0) >= 4 ? 'contact-sheet' : 'keyframes'
+    sheetDensity.value = (props.clip?.frames.length ?? 0) > 20 ? 12 : 9
+    buildingSheet.value = false
     frameNoteInput.value = ''
     clipNote.value = ''
     pinnedMap.value = new Map()

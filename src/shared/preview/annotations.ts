@@ -156,6 +156,8 @@ export interface AnnotationOverlayTheme {
   textMutedHex: string
   onPrimaryHex: string
   onTextHex: string
+  errorHex?: string
+  onErrorHex?: string
   fontSans: string
   fontMono: string
   radius: string

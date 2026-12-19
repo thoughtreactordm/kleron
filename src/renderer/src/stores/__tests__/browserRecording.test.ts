@@ -192,12 +192,26 @@ describe('useBrowserRecordingStore structured-clone IPC safety', () => {
     const committed = await store.commitPendingClip(
       {
         keyframes: reactive([{ frameIndex: 0, caption: 'Start' }]),
-        note: 'Region test'
+        note: 'Region test',
+        contactSheet: reactive({
+          dataUri: 'data:image/jpeg;base64,SHEET',
+          thumbDataUri: 'data:image/jpeg;base64,THUMB',
+          frameIndex: 0,
+          timestampMs: 0,
+          caption: 'Contact sheet (1 frame)'
+        })
       },
       'space-a'
     )
     expect(committed).toBe(true)
     expect(commitMicroRecordingMock).toHaveBeenCalledTimes(1)
+    expect(commitMicroRecordingMock.mock.calls[0][1].contactSheet).toEqual({
+      dataUri: 'data:image/jpeg;base64,SHEET',
+      thumbDataUri: 'data:image/jpeg;base64,THUMB',
+      frameIndex: 0,
+      timestampMs: 0,
+      caption: 'Contact sheet (1 frame)'
+    })
     expect(useBrowserReviewTrayStore().itemsFor('space-a')).toHaveLength(1)
     expect(notifyErrorMock).not.toHaveBeenCalled()
   })
