@@ -661,6 +661,7 @@ const contextCardsStore = useContextCardsStore()
 const layoutStore = useLayoutStore()
 const insightsHost = useInsightsHost()
 const spaceGrid = useSpaceGrid()
+const insightsSpaceId = computed(() => spaceGrid?.spaceId ?? null)
 const [DefineBrowserSurface, ReuseBrowserSurface] = createReusableTemplate()
 
 // The preview targets the active repo (Picker) by default, like the terminal —
@@ -1726,7 +1727,6 @@ watch(
 
 // ── Docked Insights (BR2) ─────────────────────────────────────────────────
 
-const insightsSpaceId = computed(() => spaceGrid?.spaceId ?? null)
 const insightsPanelEnabled = computed(() => layoutStore.isPanelAvailable('insights'))
 const isInsightsDocked = computed(
   () =>
