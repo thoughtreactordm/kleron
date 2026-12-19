@@ -48,6 +48,8 @@ function drawPill(
     bg: string
     fg: string
     font: string
+    fontSize: number
+    borderColor?: string
     alpha?: number
     alignRight?: boolean
     alignBottom?: boolean
@@ -56,8 +58,8 @@ function drawPill(
   ctx.save()
   ctx.font = opts.font
   const metrics = ctx.measureText(text)
-  const padX = 5
-  const pillH = 16
+  const padX = Math.round(opts.fontSize * 0.55)
+  const pillH = Math.round(opts.fontSize * 1.65)
   const pillW = Math.ceil(metrics.width) + padX * 2
   const drawX = opts.alignRight ? x - pillW : x
   const drawY = opts.alignBottom ? y - pillH : y
@@ -66,11 +68,17 @@ function drawPill(
   ctx.fillStyle = opts.bg
   ctx.beginPath()
   if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(drawX, drawY, pillW, pillH, 3)
+    ctx.roundRect(drawX, drawY, pillW, pillH, 5)
   } else {
     ctx.rect(drawX, drawY, pillW, pillH)
   }
   ctx.fill()
+
+  if (opts.borderColor) {
+    ctx.strokeStyle = opts.borderColor
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
 
   ctx.globalAlpha = 1
   ctx.fillStyle = opts.fg
@@ -90,7 +98,8 @@ export async function renderRecordingContactSheet(
   const layout = computeContactSheetLayout({
     tileCount: opts.frames.length,
     frameWidth: first.width,
-    frameHeight: first.height
+    frameHeight: first.height,
+    headerHeight: 54
   })
 
   const canvas = document.createElement('canvas')
@@ -104,6 +113,8 @@ export async function renderRecordingContactSheet(
   const { theme } = opts
   const errorColor = theme.errorHex ?? theme.textHex
   const onErrorColor = theme.onErrorHex ?? theme.onTextHex
+  const headerFontSize = Math.max(16, Math.min(24, Math.round(layout.canvasWidth * 0.015)))
+  const pillFontSize = Math.max(14, Math.min(22, Math.round(layout.cellWidth * 0.052)))
 
   // Background
   ctx.fillStyle = theme.surfaceHex
@@ -120,7 +131,7 @@ export async function renderRecordingContactSheet(
   ctx.stroke()
 
   ctx.fillStyle = theme.textBaseHex
-  ctx.font = `600 13px ${theme.fontSans}`
+  ctx.font = `600 ${headerFontSize}px ${theme.fontSans}`
   ctx.textBaseline = 'middle'
   ctx.fillText(opts.headerLabel, layout.padding, layout.headerHeight / 2)
 
@@ -132,7 +143,8 @@ export async function renderRecordingContactSheet(
     })
   )
 
-  const monoFont = `600 10px ${theme.fontMono}`
+  const monoFont = `600 ${pillFontSize}px ${theme.fontMono}`
+  const pillInset = Math.max(6, Math.round(pillFontSize * 0.4))
 
   opts.frames.forEach((frame, idx) => {
     const col = idx % layout.cols
@@ -155,29 +167,39 @@ export async function renderRecordingContactSheet(
     ctx.strokeRect(x + 0.75, y + 0.75, layout.cellWidth - 1.5, layout.cellHeight - 1.5)
 
     // Top-left frame index + relative timestamp pill
-    drawPill(ctx, `#${frame.frameIndex + 1} · +${frame.timestampMs}ms`, x + 5, y + 5, {
-      bg: theme.surfaceElevatedHex,
-      fg: theme.textBaseHex,
-      font: monoFont,
-      alpha: 0.88
-    })
+    drawPill(
+      ctx,
+      `#${frame.frameIndex + 1} · +${frame.timestampMs}ms`,
+      x + pillInset,
+      y + pillInset,
+      {
+        bg: theme.surfaceElevatedHex,
+        fg: theme.textBaseHex,
+        font: monoFont,
+        fontSize: pillFontSize,
+        borderColor: theme.borderHex,
+        alpha: 0.92
+      }
+    )
 
     // Top-right PIN badge
-    if (isPinned && layout.cellWidth >= 140) {
-      drawPill(ctx, 'PIN', x + layout.cellWidth - 5, y + 5, {
+    if (isPinned && layout.cellWidth >= pillFontSize * 9) {
+      drawPill(ctx, 'PIN', x + layout.cellWidth - pillInset, y + pillInset, {
         bg: theme.primaryHex,
         fg: theme.onPrimaryHex,
         font: monoFont,
+        fontSize: pillFontSize,
         alignRight: true
       })
     }
 
     // Bottom-right ERR badge
-    if (isError && layout.cellWidth >= 120) {
-      drawPill(ctx, 'ERR', x + layout.cellWidth - 5, y + layout.cellHeight - 5, {
+    if (isError && layout.cellWidth >= pillFontSize * 7) {
+      drawPill(ctx, 'ERR', x + layout.cellWidth - pillInset, y + layout.cellHeight - pillInset, {
         bg: errorColor,
         fg: onErrorColor,
         font: monoFont,
+        fontSize: pillFontSize,
         alignRight: true,
         alignBottom: true
       })

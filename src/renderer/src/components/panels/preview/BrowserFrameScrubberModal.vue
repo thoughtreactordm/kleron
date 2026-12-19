@@ -15,29 +15,23 @@
         <!-- Preview stage (single frame or rendered contact sheet preview) -->
         <div
           v-if="sheetPreviewUri"
-          class="rounded-md border border-default bg-elevated/40 overflow-hidden"
+          class="rounded-lg border border-default bg-elevated/30 overflow-hidden"
           data-testid="scrubber-sheet-preview"
         >
           <div
-            class="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-default bg-elevated/70"
+            class="flex items-center justify-between gap-2 px-3 py-2 border-b border-default bg-elevated/60"
           >
-            <div class="flex items-center gap-1.5 min-w-0">
-              <UBadge
-                label="Contact Sheet Preview"
-                icon="i-lucide-layout-grid"
-                size="xs"
-                color="primary"
-                variant="subtle"
-              />
-              <span class="type-micro text-muted tabular-nums truncate">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="type-item-title truncate">Contact Sheet Preview</span>
+              <span class="text-xs text-muted tabular-nums shrink-0">
                 {{ sampledIndices.length }} frames
               </span>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
+            <div class="flex items-center gap-1.5 shrink-0">
               <UButton
                 :label="sheetPreviewZoomed ? 'Fit' : 'Actual Size (1:1)'"
                 :icon="sheetPreviewZoomed ? 'i-lucide-zoom-out' : 'i-lucide-zoom-in'"
-                size="xs"
+                size="sm"
                 color="neutral"
                 variant="ghost"
                 data-testid="scrubber-sheet-zoom-toggle"
@@ -46,7 +40,7 @@
               <UButton
                 label="Back to Scrubber"
                 icon="i-lucide-arrow-left"
-                size="xs"
+                size="sm"
                 color="neutral"
                 variant="outline"
                 data-testid="scrubber-sheet-back-btn"
