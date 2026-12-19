@@ -1,8 +1,9 @@
 import { getOpenAIModelCapability } from './modelCapabilities'
 
-// Shared by the production session selector and composer until WS61 cutover.
+// The one switch for interactive Codex chat, shared by main and renderer (WS61-10).
+// Rollback: return 'exec' to go back to `codex exec resume` (spec-codex-app-server).
 export function codexTransport(): 'exec' | 'app-server' {
-  return 'exec'
+  return 'app-server'
 }
 
 export function codexNativeImages(model?: string, transport = codexTransport()): boolean {

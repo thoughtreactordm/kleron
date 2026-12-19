@@ -5,7 +5,8 @@
 // per-brand implementation:
 //
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
-//   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
+//   - openai                     → CodexAppServerSession or CodexExecSession, by `codexTransport()`
+//                                  (one `codex app-server` per conversation, or re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
 //   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)

@@ -717,7 +717,7 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     expect(effortTabLabels()).toContain('Max')
     expect(defaultModeTab()?.disabled).toBe(false)
 
-    // Switch rail to OpenAI: Ultracode disappears and Codex permission modes disable Default
+    // Switch rail to OpenAI: Ultracode disappears; Codex on App Server offers Default (sandboxed asks)
     const openAiBtn = findRailTile('openai')?.querySelector<HTMLButtonElement>('button')
     expect(openAiBtn).toBeDefined()
     openAiBtn?.click()
@@ -725,7 +725,7 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
 
     expect(effortTabLabels()).not.toContain('Ultracode')
     expect(effortTabLabels()).toContain('XHigh')
-    expect(defaultModeTab()?.disabled).toBe(true)
+    expect(defaultModeTab()?.disabled).toBe(false)
     // Committed Claude effort itself was not mutated while browsing
     expect(chatStore.effortFor(null)).toBe('ultracode')
 

@@ -2037,7 +2037,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Keep context between messages for Codex and Cursor by resuming the session. Off runs each message fresh.',
+      'Resume Cursor sessions to keep context between messages. Off runs each fresh. Codex always resumes.',
     group: 'providers',
     agentAccess: 'write-gated',
     item: 'openai'

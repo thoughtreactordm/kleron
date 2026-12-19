@@ -31,7 +31,12 @@ vi.mock('../OllamaService', () => ({
   ollamaService: { cachedModelNames: h.cachedModelNames }
 }))
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude }))
-vi.mock('../../adapters/codex/appServerSession', () => ({}))
+// The production singleton picks App Server by `codexTransport()`; hand it the same fake.
+vi.mock('../../adapters/codex/appServerSession', () => ({
+  CodexAppServerSession: function CodexAppServerSession() {
+    return h.codex
+  }
+}))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
@@ -44,7 +49,7 @@ vi.mock('../windowBroadcast', () => ({
 }))
 vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
 
-import { AgentSessionService } from '../AgentSessionService'
+import { AgentSessionService, agentSessionService } from '../AgentSessionService'
 
 describe('AgentSessionService — brand fallback & unknown conversations', () => {
   beforeEach(() => {
@@ -53,6 +58,25 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     h.cachedCapabilities.mockReturnValue(null)
     h.cachedModelNames.mockReturnValue(null)
   })
+
+  it.each([undefined, 'legacy-thread'])(
+    'keeps production Codex on exec through rollback (resume %s)',
+    async (resumeSessionId) => {
+      const conversationId = resumeSessionId ?? 'fresh'
+      await agentSessionService.start({
+        conversationId,
+        cwd: '/tmp',
+        brand: 'openai',
+        resumeSessionId
+      })
+      expect(h.codex.start).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ conversationId, resumeSessionId })
+      )
+      expect(agentSessionService.sendUser(conversationId, 'hello')).toBe(true)
+      expect(h.codex.sendUser).toHaveBeenCalledTimes(1)
+      agentSessionService.stop(conversationId)
+    }
+  )
 
   it('does not route unknown conversations to claudeStreamSessionService', () => {
     const svc = new AgentSessionService()

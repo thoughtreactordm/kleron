@@ -111,9 +111,22 @@ describe('usesStreamSession', () => {
   })
 
   it('follows chat.codexMultiTurn for resume-exec adapters', () => {
-    const codex = agent({ brand: 'openai' })
-    expect(usesStreamSession(codex, settingsWith('chat.codexMultiTurn'))).toBe(true)
-    expect(usesStreamSession(codex, settingsWith())).toBe(false)
+    const cursor = agent({ brand: 'cursor' })
+    expect(usesStreamSession(cursor, settingsWith('chat.codexMultiTurn'))).toBe(true)
+    expect(usesStreamSession(cursor, settingsWith())).toBe(false)
+  })
+
+  it('always runs Codex on App Server as a session, whatever chat.codexMultiTurn says', () => {
+    const base = adapterOf(agent({ brand: 'openai' }))!
+    const appServer = {
+      ...base,
+      capabilities: { ...base.capabilities, multiTurn: 'stream-session' as const }
+    }
+    expect(usesStreamSession(agent({ brand: 'openai', adapter: appServer }), settingsWith())).toBe(
+      true
+    )
+    // Claude's stream-session adapter still follows its own switch.
+    expect(usesStreamSession(agent({ brand: 'claude' }), settingsWith())).toBe(false)
   })
 
   it('builds the provisional Antigravity agent like a discovered one', () => {

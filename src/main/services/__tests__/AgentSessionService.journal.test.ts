@@ -26,7 +26,11 @@ const kiro = vi.hoisted(() => ({
 }))
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: claude }))
 vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: kiro }))
-vi.mock('../../adapters/codex/appServerSession', () => ({}))
+vi.mock('../../adapters/codex/appServerSession', () => ({
+  CodexAppServerSession: function CodexAppServerSession() {
+    return {}
+  }
+}))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: {} }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: {} }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: {} }))
