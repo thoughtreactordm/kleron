@@ -848,7 +848,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Inject your custom CSS override layer after the active theme and Polish layers. Toggle off at any time for instant safe recovery without deleting your CSS.',
+      'Apply custom CSS overrides after the active theme and Polish. Toggle off anytime without deleting your CSS.',
     group: 'appearance',
     tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
@@ -859,7 +859,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'Custom CSS rules applied after base theme tokens and Polish when Custom CSS is enabled. Synced with your active portable theme on save.',
+      'Custom CSS applied after theme tokens and Polish when enabled, synced with your active portable theme on save.',
     group: 'appearance',
     tier: 'ungated', // sub-setting of theme.customCssEnabled
     agentAccess: 'write-gated'
