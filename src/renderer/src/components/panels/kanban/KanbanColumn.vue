@@ -243,7 +243,7 @@
     <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
-      class="fx-well flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
+      class="fx-well flex flex-col min-h-0 flex-1 rounded-lg overflow-hidden transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/35 ring-1 ring-primary/40'

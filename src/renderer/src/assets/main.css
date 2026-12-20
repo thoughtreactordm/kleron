@@ -545,11 +545,11 @@ html:not(.dark) {
   height: 6px;
 }
 
-/* Semantic tokens, not raw palette shades: `--ui-bg` and friends flip with
-   the colour mode and follow dim/OLED, whereas `--color-neutral-900` is dark
-   in both and painted a dark strip down the side of every light-mode pane. */
+/* Transparent track so the scrollbar inherits whatever surface hosts it
+   (standard panes, recessed .fx-well containers, code blocks, glass panels)
+   instead of painting a solid strip over rounded corners or recessed tinting. */
 ::-webkit-scrollbar-track {
-  background: var(--ui-bg);
+  background: transparent;
   border-radius: var(--ui-radius);
 }
 
@@ -563,11 +563,17 @@ html:not(.dark) {
 }
 
 ::-webkit-scrollbar-corner {
-  background: var(--ui-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-button {
   display: none;
+}
+
+/* Keep vertical scrollbar thumbs clear of rounded .fx-well corners at top/bottom scroll ends. */
+.fx-well::-webkit-scrollbar-track:vertical,
+.fx-well > *::-webkit-scrollbar-track:vertical {
+  margin-block: 6px;
 }
 
 .scrollbar-thin::-webkit-scrollbar {
