@@ -9,7 +9,7 @@
     :data-kanban-card="card.taskId"
     :data-kanban-list-row="card.taskId"
     :data-selected="isSelected ? 'true' : 'false'"
-    class="group flex h-9.5 items-center gap-2.5 rounded-md px-3 cursor-pointer select-none transition-colors hover:bg-elevated/70 focus-visible:relative focus-visible:z-[1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    class="group flex h-9.5 items-center gap-2.5 rounded-md px-3 cursor-pointer select-none transition-colors hover:bg-elevated/70 focus-visible:relative focus-visible:z-[1] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
     :class="[
       (dragging || inGroupDrag) && 'opacity-40',
       isSelected ? 'ring-2 ring-inset ring-primary bg-elevated' : isActive ? 'bg-elevated/80' : ''

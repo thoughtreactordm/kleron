@@ -106,7 +106,7 @@
           <button
             v-if="row.original.conflicts.length > 0"
             type="button"
-            class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+            class="inline-flex cursor-pointer items-center focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded"
             :aria-label="`Filter conflicting bindings for ${row.original.label}`"
             @click="filterByConflict(row.original)"
           >
@@ -124,7 +124,7 @@
           >
             <button
               type="button"
-              class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+              class="inline-flex cursor-pointer items-center focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded"
               :aria-label="`Filter shadowed binding for ${row.original.label}`"
               @click="filterByShadow(row.original)"
             >

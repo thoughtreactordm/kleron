@@ -87,7 +87,7 @@
           v-for="theme in section.cards"
           :key="theme.key"
           type="button"
-          class="group overflow-hidden rounded-lg border text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="group overflow-hidden rounded-lg border text-left transition-all focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           :class="
             theme.active
               ? 'border-primary bg-elevated/40 ring-2 ring-primary/30'

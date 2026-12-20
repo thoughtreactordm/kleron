@@ -81,7 +81,7 @@
         ref="hintInputEl"
         v-model="draftHint"
         type="text"
-        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
         aria-label="Edit pin intent"
         @keydown.enter.prevent="commitHint"
         @keydown.escape.prevent="cancelHint"

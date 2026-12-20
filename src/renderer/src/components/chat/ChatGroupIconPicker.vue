@@ -154,7 +154,7 @@
             title="Default color"
             data-chat-group-color="none"
             :class="[
-              'flex size-6 items-center justify-center rounded-full border border-default bg-elevated transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              'flex size-6 items-center justify-center rounded-full border border-default bg-elevated transition-transform hover:scale-105 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
               resolvedColor === null && 'ring-2 ring-primary ring-offset-2 ring-offset-default'
             ]"
             @click="selectColor(null)"
@@ -176,7 +176,7 @@
             :title="opt.label"
             :data-chat-group-color="opt.value"
             :class="[
-              'size-6 rounded-full transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              'size-6 rounded-full transition-transform hover:scale-105 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
               opt.swatchClass,
               resolvedColor === opt.value && 'ring-2 ring-primary ring-offset-2 ring-offset-default'
             ]"

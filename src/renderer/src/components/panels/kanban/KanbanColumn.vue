@@ -55,7 +55,7 @@
 
     <button
       type="button"
-      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
+      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm"
       :aria-label="`Expand ${column.title} column`"
       @click.stop="emit('toggle-collapse', column.id)"
     >

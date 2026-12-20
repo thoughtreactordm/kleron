@@ -14,7 +14,7 @@
       indicator="hidden"
       :ui="{
         fieldset: 'gap-1.5',
-        item: 'rounded-lg p-0.5 ring-2 ring-transparent transition-shadow hover:ring-accented has-data-[state=checked]:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary',
+        item: 'rounded-lg p-0.5 ring-2 ring-transparent transition-shadow hover:ring-accented has-data-[state=checked]:ring-primary has-focus-visible:outline-1 has-focus-visible:-outline-offset-1 has-focus-visible:outline-primary',
         container: 'sr-only',
         label: 'cursor-pointer'
       }"

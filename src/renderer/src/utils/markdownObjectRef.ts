@@ -222,7 +222,7 @@ export function parseKleronHref(href: string): ObjectRef | null {
 const CHIP_CLASS =
   'familiar-ref inline-flex max-w-full items-center gap-1 rounded-sm bg-elevated px-1 align-middle text-[0.9em] leading-snug font-medium text-default ring ring-inset ring-accented'
 const CHIP_ACTIVE_CLASS =
-  'cursor-pointer hover:bg-accented/75 focus-visible:outline-2 focus-visible:outline-primary'
+  'cursor-pointer hover:bg-accented/75 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary'
 const ICON_CLASS = 'iconify size-[1.1em] shrink-0 text-muted'
 const MONO_CLASS = 'font-mono text-[0.85em]'
 

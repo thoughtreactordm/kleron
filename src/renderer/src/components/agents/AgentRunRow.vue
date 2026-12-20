@@ -42,7 +42,7 @@
         <button
           v-else
           type="button"
-          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           @click="focusConversation"
         >
           <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->

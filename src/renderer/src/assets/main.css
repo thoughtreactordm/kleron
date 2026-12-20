@@ -614,30 +614,34 @@ html:not(.dark) {
 }
 
 /*
- * Global keyboard focus ring (WCAG 2.1 AA 1.4.11 / 2.4.7 & 2.2 AAA 2.4.13).
+ * Global keyboard focus ring (WCAG 2.1 AA 1.4.11 / 2.4.7).
  *
  * `accent.primary` (`--ui-primary`) is audited in `src/shared/theme/contrast.ts`
  * (`CONTRAST_PAIRS`) to clear 3:1 non-text contrast against `surface.base` and
  * `surface.elevated` across every built-in theme, mode, and dark surface.
  *
  * 1. `@layer base` styles plain native controls (`<button>`, `<a>`, `<input>`,
- *    etc.) across the whole app — panels, Hub, modals, and popovers — while
- *    letting Tailwind utilities (`focus:outline-none`, `focus-visible:-outline-offset-2`,
- *    custom rings) win cleanly in `@layer utilities`.
+ *    etc.) across the whole app with a single inset 1px `--ui-primary` border
+ *    (`outline-offset: -1px`). Keeping the ring on the control edge avoids a
+ *    second outer stroke that would cut through Depth drop shadows, while still
+ *    letting Tailwind utilities (`focus:outline-none`, custom rings) win in
+ *    `@layer utilities`.
  * 2. Nuxt UI v4's `focus-visible:outline-3` / `has-focus-visible:outline-3`
- *    renders a 3px outline in 25%-alpha colour (`outline-<color>/25`), which falls
- *    below 3:1 in light mode and on elevated dark surfaces (and has no inset
- *    ring on solid/soft/ghost/link buttons). Retargeting those Nuxt UI focus
- *    triggers — without setting `outline-style`, so `outline-none` still works —
- *    puts every Nuxt UI control on the same 2px offset primary ring.
- * 3. Tree rows (`UTree` / `[role='treeitem']`) sit inside scrolling panes that
- *    would clip an outward offset, so they draw the 2px primary outline inset
- *    and suppress Nuxt UI's faint 25% `::before` halo.
+ *    renders a 3px outer halo in 25%-alpha colour (`outline-<color>/25`), which
+ *    falls below 3:1 on light and elevated dark surfaces. Retargeting those
+ *    selectors — without setting `outline-style`, so `outline-none` still works —
+ *    puts every Nuxt UI control on the same single inset 1px primary border.
+ * 3. Solid-fill controls (`.bg-primary`, `.fx-solid`, checked switches and
+ *    checkboxes) draw a contrasting 1px `--ui-text-inverted` inner ring
+ *    (`outline-offset: -2px`) so focus stays crisp against solid primary fills
+ *    without adding an outer stroke.
+ * 4. Tree rows (`UTree` / `[role='treeitem']`) suppress Nuxt UI's faint 25%
+ *    `::before` halo and draw the same inset 1px primary border on the row.
  */
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--ui-primary);
-    outline-offset: 2px;
+    outline: 1px solid var(--ui-primary);
+    outline-offset: -1px;
   }
 }
 
@@ -648,14 +652,27 @@ html:not(.dark) {
     .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
     .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
   ) {
-  outline-width: 2px;
+  outline-width: 1px;
   outline-color: var(--ui-primary);
-  outline-offset: 2px;
+  outline-offset: -1px;
+}
+
+:is(
+    .bg-primary,
+    .fx-solid,
+    .fx-switch-track[data-state='checked'],
+    .fx-check[data-state='checked']
+  ):is(
+    .focus-visible\:outline-3:focus-visible,
+    .has-focus-visible\:outline-3:has(:focus-visible)
+  ) {
+  outline-color: var(--ui-text-inverted);
+  outline-offset: -2px;
 }
 
 [role='treeitem']:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: -2px;
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -1px;
   border-radius: var(--radius-md);
 }
 

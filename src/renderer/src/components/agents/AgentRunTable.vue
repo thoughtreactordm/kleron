@@ -266,7 +266,7 @@
               type="button"
               :aria-expanded="row.getIsExpanded()"
               :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
-              class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
               data-chat-group-label
               @click="toggleGroupRow(UNGROUPED_KEY)"
             >

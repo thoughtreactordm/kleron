@@ -127,8 +127,8 @@
 }
 
 .chat-markdown a:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
+  outline: 1px solid var(--ui-primary);
+  outline-offset: 1px;
   border-radius: 2px;
 }
 
@@ -627,8 +627,8 @@
 }
 
 .chat-markdown .chat-file-ref:not(.familiar-ref):focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -1px;
 }
 
 /* ─── Chat message entrance/exit animations ─────────────────────────────── */

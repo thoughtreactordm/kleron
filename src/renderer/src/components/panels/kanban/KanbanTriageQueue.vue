@@ -93,7 +93,7 @@
           <div class="flex items-start justify-between gap-3">
             <button
               type="button"
-              class="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm cursor-pointer"
+              class="min-w-0 flex-1 text-left focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm cursor-pointer"
               @click="emit('open', card)"
             >
               <div class="flex flex-wrap items-center gap-1.5 mb-1">

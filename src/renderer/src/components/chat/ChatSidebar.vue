@@ -116,7 +116,7 @@
           <button
             v-else
             type="button"
-            class="flex flex-1 min-w-0 items-start gap-2 text-left cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            class="flex flex-1 min-w-0 items-start gap-2 text-left cursor-pointer rounded-sm focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
             @click="onConvClick(conv.id)"
           >
             <UTooltip

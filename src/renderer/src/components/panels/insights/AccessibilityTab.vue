@@ -223,7 +223,7 @@
           :key="finding.id"
           role="button"
           tabindex="0"
-          class="group flex flex-col gap-1 px-3 py-2 cursor-pointer transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+          class="group flex flex-col gap-1 px-3 py-2 cursor-pointer transition-colors hover:bg-elevated focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           :class="selectedFinding?.id === finding.id ? 'bg-elevated' : ''"
           :data-testid="`a11y-finding-${finding.id}`"
           @click="onSelectFinding(finding)"

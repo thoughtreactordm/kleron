@@ -105,7 +105,7 @@
         <div class="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
-            class="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-xs"
+            class="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-xs"
             @click="emit('select-item', item.id)"
           >
             <UBadge

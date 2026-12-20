@@ -121,7 +121,7 @@
             >
               <button
                 type="button"
-                class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-2 text-left rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-2 text-left rounded-sm focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
                 :aria-expanded="isOpen(item.group.key)"
                 :data-list-group-toggle="item.group.key"
                 @click="setOpen(item.group.key, !isOpen(item.group.key))"

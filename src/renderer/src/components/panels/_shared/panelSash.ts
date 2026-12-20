@@ -39,7 +39,7 @@ export function panelSashClass(
   return [
     'kleron-sash',
     barClass,
-    'relative z-10 shrink-0 select-none touch-none bg-transparent focus-visible:outline-2 focus-visible:outline-primary',
+    'relative z-10 shrink-0 select-none touch-none bg-transparent focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
     sizeClass,
     cursorClass
   ].join(' ')
