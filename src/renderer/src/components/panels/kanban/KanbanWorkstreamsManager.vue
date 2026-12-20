@@ -153,7 +153,7 @@
                   />
                   <button
                     type="button"
-                    class="type-item-title text-highlighted hover:text-primary truncate text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm"
+                    class="type-item-title text-highlighted hover:text-primary truncate text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
                     @click="scopeToWorkstream(row.ws.tag)"
                   >
                     {{ row.ws.name }}

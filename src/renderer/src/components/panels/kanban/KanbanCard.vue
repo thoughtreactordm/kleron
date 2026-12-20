@@ -736,7 +736,7 @@ async function onAvatarDrop(e: DragEvent): Promise<void> {
 
 // ── Quiet UCard surface + exact Kleron selection visuals ────────────────────
 const cardClass = computed(() => [
-  'group shrink-0 cursor-pointer select-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ui-text-highlighted)!',
+  'group shrink-0 cursor-pointer select-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
   'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
