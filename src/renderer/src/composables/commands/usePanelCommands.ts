@@ -5,6 +5,7 @@ import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useInsightsHost } from '../useInsightsHost'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
@@ -204,8 +205,13 @@ export function usePanelCommands(): void {
     () => void settingsStore.set('theme.systemAccent', !settingsStore.get('theme.systemAccent'))
   )
   for (const theme of BUILT_IN_THEMES) {
-    registerAction(themeCommandId(theme.id), () => void settingsStore.set('theme.name', theme.id))
+    registerAction(
+      themeCommandId(theme.id),
+      () => void useCustomThemesStore().selectBuiltInTheme(theme.id)
+    )
   }
+  registerAction('theme:import', () => void useCustomThemesStore().importTheme())
+  registerAction('theme:export', () => void useCustomThemesStore().exportTheme())
   for (const surface of DARK_SURFACES) {
     registerAction(
       darkSurfaceCommandId(surface),

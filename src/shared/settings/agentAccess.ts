@@ -51,6 +51,7 @@ export function settingsTabBreadcrumb(meta: Pick<SettingMetadata, 'group'>): str
 export function validateSettingValue(key: keyof SettingsSchema, value: unknown): string | null {
   const meta = getSettingMeta(key)
   if (!meta) return `${key}: unknown settings key`
+  if (value === null && meta.nullable) return null
 
   if (meta.valueType === 'boolean' && typeof value !== 'boolean') {
     return `${key}: expected boolean`

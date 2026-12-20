@@ -31,6 +31,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useBugReportStore } from '@renderer/stores/bugReport'
@@ -378,6 +379,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      void useCustomThemesStore().hydrate()
       useCatalogSync()
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).

@@ -252,6 +252,19 @@ import type {
 import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } from '../storage'
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
+import type {
+  KleronThemeFile,
+  ThemeCssUpdatedEvent,
+  ThemeDeleteRequest,
+  ThemeDeleteResult,
+  ThemeExportRequest,
+  ThemeExportResult,
+  ThemeImportResult,
+  ThemeOpenCssRequest,
+  ThemeOpenCssResult,
+  ThemeSaveRequest,
+  ThemeSaveResult
+} from '../theme'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
 import type {
   WidgetBackendEvent,
@@ -1147,6 +1160,14 @@ export interface IpcInvokeMap {
   'popout:list': () => string[]
   'popout:closeAll': () => void
   'popout:dispatch': (payload: PopoutDispatch) => void
+
+  // themes
+  'themes:list': () => KleronThemeFile[]
+  'themes:save': (req: ThemeSaveRequest) => ThemeSaveResult
+  'themes:delete': (req: ThemeDeleteRequest) => ThemeDeleteResult
+  'themes:import': () => ThemeImportResult
+  'themes:export': (req: ThemeExportRequest) => ThemeExportResult
+  'themes:open-css-in-editor': (req?: ThemeOpenCssRequest) => ThemeOpenCssResult
 }
 
 export interface IpcSendMap {
@@ -1233,6 +1254,8 @@ export interface IpcEventMap {
   'secrets:changed': (status: SecretsStatus) => void
   'theme:noctaliaChanged': (status: NoctaliaStatus) => void
   'theme:systemAccentChanged': (accent: string | null) => void
+  'themes:changed': () => void
+  'themes:css-updated': (payload: ThemeCssUpdatedEvent) => void
   // chat
   /** One event, or a batch flushed together. */
   'parser:event': (data: StreamEvent | StreamEvent[]) => void

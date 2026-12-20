@@ -8,6 +8,7 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { registerThemeHandlers, stopThemeWatchers } from './ipc/themeHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
 import { registerNotificationHandlers } from './ipc/notificationHandlers'
@@ -283,6 +284,7 @@ app.whenReady().then(() => {
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
+  registerThemeHandlers(() => getMainWindow())
   registerSecretsHandlers()
   // safeStorage is async-only from Electron 46, and a Linux keyring can take
   // seconds to answer, so boot doesn't wait: secret readers await secretsReady()
@@ -459,6 +461,7 @@ app.on('before-quit', () => {
   stopNoctaliaThemeSync()
   stopSystemAccentSync()
   settingsService.stopWatching()
+  stopThemeWatchers()
   disposeLspWatchers()
   languageServerManager.shutdownAll()
   widgetBackendManager.stopAll('app-quit').catch(() => {

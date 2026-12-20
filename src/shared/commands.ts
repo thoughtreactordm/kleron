@@ -1535,6 +1535,18 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: 'i-lucide-droplet'
   },
+  {
+    id: 'theme:import',
+    label: 'Theme: Import Theme File',
+    category: 'General',
+    icon: 'i-lucide-upload'
+  },
+  {
+    id: 'theme:export',
+    label: 'Theme: Export Active Theme',
+    category: 'General',
+    icon: 'i-lucide-download'
+  },
   ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
     id: themeCommandId(theme.id),
     label: `Theme: ${theme.label}`,

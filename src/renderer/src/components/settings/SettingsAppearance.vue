@@ -41,6 +41,16 @@
       </UFormField>
 
       <UFormField
+        v-if="!syncingDesktop"
+        v-show="vis('theme.activeCustomId')"
+        :label="label('theme.activeCustomId')"
+        class="settings-row-stacked"
+        :description="desc('theme.activeCustomId')"
+      >
+        <CustomThemesControl />
+      </UFormField>
+
+      <UFormField
         v-show="vis('theme.overrides')"
         :label="label('theme.overrides')"
         :description="
@@ -107,6 +117,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemePicker from './theme/ThemePicker.vue'
+import CustomThemesControl from './theme/CustomThemesControl.vue'
 import ThemeEditorControl from './theme/ThemeEditorControl.vue'
 
 const props = defineProps<{

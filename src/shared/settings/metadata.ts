@@ -810,6 +810,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: BUILT_IN_THEMES.map((theme) => theme.id)
   },
   {
+    key: 'theme.activeCustomId',
+    label: 'Custom theme',
+    valueType: 'string',
+    nullable: true,
+    default: null,
+    description: 'Active custom theme file ID, or null when using a built-in theme.',
+    group: 'appearance',
+    agentAccess: 'write-gated',
+    tier: 'ungated' // appearance preference available in every experience mode
+  },
+  {
     key: 'theme.darkSurface',
     label: 'Dark Surfaces',
     valueType: 'string',

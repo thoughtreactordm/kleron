@@ -16,6 +16,7 @@ import { speechApi } from './domains/speech'
 import { squadApi } from './domains/squad'
 import { systemApi } from './domains/system'
 import { terminalApi } from './domains/terminal'
+import { themesApi } from './domains/themes'
 import { widgetsApi } from './domains/widgets'
 import { wikiApi } from './domains/wiki'
 import { workspaceApi } from './domains/workspace'
@@ -66,6 +67,7 @@ const api = {
   ...editorApi,
   ...previewPanelApi,
   ...settingsApi,
+  ...themesApi,
   ...artifactsApi,
   ...speechApi,
   ...widgetsApi,

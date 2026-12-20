@@ -39,7 +39,15 @@
 
     <!-- `w-0 min-w-full`: wraps to the chips' width instead of setting it. -->
     <p
-      v-if="selected"
+      v-if="customThemesStore.activeTheme"
+      class="type-supporting w-0 min-w-full text-start text-muted"
+    >
+      Using custom theme
+      <span class="text-highlighted">{{ customThemesStore.activeTheme.name }}</span>
+      · Based on {{ activeBaseLabel }}
+    </p>
+    <p
+      v-else-if="selected"
       class="type-supporting w-0 min-w-full text-start text-muted"
     >
       <span class="text-highlighted">{{ selected.label }}</span>
@@ -57,20 +65,28 @@
  */
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { BUILT_IN_THEMES, findTheme, selectTheme } from '@shared/theme'
 
 const settingsStore = useSettingsStore()
+const customThemesStore = useCustomThemesStore()
 
 const themeName = computed({
-  get: () => settingsStore.get('theme.name'),
-  set: (v: string) => settingsStore.set('theme.name', v)
+  get: () => (customThemesStore.activeCustomId ? '' : settingsStore.get('theme.name')),
+  set: (v: string) => {
+    void customThemesStore.selectBuiltInTheme(v)
+  }
 })
 
 /* No `description` here — one line under the grid says it for the selected theme. */
 const items = BUILT_IN_THEMES.map((theme) => ({ value: theme.id, label: theme.label }))
 
 const selected = computed(() => findTheme(themeName.value))
+const activeBaseLabel = computed(() => {
+  const baseId = customThemesStore.activeTheme?.baseTheme ?? settingsStore.get('theme.name')
+  return findTheme(baseId)?.label ?? baseId
+})
 
 const swatches = computed(() => {
   const darkSurface = settingsStore.get('theme.darkSurface')

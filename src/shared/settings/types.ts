@@ -325,6 +325,8 @@ export interface SettingsSchema {
   'appearance.colorMode': ColorModePreference
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
+  /** Active custom theme file id in `<userData>/themes/`, or null when using a built-in theme. */
+  'theme.activeCustomId': string | null
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
   'theme.colorSource': ThemeColorSource
   /** Seed the primary color from the operating system's accent color. */
@@ -1041,6 +1043,8 @@ export interface SettingMetadata {
   /** Short name shown on the settings control and matched by settings search. */
   label: string
   valueType: SettingValueType
+  /** When true, `null` is accepted alongside values matching `valueType`. */
+  nullable?: boolean
   default: SettingsSchema[keyof SettingsSchema]
   description: string
   group: SettingsGroup

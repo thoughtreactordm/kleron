@@ -31,24 +31,24 @@ export function buildSettingsJsonSchema(): SettingsJsonSchema {
 
     switch (meta.valueType) {
       case 'boolean':
-        prop.type = 'boolean'
+        prop.type = meta.nullable ? ['boolean', 'null'] : 'boolean'
         break
       case 'number':
-        prop.type = 'number'
+        prop.type = meta.nullable ? ['number', 'null'] : 'number'
         if (meta.min !== undefined) prop.minimum = meta.min
         if (meta.max !== undefined) prop.maximum = meta.max
         if (meta.enum) prop.enum = meta.enum.map(Number)
         break
       case 'string':
-        prop.type = 'string'
+        prop.type = meta.nullable ? ['string', 'null'] : 'string'
         if (meta.enum) prop.enum = [...meta.enum]
         break
       case 'string[]':
-        prop.type = 'array'
+        prop.type = meta.nullable ? ['array', 'null'] : 'array'
         prop.items = { type: 'string' }
         break
       case 'record':
-        prop.type = 'object'
+        prop.type = meta.nullable ? ['object', 'null'] : 'object'
         prop.additionalProperties = { type: 'string' }
         break
     }

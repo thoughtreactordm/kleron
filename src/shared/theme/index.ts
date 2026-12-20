@@ -109,3 +109,37 @@ export {
   type TokenGroupId,
   type TokenKind
 } from './tokens'
+
+export {
+  MAX_THEME_AUTHOR_LENGTH,
+  MAX_THEME_CSS_BYTES,
+  MAX_THEME_DESCRIPTION_LENGTH,
+  MAX_THEME_FILE_BYTES,
+  MAX_THEME_NAME_LENGTH,
+  MAX_THEME_TOKENS,
+  THEME_FILE_EXTENSION,
+  THEME_ID_REGEX,
+  THEME_SCHEMA_VERSION,
+  isThemeDirty,
+  isValidThemeId,
+  slugifyThemeId,
+  utf8ByteLength,
+  validateThemeCss,
+  validateThemeFile,
+  type KleronThemeFile,
+  type ThemeColorMode,
+  type ThemeCssUpdatedEvent,
+  type ThemeDeleteRequest,
+  type ThemeDeleteResult,
+  type ThemeExportRequest,
+  type ThemeExportResult,
+  type ThemeFileValidationResult,
+  type ThemeImportResult,
+  type ThemeLiveSnapshot,
+  type ThemeOpenCssRequest,
+  type ThemeOpenCssResult,
+  type ThemePolishFlags,
+  type ThemeSaveRequest,
+  type ThemeSaveResult,
+  type ThemeValidationErrorCode
+} from './themeFile'

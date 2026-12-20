@@ -207,4 +207,14 @@ describe('agentAccess helpers', () => {
     expect(validateSettingValue('appearance.colorMode', 'neon')).toContain('must be one of')
     expect(validateSettingValue('editor.formatOnSave', 'yes')).toContain('expected boolean')
   })
+
+  it('supports nullable string settings like theme.activeCustomId', () => {
+    const meta = getSettingMeta('theme.activeCustomId')
+    expect(meta?.agentAccess).toBe('write-gated')
+    expect(isAgentWritableSetting(meta!)).toBe(true)
+    expect(validateSettingValue('theme.activeCustomId', null)).toBeNull()
+    expect(validateSettingValue('theme.activeCustomId', 'midnight')).toBeNull()
+    expect(validateSettingValue('theme.activeCustomId', 123)).toContain('expected string')
+    expect(validateSettingValue('theme.name', null)).toContain('expected string')
+  })
 })
