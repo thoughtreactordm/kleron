@@ -200,14 +200,14 @@ export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls
       .filter((g) => g.id !== current)
       .map((g) => ({
         label: g.iconKind === 'emoji' && g.iconValue ? `${g.iconValue} ${g.name}` : g.name,
-        icon: g.iconKind === 'lucide' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
+        icon: g.iconKind === 'tabler' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
         onSelect: () => moveChatToGroup(conversationId, g.id)
       }))
 
     if (current !== null) {
       items.push({
         label: 'Ungrouped',
-        icon: 'i-lucide-inbox',
+        icon: 'i-tabler-inbox',
         onSelect: () => moveChatToGroup(conversationId, null)
       })
     }

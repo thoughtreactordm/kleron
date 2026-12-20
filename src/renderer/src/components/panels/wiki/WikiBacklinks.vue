@@ -7,7 +7,7 @@
   >
     <div class="flex shrink-0 items-center gap-2 mb-2">
       <UIcon
-        name="i-lucide-link"
+        name="i-tabler-link"
         class="size-4 text-dimmed"
       />
       <h2 class="type-supporting font-medium text-muted">
@@ -37,7 +37,7 @@
           @click="onClick(bl.source.path, bl.source.title)"
         >
           <UIcon
-            :name="bl.source.kind === 'card' ? 'i-lucide-square-kanban' : 'i-lucide-file-text'"
+            :name="bl.source.kind === 'card' ? 'i-tabler-layout-kanban' : 'i-tabler-file-text'"
             class="mt-0.5 size-4 shrink-0 text-dimmed group-hover:text-primary"
           />
           <span class="min-w-0 flex-1">

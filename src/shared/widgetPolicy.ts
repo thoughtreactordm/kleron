@@ -595,19 +595,22 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
   icon: string
 } {
   if (grant.startsWith(NETWORK_PREFIX)) {
-    return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
+    return {
+      label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`,
+      icon: 'i-tabler-world'
+    }
   }
   if (grant.startsWith(MODEL_READ_PREFIX)) {
     const typeId = grant.slice(MODEL_READ_PREFIX.length)
     return typeId === BUILTIN_MODEL_TYPE.doc
-      ? { label: 'Can read your wiki docs', icon: 'i-lucide-book-open' }
-      : { label: 'Can read your kanban cards', icon: 'i-lucide-square-kanban' }
+      ? { label: 'Can read your wiki docs', icon: 'i-tabler-book' }
+      : { label: 'Can read your kanban cards', icon: 'i-tabler-layout-kanban' }
   }
   if (grant.startsWith(DELEGATE_RUN_PREFIX)) {
     const tier = grant.slice(DELEGATE_RUN_PREFIX.length)
     return {
       label: `Can run read-only AI delegate tasks (up to ${tier} tier)`,
-      icon: 'i-lucide-sparkles'
+      icon: 'i-tabler-sparkles'
     }
   }
   if (grant.startsWith(BACKEND_PROCESS_PREFIX)) {
@@ -617,33 +620,33 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
       const mcpText = parsed.mcp ? ', with MCP tools' : ''
       return {
         label: `Runs local process ${parsed.entry} (${runtimeLabel}${mcpText})`,
-        icon: 'i-lucide-terminal'
+        icon: 'i-tabler-terminal-2'
       }
     }
   }
   switch (grant) {
     case 'fs.widget':
-      return { label: 'Can save files in its own folder', icon: 'i-lucide-folder' }
+      return { label: 'Can save files in its own folder', icon: 'i-tabler-folder' }
     case 'settings.read':
-      return { label: 'Can read your theme and editor settings', icon: 'i-lucide-palette' }
+      return { label: 'Can read your theme and editor settings', icon: 'i-tabler-palette' }
     case 'shell.openExternal':
-      return { label: 'Can open links in your browser', icon: 'i-lucide-external-link' }
+      return { label: 'Can open links in your browser', icon: 'i-tabler-external-link' }
     case 'contextCards':
-      return { label: 'Can add context cards to chat', icon: 'i-lucide-message-square-plus' }
+      return { label: 'Can add context cards to chat', icon: 'i-tabler-message-2-plus' }
     case 'usage.read':
       return {
         label: 'Can read your AI provider usage windows and credits',
-        icon: 'i-lucide-gauge'
+        icon: 'i-tabler-gauge'
       }
     case 'chat.draft':
       return {
         label: 'Can prefill a chat draft for you to review and send',
-        icon: 'i-lucide-message-square-text'
+        icon: 'i-tabler-message'
       }
     case 'backend.process':
-      return { label: 'Runs a local process on your machine', icon: 'i-lucide-terminal' }
+      return { label: 'Runs a local process on your machine', icon: 'i-tabler-terminal-2' }
     default:
-      return { label: grant, icon: 'i-lucide-key-round' }
+      return { label: grant, icon: 'i-tabler-key' }
   }
 }
 

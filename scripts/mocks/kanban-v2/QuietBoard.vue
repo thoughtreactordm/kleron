@@ -24,7 +24,7 @@
     >
       <div class="flex items-center gap-1.5 px-3 py-2">
         <UInput
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Search"
           size="xs"
           variant="ghost"
@@ -41,7 +41,7 @@
         />
         <UButton
           label="Filter"
-          icon="i-lucide-list-filter"
+          icon="i-tabler-filter"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -82,7 +82,7 @@
           :ui="{ content: 'w-56' }"
         >
           <UButton
-            icon="i-lucide-settings-2"
+            icon="i-tabler-settings-2"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -90,7 +90,7 @@
           />
         </UDropdownMenu>
         <UButton
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="xs"
           aria-label="New card"
         />
@@ -180,9 +180,9 @@ const viewItems = computed<DropdownMenuItem[][]>(() => [
     onSelect: (e: Event) => e.preventDefault()
   })),
   [
-    { label: 'Columns…', icon: 'i-lucide-columns-3' },
-    { label: 'Streams table', icon: 'i-lucide-table-2' },
-    { label: 'Timesheet', icon: 'i-lucide-timer' }
+    { label: 'Columns…', icon: 'i-tabler-columns-3' },
+    { label: 'Streams table', icon: 'i-tabler-table' },
+    { label: 'Timesheet', icon: 'i-tabler-stopwatch' }
   ]
 ])
 </script>

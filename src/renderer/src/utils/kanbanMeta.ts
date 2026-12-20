@@ -17,16 +17,19 @@ export interface KanbanStatusMeta {
 }
 
 const STATUS_META: Record<string, KanbanStatusMeta> = {
-  backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
-  todo: { icon: 'i-lucide-circle', color: 'text-muted' },
-  'agent-todo': { icon: 'i-lucide-paw-print', color: 'text-primary' },
-  'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-info' },
-  'in-review': { icon: 'i-lucide-eye', color: 'text-violet-500' },
-  done: { icon: 'i-lucide-circle-check', color: 'text-success' },
-  triage: { icon: 'i-lucide-flag', color: 'text-warning' }
+  backlog: { icon: 'i-tabler-inbox', color: 'text-dimmed' },
+  todo: { icon: 'i-tabler-circle', color: 'text-muted' },
+  'agent-todo': { icon: 'i-tabler-paw', color: 'text-primary' },
+  'in-progress': { icon: 'i-tabler-circle-dot', color: 'text-info' },
+  'in-review': { icon: 'i-tabler-eye', color: 'text-violet-500' },
+  done: { icon: 'i-tabler-circle-check', color: 'text-success' },
+  triage: { icon: 'i-tabler-flag', color: 'text-warning' }
 }
 
-const DEFAULT_STATUS_META: KanbanStatusMeta = { icon: 'i-lucide-columns-3', color: 'text-muted' }
+const DEFAULT_STATUS_META: KanbanStatusMeta = {
+  icon: 'i-tabler-columns-3',
+  color: 'text-muted'
+}
 
 export function kanbanStatusMeta(id: string): KanbanStatusMeta {
   return STATUS_META[id] ?? DEFAULT_STATUS_META
@@ -40,10 +43,10 @@ const PRIORITY_COLORS: Record<string, string> = {
 }
 
 const PRIORITY_ICONS: Record<string, string> = {
-  low: 'i-lucide-chevron-down',
-  medium: 'i-lucide-equal',
-  high: 'i-lucide-chevron-up',
-  urgent: 'i-lucide-chevrons-up'
+  low: 'i-tabler-chevron-down',
+  medium: 'i-tabler-equal',
+  high: 'i-tabler-chevron-up',
+  urgent: 'i-tabler-chevrons-up'
 }
 
 /** `none` and unknown priorities fall back to the dimmed token. */

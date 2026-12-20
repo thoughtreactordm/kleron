@@ -41,7 +41,7 @@
           type="submit"
           form="kanban-create-branch-form"
           color="primary"
-          icon="i-lucide-git-branch-plus"
+          icon="i-tabler-git-branch"
           label="Create branch"
           :disabled="!branchName.trim()"
         />

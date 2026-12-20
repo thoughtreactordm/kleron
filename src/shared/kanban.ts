@@ -86,77 +86,77 @@ export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<KanbanCardPropertyMeta> = 
     key: 'id',
     label: 'Card ID',
     description: 'Workstream static ID (e.g. WS51-1)',
-    icon: 'i-lucide-hash',
+    icon: 'i-tabler-hash',
     group: 'identity'
   },
   {
     key: 'workstream',
     label: 'Workstream',
     description: 'Workstream tag badge (auto-hidden when scoped or grouped)',
-    icon: 'i-lucide-layers',
+    icon: 'i-tabler-stack-2',
     group: 'identity'
   },
   {
     key: 'priority',
     label: 'Priority',
     description: 'Priority indicator icon',
-    icon: 'i-lucide-signal',
+    icon: 'i-tabler-antenna-bars-5',
     group: 'workflow'
   },
   {
     key: 'signals',
     label: 'Attention signals',
     description: 'Blocked state, check failures, and squad questions',
-    icon: 'i-lucide-alert-triangle',
+    icon: 'i-tabler-alert-triangle',
     group: 'live'
   },
   {
     key: 'live',
     label: 'Live status',
     description: 'Running worktree, merge-ready state, and active Familiar',
-    icon: 'i-lucide-activity',
+    icon: 'i-tabler-activity',
     group: 'live'
   },
   {
     key: 'labels',
     label: 'Labels',
     description: 'Freeform card labels',
-    icon: 'i-lucide-tag',
+    icon: 'i-tabler-tag',
     group: 'identity'
   },
   {
     key: 'pr',
     label: 'Pull request',
     description: 'Linked pull request indicator',
-    icon: 'i-lucide-git-pull-request',
+    icon: 'i-tabler-git-pull-request',
     group: 'workflow'
   },
   {
     key: 'wave',
     label: 'Wave',
     description: 'Optional wave or phase tag',
-    icon: 'i-lucide-milestone',
+    icon: 'i-tabler-road-sign',
     group: 'workflow'
   },
   {
     key: 'ticket',
     label: 'External ticket',
     description: 'Linked external issue key',
-    icon: 'i-lucide-ticket',
+    icon: 'i-tabler-ticket',
     group: 'workflow'
   },
   {
     key: 'agent',
     label: 'Agent',
     description: 'Preferred kickoff agent badge',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     group: 'live'
   },
   {
     key: 'excerpt',
     label: 'Body excerpt',
     description: 'Short preview of the card description',
-    icon: 'i-lucide-align-left',
+    icon: 'i-tabler-align-left',
     group: 'identity'
   }
 ]

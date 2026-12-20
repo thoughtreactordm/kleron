@@ -8,7 +8,7 @@
       size="xs"
       color="neutral"
       variant="soft"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       class="px-2 py-0.5 text-muted hover:text-highlighted"
       :ui="{ trailingIcon: 'size-3 text-dimmed' }"
       data-setting-tier-badge
@@ -50,7 +50,7 @@ const items = computed<DropdownMenuItem[]>(() => {
     {
       label: `Reset to ${modeLabel} default`,
       description: `${modeLabel} uses ${fallback}`,
-      icon: 'i-lucide-rotate-ccw',
+      icon: 'i-tabler-rotate',
       onSelect: reset
     }
   ]

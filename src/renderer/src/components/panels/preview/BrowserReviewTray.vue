@@ -10,7 +10,7 @@
     >
       <div class="flex items-center gap-2 min-w-0">
         <UIcon
-          name="i-lucide-clipboard-list"
+          name="i-tabler-clipboard-list"
           class="size-4 text-muted shrink-0"
         />
         <span class="type-item-title truncate">Review Tray</span>
@@ -29,7 +29,7 @@
         <IconButton
           v-if="items.length > 0"
           label="Clear all annotations"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -38,7 +38,7 @@
         />
         <IconButton
           label="Close Review Tray"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -56,7 +56,7 @@
         data-testid="review-tray-empty"
       >
         <UIcon
-          name="i-lucide-highlighter"
+          name="i-tabler-highlight"
           class="size-6 text-muted"
         />
         <p class="text-sm text-muted leading-relaxed">
@@ -65,7 +65,7 @@
         <div class="flex flex-wrap items-center justify-center gap-2">
           <UButton
             label="Pin DOM"
-            icon="i-lucide-crosshair"
+            icon="i-tabler-crosshair"
             size="sm"
             variant="soft"
             color="primary"
@@ -75,7 +75,7 @@
           />
           <UButton
             label="Highlight Text"
-            icon="i-lucide-highlighter"
+            icon="i-tabler-highlight"
             size="sm"
             variant="soft"
             color="neutral"
@@ -154,7 +154,7 @@
             <IconButton
               v-if="item.kind !== 'micro-recording'"
               label="Locate on page"
-              icon="i-lucide-crosshair"
+              icon="i-tabler-crosshair"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -164,7 +164,7 @@
             />
             <IconButton
               label="Remove annotation"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -200,7 +200,7 @@
               <IconButton
                 v-if="item.nodes.length > 1"
                 label="Remove node from group"
-                icon="i-lucide-minus"
+                icon="i-tabler-minus"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -220,7 +220,7 @@
                 @click.stop="emit('jump-source', node.sourceBinding)"
               >
                 <UIcon
-                  name="i-lucide-file-code"
+                  name="i-tabler-file-code"
                   class="size-3.5 shrink-0"
                 />
                 <span class="truncate">{{ formatSourceBindingRef(node.sourceBinding) }}</span>
@@ -253,7 +253,7 @@
             @click.stop="emit('jump-source', item.sourceBinding)"
           >
             <UIcon
-              name="i-lucide-file-code"
+              name="i-tabler-file-code"
               class="size-3.5 shrink-0"
             />
             <span class="truncate">{{ formatSourceBindingRef(item.sourceBinding) }}</span>
@@ -319,7 +319,7 @@
                   aria-hidden="true"
                 >
                   <UIcon
-                    name="i-lucide-maximize-2"
+                    name="i-tabler-arrows-maximize"
                     class="size-3"
                   />
                 </span>
@@ -389,7 +389,7 @@
     >
       <UButton
         label="Send to Chat"
-        icon="i-lucide-send"
+        icon="i-tabler-send"
         size="sm"
         color="primary"
         variant="solid"
@@ -401,7 +401,7 @@
       />
       <UButton
         label="Kanban Card"
-        icon="i-lucide-kanban"
+        icon="i-tabler-layout-kanban"
         size="sm"
         color="neutral"
         variant="outline"

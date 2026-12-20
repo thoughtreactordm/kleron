@@ -169,11 +169,11 @@ async function execute(tabId: string, run: number): Promise<void> {
         ? [
             {
               label: 'Open settings',
-              icon: 'i-lucide-settings',
+              icon: 'i-tabler-settings',
               onClick: () => openSettingsAt({ query: 'agents.delegator.defaultDelegate' })
             }
           ]
-        : [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => retryProseAi(tabId) }]
+        : [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => retryProseAi(tabId) }]
     })
   }
 

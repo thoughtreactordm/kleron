@@ -67,7 +67,7 @@
               v-if="secrets?.configured[provider.secretKey]"
               color="success"
               variant="subtle"
-              icon="i-lucide-check"
+              icon="i-tabler-check"
               label="Key saved"
               size="sm"
             />
@@ -103,7 +103,7 @@
         :ui="{ viewport: 'max-h-60' }"
         :disabled="!hasAgents"
         :placeholder="hasAgents ? 'Select a default model' : 'No agents available'"
-        icon="i-lucide-bot"
+        icon="i-tabler-robot"
         class="w-full"
         @update:model-value="selectModel($event as string)"
       />
@@ -114,7 +114,7 @@
       v-if="!hasAgents"
       color="warning"
       variant="subtle"
-      icon="i-lucide-alert-triangle"
+      icon="i-tabler-alert-triangle"
       title="No usable agent detected"
       description="Install one of the agents above, or add an OpenRouter or Vercel AI Gateway key, then re-check."
     />
@@ -124,7 +124,7 @@
         size="xs"
         variant="subtle"
         color="neutral"
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         :loading="isDetecting"
         label="Re-check"
         @click="recheck"
@@ -183,8 +183,8 @@ const STATUS_BADGES: Record<
   BrandStatus,
   { color: 'success' | 'warning' | 'neutral'; label: string; icon?: string }
 > = {
-  detected: { color: 'success', label: 'Detected', icon: 'i-lucide-check' },
-  limited: { color: 'warning', label: 'Limited', icon: 'i-lucide-triangle-alert' },
+  detected: { color: 'success', label: 'Detected', icon: 'i-tabler-check' },
+  limited: { color: 'warning', label: 'Limited', icon: 'i-tabler-alert-triangle' },
   checking: { color: 'neutral', label: 'Checking…' },
   missing: { color: 'neutral', label: 'Not found' }
 }
@@ -289,7 +289,7 @@ const PROVIDERS: ProviderRow[] = [
   {
     secretKey: 'typesafe.apiKey',
     label: 'TypeSafe',
-    icon: 'i-lucide-route',
+    icon: 'i-tabler-route',
     hint: "Powers Smart Routing's Jev decision model. Adds no chat models.",
     optional: true
   }

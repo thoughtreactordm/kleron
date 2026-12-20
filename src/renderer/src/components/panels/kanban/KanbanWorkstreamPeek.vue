@@ -14,7 +14,7 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       :aria-label="`Workstream ${workstream.tag}: ${workstream.name}`"
       class="max-w-64 font-medium"
       :class="triggerClass"
@@ -85,7 +85,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-book-open"
+              icon="i-tabler-book"
               :label="workstream.spec"
               class="min-w-0 max-w-full justify-start h-6 px-1.5"
               :ui="{ label: 'truncate' }"
@@ -104,8 +104,8 @@
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                icon="i-lucide-git-merge"
-                trailing-icon="i-lucide-copy"
+                icon="i-tabler-git-merge"
+                trailing-icon="i-tabler-copy"
                 :label="workstream.integrationBranch"
                 class="min-w-0 max-w-full justify-start h-6 px-1.5 font-mono"
                 :ui="{ label: 'truncate' }"
@@ -134,7 +134,7 @@
                   variant="link"
                   color="primary"
                   size="xs"
-                  trailing-icon="i-lucide-external-link"
+                  trailing-icon="i-tabler-external-link"
                   :label="workstream.ticket.key || workstream.ticket.url"
                   class="min-w-0 max-w-full px-0 font-mono"
                   :ui="{ label: 'truncate' }"
@@ -146,7 +146,7 @@
                   size="xs"
                   variant="subtle"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Updated"
                   class="h-5 px-1.5"
                   @click="onOpenDrift"
@@ -154,7 +154,7 @@
               </template>
               <UBadge
                 v-else-if="workstream.ticketKey"
-                icon="i-lucide-ticket"
+                icon="i-tabler-ticket"
                 :label="workstream.ticketKey"
                 color="neutral"
                 variant="subtle"
@@ -172,7 +172,7 @@
             size="xs"
             variant="ghost"
             :color="isScoped ? 'neutral' : 'primary'"
-            :icon="isScoped ? 'i-lucide-filter-x' : 'i-lucide-filter'"
+            :icon="isScoped ? 'i-tabler-filter-x' : 'i-tabler-filter'"
             :label="isScoped ? 'Clear scope' : `Scope board to ${workstream.tag}`"
             class="justify-start"
             data-kanban-peek-scope
@@ -191,7 +191,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-sparkles"
+              icon="i-tabler-sparkles"
               label="Refine in chat"
               class="justify-start"
               :loading="refining"
@@ -205,7 +205,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             :label="`Edit ${typeNameLower} details…`"
             class="justify-start"
             data-kanban-peek-edit
@@ -332,7 +332,7 @@ async function onCopyBranch(): Promise<void> {
     toast.add({
       title: 'Branch copied',
       description: branch,
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       color: 'success'
     })
   } catch (error) {

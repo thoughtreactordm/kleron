@@ -10,7 +10,7 @@
         <DocTabBar
           :tabs="docTabs"
           :active-tab-id="instance.activeTabId"
-          default-icon="i-lucide-book-open-text"
+          default-icon="i-tabler-book-2"
           new-label="New wiki doc"
           @select="(id) => wikiStore.setActive(id, instanceId)"
           @close="onCloseTab"
@@ -20,7 +20,7 @@
             <PanelScopeDeck
               v-model:open="deckOpen"
               :deck-id="instanceId"
-              icon="i-lucide-compass"
+              icon="i-tabler-compass"
               aria-label="Wiki Scope Deck"
               placeholder="Search wiki docs…"
               search-label="Docs"

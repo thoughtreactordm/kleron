@@ -6,7 +6,7 @@
     <template v-if="phase === 'selecting-region'">
       <div class="flex items-center gap-1.5 min-w-0">
         <UIcon
-          name="i-lucide-crop"
+          name="i-tabler-crop"
           class="size-3.5 text-primary shrink-0"
         />
         <span class="type-micro text-default font-medium truncate">
@@ -24,7 +24,7 @@
       <div class="ml-auto flex items-center gap-1 shrink-0">
         <UButton
           label="Record Viewport"
-          icon="i-lucide-video"
+          icon="i-tabler-video"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -84,7 +84,7 @@
         <UBadge
           v-if="correlatedErrorCount > 0"
           :label="`${correlatedErrorCount} ${correlatedErrorCount === 1 ? 'error' : 'errors'}`"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           size="xs"
           color="error"
           variant="subtle"
@@ -96,7 +96,7 @@
       <div class="ml-auto flex items-center gap-1 shrink-0">
         <UButton
           label="Stop & Scrub"
-          icon="i-lucide-square"
+          icon="i-tabler-square"
           size="xs"
           color="error"
           variant="solid"

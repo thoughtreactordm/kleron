@@ -27,7 +27,7 @@
             v-if="startAtLogin && loginItem?.error"
             color="warning"
             variant="subtle"
-            icon="i-lucide-triangle-alert"
+            icon="i-tabler-alert-triangle"
             title="Kleron isn't set to start at login"
             :description="loginItem.error"
           />
@@ -35,9 +35,9 @@
             v-else-if="startAtLogin && loginItem?.hint"
             color="neutral"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             title="Your session may skip XDG autostart"
-            :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
+            :actions="[{ label: 'Copy line', icon: 'i-tabler-copy', onClick: copyHint }]"
           >
             <template #description>
               Kleron added an autostart entry, but this session doesn't look like it runs them.

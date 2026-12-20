@@ -109,13 +109,13 @@ export function useFamiliarControls(
     return action(
       paused ? 'resume' : 'pause',
       paused ? 'Resume' : 'Pause',
-      paused ? 'i-lucide-play' : 'i-lucide-pause',
+      paused ? 'i-tabler-player-play' : 'i-tabler-player-pause',
       () => (paused ? squad.requestResume(f.id) : squad.setPaused(f.id, true))
     )
   })
 
   const domainFile = computed(() =>
-    action('open the domain file of', 'Domain file', 'i-lucide-file-pen', () =>
+    action('open the domain file of', 'Domain file', 'i-tabler-file-pencil', () =>
       openDomainFile(familiar().id)
     )
   )
@@ -125,13 +125,13 @@ export function useFamiliarControls(
     return action(
       f.on ? 'switch off' : 'switch on',
       f.on ? 'Switch off' : 'Switch on',
-      'i-lucide-power',
+      'i-tabler-power',
       () => squad.setOn(f.id, !f.on)
     )
   })
 
   const settings = computed(() =>
-    action('open the settings of', 'Settings', 'i-lucide-settings', async () => {
+    action('open the settings of', 'Settings', 'i-tabler-settings', async () => {
       openSettingsAt({ section: 'squad', item: familiar().id })
     })
   )

@@ -102,7 +102,7 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
-const iconKind = ref<ChatGroupIconKind>('lucide')
+const iconKind = ref<ChatGroupIconKind>('tabler')
 const iconValue = ref<string>(DEFAULT_CHAT_GROUP_ICON)
 const color = ref<ChatGroupColor | null>(null)
 

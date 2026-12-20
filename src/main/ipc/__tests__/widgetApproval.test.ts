@@ -26,7 +26,7 @@ function writeWidget(permissions: Record<string, unknown>): void {
       name: 'Demo',
       author: 'Test',
       type: 'thin',
-      icon: 'i-lucide-box',
+      icon: 'i-tabler-box',
       trigger: { label: 'Demo' },
       permissions
     })
@@ -111,7 +111,7 @@ describe('widget approval at discovery (W5)', () => {
         name: 'Demo',
         author: 'Test',
         type: 'thin',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         backend: { entry: 'server.js' },
         permissions: { 'backend.process': true }
@@ -146,7 +146,7 @@ describe('widget approval at discovery (W5)', () => {
         name: 'Demo',
         author: 'Test',
         type: 'thin',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         backend: { entry: 'server.js', mcp: true },
         permissions: { 'backend.process': true }

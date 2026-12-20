@@ -3,7 +3,7 @@
     <UAlert
       color="info"
       variant="subtle"
-      icon="i-lucide-info"
+      icon="i-tabler-info-circle"
       class="mb-5 max-w-3xl"
       title="A reference sheet, not a screen"
       description="Familiar tiles live in the Spaces strip on the far left, at the bottom (highlighted now). Hover a tile for its peek; click it for its thread. Try hovering Vivi or Cid in the strip."

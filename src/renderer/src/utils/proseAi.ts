@@ -15,10 +15,10 @@ export const PROSE_AI_LABELS: Record<ProseAiAction, string> = {
 }
 
 export const PROSE_AI_ICONS: Record<ProseAiAction, string> = {
-  rewrite: 'i-lucide-wand-sparkles',
-  expand: 'i-lucide-unfold-vertical',
-  summarize: 'i-lucide-list-collapse',
-  continue: 'i-lucide-pen-line'
+  rewrite: 'i-tabler-wand',
+  expand: 'i-tabler-arrows-vertical',
+  summarize: 'i-tabler-list-details',
+  continue: 'i-tabler-pencil'
 }
 
 /** Present participle for the running state, e.g. "Rewriting…". */

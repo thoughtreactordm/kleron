@@ -30,7 +30,7 @@
             <div class="flex items-center gap-1.5 shrink-0">
               <UButton
                 :label="sheetPreviewZoomed ? 'Fit' : 'Actual Size (1:1)'"
-                :icon="sheetPreviewZoomed ? 'i-lucide-zoom-out' : 'i-lucide-zoom-in'"
+                :icon="sheetPreviewZoomed ? 'i-tabler-zoom-out' : 'i-tabler-zoom-in'"
                 size="sm"
                 color="neutral"
                 variant="ghost"
@@ -39,7 +39,7 @@
               />
               <UButton
                 label="Back to Scrubber"
-                icon="i-lucide-arrow-left"
+                icon="i-tabler-arrow-left"
                 size="sm"
                 color="neutral"
                 variant="outline"
@@ -72,7 +72,7 @@
           <UBadge
             v-if="isCurrentFramePinned"
             label="Pinned"
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             color="primary"
             variant="soft"
@@ -84,7 +84,7 @@
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UButton
-              :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"
+              :icon="playing ? 'i-tabler-player-pause' : 'i-tabler-player-play'"
               :aria-label="playing ? 'Pause playback' : 'Play recording'"
               size="sm"
               color="neutral"
@@ -94,7 +94,7 @@
             />
             <IconButton
               label="Previous frame"
-              icon="i-lucide-chevron-left"
+              icon="i-tabler-chevron-left"
               size="sm"
               variant="ghost"
               color="neutral"
@@ -149,7 +149,7 @@
             </div>
             <IconButton
               label="Next frame"
-              icon="i-lucide-chevron-right"
+              icon="i-tabler-chevron-right"
               size="sm"
               variant="ghost"
               color="neutral"
@@ -251,7 +251,7 @@
           />
           <UButton
             :label="isCurrentFramePinned ? 'Update' : 'Pin frame'"
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="sm"
             color="primary"
             variant="soft"
@@ -291,7 +291,7 @@
             </button>
             <IconButton
               label="Remove pinned keyframe"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -307,7 +307,7 @@
         >
           <div class="flex items-center gap-1.5 text-xs text-error">
             <UIcon
-              name="i-lucide-triangle-alert"
+              name="i-tabler-alert-triangle"
               class="size-3.5 shrink-0"
             />
             <span class="tabular-nums">
@@ -364,7 +364,7 @@
             <UFieldGroup size="sm">
               <UButton
                 label="Contact Sheet"
-                icon="i-lucide-layout-grid"
+                icon="i-tabler-layout-grid"
                 :color="exportMode === 'contact-sheet' ? 'primary' : 'neutral'"
                 :variant="exportMode === 'contact-sheet' ? 'soft' : 'outline'"
                 :aria-pressed="exportMode === 'contact-sheet'"
@@ -373,7 +373,7 @@
               />
               <UButton
                 label="Keyframes"
-                icon="i-lucide-pin"
+                icon="i-tabler-pin"
                 :color="exportMode === 'keyframes' ? 'primary' : 'neutral'"
                 :variant="exportMode === 'keyframes' ? 'soft' : 'outline'"
                 :aria-pressed="exportMode === 'keyframes'"
@@ -396,7 +396,7 @@
             <UButton
               v-if="exportMode === 'contact-sheet'"
               :label="sheetPreviewUri ? 'Refresh' : 'Preview'"
-              icon="i-lucide-eye"
+              icon="i-tabler-eye"
               size="sm"
               color="neutral"
               variant="ghost"
@@ -418,7 +418,7 @@
       <div class="flex items-center justify-between gap-2 w-full">
         <UButton
           label="Discard"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           size="sm"
           color="neutral"
           variant="ghost"
@@ -427,7 +427,7 @@
         />
         <UButton
           label="Add to Review Tray"
-          icon="i-lucide-clipboard-plus"
+          icon="i-tabler-clipboard-plus"
           size="sm"
           color="primary"
           variant="solid"

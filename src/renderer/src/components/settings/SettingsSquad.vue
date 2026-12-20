@@ -30,13 +30,13 @@
             v-if="!squadOn"
             color="neutral"
             variant="subtle"
-            icon="i-lucide-power"
+            icon="i-tabler-power"
             title="Familiars are off"
             description="Your picks below are kept. Activate Familiars to start the squad."
             :actions="[
               {
                 label: 'Activate Familiars',
-                icon: 'i-lucide-play',
+                icon: 'i-tabler-player-play',
                 color: 'primary',
                 variant: 'soft',
                 onClick: () => (activateOpen = true)
@@ -212,7 +212,7 @@
             drill
             :glow="glowId"
             :filterable="false"
-            :empty="{ icon: 'i-lucide-message-circle', title: 'No chat apps' }"
+            :empty="{ icon: 'i-tabler-message-circle', title: 'No chat apps' }"
             @open="(r) => openAt(r.id, DISCORD_ENTRIES, open)"
           >
             <template #glyph-cell="{ row }">
@@ -272,7 +272,7 @@
               </p>
             </div>
             <UButton
-              icon="i-lucide-file-pen-line"
+              icon="i-tabler-file-pencil"
               label="Edit you.md"
               color="neutral"
               variant="soft"
@@ -303,7 +303,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-file-warning"
+          name="i-tabler-file-alert"
           class="size-6 shrink-0 text-error"
         />
         <span

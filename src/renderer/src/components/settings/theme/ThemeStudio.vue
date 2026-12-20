@@ -15,7 +15,7 @@
           color="warning"
           variant="subtle"
           size="sm"
-          icon="i-lucide-circle-dot"
+          icon="i-tabler-circle-dot"
           data-theme-dirty
         />
         <UBadge
@@ -24,7 +24,7 @@
           color="warning"
           variant="subtle"
           size="sm"
-          icon="i-lucide-circle-dot"
+          icon="i-tabler-circle-dot"
           data-theme-dirty
         />
         <UBadge
@@ -42,7 +42,7 @@
           color="primary"
           variant="solid"
           size="xs"
-          icon="i-lucide-save"
+          icon="i-tabler-device-floppy"
           label="Save"
           @click="onSave"
         />
@@ -51,7 +51,7 @@
           color="neutral"
           variant="soft"
           size="xs"
-          icon="i-lucide-rotate-ccw"
+          icon="i-tabler-rotate"
           label="Revert"
           @click="onRevert"
         />
@@ -59,7 +59,7 @@
           :color="store.hasLegacyTweaks ? 'primary' : 'neutral'"
           :variant="store.hasLegacyTweaks ? 'solid' : 'soft'"
           size="xs"
-          icon="i-lucide-file-plus-2"
+          icon="i-tabler-file-plus"
           label="Save As…"
           @click="emit('saveAs')"
         />
@@ -67,7 +67,7 @@
           color="neutral"
           variant="soft"
           size="xs"
-          icon="i-lucide-upload"
+          icon="i-tabler-upload"
           label="Import…"
           @click="onImport"
         />
@@ -75,7 +75,7 @@
           color="neutral"
           variant="soft"
           size="xs"
-          icon="i-lucide-download"
+          icon="i-tabler-download"
           label="Export"
           @click="onExport"
         />
@@ -88,7 +88,7 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             aria-label="Theme actions"
           />
         </UDropdownMenu>
@@ -155,19 +155,19 @@ const activeMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Rename…',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       onSelect: () => emit('rename')
     },
     {
       label: 'Duplicate',
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       onSelect: () => {
         if (store.activeTheme) void store.duplicateTheme(store.activeTheme.id)
       }
     },
     {
       label: 'Edit Custom CSS…',
-      icon: 'i-lucide-file-code-2',
+      icon: 'i-tabler-file-code-2',
       onSelect: () => {
         if (store.activeTheme) void store.openCssInEditor(store.activeTheme.id)
       }
@@ -176,7 +176,7 @@ const activeMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Delete…',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       onSelect: () => emit('delete')
     }
@@ -199,7 +199,7 @@ async function revertBuiltInTweaks(): Promise<void> {
   await settingsStore.set('theme.overrides', {})
   toast.add({
     title: 'Reverted unsaved tweaks',
-    icon: 'i-lucide-rotate-ccw',
+    icon: 'i-tabler-rotate',
     color: 'neutral'
   })
 }

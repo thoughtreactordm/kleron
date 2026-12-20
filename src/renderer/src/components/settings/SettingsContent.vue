@@ -8,7 +8,7 @@
           ref="searchInputRef"
           v-model="searchQuery"
           aria-label="Search settings"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Search settings..."
           size="sm"
           class="min-w-0 flex-1"
@@ -20,7 +20,7 @@
             #trailing
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="2xs"
               variant="ghost"
               color="neutral"
@@ -73,7 +73,7 @@
     >
       <PanelEmpty
         v-if="matchCount === 0"
-        icon="i-lucide-search-x"
+        icon="i-tabler-search-off"
         :title="noResultsTitle"
         description="Try a different search term"
       />

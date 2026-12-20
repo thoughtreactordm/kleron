@@ -19,7 +19,7 @@
       <template #actions>
         <UTooltip text="Refresh">
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -30,7 +30,7 @@
         </UTooltip>
         <UTooltip text="Add entry">
           <UButton
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             size="xs"
             :variant="showAddForm ? 'soft' : 'ghost'"
             :color="showAddForm ? 'primary' : 'neutral'"
@@ -43,7 +43,7 @@
           :text="confirmClear ? `Click again to clear ${storageType}` : `Clear ${storageType}`"
         >
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             :label="confirmClear ? 'Clear?' : undefined"
             :variant="confirmClear ? 'soft' : 'ghost'"
@@ -60,7 +60,7 @@
       v-if="error"
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       title="Could not read storage"
       description="The Browser session may have ended."
       :actions="[{ label: 'Retry', color: 'error', variant: 'soft', onClick: () => loadEntries() }]"
@@ -111,7 +111,7 @@
          panel, so PanelEmpty couldn't centre itself in one. -->
     <PanelEmpty
       v-if="filteredEntries.length === 0 && !loading"
-      icon="i-lucide-database"
+      icon="i-tabler-database"
       :title="entries.length ? 'No matching keys' : `No entries in ${storageType}`"
       :description="entries.length ? 'Try another filter.' : undefined"
     >
@@ -121,7 +121,7 @@
       >
         <UButton
           label="Add entry"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="sm"
           variant="soft"
           color="neutral"
@@ -152,7 +152,7 @@
           <span class="tabular-nums text-muted">{{ formatBytes(row.original.size) }}</span>
           <UTooltip text="Delete entry">
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="2xs"
               variant="ghost"
               color="neutral"
@@ -179,7 +179,7 @@
         <UButton
           size="xs"
           label="Save"
-          icon="i-lucide-save"
+          icon="i-tabler-device-floppy"
           variant="soft"
           @click="saveEdit"
         />

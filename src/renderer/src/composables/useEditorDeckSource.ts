@@ -81,7 +81,7 @@ export function useEditorDeckSource(
     {
       id: 'new-file',
       label: 'New file…',
-      icon: 'i-lucide-file-plus',
+      icon: 'i-tabler-file-plus',
       onSelect: () => runExplorerCommand('new-file')
     }
   ]

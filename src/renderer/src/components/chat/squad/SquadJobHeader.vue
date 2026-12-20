@@ -63,7 +63,7 @@
       >
         {{ jc.name.value }}'s job in {{ spaceName }} ·
         <UIcon
-          name="i-lucide-git-branch"
+          name="i-tabler-git-branch"
           class="size-3 align-[-2px]"
         />
         <span class="font-mono">{{ job.branch }}</span> · worktree · unattended<template
@@ -77,7 +77,7 @@
     <UButton
       v-if="jc.canTakeOver.value && job.state !== 'stuck'"
       label="Take over"
-      icon="i-lucide-hand"
+      icon="i-tabler-hand-stop"
       size="xs"
       color="neutral"
       variant="soft"
@@ -90,7 +90,7 @@
       text="Stop the job"
     >
       <UButton
-        icon="i-lucide-square"
+        icon="i-tabler-square"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -105,7 +105,7 @@
       text="Open card"
     >
       <UButton
-        icon="i-lucide-square-kanban"
+        icon="i-tabler-layout-kanban"
         size="xs"
         color="neutral"
         variant="ghost"

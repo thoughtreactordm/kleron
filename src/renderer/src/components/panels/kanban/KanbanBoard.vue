@@ -30,7 +30,7 @@
         class="flex-1 flex flex-col items-center justify-center gap-1 text-center text-muted self-center"
       >
         <UIcon
-          name="i-lucide-columns-3"
+          name="i-tabler-columns-3"
           class="size-6"
         />
         <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>

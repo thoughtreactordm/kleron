@@ -89,8 +89,8 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const OPEN_IN_ITEMS = [
-  { label: 'Prose', value: 'prose', icon: 'i-lucide-feather' },
-  { label: 'Editor', value: 'editor', icon: 'i-lucide-code' }
+  { label: 'Prose', value: 'prose', icon: 'i-tabler-feather' },
+  { label: 'Editor', value: 'editor', icon: 'i-tabler-code' }
 ]
 
 const autosave = settingModel('prose.autosave')

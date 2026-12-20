@@ -26,7 +26,11 @@ export function useScopeDeckCommands(): void {
   /** True (and warns) when no project is open — callers should bail. */
   function noProject(): boolean {
     if (appStore.currentProject) return false
-    toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
+    toast.add({
+      title: 'No project open',
+      color: 'warning',
+      icon: 'i-tabler-alert-triangle'
+    })
     return true
   }
 

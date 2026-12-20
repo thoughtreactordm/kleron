@@ -1081,7 +1081,7 @@ export const useLayoutStore = defineStore('layout', () => {
   // lost), so these stay amber warnings rather than error toasts.
   function toastLayoutWarning(title: string, description: string): void {
     try {
-      useToast().add({ title, description, color: 'warning', icon: 'i-lucide-layout-template' })
+      useToast().add({ title, description, color: 'warning', icon: 'i-tabler-layout-board' })
     } catch {
       console.warn('[layout]', title, description)
     }
@@ -2689,7 +2689,7 @@ export const useLayoutStore = defineStore('layout', () => {
   ): Promise<boolean> {
     if (next === workspaceMode.value) return true
     if (next === 'editor' && !editorModeAllowed.value) {
-      toastTurnedOff('Editor Mode', 'i-lucide-layout-panel-left')
+      toastTurnedOff('Editor Mode', 'i-tabler-layout-sidebar')
       return false
     }
     if (isPanelDragging.value) {
@@ -2877,7 +2877,7 @@ export const useLayoutStore = defineStore('layout', () => {
         title: 'No panel group to add to',
         description: 'Split or open a panel outside the chat zone first.',
         color: 'neutral',
-        icon: 'i-lucide-square-plus'
+        icon: 'i-tabler-square-plus'
       })
       return
     }

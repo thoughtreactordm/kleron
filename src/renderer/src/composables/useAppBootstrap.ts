@@ -210,7 +210,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       toast.add({
         title: 'Pinned to chat',
         description: payload.card.title,
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         color: 'success'
       })
       return
@@ -278,7 +278,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
           title,
           description,
           color: (color ?? 'info') as ToastProps['color'],
-          icon: icon ?? 'i-lucide-bell'
+          icon: icon ?? 'i-tabler-bell'
         })
       })
     )

@@ -315,7 +315,7 @@ async function showLocations(
       label: `${fileLabel(path)}:${line + 1}`,
       description: path === normalizePath(info.path) ? 'this file' : path,
       detail: previews.get(path)?.[line]?.trim(),
-      icon: 'i-lucide-file-code'
+      icon: 'i-tabler-file-code'
     }
   })
 

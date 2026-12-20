@@ -470,7 +470,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     dbB
       .prepare(
         `INSERT INTO chat_groups (id, name, icon_kind, icon_value, color, sort_order, collapsed, created_at, updated_at)
-         VALUES (?, ?, 'lucide', 'i-lucide-folder', NULL, 0, 0, ?, ?)`
+         VALUES (?, ?, 'tabler', 'i-tabler-folder', NULL, 0, 0, ?, ?)`
       )
       .run(groupA.id, 'Group A Clone In Space B', now, now)
     createConversation(SPACE_B, {

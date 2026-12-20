@@ -76,7 +76,7 @@
         />
         <div class="relative flex flex-col items-center gap-2">
           <UIcon
-            name="i-lucide-file-plus"
+            name="i-tabler-file-plus"
             class="size-8 text-primary"
           />
           <span class="type-item-title text-primary select-none">Drop files to add context</span>
@@ -99,7 +99,7 @@
           }"
         >
           <IconButton
-            icon="i-lucide-messages-square"
+            icon="i-tabler-messages"
             :label="sidebarTriggerLabel"
             :variant="integrated ? 'ghost' : 'outline'"
             color="neutral"
@@ -229,7 +229,7 @@
                 <UButton
                   :loading="convLoadingOlder"
                   :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
-                  icon="i-lucide-chevron-up"
+                  icon="i-tabler-chevron-up"
                   color="neutral"
                   variant="soft"
                   size="sm"
@@ -267,7 +267,7 @@
                       class="flex items-start gap-2 pb-2"
                     >
                       <UIcon
-                        :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
+                        :name="hydratingSummary.agentIcon || 'i-tabler-robot'"
                         class="size-4 shrink-0 mt-0.5 text-muted"
                       />
                       <div class="min-w-0 flex-1">
@@ -319,7 +319,7 @@
                     class="flex flex-1 flex-col items-center justify-center py-16 text-center"
                   >
                     <UIcon
-                      name="i-lucide-message-square"
+                      name="i-tabler-message"
                       class="mx-auto mb-3 size-10 text-muted"
                     />
                     <p class="text-sm text-muted">
@@ -358,7 +358,7 @@
                 class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
               >
                 <UIcon
-                  name="i-lucide-loader-circle"
+                  name="i-tabler-loader-2"
                   class="size-4 animate-spin"
                 />
                 <span>Reconstructing conversation history...</span>
@@ -396,7 +396,7 @@
 
           <UButton
             v-if="showJumpToLatest"
-            icon="i-lucide-arrow-down"
+            icon="i-tabler-arrow-down"
             color="neutral"
             variant="outline"
             aria-label="Jump to latest"
@@ -426,7 +426,7 @@
               class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
             >
               <UIcon
-                name="i-lucide-clock"
+                name="i-tabler-clock"
                 class="size-3.5 shrink-0"
               />
               <span
@@ -543,7 +543,7 @@
                     </template>
                     <template v-else>
                       <UIcon
-                        name="i-lucide-file"
+                        name="i-tabler-file"
                         class="size-4 shrink-0 text-muted"
                       />
                       <div class="min-w-0 flex-1">
@@ -610,7 +610,7 @@
               v-if="convReadOnly"
               color="warning"
               variant="subtle"
-              icon="i-lucide-lock"
+              icon="i-tabler-lock"
               title="This chat is read-only"
               description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
               class="mb-2"
@@ -620,7 +620,7 @@
               v-if="projectGit.isolationBlocked"
               color="warning"
               variant="subtle"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               title="Chat needs git in this project"
               description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
               :actions="[
@@ -671,13 +671,13 @@
                       <UButton
                         :icon="
                           dictation.state.status === 'recording'
-                            ? 'i-lucide-mic'
+                            ? 'i-tabler-microphone'
                             : dictation.state.status === 'transcribing' ||
                                 dictation.state.status === 'installing'
-                              ? 'i-lucide-loader-circle'
+                              ? 'i-tabler-loader-2'
                               : dictation.state.status === 'error'
-                                ? 'i-lucide-mic-off'
-                                : 'i-lucide-mic'
+                                ? 'i-tabler-microphone-off'
+                                : 'i-tabler-microphone'
                         "
                         :color="
                           dictation.state.status === 'recording'
@@ -709,7 +709,7 @@
                       text="Stop generation"
                     >
                       <UButton
-                        icon="i-lucide-square"
+                        icon="i-tabler-square"
                         color="error"
                         variant="ghost"
                         size="sm"
@@ -726,7 +726,7 @@
                     <UTooltip :text="submitTooltip">
                       <UChatPromptSubmit
                         type="button"
-                        :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                        :icon="convIsStreaming ? 'i-tabler-playlist-add' : undefined"
                         :color="convIsStreaming ? 'neutral' : 'primary'"
                         :variant="convIsStreaming ? 'soft' : 'solid'"
                         :aria-label="submitTooltip"
@@ -1466,7 +1466,7 @@ watch(
         : sig.dir === 1
           ? 'Already at the last mark'
           : 'Already at the first mark',
-      icon: 'i-lucide-info'
+      icon: 'i-tabler-info-circle'
     })
   }
 )

@@ -132,7 +132,7 @@
                   class="flex items-center gap-1.5 text-xs text-muted"
                 >
                   <UIcon
-                    name="i-lucide-file-pen-line"
+                    name="i-tabler-file-pencil"
                     class="size-3.5 text-primary"
                   />
                   <span>{{
@@ -149,7 +149,7 @@
               <UBadge
                 v-if="stopped"
                 :label="STOP_MARKER_LABEL.stopped"
-                icon="i-lucide-square"
+                icon="i-tabler-square"
                 color="error"
                 variant="subtle"
                 size="md"
@@ -179,7 +179,7 @@
                 <IconButton
                   :label="isMsgCopied ? 'Copied!' : 'Copy'"
                   :tooltip="armed"
-                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                  :icon="isMsgCopied ? 'i-tabler-check' : 'i-tabler-copy'"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -189,7 +189,7 @@
                   v-if="speechEnabled"
                   :label="isThisSpeaking ? 'Stop' : 'Speak'"
                   :tooltip="armed"
-                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                  :icon="isThisSpeaking ? 'i-tabler-square' : 'i-tabler-volume'"
                   :loading="isThisBusy"
                   size="xs"
                   variant="ghost"
@@ -200,7 +200,7 @@
                   v-if="spinOffAllowed"
                   label="Spin off side chat"
                   :tooltip="armed"
-                  icon="i-lucide-split"
+                  icon="i-tabler-layout-board-split"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -210,7 +210,7 @@
                   v-if="isLastAssistantMessage"
                   label="Retry"
                   :tooltip="armed"
-                  icon="i-lucide-rotate-ccw"
+                  icon="i-tabler-rotate"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -282,7 +282,7 @@ const standardAgentIcon = computed(
   () =>
     props.msg.agentIcon ||
     (props.msg.brand ? agentBrandIcon(props.msg.brand) : undefined) ||
-    'i-lucide-bot'
+    'i-tabler-robot'
 )
 
 const emit = defineEmits<{
@@ -451,15 +451,19 @@ function onMenuOpen(open: boolean): void {
       excerpt
         ? {
             label: 'Copy',
-            icon: 'i-lucide-copy',
+            icon: 'i-tabler-copy',
             onSelect: () => void copyToClipboard(excerpt)
           }
-        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() },
+        : {
+            label: 'Copy message',
+            icon: 'i-tabler-copy',
+            onSelect: () => void copyMessage()
+          },
       ...(spinOffAllowed.value && !props.msg.streaming
         ? [
             {
               label: excerpt ? 'Spin off side chat from selection' : 'Spin off side chat',
-              icon: 'i-lucide-split',
+              icon: 'i-tabler-layout-board-split',
               onSelect: () => spinOffMessage(excerpt)
             }
           ]

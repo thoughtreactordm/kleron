@@ -40,7 +40,7 @@
         v-if="model.effort || model.ctx"
         color="neutral"
         variant="outline"
-        :icon="model.effort ? 'i-lucide-brain' : 'i-lucide-brain-cog'"
+        :icon="model.effort ? 'i-tabler-brain' : 'i-tabler-brain-circuit'"
         :label="
           model.effort
             ? state.compact

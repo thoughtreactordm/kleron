@@ -5,8 +5,8 @@ import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 
 function makeGroup(overrides: Partial<ChatGroup> & { id: string; name: string }): ChatGroup {
   return {
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-folder',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-folder',
     color: null,
     sortOrder: 0,
     collapsed: false,

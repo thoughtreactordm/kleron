@@ -11,7 +11,7 @@
           ref="inputRef"
           v-model="query"
           aria-label="Search wiki docs and board cards"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Search wiki docs and board cards…"
           size="lg"
           autofocus
@@ -176,7 +176,7 @@ function pathForResult(result: WikiSearchResult): string | null {
 
 function iconFor(result: WikiSearchResult): string {
   const entry = wikiIndex.entryFor(result.name)
-  return entry?.kind === 'card' ? 'i-lucide-square-kanban' : 'i-lucide-file-text'
+  return entry?.kind === 'card' ? 'i-tabler-layout-kanban' : 'i-tabler-file-text'
 }
 
 // Keep the focus in the input when the modal opens (autofocus can miss on the

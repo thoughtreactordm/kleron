@@ -37,7 +37,7 @@ export function useWikiMode(ctx: PaletteContext): AsyncPaletteMode {
               id: `recent-wiki-${name}`,
               label: name.split('/').pop()?.replace(/\.md$/, '') ?? name,
               suffix: name.split('/').slice(-2, -1)[0] ?? '',
-              icon: 'i-lucide-file-text',
+              icon: 'i-tabler-file-text',
               onSelect: () => open(name)
             }))
           }
@@ -63,7 +63,7 @@ export function useWikiMode(ctx: PaletteContext): AsyncPaletteMode {
             id: `wiki-${d.name}`,
             label: d.title || d.name,
             suffix: d.name.split('/').slice(-2, -1)[0] ?? '',
-            icon: 'i-lucide-file-text',
+            icon: 'i-tabler-file-text',
             onSelect: () => open(d.name)
           }))
         }
@@ -80,7 +80,7 @@ export function useWikiMode(ctx: PaletteContext): AsyncPaletteMode {
           id: `wiki-${r.name}`,
           label: r.title || r.name,
           suffix: r.excerpt || r.name,
-          icon: 'i-lucide-file-text',
+          icon: 'i-tabler-file-text',
           onSelect: () => open(r.name)
         }))
       }

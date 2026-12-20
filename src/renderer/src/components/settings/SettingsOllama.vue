@@ -22,7 +22,7 @@
               <UButton
                 v-if="status && !status.installed"
                 label="Install Ollama"
-                icon="i-lucide-download"
+                icon="i-tabler-download"
                 size="sm"
                 :loading="installBusy"
                 @click="installOllama"
@@ -32,7 +32,7 @@
                 text="Open the download page"
               >
                 <UButton
-                  icon="i-lucide-external-link"
+                  icon="i-tabler-external-link"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -48,7 +48,7 @@
               />
               <UTooltip text="Check for Ollama again">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -174,7 +174,7 @@
     <template #actions="{ id }">
       <UButton
         label="Reset to defaults"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         variant="ghost"
         color="neutral"
         size="sm"

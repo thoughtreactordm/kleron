@@ -6,11 +6,11 @@
     <USeparator :ui="{ border: 'border-default', container: 'mx-2 gap-0.5' }">
       <UButton
         v-if="part.summary"
-        icon="i-lucide-fold-vertical"
+        icon="i-tabler-fold"
         color="neutral"
         variant="ghost"
         size="xs"
-        :trailing-icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        :trailing-icon="open ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         :aria-expanded="open"
         class="font-mono text-xs text-muted"
         @click="open = !open"
@@ -22,7 +22,7 @@
         class="flex items-center gap-1.5 font-mono text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-fold-vertical"
+          name="i-tabler-fold"
           class="size-3.5 text-dimmed"
         />
         {{ label }}
@@ -30,7 +30,7 @@
       <IconButton
         v-if="canDistill"
         label="Save to Wiki"
-        icon="i-lucide-book-up"
+        icon="i-tabler-book-upload"
         color="neutral"
         variant="ghost"
         size="xs"
@@ -83,7 +83,7 @@
             <UButton
               v-if="canEdit"
               label="Edit summary"
-              icon="i-lucide-pencil"
+              icon="i-tabler-pencil"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -154,7 +154,7 @@ async function saveEdit(): Promise<void> {
       title: "Couldn't save the summary",
       error: err,
       description: `${errorMessage(err)} Your edit is still in the box: save again, or cancel to keep the old summary.`,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-cw', onClick: saveEdit }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate-clockwise', onClick: saveEdit }]
     })
   } finally {
     saving.value = false

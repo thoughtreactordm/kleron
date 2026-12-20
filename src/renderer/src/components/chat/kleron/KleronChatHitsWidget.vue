@@ -78,9 +78,9 @@ const props = defineProps<{
 const PREVIEW_ROWS = 5
 
 const ROLE_ICONS: Record<string, string> = {
-  user: 'i-lucide-user',
-  agent: 'i-lucide-bot',
-  system: 'i-lucide-info'
+  user: 'i-tabler-user',
+  agent: 'i-tabler-robot',
+  system: 'i-tabler-info-circle'
 }
 
 const chatStore = useChatStore()
@@ -96,7 +96,7 @@ const hits = computed(() => {
       conversationId: hit.conversationId,
       messageId: hit.messageId,
       title: conv?.title || hit.title || 'Untitled chat',
-      icon: ROLE_ICONS[hit.role ?? ''] ?? 'i-lucide-message-square',
+      icon: ROLE_ICONS[hit.role ?? ''] ?? 'i-tabler-message',
       when: hit.timestamp ? timeAgo(hit.timestamp) : '',
       snippet: snippetSegments(hit.snippet ?? ''),
       // Gone from a loaded chat list; unknown while it loads.

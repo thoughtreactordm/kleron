@@ -33,7 +33,7 @@
           <template v-if="space.branch">
             <span class="text-dimmed">·</span>
             <UIcon
-              name="i-lucide-git-branch"
+              name="i-tabler-git-branch"
               class="size-3.5 shrink-0"
             />
             <span class="truncate">{{ space.branch }}</span>
@@ -81,7 +81,7 @@
         class="flex items-center gap-2"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
         />
         <span class="type-supporting min-w-0 flex-1 truncate">{{ agent.name }}</span>
@@ -100,7 +100,7 @@
         class="type-supporting flex items-center gap-2 text-toned"
       >
         <UIcon
-          name="i-lucide-server"
+          name="i-tabler-server"
           class="size-3.5 shrink-0 text-success"
         />
         <span class="min-w-0 truncate font-mono">{{ server }}</span>
@@ -197,20 +197,20 @@ const actions = computed(() => [
     : [
         {
           label: props.space.suspended ? 'Resume' : 'Open',
-          icon: 'i-lucide-arrow-right',
+          icon: 'i-tabler-arrow-right',
           run: () => emit('open')
         }
       ]),
   {
     label: props.space.pinned ? 'Unpin' : 'Pin',
-    icon: props.space.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+    icon: props.space.pinned ? 'i-tabler-pin-off' : 'i-tabler-pin',
     run: () => emit('toggle-pin')
   },
   ...(props.space.live
-    ? [{ label: 'Suspend', icon: 'i-lucide-pause', run: () => emit('suspend') }]
+    ? [{ label: 'Suspend', icon: 'i-tabler-player-pause', run: () => emit('suspend') }]
     : []),
   ...(props.space.live || props.space.suspended
-    ? [{ label: 'Close', icon: 'i-lucide-power', run: () => emit('close') }]
+    ? [{ label: 'Close', icon: 'i-tabler-power', run: () => emit('close') }]
     : [])
 ])
 
@@ -240,9 +240,9 @@ const statusColor = computed(() => {
 })
 
 const locationIcon = computed(() => {
-  if (props.space.location.startsWith('SSH')) return 'i-lucide-server-cog'
-  if (props.space.location === 'Devcontainer') return 'i-lucide-container'
-  return 'i-lucide-folder'
+  if (props.space.location.startsWith('SSH')) return 'i-tabler-server-cog'
+  if (props.space.location === 'Devcontainer') return 'i-tabler-container'
+  return 'i-tabler-folder'
 })
 
 function ago(at: number): string {

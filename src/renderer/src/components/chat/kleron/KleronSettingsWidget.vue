@@ -6,7 +6,7 @@
       class="flex items-center gap-1.5 px-1 py-0.5"
     >
       <UIcon
-        name="i-lucide-settings-2"
+        name="i-tabler-settings-2"
         class="size-3.5 shrink-0 text-muted"
       />
       <span class="type-item-title min-w-0 truncate text-default">{{ change.label }}</span>
@@ -17,7 +17,7 @@
         {{ change.key }}
       </span>
       <UIcon
-        name="i-lucide-arrow-right"
+        name="i-tabler-arrow-right"
         class="ml-auto size-3.5 shrink-0 text-dimmed"
       />
       <UBadge

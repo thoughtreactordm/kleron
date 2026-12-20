@@ -56,7 +56,7 @@
         <UBadge
           v-if="running"
           :label="runningBadgeLabel"
-          icon="i-lucide-loader-circle"
+          icon="i-tabler-loader-2"
           color="primary"
           variant="subtle"
           size="sm"
@@ -111,7 +111,7 @@
           @click.stop="openCard(cardId)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open card
@@ -123,7 +123,7 @@
           @click.stop="openDoc(docRef)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open doc
@@ -131,7 +131,7 @@
         <IconButton
           v-if="spinOffAvailable"
           label="Spin off side chat"
-          icon="i-lucide-split"
+          icon="i-tabler-layout-board-split"
           size="xs"
           variant="ghost"
           :color="result?.isError ? 'error' : 'neutral'"
@@ -140,13 +140,13 @@
         />
         <UIcon
           v-if="toolUse.filePath && !hasBody"
-          name="i-lucide-external-link"
+          name="i-tabler-external-link"
           class="size-3 shrink-0 text-muted opacity-50"
         />
         <UButton
           v-if="hasBody && widget"
           label="Raw"
-          icon="i-lucide-braces"
+          icon="i-tabler-braces"
           size="xs"
           :variant="expanded ? 'soft' : 'ghost'"
           color="neutral"
@@ -158,7 +158,7 @@
           :label="expanded ? 'Collapse result' : 'Expand result'"
           :tooltip="false"
           :aria-expanded="expanded"
-          :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -189,7 +189,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon name="i-lucide-brain" />
+            <UIcon name="i-tabler-brain" />
           </span>
           <span class="chat-card-section-text">Thinking</span>
         </div>
@@ -206,7 +206,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon :name="result.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'" />
+            <UIcon :name="result.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'" />
           </span>
           <span class="chat-card-section-text">{{
             result.isError ? 'Error' : widget ? 'Raw' : 'Result'
@@ -345,13 +345,13 @@ const terminalBadge = computed<{
     return {
       label: [status, duration].filter(Boolean).join(' · '),
       color: 'error',
-      icon: 'i-lucide-x-circle'
+      icon: 'i-tabler-circle-x'
     }
   }
   return {
     label: ['Done', duration].filter(Boolean).join(' · '),
     color: 'success',
-    icon: 'i-lucide-check-circle'
+    icon: 'i-tabler-circle-check'
   }
 })
 const runningStartedAt = ref(Date.now())

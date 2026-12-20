@@ -123,7 +123,7 @@
                 color="neutral"
                 variant="subtle"
                 size="sm"
-                icon="i-lucide-download"
+                icon="i-tabler-download"
                 label="Download"
                 @click="downloadModel"
               />

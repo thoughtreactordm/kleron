@@ -37,12 +37,12 @@ export const AGENT_BRAND_ICONS: Record<AgentBrand, string> = {
   openai: 'simple-icons:openai',
   openrouter: 'simple-icons:openrouter',
   'vercel-gateway': 'simple-icons:vercel',
-  kimi: 'i-lucide-bot',
+  kimi: 'i-tabler-robot',
   antigravity: 'simple-icons:google',
   // simple-icons has no Kiro glyph; the ghost is Kiro's mascot.
-  kiro: 'i-lucide-ghost',
+  kiro: 'i-tabler-ghost',
   // simple-icons has no Muse glyph either.
-  muse: 'i-lucide-sparkles'
+  muse: 'i-tabler-sparkles'
 }
 
 /** Label for a brand key that may not be a known {@link AgentBrand} (e.g. `'other'`). */

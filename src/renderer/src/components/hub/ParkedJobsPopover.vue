@@ -54,7 +54,7 @@
             </div>
             <UTooltip text="Clear parked job">
               <UButton
-                icon="i-lucide-x"
+                icon="i-tabler-x"
                 size="xs"
                 color="neutral"
                 variant="ghost"

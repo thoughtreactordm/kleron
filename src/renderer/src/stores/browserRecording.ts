@@ -273,7 +273,7 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
         toast.add({
           title: 'Recording stopped with no frames captured',
           color: 'warning',
-          icon: 'i-lucide-video-off'
+          icon: 'i-tabler-video-off'
         })
       }
     })
@@ -370,7 +370,7 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
       toast.add({
         title: 'No frames captured',
         color: 'neutral',
-        icon: 'i-lucide-video-off'
+        icon: 'i-tabler-video-off'
       })
       return null
     } catch (error) {

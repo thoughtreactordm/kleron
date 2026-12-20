@@ -9,7 +9,7 @@
       <UInput
         v-model="query"
         aria-label="Search agents"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         placeholder="Search agents..."
         size="sm"
         class="min-w-0 flex-1"
@@ -21,7 +21,7 @@
           #trailing
         >
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -31,7 +31,7 @@
         </template>
       </UInput>
       <IconButton
-        icon="i-lucide-folder-plus"
+        icon="i-tabler-folder-plus"
         label="New group"
         size="sm"
         variant="ghost"
@@ -51,7 +51,7 @@
 
     <PanelEmpty
       v-if="totalCount === 0 && query.trim()"
-      icon="i-lucide-search-x"
+      icon="i-tabler-search-off"
       :title="noMatchTitle"
       description="Search looks at the chat title, group, agent, model and branch."
     />
@@ -62,7 +62,7 @@
       class="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6"
     >
       <UIcon
-        name="i-lucide-bot"
+        name="i-tabler-robot"
         class="size-10 text-dimmed"
       />
       <div>
@@ -244,7 +244,7 @@
                   color="neutral"
                   variant="link"
                   size="xs"
-                  :icon="historyCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+                  :icon="historyCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
                   :aria-expanded="!historyCollapsed"
                   class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
                   @click="historyCollapsed = !historyCollapsed"
@@ -651,7 +651,7 @@ async function createNewGroup(): Promise<void> {
     if (created) {
       toast.add({
         title: `Created group "${created.name}"`,
-        icon: 'i-lucide-folder-plus',
+        icon: 'i-tabler-folder-plus',
         color: 'success'
       })
     }

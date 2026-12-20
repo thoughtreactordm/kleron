@@ -27,7 +27,7 @@
             <UInput
               v-model="urlInput"
               autofocus
-              icon="i-lucide-link"
+              icon="i-tabler-link"
               :placeholder="TICKET_URL_PLACEHOLDER"
               class="w-full"
               @keydown.enter.prevent="submit"
@@ -79,7 +79,7 @@
             class="flex items-center gap-2 py-6 text-sm text-muted justify-center"
           >
             <UIcon
-              name="i-lucide-loader-2"
+              name="i-tabler-loader-2"
               class="size-4 animate-spin"
             />
             <span>Checking configured trackers…</span>
@@ -97,7 +97,7 @@
             <UButton
               size="xs"
               variant="soft"
-              icon="i-lucide-settings"
+              icon="i-tabler-settings"
               label="Open Settings → Kanban"
               @click="goToTrackerSettings"
             />
@@ -115,7 +115,7 @@
               <UInput
                 v-model="searchQuery"
                 size="sm"
-                icon="i-lucide-search"
+                icon="i-tabler-search"
                 placeholder="Search issues (leave empty for Assigned to me)"
                 class="min-w-0 flex-1"
                 @keydown.escape="searchQuery = ''"
@@ -125,7 +125,7 @@
                   size="sm"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-settings"
+                  icon="i-tabler-settings"
                   aria-label="Open tracker settings"
                   @click="goToTrackerSettings"
                 />
@@ -140,7 +140,7 @@
                 class="flex items-center justify-center gap-2 py-6 text-xs text-muted"
               >
                 <UIcon
-                  name="i-lucide-loader-2"
+                  name="i-tabler-loader-2"
                   class="size-4 animate-spin"
                 />
                 <span>{{ searchQuery.trim() ? 'Searching…' : 'Loading assigned issues…' }}</span>
@@ -150,7 +150,7 @@
                 class="p-3 text-xs text-error flex items-start gap-2"
               >
                 <UIcon
-                  name="i-lucide-alert-circle"
+                  name="i-tabler-alert-circle"
                   class="size-4 shrink-0 mt-0.5"
                 />
                 <span>{{ searchError }}</span>
@@ -277,7 +277,7 @@
                     size="xs"
                     square
                     color="neutral"
-                    icon="i-lucide-ban"
+                    icon="i-tabler-ban"
                     :variant="createForm.color === '' ? 'solid' : 'outline'"
                     aria-label="No color"
                     :aria-pressed="createForm.color === ''"
@@ -295,7 +295,7 @@
                     square
                     :color="color"
                     :variant="createForm.color === color ? 'solid' : 'soft'"
-                    :icon="createForm.color === color ? 'i-lucide-check' : 'i-lucide-circle'"
+                    :icon="createForm.color === color ? 'i-tabler-check' : 'i-tabler-circle'"
                     :aria-label="workstreamColorName(color)"
                     :aria-pressed="createForm.color === color"
                     :ui="{ base: 'rounded-full' }"
@@ -348,7 +348,7 @@
         />
         <UButton
           :label="targetMode === 'create' ? 'Import' : 'Bind ticket'"
-          :icon="targetMode === 'create' ? 'i-lucide-download' : 'i-lucide-link'"
+          :icon="targetMode === 'create' ? 'i-tabler-download' : 'i-tabler-link'"
           :disabled="!canSubmit"
           :loading="submitting"
           @click="submit"
@@ -384,8 +384,8 @@ type SearchableProvider = 'jira' | 'github' | 'linear'
 const TICKET_URL_PLACEHOLDER = 'https://company.atlassian.net/browse/PROJ-123'
 
 const TAB_ITEMS = [
-  { label: 'Paste URL', value: 'url', icon: 'i-lucide-link' },
-  { label: 'Assigned to me / Search', value: 'search', icon: 'i-lucide-search' }
+  { label: 'Paste URL', value: 'url', icon: 'i-tabler-link' },
+  { label: 'Assigned to me / Search', value: 'search', icon: 'i-tabler-search' }
 ]
 
 const props = defineProps<{
@@ -696,7 +696,7 @@ async function submit(): Promise<void> {
           ? `Imported ${result.workstream.ticketKey ?? result.workstream.tag}`
           : `Bound ${result.workstream.ticketKey ?? 'ticket'} to ${result.workstream.tag}`,
       description: result.workstream.name,
-      icon: 'i-lucide-ticket',
+      icon: 'i-tabler-ticket',
       color: 'success'
     })
     emit('bound', result)

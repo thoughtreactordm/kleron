@@ -29,7 +29,7 @@
         <UButton
           v-if="status.action"
           :label="status.action"
-          icon="i-lucide-log-in"
+          icon="i-tabler-login"
           size="xs"
           color="warning"
           variant="subtle"
@@ -39,7 +39,7 @@
         <span class="text-sm whitespace-nowrap">{{ status.text }}</span>
         <UTooltip text="Re-check">
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -149,7 +149,7 @@
           }}</code>
           <UTooltip text="Copy">
             <UButton
-              icon="i-lucide-copy"
+              icon="i-tabler-copy"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -194,7 +194,7 @@
         v-if="antigravityApiAuth === 'google'"
         color="info"
         variant="subtle"
-        icon="i-lucide-info"
+        icon="i-tabler-info-circle"
         title="Chat and delegates — Familiars need a key or Vertex"
         description="Google's Antigravity terms allow running the unmodified agy CLI via ACP for interactive chat and subagent delegates, while Kleron still restricts unattended Familiars to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
         class="my-2"
@@ -526,8 +526,8 @@ const antigravityApiAuth = settingModel('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [
   { label: 'Google account', value: 'google', icon: 'simple-icons:google' },
-  { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
-  { label: 'Vertex', value: 'vertex', icon: 'i-lucide-cloud' }
+  { label: 'Gemini API key', value: 'api-key', icon: 'i-tabler-key' },
+  { label: 'Vertex', value: 'vertex', icon: 'i-tabler-cloud' }
 ]
 
 /** What each sign-in method can reach (spec-settings-providers, `antigravity.apiAuth`). */
@@ -556,7 +556,7 @@ const cursorMissing = computed(
 
 async function copyCursorInstall(): Promise<void> {
   if (await copyToClipboard(CURSOR_INSTALL)) {
-    toast.add({ title: 'Install command copied', icon: 'i-lucide-check', color: 'neutral' })
+    toast.add({ title: 'Install command copied', icon: 'i-tabler-check', color: 'neutral' })
   } else {
     notifyError({ title: "Couldn't copy the install command", description: CURSOR_INSTALL })
   }

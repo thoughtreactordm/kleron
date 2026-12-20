@@ -31,7 +31,7 @@
               @keydown.enter.prevent="submit(false)"
             />
             <UButton
-              icon="i-lucide-folder-open"
+              icon="i-tabler-folder-open"
               label="Browse…"
               color="neutral"
               variant="outline"
@@ -57,7 +57,7 @@
               @keydown.enter.prevent="submit(false)"
             />
             <UButton
-              icon="i-lucide-file-archive"
+              icon="i-tabler-file-zip"
               label="Browse…"
               color="neutral"
               variant="outline"
@@ -87,7 +87,7 @@
           v-if="conflict"
           color="warning"
           variant="subtle"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           :title="`“${conflict.existingName ?? conflict.name}” (${conflict.id}) is already installed`"
           description="Overwriting replaces the widget's files while preserving its saved data/ folder. You will review its permissions before it runs."
         />
@@ -96,7 +96,7 @@
           v-if="error"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           :description="error"
         />
       </div>
@@ -113,7 +113,7 @@
         />
         <UButton
           v-if="conflict"
-          icon="i-lucide-replace"
+          icon="i-tabler-replace"
           label="Overwrite widget"
           color="warning"
           :loading="busy"
@@ -122,7 +122,7 @@
         />
         <UButton
           v-else
-          icon="i-lucide-download"
+          icon="i-tabler-download"
           label="Install widget"
           :loading="busy"
           :disabled="!canSubmit"
@@ -150,9 +150,9 @@ const emit = defineEmits<{
 }>()
 
 const SOURCE_TABS: TabsItem[] = [
-  { label: 'Local Folder', value: 'folder', icon: 'i-lucide-folder' },
-  { label: 'Zip Archive', value: 'zip', icon: 'i-lucide-file-archive' },
-  { label: 'Git URL', value: 'git', icon: 'i-lucide-git-branch' }
+  { label: 'Local Folder', value: 'folder', icon: 'i-tabler-folder' },
+  { label: 'Zip Archive', value: 'zip', icon: 'i-tabler-file-zip' },
+  { label: 'Git URL', value: 'git', icon: 'i-tabler-git-branch' }
 ]
 
 const widgetStore = useWidgetStore()

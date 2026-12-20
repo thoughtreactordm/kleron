@@ -12,13 +12,13 @@
     :loading="loading"
     :error="error ? { title: 'Could not read MCP server config', description: error } : null"
     :empty="{
-      icon: 'i-lucide-library',
+      icon: 'i-tabler-library',
       title: 'No MCP servers configured',
       description: 'Add one with the Claude Code or Codex CLI and it shows up here.',
       actions: [
         {
           label: 'Copy claude mcp add',
-          icon: 'i-lucide-copy',
+          icon: 'i-tabler-copy',
           color: 'neutral',
           variant: 'outline',
           onClick: () => void copyAddCommand()
@@ -36,7 +36,7 @@
         :key="warning"
         color="warning"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         title="A client config couldn't be read"
         :description="warning"
       />
@@ -44,7 +44,7 @@
 
     <template #lead-cell="{ row }">
       <UIcon
-        :name="row.original.transport === 'stdio' ? 'i-lucide-terminal' : 'i-lucide-globe'"
+        :name="row.original.transport === 'stdio' ? 'i-tabler-terminal-2' : 'i-tabler-world'"
         class="size-4 shrink-0 text-muted"
       />
     </template>
@@ -133,7 +133,7 @@
           }}</span>
           <UButton
             v-if="connection(item)"
-            :icon="copiedId === item.id ? 'i-lucide-check' : 'i-lucide-copy'"
+            :icon="copiedId === item.id ? 'i-tabler-check' : 'i-tabler-copy'"
             variant="ghost"
             color="neutral"
             size="xs"
@@ -270,7 +270,7 @@ const copiedId = ref<string | null>(null)
 
 async function copyAddCommand(): Promise<void> {
   if (await copy('claude mcp add')) {
-    toast.add({ title: 'Copied claude mcp add', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'Copied claude mcp add', color: 'success', icon: 'i-tabler-check' })
   }
 }
 

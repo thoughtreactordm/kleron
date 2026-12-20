@@ -137,7 +137,7 @@ export function usePreviewCommands(): void {
         title: 'A micro-recording is already running',
         description: 'Stop it first before starting a new clip.',
         color: 'warning',
-        icon: 'i-lucide-video'
+        icon: 'i-tabler-video'
       })
       return
     }
@@ -145,7 +145,7 @@ export function usePreviewCommands(): void {
       toast.add({
         title: 'Finish or discard the current recording in the scrubber first.',
         color: 'warning',
-        icon: 'i-lucide-film'
+        icon: 'i-tabler-movie'
       })
       return
     }

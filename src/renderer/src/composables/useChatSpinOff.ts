@@ -145,7 +145,7 @@ export function useChatSpinOff() {
         description: actionsShown.value
           ? 'Spin-off works in a space chat, not the Hub or a Familiar thread.'
           : 'Turn on Settings → Chat → Show Spin-Off Actions.',
-        icon: 'i-lucide-split'
+        icon: 'i-tabler-layout-board-split'
       })
       return
     }
@@ -178,7 +178,7 @@ export function useChatSpinOff() {
       toast.add({
         title: 'Nothing to spin off yet',
         description: 'Spin off once this chat has a finished reply.',
-        icon: 'i-lucide-split'
+        icon: 'i-tabler-layout-board-split'
       })
       return
     }

@@ -26,7 +26,7 @@
           <UButton
             color="neutral"
             variant="outline"
-            icon="i-lucide-corner-down-right"
+            icon="i-tabler-corner-down-right"
             aria-label="Go to line"
             :disabled="!valid || spec.length === 0"
             @click="submit"
@@ -53,7 +53,7 @@
           size="xs"
           color="neutral"
           variant="ghost"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           aria-label="Close go to line"
           @click="dismiss"
         />

@@ -65,7 +65,7 @@
     <template #item-trailing="{ item }">
       <UIcon
         v-if="item.selected"
-        name="i-lucide-check"
+        name="i-tabler-check"
         class="size-3.5 text-primary shrink-0"
       />
     </template>
@@ -146,7 +146,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
           {
             label: 'Clear workstream',
             description: 'Remove workstream assignment from this card',
-            icon: 'i-lucide-x',
+            icon: 'i-tabler-x',
             action: () => props.actions.setCardWorkstream(card, '')
           }
         ]
@@ -186,7 +186,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
         {
           label: 'Clear agent',
           description: 'Use the default kickoff agent',
-          icon: 'i-lucide-x',
+          icon: 'i-tabler-x',
           action: () => props.actions.setCardAgent(card, '')
         }
       ]
@@ -207,7 +207,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
             .map((opt) => ({
               label: opt.label,
               description: `${agent.label} · ${agent.model}`,
-              icon: 'i-lucide-brain',
+              icon: 'i-tabler-brain',
               action: () => {
                 void props.actions.kickoff(card, {
                   agent,

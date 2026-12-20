@@ -6,7 +6,7 @@
     class="chat-entrance"
     :text="part.text"
     :streaming="streaming"
-    icon="i-lucide-brain"
+    icon="i-tabler-brain"
     :ui="{
       trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
       leading: 'inline-flex size-4 shrink-0 items-center justify-center',
@@ -46,7 +46,7 @@
       @click.stop="openCard(cardIdFor(part)!)"
     >
       <UIcon
-        name="i-lucide-external-link"
+        name="i-tabler-external-link"
         class="size-3"
       />
       Open card
@@ -57,14 +57,14 @@
       @click.stop="openDoc(docRefFor(part)!)"
     >
       <UIcon
-        name="i-lucide-external-link"
+        name="i-tabler-external-link"
         class="size-3"
       />
       Open doc
     </button>
     <UIcon
       v-if="part.filePath"
-      name="i-lucide-external-link"
+      name="i-tabler-external-link"
       class="size-3.5 shrink-0 opacity-50"
     />
   </div>
@@ -74,7 +74,7 @@
     v-else-if="part.type === 'tool-result' && part.content && !quiet"
     class="chat-entrance"
     :text="formatToolResultHeader(part)"
-    :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
+    :icon="part.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'"
     :ui="part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
     <ToolResultBody

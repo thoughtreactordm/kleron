@@ -87,7 +87,7 @@
       >
         <UBadge
           label="Blocked"
-          icon="i-lucide-octagon-alert"
+          icon="i-tabler-alert-octagon"
           color="error"
           variant="soft"
           size="sm"
@@ -178,7 +178,7 @@
       >
         <UButton
           :label="prPillLabel(card.prUrl)"
-          icon="i-lucide-git-pull-request"
+          icon="i-tabler-git-pull-request"
           color="primary"
           variant="soft"
           size="xs"

@@ -18,7 +18,7 @@
       aria-hidden="true"
     >
       <UIcon
-        :name="missing ? 'i-lucide-file-x' : typeIcon"
+        :name="missing ? 'i-tabler-file-x' : typeIcon"
         class="size-4"
       />
     </span>
@@ -53,7 +53,7 @@
       class="flex shrink-0 items-center gap-1 text-xs text-muted"
     >
       <UIcon
-        :name="isOpen ? 'i-lucide-focus' : 'i-lucide-external-link'"
+        :name="isOpen ? 'i-tabler-focus' : 'i-tabler-external-link'"
         class="size-3.5"
       />
       {{ isOpen ? 'Reopen' : 'Open' }}
@@ -94,13 +94,13 @@ const missing = computed(() => exists.value === false)
 const isOpen = computed(() => isArtifactOpen(props.artifactId))
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
-  html: 'i-lucide-globe',
-  svg: 'i-lucide-shapes',
-  markdown: 'i-lucide-file-text',
-  mermaid: 'i-lucide-workflow'
+  html: 'i-tabler-world',
+  svg: 'i-tabler-category',
+  markdown: 'i-tabler-file-text',
+  mermaid: 'i-tabler-sitemap'
 }
 
-const typeIcon = computed(() => TYPE_ICONS[props.artifactType] ?? 'i-lucide-shapes')
+const typeIcon = computed(() => TYPE_ICONS[props.artifactType] ?? 'i-tabler-category')
 
 onMounted(async () => {
   exists.value = await artifactExists(props.artifactId)

@@ -24,7 +24,7 @@
         class="flex flex-1 items-center gap-1.5 px-3 py-1.5 min-w-0"
       >
         <UIcon
-          name="i-lucide-zap"
+          name="i-tabler-bolt"
           class="size-3.5 shrink-0 text-muted"
         />
         <span class="text-xs font-medium text-muted truncate">Insights</span>
@@ -37,7 +37,9 @@
         <template v-if="mode === 'docked'">
           <IconButton
             :label="dockEdge === 'bottom' ? 'Dock Insights to right' : 'Dock Insights to bottom'"
-            :icon="dockEdge === 'bottom' ? 'i-lucide-panel-right' : 'i-lucide-panel-bottom'"
+            :icon="
+              dockEdge === 'bottom' ? 'i-tabler-layout-sidebar-right' : 'i-tabler-layout-bottombar'
+            "
             size="xs"
             variant="ghost"
             color="neutral"
@@ -46,7 +48,7 @@
           />
           <IconButton
             label="Undock to Panel"
-            icon="i-lucide-external-link"
+            icon="i-tabler-external-link"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -55,7 +57,7 @@
           />
           <IconButton
             label="Close Insights"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -66,7 +68,7 @@
         <UButton
           v-else
           label="Dock in Browser"
-          icon="i-lucide-panel-bottom-close"
+          icon="i-tabler-layout-bottombar-collapse"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -79,7 +81,7 @@
     <!-- Empty state: no active session -->
     <PanelEmpty
       v-if="!activeSessionId"
-      icon="i-lucide-activity"
+      icon="i-tabler-activity"
       title="No active Browser session"
       description="Start a Browser session to see insights"
     />
@@ -193,20 +195,20 @@ const tabItems = computed<TabsItem[]>(() =>
       {
         value: 'console',
         label: 'Console',
-        icon: 'i-lucide-terminal',
+        icon: 'i-tabler-terminal-2',
         count: feedStore.consoleEventCount
       },
       {
         value: 'network',
         label: 'Network',
-        icon: 'i-lucide-globe',
+        icon: 'i-tabler-world',
         count: feedStore.networkEventCount
       },
-      { value: 'storage', label: 'Storage', icon: 'i-lucide-database', count: 0 },
+      { value: 'storage', label: 'Storage', icon: 'i-tabler-database', count: 0 },
       {
         value: 'a11y',
         label: 'Accessibility',
-        icon: 'i-lucide-accessibility',
+        icon: 'i-tabler-accessible',
         count: feedStore.a11yFindingCount
       }
     ] as const

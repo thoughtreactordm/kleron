@@ -30,9 +30,9 @@ export function notifyGitSyncFailure(
   notifyError({
     title: TITLES[op],
     error,
-    icon: 'i-lucide-git-branch',
+    icon: 'i-tabler-git-branch',
     actions: [
-      { label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: retry },
+      { label: 'Retry', icon: 'i-tabler-rotate', onClick: retry },
       copyCommandAction(gitSyncCommand(op), 'Copy git command')
     ]
   })

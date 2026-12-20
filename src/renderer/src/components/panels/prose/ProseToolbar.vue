@@ -17,7 +17,7 @@
         >
           <UTooltip text="Add properties">
             <UButton
-              icon="i-lucide-list-plus"
+              icon="i-tabler-playlist-add"
               size="sm"
               color="neutral"
               variant="ghost"
@@ -38,7 +38,7 @@
         />
       </UTooltip>
       <UButton
-        icon="i-lucide-save"
+        icon="i-tabler-device-floppy"
         label="Save"
         size="sm"
         variant="soft"
@@ -51,7 +51,7 @@
         text="Save into a pinned folder"
       >
         <UButton
-          icon="i-lucide-folder-input"
+          icon="i-tabler-folder-up"
           label="Save to…"
           size="sm"
           variant="ghost"
@@ -78,7 +78,7 @@
         :items="overflowItems"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           size="sm"
           color="neutral"
           variant="ghost"
@@ -128,7 +128,7 @@ const overflowItems = computed<DropdownMenuItem[]>(() =>
     ? [
         {
           label: 'Promote to Wiki…',
-          icon: 'i-lucide-book-up',
+          icon: 'i-tabler-book-upload',
           onSelect: () => (proseStore.promotePath = props.tab.filepath)
         }
       ]
@@ -136,8 +136,8 @@ const overflowItems = computed<DropdownMenuItem[]>(() =>
 )
 
 const MODE_ITEMS: TabsItem[] = [
-  { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-lucide-pilcrow' },
-  { label: 'Source', value: 'source', icon: 'i-lucide-code-xml' }
+  { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-tabler-pilcrow' },
+  { label: 'Source', value: 'source', icon: 'i-tabler-code' }
 ]
 
 const toggleKbds = computed(() => {
@@ -148,28 +148,28 @@ const toggleKbds = computed(() => {
 // Only what the house style writes (see proseFidelity): no underline or alignment.
 const formattingItems = [
   [
-    { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold', tooltip: { text: 'Bold' } },
-    { kind: 'mark', mark: 'italic', icon: 'i-lucide-italic', tooltip: { text: 'Italic' } },
+    { kind: 'mark', mark: 'bold', icon: 'i-tabler-bold', tooltip: { text: 'Bold' } },
+    { kind: 'mark', mark: 'italic', icon: 'i-tabler-italic', tooltip: { text: 'Italic' } },
     {
       kind: 'mark',
       mark: 'strike',
-      icon: 'i-lucide-strikethrough',
+      icon: 'i-tabler-strikethrough',
       tooltip: { text: 'Strikethrough' }
     },
-    { kind: 'mark', mark: 'code', icon: 'i-lucide-code', tooltip: { text: 'Inline code' } },
+    { kind: 'mark', mark: 'code', icon: 'i-tabler-code', tooltip: { text: 'Inline code' } },
     { slot: 'link' as const }
   ],
   [
-    { kind: 'heading', level: 1, icon: 'i-lucide-heading-1', tooltip: { text: 'Heading 1' } },
-    { kind: 'heading', level: 2, icon: 'i-lucide-heading-2', tooltip: { text: 'Heading 2' } },
-    { kind: 'heading', level: 3, icon: 'i-lucide-heading-3', tooltip: { text: 'Heading 3' } }
+    { kind: 'heading', level: 1, icon: 'i-tabler-h-1', tooltip: { text: 'Heading 1' } },
+    { kind: 'heading', level: 2, icon: 'i-tabler-h-2', tooltip: { text: 'Heading 2' } },
+    { kind: 'heading', level: 3, icon: 'i-tabler-h-3', tooltip: { text: 'Heading 3' } }
   ],
   [
-    { kind: 'bulletList', icon: 'i-lucide-list', tooltip: { text: 'Bullet list' } },
-    { kind: 'orderedList', icon: 'i-lucide-list-ordered', tooltip: { text: 'Numbered list' } },
-    { kind: 'taskList', icon: 'i-lucide-list-checks', tooltip: { text: 'Task list' } },
-    { kind: 'blockquote', icon: 'i-lucide-text-quote', tooltip: { text: 'Quote' } },
-    { kind: 'codeBlock', icon: 'i-lucide-square-code', tooltip: { text: 'Code block' } }
+    { kind: 'bulletList', icon: 'i-tabler-list', tooltip: { text: 'Bullet list' } },
+    { kind: 'orderedList', icon: 'i-tabler-list-numbers', tooltip: { text: 'Numbered list' } },
+    { kind: 'taskList', icon: 'i-tabler-list-check', tooltip: { text: 'Task list' } },
+    { kind: 'blockquote', icon: 'i-tabler-blockquote', tooltip: { text: 'Quote' } },
+    { kind: 'codeBlock', icon: 'i-tabler-code-circle', tooltip: { text: 'Code block' } }
   ]
 ] satisfies EditorToolbarItem[][]
 </script>

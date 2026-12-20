@@ -22,7 +22,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-layers"
+          icon="i-tabler-stack-2"
           aria-label="Group list by"
           class="w-34"
           data-kanban-list-group-select
@@ -33,7 +33,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          :icon="anyOpen ? 'i-lucide-chevrons-down-up' : 'i-lucide-chevrons-up-down'"
+          :icon="anyOpen ? 'i-tabler-caret-up-down' : 'i-tabler-caret-up-down'"
           :label="anyOpen ? 'Collapse all' : 'Expand all'"
           data-kanban-list-toggle-all
           @click="toggleAll"
@@ -67,7 +67,7 @@
           data-kanban-list-empty
         >
           <UIcon
-            name="i-lucide-list"
+            name="i-tabler-list"
             class="size-8 text-muted mb-2.5"
             aria-hidden="true"
           />
@@ -128,7 +128,7 @@
               >
                 <UIcon
                   :name="
-                    isOpen(item.group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'
+                    isOpen(item.group.key) ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'
                   "
                   class="size-3.5 shrink-0 text-muted"
                   aria-hidden="true"
@@ -160,7 +160,7 @@
                 <!-- Unassigned workstream header -->
                 <template v-else-if="item.group.kind === 'workstream'">
                   <UIcon
-                    name="i-lucide-circle-dashed"
+                    name="i-tabler-circle-dashed"
                     class="size-3.5 shrink-0 text-dimmed"
                     aria-hidden="true"
                   />
@@ -218,7 +218,7 @@
 
                 <UBadge
                   v-if="item.group.workstream.ticket || item.group.workstream.ticketKey"
-                  icon="i-lucide-ticket"
+                  icon="i-tabler-ticket"
                   color="neutral"
                   variant="soft"
                   size="sm"
@@ -232,7 +232,7 @@
                   size="xs"
                   variant="soft"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Ticket updated"
                   data-list-group-drift
                   @click.stop="kanban.openDriftModal(item.group.workstream.tag)"
@@ -243,7 +243,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-clipboard-list"
+                  icon="i-tabler-clipboard-list"
                   data-testid="stream-copy-summary-btn"
                   @click.stop="void copyWorkstreamStatusSummary(item.group.workstream)"
                 />

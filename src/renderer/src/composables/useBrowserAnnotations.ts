@@ -292,7 +292,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
       if (!capture) {
         toast.add({
           title: 'Select text on the page first',
-          icon: 'i-lucide-highlighter',
+          icon: 'i-tabler-highlight',
           color: 'neutral'
         })
         return

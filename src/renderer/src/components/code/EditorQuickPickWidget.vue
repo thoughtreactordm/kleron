@@ -31,7 +31,7 @@
            list; the icon column carries it so the label column stays aligned. -->
       <template #item-leading="{ item }">
         <UIcon
-          :name="rowOf(item).icon ?? 'i-lucide-circle-dot'"
+          :name="rowOf(item).icon ?? 'i-tabler-circle-dot'"
           class="size-4 shrink-0 text-dimmed"
           :style="indentStyle(rowOf(item).depth)"
         />
@@ -40,7 +40,7 @@
       <template #empty>
         <div class="flex flex-col items-center justify-center gap-1 py-6 text-muted">
           <UIcon
-            name="i-lucide-search-x"
+            name="i-tabler-search-off"
             class="size-5"
           />
           <span class="text-sm">{{ request.emptyMessage }}</span>

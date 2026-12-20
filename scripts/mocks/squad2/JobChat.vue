@@ -28,7 +28,7 @@
               <span>Vivi's job in Kleron</span>
               <span class="text-dimmed">·</span>
               <UIcon
-                name="i-lucide-git-branch"
+                name="i-tabler-git-branch"
                 class="size-3"
               />
               <span class="font-mono">vivi/ws9-4-dock-tabs</span>
@@ -38,20 +38,20 @@
           </div>
           <UButton
             label="Take over"
-            icon="i-lucide-hand"
+            icon="i-tabler-hand-stop"
             size="xs"
             color="neutral"
             variant="soft"
           />
           <UButton
-            icon="i-lucide-square"
+            icon="i-tabler-square"
             size="xs"
             color="neutral"
             variant="ghost"
             aria-label="Stop"
           />
           <UButton
-            icon="i-lucide-square-kanban"
+            icon="i-tabler-layout-kanban"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -63,11 +63,11 @@
           <UCollapsible>
             <UButton
               label="Job brief: playbook, card, 3 memory entries"
-              icon="i-lucide-file-text"
+              icon="i-tabler-file-text"
               color="neutral"
               variant="ghost"
               size="xs"
-              trailing-icon="i-lucide-chevron-down"
+              trailing-icon="i-tabler-chevron-down"
               class="text-muted"
             />
             <template #content>
@@ -111,7 +111,7 @@
             class="ms-8 flex items-center gap-2 rounded-md border border-default bg-muted px-2.5 py-1.5"
           >
             <UIcon
-              name="i-lucide-paw-print"
+              name="i-tabler-paw"
               class="size-3.5 shrink-0 text-primary"
             />
             <span class="type-supporting min-w-0 flex-1 text-default">
@@ -130,7 +130,7 @@
             class="ms-8 flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2.5 py-1.5"
           >
             <UIcon
-              name="i-lucide-hand"
+              name="i-tabler-hand-stop"
               class="size-3.5 shrink-0 text-warning"
             />
             <span class="type-supporting min-w-0 flex-1 text-default">
@@ -156,7 +156,7 @@
           </div>
           <div class="ms-8 type-supporting flex items-center gap-2 text-muted">
             <UIcon
-              name="i-lucide-corner-down-right"
+              name="i-tabler-corner-down-right"
               class="size-3.5"
             />
             Vivi read this at its next step.
@@ -170,7 +170,7 @@
           >
             <template #trailing>
               <UButton
-                icon="i-lucide-arrow-up"
+                icon="i-tabler-arrow-up"
                 size="xs"
                 aria-label="Send"
               />
@@ -214,19 +214,19 @@
           <div class="ms-8 flex flex-wrap gap-1.5">
             <UButton
               label="Give a hint and retry"
-              icon="i-lucide-lightbulb"
+              icon="i-tabler-bulb"
               size="xs"
             />
             <UButton
               label="Take over"
-              icon="i-lucide-hand"
+              icon="i-tabler-hand-stop"
               size="xs"
               color="neutral"
               variant="soft"
             />
             <UButton
               label="Move to To Do (yours)"
-              icon="i-lucide-user"
+              icon="i-tabler-user"
               size="xs"
               color="neutral"
               variant="soft"
@@ -238,7 +238,7 @@
       <section class="flex flex-col overflow-hidden rounded-xl border border-default bg-default">
         <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
           <UIcon
-            name="i-lucide-message-circle"
+            name="i-tabler-message-circle"
             class="size-4 text-muted"
           />
           <span class="flex-1 truncate text-sm font-semibold text-highlighted"
@@ -273,7 +273,7 @@
           >
             <template #trailing>
               <UButton
-                icon="i-lucide-arrow-up"
+                icon="i-tabler-arrow-up"
                 size="xs"
                 aria-label="Send"
               />
@@ -295,10 +295,18 @@ import { VIVI } from '../squad/fixtures'
 import QuestionsPanel from './QuestionsPanel.vue'
 
 const steps = [
-  { icon: 'i-lucide-file-search', cls: '', text: 'Read src/renderer/src/stores/layout.ts' },
-  { icon: 'i-lucide-file-pen', cls: 'text-info', text: 'Edit layout.ts (+14 −6)' },
-  { icon: 'i-lucide-file-plus', cls: 'text-info', text: 'Write __tests__/dockWidths.test.ts' },
-  { icon: 'i-lucide-circle-check', cls: 'text-success', text: 'npm run test:run · 312 passed' }
+  { icon: 'i-tabler-file-search', cls: '', text: 'Read src/renderer/src/stores/layout.ts' },
+  { icon: 'i-tabler-file-pencil', cls: 'text-info', text: 'Edit layout.ts (+14 −6)' },
+  {
+    icon: 'i-tabler-file-plus',
+    cls: 'text-info',
+    text: 'Write __tests__/dockWidths.test.ts'
+  },
+  {
+    icon: 'i-tabler-circle-check',
+    cls: 'text-success',
+    text: 'npm run test:run · 312 passed'
+  }
 ]
 
 const decided = [

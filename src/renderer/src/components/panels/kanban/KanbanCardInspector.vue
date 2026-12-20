@@ -17,7 +17,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="Back to board"
           class="shrink-0"
           data-kanban-inspector-back
@@ -71,7 +71,7 @@
         >
           <IconButton
             label="Previous card ([)"
-            icon="i-lucide-chevron-left"
+            icon="i-tabler-chevron-left"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -84,7 +84,7 @@
           </span>
           <IconButton
             label="Next card (])"
-            icon="i-lucide-chevron-right"
+            icon="i-tabler-chevron-right"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -108,7 +108,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-panel-top-open"
+            icon="i-tabler-layout-navbar-expand"
             label="Dock tab"
             data-kanban-inspector-dock-tab
             @click="emit('dock-tab', card)"
@@ -118,7 +118,7 @@
         <IconButton
           v-if="!docked"
           :label="mode === 'push' ? 'Dock to bottom split' : 'Expand to full canvas'"
-          :icon="mode === 'push' ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+          :icon="mode === 'push' ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -128,7 +128,7 @@
 
         <IconButton
           label="Open markdown file"
-          icon="i-lucide-external-link"
+          icon="i-tabler-external-link"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -137,7 +137,7 @@
 
         <IconButton
           label="Pin to chat"
-          icon="i-lucide-pin"
+          icon="i-tabler-pin"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -153,7 +153,7 @@
         <IconButton
           v-if="!docked"
           label="Close inspector"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -219,9 +219,9 @@
                   :content="{ align: 'start' }"
                 >
                   <UButton
-                    icon="i-lucide-brain"
+                    icon="i-tabler-brain"
                     :label="kickoffEffortLabel"
-                    trailing-icon="i-lucide-chevron-down"
+                    trailing-icon="i-tabler-chevron-down"
                     variant="soft"
                     color="neutral"
                     size="xs"
@@ -235,14 +235,14 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-user-round-check"
+                  icon="i-tabler-user-check"
                   label="Assign to chat"
                   @click="void cardMenu.assignToChat(card)"
                 />
                 <UButton
                   size="xs"
                   color="primary"
-                  icon="i-lucide-rocket"
+                  icon="i-tabler-rocket"
                   label="Kick off"
                   :loading="cardMenu.kicking.value"
                   :disabled="!kickoffAgent"
@@ -269,7 +269,7 @@
                   class="flex items-center gap-1 min-w-0 max-w-56 text-xs text-muted"
                 >
                   <UIcon
-                    name="i-lucide-git-branch"
+                    name="i-tabler-git-branch"
                     class="size-3.5 shrink-0"
                   />
                   <span class="truncate font-mono">{{ cw.worktree.value.branch }}</span>
@@ -283,7 +283,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-messages-square"
+                    icon="i-tabler-messages"
                     label="Open chat"
                     @click="cardMenu.focusChat(card)"
                   />
@@ -292,7 +292,7 @@
                       size="xs"
                       variant="soft"
                       color="neutral"
-                      icon="i-lucide-play"
+                      icon="i-tabler-player-play"
                       label="Preview"
                       :disabled="worktreeActionDisabled"
                       @click="void cardMenu.preview(card)"
@@ -301,7 +301,7 @@
                       size="xs"
                       variant="soft"
                       :color="cw.isMergeReady.value ? 'success' : 'neutral'"
-                      icon="i-lucide-git-merge"
+                      icon="i-tabler-git-merge"
                       label="Merge"
                       :disabled="worktreeActionDisabled"
                       @click="cardMenu.merge(card)"
@@ -310,7 +310,7 @@
                       size="xs"
                       variant="ghost"
                       color="error"
-                      icon="i-lucide-trash-2"
+                      icon="i-tabler-trash"
                       label="Discard"
                       :loading="cw.worktree.value?.status === 'discarding'"
                       :disabled="worktreeActionDisabled"
@@ -322,7 +322,7 @@
                     size="xs"
                     variant="ghost"
                     color="neutral"
-                    icon="i-lucide-user-round-x"
+                    icon="i-tabler-user-x"
                     label="Unassign"
                     @click="void cardMenu.unassign(card)"
                   />
@@ -353,7 +353,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-file-text"
+                  icon="i-tabler-file-text"
                   label="Insert template"
                   data-testid="insert-body-template-btn"
                   @click="insertBodyTemplate"
@@ -381,7 +381,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-pencil"
+                  icon="i-tabler-pencil"
                   label="Edit"
                   data-kanban-inspector-body-edit
                   @click="startBodyEdit()"
@@ -421,7 +421,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-pencil"
+                    icon="i-tabler-pencil"
                     label="Add description"
                     @click="startBodyEdit()"
                   />
@@ -429,7 +429,7 @@
                     size="xs"
                     variant="ghost"
                     color="neutral"
-                    icon="i-lucide-file-text"
+                    icon="i-tabler-file-text"
                     label="Insert template"
                     data-testid="insert-body-template-btn"
                     @click="insertBodyTemplate"
@@ -563,7 +563,7 @@
                   size="xs"
                   variant="subtle"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Updated"
                   class="h-5 px-1.5"
                   @click="kanban.openDriftModal(cardWorkstream.tag)"
@@ -583,7 +583,7 @@
                     variant="link"
                     color="primary"
                     size="xs"
-                    trailing-icon="i-lucide-external-link"
+                    trailing-icon="i-tabler-external-link"
                     :label="cardWorkstream.ticket.key || cardWorkstream.ticket.url"
                     class="min-w-0 max-w-full px-0 font-mono"
                     :ui="{ label: 'truncate' }"
@@ -599,7 +599,7 @@
                 </template>
                 <UBadge
                   v-else-if="cardWorkstream.ticketKey"
-                  icon="i-lucide-ticket"
+                  icon="i-tabler-ticket"
                   :label="cardWorkstream.ticketKey"
                   color="neutral"
                   variant="subtle"
@@ -655,7 +655,7 @@
             <UInputTags
               :model-value="card.labels"
               placeholder="Add label…"
-              icon="i-lucide-tag"
+              icon="i-tabler-tag"
               :delimiter="LABEL_DELIMITER"
               add-on-blur
               size="xs"
@@ -721,7 +721,7 @@
               :model-value="repoModel"
               :items="repoItems"
               value-key="value"
-              icon="i-lucide-folder-git-2"
+              icon="i-tabler-folder-root"
               :filter-fields="['label', 'description', 'value']"
               :search-input="{ placeholder: 'Search repos…' }"
               :ui="{ viewport: 'max-h-60' }"
@@ -742,7 +742,7 @@
             <div class="flex items-center gap-1">
               <UInput
                 v-model="branchDraft"
-                icon="i-lucide-git-branch"
+                icon="i-tabler-git-branch"
                 placeholder="feat/branch-name"
                 size="xs"
                 class="flex-1 min-w-0 font-mono"
@@ -756,7 +756,7 @@
               <UTooltip text="Create git branch…">
                 <IconButton
                   label="Create branch"
-                  icon="i-lucide-git-branch-plus"
+                  icon="i-tabler-git-branch"
                   size="xs"
                   variant="soft"
                   color="neutral"
@@ -766,7 +766,7 @@
               <UTooltip :text="card.branch ? 'Copy branch name' : 'Copy suggested branch name'">
                 <IconButton
                   label="Copy branch name"
-                  icon="i-lucide-copy"
+                  icon="i-tabler-copy"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -787,7 +787,7 @@
                 <UInput
                   v-model="prUrlDraft"
                   type="url"
-                  icon="i-lucide-git-pull-request"
+                  icon="i-tabler-git-pull-request"
                   :placeholder="PR_URL_PLACEHOLDER"
                   size="xs"
                   class="flex-1 min-w-0"
@@ -801,7 +801,7 @@
                 <UTooltip text="Copy PR title & footer">
                   <IconButton
                     label="Copy PR title and footer"
-                    icon="i-lucide-copy"
+                    icon="i-tabler-copy"
                     size="xs"
                     variant="ghost"
                     color="neutral"
@@ -815,8 +815,8 @@
               >
                 <UButton
                   :label="prLabel"
-                  icon="i-lucide-git-pull-request"
-                  trailing-icon="i-lucide-external-link"
+                  icon="i-tabler-git-pull-request"
+                  trailing-icon="i-tabler-external-link"
                   color="primary"
                   variant="soft"
                   size="xs"
@@ -836,7 +836,7 @@
             >
               <UInput
                 v-model="waveDraft"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 placeholder="e.g. Wave 1"
                 size="xs"
                 class="w-full"
@@ -855,7 +855,7 @@
             >
               <UInput
                 v-model="ticketKeyDraft"
-                icon="i-lucide-ticket"
+                icon="i-tabler-ticket"
                 placeholder="e.g. PROJ-124"
                 size="xs"
                 class="w-full font-mono"
@@ -883,7 +883,7 @@
                 value-key="value"
                 :filter-fields="['label', 'wsId', 'description', 'value']"
                 multiple
-                icon="i-lucide-link"
+                icon="i-tabler-link"
                 :search-input="{ placeholder: 'Search cards…' }"
                 :ui="{ viewport: 'max-h-60' }"
                 placeholder="None"
@@ -903,7 +903,7 @@
                   />
                   <UIcon
                     v-else
-                    name="i-lucide-square-dashed"
+                    name="i-tabler-square-dashed"
                     class="size-3.5 text-dimmed"
                   />
                 </template>
@@ -922,7 +922,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-corner-down-right"
+                    icon="i-tabler-corner-down-right"
                     :label="dep.label"
                     class="max-w-full"
                     :ui="{ label: 'truncate' }"
@@ -1387,7 +1387,7 @@ async function saveBody(): Promise<void> {
     editingBody.value = false
     toast.add({
       title: 'Card saved',
-      icon: 'i-lucide-check',
+      icon: 'i-tabler-check',
       color: 'success'
     })
   } catch (error) {

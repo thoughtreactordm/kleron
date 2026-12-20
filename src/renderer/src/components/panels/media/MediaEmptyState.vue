@@ -1,6 +1,6 @@
 <template>
   <RecentFilesEmptyState
-    icon="i-lucide-image"
+    icon="i-tabler-photo"
     :title="groups.length > 0 ? 'Pick up where you left off' : 'No media open'"
     :description="
       groups.length > 0
@@ -16,7 +16,7 @@
         v-model:open="deckOpen"
         cta
         :deck-id="instanceId"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         label="Find media…"
         placeholder="Search media…"
         search-label="Media"

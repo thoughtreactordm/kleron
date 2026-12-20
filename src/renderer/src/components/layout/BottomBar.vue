@@ -46,7 +46,7 @@
           :aria-label="`${signedOutLabel} — signed-out agent accounts`"
         >
           <UIcon
-            name="i-lucide-log-in"
+            name="i-tabler-login"
             class="size-3.5"
           />
           <span class="font-medium">{{ signedOutLabel }}</span>
@@ -78,7 +78,7 @@
               size="xs"
               variant="link"
               color="neutral"
-              trailing-icon="i-lucide-arrow-right"
+              trailing-icon="i-tabler-arrow-right"
               @click="openSettingsAt({ section: 'providers' })"
             />
           </div>

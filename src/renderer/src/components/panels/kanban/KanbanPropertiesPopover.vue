@@ -12,8 +12,8 @@
     <IconButton
       ref="trigger"
       :label="viewMode === 'list' ? 'List grouping & display' : 'Card properties & grouping'"
-      icon="i-lucide-sliders-horizontal"
-      trailing-icon="i-lucide-chevron-down"
+      icon="i-tabler-adjustments-horizontal"
+      trailing-icon="i-tabler-chevron-down"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -34,7 +34,7 @@
             >
               <UButton
                 label="Status"
-                icon="i-lucide-columns-3"
+                icon="i-tabler-columns-3"
                 :variant="listGroupBy === 'status' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'status' ? 'primary' : 'neutral'"
                 block
@@ -43,7 +43,7 @@
               />
               <UButton
                 label="Workstream"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 :variant="listGroupBy === 'workstream' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'workstream' ? 'primary' : 'neutral'"
                 :disabled="!workstreamsEnabled"

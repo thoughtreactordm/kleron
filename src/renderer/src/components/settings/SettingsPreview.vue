@@ -112,7 +112,7 @@
         :search-text="(c) => `${c.name} ${c.command}`"
         :loading="store.loading"
         :empty="{
-          icon: 'i-lucide-folder-open',
+          icon: 'i-tabler-folder-open',
           title: 'Open a project',
           description: 'Build configs are saved per project. Open one to add and edit them.'
         }"
@@ -121,7 +121,7 @@
           <UBadge
             v-if="store.hasProject && folderName"
             :label="folderName"
-            icon="i-lucide-folder"
+            icon="i-tabler-folder"
             variant="subtle"
             color="neutral"
             size="sm"
@@ -129,7 +129,7 @@
           />
           <UButton
             v-if="store.hasProject"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             label="Add config"
             variant="ghost"
             color="neutral"
@@ -141,7 +141,7 @@
         <template #active-cell="{ row }">
           <UTooltip :text="isActive(row.original) ? 'Browser runs this config' : 'Run this one'">
             <UButton
-              icon="i-lucide-star"
+              icon="i-tabler-star"
               size="xs"
               variant="ghost"
               :color="isActive(row.original) ? 'primary' : 'neutral'"
@@ -163,7 +163,7 @@
               :text="nameError(row.original)!"
             >
               <UIcon
-                name="i-lucide-triangle-alert"
+                name="i-tabler-alert-triangle"
                 class="size-3.5 shrink-0 text-warning"
               />
             </UTooltip>
@@ -252,7 +252,7 @@
             <div class="flex justify-end gap-2 px-4 pt-2">
               <UButton
                 label="Duplicate"
-                icon="i-lucide-copy"
+                icon="i-tabler-copy"
                 variant="outline"
                 color="neutral"
                 size="sm"
@@ -264,7 +264,7 @@
               >
                 <UButton
                   label="Delete"
-                  icon="i-lucide-trash-2"
+                  icon="i-tabler-trash"
                   variant="ghost"
                   color="error"
                   size="sm"
@@ -390,7 +390,7 @@ async function deleteConfig(id: string): Promise<void> {
   if (!removed) return
   toast.add({
     title: `Deleted ${removed.config.name || 'config'}`,
-    icon: 'i-lucide-trash-2',
+    icon: 'i-tabler-trash',
     color: 'neutral',
     actions: [
       {

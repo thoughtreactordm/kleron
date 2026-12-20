@@ -25,7 +25,7 @@
           </p>
           <UTooltip text="Measure again">
             <UButton
-              icon="i-lucide-refresh-cw"
+              icon="i-tabler-refresh"
               variant="ghost"
               color="neutral"
               size="sm"
@@ -71,7 +71,7 @@
         :expandable="canExpand"
         :filterable="false"
         :loading="loading && !usage"
-        :empty="{ icon: 'i-lucide-hard-drive', title: 'Nothing measured yet' }"
+        :empty="{ icon: 'i-tabler-disc', title: 'Nothing measured yet' }"
       >
         <template #swatch-cell="{ row }">
           <span
@@ -121,7 +121,7 @@
             v-else-if="item.id === 'speech'"
             :groups="[{ id: 'models', items: speechRows }]"
             :columns="speechColumns"
-            :empty="{ icon: 'i-lucide-mic', title: 'No speech models' }"
+            :empty="{ icon: 'i-tabler-microphone', title: 'No speech models' }"
           >
             <template #name-cell="{ row: model }">
               <div class="flex min-w-0 items-center gap-2">

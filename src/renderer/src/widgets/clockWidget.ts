@@ -10,7 +10,7 @@ export const clockWidget: BuiltinWidgetOptions = {
     name: 'Clock',
     author: 'Kleron',
     type: 'thin',
-    icon: 'i-lucide-clock',
+    icon: 'i-tabler-clock',
     trigger: {
       label: { bind: 'time' },
       tooltip: { bind: 'fullTime' }

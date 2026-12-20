@@ -4,7 +4,7 @@
     class="chat-entrance"
     :text="group.part.text"
     :streaming="streaming"
-    icon="i-lucide-brain"
+    icon="i-tabler-brain"
     :ui="{
       trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
       leading: 'inline-flex size-4 shrink-0 items-center justify-center',
@@ -39,7 +39,7 @@
     v-else-if="group.kind === 'tool-result' && group.part.content"
     class="chat-entrance"
     :text="formatToolResultHeader(group.part)"
-    :icon="group.part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
+    :icon="group.part.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'"
     :ui="group.part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
     <ToolResultBody

@@ -21,7 +21,7 @@
         <template #trigger-badges>
           <UBadge
             v-if="!compact && tuning.showEffort.value && tuning.sentEffort.value !== null"
-            icon="i-lucide-brain"
+            icon="i-tabler-brain"
             :label="tuning.effortLabel.value"
             color="neutral"
             variant="soft"
@@ -29,7 +29,7 @@
           />
           <UBadge
             v-if="!compact && tuning.showContext.value"
-            icon="i-lucide-brain-cog"
+            icon="i-tabler-brain-circuit"
             :label="tuning.ctxValueLabel.value"
             color="neutral"
             variant="soft"
@@ -68,7 +68,7 @@
         :content="{ align: 'start' }"
       >
         <UButton
-          icon="i-lucide-sliders-horizontal"
+          icon="i-tabler-adjustments-horizontal"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -93,7 +93,7 @@
         variant="ghost"
         color="neutral"
         size="xs"
-        icon="i-lucide-trash-2"
+        icon="i-tabler-trash"
         :label="narrow ? undefined : 'Clear'"
         aria-label="Clear chat"
         :disabled="props.streaming"

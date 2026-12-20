@@ -11,7 +11,7 @@
       <UFieldGroup size="xs">
         <UButton
           label="New"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           color="neutral"
           variant="subtle"
           @click="openFolder"
@@ -22,7 +22,7 @@
           size="sm"
         >
           <UButton
-            icon="i-lucide-chevron-down"
+            icon="i-tabler-chevron-down"
             aria-label="More ways to add a space"
             color="neutral"
             variant="subtle"
@@ -116,7 +116,7 @@
                     </span>
                     <UIcon
                       v-if="row.entry.pinned"
-                      name="i-lucide-pin"
+                      name="i-tabler-pin"
                       class="size-3.5 shrink-0 text-muted"
                       aria-label="Pinned"
                     />
@@ -135,7 +135,7 @@
                     <span class="shrink-0">{{ row.space.location }}</span>
                     <template v-if="row.space.branch">
                       <UIcon
-                        name="i-lucide-git-branch"
+                        name="i-tabler-git-branch"
                         class="ms-1 size-3.5 shrink-0"
                       />
                       <span class="truncate font-mono">{{ row.space.branch }}</span>
@@ -146,7 +146,7 @@
                     >
                       <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
                         <UIcon
-                          name="i-lucide-paw-print"
+                          name="i-tabler-paw"
                           class="size-3.5"
                         />
                         <span>{{ FAMILIARS_SKIP[row.space.familiarsSkip].label }}</span>
@@ -160,7 +160,7 @@
                   >
                     <UIcon
                       v-if="row.space.attention.length"
-                      name="i-lucide-circle-alert"
+                      name="i-tabler-alert-circle"
                       class="size-3.5 shrink-0"
                     />
                     <span class="truncate">{{ activity(row.space) }}</span>
@@ -174,7 +174,7 @@
               size="sm"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 :aria-label="`Actions for ${row.entry.name}`"
                 color="neutral"
                 variant="ghost"
@@ -241,7 +241,7 @@
           v-if="inactive.length"
           v-model="filter"
           aria-label="Filter spaces"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Filter"
           size="xs"
           variant="soft"
@@ -275,7 +275,7 @@
           </p>
           <UEmpty
             v-if="!inactive.length"
-            icon="i-lucide-folder-open"
+            icon="i-tabler-folder-open"
             :title="rows.length ? 'No other spaces' : 'No spaces yet'"
             :description="
               rows.length
@@ -411,13 +411,13 @@ async function openFolder(): Promise<void> {
 }
 
 const newItems = computed<DropdownMenuItem[]>(() => [
-  { label: 'New project', icon: 'i-lucide-folder-plus', onSelect: () => void openFolder() },
-  { label: 'Open folder…', icon: 'i-lucide-folder-open', onSelect: () => void openFolder() },
+  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => void openFolder() },
+  { label: 'Open folder…', icon: 'i-tabler-folder-open', onSelect: () => void openFolder() },
   ...(workspacesEnabled()
     ? [
         {
           label: 'Open workspace…',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           onSelect: () => void openWorkspaceFromDialog()
         }
       ]
@@ -427,7 +427,7 @@ const newItems = computed<DropdownMenuItem[]>(() => [
 const emptyActions = computed<ButtonProps[]>(() => [
   {
     label: 'Open folder',
-    icon: 'i-lucide-folder-open',
+    icon: 'i-tabler-folder-open',
     size: 'xs',
     color: 'neutral',
     variant: 'subtle',
@@ -437,7 +437,7 @@ const emptyActions = computed<ButtonProps[]>(() => [
     ? [
         {
           label: 'Open workspace',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           size: 'xs' as const,
           color: 'neutral' as const,
           variant: 'ghost' as const,
@@ -535,9 +535,9 @@ function dotClass(space: StripSpace): string {
 }
 
 function locationIcon(location: string): string {
-  if (location.startsWith('SSH')) return 'i-lucide-server'
-  if (location === 'Devcontainer') return 'i-lucide-container'
-  return 'i-lucide-laptop'
+  if (location.startsWith('SSH')) return 'i-tabler-server'
+  if (location === 'Devcontainer') return 'i-tabler-container'
+  return 'i-tabler-device-laptop'
 }
 
 function activity(space: StripSpace): string {

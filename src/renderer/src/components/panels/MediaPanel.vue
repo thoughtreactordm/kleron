@@ -32,7 +32,7 @@
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
-            icon="i-lucide-file-x"
+            icon="i-tabler-file-x"
             title="Can't open media"
             :description="entry.error"
           />
@@ -44,7 +44,7 @@
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
-            icon="i-lucide-triangle-alert"
+            icon="i-tabler-alert-triangle"
             title="Unsupported media"
             description="This file's format can't be displayed by the built-in player."
           />
@@ -76,7 +76,7 @@
             >
               <IconButton
                 label="Zoom out"
-                icon="i-lucide-zoom-out"
+                icon="i-tabler-zoom-out"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -88,7 +88,7 @@
               >
               <IconButton
                 label="Zoom in"
-                icon="i-lucide-zoom-in"
+                icon="i-tabler-zoom-in"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -96,7 +96,7 @@
                 @click="zoomBy(ZOOM_STEP)"
               />
               <UButton
-                icon="i-lucide-maximize"
+                icon="i-tabler-maximize"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -176,7 +176,7 @@
           >
             <IconButton
               :label="isPlaying ? 'Pause' : 'Play'"
-              :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
+              :icon="isPlaying ? 'i-tabler-player-pause' : 'i-tabler-player-play'"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -221,7 +221,7 @@
             <IconButton
               v-if="entry.kind === 'video'"
               :label="isFullscreen ? 'Exit full screen' : 'Full screen'"
-              :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              :icon="isFullscreen ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize'"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -236,7 +236,7 @@
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-8 text-muted animate-spin"
           />
         </div>
@@ -289,9 +289,9 @@ const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getMediaEntry(instanceId.value))
 
 const MEDIA_KIND_ICONS: Record<MediaKind, string> = {
-  image: 'i-lucide-image',
-  video: 'i-lucide-film',
-  audio: 'i-lucide-audio-lines'
+  image: 'i-tabler-photo',
+  video: 'i-tabler-movie',
+  audio: 'i-tabler-wave-sine'
 }
 
 const deckOpen = ref(false)
@@ -641,7 +641,7 @@ function onDrop(e: DragEvent): void {
       title: 'Not a media file',
       description: 'Drop an image, audio, or video file to open it here.',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }

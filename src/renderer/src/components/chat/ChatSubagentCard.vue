@@ -18,7 +18,7 @@
           aria-hidden="true"
         >
           <UIcon
-            name="i-lucide-bot"
+            name="i-tabler-robot"
             class="size-3.5 text-(--tool-hue)"
             :class="{ 'motion-safe:animate-pulse': isRunning }"
           />
@@ -63,11 +63,7 @@
           size="sm"
           variant="subtle"
           :leading-icon="
-            isRunning
-              ? 'i-lucide-loader-circle'
-              : status === 'queued'
-                ? 'i-lucide-clock'
-                : undefined
+            isRunning ? 'i-tabler-loader-2' : status === 'queued' ? 'i-tabler-clock' : undefined
           "
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
@@ -81,7 +77,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-panel-bottom-open"
+          icon="i-tabler-layout-bottombar-expand"
           label="Inspect"
           aria-label="Open in drawer"
           @click.stop="openInDrawer"
@@ -89,7 +85,7 @@
           @keydown.space.stop.prevent="openInDrawer"
         />
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="size-3.5 text-muted transition-transform"
           :class="{ 'rotate-180': isOpen }"
         />
@@ -113,7 +109,7 @@
       >
         <div class="flex min-w-0 items-center gap-1.5">
           <UIcon
-            name="i-lucide-wrench"
+            name="i-tabler-tool"
             class="size-3.5 shrink-0 text-muted"
           />
           <span class="shrink-0">{{ progress.lastTool.name }}</span>
@@ -141,7 +137,7 @@
         class="flex items-center gap-1.5 truncate text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-corner-down-right"
+          name="i-tabler-corner-down-right"
           class="size-3.5 shrink-0 text-muted"
         />
         <span class="truncate">{{ latestStepSummary }}</span>

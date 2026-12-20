@@ -25,7 +25,7 @@
         @click="startTerminal"
       >
         <UIcon
-          name="i-lucide-terminal"
+          name="i-tabler-terminal-2"
           class="size-8 text-muted"
         />
         <div
@@ -45,7 +45,7 @@
         </div>
         <UButton
           label="Start terminal"
-          icon="i-lucide-play"
+          icon="i-tabler-player-play"
           size="xs"
           color="primary"
           variant="soft"
@@ -61,7 +61,7 @@
         @dragstart="onDragStart"
       >
         <UIcon
-          name="i-lucide-grip-horizontal"
+          name="i-tabler-grip-horizontal"
           class="text-xs"
         />
         <span class="text-xs">Drag to chat</span>
@@ -569,12 +569,12 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
     items.push([
       {
         label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: pinSelectionToChat
       },
       {
         label: 'Copy',
-        icon: 'i-lucide-copy',
+        icon: 'i-tabler-copy',
         onSelect: () => {
           const sel = term?.getSelection()
           if (sel) void copyToClipboard(sel)
@@ -587,7 +587,7 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
   items.push([
     {
       label: 'Paste',
-      icon: 'i-lucide-clipboard-paste',
+      icon: 'i-tabler-clipboard-text',
       onSelect: pasteFromClipboard
     }
   ])

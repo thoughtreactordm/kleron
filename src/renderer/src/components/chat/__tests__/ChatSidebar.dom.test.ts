@@ -13,8 +13,8 @@ function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
   return {
     id: 'grp-1',
     name: 'Auth',
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-shield',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-shield',
     color: 'primary',
     sortOrder: 0,
     collapsed: false,
@@ -27,7 +27,7 @@ function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
 function makeConv(overrides: Partial<ConversationSummary> & { id: string }): ConversationSummary {
   return {
     title: overrides.id,
-    agentIcon: 'i-lucide-bot',
+    agentIcon: 'i-tabler-robot',
     messageCount: 1,
     lastMessagePreview: 'Hello',
     titleManuallySet: false,

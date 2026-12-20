@@ -102,7 +102,7 @@
           v-if="stepIndex > 0"
           variant="soft"
           color="neutral"
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="Back"
           @click="back"
         />
@@ -111,7 +111,7 @@
           :text="canProceed ? undefined : currentStep.blockedHint"
         >
           <UButton
-            trailing-icon="i-lucide-arrow-right"
+            trailing-icon="i-tabler-arrow-right"
             :label="currentStep.nextLabel ?? 'Next'"
             :disabled="!canProceed"
             :loading="advancing"
@@ -121,7 +121,7 @@
         <UButton
           v-else
           color="primary"
-          icon="i-lucide-check"
+          icon="i-tabler-check"
           label="Finish"
           @click="finish"
         />
@@ -168,7 +168,7 @@ const ALL_STEPS: OnboardingStep[] = [
     label: 'Experience',
     title: 'Welcome to Kleron',
     description: 'Choose your experience mode',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     body: '',
     blockedHint: 'Choose a mode to continue'
   },
@@ -177,7 +177,7 @@ const ALL_STEPS: OnboardingStep[] = [
     label: 'Agents',
     title: 'Agents & Models',
     description: 'Connect at least one coding agent',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Providers.)',
     blockedHint: 'Connect at least one agent to continue'
   },
@@ -188,7 +188,7 @@ const ALL_STEPS: OnboardingStep[] = [
     label: 'Squad',
     title: 'Meet your squad',
     description: 'Familiars that work while you are busy',
-    icon: 'i-lucide-paw-print',
+    icon: 'i-tabler-paw',
     body: '',
     skippable: true,
     nextLabel: 'Start the squad',
@@ -199,7 +199,7 @@ const ALL_STEPS: OnboardingStep[] = [
     label: 'Appearance',
     title: 'Appearance & Editor',
     description: 'Make it yours',
-    icon: 'i-lucide-palette',
+    icon: 'i-tabler-palette',
     body: 'Theme and basic editor preferences will live here.\n\n(Coming soon — adjust later from Settings → Appearance.)',
     skippable: true
   },
@@ -208,7 +208,7 @@ const ALL_STEPS: OnboardingStep[] = [
     label: 'Finish',
     title: "You're all set",
     description: 'Ready to build',
-    icon: 'i-lucide-rocket',
+    icon: 'i-tabler-rocket',
     body: 'Kleron is ready. Open a project to get started.'
   }
 ]

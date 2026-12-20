@@ -45,7 +45,7 @@
             size="xs"
             square
             color="neutral"
-            icon="i-lucide-ban"
+            icon="i-tabler-ban"
             :variant="form.color === '' ? 'solid' : 'outline'"
             aria-label="No color"
             :aria-pressed="form.color === ''"
@@ -63,7 +63,7 @@
             square
             :color="color"
             :variant="form.color === color ? 'solid' : 'soft'"
-            :icon="form.color === color ? 'i-lucide-check' : 'i-lucide-circle'"
+            :icon="form.color === color ? 'i-tabler-check' : 'i-tabler-circle'"
             :aria-label="workstreamColorName(color)"
             :aria-pressed="form.color === color"
             :ui="{ base: 'rounded-full' }"
@@ -78,7 +78,7 @@
     >
       <UInput
         v-model="form.ticketKey"
-        icon="i-lucide-ticket"
+        icon="i-tabler-ticket"
         placeholder="e.g. PROJ-123"
         class="w-full"
       />
@@ -119,7 +119,7 @@
     >
       <UInput
         v-model="form.integrationBranch"
-        icon="i-lucide-git-merge"
+        icon="i-tabler-git-merge"
         placeholder="e.g. ws37/integration (optional)"
         class="w-full"
       />

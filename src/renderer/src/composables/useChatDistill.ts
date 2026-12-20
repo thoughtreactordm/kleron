@@ -31,7 +31,7 @@ export function useChatDistill(): {
       notifyError({
         title: "Couldn't distill to Wiki",
         description: 'The Wiki is turned off. Turn it on in Settings → Wiki, then try again.',
-        icon: 'i-lucide-book-x'
+        icon: 'i-tabler-book-off'
       })
       return
     }
@@ -42,7 +42,7 @@ export function useChatDistill(): {
     toast.add({
       title: 'Saved to Wiki',
       description: saved,
-      icon: 'i-lucide-book-check',
+      icon: 'i-tabler-bookmark-check',
       color: 'success'
     })
     openDoc(saved)

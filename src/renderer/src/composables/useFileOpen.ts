@@ -77,7 +77,11 @@ export function useFileOpen(): {
     try {
       if (await openInRoutedPanel(filepath, options)) return
     } catch (err) {
-      notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+      notifyError({
+        title: `Couldn't open ${filepath}`,
+        error: err,
+        icon: 'i-tabler-file-x'
+      })
       return
     }
     await editorPanel.openFile(filepath, {
@@ -140,7 +144,11 @@ export function useFileOpen(): {
           return
         }
       } catch (err) {
-        notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+        notifyError({
+          title: `Couldn't open ${filepath}`,
+          error: err,
+          icon: 'i-tabler-file-x'
+        })
         return
       }
     }

@@ -24,7 +24,7 @@
         </div>
         <UButton
           label="Test routing"
-          icon="i-lucide-route"
+          icon="i-tabler-route"
           size="sm"
           variant="subtle"
           class="shrink-0"
@@ -62,7 +62,7 @@
               @dragend="dnd.endDrag"
             >
               <UIcon
-                name="i-lucide-grip-vertical"
+                name="i-tabler-grip-vertical"
                 class="size-4 shrink-0"
                 :class="row.enabled ? 'text-dimmed cursor-grab' : 'invisible'"
               />
@@ -108,7 +108,7 @@
                 :content="{ align: 'end' }"
               >
                 <UButton
-                  icon="i-lucide-ellipsis"
+                  icon="i-tabler-dots"
                   variant="ghost"
                   color="neutral"
                   size="xs"
@@ -141,7 +141,7 @@
         v-if="testView"
         :color="testView.ok ? 'success' : 'error'"
         variant="subtle"
-        :icon="testView.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+        :icon="testView.ok ? 'i-tabler-circle-check' : 'i-tabler-circle-x'"
         :title="testView.title"
         close
         @update:open="testResult = null"
@@ -268,12 +268,12 @@ function toggle(id: DecisionTransportId, on: boolean): void {
 /** Move up / Move down from the shared menu, then the switch's own action. */
 function rowMenu(row: TransportRow): DropdownMenuItem[][] {
   if (row.index === null) {
-    return [[{ label: 'Turn on', icon: 'i-lucide-power', onSelect: () => toggle(row.id, true) }]]
+    return [[{ label: 'Turn on', icon: 'i-tabler-power', onSelect: () => toggle(row.id, true) }]]
   }
   const [moves] = dnd.rowMenu('on', row.index)
   return [
     moves,
-    [{ label: 'Turn off', icon: 'i-lucide-power-off', onSelect: () => toggle(row.id, false) }]
+    [{ label: 'Turn off', icon: 'i-tabler-power', onSelect: () => toggle(row.id, false) }]
   ]
 }
 

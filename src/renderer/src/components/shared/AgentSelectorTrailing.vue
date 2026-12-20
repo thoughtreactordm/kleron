@@ -22,7 +22,7 @@
       text="Raw usage — not included in your subscription allotment"
     >
       <UIcon
-        name="i-lucide-badge-dollar-sign"
+        name="i-tabler-currency-dollar"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
@@ -32,7 +32,7 @@
       :text="meta.healthHint"
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
@@ -42,19 +42,19 @@
       :text="meta.unavailableHint ?? 'Not installed'"
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
     </UTooltip>
     <UIcon
       v-else-if="selected"
-      name="i-lucide-check"
+      name="i-tabler-check"
       class="size-3.5 text-primary shrink-0"
     />
     <UButton
       v-if="itemId"
-      icon="i-lucide-star"
+      icon="i-tabler-star"
       variant="ghost"
       size="2xs"
       :color="favorite ? 'warning' : 'neutral'"

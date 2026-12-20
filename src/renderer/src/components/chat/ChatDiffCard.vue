@@ -21,7 +21,7 @@
           aria-hidden="true"
         >
           <UIcon
-            :name="isSlice ? 'i-lucide-file-pen' : 'i-lucide-git-compare'"
+            :name="isSlice ? 'i-tabler-file-pencil' : 'i-tabler-git-compare'"
             class="size-3.5 text-(--tool-hue)"
           />
         </span>
@@ -31,7 +31,7 @@
         <UBadge
           v-if="rejected"
           label="Rejected"
-          icon="i-lucide-ban"
+          icon="i-tabler-ban"
           size="sm"
           variant="subtle"
           color="neutral"
@@ -61,7 +61,7 @@
       >
         <UButton
           v-if="isSlice && primaryFile && !rejected"
-          icon="i-lucide-columns-2"
+          icon="i-tabler-columns-2"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -72,7 +72,7 @@
           :label="expanded ? 'Collapse diff' : 'Expand diff'"
           :tooltip="false"
           :aria-expanded="expanded"
-          :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -86,7 +86,7 @@
       v-if="baseMissing"
       color="neutral"
       variant="soft"
-      icon="i-lucide-git-commit-horizontal"
+      icon="i-tabler-git-commit"
       :description="missingBaseNote"
       class="rounded-none"
     />
@@ -144,7 +144,7 @@
             <span class="text-xs font-mono text-success">+{{ file.additions }}</span>
             <span class="text-xs font-mono text-error">&minus;{{ file.deletions }}</span>
             <UButton
-              icon="i-lucide-columns-2"
+              icon="i-tabler-columns-2"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -283,7 +283,7 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
       notifyError({
         title: `Couldn't read ${filePath} from disk`,
         error: err,
-        icon: 'i-lucide-file-x'
+        icon: 'i-tabler-file-x'
       })
       if (file.truncated) return
     }

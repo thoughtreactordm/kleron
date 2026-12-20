@@ -6,7 +6,7 @@
         v-model="search"
         aria-label="Search shortcuts"
         placeholder="Search by action, scope, or binding..."
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         class="min-w-56 flex-1"
       />
 
@@ -15,7 +15,7 @@
         size="sm"
         :color="conflictFilter ? 'warning' : 'neutral'"
         :variant="conflictFilter ? 'soft' : 'outline'"
-        icon="i-lucide-alert-triangle"
+        icon="i-tabler-alert-triangle"
         :label="
           conflictFilter
             ? 'Clear conflict filter'
@@ -28,7 +28,7 @@
         size="sm"
         color="neutral"
         variant="outline"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         label="Reset to platform defaults"
         :disabled="overriddenCount === 0"
         @click="resetAllOpen = true"
@@ -42,7 +42,7 @@
     >
       <div class="flex flex-wrap items-center gap-2 text-default">
         <UIcon
-          name="i-lucide-alert-triangle"
+          name="i-tabler-alert-triangle"
           class="size-4 shrink-0 text-warning"
         />
         <span v-if="conflictFilter.kind === 'binding'">
@@ -114,7 +114,7 @@
               color="warning"
               variant="subtle"
               size="sm"
-              icon="i-lucide-alert-triangle"
+              icon="i-tabler-alert-triangle"
               :label="conflictBadgeLabel(row.original.conflicts)"
             />
           </button>
@@ -132,7 +132,7 @@
                 color="info"
                 variant="subtle"
                 size="sm"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 :label="`Shadowed by ${actionLabel(row.original.shadowedBy[0])}`"
               />
             </button>
@@ -233,7 +233,7 @@
           text="Reset to platform default"
         >
           <UButton
-            icon="i-lucide-rotate-ccw"
+            icon="i-tabler-rotate"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -254,7 +254,7 @@
       <template #body>
         <div class="flex items-start gap-3">
           <UIcon
-            name="i-lucide-alert-triangle"
+            name="i-tabler-alert-triangle"
             class="size-5 shrink-0 text-warning mt-0.5"
           />
           <div class="space-y-2 text-sm">
@@ -316,7 +316,7 @@
       <template #body>
         <div class="flex items-start gap-3">
           <UIcon
-            name="i-lucide-rotate-ccw"
+            name="i-tabler-rotate"
             class="size-5 shrink-0 text-warning mt-0.5"
           />
           <p class="text-sm text-default">

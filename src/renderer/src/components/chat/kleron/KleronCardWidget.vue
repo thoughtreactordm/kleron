@@ -13,7 +13,7 @@
       :ui="{ leadingIcon: move.from.color }"
     />
     <UIcon
-      name="i-lucide-arrow-right"
+      name="i-tabler-arrow-right"
       class="size-3.5 shrink-0 text-dimmed"
     />
     <UBadge
@@ -38,7 +38,7 @@
     class="flex items-center gap-1.5 rounded-md bg-elevated/50 px-1 py-1 text-dimmed"
   >
     <UIcon
-      name="i-lucide-trash-2"
+      name="i-tabler-trash"
       class="size-3.5 shrink-0"
     />
     <span class="type-item-title min-w-0 flex-1 truncate line-through">

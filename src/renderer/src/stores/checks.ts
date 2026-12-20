@@ -124,7 +124,7 @@ export const useChecksStore = defineStore('checks', () => {
       title: failed.length ? 'Checks failed' : 'Checks passed',
       description: failed.length ? failed.join(', ') : undefined,
       color: failed.length ? 'error' : 'success',
-      icon: failed.length ? 'i-lucide-circle-x' : 'i-lucide-circle-check',
+      icon: failed.length ? 'i-tabler-circle-x' : 'i-tabler-circle-check',
       actions: [{ label: 'View log', onClick: () => openLog(run) }]
     })
   }

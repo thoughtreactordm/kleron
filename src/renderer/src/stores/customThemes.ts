@@ -247,7 +247,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
           description: desiredBacking
             ? 'Restart Kleron to enable translucent window backing for this theme.'
             : 'Restart Kleron to restore opaque window backing.',
-          icon: 'i-lucide-info',
+          icon: 'i-tabler-info-circle',
           color: 'info'
         })
       }
@@ -257,7 +257,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Base theme unavailable',
         description: `"${theme.baseTheme}" is not installed; using "${safeBase}" as the base.`,
-        icon: 'i-lucide-info',
+        icon: 'i-tabler-info-circle',
         color: 'info'
       })
     }
@@ -285,7 +285,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme saved',
         description: res.theme.name,
-        icon: 'i-lucide-check',
+        icon: 'i-tabler-check',
         color: 'success'
       })
       return res.theme
@@ -330,7 +330,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme saved',
         description: res.theme.name,
-        icon: 'i-lucide-check',
+        icon: 'i-tabler-check',
         color: 'success'
       })
       return res.theme
@@ -365,7 +365,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme duplicated',
         description: res.theme.name,
-        icon: 'i-lucide-copy',
+        icon: 'i-tabler-copy',
         color: 'success'
       })
       return res.theme
@@ -403,7 +403,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme renamed',
         description: res.theme.name,
-        icon: 'i-lucide-pencil',
+        icon: 'i-tabler-pencil',
         color: 'success'
       })
       return res.theme
@@ -424,7 +424,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Reverted unsaved changes',
         description: activeTheme.value.name,
-        icon: 'i-lucide-rotate-ccw',
+        icon: 'i-tabler-rotate',
         color: 'neutral'
       })
     }
@@ -436,7 +436,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       themes.value = themes.value.filter((t) => t.id !== id)
       useToast().add({
         title: 'Theme deleted',
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'neutral'
       })
       return true
@@ -477,7 +477,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme imported',
         description: notes.length > 0 ? `${res.theme.name} — ${notes.join(' ')}` : res.theme.name,
-        icon: 'i-lucide-upload',
+        icon: 'i-tabler-upload',
         color: 'success'
       })
       return res.theme
@@ -525,7 +525,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       useToast().add({
         title: 'Theme exported',
         description: res.path,
-        icon: 'i-lucide-download',
+        icon: 'i-tabler-download',
         color: 'success'
       })
       return res.path

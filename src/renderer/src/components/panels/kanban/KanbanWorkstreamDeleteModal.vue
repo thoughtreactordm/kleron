@@ -212,7 +212,7 @@ async function confirmDelete(): Promise<void> {
     toast.add({
       title: `Deleted ${ws.tag}`,
       description,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral'
     })
     emit('deleted', ws.tag)

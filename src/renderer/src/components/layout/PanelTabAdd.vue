@@ -17,7 +17,7 @@
         <IconButton
           ref="trigger"
           label="Add panel"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="xs"
           variant="ghost"
           color="secondary"
@@ -76,7 +76,7 @@
                 <span class="flex items-center gap-1.5 shrink-0">
                   <UIcon
                     v-if="pickerItem(raw).move"
-                    name="i-lucide-move-down-left"
+                    name="i-tabler-arrow-down-left"
                     class="size-3.5 text-dimmed"
                   />
                   <UBadge
@@ -104,7 +104,7 @@
               <template #empty>
                 <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
                   <UIcon
-                    name="i-lucide-search-x"
+                    name="i-tabler-search-off"
                     class="size-5"
                   />
                   <span class="text-sm">No panels match</span>

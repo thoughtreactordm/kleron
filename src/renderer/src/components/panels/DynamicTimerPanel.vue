@@ -5,7 +5,7 @@
   >
     <template v-if="timer">
       <UIcon
-        name="i-lucide-timer"
+        name="i-tabler-stopwatch"
         class="text-3xl"
         :class="colorClass"
       />
@@ -19,7 +19,7 @@
     </template>
     <template v-else>
       <UIcon
-        name="i-lucide-timer-off"
+        name="i-tabler-clock-off"
         class="text-3xl text-muted"
       />
       <span class="text-sm text-muted">Timer not found</span>

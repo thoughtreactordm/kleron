@@ -4,8 +4,8 @@ import type { Plugin } from 'vite'
 
 /**
  * Iconify collections the production build trims to the icons the source
- * names (spec-codebase-hardening D5). `lucide` stays whole: widgets and
- * template-literal names (`i-lucide-${x}`) pick lucide icons at runtime, and a
+ * names (spec-codebase-hardening D5). `tabler` stays whole: widgets and
+ * template-literal names (`i-tabler-${x}`) pick tabler icons at runtime, and a
  * name the scanner cannot see must never draw blank.
  */
 export const SUBSET_COLLECTIONS = ['simple-icons', 'devicon-plain'] as const
@@ -33,13 +33,13 @@ export function iconSourceFiles(dir: string): string[] {
 /** Quoted literals and whitespace-separated class tokens that look like icon names. */
 const ICON_TOKEN = /(?<=["'`\s])(i-[a-z0-9-]+|[a-z0-9-]+:[a-z0-9-]+)(?=["'`\s])/g
 
-/** Every icon-shaped token in `text`, raw (`i-lucide-x`, `simple-icons:x`, …). */
+/** Every icon-shaped token in `text`, raw (`i-tabler-x`, `simple-icons:x`, …). */
 export function iconTokens(text: string): string[] {
   return [...text.matchAll(ICON_TOKEN)].map((m) => m[1])
 }
 
 /**
- * `i-lucide-x` / `lucide:x` → [prefix, name] against the known `prefixes`
+ * `i-tabler-x` / `tabler:x` → [prefix, name] against the known `prefixes`
  * (longest first), or null when the token is not an icon name. An `i-` token
  * with no known prefix comes back as `['?', rest]` so a caller can flag it.
  */

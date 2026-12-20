@@ -34,7 +34,7 @@
             v-if="isMac()"
             color="warning"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             description="Unsigned macOS builds can't show desktop notifications yet, so these fall back to in-app toasts."
           />
 
@@ -74,7 +74,7 @@
           >
             <UButton
               label="Send test"
-              icon="i-lucide-bell-ring"
+              icon="i-tabler-bell-ringing"
               color="neutral"
               variant="outline"
               @click="sendTestNotification"
@@ -168,7 +168,7 @@
           >
             <UButton
               label="Send test"
-              icon="i-lucide-send"
+              icon="i-tabler-send"
               color="neutral"
               variant="outline"
               :loading="testingPush"
@@ -300,7 +300,7 @@ async function sendPushTest(): Promise<void> {
     useToast().add({
       title: 'Test push sent',
       description: 'It should reach your phone within a few seconds.',
-      icon: 'i-lucide-send',
+      icon: 'i-tabler-send',
       color: 'success'
     })
   } catch (error) {

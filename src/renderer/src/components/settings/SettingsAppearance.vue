@@ -51,8 +51,8 @@
                 color="neutral"
                 variant="subtle"
                 size="sm"
-                icon="i-lucide-sliders-horizontal"
-                trailing-icon="i-lucide-chevron-right"
+                icon="i-tabler-adjustments-horizontal"
+                trailing-icon="i-tabler-chevron-right"
                 :label="
                   overrideCount > 0 ? `Open Theme Editor (${overrideCount})` : 'Open Theme Editor'
                 "
@@ -308,21 +308,21 @@ const activeSwatch = computed(() => {
 })
 
 const COLOR_MODE_ITEMS = [
-  { label: 'System', value: 'system', icon: 'i-lucide-monitor' },
-  { label: 'Light', value: 'light', icon: 'i-lucide-sun' },
-  { label: 'Dark', value: 'dark', icon: 'i-lucide-moon' }
+  { label: 'System', value: 'system', icon: 'i-tabler-device-desktop' },
+  { label: 'Light', value: 'light', icon: 'i-tabler-sun' },
+  { label: 'Dark', value: 'dark', icon: 'i-tabler-moon' }
 ]
 
 const DARK_SURFACE_ITEMS: { label: string; value: DarkSurface; icon: string }[] = [
-  { label: 'Theme default', value: 'default', icon: 'i-lucide-moon' },
-  { label: 'Dim', value: 'dim', icon: 'i-lucide-moon-star' },
-  { label: 'OLED black', value: 'oled', icon: 'i-lucide-circle' }
+  { label: 'Theme default', value: 'default', icon: 'i-tabler-moon' },
+  { label: 'Dim', value: 'dim', icon: 'i-tabler-moon-stars' },
+  { label: 'OLED black', value: 'oled', icon: 'i-tabler-circle' }
 ]
 
 const HUB_BACKDROP_ITEMS: { label: string; value: HubBackdropStyle; icon: string }[] = [
-  { label: 'Hex halftone', value: 'halftone', icon: 'i-lucide-hexagon' },
-  { label: 'Static', value: 'static', icon: 'i-lucide-image' },
-  { label: 'Off', value: 'off', icon: 'i-lucide-eye-off' }
+  { label: 'Hex halftone', value: 'halftone', icon: 'i-tabler-hexagon' },
+  { label: 'Static', value: 'static', icon: 'i-tabler-photo' },
+  { label: 'Off', value: 'off', icon: 'i-tabler-eye-off' }
 ]
 
 const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({

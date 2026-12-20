@@ -130,6 +130,10 @@
   --spacing: calc(0.25rem * var(--icon-scale, 1));
 }
 
+svg.iconify {
+  overflow: visible;
+}
+
 html,
 body,
 #app {

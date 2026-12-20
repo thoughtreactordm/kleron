@@ -13,7 +13,7 @@
         class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
-          name="i-lucide-layout-dashboard"
+          name="i-tabler-layout-kanban"
           class="size-10 text-muted mb-3"
         />
         <p class="text-sm text-muted">No project open</p>
@@ -27,7 +27,7 @@
       >
         <UIcon
           v-if="showLoadingSpinner"
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-8 text-muted animate-spin motion-reduce:animate-none"
         />
       </div>
@@ -38,7 +38,7 @@
         class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
-          name="i-lucide-alert-circle"
+          name="i-tabler-alert-circle"
           class="size-8 text-error mb-2"
         />
         <p class="text-sm text-error">{{ error }}</p>
@@ -57,13 +57,13 @@
         class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
-          name="i-lucide-kanban-square"
+          name="i-tabler-layout-kanban"
           class="size-10 text-muted mb-3"
         />
         <p class="text-sm text-muted mb-4">No board found for this project.</p>
         <UFieldGroup>
           <UButton
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             label="Initialize Board"
             :loading="initializing"
             @click="initBoard(selectedInitStorage)"
@@ -73,7 +73,7 @@
             :content="{ align: 'end' }"
           >
             <UButton
-              icon="i-lucide-chevron-down"
+              icon="i-tabler-chevron-down"
               color="primary"
               aria-label="Choose board storage mode"
               :disabled="initializing"
@@ -929,7 +929,7 @@ async function doDeleteSelected(): Promise<void> {
   } else {
     toast.add({
       title: `Deleted ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral'
     })
   }

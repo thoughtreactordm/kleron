@@ -8,7 +8,7 @@ describe('layout toggle-mode command', () => {
       id: 'layout:toggle-mode',
       label: 'Toggle Editor Mode',
       category: 'Layout',
-      icon: 'i-lucide-layout-panel-left'
+      icon: 'i-tabler-layout-sidebar'
     })
     expect(COMMAND_SHORTCUT_MAP['layout:toggle-mode']).toBe('layout.toggleMode')
     expect(getDefaultShortcut('layout.toggleMode', 'linux')).toBe('ctrl_alt_shift_m')

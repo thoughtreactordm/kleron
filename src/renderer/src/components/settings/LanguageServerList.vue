@@ -10,7 +10,7 @@
     :refreshing="refreshing"
     :loading="!snapshot"
     :empty="{
-      icon: 'i-lucide-server',
+      icon: 'i-tabler-server',
       title: 'No language servers',
       description: 'Add one that runs on this machine.'
     }"
@@ -19,7 +19,7 @@
     <template #toolbar>
       <UButton
         label="Add server"
-        icon="i-lucide-plus"
+        icon="i-tabler-plus"
         variant="ghost"
         color="neutral"
         size="sm"
@@ -30,7 +30,7 @@
         :content="{ align: 'end' }"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           variant="ghost"
           color="neutral"
           size="sm"
@@ -48,7 +48,7 @@
         :key="`${err.scope}:${err.message}`"
         color="error"
         variant="subtle"
-        icon="i-lucide-file-warning"
+        icon="i-tabler-file-alert"
         :title="`${err.scope === 'project' ? 'Project' : 'Your'} lsp.json has an error`"
         :description="err.message"
         :actions="[
@@ -66,7 +66,7 @@
       <div class="flex size-5 items-center justify-center">
         <UIcon
           v-if="row.original.id === DRAFT_ID"
-          name="i-lucide-file-plus"
+          name="i-tabler-file-plus"
           class="size-4 text-muted"
         />
         <StatusDot
@@ -116,7 +116,7 @@
           :content="{ align: 'end' }"
         >
           <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             variant="ghost"
             color="neutral"
             size="sm"
@@ -157,7 +157,7 @@
               item.installHint
             }}</code>
             <UButton
-              icon="i-lucide-copy"
+              icon="i-tabler-copy"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -240,7 +240,7 @@ const groups = computed<InventoryGroup<LspRegistryEntry>[]>(() => {
       label: 'Installed',
       items: [...(draft.value ? [draft.value] : []), ...entries.filter((e) => e.resolved)],
       empty: {
-        icon: 'i-lucide-server-off',
+        icon: 'i-tabler-server-off',
         title: 'No language servers found on this machine',
         description: 'Install one from Not installed, or add your own.'
       }
@@ -307,14 +307,14 @@ function rowMenu(entry: LspRegistryEntry): DropdownMenuItem[] {
   if (entry.installHint && !entry.resolved) {
     items.push({
       label: 'Copy install command',
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       onSelect: () => void copyInstall(entry)
     })
   }
   if (entry.editable) {
     items.push({
       label: 'Remove',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       onSelect: () => void remove(entry)
     })
@@ -325,7 +325,7 @@ function rowMenu(entry: LspRegistryEntry): DropdownMenuItem[] {
 async function copyInstall(entry: LspRegistryEntry): Promise<void> {
   if (!entry.installHint) return
   if (await copyToClipboard(entry.installHint)) {
-    toast.add({ title: 'Install command copied', icon: 'i-lucide-check', color: 'neutral' })
+    toast.add({ title: 'Install command copied', icon: 'i-tabler-check', color: 'neutral' })
   } else {
     notifyError({
       title: "Couldn't copy the install command",
@@ -346,7 +346,7 @@ async function remove(entry: LspRegistryEntry): Promise<void> {
     }
     toast.add({
       title: `Removed ${entry.id}`,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral',
       actions: [
         {
@@ -416,12 +416,12 @@ async function openConfig(path: string | null | undefined): Promise<void> {
 const configMenu = computed<DropdownMenuItem[]>(() => [
   {
     label: 'Open global lsp.json',
-    icon: 'i-lucide-file-cog',
+    icon: 'i-tabler-file-settings',
     onSelect: () => void openConfig(snapshot.value?.globalConfigPath)
   },
   {
     label: 'Open project lsp.json',
-    icon: 'i-lucide-folder-cog',
+    icon: 'i-tabler-folder-cog',
     disabled: !snapshot.value?.projectConfigPath,
     onSelect: () => void openConfig(snapshot.value?.projectConfigPath)
   }

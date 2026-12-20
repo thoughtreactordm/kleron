@@ -17,7 +17,7 @@
         ref="triggerRef"
         :icon="selectedIcon"
         :label="selectedLabel"
-        trailing-icon="i-lucide-chevron-down"
+        trailing-icon="i-tabler-chevron-down"
         :variant="variant"
         :color="color"
         :size="size"
@@ -209,7 +209,7 @@
                     <div class="border-t border-default pt-1 mt-0.5">
                       <UButton
                         label="Manage brands…"
-                        icon="i-lucide-sliders-horizontal"
+                        icon="i-tabler-adjustments-horizontal"
                         variant="ghost"
                         color="neutral"
                         size="xs"
@@ -277,7 +277,7 @@
                 <VendorBadgeIcon
                   v-if="vendorIconFor(item)"
                   :icon="vendorIconFor(item) ?? ''"
-                  :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
+                  :badge="leadingIconFor(item) ?? 'i-tabler-robot'"
                   class="size-5 shrink-0"
                 />
                 <UIcon
@@ -303,7 +303,7 @@
                 >
                   <template v-if="!searching && activeBrand === QUICK_RAIL_KEY">
                     <UIcon
-                      name="i-lucide-star"
+                      name="i-tabler-star"
                       class="size-5"
                     />
                     <span class="text-sm">No favorites or recent models yet</span>
@@ -313,7 +313,7 @@
                   </template>
                   <template v-else-if="searching && !showHiddenForSearch && hiddenMatchesCount > 0">
                     <UIcon
-                      name="i-lucide-eye-off"
+                      name="i-tabler-eye-off"
                       class="size-5"
                     />
                     <span class="text-sm">
@@ -331,7 +331,7 @@
                   </template>
                   <template v-else>
                     <UIcon
-                      name="i-lucide-search-x"
+                      name="i-tabler-search-off"
                       class="size-5"
                     />
                     <span class="text-sm">No models match</span>
@@ -587,7 +587,7 @@ const selectedAgent = computed(() =>
   props.selectedId ? getAgentById(props.selectedId) : undefined
 )
 
-const selectedIcon = computed(() => selectedAgent.value?.icon ?? 'i-lucide-bot')
+const selectedIcon = computed(() => selectedAgent.value?.icon ?? 'i-tabler-robot')
 
 const selectedLabel = computed(() => {
   if (selectedAgent.value) return selectedAgent.value.label
@@ -618,7 +618,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (vision) {
     badges.push({
       key: 'vision',
-      icon: 'i-lucide-eye',
+      icon: 'i-tabler-eye',
       tooltip: 'Vision / image input'
     })
   }
@@ -630,7 +630,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (tools) {
     badges.push({
       key: 'tools',
-      icon: 'i-lucide-wrench',
+      icon: 'i-tabler-tool',
       tooltip: 'Tool use'
     })
   }
@@ -639,7 +639,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (effort) {
     badges.push({
       key: 'effort',
-      icon: 'i-lucide-brain',
+      icon: 'i-tabler-brain',
       tooltip: 'Adjustable reasoning effort'
     })
   }
@@ -801,7 +801,7 @@ function buildAgentItem(
   return {
     id: agent.id,
     label: agent.label,
-    icon: agent.icon ?? 'i-lucide-bot',
+    icon: agent.icon ?? 'i-tabler-robot',
     vendorIcon: vendorIconOf(agent),
     // While the rail is doing the brand work the suffix is better spent on
     // the raw model id (plus vendor for non-Google Antigravity entries);
@@ -849,7 +849,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         {
           id: `brand-${brand}-unavailable`,
           label: `${brandLabel} · not installed`,
-          icon: brandAgents[0]?.icon ?? agentBrandIcon(brand) ?? 'i-lucide-bot',
+          icon: brandAgents[0]?.icon ?? agentBrandIcon(brand) ?? 'i-tabler-robot',
           disabled: true,
           keywords: `${brandLabel} not installed`
         }
@@ -866,7 +866,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         {
           id: `brand-${brand}-pending`,
           label: loading ? 'Loading models…' : hint ? 'Models unavailable' : 'No models found',
-          icon: 'i-lucide-circle-off',
+          icon: 'i-tabler-circle-off',
           loading,
           disabled: true
         }
@@ -1001,7 +1001,7 @@ function railBrandLabel(brand: string): string {
 }
 
 function brandRailIcon(brand: string): string {
-  return agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot'
+  return agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-tabler-robot'
 }
 
 function selectRailBrand(brand: string): void {
@@ -1096,13 +1096,13 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: 'Move up',
-        icon: 'i-lucide-arrow-up',
+        icon: 'i-tabler-arrow-up',
         disabled: !canMoveUp,
         onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx - 1)
       },
       {
         label: 'Move down',
-        icon: 'i-lucide-arrow-down',
+        icon: 'i-tabler-arrow-down',
         disabled: !canMoveDown,
         onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx + 2)
       }
@@ -1110,7 +1110,7 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: `Hide ${railBrandLabel(brand)}`,
-        icon: 'i-lucide-eye-off',
+        icon: 'i-tabler-eye-off',
         disabled: !canHide,
         onSelect: () => hideBrandFromRail(brand)
       }
@@ -1118,7 +1118,7 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: 'Manage brands…',
-        icon: 'i-lucide-sliders-horizontal',
+        icon: 'i-tabler-adjustments-horizontal',
         onSelect: () => openManageBrands()
       }
     ]
@@ -1239,7 +1239,7 @@ const quickRailItems = computed<NavigationMenuItem[][]>(() => [
   [
     {
       label: 'Quick',
-      icon: 'i-lucide-star',
+      icon: 'i-tabler-star',
       active: activeBrand.value === QUICK_RAIL_KEY,
       onSelect: (event: Event) => {
         event.preventDefault()

@@ -8,7 +8,7 @@
       <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
         <UButton
           :label="auditResult ? 'Re-run' : 'Run Audit'"
-          icon="i-lucide-scan-search"
+          icon="i-tabler-zoom-scan"
           size="xs"
           color="primary"
           variant="soft"
@@ -86,7 +86,7 @@
           >
             <UButton
               :label="`Tray ${reviewTray.items.value.length}`"
-              icon="i-lucide-layers"
+              icon="i-tabler-stack-2"
               size="xs"
               color="primary"
               variant="subtle"
@@ -97,7 +97,7 @@
 
           <IconButton
             label="Clear audit results"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -117,7 +117,7 @@
       <UAlert
         color="error"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         title="Accessibility audit failed"
         :description="auditError"
         :actions="[{ label: 'Retry', color: 'error', variant: 'soft', onClick: () => runAudit() }]"
@@ -149,7 +149,7 @@
       <UButton
         v-if="filteredFindings.length > 0"
         label="Send visible to Chat"
-        icon="i-lucide-pin"
+        icon="i-tabler-pin"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -162,14 +162,14 @@
     <div class="flex-1 min-h-0 overflow-y-auto">
       <PanelEmpty
         v-if="!auditResult && !isRunning"
-        icon="i-lucide-accessibility"
+        icon="i-tabler-accessible"
         title="No accessibility audit yet"
         description="Run an on-demand WCAG and ARIA audit against the active Browser tab."
       >
         <template #action>
           <UButton
             label="Run Audit"
-            icon="i-lucide-scan-search"
+            icon="i-tabler-zoom-scan"
             size="sm"
             color="primary"
             variant="soft"
@@ -184,7 +184,7 @@
         class="h-full flex flex-col items-center justify-center gap-2 text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-6 animate-spin"
         />
         <span class="type-supporting">Running accessibility audit…</span>
@@ -192,14 +192,14 @@
 
       <PanelEmpty
         v-else-if="auditResult && auditResult.findings.length === 0"
-        icon="i-lucide-check-circle-2"
+        icon="i-tabler-circle-check"
         title="No accessibility violations found"
         :description="`${auditResult.passedRulesCount} rules passed on this page.`"
       />
 
       <PanelEmpty
         v-else-if="filteredFindings.length === 0"
-        icon="i-lucide-filter"
+        icon="i-tabler-filter"
         title="No matching findings"
         description="Adjust the severity, category, or search filters to view findings."
       >
@@ -257,7 +257,7 @@
             <div class="flex items-center gap-0.5 shrink-0">
               <UTooltip :text="isInTray(finding) ? 'Added to Review Tray' : 'Add to Review Tray'">
                 <UButton
-                  :icon="isInTray(finding) ? 'i-lucide-check' : 'i-lucide-layers'"
+                  :icon="isInTray(finding) ? 'i-tabler-check' : 'i-tabler-stack-2'"
                   size="2xs"
                   :variant="isInTray(finding) ? 'soft' : 'ghost'"
                   :color="isInTray(finding) ? 'primary' : 'neutral'"
@@ -267,7 +267,7 @@
               </UTooltip>
               <UTooltip text="Send to Chat">
                 <UButton
-                  icon="i-lucide-pin"
+                  icon="i-tabler-pin"
                   size="2xs"
                   variant="ghost"
                   color="neutral"
@@ -286,7 +286,7 @@
             <UButton
               v-if="finding.sourceBinding"
               :label="formatSource(finding)"
-              icon="i-lucide-file-code"
+              icon="i-tabler-file-code"
               size="2xs"
               variant="link"
               color="info"
@@ -318,7 +318,7 @@
       <template #actions>
         <UButton
           label="Highlight"
-          icon="i-lucide-crosshair"
+          icon="i-tabler-crosshair"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -327,7 +327,7 @@
         <UButton
           v-if="selectedFinding.sourceBinding"
           label="Open Source"
-          icon="i-lucide-file-code"
+          icon="i-tabler-file-code"
           size="xs"
           variant="ghost"
           color="info"
@@ -335,7 +335,7 @@
         />
         <UButton
           :label="isInTray(selectedFinding) ? 'In Tray' : 'Add to Review Tray'"
-          :icon="isInTray(selectedFinding) ? 'i-lucide-check' : 'i-lucide-layers'"
+          :icon="isInTray(selectedFinding) ? 'i-tabler-check' : 'i-tabler-stack-2'"
           size="xs"
           :variant="isInTray(selectedFinding) ? 'soft' : 'ghost'"
           :color="isInTray(selectedFinding) ? 'primary' : 'neutral'"
@@ -343,7 +343,7 @@
         />
         <UButton
           label="Send to Chat"
-          icon="i-lucide-pin"
+          icon="i-tabler-pin"
           size="xs"
           variant="soft"
           color="primary"
@@ -619,7 +619,7 @@ const reviewTrayMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Open Review Tray',
-      icon: 'i-lucide-panel-right-open',
+      icon: 'i-tabler-layout-sidebar-right-expand',
       onSelect: () => {
         reviewTrayStore.setTrayOpen(true, reviewSpaceId.value)
         layoutStore.ensurePanel('preview')
@@ -627,7 +627,7 @@ const reviewTrayMenuItems = computed<DropdownMenuItem[][]>(() => [
     },
     {
       label: 'Send tray findings to Chat',
-      icon: 'i-lucide-send',
+      icon: 'i-tabler-send',
       onSelect: () => {
         void sendReviewTrayToChat({
           spaceId: reviewSpaceId.value,
@@ -637,7 +637,7 @@ const reviewTrayMenuItems = computed<DropdownMenuItem[][]>(() => [
     },
     {
       label: 'Clear tray',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       onSelect: () => reviewTray.clearItems()
     }
   ]

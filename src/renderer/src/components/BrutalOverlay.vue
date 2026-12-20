@@ -22,7 +22,7 @@
   >
     <template #title>
       <UIcon
-        name="i-lucide-shield-alert"
+        name="i-tabler-shield-exclamation"
         class="size-16 text-warning"
       />
       Take a Break

@@ -24,7 +24,7 @@
         color="neutral"
         variant="ghost"
         size="xs"
-        icon="i-lucide-undo-2"
+        icon="i-tabler-arrow-back-up"
         :label="`Revert (${group.overridden})`"
         class="shrink-0 text-xs"
         @click="emit('revertGroup', group.id)"
@@ -94,7 +94,7 @@
         :text="warningText"
       >
         <UIcon
-          name="i-lucide-contrast"
+          name="i-tabler-contrast"
           class="size-4 text-warning"
         />
       </UTooltip>
@@ -103,7 +103,7 @@
         text="Your override for this token could not be read, so the theme's own value is showing."
       >
         <UIcon
-          name="i-lucide-triangle-alert"
+          name="i-tabler-alert-triangle"
           class="size-4 text-error"
         />
       </UTooltip>
@@ -123,7 +123,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           :aria-label="`Revert ${token.descriptor.label} to the theme's value`"
           @click="emit('revert', token.key)"
         />
@@ -161,7 +161,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           :aria-label="`Discard the override for ${orphan.id}`"
           @click="emit('revert', orphan.id)"
         />

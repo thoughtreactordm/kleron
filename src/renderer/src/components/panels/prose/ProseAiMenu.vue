@@ -11,7 +11,7 @@
         v-model="instruction"
         size="xs"
         placeholder="Rewrite as…"
-        icon="i-lucide-sparkles"
+        icon="i-tabler-sparkles"
         class="w-44"
         aria-label="Rewrite with an instruction"
         @keydown.enter.prevent="runInstruction"

@@ -95,7 +95,7 @@
           <UInputTags
             v-model="delegatorCommandAllowlist"
             placeholder="npm run lint"
-            icon="i-lucide-terminal"
+            icon="i-tabler-terminal-2"
             add-on-blur
             :disabled="!delegatorEnabled || !delegatorAllowBash"
             class="w-full"
@@ -104,7 +104,7 @@
             <UButton
               variant="ghost"
               size="xs"
-              icon="i-lucide-rotate-ccw"
+              icon="i-tabler-rotate"
               :disabled="!delegatorEnabled || !delegatorAllowBash || commandAllowlistIsDefault"
               @click="resetCommandAllowlist"
             >
@@ -261,7 +261,7 @@ const playbookWikiItems = computed(() => {
     {
       label: 'None',
       description: 'Do not point orchestrators at a wiki playbook',
-      icon: 'i-lucide-circle-off',
+      icon: 'i-tabler-circle-off',
       value: PLAYBOOK_NONE
     }
   ]
@@ -270,7 +270,7 @@ const playbookWikiItems = computed(() => {
     items.push({
       label: current,
       description: 'Not in this project’s wiki',
-      icon: 'i-lucide-file-question',
+      icon: 'i-tabler-file-unknown',
       value: current
     })
   }
@@ -280,7 +280,7 @@ const playbookWikiItems = computed(() => {
       items.push({
         label: doc.title || doc.name,
         description: doc.title && doc.title !== doc.name ? doc.name : undefined,
-        icon: 'i-lucide-book-open',
+        icon: 'i-tabler-book',
         value: doc.name
       })
     }
@@ -350,7 +350,7 @@ const delegateModelItems = computed(() => {
     {
       label: 'None',
       description: 'Require a per-call model or smart routing',
-      icon: 'i-lucide-circle-off',
+      icon: 'i-tabler-circle-off',
       value: DELEGATE_NONE
     }
   ]

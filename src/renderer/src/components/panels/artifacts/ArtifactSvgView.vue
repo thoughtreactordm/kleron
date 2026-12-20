@@ -5,7 +5,7 @@
     <UAlert
       v-if="sanitized.removed > 0"
       :description="`Sanitizer removed ${sanitized.removed} unsafe node${sanitized.removed === 1 ? '' : 's'} — scripts, event handlers and <foreignObject> are stripped before an artifact is drawn.`"
-      icon="i-lucide-shield-check"
+      icon="i-tabler-shield-check"
       color="neutral"
       variant="subtle"
       :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'text-xs' }"
@@ -13,7 +13,7 @@
 
     <PanelEmpty
       v-if="!sanitized.markup"
-      icon="i-lucide-image-off"
+      icon="i-tabler-photo-off"
       title="Nothing to draw"
       description="Nothing survived sanitization — the source may not be valid SVG."
     />
@@ -60,7 +60,7 @@
         :kbds="['-']"
       >
         <UButton
-          icon="i-lucide-zoom-out"
+          icon="i-tabler-zoom-out"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -87,7 +87,7 @@
         :kbds="['+']"
       >
         <UButton
-          icon="i-lucide-zoom-in"
+          icon="i-tabler-zoom-in"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -101,7 +101,7 @@
         :kbds="['F']"
       >
         <UButton
-          icon="i-lucide-maximize"
+          icon="i-tabler-maximize"
           size="xs"
           variant="ghost"
           color="neutral"

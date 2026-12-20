@@ -7,7 +7,7 @@
     <div class="flex min-h-6 items-center gap-1.5">
       <UButton
         v-if="reaction === 'up'"
-        icon="i-lucide-thumbs-up"
+        icon="i-tabler-thumb-up"
         label="1"
         color="success"
         variant="soft"
@@ -17,7 +17,7 @@
       />
       <UButton
         v-if="reaction === 'down'"
-        icon="i-lucide-thumbs-down"
+        icon="i-tabler-thumb-down"
         color="warning"
         variant="soft"
         size="xs"
@@ -36,7 +36,7 @@
         <UTooltip text="Good (silent note)">
           <UButton
             v-if="reaction !== 'up'"
-            icon="i-lucide-thumbs-up"
+            icon="i-tabler-thumb-up"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -47,7 +47,7 @@
         <UTooltip text="Correct or teach">
           <UButton
             v-if="reaction !== 'down'"
-            icon="i-lucide-thumbs-down"
+            icon="i-tabler-thumb-down"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -56,7 +56,7 @@
           />
         </UTooltip>
         <UButton
-          icon="i-lucide-pen-line"
+          icon="i-tabler-pencil"
           label="Teach"
           color="neutral"
           variant="ghost"

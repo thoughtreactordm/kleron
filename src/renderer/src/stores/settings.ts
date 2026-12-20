@@ -138,11 +138,11 @@ export const useSettingsStore = defineStore('settings', () => {
     return [
       {
         label: 'Retry',
-        icon: 'i-lucide-rotate-ccw',
+        icon: 'i-tabler-rotate',
         // set() reports its own failure, so a failed retry toasts again.
         onClick: () => void set(key, value, { errorTitle })
       },
-      { label: 'Reset to default', icon: 'i-lucide-undo-2', onClick: () => reset(key) }
+      { label: 'Reset to default', icon: 'i-tabler-arrow-back-up', onClick: () => reset(key) }
     ]
   }
 

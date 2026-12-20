@@ -10,6 +10,6 @@ export function notifyClaimRefused(name: string, holder: ClaimHolder | null): vo
   notifyError({
     title: `${name} is already open`,
     description: `It is open in ${describeClaimHolder(holder)}. Switch to that window.`,
-    icon: 'i-lucide-lock'
+    icon: 'i-tabler-lock'
   })
 }

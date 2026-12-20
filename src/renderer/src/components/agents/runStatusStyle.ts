@@ -30,10 +30,10 @@ export function runAttention(
   status: AgentRunStatus,
   needsInput: boolean
 ): RunAttention | undefined {
-  if (needsInput) return { label: 'Needs input', icon: 'i-lucide-hand', color: 'warning' }
-  if (status === 'error') return { label: 'Error', icon: 'i-lucide-circle-alert', color: 'error' }
+  if (needsInput) return { label: 'Needs input', icon: 'i-tabler-hand-stop', color: 'warning' }
+  if (status === 'error') return { label: 'Error', icon: 'i-tabler-alert-circle', color: 'error' }
   if (status === 'timed-out') {
-    return { label: 'Timed out', icon: 'i-lucide-clock-alert', color: 'warning' }
+    return { label: 'Timed out', icon: 'i-tabler-clock-exclamation', color: 'warning' }
   }
   return undefined
 }

@@ -58,7 +58,7 @@ export function useWidgetCommands(): void {
             id: 'widgets:link-dev',
             label: 'Widgets: Link Dev Widget…',
             category: 'General',
-            icon: 'i-lucide-link'
+            icon: 'i-tabler-link'
           },
           () => void openDevLinkModal(layout, widgetStore)
         )
@@ -67,7 +67,7 @@ export function useWidgetCommands(): void {
             id: 'widgets:unlink-dev',
             label: 'Widgets: Unlink Dev Widget…',
             category: 'General',
-            icon: 'i-lucide-unlink'
+            icon: 'i-tabler-unlink'
           },
           () => void openDevUnlinkModal()
         )

@@ -121,30 +121,30 @@ export function toolHue(toolName: string): string {
 }
 
 const CATEGORY_ICON: Record<ToolCategory, string> = {
-  read: 'i-lucide-file-text',
-  write: 'i-lucide-file-pen',
-  exec: 'i-lucide-terminal',
-  search: 'i-lucide-search',
-  web: 'i-lucide-globe',
-  plan: 'i-lucide-list-checks',
-  agent: 'i-lucide-bot',
-  other: 'i-lucide-wrench'
+  read: 'i-tabler-file-text',
+  write: 'i-tabler-file-pencil',
+  exec: 'i-tabler-terminal-2',
+  search: 'i-tabler-search',
+  web: 'i-tabler-world',
+  plan: 'i-tabler-list-check',
+  agent: 'i-tabler-robot',
+  other: 'i-tabler-tool'
 }
 
 export function toolIcon(toolName: string): string {
   const op = kleronOp(toolName)
   if (op !== null) {
-    if (op.startsWith('kanban_') || op === 'open_card') return 'i-lucide-columns-3'
-    if (op === 'wiki_search') return 'i-lucide-search'
-    if (op === 'chat_peek') return 'i-lucide-eye'
-    if (op.startsWith('wiki_') || op === 'open_doc') return 'i-lucide-book-open'
-    if (op.startsWith('task_')) return 'i-lucide-circle-dot'
-    if (op.startsWith('workstream_')) return 'i-lucide-git-branch'
-    if (op === 'report_progress') return 'i-lucide-megaphone'
-    if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-lucide-cat'
-    if (op === 'space_dispatch') return 'i-lucide-send'
+    if (op.startsWith('kanban_') || op === 'open_card') return 'i-tabler-columns-3'
+    if (op === 'wiki_search') return 'i-tabler-search'
+    if (op === 'chat_peek') return 'i-tabler-eye'
+    if (op.startsWith('wiki_') || op === 'open_doc') return 'i-tabler-book'
+    if (op.startsWith('task_')) return 'i-tabler-circle-dot'
+    if (op.startsWith('workstream_')) return 'i-tabler-git-branch'
+    if (op === 'report_progress') return 'i-tabler-speakerphone'
+    if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-tabler-cat'
+    if (op === 'space_dispatch') return 'i-tabler-send'
     if (op === 'squad_file_card' || op === 'squad_message' || op === 'squad_start_job') {
-      return 'i-lucide-paw-print'
+      return 'i-tabler-paw'
     }
   }
   return CATEGORY_ICON[toolCategory(toolName)]

@@ -7,7 +7,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="query"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           size="sm"
           class="min-w-48 flex-1"
           placeholder="Search tokens by name, description, or keyword"
@@ -22,7 +22,7 @@
               color="neutral"
               variant="link"
               size="xs"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Clear token search"
               @click="query = ''"
             />
@@ -34,7 +34,7 @@
             :color="overriddenOnly ? 'primary' : 'neutral'"
             :variant="overriddenOnly ? 'soft' : 'ghost'"
             size="xs"
-            icon="i-lucide-filter"
+            icon="i-tabler-filter"
             :label="`Yours (${catalog.overridden})`"
             :aria-pressed="overriddenOnly"
             class="shrink-0"
@@ -50,7 +50,7 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            icon="i-lucide-rotate-ccw"
+            icon="i-tabler-rotate"
             :label="`Revert all (${storedCount})`"
             class="shrink-0"
             @click="revertEverything"
@@ -159,7 +159,7 @@
     >
       <template v-if="findings.length > 0">
         <UIcon
-          name="i-lucide-contrast"
+          name="i-tabler-contrast"
           class="size-4 shrink-0 text-warning"
         />
         <span class="min-w-0 flex-1 truncate text-warning">
@@ -170,7 +170,7 @@
       </template>
       <template v-else>
         <UIcon
-          name="i-lucide-check"
+          name="i-tabler-check"
           class="size-4 shrink-0 text-success"
         />
         <span class="min-w-0 flex-1 truncate text-muted">

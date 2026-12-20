@@ -11,8 +11,8 @@
         color="neutral"
         variant="ghost"
         size="xs"
-        icon="i-lucide-eye"
-        :trailing-icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        icon="i-tabler-eye"
+        :trailing-icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         :aria-expanded="expanded"
         class="min-w-0"
         data-preview-toggle
@@ -79,7 +79,7 @@
               <UInput
                 v-model="sampleInput"
                 size="xs"
-                icon="i-lucide-search"
+                icon="i-tabler-search"
                 placeholder="Focus to test ring…"
                 aria-label="Preview search input"
                 class="w-full"
@@ -95,7 +95,7 @@
               >
                 <div class="flex items-center gap-1.5">
                   <UIcon
-                    name="i-lucide-sparkles"
+                    name="i-tabler-sparkles"
                     class="size-3.5 shrink-0 text-primary"
                   />
                   <span class="type-micro font-medium text-highlighted">Assistant</span>
@@ -172,9 +172,9 @@ const polishSheen = settingModel(POLISH_KEYS.sheen)
 const polishGlass = settingModel(POLISH_KEYS.glass)
 
 const polishPills = computed(() => [
-  { id: 'depth', label: 'Depth', icon: 'i-lucide-layers', model: polishDepth },
-  { id: 'sheen', label: 'Sheen', icon: 'i-lucide-sparkles', model: polishSheen },
-  { id: 'glass', label: 'Glass', icon: 'i-lucide-panel-top', model: polishGlass }
+  { id: 'depth', label: 'Depth', icon: 'i-tabler-stack-2', model: polishDepth },
+  { id: 'sheen', label: 'Sheen', icon: 'i-tabler-sparkles', model: polishSheen },
+  { id: 'glass', label: 'Glass', icon: 'i-tabler-layout-navbar', model: polishGlass }
 ])
 
 const themeLabel = computed(

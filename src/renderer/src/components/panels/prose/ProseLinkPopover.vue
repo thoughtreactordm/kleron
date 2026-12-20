@@ -5,7 +5,7 @@
   >
     <UTooltip text="Link">
       <UButton
-        icon="i-lucide-link"
+        icon="i-tabler-link"
         color="neutral"
         active-color="primary"
         variant="ghost"
@@ -30,7 +30,7 @@
       >
         <div class="flex items-center mr-0.5">
           <UButton
-            icon="i-lucide-corner-down-left"
+            icon="i-tabler-corner-down-left"
             variant="ghost"
             size="sm"
             aria-label="Apply link"
@@ -38,7 +38,7 @@
             @click="setLink"
           />
           <UButton
-            icon="i-lucide-trash"
+            icon="i-tabler-trash"
             color="neutral"
             variant="ghost"
             size="sm"

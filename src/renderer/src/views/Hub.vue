@@ -24,7 +24,7 @@
         <div class="flex shrink-0 items-center gap-1.5">
           <UBadge
             :label="`${liveCount} live`"
-            icon="i-lucide-circle-play"
+            icon="i-tabler-circle-play"
             color="neutral"
             variant="subtle"
             size="sm"
@@ -32,7 +32,7 @@
           <UBadge
             v-if="needsYou.length"
             :label="`${needsYou.length} need you`"
-            icon="i-lucide-circle-alert"
+            icon="i-tabler-alert-circle"
             color="warning"
             variant="subtle"
             size="sm"
@@ -46,13 +46,13 @@
         v-if="settingsStore.mode === 'unset'"
         title="Choose your experience mode"
         description="Pick Lite, Nimble or Advanced to open projects and Settings. Not sure? Ask the chat below."
-        icon="i-lucide-sparkles"
+        icon="i-tabler-sparkles"
         color="primary"
         variant="subtle"
         :actions="[
           {
             label: 'Choose mode',
-            trailingIcon: 'i-lucide-arrow-right',
+            trailingIcon: 'i-tabler-arrow-right',
             onClick: onboarding.requireMode
           }
         ]"

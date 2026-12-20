@@ -94,7 +94,7 @@
       role="status"
     >
       <UIcon
-        name="i-lucide-loader-2"
+        name="i-tabler-loader-2"
         class="size-3.5 animate-spin"
       />
       Compacting context…

@@ -225,7 +225,7 @@ export function usePanelCommands(): void {
             description: desiredBacking
               ? 'Menus frost immediately. Restart Kleron for translucent window backing.'
               : 'Menus are solid immediately. Restart Kleron to restore opaque window backing.',
-            icon: 'i-lucide-info',
+            icon: 'i-tabler-info-circle',
             color: 'info'
           })
         }

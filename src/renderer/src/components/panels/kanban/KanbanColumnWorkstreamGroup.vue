@@ -30,7 +30,7 @@
         @dblclick.stop="onHeaderDblClick"
       >
         <UButton
-          :icon="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+          :icon="collapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -48,7 +48,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-circle-dashed"
+          name="i-tabler-circle-dashed"
           class="size-3.5 shrink-0 text-dimmed"
           aria-hidden="true"
         />
@@ -70,7 +70,7 @@
             text="Clear selection"
           >
             <UButton
-              icon="i-lucide-check-check"
+              icon="i-tabler-checks"
               size="xs"
               variant="ghost"
               color="primary"
@@ -86,7 +86,7 @@
           >
             <UTooltip text="Group actions">
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -186,12 +186,12 @@ const groupMenuItems = computed<DropdownMenuItem[][]>(() => {
   const primary: DropdownMenuItem[] = [
     {
       label: allGroupSelected.value ? 'Clear selection' : 'Select all',
-      icon: 'i-lucide-check-check',
+      icon: 'i-tabler-checks',
       onSelect: () => kanban.selectGroupInColumn(props.columnId, props.group.key)
     },
     {
       label: props.collapsed ? 'Expand group' : 'Collapse group',
-      icon: props.collapsed ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right',
+      icon: props.collapsed ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right',
       onSelect: () => emit('toggle-collapse')
     }
   ]
@@ -202,7 +202,7 @@ const groupMenuItems = computed<DropdownMenuItem[][]>(() => {
       [
         {
           label: `Scope to ${tag}`,
-          icon: 'i-lucide-arrow-up-right',
+          icon: 'i-tabler-arrow-up-right',
           onSelect: () => kanban.setActiveScope(tag)
         }
       ]

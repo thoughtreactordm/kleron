@@ -9,7 +9,7 @@ export const todoWidget: BuiltinWidgetOptions = {
     name: 'Todo',
     author: 'Kleron',
     type: 'rich',
-    icon: 'i-lucide-list-todo',
+    icon: 'i-tabler-list-check',
     // The proving widget for both surfaces (WS3-5): a bottom-bar badge + flyout,
     // and a full-list Dockview panel via the generic widgetPanel host.
     surfaces: ['gadget', 'panel'],

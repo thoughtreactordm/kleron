@@ -25,7 +25,7 @@
           <span class="truncate text-xs text-muted">{{ context }}</span>
         </span>
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="mt-0.5 size-3.5 shrink-0 text-muted transition-transform group-data-[state=open]:rotate-180"
         />
       </UButton>
@@ -100,7 +100,7 @@
         text="Open job chat"
       >
         <UButton
-          icon="i-lucide-message-square"
+          icon="i-tabler-message"
           aria-label="Open job chat"
           size="xs"
           color="neutral"

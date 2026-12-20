@@ -6,7 +6,7 @@
         size="xs"
         variant="link"
         color="neutral"
-        trailing-icon="i-lucide-git-graph"
+        trailing-icon="i-tabler-git-fork"
         label="History"
         @click="layoutStore.ensurePanel('history')"
       />
@@ -108,7 +108,7 @@ function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
     [
       {
         label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: () => pinCommitToChat(entry)
       }
     ]

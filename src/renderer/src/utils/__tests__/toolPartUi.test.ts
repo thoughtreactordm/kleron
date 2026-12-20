@@ -44,7 +44,7 @@ describe('Kleron tool names without MCP namespacing', () => {
     expect(toolIcon('kleron_kanban_move_card')).toBe(
       toolIcon('mcp__kleron__kleron_kanban_move_card')
     )
-    expect(toolIcon('kleron_chat_peek')).toBe('i-lucide-eye')
+    expect(toolIcon('kleron_chat_peek')).toBe('i-tabler-eye')
     expect(toolCardId('kleron_kanban_move_card', { taskId: 'abc' })).toBe('abc')
   })
 })

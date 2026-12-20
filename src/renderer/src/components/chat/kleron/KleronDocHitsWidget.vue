@@ -13,7 +13,7 @@
       @click="openDoc(hit.name)"
     >
       <UIcon
-        :name="hit.deleted ? 'i-lucide-file-x' : 'i-lucide-file-text'"
+        :name="hit.deleted ? 'i-tabler-file-x' : 'i-tabler-file-text'"
         class="mt-0.5 size-3.5 shrink-0 text-muted"
       />
       <span class="flex min-w-0 flex-1 flex-col text-left">

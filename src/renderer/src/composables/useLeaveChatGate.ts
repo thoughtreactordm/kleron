@@ -133,7 +133,7 @@ export function notifyStaged(): void {
     title: 'Changes staged — review and commit',
     description: 'They are in your checkout, staged and not committed.',
     color: 'success',
-    icon: 'i-lucide-check'
+    icon: 'i-tabler-check'
   })
 }
 

@@ -70,7 +70,7 @@
             class="flex h-72 items-center justify-center gap-2 rounded-md border border-default text-sm text-muted"
           >
             <UIcon
-              name="i-lucide-loader-2"
+              name="i-tabler-loader-2"
               class="size-4 animate-spin"
             />
             Distilling the chat…
@@ -90,7 +90,7 @@
           v-if="fallback && !loading"
           color="warning"
           variant="subtle"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           title="No model answered, so this is a plain digest"
           description="It lists what was asked and the files mentioned. Edit it, or set up a model under Settings, then Regenerate."
         />
@@ -102,7 +102,7 @@
         <div class="flex items-center gap-2 text-xs text-muted">
           <UButton
             label="Regenerate"
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             color="neutral"
             variant="ghost"
             size="sm"
@@ -121,7 +121,7 @@
           />
           <UButton
             :label="target === 'new' ? 'Create doc' : 'Add to doc'"
-            icon="i-lucide-book-up"
+            icon="i-tabler-book-upload"
             :loading="saving"
             :disabled="!canSave"
             @click="save"
@@ -159,8 +159,8 @@ type Target = 'new' | 'append'
 
 const checkpoint = computed(() => !!(props.checkpointId || props.dividerMessageId))
 const targetItems: TabsItem[] = [
-  { label: 'New doc', value: 'new', icon: 'i-lucide-file-plus' },
-  { label: 'Add to existing', value: 'append', icon: 'i-lucide-file-pen' }
+  { label: 'New doc', value: 'new', icon: 'i-tabler-file-plus' },
+  { label: 'Add to existing', value: 'append', icon: 'i-tabler-file-pencil' }
 ]
 
 const target = ref<Target>('new')
@@ -230,7 +230,7 @@ async function generate(): Promise<void> {
     notifyError({
       title: "Couldn't distill the chat",
       error,
-      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: generate }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-refresh', onClick: generate }]
     })
   } finally {
     loading.value = false

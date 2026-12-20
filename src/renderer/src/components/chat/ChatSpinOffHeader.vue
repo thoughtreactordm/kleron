@@ -2,7 +2,7 @@
   <!-- A spin-off says where it came from, and links back to that message (WS65-3). -->
   <div class="flex min-w-0 items-center gap-1.5 px-4 py-1.5">
     <UIcon
-      name="i-lucide-split"
+      name="i-tabler-layout-board-split"
       class="size-3.5 shrink-0 text-muted"
     />
     <span class="type-supporting shrink-0 text-muted">From</span>

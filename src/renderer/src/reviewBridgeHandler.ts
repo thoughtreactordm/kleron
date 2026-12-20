@@ -27,7 +27,7 @@ async function loadSides(
     notifyError({
       title: `Couldn't load ${opts.filepath} for review`,
       error: err,
-      icon: 'i-lucide-file-x'
+      icon: 'i-tabler-file-x'
     })
     return null
   }

@@ -6,8 +6,8 @@ function makeGroup(id: string, name: string, sortOrder: number): ChatGroup {
   return {
     id,
     name,
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-folder',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-folder',
     color: null,
     sortOrder,
     collapsed: false,

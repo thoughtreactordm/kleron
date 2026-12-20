@@ -74,13 +74,13 @@
       v-else
       color="neutral"
       variant="subtle"
-      icon="i-lucide-paw-print"
+      icon="i-tabler-paw"
       title="Your squad is empty"
       description="Every Familiar's domain file was removed. Restore the built-ins to meet them again."
       :actions="[
         {
           label: 'Restore built-ins',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           color: 'neutral',
           variant: 'soft',
           loading: restoring,
@@ -98,7 +98,7 @@
           class="flex items-start gap-2 text-sm text-default"
         >
           <UIcon
-            name="i-lucide-shield-check"
+            name="i-tabler-shield-check"
             class="mt-0.5 size-4 shrink-0 text-success"
           />
           <span>{{ r }}</span>
@@ -112,7 +112,7 @@
           class="flex items-start gap-2 text-sm text-default"
         >
           <UIcon
-            name="i-lucide-hand"
+            name="i-tabler-hand-stop"
             class="mt-0.5 size-4 shrink-0 text-warning"
           />
           <span>{{ r }}</span>
@@ -140,7 +140,7 @@
     <UAlert
       color="neutral"
       variant="subtle"
-      icon="i-lucide-git-branch"
+      icon="i-tabler-git-branch"
       title="Tip"
       :description="BRANCH_PROTECTION_NOTE"
     />

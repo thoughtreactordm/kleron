@@ -18,7 +18,7 @@
       <template #actions>
         <UTooltip text="Clear all">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -34,7 +34,7 @@
          panel, so PanelEmpty couldn't centre itself in one. -->
     <PanelEmpty
       v-if="visibleEvents.length === 0"
-      icon="i-lucide-globe"
+      icon="i-tabler-world"
       :title="feedStore.networkEventCount ? 'No matching requests' : 'No network activity'"
       :description="
         feedStore.networkEventCount
@@ -71,7 +71,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-loader"
+          name="i-tabler-loader"
           class="size-3 animate-spin text-muted"
         />
       </template>
@@ -127,7 +127,7 @@
       <template #actions>
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             variant="ghost"
             color="neutral"

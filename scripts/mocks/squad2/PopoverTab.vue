@@ -40,7 +40,7 @@
           </div>
           <div class="type-micro ms-7 flex items-center gap-1.5 text-muted">
             <UIcon
-              name="i-lucide-corner-down-right"
+              name="i-tabler-corner-down-right"
               class="size-3"
             />
             Steered WS9-4 · Vivi reads it at its next step
@@ -63,19 +63,19 @@ import QuestionsPanel from './QuestionsPanel.vue'
 
 const jobs = [
   {
-    icon: 'i-lucide-circle-check',
+    icon: 'i-tabler-circle-check',
     cls: 'text-success',
     text: 'Fixed typecheck:web on main · PR #412 merged',
     link: 'Job chat'
   },
   {
-    icon: 'i-lucide-loader-circle',
+    icon: 'i-tabler-loader-2',
     cls: 'text-success animate-spin',
     text: 'WS9-4 · Dock tabs keep their width · 14m',
     link: 'Open job'
   },
   {
-    icon: 'i-lucide-hand',
+    icon: 'i-tabler-hand-stop',
     cls: 'text-warning',
     text: 'Reply on PR #409 waits for you',
     link: 'Needs you'

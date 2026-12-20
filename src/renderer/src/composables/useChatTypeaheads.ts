@@ -104,9 +104,9 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   })
 
   function commandIcon(cmd: SlashCommand): string {
-    if (cmd.source.includes('skill')) return 'i-lucide-sparkles'
-    if (cmd.name.includes(':')) return 'i-lucide-workflow'
-    return 'i-lucide-slash'
+    if (cmd.source.includes('skill')) return 'i-tabler-sparkles'
+    if (cmd.name.includes(':')) return 'i-tabler-sitemap'
+    return 'i-tabler-slash'
   }
 
   /** `!name` is only ever the first word, and only where there are Familiars to address. */

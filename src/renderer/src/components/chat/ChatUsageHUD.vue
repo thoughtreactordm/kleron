@@ -13,7 +13,7 @@
       class="flex items-center gap-1.5"
     >
       <UIcon
-        name="i-lucide-timer"
+        name="i-tabler-stopwatch"
         class="size-3 text-dimmed"
       />
       <span v-if="sessionLifetime">{{ sessionLifetime }}</span>
@@ -36,7 +36,7 @@
         class="hidden items-center gap-1.5 text-dimmed @2xl:flex"
       >
         <UIcon
-          name="i-lucide-coins"
+          name="i-tabler-coin"
           class="size-3"
         />
         <span>{{ tokenSummary }}</span>
@@ -104,7 +104,7 @@
           />
           <UIcon
             v-if="compaction?.isCompacting"
-            name="i-lucide-loader-2"
+            name="i-tabler-loader-2"
             class="size-3 animate-spin text-dimmed"
           />
         </UButton>
@@ -124,7 +124,7 @@
               v-if="driftNudge"
               color="warning"
               variant="subtle"
-              icon="i-lucide-triangle-alert"
+              icon="i-tabler-alert-triangle"
               :title="driftNudge.title"
               :description="driftNudge.description"
               :ui="{ root: 'mt-2 p-2', title: 'text-xs', description: 'text-xs' }"
@@ -151,7 +151,7 @@
                   <UButton
                     type="submit"
                     label="Compact now"
-                    icon="i-lucide-fold-vertical"
+                    icon="i-tabler-fold"
                     color="neutral"
                     variant="outline"
                     size="xs"
@@ -163,7 +163,7 @@
             <UButton
               v-if="conversationId && wikiAvailable()"
               label="Distill to Wiki"
-              icon="i-lucide-book-up"
+              icon="i-tabler-book-upload"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -204,7 +204,7 @@
               >
               <UIcon
                 v-if="hiddenAlert"
-                name="i-lucide-triangle-alert"
+                name="i-tabler-alert-triangle"
                 class="size-3"
                 :class="hiddenAlert.class"
               />
@@ -214,7 +214,7 @@
               class="flex items-center gap-1 text-warning"
             >
               <UIcon
-                name="i-lucide-log-in"
+                name="i-tabler-login"
                 class="size-3"
               />
               {{ usageNotice }}
@@ -257,7 +257,7 @@
       >
         <div class="flex items-center gap-1 text-warning">
           <UIcon
-            name="i-lucide-triangle-alert"
+            name="i-tabler-alert-triangle"
             class="size-3"
           />
           <span class="hidden @2xl:inline">cache miss: tools changed</span>
@@ -270,7 +270,7 @@
         class="hidden items-center gap-1.5 text-dimmed @5xl:flex"
       >
         <UIcon
-          name="i-lucide-history"
+          name="i-tabler-history"
           class="size-3"
         />
         <span>context reconstruction: {{ replaySummary }}</span>
@@ -283,7 +283,7 @@
       >
         <IconButton
           label="Session details"
-          icon="i-lucide-info"
+          icon="i-tabler-info-circle"
           color="neutral"
           variant="ghost"
           size="xs"

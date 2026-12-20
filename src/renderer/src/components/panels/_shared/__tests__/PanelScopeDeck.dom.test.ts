@@ -6,7 +6,7 @@ import { requestScopeDeck } from '@renderer/composables/useScopeDeck'
 import { mountInApp, settle } from '@renderer/__tests__/mount'
 
 function row(key: string, label: string, detail?: string): RecentEntry<string> {
-  return { key, icon: 'i-lucide-file', label, ...(detail ? { detail } : {}), value: key }
+  return { key, icon: 'i-tabler-file', label, ...(detail ? { detail } : {}), value: key }
 }
 
 const RECENT: RecentGroup<string>[] = [
@@ -40,7 +40,7 @@ describe('PanelScopeDeck', () => {
     wrapper = mountInApp(PanelScopeDeck, {
       props: {
         deckId: 'editor-2',
-        icon: 'i-lucide-compass',
+        icon: 'i-tabler-compass',
         ariaLabel: 'Editor Scope Deck',
         placeholder: 'Search files…',
         searchLabel: 'Files',
@@ -54,7 +54,9 @@ describe('PanelScopeDeck', () => {
 
   it('opens on its own request only, listing recent groups then actions', async () => {
     const onNew = vi.fn()
-    mount({ actions: [{ id: 'new', label: 'New file…', icon: 'i-lucide-plus', onSelect: onNew }] })
+    mount({
+      actions: [{ id: 'new', label: 'New file…', icon: 'i-tabler-plus', onSelect: onNew }]
+    })
     await settle()
 
     requestScopeDeck('wiki')

@@ -172,7 +172,7 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
       id: `timer-${t.id}`,
       kind: 'panel',
       label: t.name,
-      icon: 'i-lucide-timer',
+      icon: 'i-tabler-stopwatch',
       keywords: ['timer', 'wellbeing'],
       openState: openState(`timer-${t.id}`),
       spawn: () => spawners.timer(t.id, t.name)

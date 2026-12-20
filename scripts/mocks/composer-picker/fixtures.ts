@@ -141,27 +141,27 @@ export const MODES: Record<
 > = {
   default: {
     label: 'Default',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     color: 'neutral',
     hint: 'Ask before each file edit, command, or tool use.'
   },
   auto: {
     label: 'Auto',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     color: 'primary',
     hint: 'Run tools without prompting. Questions still surface.'
   },
   plan: {
     label: 'Plan',
-    icon: 'i-lucide-clipboard-list',
+    icon: 'i-tabler-clipboard-list',
     color: 'warning',
     hint: 'Research and present a plan for approval before executing.'
   }
 }
 export const CAP_BADGES = {
-  vision: { key: 'vision', icon: 'i-lucide-eye', tooltip: 'Vision / image input' },
-  tools: { key: 'tools', icon: 'i-lucide-wrench', tooltip: 'Tool use' },
-  effort: { key: 'effort', icon: 'i-lucide-brain', tooltip: 'Adjustable reasoning effort' }
+  vision: { key: 'vision', icon: 'i-tabler-eye', tooltip: 'Vision / image input' },
+  tools: { key: 'tools', icon: 'i-tabler-tool', tooltip: 'Tool use' },
+  effort: { key: 'effort', icon: 'i-tabler-brain', tooltip: 'Adjustable reasoning effort' }
 }
 export const CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 export const ctxLabel = (v: number): string => `${v / 1024}k`

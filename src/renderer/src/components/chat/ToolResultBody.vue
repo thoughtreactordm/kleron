@@ -8,7 +8,7 @@
     >
       <div class="mb-1 flex items-center gap-1.5 text-xs font-medium text-error">
         <UIcon
-          name="i-lucide-triangle-alert"
+          name="i-tabler-alert-triangle"
           class="size-3.5 shrink-0"
         />
         <span>Last lines</span>
@@ -39,8 +39,8 @@
           variant="link"
           color="neutral"
           size="xs"
-          icon="i-lucide-info"
-          trailing-icon="i-lucide-chevron-right"
+          icon="i-tabler-info-circle"
+          trailing-icon="i-tabler-chevron-right"
           :label="block.label"
           class="p-0 text-dimmed"
           :ui="{ trailingIcon: 'transition-transform group-data-[state=open]:rotate-90' }"
@@ -57,7 +57,7 @@
       >
         <div class="flex items-center gap-2 text-xs text-muted">
           <UIcon
-            name="i-lucide-archive"
+            name="i-tabler-archive"
             class="size-3.5 shrink-0"
           />
           <span class="truncate">
@@ -69,7 +69,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-external-link"
+            icon="i-tabler-external-link"
             label="Open full output"
             class="ml-auto shrink-0"
             @click="openFile(block.path)"

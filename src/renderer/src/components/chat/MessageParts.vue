@@ -71,7 +71,7 @@
         <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
         <UIcon
           v-if="seg.part.selectedKey === choice.key"
-          name="i-lucide-check"
+          name="i-tabler-check"
           class="mt-0.5 size-4 shrink-0 text-primary"
         />
       </button>
@@ -139,7 +139,7 @@
     >
       <div class="group/err flex items-start gap-2">
         <UIcon
-          name="i-lucide-alert-circle"
+          name="i-tabler-alert-circle"
           class="mt-0.5 size-4 shrink-0"
         />
         <pre
@@ -148,7 +148,7 @@
         <IconButton
           v-if="spinOffAllowed && messageId"
           label="Spin off side chat"
-          icon="i-lucide-split"
+          icon="i-tabler-layout-board-split"
           size="xs"
           variant="ghost"
           color="error"
@@ -232,8 +232,8 @@
             variant="ghost"
             color="neutral"
             size="sm"
-            icon="i-lucide-sparkles"
-            trailing-icon="i-lucide-chevron-right"
+            icon="i-tabler-sparkles"
+            trailing-icon="i-tabler-chevron-right"
             :label="roundSummary(seg.parts)"
             :ui="{
               trailingIcon: 'transition-transform group-data-[state=open]:rotate-90'

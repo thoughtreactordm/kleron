@@ -15,7 +15,7 @@
         class="flex size-6 shrink-0 items-center justify-center rounded-md bg-elevated text-warning"
       >
         <UIcon
-          name="i-lucide-split"
+          name="i-tabler-layout-board-split"
           class="size-3.5"
         />
       </span>
@@ -88,7 +88,7 @@
 
         <template v-else-if="ask.ask.kind === 'post'">
           <UButton
-            icon="i-lucide-send"
+            icon="i-tabler-send"
             label="Send"
             size="xs"
             color="primary"
@@ -99,7 +99,7 @@
           />
           <UButton
             v-if="!editing"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             label="Edit"
             size="xs"
             color="neutral"
@@ -129,7 +129,7 @@
 
         <template v-else-if="ask.ask.kind === 'delete'">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             label="Delete"
             size="xs"
             color="error"
@@ -151,7 +151,7 @@
 
         <template v-else-if="ask.ask.kind === 'spend'">
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow once"
             size="xs"
             color="primary"
@@ -162,7 +162,7 @@
           />
           <RaiseAllowancePopover>
             <UButton
-              icon="i-lucide-trending-up"
+              icon="i-tabler-trending-up"
               label="Raise allowance"
               size="xs"
               color="neutral"
@@ -216,7 +216,7 @@
 
         <template v-else-if="ask.ask.kind === 'doc-edit'">
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             :label="ask.ask.target === 'you' ? 'Update About you' : 'Apply to playbook'"
             size="xs"
             color="primary"
@@ -238,7 +238,7 @@
 
         <template v-else-if="ask.ask.kind === 'memory'">
           <UButton
-            :icon="ask.ask.op === 'retire' ? 'i-lucide-eraser' : 'i-lucide-check'"
+            :icon="ask.ask.op === 'retire' ? 'i-tabler-eraser' : 'i-tabler-check'"
             :label="ask.ask.op === 'retire' ? 'Forget it' : 'Keep it'"
             size="xs"
             color="primary"
@@ -260,7 +260,7 @@
 
         <template v-else-if="ask.ask.kind === 'handoff'">
           <UButton
-            icon="i-lucide-file-plus"
+            icon="i-tabler-file-plus"
             label="File it"
             size="xs"
             color="primary"
@@ -396,7 +396,7 @@ async function send(): Promise<void> {
       actions: [
         {
           label: 'Copy draft',
-          icon: 'i-lucide-copy',
+          icon: 'i-tabler-copy',
           onClick: () => {
             navigator.clipboard
               .writeText(text)

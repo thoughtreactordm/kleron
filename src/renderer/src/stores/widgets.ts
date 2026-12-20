@@ -835,7 +835,7 @@ export const useWidgetStore = defineStore('widgets', () => {
         actions: [
           {
             label: 'Open Settings',
-            icon: 'i-lucide-settings',
+            icon: 'i-tabler-settings',
             onClick: () => openSettingsAt({ section: 'widgets', item: id })
           }
         ]
@@ -1039,12 +1039,12 @@ export const useWidgetStore = defineStore('widgets', () => {
         description: changed
           ? 'It stays off until you review it again.'
           : "It won't run until you review what it can do and trust it.",
-        icon: 'i-lucide-shield-alert',
+        icon: 'i-tabler-shield-exclamation',
         color: changed ? 'warning' : 'neutral',
         actions: [
           {
             label: 'Review',
-            icon: 'i-lucide-shield-check',
+            icon: 'i-tabler-shield-check',
             onClick: () => openSettingsAt({ section: 'widgets', item: r.id })
           }
         ]
@@ -1223,7 +1223,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       backendStatuses.value[widgetId] = status
       useToast().add({
         title: `Restarted "${name}" backend`,
-        icon: 'i-lucide-rotate-cw',
+        icon: 'i-tabler-rotate-clockwise',
         color: 'success'
       })
       return status

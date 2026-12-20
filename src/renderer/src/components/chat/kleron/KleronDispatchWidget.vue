@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-1.5 px-1">
     <UIcon
-      name="i-lucide-send"
+      name="i-tabler-send"
       class="size-3.5 shrink-0 text-muted"
     />
     <span class="type-supporting min-w-0 flex-1 truncate text-default">
@@ -22,7 +22,7 @@
     </UTooltip>
     <UButton
       label="Open"
-      icon="i-lucide-arrow-up-right"
+      icon="i-tabler-arrow-up-right"
       variant="ghost"
       color="neutral"
       size="xs"

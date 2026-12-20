@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-1">
     <div class="flex items-center gap-1.5 px-1">
       <UIcon
-        :name="deleted ? 'i-lucide-file-x' : 'i-lucide-file-text'"
+        :name="deleted ? 'i-tabler-file-x' : 'i-tabler-file-text'"
         class="size-3.5 shrink-0 text-muted"
       />
       <span
@@ -31,7 +31,7 @@
       <UButton
         v-else
         label="Open"
-        icon="i-lucide-external-link"
+        icon="i-tabler-external-link"
         variant="ghost"
         color="neutral"
         size="xs"

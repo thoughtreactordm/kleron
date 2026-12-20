@@ -31,14 +31,14 @@ export type ObjectRefKind =
 
 /** One icon per kind; the attachment chips use the same ones. */
 export const OBJECT_REF_ICONS: Readonly<Record<ObjectRefKind, string>> = {
-  file: 'i-lucide-file',
-  doc: 'i-lucide-book-open',
-  card: 'i-lucide-square-kanban',
-  artifact: 'i-lucide-shapes',
-  delegate: 'i-lucide-bot',
-  run: 'i-lucide-play',
-  request: 'i-lucide-message-square',
-  tool: 'i-lucide-wrench'
+  file: 'i-tabler-file',
+  doc: 'i-tabler-book',
+  card: 'i-tabler-layout-kanban',
+  artifact: 'i-tabler-category',
+  delegate: 'i-tabler-robot',
+  run: 'i-tabler-player-play',
+  request: 'i-tabler-message',
+  tool: 'i-tabler-tool'
 }
 
 /** The kinds a `kleron://` link may name. Tools are detected, never linked. */

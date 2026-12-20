@@ -1,6 +1,6 @@
 <template>
   <RecentFilesEmptyState
-    icon="i-lucide-shapes"
+    icon="i-tabler-category"
     :title="hasArtifacts ? 'Pick up where you left off' : 'No artifacts yet'"
     :description="
       hasArtifacts
@@ -17,7 +17,7 @@
       <PanelScopeDeck
         cta
         :deck-id="instanceId"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         label="Find artifact…"
         placeholder="Search artifacts…"
         search-label="Artifacts"

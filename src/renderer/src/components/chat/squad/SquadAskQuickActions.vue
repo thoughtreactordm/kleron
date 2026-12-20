@@ -63,7 +63,7 @@
       <template v-else-if="single">
         <template v-if="single.ask.kind === 'post'">
           <UButton
-            icon="i-lucide-send"
+            icon="i-tabler-send"
             label="Send"
             size="xs"
             color="primary"
@@ -85,7 +85,7 @@
 
         <template v-else-if="single.ask.kind === 'delete'">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             label="Delete"
             size="xs"
             color="error"
@@ -107,7 +107,7 @@
 
         <template v-else-if="single.ask.kind === 'spend'">
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow once"
             size="xs"
             color="primary"
@@ -129,7 +129,7 @@
 
         <template v-else-if="single.ask.kind === 'handoff'">
           <UButton
-            icon="i-lucide-file-plus"
+            icon="i-tabler-file-plus"
             label="File it"
             size="xs"
             color="primary"
@@ -151,7 +151,7 @@
 
         <template v-else-if="single.ask.kind === 'doc-edit'">
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             :label="single.ask.target === 'you' ? 'Update About you' : 'Apply to playbook'"
             size="xs"
             color="primary"
@@ -179,7 +179,7 @@
 
         <template v-else-if="single.ask.kind === 'memory'">
           <UButton
-            :icon="single.ask.op === 'retire' ? 'i-lucide-eraser' : 'i-lucide-check'"
+            :icon="single.ask.op === 'retire' ? 'i-tabler-eraser' : 'i-tabler-check'"
             :label="single.ask.op === 'retire' ? 'Forget it' : 'Keep it'"
             size="xs"
             color="primary"
@@ -202,7 +202,7 @@
         <template v-else-if="single.ask.kind === 'stuck' && single.job?.state === 'stuck'">
           <UButton
             v-if="single.job.chatId"
-            icon="i-lucide-hand"
+            icon="i-tabler-hand-stop"
             label="Take over"
             size="xs"
             color="primary"
@@ -225,7 +225,7 @@
 
         <UButton
           v-else-if="single.ask.kind === 'stuck'"
-          icon="i-lucide-check"
+          icon="i-tabler-check"
           label="Got it"
           size="xs"
           color="neutral"
@@ -361,7 +361,7 @@ async function sendPost(ask: SquadAskView): Promise<void> {
       actions: [
         {
           label: 'Copy draft',
-          icon: 'i-lucide-copy',
+          icon: 'i-tabler-copy',
           onClick: () => {
             navigator.clipboard
               .writeText(text)

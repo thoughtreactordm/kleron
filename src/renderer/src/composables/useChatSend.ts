@@ -462,7 +462,7 @@ export function useChatSend() {
             title: "Couldn't compact context",
             description: `${result.error ?? 'The agent refused it.'} Try again when it's idle.`,
             actions: onRetry
-              ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: onRetry }]
+              ? [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
               : undefined
           })
         }
@@ -487,7 +487,7 @@ export function useChatSend() {
         title: 'Failed to start agent',
         error: err,
         actions: onRetry
-          ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: onRetry }]
+          ? [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
           : undefined
       })
     }

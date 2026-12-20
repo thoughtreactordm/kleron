@@ -60,7 +60,7 @@
     <!-- Orientation rotate toggle -->
     <IconButton
       label="Rotate orientation"
-      icon="i-lucide-rotate-cw"
+      icon="i-tabler-rotate-clockwise"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -110,7 +110,7 @@
     <IconButton
       v-if="viewport !== null"
       label="Reset to Responsive"
-      icon="i-lucide-rotate-ccw"
+      icon="i-tabler-rotate"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -178,7 +178,7 @@ const presetItems = computed(() => {
     base.push({
       label: 'Custom',
       value: 'custom',
-      icon: 'i-lucide-sliders-horizontal'
+      icon: 'i-tabler-adjustments-horizontal'
     })
   }
   return base

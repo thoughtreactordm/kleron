@@ -36,7 +36,7 @@
           />
           <UButton
             label="Pull"
-            icon="i-lucide-download"
+            icon="i-tabler-download"
             size="sm"
             :disabled="!pullInput.trim()"
             @click="pullSubmit"
@@ -60,7 +60,7 @@
           />
           <UIcon
             v-else
-            name="i-lucide-box"
+            name="i-tabler-box"
             class="size-5 text-muted"
           />
         </div>
@@ -102,7 +102,7 @@
           <UButton
             v-if="row.original.pull?.status === 'pulling'"
             label="Stop"
-            icon="i-lucide-square"
+            icon="i-tabler-square"
             size="sm"
             variant="soft"
             color="error"
@@ -111,7 +111,7 @@
           <UButton
             v-else-if="row.original.pull"
             label="Retry"
-            icon="i-lucide-rotate-cw"
+            icon="i-tabler-rotate-clockwise"
             size="sm"
             variant="soft"
             color="neutral"
@@ -122,7 +122,7 @@
             :text="row.original.id === defaultModel ? 'Default model' : 'Make default'"
           >
             <UButton
-              icon="i-lucide-star"
+              icon="i-tabler-star"
               size="sm"
               variant="ghost"
               :color="row.original.id === defaultModel ? 'warning' : 'neutral'"
@@ -145,7 +145,7 @@
             :content="{ align: 'end' }"
           >
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               variant="ghost"
               color="neutral"
               size="sm"
@@ -177,7 +177,7 @@
           />
           <UButton
             label="Delete"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             color="error"
             :loading="deleting"
             @click="confirmDelete"
@@ -222,7 +222,7 @@ interface ModelRow {
   pull?: PullState
 }
 
-const EMPTY: InventoryEmpty = { icon: 'i-lucide-box', title: 'No models installed' }
+const EMPTY: InventoryEmpty = { icon: 'i-tabler-box', title: 'No models installed' }
 
 /** Pull state for an installed model, whichever way the pull named it. */
 function pullFor(name: string): PullState | undefined {
@@ -271,16 +271,16 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
   if (row.pull?.status === 'error') {
     items.push({
       label: 'Dismiss',
-      icon: 'i-lucide-x',
+      icon: 'i-tabler-x',
       onSelect: () => ollama.dismissPullError(row.id)
     })
   }
   if (row.size !== undefined) {
     items.push(
-      { label: 'Update', icon: 'i-lucide-arrow-down-to-line', onSelect: () => ollama.pull(row.id) },
+      { label: 'Update', icon: 'i-tabler-arrow-bar-to-down', onSelect: () => ollama.pull(row.id) },
       {
         label: 'Delete',
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'error',
         onSelect: () => askDelete(row.id)
       }

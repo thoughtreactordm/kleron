@@ -8,7 +8,7 @@
       variant="ghost"
       color="neutral"
       size="xs"
-      :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+      :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
       :label="expanded ? 'Show fewer' : `${hiddenCount} more`"
       class="text-muted"
       @click="expanded = !expanded"
@@ -18,7 +18,7 @@
       class="type-supporting ml-auto flex items-center gap-1 text-dimmed"
     >
       <UIcon
-        name="i-lucide-scissors"
+        name="i-tabler-scissors"
         class="size-3.5"
       />
       Result clipped; later {{ noun }} are missing

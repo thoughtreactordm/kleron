@@ -13,7 +13,7 @@
         >
           <div class="flex items-center gap-2">
             <UIcon
-              name="i-lucide-paw-print"
+              name="i-tabler-paw"
               class="size-4 text-muted"
             />
             <h3 class="flex-1 text-sm font-semibold text-highlighted">Squad</h3>
@@ -23,7 +23,7 @@
           </p>
           <UButton
             label="Activate Familiars"
-            icon="i-lucide-play"
+            icon="i-tabler-player-play"
             size="sm"
             class="self-start"
           />
@@ -116,7 +116,7 @@
               class="flex items-start gap-2 text-sm text-default"
             >
               <UIcon
-                name="i-lucide-shield-check"
+                name="i-tabler-shield-check"
                 class="mt-0.5 size-4 shrink-0 text-success"
               />
               <span>{{ r }}</span>
@@ -130,7 +130,7 @@
               class="flex items-start gap-2 text-sm text-default"
             >
               <UIcon
-                name="i-lucide-hand"
+                name="i-tabler-hand-stop"
                 class="mt-0.5 size-4 shrink-0 text-warning"
               />
               <span>{{ r }}</span>
@@ -155,7 +155,7 @@
           <div class="flex items-center gap-2">
             <UButton
               label="Start the squad"
-              icon="i-lucide-play"
+              icon="i-tabler-player-play"
             />
             <UButton
               label="Not now"

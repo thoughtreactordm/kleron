@@ -37,7 +37,7 @@
             @keydown.space.stop.prevent="$emit('remove', card.id)"
           >
             <UIcon
-              name="i-lucide-x"
+              name="i-tabler-x"
               class="size-3"
             />
           </span>
@@ -112,7 +112,7 @@
         @click.stop="clearHint"
       >
         <UIcon
-          name="i-lucide-x"
+          name="i-tabler-x"
           class="size-2.5"
         />
       </button>
@@ -153,13 +153,13 @@ const emit = defineEmits<{
 }>()
 
 const QUICK_ACTIONS = [
-  { verb: 'Explain', label: 'Explain', icon: 'i-lucide-book-open' },
-  { verb: 'Write tests for', label: 'Test', icon: 'i-lucide-test-tubes' },
-  { verb: 'Refactor', label: 'Refactor', icon: 'i-lucide-wrench' },
-  { verb: 'Review', label: 'Review', icon: 'i-lucide-scan-eye' }
+  { verb: 'Explain', label: 'Explain', icon: 'i-tabler-book' },
+  { verb: 'Write tests for', label: 'Test', icon: 'i-tabler-test-pipe-2' },
+  { verb: 'Refactor', label: 'Refactor', icon: 'i-tabler-tool' },
+  { verb: 'Review', label: 'Review', icon: 'i-tabler-scan-eye' }
 ] as const
 
-const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
+const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-tabler-file')
 
 const thumbnailUrl = computed(() => {
   const meta = props.card.source?.metadata

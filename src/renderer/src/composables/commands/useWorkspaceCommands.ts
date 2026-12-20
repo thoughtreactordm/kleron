@@ -28,7 +28,7 @@ function noWorkspace(): boolean {
   useToast().add({
     title: 'No workspace open',
     color: 'warning',
-    icon: 'i-lucide-alert-triangle'
+    icon: 'i-tabler-alert-triangle'
   })
   return true
 }
@@ -45,11 +45,11 @@ export function workspacesRefused(): boolean {
     title: 'Multi-folder workspaces are off',
     description: 'Turn on Multi-Folder Workspaces in Settings → General to use workspaces.',
     color: 'warning',
-    icon: 'i-lucide-columns-2',
+    icon: 'i-tabler-columns-2',
     actions: [
       {
         label: 'Open Settings',
-        icon: 'i-lucide-settings',
+        icon: 'i-tabler-settings',
         onClick: () => openSettingsAt({ query: 'workspaces.enabled' })
       }
     ]
@@ -80,7 +80,7 @@ export async function addFolderToWorkspace(): Promise<void> {
       title: 'Could not add folder',
       description: ADD_REJECTIONS[result.reason],
       color: 'warning',
-      icon: 'i-lucide-folder-x'
+      icon: 'i-tabler-folder-x'
     })
   }
 }
@@ -98,7 +98,11 @@ export async function saveWorkspaceAs(): Promise<void> {
     return
   }
   if (result.ok) {
-    useToast().add({ title: 'Workspace saved', color: 'success', icon: 'i-lucide-save' })
+    useToast().add({
+      title: 'Workspace saved',
+      color: 'success',
+      icon: 'i-tabler-device-floppy'
+    })
   } else {
     notifyError({
       title: 'Could not save workspace',
@@ -129,7 +133,7 @@ export async function openWorkspaceAt(filePath: string): Promise<boolean> {
       title: 'Could not open workspace',
       description: 'None of its folders could be opened.',
       color: 'warning',
-      icon: 'i-lucide-folder-x'
+      icon: 'i-tabler-folder-x'
     })
     return false
   }
@@ -138,7 +142,7 @@ export async function openWorkspaceAt(filePath: string): Promise<boolean> {
       title: 'Some folders unavailable',
       description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
       color: 'warning',
-      icon: 'i-lucide-triangle-alert'
+      icon: 'i-tabler-alert-triangle'
     })
   }
   return true

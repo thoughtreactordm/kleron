@@ -9,7 +9,7 @@
   >
     <UButton
       :label="model.label"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       variant="ghost"
       color="neutral"
       size="sm"
@@ -37,7 +37,7 @@
     :content="{ align: 'start' }"
   >
     <UButton
-      icon="i-lucide-sliders-horizontal"
+      icon="i-tabler-adjustments-horizontal"
       variant="ghost"
       color="neutral"
       size="xs"

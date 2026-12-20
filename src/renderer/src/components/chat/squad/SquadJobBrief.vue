@@ -6,18 +6,18 @@
   >
     <UCollapsible v-model:open="open">
       <UButton
-        icon="i-lucide-file-text"
+        icon="i-tabler-file-text"
         color="neutral"
         variant="ghost"
         size="xs"
-        :trailing-icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        :trailing-icon="open ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         class="text-muted"
       >
         <span>{{ label }}</span>
         <UBadge
           v-if="modelLine"
           :label="modelLine"
-          :icon="isSmartRouted ? 'i-lucide-sparkles' : 'i-lucide-cpu'"
+          :icon="isSmartRouted ? 'i-tabler-sparkles' : 'i-tabler-cpu'"
           color="neutral"
           variant="subtle"
           size="xs"

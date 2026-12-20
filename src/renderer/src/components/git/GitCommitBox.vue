@@ -16,10 +16,10 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-sparkles"
+          icon="i-tabler-sparkles"
           :label="draftLoading ? 'Drafting...' : 'Draft'"
           :loading="draftLoading"
-          loading-icon="i-lucide-loader-circle"
+          loading-icon="i-tabler-loader-2"
           :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
           @click="emit('draft')"
         />
@@ -40,7 +40,7 @@
         >
           <!-- Trigger only — opening the menu must never fire an action. -->
           <UButton
-            icon="i-lucide-chevron-down"
+            icon="i-tabler-chevron-down"
             color="primary"
             aria-label="More commit actions"
           />
@@ -121,13 +121,13 @@ const commitDropdownItems = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Commit',
-        icon: 'i-lucide-check',
+        icon: 'i-tabler-check',
         disabled: noMessage,
         onSelect: () => emit('commit')
       },
       {
         label: 'Commit & Push',
-        icon: 'i-lucide-upload',
+        icon: 'i-tabler-upload',
         disabled: noMessage,
         onSelect: () => emit('commit-and-push')
       }
@@ -135,19 +135,19 @@ const commitDropdownItems = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Push to remote',
-        icon: 'i-lucide-arrow-up-from-line',
+        icon: 'i-tabler-arrow-bar-up',
         onSelect: () => emit('push')
       },
       {
         label: 'Publish branch',
-        icon: 'i-lucide-globe',
+        icon: 'i-tabler-world',
         onSelect: () => emit('push')
       }
     ],
     [
       {
         label: 'Amend last commit',
-        icon: 'i-lucide-pencil-line',
+        icon: 'i-tabler-pencil',
         onSelect: () => emit('amend')
       }
     ]

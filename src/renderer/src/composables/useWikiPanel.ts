@@ -52,7 +52,7 @@ export function useWikiPanel(): {
     // Wiki turned off (WS24-2): the doc is still markdown, so show it there.
     if (!layout.isPanelAvailable('wiki')) {
       openProse(filePath).catch((error) =>
-        notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-lucide-file-x' })
+        notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-tabler-file-x' })
       )
       return
     }

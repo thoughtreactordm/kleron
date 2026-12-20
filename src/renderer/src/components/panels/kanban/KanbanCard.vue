@@ -87,7 +87,7 @@
             >
               <UBadge
                 :label="card.blockedReason ? `Blocked · ${card.blockedReason}` : 'Blocked'"
-                icon="i-lucide-octagon-alert"
+                icon="i-tabler-alert-octagon"
                 color="error"
                 variant="soft"
                 size="sm"
@@ -276,7 +276,7 @@
               >
                 <span class="inline-flex items-center gap-0.5 text-dimmed">
                   <UIcon
-                    name="i-lucide-link"
+                    name="i-tabler-link"
                     class="size-3 shrink-0"
                   />
                   <span>{{ dep }}</span>
@@ -309,7 +309,7 @@
                 data-card-wave
               >
                 <UIcon
-                  name="i-lucide-layers"
+                  name="i-tabler-stack-2"
                   class="size-3 shrink-0"
                 />
                 <span class="truncate">{{ card.wave }}</span>
@@ -348,7 +348,7 @@
             >
               <UButton
                 :label="prLabel"
-                icon="i-lucide-git-pull-request"
+                icon="i-tabler-git-pull-request"
                 color="primary"
                 variant="link"
                 size="xs"
@@ -368,7 +368,7 @@
             >
               <span class="inline-flex items-center gap-0.5 text-dimmed max-w-28">
                 <UIcon
-                  name="i-lucide-folder-git-2"
+                  name="i-tabler-folder-root"
                   class="size-3 shrink-0"
                 />
                 <span class="truncate">{{ repoLabel }}</span>
@@ -386,7 +386,7 @@
                 data-card-agent
               >
                 <UIcon
-                  name="i-lucide-bot"
+                  name="i-tabler-robot"
                   class="size-3 shrink-0"
                 />
                 <span

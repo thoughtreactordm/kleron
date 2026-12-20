@@ -67,7 +67,7 @@
               :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
             >
               <UIcon
-                name="i-lucide-loader-circle"
+                name="i-tabler-loader-2"
                 class="size-3.5 shrink-0 animate-spin text-muted"
               />
             </UTooltip>
@@ -126,7 +126,7 @@
               class="min-w-0 flex items-center gap-1"
             >
               <UIcon
-                name="i-lucide-git-branch"
+                name="i-tabler-git-branch"
                 class="size-3.5 shrink-0"
               />
               <span class="truncate font-mono">{{ group.branch }}</span>
@@ -153,7 +153,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="expanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           class="px-0.5 py-0.5 text-muted"
         >
           <AgentRunWorkSummary :parts="summary" />

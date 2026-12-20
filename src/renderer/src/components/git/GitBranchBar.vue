@@ -43,7 +43,7 @@
     <div class="flex items-center gap-1 px-2 pb-1">
       <IconButton
         label="Pull"
-        icon="i-lucide-arrow-down-to-line"
+        icon="i-tabler-arrow-bar-to-down"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -52,7 +52,7 @@
       />
       <IconButton
         label="Push"
-        icon="i-lucide-arrow-up-from-line"
+        icon="i-tabler-arrow-bar-up"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -61,7 +61,7 @@
       />
       <IconButton
         label="Fetch"
-        icon="i-lucide-cloud-download"
+        icon="i-tabler-cloud-download"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -70,7 +70,7 @@
       />
       <IconButton
         label="Refresh"
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -84,7 +84,7 @@
       >
         <IconButton
           label="More git actions"
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -179,7 +179,7 @@ const branchPickerGroups = computed<CommandPaletteGroup<BranchPickerItem>[]>(() 
     return {
       label: b,
       description: descParts.join(' · '),
-      icon: isRemote ? 'i-lucide-cloud' : 'i-lucide-git-branch',
+      icon: isRemote ? 'i-tabler-cloud' : 'i-tabler-git-branch',
       branch: b
     }
   }
@@ -212,25 +212,25 @@ const overflowItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Stash',
-      icon: 'i-lucide-archive',
+      icon: 'i-tabler-archive',
       onSelect: () => emit('stash')
     },
     {
       label: 'Stash Pop',
-      icon: 'i-lucide-archive-restore',
+      icon: 'i-tabler-archive-restore',
       onSelect: () => emit('stash-pop')
     }
   ],
   [
     {
       label: 'Merge…',
-      icon: 'i-lucide-git-merge',
+      icon: 'i-tabler-git-merge',
       disabled: noBranches.value,
       onSelect: () => openBranchPicker('merge')
     },
     {
       label: 'Rebase…',
-      icon: 'i-lucide-git-pull-request-arrow',
+      icon: 'i-tabler-git-pull-request',
       disabled: noBranches.value,
       onSelect: () => openBranchPicker('rebase')
     }
@@ -238,7 +238,7 @@ const overflowItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Discard All Changes',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error' as const,
       onSelect: () => emit('discard-all')
     }

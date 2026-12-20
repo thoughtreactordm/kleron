@@ -371,17 +371,17 @@ export interface CalloutTone {
  * still round-trips; it shows as a note.
  */
 export const CALLOUT_TYPES: Record<string, CalloutTone> = {
-  note: { label: 'Note', icon: 'i-lucide-info', color: 'info' },
-  tip: { label: 'Tip', icon: 'i-lucide-lightbulb', color: 'success' },
-  important: { label: 'Important', icon: 'i-lucide-message-square-warning', color: 'primary' },
-  warning: { label: 'Warning', icon: 'i-lucide-triangle-alert', color: 'warning' },
-  caution: { label: 'Caution', icon: 'i-lucide-octagon-alert', color: 'error' },
-  question: { label: 'Question', icon: 'i-lucide-circle-help', color: 'warning' },
-  success: { label: 'Success', icon: 'i-lucide-circle-check', color: 'success' },
-  danger: { label: 'Danger', icon: 'i-lucide-zap', color: 'error' },
-  bug: { label: 'Bug', icon: 'i-lucide-bug', color: 'error' },
-  example: { label: 'Example', icon: 'i-lucide-list', color: 'neutral' },
-  quote: { label: 'Quote', icon: 'i-lucide-quote', color: 'neutral' }
+  note: { label: 'Note', icon: 'i-tabler-info-circle', color: 'info' },
+  tip: { label: 'Tip', icon: 'i-tabler-bulb', color: 'success' },
+  important: { label: 'Important', icon: 'i-tabler-message-report', color: 'primary' },
+  warning: { label: 'Warning', icon: 'i-tabler-alert-triangle', color: 'warning' },
+  caution: { label: 'Caution', icon: 'i-tabler-alert-octagon', color: 'error' },
+  question: { label: 'Question', icon: 'i-tabler-help-circle', color: 'warning' },
+  success: { label: 'Success', icon: 'i-tabler-circle-check', color: 'success' },
+  danger: { label: 'Danger', icon: 'i-tabler-bolt', color: 'error' },
+  bug: { label: 'Bug', icon: 'i-tabler-bug', color: 'error' },
+  example: { label: 'Example', icon: 'i-tabler-list', color: 'neutral' },
+  quote: { label: 'Quote', icon: 'i-tabler-quote', color: 'neutral' }
 }
 
 /** Obsidian aliases, so `[!hint]` reads as a tip rather than a plain note. */

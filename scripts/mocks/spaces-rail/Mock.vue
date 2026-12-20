@@ -52,7 +52,7 @@
 
         <UButton
           :label="logoDrop ? 'Logo: origin-top scale (32→24px)' : 'Logo: static'"
-          icon="i-lucide-arrow-down-to-line"
+          icon="i-tabler-arrow-bar-to-down"
           size="xs"
           :color="logoDrop ? 'primary' : 'neutral'"
           :variant="logoDrop ? 'soft' : 'outline'"
@@ -61,7 +61,7 @@
 
         <UButton
           :label="logoSlideOnHide ? 'Hide: slide left to x=26' : 'Hide: stay centered'"
-          icon="i-lucide-arrow-left-to-line"
+          icon="i-tabler-arrow-bar-to-left"
           size="xs"
           :color="logoSlideOnHide ? 'primary' : 'neutral'"
           :variant="logoSlideOnHide ? 'soft' : 'outline'"
@@ -70,7 +70,7 @@
 
         <UButton
           :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
-          icon="i-lucide-align-horizontal-distribute-center"
+          icon="i-tabler-layout-distribute-horizontal"
           size="xs"
           :color="logoAlignment === 'aligned' ? 'primary' : 'neutral'"
           :variant="logoAlignment === 'aligned' ? 'soft' : 'outline'"
@@ -79,7 +79,7 @@
 
         <UButton
           :label="showDockviewRail ? 'Dockview rail: 38px' : 'Dockview rail: off'"
-          icon="i-lucide-panel-left"
+          icon="i-tabler-layout-sidebar"
           size="xs"
           :color="showDockviewRail ? 'primary' : 'neutral'"
           :variant="showDockviewRail ? 'soft' : 'outline'"
@@ -88,7 +88,7 @@
 
         <UButton
           label="Peek geometry"
-          icon="i-lucide-message-square-more"
+          icon="i-tabler-message-dots"
           size="xs"
           :color="previewPeek ? 'primary' : 'neutral'"
           :variant="previewPeek ? 'soft' : 'outline'"
@@ -97,7 +97,7 @@
 
         <UButton
           label="Guides"
-          icon="i-lucide-ruler"
+          icon="i-tabler-ruler"
           size="xs"
           :color="showGuides ? 'primary' : 'neutral'"
           :variant="showGuides ? 'soft' : 'outline'"
@@ -106,7 +106,7 @@
 
         <UButton
           :label="mode === 'dark' ? 'Dark' : 'Light'"
-          :icon="mode === 'dark' ? 'i-lucide-moon' : 'i-lucide-sun'"
+          :icon="mode === 'dark' ? 'i-tabler-moon' : 'i-tabler-sun'"
           size="xs"
           color="neutral"
           variant="outline"

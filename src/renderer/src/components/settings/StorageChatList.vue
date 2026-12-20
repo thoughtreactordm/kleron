@@ -5,7 +5,7 @@
     :groups="[{ id: 'chats', items: chats }]"
     :columns="columns"
     :search-text="(c) => c.name"
-    :empty="{ icon: 'i-lucide-message-square', title: 'No chat history' }"
+    :empty="{ icon: 'i-tabler-message', title: 'No chat history' }"
   >
     <template #name-cell="{ row }">
       <div class="flex min-w-0 items-center gap-2">
@@ -56,7 +56,7 @@
               :content="{ align: 'end', onCloseAutoFocus: keepPopoverOpen }"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 variant="ghost"
                 color="neutral"
                 size="xs"
@@ -140,11 +140,17 @@ function toFree(chat: ChatRow): number {
 
 function menuItems(chat: ChatRow): DropdownMenuItem[][] {
   return [
-    [{ label: 'Compact…', icon: 'i-lucide-shrink', onSelect: () => requestCompact(chat) }],
+    [
+      {
+        label: 'Compact…',
+        icon: 'i-tabler-arrows-diagonal-minimize-2',
+        onSelect: () => requestCompact(chat)
+      }
+    ],
     [
       {
         label: "What's inside",
-        icon: 'i-lucide-list-tree',
+        icon: 'i-tabler-list-tree',
         onSelect: () => {
           insideHash.value = chat.hash
           void loadDetail(chat.hash)

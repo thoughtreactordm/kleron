@@ -9,16 +9,16 @@
         <template #header>
           <div class="flex items-center gap-2">
             <UIcon
-              name="i-lucide-paw-print"
+              name="i-tabler-paw"
               class="size-4 text-muted"
             />
             <h2 class="type-item-title flex-1 text-highlighted">Your squad</h2>
             <span class="type-micro text-dimmed">2 of 10 on</span>
             <UDropdownMenu
-              :items="[{ label: 'Restore removed built-ins', icon: 'i-lucide-rotate-ccw' }]"
+              :items="[{ label: 'Restore removed built-ins', icon: 'i-tabler-rotate' }]"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 size="xs"
                 color="neutral"
                 variant="ghost"
@@ -26,7 +26,7 @@
               />
             </UDropdownMenu>
             <UButton
-              icon="i-lucide-plus"
+              icon="i-tabler-plus"
               label="New Familiar"
               size="xs"
             />
@@ -70,7 +70,7 @@
             />
             <UDropdownMenu :items="rowMenu(row.shipped)">
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 color="neutral"
                 variant="ghost"
                 size="xs"
@@ -105,7 +105,7 @@
             >One or two sentences: an outcome, not a task list.</span
           >
           <UButton
-            icon="i-lucide-sparkles"
+            icon="i-tabler-sparkles"
             label="Draft it"
             size="sm"
           />
@@ -137,7 +137,7 @@
             />
             <UButton
               label="Change look"
-              icon="i-lucide-palette"
+              icon="i-tabler-palette"
               size="xs"
               color="neutral"
               variant="soft"
@@ -169,14 +169,14 @@
               >
                 <template #trailing>
                   <UIcon
-                    name="i-lucide-x"
+                    name="i-tabler-x"
                     class="size-3 text-dimmed"
                   />
                 </template>
               </UBadge>
               <UDropdownMenu :items="triggerMenu">
                 <UButton
-                  icon="i-lucide-plus"
+                  icon="i-tabler-plus"
                   size="xs"
                   color="neutral"
                   variant="ghost"
@@ -192,7 +192,7 @@
             color="neutral"
             variant="link"
             size="xs"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             class="px-0 text-muted"
           />
           <template #content>
@@ -207,7 +207,7 @@
         <div class="flex items-center gap-2 border-t border-default pt-3">
           <UButton
             label="Accept and switch on"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             size="sm"
           />
           <UButton
@@ -230,7 +230,7 @@
       <UAlert
         color="warning"
         variant="subtle"
-        icon="i-lucide-circle-alert"
+        icon="i-tabler-alert-circle"
         title="At the cap (10 by default)"
         description="The next switch is disabled with “Switch one off first, or raise the cap in Settings”. Accept and switch on becomes Accept, keep off."
       />
@@ -259,29 +259,29 @@ const squad = [
 
 const rowMenu = (shipped: boolean): DropdownMenuItem[][] => [
   [
-    { label: 'Open thread', icon: 'i-lucide-message-circle' },
-    { label: 'Edit domain file', icon: 'i-lucide-file-pen' },
-    { label: 'Change look', icon: 'i-lucide-palette' }
+    { label: 'Open thread', icon: 'i-tabler-message-circle' },
+    { label: 'Edit domain file', icon: 'i-tabler-file-pencil' },
+    { label: 'Change look', icon: 'i-tabler-palette' }
   ],
   [
-    ...(shipped ? [{ label: 'Reset to built-in', icon: 'i-lucide-rotate-ccw' }] : []),
-    { label: 'Remove', icon: 'i-lucide-trash-2', color: 'error' as const }
+    ...(shipped ? [{ label: 'Reset to built-in', icon: 'i-tabler-rotate' }] : []),
+    { label: 'Remove', icon: 'i-tabler-trash', color: 'error' as const }
   ]
 ]
 
 const sentence = 'When a feature ships in Kleron, update the kleron-site feature pages to match.'
 
 const triggers = [
-  { label: 'Release tag · kleron', icon: 'i-lucide-tag' },
-  { label: 'Agent To Do', icon: 'i-lucide-paw-print' }
+  { label: 'Release tag · kleron', icon: 'i-tabler-tag' },
+  { label: 'Agent To Do', icon: 'i-tabler-paw' }
 ]
 
 const triggerMenu: DropdownMenuItem[] = [
-  { label: 'CI failed', icon: 'i-lucide-circle-x' },
-  { label: 'PR activity', icon: 'i-lucide-git-pull-request' },
-  { label: 'Issue opened', icon: 'i-lucide-circle-dot' },
-  { label: 'Board change', icon: 'i-lucide-square-kanban' },
-  { label: 'Schedule…', icon: 'i-lucide-calendar-clock' }
+  { label: 'CI failed', icon: 'i-tabler-circle-x' },
+  { label: 'PR activity', icon: 'i-tabler-git-pull-request' },
+  { label: 'Issue opened', icon: 'i-tabler-circle-dot' },
+  { label: 'Board change', icon: 'i-tabler-layout-kanban' },
+  { label: 'Schedule…', icon: 'i-tabler-calendar-clock' }
 ]
 
 const playbook = `# Playbook

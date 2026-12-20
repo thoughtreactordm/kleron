@@ -142,7 +142,7 @@ export function createComposer(c: ComposerContext) {
       notifyError({
         title: `Kiro model "${model}" is no longer available`,
         description: `Kiro doesn't offer it to this account anymore, so those chats now use ${fallback}. Pick another Kiro model in the agent selector to change it.`,
-        icon: 'i-lucide-triangle-alert'
+        icon: 'i-tabler-alert-triangle'
       })
     }
   })
@@ -285,7 +285,7 @@ export function createComposer(c: ComposerContext) {
     composerFocusRequest.value = { key: convId, nonce: composerFocusRequest.value.nonce + 1 }
   }
 
-  const MULTI_AGENT_ICON = 'i-lucide-layers'
+  const MULTI_AGENT_ICON = 'i-tabler-stack-2'
 
   function setSelectedAgent(agent: AgentConfig | null): void {
     selectedAgent.value = agent

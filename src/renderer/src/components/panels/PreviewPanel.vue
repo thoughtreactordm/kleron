@@ -24,7 +24,7 @@
           <!-- Navigation buttons -->
           <IconButton
             label="Back"
-            icon="i-lucide-arrow-left"
+            icon="i-tabler-arrow-left"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -33,7 +33,7 @@
           />
           <IconButton
             label="Forward"
-            icon="i-lucide-arrow-right"
+            icon="i-tabler-arrow-right"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -42,7 +42,7 @@
           />
           <IconButton
             label="Reload"
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -102,7 +102,7 @@
           <IconButton
             label="Toggle Responsive Toolbar"
             :aria-pressed="showViewportBar"
-            icon="i-lucide-monitor-smartphone"
+            icon="i-tabler-devices"
             size="xs"
             :variant="showViewportBar ? 'solid' : 'ghost'"
             :color="showViewportBar ? 'primary' : 'neutral'"
@@ -115,7 +115,7 @@
           <IconButton
             label="Pick an element"
             :aria-pressed="previewStore.pickerActive"
-            icon="i-lucide-crosshair"
+            icon="i-tabler-crosshair"
             size="xs"
             :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
             :color="previewStore.pickerActive ? 'primary' : 'neutral'"
@@ -127,7 +127,7 @@
           <IconButton
             label="Annotate page (DOM / Text)"
             :aria-pressed="annotateMode !== 'off'"
-            icon="i-lucide-highlighter"
+            icon="i-tabler-highlight"
             size="xs"
             :variant="annotateMode !== 'off' ? 'solid' : 'ghost'"
             :color="
@@ -147,7 +147,7 @@
           <UButton
             v-if="recordingPhase === 'recording'"
             :label="`Stop ${recordingElapsedLabel}s`"
-            icon="i-lucide-square"
+            icon="i-tabler-square"
             size="xs"
             color="error"
             variant="solid"
@@ -158,7 +158,7 @@
           <UButton
             v-else-if="recordingPhase === 'selecting-region'"
             label="Cancel Region"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             color="primary"
             variant="soft"
@@ -173,7 +173,7 @@
           >
             <IconButton
               label="Record micro-clip"
-              icon="i-lucide-video"
+              icon="i-tabler-video"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -189,7 +189,7 @@
           >
             <UButton
               :label="String(reviewItems.length)"
-              icon="i-lucide-clipboard-list"
+              icon="i-tabler-clipboard-list"
               size="xs"
               :variant="isReviewTrayOpen ? 'solid' : 'soft'"
               :color="isReviewTrayOpen ? 'primary' : 'neutral'"
@@ -204,7 +204,7 @@
             v-else
             label="Toggle Review Tray"
             :aria-pressed="isReviewTrayOpen"
-            icon="i-lucide-clipboard-list"
+            icon="i-tabler-clipboard-list"
             size="xs"
             :variant="isReviewTrayOpen ? 'solid' : 'ghost'"
             :color="isReviewTrayOpen ? 'primary' : 'neutral'"
@@ -217,7 +217,7 @@
           <IconButton
             label="Capture screenshots"
             :aria-pressed="captureScreenshots"
-            icon="i-lucide-camera"
+            icon="i-tabler-camera"
             size="xs"
             :variant="captureScreenshots ? 'solid' : 'ghost'"
             :color="captureScreenshots ? 'primary' : 'neutral'"
@@ -230,7 +230,7 @@
             v-if="insightsPanelEnabled"
             :label="isInsightsDocked ? 'Hide Insights' : 'Open Insights'"
             :aria-pressed="isInsightsDocked"
-            icon="i-lucide-zap"
+            icon="i-tabler-bolt"
             size="xs"
             :variant="isInsightsDocked ? 'solid' : 'ghost'"
             :color="isInsightsDocked ? 'primary' : 'neutral'"
@@ -242,7 +242,7 @@
           <!-- Play / Stop toggle -->
           <IconButton
             :label="hasActiveSession ? 'Stop Browser' : 'Start Browser'"
-            :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
+            :icon="hasActiveSession ? 'i-tabler-square' : 'i-tabler-player-play'"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -299,14 +299,14 @@
       >
         <div class="flex items-center gap-2 min-w-0">
           <UIcon
-            name="i-lucide-bot"
+            name="i-tabler-robot"
             class="size-4 shrink-0"
           />
           <span class="text-xs font-medium truncate">An agent is controlling this Browser</span>
         </div>
         <UButton
           label="Stop"
-          icon="i-lucide-hand"
+          icon="i-tabler-hand-stop"
           size="xs"
           color="warning"
           variant="soft"
@@ -318,7 +318,7 @@
       <!-- Views attach to the main window, so a pop-out can't host one. -->
       <PanelEmpty
         v-if="inPopout"
-        icon="i-lucide-picture-in-picture-2"
+        icon="i-tabler-picture-in-picture"
         title="The Browser only renders in the main window"
         description="Dock this panel back into the main window to see the live Browser."
       />
@@ -386,7 +386,7 @@
                   >
                     <PanelEmpty
                       v-if="startError"
-                      icon="i-lucide-circle-alert"
+                      icon="i-tabler-alert-circle"
                       title="The Browser didn't start"
                       :description="startError"
                     >
@@ -394,7 +394,7 @@
                         <div class="flex flex-col items-center gap-4">
                           <UButton
                             label="Try again"
-                            icon="i-lucide-refresh-cw"
+                            icon="i-tabler-refresh"
                             size="sm"
                             @click="startSession"
                           />
@@ -406,7 +406,7 @@
                    config: there is no web page to run (WS18-12 G2). -->
                     <PanelEmpty
                       v-else-if="nothingToPreview"
-                      icon="i-lucide-monitor-off"
+                      icon="i-tabler-device-desktop-off"
                       title="Nothing to run in Browser"
                       :description="projectSupport?.reason"
                     >
@@ -414,7 +414,7 @@
                         <div class="flex flex-col items-center gap-4">
                           <UButton
                             label="Configure a command anyway"
-                            icon="i-lucide-settings"
+                            icon="i-tabler-settings"
                             size="sm"
                             color="neutral"
                             variant="outline"
@@ -426,7 +426,7 @@
                     </PanelEmpty>
                     <PanelEmpty
                       v-else
-                      icon="i-lucide-monitor"
+                      icon="i-tabler-device-desktop"
                       title="No Browser session"
                       :description="
                         hasProject ? undefined : 'Open a project to start a Browser session.'
@@ -439,7 +439,7 @@
                         <div class="flex flex-col items-center gap-4">
                           <UButton
                             label="Start Browser"
-                            icon="i-lucide-play"
+                            icon="i-tabler-player-play"
                             size="sm"
                             @click="startSession"
                           />
@@ -454,7 +454,7 @@
                     class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
                   >
                     <UIcon
-                      name="i-lucide-loader-circle"
+                      name="i-tabler-loader-2"
                       class="size-10 text-muted animate-spin"
                     />
                     <p class="type-supporting text-muted">Starting Browser…</p>
@@ -465,7 +465,7 @@
                     class="absolute inset-0 z-1 flex flex-col"
                   >
                     <PanelEmpty
-                      icon="i-lucide-triangle-alert"
+                      icon="i-tabler-alert-triangle"
                       title="Browser crashed"
                       :description="previewSessionsStore.lastFailure ?? undefined"
                     >
@@ -473,7 +473,7 @@
                         <div class="flex flex-col items-center gap-4">
                           <UButton
                             label="Restart"
-                            icon="i-lucide-refresh-cw"
+                            icon="i-tabler-refresh"
                             size="sm"
                             @click="restartSession"
                           />
@@ -488,14 +488,14 @@
                     class="absolute inset-0 z-1 flex flex-col"
                   >
                     <PanelEmpty
-                      icon="i-lucide-moon"
+                      icon="i-tabler-moon"
                       title="Browser is asleep"
                       description="It was paused to make room for another Browser session. The dev server is still running."
                     >
                       <template #action>
                         <UButton
                           label="Wake"
-                          icon="i-lucide-sun"
+                          icon="i-tabler-sun"
                           size="sm"
                           @click="wakeSession"
                         />
@@ -508,13 +508,13 @@
                     class="absolute inset-0 z-1 flex flex-col"
                   >
                     <PanelEmpty
-                      icon="i-lucide-square"
+                      icon="i-tabler-square"
                       title="Browser stopped"
                     >
                       <template #action>
                         <UButton
                           label="Start Browser"
-                          icon="i-lucide-play"
+                          icon="i-tabler-player-play"
                           size="sm"
                           @click="startSession"
                         />
@@ -868,21 +868,21 @@ const zoomItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Zoom In',
-      icon: 'i-lucide-zoom-in',
+      icon: 'i-tabler-zoom-in',
       kbds: shortcutKbds('preview.zoomIn'),
       disabled: zoomFactor.value >= PREVIEW_ZOOM_MAX,
       onSelect: () => stepZoom('in')
     },
     {
       label: 'Zoom Out',
-      icon: 'i-lucide-zoom-out',
+      icon: 'i-tabler-zoom-out',
       kbds: shortcutKbds('preview.zoomOut'),
       disabled: zoomFactor.value <= PREVIEW_ZOOM_MIN,
       onSelect: () => stepZoom('out')
     },
     {
       label: 'Reset Zoom',
-      icon: 'i-lucide-scan-search',
+      icon: 'i-tabler-zoom-scan',
       kbds: shortcutKbds('preview.zoomReset'),
       disabled: Math.abs(zoomFactor.value - 1) < 0.001,
       onSelect: () => setZoom(1)
@@ -918,12 +918,12 @@ const activePresetMeta = computed(() => {
       ? spec.presetId
       : matchViewportPreset(spec.width, spec.height, spec.mobile).presetId
   const preset = VIEWPORT_PRESETS.find((p) => p.id === id)
-  return preset ?? { shortLabel: 'Custom', icon: 'i-lucide-sliders-horizontal' }
+  return preset ?? { shortLabel: 'Custom', icon: 'i-tabler-adjustments-horizontal' }
 })
 
 const activePresetLabel = computed(() => activePresetMeta.value?.shortLabel ?? 'Custom')
 const activePresetIcon = computed(
-  () => activePresetMeta.value?.icon ?? 'i-lucide-sliders-horizontal'
+  () => activePresetMeta.value?.icon ?? 'i-tabler-adjustments-horizontal'
 )
 const activeChromeMeta = computed(() => {
   const spec = activeViewport.value
@@ -1352,14 +1352,14 @@ const recordMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Record Viewport',
-      icon: 'i-lucide-video',
+      icon: 'i-tabler-video',
       onSelect: () => {
         void handleStartViewportRecording()
       }
     },
     {
       label: 'Record Region',
-      icon: 'i-lucide-crop',
+      icon: 'i-tabler-crop',
       onSelect: () => {
         void handleStartRegionSelect()
       }
@@ -1741,7 +1741,7 @@ async function wakeSession(): Promise<void> {
     notifyError({
       title: "Couldn't wake the Browser",
       error: err,
-      actions: [{ label: 'Restart', icon: 'i-lucide-refresh-cw', onClick: restartSession }]
+      actions: [{ label: 'Restart', icon: 'i-tabler-refresh', onClick: restartSession }]
     })
   }
 }

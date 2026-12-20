@@ -7,7 +7,7 @@
     <div class="flex items-center justify-between px-3 py-2">
       <div class="flex items-center gap-2">
         <UIcon
-          name="i-lucide-clipboard-list"
+          name="i-tabler-clipboard-list"
           class="size-4 shrink-0"
           :class="iconClass"
         />
@@ -22,7 +22,7 @@
       </div>
       <UButton
         v-if="openable"
-        icon="i-lucide-file-text"
+        icon="i-tabler-file-text"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -64,7 +64,7 @@
       class="flex gap-2 border-t border-default px-3 py-2"
     >
       <UButton
-        icon="i-lucide-check"
+        icon="i-tabler-check"
         label="Approve"
         size="sm"
         color="primary"
@@ -73,7 +73,7 @@
         @click.stop="emit('approve')"
       />
       <UButton
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         label="Reject"
         size="sm"
         color="neutral"

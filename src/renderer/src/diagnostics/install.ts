@@ -547,7 +547,7 @@ async function openDiagnosticsLog(): Promise<void> {
 
 const OPEN_LOG_ACTION: NotifyErrorAction = {
   label: 'Open log',
-  icon: 'i-lucide-file-text',
+  icon: 'i-tabler-file-text',
   // openDiagnosticsLog reports its own failures.
   onClick: () => void openDiagnosticsLog()
 }

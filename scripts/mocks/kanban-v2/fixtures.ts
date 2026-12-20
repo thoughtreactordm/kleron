@@ -20,18 +20,18 @@ export type CardProperty =
   | 'assignee'
 
 export const PROPERTIES: { id: CardProperty; label: string; icon: string }[] = [
-  { id: 'ship', label: 'Ship track', icon: 'i-lucide-route' },
-  { id: 'assignee', label: 'Assignee', icon: 'i-lucide-user-round' },
-  { id: 'priority', label: 'Priority', icon: 'i-lucide-chevrons-up' },
-  { id: 'id', label: 'Card ID', icon: 'i-lucide-hash' },
-  { id: 'ticket', label: 'Ticket key', icon: 'i-lucide-ticket' },
-  { id: 'workstream', label: 'Workstream', icon: 'i-lucide-layers-3' },
-  { id: 'labels', label: 'Labels', icon: 'i-lucide-tag' },
-  { id: 'wave', label: 'Wave', icon: 'i-lucide-layers' },
-  { id: 'effort', label: 'Effort', icon: 'i-lucide-gauge' },
-  { id: 'repo', label: 'Repo', icon: 'i-lucide-folder-git-2' },
-  { id: 'dependencies', label: 'Dependencies', icon: 'i-lucide-link' },
-  { id: 'excerpt', label: 'Description', icon: 'i-lucide-text' }
+  { id: 'ship', label: 'Ship track', icon: 'i-tabler-route' },
+  { id: 'assignee', label: 'Assignee', icon: 'i-tabler-user' },
+  { id: 'priority', label: 'Priority', icon: 'i-tabler-chevrons-up' },
+  { id: 'id', label: 'Card ID', icon: 'i-tabler-hash' },
+  { id: 'ticket', label: 'Ticket key', icon: 'i-tabler-ticket' },
+  { id: 'workstream', label: 'Workstream', icon: 'i-tabler-stack-3' },
+  { id: 'labels', label: 'Labels', icon: 'i-tabler-tag' },
+  { id: 'wave', label: 'Wave', icon: 'i-tabler-stack-2' },
+  { id: 'effort', label: 'Effort', icon: 'i-tabler-gauge' },
+  { id: 'repo', label: 'Repo', icon: 'i-tabler-folder-root' },
+  { id: 'dependencies', label: 'Dependencies', icon: 'i-tabler-link' },
+  { id: 'excerpt', label: 'Description', icon: 'i-tabler-typography' }
 ]
 
 export const PRESETS: Record<string, CardProperty[]> = {
@@ -46,11 +46,11 @@ export type StepState = 'todo' | 'active' | 'done' | 'failed' | 'waiting'
 export type StepId = 'branch' | 'checks' | 'pr' | 'review' | 'merged'
 
 export const STEPS: { id: StepId; label: string; icon: string }[] = [
-  { id: 'branch', label: 'Branch', icon: 'i-lucide-git-branch' },
-  { id: 'checks', label: 'Checks', icon: 'i-lucide-list-checks' },
-  { id: 'pr', label: 'Pull request', icon: 'i-lucide-git-pull-request' },
-  { id: 'review', label: 'Review', icon: 'i-lucide-eye' },
-  { id: 'merged', label: 'Merged', icon: 'i-lucide-git-merge' }
+  { id: 'branch', label: 'Branch', icon: 'i-tabler-git-branch' },
+  { id: 'checks', label: 'Checks', icon: 'i-tabler-list-check' },
+  { id: 'pr', label: 'Pull request', icon: 'i-tabler-git-pull-request' },
+  { id: 'review', label: 'Review', icon: 'i-tabler-eye' },
+  { id: 'merged', label: 'Merged', icon: 'i-tabler-git-merge' }
 ]
 
 export interface Track {

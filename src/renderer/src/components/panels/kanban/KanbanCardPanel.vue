@@ -9,7 +9,7 @@
         class="flex flex-1 flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
-          name="i-lucide-square-kanban"
+          name="i-tabler-layout-kanban"
           class="size-8 mb-2"
         />
         <p class="text-sm">No project open</p>
@@ -20,7 +20,7 @@
         class="flex flex-1 items-center justify-center p-8 text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-6 animate-spin motion-reduce:animate-none"
         />
       </div>
@@ -40,7 +40,7 @@
         v-else
         class="h-full"
         variant="naked"
-        icon="i-lucide-square-kanban"
+        icon="i-tabler-layout-kanban"
         title="Card not found"
         description="This card may have been deleted or belongs to a different project."
       />

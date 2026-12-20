@@ -7,13 +7,13 @@
       v-if="store.hasLegacyTweaks"
       color="primary"
       variant="subtle"
-      icon="i-lucide-sparkles"
+      icon="i-tabler-sparkles"
       title="Unsaved theme tweaks"
       description="Your token overrides are active. Save them as a portable theme file you can switch between or share."
       :actions="[
         {
           label: 'Save current tweaks as theme',
-          icon: 'i-lucide-save',
+          icon: 'i-tabler-device-floppy',
           color: 'primary',
           variant: 'solid',
           onClick: () => emit('saveLegacy')
@@ -31,7 +31,7 @@
             color="warning"
             variant="subtle"
             size="sm"
-            icon="i-lucide-circle-dot"
+            icon="i-tabler-circle-dot"
             data-theme-dirty
           />
           <UBadge
@@ -40,7 +40,7 @@
             color="warning"
             variant="subtle"
             size="sm"
-            icon="i-lucide-circle-dot"
+            icon="i-tabler-circle-dot"
             data-theme-dirty
           />
         </div>
@@ -54,7 +54,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          icon="i-lucide-upload"
+          icon="i-tabler-upload"
           label="Import…"
           @click="onImport"
         />
@@ -62,8 +62,8 @@
           color="primary"
           variant="soft"
           size="xs"
-          icon="i-lucide-sliders-horizontal"
-          trailing-icon="i-lucide-chevron-right"
+          icon="i-tabler-adjustments-horizontal"
+          trailing-icon="i-tabler-chevron-right"
           :label="customizeLabel"
           data-open-theme-editor
           @click="emit('customize')"
@@ -192,12 +192,12 @@
             <span class="truncate text-xs font-medium text-highlighted">{{ theme.label }}</span>
             <UIcon
               v-if="theme.active && theme.dirty"
-              name="i-lucide-circle-dot"
+              name="i-tabler-circle-dot"
               class="size-3.5 shrink-0 text-warning"
             />
             <UIcon
               v-else-if="theme.active"
-              name="i-lucide-check"
+              name="i-tabler-check"
               class="size-3.5 shrink-0 text-primary"
             />
           </div>

@@ -12,7 +12,7 @@
           v-model="query"
           :aria-label="`Search ${pluralLower}`"
           size="xs"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           :placeholder="`Search ${pluralLower}…`"
           class="w-56"
           @keydown.escape="query = ''"
@@ -32,7 +32,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-download"
+          icon="i-tabler-download"
           label="Import ticket"
           @click="kanban.requestImportTicketModal()"
         />
@@ -40,7 +40,7 @@
           size="xs"
           variant="soft"
           color="primary"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           :label="`New ${singularLower}`"
           data-kanban-new-workstream-btn
           @click="startCreate"
@@ -49,7 +49,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="All Work"
           @click="kanban.setActiveScope('all')"
         />
@@ -78,7 +78,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Close form"
               @click="closeForm"
             />
@@ -97,7 +97,7 @@
           class="mx-auto flex max-w-md flex-col items-center justify-center py-16 text-center"
         >
           <UIcon
-            name="i-lucide-layers"
+            name="i-tabler-stack-2"
             class="size-9 text-muted mb-3"
           />
           <p class="type-item-title text-highlighted">No {{ pluralLower }} yet</p>
@@ -109,7 +109,7 @@
             size="xs"
             variant="soft"
             color="primary"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             :label="`Create first ${singularLower}`"
             class="mt-4"
             @click="startCreate"
@@ -165,7 +165,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-arrow-up-right"
+                    icon="i-tabler-arrow-up-right"
                     label="Open board"
                     @click="scopeToWorkstream(row.ws.tag)"
                   />
@@ -181,7 +181,7 @@
                       size="xs"
                       variant="ghost"
                       color="primary"
-                      icon="i-lucide-sparkles"
+                      icon="i-tabler-sparkles"
                       label="Refine"
                       :loading="refiningTag === row.ws.tag"
                       :disabled="!refineAgent"
@@ -193,7 +193,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-clipboard-list"
+                      icon="i-tabler-clipboard-list"
                       aria-label="Copy status summary"
                       @click="void copyWorkstreamStatusSummary(row.ws)"
                     />
@@ -203,7 +203,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-pencil"
+                      icon="i-tabler-pencil"
                       :aria-label="`Edit ${row.ws.name}`"
                       @click="startEdit(row.ws.tag)"
                     />
@@ -213,7 +213,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-chevron-up"
+                      icon="i-tabler-chevron-up"
                       :aria-label="`Move ${row.ws.name} up`"
                       :disabled="row.index === 0"
                       @click="void moveWorkstream(row.ws.tag, 'up')"
@@ -224,7 +224,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-chevron-down"
+                      icon="i-tabler-chevron-down"
                       :aria-label="`Move ${row.ws.name} down`"
                       :disabled="row.index === workstreams.length - 1"
                       @click="void moveWorkstream(row.ws.tag, 'down')"
@@ -235,7 +235,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-archive"
+                      icon="i-tabler-archive"
                       :aria-label="`Retire ${row.ws.name}`"
                       data-kanban-retire-workstream-btn
                       @click="retireTarget = row.ws"
@@ -246,7 +246,7 @@
                       size="xs"
                       variant="ghost"
                       color="error"
-                      icon="i-lucide-trash-2"
+                      icon="i-tabler-trash"
                       :aria-label="`Delete ${row.ws.name}`"
                       @click="deleteTarget = row.ws"
                     />
@@ -286,7 +286,7 @@
                   size="xs"
                   variant="outline"
                   color="neutral"
-                  icon="i-lucide-book-open"
+                  icon="i-tabler-book"
                   :label="row.ws.spec"
                   v-bind="auxOpenListeners((intent) => openDoc(row.ws.spec!, intent))"
                   @click="openDoc(row.ws.spec)"
@@ -299,8 +299,8 @@
                     size="xs"
                     variant="outline"
                     color="neutral"
-                    icon="i-lucide-git-merge"
-                    trailing-icon="i-lucide-copy"
+                    icon="i-tabler-git-merge"
+                    trailing-icon="i-tabler-copy"
                     :label="row.ws.integrationBranch"
                     class="font-mono"
                     @click="void copyBranch(row.ws.integrationBranch)"
@@ -308,7 +308,7 @@
                 </UTooltip>
                 <UBadge
                   v-if="row.ws.ticket || row.ws.ticketKey"
-                  icon="i-lucide-ticket"
+                  icon="i-tabler-ticket"
                   color="neutral"
                   variant="outline"
                   size="sm"
@@ -320,7 +320,7 @@
                   size="xs"
                   variant="subtle"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Ticket updated"
                   data-testid="workstream-list-drift-badge"
                   @click="kanban.openDriftModal(row.ws.tag)"
@@ -330,7 +330,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-link"
+                  icon="i-tabler-link"
                   label="Bind ticket"
                   @click="kanban.requestImportTicketModal(row.ws.tag)"
                 />
@@ -575,7 +575,7 @@ async function copyBranch(branch: string): Promise<void> {
     toast.add({
       title: 'Branch copied',
       description: branch,
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       color: 'success'
     })
   } catch (error) {

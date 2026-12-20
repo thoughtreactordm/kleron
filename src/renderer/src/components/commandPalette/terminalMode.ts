@@ -48,7 +48,7 @@ export function useTerminalMode(ctx: PaletteContext): TerminalMode {
         items: recentCmds.map((cmd) => ({
           id: `recent-term-${cmd}`,
           label: cmd,
-          icon: 'i-lucide-terminal',
+          icon: 'i-tabler-terminal-2',
           onSelect: () => run(cmd)
         }))
       }

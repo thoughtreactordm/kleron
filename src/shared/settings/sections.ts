@@ -32,7 +32,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'general',
     label: 'General',
-    icon: 'i-lucide-sliders-horizontal',
+    icon: 'i-tabler-adjustments-horizontal',
     category: 'App',
     description: 'Launch behavior, system tray, setup, installed tools and diagnostics.',
     keywords: 'startup launch onboarding tray login autostart'
@@ -40,7 +40,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'appearance',
     label: 'Appearance',
-    icon: 'i-lucide-palette',
+    icon: 'i-tabler-palette',
     category: 'App',
     description: 'Color mode, accent colors, UI font and scale.',
     keywords: 'theme colors'
@@ -48,7 +48,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'layout',
     label: 'Layout',
-    icon: 'i-lucide-layout-dashboard',
+    icon: 'i-tabler-layout-dashboard',
     category: 'App',
     description: 'Workspace mode and panel layout presets.',
     keywords: 'panels preset'
@@ -56,7 +56,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'shortcuts',
     label: 'Keyboard Shortcuts',
-    icon: 'i-lucide-keyboard',
+    icon: 'i-tabler-keyboard',
     category: 'App',
     description: 'View and customize keyboard bindings.',
     keywords: 'keybindings hotkeys'
@@ -64,7 +64,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'notifications',
     label: 'Notifications',
-    icon: 'i-lucide-bell',
+    icon: 'i-tabler-bell',
     category: 'App',
     description: 'Where toasts appear, and which events raise a desktop notification.',
     keywords: 'notify alerts toasts desktop os focus'
@@ -72,7 +72,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'storage',
     label: 'Storage',
-    icon: 'i-lucide-hard-drive',
+    icon: 'i-tabler-disc',
     category: 'App',
     description:
       'What Kleron keeps on disk, by category and by space, and the caches and leftovers you can clear.',
@@ -81,7 +81,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'wellbeing',
     label: 'Wellbeing',
-    icon: 'i-lucide-heart-pulse',
+    icon: 'i-tabler-heartbeat',
     category: 'App',
     description: 'Reminders, alerts, and timers for healthy work habits.',
     keywords: 'health breaks'
@@ -89,7 +89,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'widgets',
     label: 'Widgets',
-    icon: 'i-lucide-blocks',
+    icon: 'i-tabler-components',
     category: 'App',
     description: 'Built-in and custom widgets — status items and full panels.',
     keywords: 'extensions plugins'
@@ -99,7 +99,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'chat',
     label: 'Chat',
-    icon: 'i-lucide-message-square',
+    icon: 'i-tabler-message',
     category: 'Chat',
     description: 'New-conversation defaults, history, transcript and composer behavior.',
     keywords: 'conversation transcript composer context cards'
@@ -107,7 +107,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'voice',
     label: 'Voice',
-    icon: 'i-lucide-mic',
+    icon: 'i-tabler-microphone',
     category: 'Chat',
     description: 'Read replies aloud and dictate prompts.',
     keywords: 'speech tts stt whisper piper dictation microphone'
@@ -115,7 +115,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'artifacts',
     label: 'Artifacts',
-    icon: 'i-lucide-file-code-2',
+    icon: 'i-tabler-file-code-2',
     category: 'Chat',
     description: 'Documents agents publish into the git-tracked artifact store.'
   },
@@ -124,7 +124,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'bridge',
     label: 'Agent Bridge (MCP)',
-    icon: 'i-lucide-plug-zap',
+    icon: 'i-tabler-plug-connected',
     category: 'Agents',
     description:
       "Kleron's MCP server for agent sessions, the tools agents may use, and the MCP servers your agent CLIs have configured.",
@@ -133,7 +133,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'delegation',
     label: 'Delegation',
-    icon: 'i-lucide-split',
+    icon: 'i-tabler-layout-board-split',
     category: 'Agents',
     description:
       'Let agents delegate bounded subtasks to other models — local, specialized, lower-cost, or smart-routed — with shell access, allowlists, time limits and budgets.',
@@ -142,7 +142,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'routing',
     label: 'Smart Routing',
-    icon: 'i-lucide-route',
+    icon: 'i-tabler-route',
     category: 'Agents',
     description:
       'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile, plus the decision transports that answer routing questions.',
@@ -153,7 +153,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'squad',
     label: 'Squad',
-    icon: 'i-lucide-paw-print',
+    icon: 'i-tabler-paw',
     category: 'Agents',
     description:
       'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, and set the caps it works within.',
@@ -165,7 +165,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'providers',
     label: 'Providers',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     category: 'Models & Providers',
     description:
       "The agent CLIs, API gateways and local models Kleron can use: sign-in, API keys and each one's settings. Kleron never stores CLI logins; each CLI keeps its own.",
@@ -186,7 +186,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'editor',
     label: 'Editor',
-    icon: 'i-lucide-code-2',
+    icon: 'i-tabler-code-circle',
     category: 'Workspace',
     description: 'Code editor font, display, behavior, formatting and saving.',
     keywords: 'codemirror'
@@ -194,7 +194,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'languageServers',
     label: 'Language Servers',
-    icon: 'i-lucide-server-cog',
+    icon: 'i-tabler-server-cog',
     category: 'Workspace',
     description: 'Autocomplete, hover documentation and the language servers behind them.',
     keywords: 'lsp intellisense autocomplete completions'
@@ -202,7 +202,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'prose',
     label: 'Prose',
-    icon: 'i-lucide-feather',
+    icon: 'i-tabler-feather',
     category: 'Workspace',
     description:
       'The Prose panel for writing markdown docs: where markdown opens, and its navigator and contents rails.',
@@ -211,7 +211,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'terminal',
     label: 'Terminal',
-    icon: 'i-lucide-terminal',
+    icon: 'i-tabler-terminal-2',
     category: 'Workspace',
     description: 'Terminal font, colors, cursor, shell and behavior.',
     keywords: 'shell xterm'
@@ -219,7 +219,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'files',
     label: 'Files & Git',
-    icon: 'i-lucide-folder-git-2',
+    icon: 'i-tabler-folder-root',
     category: 'Workspace',
     description: 'File Explorer, media viewer, and Git panel behavior.',
     keywords: 'explorer git media version control history'
@@ -227,7 +227,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'preview',
     label: 'Browser',
-    icon: 'i-lucide-play',
+    icon: 'i-tabler-player-play',
     category: 'Workspace',
     description: 'The Browser dev server, its build configurations, and the Insights dev tools.',
     keywords: 'preview insights dev server browser'
@@ -237,7 +237,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'kanban',
     label: 'Kanban & Workstreams',
-    icon: 'i-lucide-kanban-square',
+    icon: 'i-tabler-layout-kanban',
     category: 'Projects',
     description:
       'The git-tracked kanban board in .kleron/ — cards are Obsidian-compatible markdown — and workstream grouping.',
@@ -246,7 +246,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'wiki',
     label: 'Wiki',
-    icon: 'i-lucide-book-open',
+    icon: 'i-tabler-book',
     category: 'Projects',
     description: 'The git-tracked .kleron/wiki/ vault and its reader.',
     keywords: 'project management docs vault'

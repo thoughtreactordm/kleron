@@ -16,7 +16,7 @@
         :content="{ align: 'end' }"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -122,7 +122,7 @@ const lead = computed(() => {
   if (!a) return null
   if (a.kind === 'familiar')
     return { familiar: a.familiar, expression: EXPRESSION.idle, label: a.familiar.name }
-  if (a.kind === 'agent') return { icon: 'i-lucide-bot', label: a.name }
+  if (a.kind === 'agent') return { icon: 'i-tabler-robot', label: a.name }
   return { text: 'M', label: 'You' }
 })
 </script>

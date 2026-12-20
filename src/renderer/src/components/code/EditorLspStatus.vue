@@ -69,21 +69,21 @@ const status = computed<Presentation | null>(() => {
       return {
         label: `${name} unavailable`,
         detail: current.message ?? `${name} could not be started.`,
-        icon: 'i-lucide-plug-zap',
+        icon: 'i-tabler-plug-connected',
         tone: 'text-warning'
       }
     case 'restarting':
       return {
         label: `${name} restarting`,
         detail: current.message ?? `${name} stopped unexpectedly and is being restarted.`,
-        icon: 'i-lucide-refresh-cw',
+        icon: 'i-tabler-refresh',
         tone: 'text-warning'
       }
     case 'starting':
       return {
         label: `${name} starting`,
         detail: `${name} is indexing ${current.root || 'this workspace'}. Results improve once it finishes.`,
-        icon: 'i-lucide-loader-circle',
+        icon: 'i-tabler-loader-2',
         tone: 'text-muted animate-spin'
       }
     case 'waiting':
@@ -95,7 +95,7 @@ const status = computed<Presentation | null>(() => {
         detail: current.message
           ? `${current.message}. Intelligence resumes once it is reachable.`
           : `Waiting for ${name} to become reachable.`,
-        icon: 'i-lucide-plug',
+        icon: 'i-tabler-plug',
         tone: 'text-muted'
       }
     // `unavailable` (nothing serves this language), `stopped` (idle) and

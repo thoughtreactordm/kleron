@@ -12,7 +12,7 @@
       <template v-if="!isEdgeGroup">
         <IconButton
           :label="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
-          :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
+          :icon="isSizeLocked ? 'i-tabler-lock' : 'i-tabler-lock-open'"
           size="xs"
           variant="ghost"
           :color="isSizeLocked ? 'primary' : 'secondary'"
@@ -21,7 +21,7 @@
         />
         <IconButton
           :label="isMaximized ? 'Restore panel size' : 'Maximize panel'"
-          :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+          :icon="isMaximized ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize'"
           size="xs"
           variant="ghost"
           color="secondary"

@@ -166,7 +166,7 @@ export interface ChatSpinOffSource {
 
 // --- Chat groups (WS57-1, spec-agents-panel-3 §3, AP1) ---
 
-export type ChatGroupIconKind = 'lucide' | 'emoji'
+export type ChatGroupIconKind = 'tabler' | 'emoji'
 
 export const CHAT_GROUP_COLORS = ['primary', 'emerald', 'amber', 'rose', 'violet', 'sky'] as const
 

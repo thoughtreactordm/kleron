@@ -17,7 +17,7 @@
     <div class="flex flex-wrap gap-1.5">
       <template v-if="hinting">
         <UButton
-          icon="i-lucide-rotate-ccw"
+          icon="i-tabler-rotate"
           label="Retry"
           size="xs"
           color="primary"
@@ -37,7 +37,7 @@
       </template>
       <template v-else>
         <UButton
-          icon="i-lucide-lightbulb"
+          icon="i-tabler-bulb"
           label="Give a hint and retry"
           size="xs"
           color="primary"
@@ -47,7 +47,7 @@
         />
         <UButton
           v-if="actions.takeOver"
-          icon="i-lucide-hand"
+          icon="i-tabler-hand-stop"
           label="Take over"
           size="xs"
           color="neutral"
@@ -58,7 +58,7 @@
         />
         <UButton
           v-if="actions.moveToTodo"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           label="Move to To Do"
           size="xs"
           color="neutral"

@@ -33,21 +33,21 @@ export const PERMISSION_MODES: PermissionModeInfo[] = [
   {
     value: 'default',
     label: 'Default',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     color: 'neutral',
     hint: 'Ask before each file edit, command, or tool use.'
   },
   {
     value: 'auto',
     label: 'Auto',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     color: 'primary',
     hint: 'Run tools without prompting. Questions still surface.'
   },
   {
     value: 'plan',
     label: 'Plan',
-    icon: 'i-lucide-clipboard-list',
+    icon: 'i-tabler-clipboard-list',
     color: 'warning',
     hint: 'Research and present a plan for approval before executing.'
   }

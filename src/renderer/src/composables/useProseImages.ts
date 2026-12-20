@@ -91,12 +91,12 @@ export function useProseImages(): {
         description:
           'Images are stored in an assets folder beside the doc, so it needs to live in a pinned folder. Save it there, then add the image again.',
         color: 'warning',
-        icon: 'i-lucide-image-off',
+        icon: 'i-tabler-photo-off',
         actions: tab
           ? [
               {
                 label: 'Save to…',
-                icon: 'i-lucide-folder-input',
+                icon: 'i-tabler-folder-up',
                 onClick: () => {
                   proseStore.saveToTabId = tab.id
                 }

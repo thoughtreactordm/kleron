@@ -99,7 +99,7 @@ export function useEditorPanel(): {
         notifyError({
           title: `Couldn't open ${filePath}`,
           description: missReason(found.reason, found.searchedRoots),
-          icon: 'i-lucide-file-x'
+          icon: 'i-tabler-file-x'
         })
         return false
       }
@@ -111,11 +111,11 @@ export function useEditorPanel(): {
         notifyError({
           title: `Couldn't open ${filePath}`,
           error: err,
-          icon: 'i-lucide-file-x',
+          icon: 'i-tabler-file-x',
           actions: [
             {
               label: 'Retry',
-              icon: 'i-lucide-rotate-ccw',
+              icon: 'i-tabler-rotate',
               // openFile reports its own failures.
               onClick: () => void openFile(filePath, options)
             },

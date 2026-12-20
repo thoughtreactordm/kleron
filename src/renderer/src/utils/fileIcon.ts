@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // File / directory icons
 // ---------------------------------------------------------------------------
-// Monotone devicon-plain glyphs with lucide fallbacks. Lifted out of
+// Monotone devicon-plain glyphs with Tabler fallbacks. Lifted out of
 // the Explorer tree so surfaces that list files outside the tree — the editor's
 // empty state — label them the same way the explorer does.
 // ---------------------------------------------------------------------------
@@ -48,8 +48,8 @@ const extIconMap: Record<string, string> = {
   json: 'devicon-plain:json',
   yaml: 'devicon-plain:yaml',
   yml: 'devicon-plain:yaml',
-  md: 'i-lucide-file-text',
-  mdx: 'i-lucide-file-text',
+  md: 'i-tabler-file-text',
+  mdx: 'i-tabler-file-text',
 
   // Tooling
   astro: 'devicon-plain:astro'
@@ -93,7 +93,7 @@ export function fileIcon(nameOrPath: string, ext?: string): string {
   const name = (nameOrPath.split(/[/\\]/).pop() ?? nameOrPath).toLowerCase()
   if (nameIconMap[name]) return nameIconMap[name]
   const extension = (ext ?? name.split('.').slice(1).pop() ?? '').toLowerCase()
-  return extIconMap[extension] ?? 'i-lucide-file'
+  return extIconMap[extension] ?? 'i-tabler-file'
 }
 
 /**
@@ -102,5 +102,5 @@ export function fileIcon(nameOrPath: string, ext?: string): string {
  * chevron to toggle and keeps a static one.
  */
 export function directoryIcon(name: string, hasChildren = false): string | undefined {
-  return dirIconMap[name] ?? (hasChildren ? undefined : 'i-lucide-folder')
+  return dirIconMap[name] ?? (hasChildren ? undefined : 'i-tabler-folder')
 }

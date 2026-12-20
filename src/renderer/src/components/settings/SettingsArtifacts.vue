@@ -20,7 +20,7 @@
         <UInputTags
           v-model="artifactNetworkAllowlist"
           placeholder="cdn.example.com"
-          icon="i-lucide-globe"
+          icon="i-tabler-world"
           add-on-blur
           class="w-full"
         />
@@ -52,7 +52,7 @@
           />
           <UButton
             v-if="artifactRefineAgent"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             color="neutral"
             variant="ghost"

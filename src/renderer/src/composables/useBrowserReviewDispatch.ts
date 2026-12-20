@@ -163,7 +163,7 @@ export function useBrowserReviewDispatch(): {
       } else {
         toast.add({
           title: `Sent ${count} review ${count === 1 ? 'item' : 'items'} to Chat`,
-          icon: 'i-lucide-send',
+          icon: 'i-tabler-send',
           color: 'success',
           actions: [
             {
@@ -219,7 +219,7 @@ export function useBrowserReviewDispatch(): {
       toast.add({
         title: `Created ${created.workstreamId ?? 'Kanban card'}`,
         description: created.title,
-        icon: 'i-lucide-plus',
+        icon: 'i-tabler-plus',
         color: 'success',
         actions: [
           {

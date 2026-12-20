@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-1.5 px-1">
     <UIcon
-      name="i-lucide-hand"
+      name="i-tabler-hand-stop"
       class="size-3.5 shrink-0"
       :class="open ? 'text-warning' : 'text-muted'"
     />
@@ -27,7 +27,7 @@
     <UButton
       v-if="open"
       label="Needs you"
-      trailing-icon="i-lucide-arrow-up-right"
+      trailing-icon="i-tabler-arrow-up-right"
       size="xs"
       color="warning"
       variant="soft"

@@ -100,7 +100,7 @@ function codePlaceholder(infoString: string, bodyLineCount: number): PendingBloc
   if (rawLang === 'mermaid') {
     return {
       kind: 'code',
-      icon: 'i-lucide-workflow',
+      icon: 'i-tabler-sitemap',
       label: 'Drawing diagram…',
       ...(detail ? { detail } : {})
     }
@@ -108,7 +108,7 @@ function codePlaceholder(infoString: string, bodyLineCount: number): PendingBloc
   const friendly = LANG_LABELS[rawLang] ?? (rawLang || 'code')
   return {
     kind: 'code',
-    icon: 'i-lucide-code-2',
+    icon: 'i-tabler-code-circle',
     label: `Writing ${friendly}…`,
     ...(detail ? { detail } : {})
   }
@@ -119,7 +119,7 @@ function tablePlaceholder(bodyRowCount: number): PendingBlockPlaceholder {
     bodyRowCount > 0 ? `${bodyRowCount} ${bodyRowCount === 1 ? 'row' : 'rows'}` : undefined
   return {
     kind: 'table',
-    icon: 'i-lucide-table-2',
+    icon: 'i-tabler-table',
     label: 'Formatting table…',
     ...(detail ? { detail } : {})
   }
@@ -129,7 +129,7 @@ function blockquotePlaceholder(firstLine: string): PendingBlockPlaceholder {
   const isCallout = CALLOUT_HEADER_RE.test(firstLine)
   return {
     kind: 'blockquote',
-    icon: isCallout ? 'i-lucide-message-square-quote' : 'i-lucide-quote',
+    icon: isCallout ? 'i-tabler-message-2' : 'i-tabler-quote',
     label: isCallout ? 'Formatting callout…' : 'Formatting quote…'
   }
 }

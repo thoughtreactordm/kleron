@@ -9,7 +9,7 @@
     >
       <span class="flex w-16 shrink-0 items-center gap-1 text-xs text-dimmed">
         <UIcon
-          name="i-lucide-brain"
+          name="i-tabler-brain"
           class="size-3.5"
         />Effort
       </span>
@@ -36,7 +36,7 @@
       <div class="flex items-center gap-2">
         <span class="flex w-16 shrink-0 items-center gap-1 text-xs text-dimmed">
           <UIcon
-            name="i-lucide-brain-cog"
+            name="i-tabler-brain-circuit"
             class="size-3.5"
           />Context
         </span>
@@ -73,7 +73,7 @@
       <div class="flex items-center gap-2">
         <span class="flex w-16 shrink-0 items-center gap-1 text-xs text-dimmed">
           <UIcon
-            name="i-lucide-shield"
+            name="i-tabler-shield"
             class="size-3.5"
           />Mode
         </span>

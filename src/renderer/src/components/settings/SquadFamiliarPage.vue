@@ -70,7 +70,7 @@
             >
               <UButton
                 :label="squadDefaultAgentPlaceholder"
-                trailing-icon="i-lucide-chevron-down"
+                trailing-icon="i-tabler-chevron-down"
                 variant="outline"
                 color="neutral"
                 size="sm"
@@ -81,7 +81,7 @@
           </AgentSelector>
           <UButton
             v-if="familiar.agent"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="sm"
             color="neutral"
             variant="ghost"
@@ -121,7 +121,7 @@
           >
           <UButton
             label="Open in editor"
-            icon="i-lucide-file-pen"
+            icon="i-tabler-file-pencil"
             size="sm"
             color="neutral"
             variant="subtle"
@@ -139,13 +139,13 @@
     <UAlert
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       title="This file won't load"
       :description="broken.error"
       :actions="[
         {
           label: 'Open file',
-          icon: 'i-lucide-file-pen',
+          icon: 'i-tabler-file-pencil',
           color: 'neutral',
           variant: 'outline',
           onClick: () => openFile(broken!.id, `${broken!.id}.md`)

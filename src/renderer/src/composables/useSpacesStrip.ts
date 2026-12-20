@@ -74,11 +74,11 @@ export interface SpaceAttention {
 /** Each attention kind's icon, wherever an item is listed. */
 export function attentionIcon(kind: SpaceAttention['kind']): string {
   return {
-    permission: 'i-lucide-shield-question',
-    ask_user: 'i-lucide-message-circle-question',
-    approval: 'i-lucide-stamp',
-    squad: 'i-lucide-paw-print',
-    unreachable: 'i-lucide-unplug'
+    permission: 'i-tabler-shield-question',
+    ask_user: 'i-tabler-message-circle-question',
+    approval: 'i-tabler-email-stamp',
+    squad: 'i-tabler-paw',
+    unreachable: 'i-tabler-plug-off'
   }[kind]
 }
 
@@ -294,7 +294,7 @@ async function loadRegistry(): Promise<void> {
     notifyError({
       title: "Couldn't load your spaces",
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: loadRegistry }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: loadRegistry }]
     })
   }
 }
@@ -429,7 +429,7 @@ async function change(title: string, run: () => Promise<unknown>): Promise<void>
     notifyError({
       title,
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => change(title, run) }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => change(title, run) }]
     })
   }
 }
@@ -757,7 +757,7 @@ export function useSpacesStrip(): SpacesStripApi {
       notifyError({
         title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
         error: err,
-        actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => end(how, id) }]
+        actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => end(how, id) }]
       })
     }
   }

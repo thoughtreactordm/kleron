@@ -10,7 +10,7 @@
     >
       <UButton
         label="DOM Pins"
-        icon="i-lucide-crosshair"
+        icon="i-tabler-crosshair"
         size="xs"
         :variant="mode === 'dom' ? 'solid' : 'ghost'"
         :color="mode === 'dom' ? 'primary' : 'neutral'"
@@ -21,7 +21,7 @@
       />
       <UButton
         label="Highlight Text"
-        icon="i-lucide-highlighter"
+        icon="i-tabler-highlight"
         size="xs"
         :variant="mode === 'text' ? 'solid' : 'ghost'"
         :color="mode === 'text' ? 'warning' : 'neutral'"

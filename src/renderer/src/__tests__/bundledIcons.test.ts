@@ -11,6 +11,7 @@ import {
   scanSubsetIconNames,
   subsetCollection
 } from '../../../../scripts/viteIconSubset'
+import { NUXT_UI_ICONS } from '../../../../scripts/nuxtUiOptions'
 
 // An icon outside the bundled collections makes Iconify fetch it from
 // api.iconify.design, which the prod CSP blocks (the heroicons menu icons did
@@ -38,11 +39,11 @@ const prefixes = [...icons.keys()].sort((a, b) => b.length - a.length)
 // Collections people reach for that are not bundled: their `prefix:name` form
 // would otherwise slip past, since only bundled prefixes are recognised below.
 const UNBUNDLED = [
+  'lucide',
   'heroicons',
   'heroicons-outline',
   'heroicons-solid',
   'mdi',
-  'tabler',
   'ph',
   'carbon',
   'material-symbols',
@@ -60,12 +61,21 @@ describe('bundled icons', () => {
         const parsed = parseIconToken(token, prefixes, UNBUNDLED)
         if (!parsed) continue
         const [prefix, name] = parsed
-        // Template-literal stems like `i-lucide-${x}` end in '-'.
+        // Template-literal stems like `i-tabler-${x}` end in '-'.
         if (name === '' || name.endsWith('-')) continue
         if (!icons.get(prefix)?.has(name)) problems.push(`${relative(SRC, file)}: ${token}`)
       }
     }
     expect(problems).toEqual([])
+  })
+
+  it('every Nuxt UI default icon override resolves to a bundled collection', () => {
+    const bad = Object.entries(NUXT_UI_ICONS).flatMap(([slot, token]) => {
+      const parsed = parseIconToken(token, prefixes, UNBUNDLED)
+      if (!parsed || !icons.get(parsed[0])?.has(parsed[1])) return [`${slot}: ${token}`]
+      return []
+    })
+    expect(bad).toEqual([])
   })
 
   it('every EXTRA_BUNDLED_ICONS entry is a real simple-icons / devicon-plain icon', () => {

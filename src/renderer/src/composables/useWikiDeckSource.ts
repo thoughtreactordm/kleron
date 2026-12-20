@@ -17,7 +17,7 @@ const MAX_SHOWN = 8
 function docEntry(doc: WikiDoc): RecentEntry<WikiDoc> {
   return {
     key: doc.name,
-    icon: 'i-lucide-file-text',
+    icon: 'i-tabler-file-text',
     label: doc.title,
     ...(doc.title !== doc.name ? { detail: doc.name } : {}),
     stamp: doc.updated,
@@ -126,7 +126,7 @@ export function useWikiDeckSource(
   }
 
   const actions: ScopeDeckAction[] = [
-    { id: 'new-doc', label: 'New wiki doc', icon: 'i-lucide-file-plus', onSelect: create }
+    { id: 'new-doc', label: 'New wiki doc', icon: 'i-tabler-file-plus', onSelect: create }
   ]
 
   return { docs, groups, items, actions, open, create }

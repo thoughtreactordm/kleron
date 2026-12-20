@@ -40,12 +40,12 @@ export const SUBAGENT_STATUS_COLORS: Record<
 }
 
 export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
-  queued: 'i-lucide-clock',
-  running: 'i-lucide-loader-circle',
-  done: 'i-lucide-check',
-  failed: 'i-lucide-circle-x',
-  abandoned: 'i-lucide-bot',
-  untracked: 'i-lucide-bot'
+  queued: 'i-tabler-clock',
+  running: 'i-tabler-loader-2',
+  done: 'i-tabler-check',
+  failed: 'i-tabler-circle-x',
+  abandoned: 'i-tabler-robot',
+  untracked: 'i-tabler-robot'
 }
 
 /** Values parsed from the persisted tool-use input, used when the task lacks them. */

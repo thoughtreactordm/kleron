@@ -15,7 +15,7 @@
         class="mb-6"
         color="warning"
         variant="subtle"
-        icon="i-lucide-shield-alert"
+        icon="i-tabler-shield-exclamation"
         :title="
           secretsStatus.plaintextFallbackAllowed
             ? 'OS keyring unavailable — keys will be stored in plaintext'
@@ -64,19 +64,19 @@
           drill
           :drillable="(r) => r.drillable"
           :drill-icon="
-            (r) => (r.def?.linksTo ? 'i-lucide-arrow-up-right' : 'i-lucide-chevron-right')
+            (r) => (r.def?.linksTo ? 'i-tabler-arrow-up-right' : 'i-tabler-chevron-right')
           "
           :row-class="brandRowClass"
           :glow="glowId"
           :filterable="false"
-          :empty="{ icon: 'i-lucide-bot', title: 'No providers' }"
+          :empty="{ icon: 'i-tabler-robot', title: 'No providers' }"
           @open="(r) => openRow(r, open)"
         >
           <template #toolbar>
             <UButton
               v-if="hasCustomBrandPrefs"
               label="Reset order"
-              icon="i-lucide-rotate-ccw"
+              icon="i-tabler-rotate"
               variant="ghost"
               color="neutral"
               size="xs"
@@ -99,13 +99,13 @@
                 @dragend="brandDnd.endDrag"
               >
                 <UIcon
-                  name="i-lucide-grip-vertical"
+                  name="i-tabler-grip-vertical"
                   class="size-4"
                 />
               </span>
               <div class="flex flex-col @xl/providers:flex-row items-center">
                 <UButton
-                  icon="i-lucide-arrow-up"
+                  icon="i-tabler-arrow-up"
                   variant="ghost"
                   color="neutral"
                   size="2xs"
@@ -114,7 +114,7 @@
                   @click.stop="moveBrandUp(row.original.id)"
                 />
                 <UButton
-                  icon="i-lucide-arrow-down"
+                  icon="i-tabler-arrow-down"
                   variant="ghost"
                   color="neutral"
                   size="2xs"
@@ -131,7 +131,7 @@
             >
               <UTooltip text="Always pinned at the bottom">
                 <UIcon
-                  name="i-lucide-pin"
+                  name="i-tabler-pin"
                   class="size-3.5"
                 />
               </UTooltip>
@@ -140,7 +140,7 @@
 
           <template #glyph-cell="{ row }">
             <UIcon
-              :name="agentBrandIcon(row.original.id) ?? 'i-lucide-bot'"
+              :name="agentBrandIcon(row.original.id) ?? 'i-tabler-robot'"
               class="size-5 block"
               :class="
                 !row.original.visibleInPicker || row.original.status?.dot === 'off'
@@ -183,7 +183,7 @@
                 <UButton
                   v-if="row.original.status.action"
                   :label="row.original.status.action"
-                  icon="i-lucide-log-in"
+                  icon="i-tabler-login"
                   size="2xs"
                   color="warning"
                   variant="subtle"
@@ -203,7 +203,7 @@
               <UButton
                 v-if="row.original.status.action"
                 :label="row.original.status.action"
-                icon="i-lucide-log-in"
+                icon="i-tabler-login"
                 size="xs"
                 color="warning"
                 variant="subtle"
@@ -302,7 +302,7 @@
             </span>
             <UButton
               label="Clear recent models"
-              icon="i-lucide-trash-2"
+              icon="i-tabler-trash"
               variant="soft"
               color="neutral"
               size="xs"
@@ -342,7 +342,7 @@
            and rides higher than the section crumb beside it. -->
       <span class="flex items-center gap-2 min-w-0">
         <UIcon
-          :name="agentBrandIcon(openId ?? '') ?? 'i-lucide-bot'"
+          :name="agentBrandIcon(openId ?? '') ?? 'i-tabler-robot'"
           class="size-5 shrink-0 text-muted"
         />
         <span class="truncate">{{ openDef?.name }}</span>

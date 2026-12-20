@@ -155,7 +155,7 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
     broadcast(NOTIFICATIONS_IPC.toast, {
       ...toast,
       color: 'warning',
-      icon: 'i-lucide-shield-alert'
+      icon: 'i-tabler-shield-exclamation'
     })
   }
 }

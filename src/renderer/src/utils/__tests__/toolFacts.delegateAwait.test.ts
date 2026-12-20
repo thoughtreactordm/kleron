@@ -24,7 +24,7 @@ describe('delegate_await tool facts and result blocks', () => {
     }
     const facts = toolFacts(toolUse, result)
     expect(facts).toEqual([
-      { kind: 'badge', label: 'done', color: 'success', icon: 'i-lucide-check' },
+      { kind: 'badge', label: 'done', color: 'success', icon: 'i-tabler-check' },
       { kind: 'badge', label: 'claude-3-7-sonnet' },
       { kind: 'badge', label: '4s' },
       { kind: 'badge', label: '$0.04' }
@@ -48,7 +48,7 @@ describe('delegate_await tool facts and result blocks', () => {
       })
     }
     const facts = toolFacts(toolUse, result)
-    expect(facts).toEqual([{ kind: 'badge', label: 'failed', color: 'error', icon: 'i-lucide-x' }])
+    expect(facts).toEqual([{ kind: 'badge', label: 'failed', color: 'error', icon: 'i-tabler-x' }])
   })
 
   it('yields no delegate facts for non-JSON content', () => {

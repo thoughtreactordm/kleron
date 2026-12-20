@@ -109,7 +109,7 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
           title: payload.notice.title,
           description: payload.notice.description,
           color: payload.notice.color,
-          icon: 'i-lucide-unlink'
+          icon: 'i-tabler-unlink'
         })
       }
     })

@@ -5,7 +5,7 @@
       <UButtonGroup size="xs">
         <UTooltip text="Back">
           <UButton
-            icon="i-lucide-arrow-left"
+            icon="i-tabler-arrow-left"
             color="neutral"
             variant="ghost"
             :disabled="!canGoBack"
@@ -15,7 +15,7 @@
         </UTooltip>
         <UTooltip text="Forward">
           <UButton
-            icon="i-lucide-arrow-right"
+            icon="i-tabler-arrow-right"
             color="neutral"
             variant="ghost"
             :disabled="!canGoForward"
@@ -33,7 +33,7 @@
         >
           <UIcon
             v-if="i > 0"
-            name="i-lucide-chevron-right"
+            name="i-tabler-chevron-right"
             class="size-3 shrink-0 opacity-60"
           />
           <span :class="['truncate', i === breadcrumb.length - 1 ? 'text-muted' : '']">{{
@@ -45,7 +45,7 @@
       <!-- Search (B3 wires WikiSearchPopover into this trigger) -->
       <UTooltip text="Search wiki">
         <UButton
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -57,7 +57,7 @@
       <!-- Frontmatter metadata toggle (left-rail key/value aside) -->
       <UTooltip text="Toggle metadata">
         <UButton
-          icon="i-lucide-info"
+          icon="i-tabler-info-circle"
           size="xs"
           :color="metaVisible ? 'primary' : 'neutral'"
           variant="ghost"
@@ -69,7 +69,7 @@
       <!-- TOC toggle (B2 read-view table of contents) -->
       <UTooltip text="Toggle table of contents">
         <UButton
-          icon="i-lucide-list"
+          icon="i-tabler-list"
           size="xs"
           :color="tocVisible ? 'primary' : 'neutral'"
           variant="ghost"
@@ -81,7 +81,7 @@
       <!-- Open in EditorPanel, when the doc exists on disk -->
       <UTooltip text="Open in Editor">
         <UButton
-          icon="i-lucide-external-link"
+          icon="i-tabler-external-link"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -98,7 +98,7 @@
         :kbds="['meta', 's']"
       >
         <UButton
-          icon="i-lucide-save"
+          icon="i-tabler-device-floppy"
           size="xs"
           :color="isDirty ? 'primary' : 'neutral'"
           variant="ghost"
@@ -111,7 +111,7 @@
       <!-- Read ⇄ Edit toggle -->
       <UTooltip :text="mode === 'read' ? 'Edit' : 'Read'">
         <UButton
-          :icon="mode === 'read' ? 'i-lucide-pencil' : 'i-lucide-book-open'"
+          :icon="mode === 'read' ? 'i-tabler-pencil' : 'i-tabler-book'"
           size="xs"
           :color="mode === 'edit' ? 'primary' : 'neutral'"
           variant="ghost"

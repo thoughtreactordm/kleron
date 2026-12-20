@@ -13,7 +13,7 @@
       <div class="flex w-full items-center gap-2">
         <UButton
           label="Start the squad"
-          icon="i-lucide-play"
+          icon="i-tabler-player-play"
           :loading="starting"
           :disabled="!draft.loaded.value || !draft.familiars.value.length"
           @click="start"

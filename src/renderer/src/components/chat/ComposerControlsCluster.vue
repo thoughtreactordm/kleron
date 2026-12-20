@@ -28,7 +28,7 @@
         ]"
       >
         <UIcon
-          name="i-lucide-bomb"
+          name="i-tabler-bomb"
           class="size-3.5 transition-colors"
           :class="composerFafo ? 'text-error' : 'text-muted'"
         />

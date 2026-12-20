@@ -11,14 +11,14 @@ import type { OpenIntent } from '@renderer/utils/auxOpen'
 const MAX_PER_GROUP = 5
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
-  html: 'i-lucide-code-xml',
-  svg: 'i-lucide-image',
-  markdown: 'i-lucide-file-text',
-  mermaid: 'i-lucide-workflow'
+  html: 'i-tabler-code',
+  svg: 'i-tabler-photo',
+  markdown: 'i-tabler-file-text',
+  mermaid: 'i-tabler-sitemap'
 }
 
 function typeIcon(type: ArtifactType): string {
-  return TYPE_ICONS[type] ?? 'i-lucide-shapes'
+  return TYPE_ICONS[type] ?? 'i-tabler-category'
 }
 
 function entry(artifact: ArtifactMeta, stamp: string): RecentEntry<ArtifactMeta> {

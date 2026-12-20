@@ -40,8 +40,8 @@
           >
             <UButton
               label="Move to"
-              icon="i-lucide-arrow-right-left"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-arrows-left-right"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -57,8 +57,8 @@
           >
             <UButton
               label="Priority"
-              icon="i-lucide-flag"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-flag"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -75,8 +75,8 @@
           >
             <UButton
               label="Workstream"
-              icon="i-lucide-layers"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-stack-2"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -99,7 +99,7 @@
 
           <UButton
             label="Delete"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="soft"
             color="error"
@@ -110,7 +110,7 @@
 
           <IconButton
             label="Clear selection"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -190,7 +190,7 @@ const workstreamItems = computed<WorkstreamMenuItem[][]>(() => {
   const clearGroup: WorkstreamMenuItem[] = [
     {
       label: 'None',
-      icon: 'i-lucide-circle-dashed',
+      icon: 'i-tabler-circle-dashed',
       onSelect: () => void updateSelected({ workstream: '' }, `Couldn't clear workstream`)
     }
   ]

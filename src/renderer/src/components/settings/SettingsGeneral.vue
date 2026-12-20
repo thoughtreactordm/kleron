@@ -17,7 +17,7 @@
             color="primary"
             size="sm"
             class="px-0"
-            icon="i-lucide-sliders-horizontal"
+            icon="i-tabler-adjustments-horizontal"
             :label="`${customizedCount} ${customizedCount === 1 ? 'setting' : 'settings'} customized`"
             @click="settingsNavigation.requestQuery(CUSTOMIZED_QUERY)"
           />
@@ -64,7 +64,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          icon="i-lucide-zap"
+          icon="i-tabler-bolt"
           label="Re-run wizard"
           @click="rerunOnboarding"
         />
@@ -79,7 +79,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          icon="i-lucide-map"
+          icon="i-tabler-map"
           label="Replay tour"
           :disabled="!appStore.currentProject"
           @click="replayTour"
@@ -97,7 +97,7 @@
             size="xs"
             variant="subtle"
             color="neutral"
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             :loading="capStore.isDetecting"
             label="Re-detect"
             @click="capStore.refresh()"
@@ -172,7 +172,7 @@
               size="xs"
               variant="subtle"
               color="neutral"
-              icon="i-lucide-folder-open"
+              icon="i-tabler-folder-open"
               label="Browse"
               @click="pickLocalKleronRepo"
             />
@@ -181,7 +181,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Clear local Kleron repository path"
               @click="bugReportLocalRepoPath = ''"
             />

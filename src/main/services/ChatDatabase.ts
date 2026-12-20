@@ -12,6 +12,7 @@ import {
   CHAT_SPIN_OFF_ELEMENT_KINDS
 } from '../../shared/chatDb'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
+import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
 import type {
   ChatGroup,
   ChatGroupIconKind,
@@ -604,8 +605,8 @@ interface ChatGroupRow {
 }
 
 const VALID_GROUP_COLORS = new Set<string>(CHAT_GROUP_COLORS)
-const DEFAULT_GROUP_ICON_KIND: ChatGroupIconKind = 'lucide'
-const DEFAULT_GROUP_ICON_VALUE = 'i-lucide-folder'
+const DEFAULT_GROUP_ICON_KIND: ChatGroupIconKind = 'tabler'
+const DEFAULT_GROUP_ICON_VALUE = 'i-tabler-folder'
 
 function validateGroupName(name: string): string {
   const trimmed = name.trim()
@@ -615,7 +616,7 @@ function validateGroupName(name: string): string {
 
 function validateGroupIconKind(kind: ChatGroupIconKind | undefined): ChatGroupIconKind {
   if (kind === undefined) return DEFAULT_GROUP_ICON_KIND
-  if (kind !== 'lucide' && kind !== 'emoji') {
+  if (kind !== 'tabler' && kind !== 'emoji') {
     throw new Error(`Invalid chat group iconKind: ${String(kind)}`)
   }
   return kind
@@ -629,12 +630,22 @@ function validateGroupColor(color: string | null | undefined): string | null {
   return color
 }
 
+function normalizeGroupIconValue(
+  iconKind: ChatGroupIconKind,
+  iconValue: string | undefined
+): string {
+  const trimmed = iconValue?.trim()
+  if (!trimmed) return DEFAULT_GROUP_ICON_VALUE
+  return iconKind === 'emoji' ? trimmed : remapLegacyLucideIcon(trimmed, DEFAULT_GROUP_ICON_VALUE)
+}
+
 function rowToChatGroup(row: ChatGroupRow): ChatGroup {
+  const iconKind: ChatGroupIconKind = row.icon_kind === 'emoji' ? 'emoji' : 'tabler'
   return {
     id: row.id,
     name: row.name,
-    iconKind: row.icon_kind === 'emoji' ? 'emoji' : 'lucide',
-    iconValue: row.icon_value,
+    iconKind,
+    iconValue: normalizeGroupIconValue(iconKind, row.icon_value),
     color: row.color ?? null,
     sortOrder: row.sort_order,
     collapsed: row.collapsed === 1,
@@ -685,7 +696,7 @@ export function createGroup(projectPath: string, input: CreateChatGroupInput): C
   const db = getChatDatabase(projectPath)
   const name = validateGroupName(input.name)
   const iconKind = validateGroupIconKind(input.iconKind)
-  const iconValue = input.iconValue?.trim() || DEFAULT_GROUP_ICON_VALUE
+  const iconValue = normalizeGroupIconValue(iconKind, input.iconValue)
   const color = validateGroupColor(input.color)
   const now = Date.now()
   const id = crypto.randomUUID()
@@ -740,13 +751,15 @@ export function updateGroup(
     sets.push('name = @name')
     params.name = validateGroupName(input.name)
   }
+  const effectiveKind =
+    input.iconKind !== undefined ? validateGroupIconKind(input.iconKind) : existing.iconKind
   if (input.iconKind !== undefined) {
     sets.push('icon_kind = @iconKind')
-    params.iconKind = validateGroupIconKind(input.iconKind)
+    params.iconKind = effectiveKind
   }
   if (input.iconValue !== undefined) {
     sets.push('icon_value = @iconValue')
-    params.iconValue = input.iconValue.trim() || DEFAULT_GROUP_ICON_VALUE
+    params.iconValue = normalizeGroupIconValue(effectiveKind, input.iconValue)
   }
   if (input.color !== undefined) {
     sets.push('color = @color')

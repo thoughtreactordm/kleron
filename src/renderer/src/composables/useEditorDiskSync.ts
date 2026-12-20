@@ -44,7 +44,7 @@ export function useEditorDiskSync(): void {
       description:
         'This file has unsaved changes, so it was not reloaded. Saving will overwrite the version on disk.',
       color: 'warning',
-      icon: 'i-lucide-triangle-alert',
+      icon: 'i-tabler-alert-triangle',
       duration: 0,
       actions: [
         {

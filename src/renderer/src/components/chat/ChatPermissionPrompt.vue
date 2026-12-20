@@ -28,7 +28,7 @@
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-circle-help"
+            name="i-tabler-help-circle"
             class="size-4 shrink-0 text-primary"
           />
           <span class="type-item-title text-highlighted">The agent needs your input</span>
@@ -131,7 +131,7 @@
           <div class="flex items-center gap-2 pt-0.5">
             <UButton
               v-if="isMultiStep(req) && stepFor(req.requestId) > 0"
-              icon="i-lucide-arrow-left"
+              icon="i-tabler-arrow-left"
               label="Back"
               size="sm"
               color="neutral"
@@ -140,7 +140,7 @@
             />
             <div class="flex-1" />
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               label="Skip"
               size="sm"
               color="neutral"
@@ -149,7 +149,7 @@
             />
             <UButton
               v-if="isMultiStep(req) && !isLastStep(req)"
-              icon="i-lucide-arrow-right"
+              icon="i-tabler-arrow-right"
               label="Next"
               size="sm"
               color="primary"
@@ -159,7 +159,7 @@
             />
             <UButton
               v-else
-              icon="i-lucide-check"
+              icon="i-tabler-check"
               label="Submit"
               size="sm"
               color="primary"
@@ -179,7 +179,7 @@
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-shield-x"
+            name="i-tabler-shield-x"
             class="size-4 shrink-0 text-error"
           />
           <span class="type-item-title text-highlighted"
@@ -213,7 +213,7 @@
           >{{ inputPreview(req) }}</pre>
         <div class="flex gap-2 border-t border-default px-3 py-2">
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Dismiss"
             size="sm"
             color="neutral"
@@ -230,7 +230,7 @@
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-shield-alert"
+            name="i-tabler-shield-exclamation"
             class="size-4 shrink-0 text-warning"
           />
           <span class="type-item-title text-highlighted"
@@ -266,7 +266,7 @@
           <UButton
             v-for="opt in optionActions(req)!.options"
             :key="opt.optionId"
-            :icon="opt.kind === 'allow_once' ? 'i-lucide-check' : 'i-lucide-x'"
+            :icon="opt.kind === 'allow_once' ? 'i-tabler-check' : 'i-tabler-x'"
             :label="opt.name"
             size="sm"
             :color="opt.kind === 'allow_once' ? 'primary' : 'neutral'"
@@ -275,7 +275,7 @@
           />
           <UButton
             v-if="optionActions(req)!.cancel"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Cancel"
             size="sm"
             color="neutral"
@@ -288,7 +288,7 @@
           class="flex gap-2 border-t border-default px-3 py-2"
         >
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow"
             size="sm"
             color="primary"
@@ -299,7 +299,7 @@
             text="Allow this and switch the thread to Auto — future tools run without prompting."
           >
             <UButton
-              icon="i-lucide-check-check"
+              icon="i-tabler-checks"
               label="Always allow"
               size="sm"
               color="primary"
@@ -308,7 +308,7 @@
             />
           </UTooltip>
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Deny"
             size="sm"
             color="neutral"

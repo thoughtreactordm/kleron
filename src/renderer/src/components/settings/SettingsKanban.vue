@@ -142,7 +142,7 @@
                     v-for="preset in CARD_PROPERTY_PRESET_ITEMS"
                     :key="preset.value"
                     :label="preset.label"
-                    :icon="activeCardPreset === preset.value ? 'i-lucide-check' : undefined"
+                    :icon="activeCardPreset === preset.value ? 'i-tabler-check' : undefined"
                     :variant="activeCardPreset === preset.value ? 'soft' : 'outline'"
                     :color="activeCardPreset === preset.value ? 'primary' : 'neutral'"
                     :disabled="!kanbanEnabled"
@@ -263,7 +263,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-sparkles"
+              icon="i-tabler-sparkles"
               label="Use auto"
               :disabled="!workstreamsEnabled"
               @click="workstreamsTypeInitial = ''"
@@ -374,7 +374,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.jira"
               :disabled="!trackersEnabled"
@@ -387,7 +387,7 @@
             :class="testResults.jira.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.jira.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.jira.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.jira) }}</span>
@@ -458,7 +458,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.github"
               :disabled="!trackersEnabled"
@@ -471,7 +471,7 @@
             :class="testResults.github.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.github.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.github.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.github) }}</span>
@@ -500,7 +500,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.linear"
               :disabled="!trackersEnabled"
@@ -513,7 +513,7 @@
             :class="testResults.linear.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.linear.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.linear.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.linear) }}</span>

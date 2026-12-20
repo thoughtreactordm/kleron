@@ -60,7 +60,7 @@ export function useWorktreeActions(): WorktreeActions {
           title: 'No dev script found',
           description: 'package.json does not contain a "dev" script.',
           color: 'warning',
-          icon: 'i-lucide-alert-triangle'
+          icon: 'i-tabler-alert-triangle'
         })
         return
       }
@@ -97,7 +97,7 @@ export function useWorktreeActions(): WorktreeActions {
           title: 'No changes',
           description: 'This worktree has no file changes to review.',
           color: 'neutral',
-          icon: 'i-lucide-info'
+          icon: 'i-tabler-info-circle'
         })
         return
       }
@@ -153,7 +153,7 @@ export function useWorktreeActions(): WorktreeActions {
         toast.add({
           title: 'Worktree merged and cleaned up',
           color: 'success',
-          icon: 'i-lucide-check'
+          icon: 'i-tabler-check'
         })
       } else if (result.success && !result.merged) {
         // No changes — auto-clean the worktree.
@@ -163,7 +163,7 @@ export function useWorktreeActions(): WorktreeActions {
           title: 'No changes to merge',
           description: result.error || 'Worktree cleaned up automatically.',
           color: 'neutral',
-          icon: 'i-lucide-info'
+          icon: 'i-tabler-info-circle'
         })
       } else {
         toast.add({
@@ -171,7 +171,7 @@ export function useWorktreeActions(): WorktreeActions {
           description:
             result.error || 'Resolve conflicts manually in the terminal, then merge again.',
           color: 'warning',
-          icon: 'i-lucide-alert-triangle',
+          icon: 'i-tabler-alert-triangle',
           actions: [
             {
               label: 'Open Terminal',
@@ -213,7 +213,7 @@ export function useWorktreeActions(): WorktreeActions {
         await window.api.worktreeDiscard(wt.path, wt.branch)
         worktreesStore.remove(wt.id)
         gitStore.refresh()
-        toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
+        toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-tabler-trash' })
       } catch (err) {
         worktreesStore.updateStatus(wt.id, previousStatus)
         notifyError({

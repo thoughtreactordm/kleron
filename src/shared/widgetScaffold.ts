@@ -275,7 +275,7 @@ export function scaffoldV3WidgetTemplate(input: V3WidgetTemplateInput): V3Widget
   const manifest = scaffoldManifest({
     folder,
     name: input.name,
-    icon: input.icon ?? 'i-lucide-sparkles',
+    icon: input.icon ?? 'i-tabler-sparkles',
     permissions: input.permissions ?? {},
     commands: input.commands,
     backend

@@ -490,7 +490,7 @@ export function useKickoff() {
         title: 'Worktree creation failed',
         description: `${msg} — agent will run in project root.`,
         color: 'warning',
-        icon: 'i-lucide-alert-triangle'
+        icon: 'i-tabler-alert-triangle'
       })
       return cwd
     }
@@ -745,7 +745,7 @@ export function useKickoff() {
           title: 'Worktree creation failed',
           description: `${msg} — agent will run in project root.`,
           color: 'warning',
-          icon: 'i-lucide-alert-triangle'
+          icon: 'i-tabler-alert-triangle'
         })
       }
     }
@@ -851,7 +851,7 @@ export function useKickoff() {
         title: 'No project open',
         description: 'Open a project folder first to run agents.',
         color: 'warning',
-        icon: 'i-lucide-folder-open'
+        icon: 'i-tabler-folder-open'
       })
       return { status: 'no-project' }
     }
@@ -1006,7 +1006,7 @@ export function useKickoff() {
         title: 'No project open',
         description: 'Open a project folder first to refine a workstream in chat.',
         color: 'warning',
-        icon: 'i-lucide-folder-open'
+        icon: 'i-tabler-folder-open'
       })
       return { status: 'no-project' }
     }
@@ -1016,7 +1016,7 @@ export function useKickoff() {
         title: 'Chat is unavailable',
         description: 'Chat is not available in the current workspace configuration.',
         color: 'warning',
-        icon: 'i-lucide-message-square-off'
+        icon: 'i-tabler-message-2-off'
       })
       return { status: 'chat-unavailable' }
     }
@@ -1027,7 +1027,7 @@ export function useKickoff() {
         title: 'No agent configured',
         description: 'Configure or select an agent in Settings to refine workstreams in chat.',
         color: 'warning',
-        icon: 'i-lucide-bot',
+        icon: 'i-tabler-robot',
         actions: [
           {
             label: 'Open settings',

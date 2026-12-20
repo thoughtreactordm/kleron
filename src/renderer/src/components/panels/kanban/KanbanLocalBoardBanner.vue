@@ -4,7 +4,7 @@
     color="neutral"
     variant="subtle"
     orientation="horizontal"
-    icon="i-lucide-eye-off"
+    icon="i-tabler-eye-off"
     title="Keep this board local?"
     :description="bannerDescription"
     :actions="[
@@ -83,7 +83,7 @@ async function openModal(): Promise<void> {
       title: 'Not a git repository',
       description: 'Local board excludes only apply inside a git repository.',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }

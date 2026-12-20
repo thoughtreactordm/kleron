@@ -4,7 +4,7 @@
       <span class="type-section-label text-muted">Random Pokemon</span>
       <UTooltip text="Close">
         <UButton
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -21,7 +21,7 @@
       class="flex h-32 items-center justify-center"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-8 animate-spin text-muted"
       />
     </div>

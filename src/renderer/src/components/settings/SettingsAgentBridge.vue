@@ -50,7 +50,7 @@
             <UInputTags
               v-model="alwaysAllow"
               placeholder="kleron_tool_name"
-              icon="i-lucide-shield-check"
+              icon="i-tabler-shield-check"
               add-on-blur
               class="w-full"
             />
@@ -58,7 +58,7 @@
               <UButton
                 variant="ghost"
                 size="xs"
-                icon="i-lucide-shield-off"
+                icon="i-tabler-shield-off"
                 :disabled="alwaysAllow.length === 0"
                 @click="alwaysAllow = []"
               >

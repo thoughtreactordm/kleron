@@ -22,7 +22,7 @@
         variant="link"
         color="neutral"
         size="xs"
-        trailing-icon="i-lucide-external-link"
+        trailing-icon="i-tabler-external-link"
         class="min-w-0 flex-1 justify-start truncate px-0 font-mono"
         :label="workstream.ticket.url"
         :title="workstream.ticket.url"
@@ -32,7 +32,7 @@
         size="xs"
         variant="ghost"
         color="error"
-        icon="i-lucide-unlink"
+        icon="i-tabler-unlink"
         label="Unbind"
         class="shrink-0"
         @click="unbindConfirmOpen = true"
@@ -50,7 +50,7 @@
           <div class="flex items-center gap-1.5">
             <span class="flex items-center gap-1 text-left">
               <UIcon
-                :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :name="isOpen ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
                 class="size-3.5 text-muted shrink-0"
               />
               <span class="type-section-label text-muted">Ticket</span>
@@ -69,7 +69,7 @@
               variant="link"
               color="primary"
               size="xs"
-              trailing-icon="i-lucide-external-link"
+              trailing-icon="i-tabler-external-link"
               :label="workstream.ticket.key"
               class="px-0 font-mono font-medium shrink-0"
               @click.stop="void openExternal(workstream.ticket.url)"
@@ -82,7 +82,7 @@
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                icon="i-lucide-refresh-cw"
+                icon="i-tabler-refresh"
                 aria-label="Refresh ticket"
                 :loading="refreshing"
                 @click.stop="void handleManualRefresh()"
@@ -97,7 +97,7 @@
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                icon="i-lucide-ellipsis-vertical"
+                icon="i-tabler-dots-vertical"
                 aria-label="Ticket actions"
                 @click.stop
               />
@@ -119,7 +119,7 @@
               size="xs"
               variant="subtle"
               color="warning"
-              icon="i-lucide-git-compare-arrows"
+              icon="i-tabler-git-compare"
               label="Ticket updated"
               data-testid="ticket-drift-pill"
               @click.stop="kanban.openDriftModal(workstream.tag)"
@@ -131,7 +131,7 @@
               :title="`Assignee: ${ticket.assignee}`"
             >
               <UIcon
-                name="i-lucide-user"
+                name="i-tabler-user"
                 class="size-3 shrink-0"
               />
               <span class="truncate">{{ ticket.assignee }}</span>
@@ -143,7 +143,7 @@
               :title="lastFetchedIso"
             >
               <UIcon
-                name="i-lucide-clock"
+                name="i-tabler-clock"
                 class="size-3 shrink-0"
               />
               <span>{{ lastFetchedLabel }}</span>
@@ -163,7 +163,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-refresh-cw"
+              icon="i-tabler-refresh"
               label="Fetch now"
               :loading="refreshing"
               @click="void handleManualRefresh()"
@@ -265,7 +265,7 @@
                     size="xs"
                     variant="subtle"
                     color="success"
-                    icon="i-lucide-check"
+                    icon="i-tabler-check"
                     :label="linkedCardFor(subtask)!.workstreamId || 'Linked'"
                     class="shrink-0 font-mono"
                     data-testid="subtask-linked-chip"
@@ -278,7 +278,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-plus"
+                    icon="i-tabler-plus"
                     label="Card"
                     class="shrink-0"
                     :loading="Boolean(promotingKeys[subtask.key])"
@@ -316,7 +316,7 @@
           />
           <UButton
             color="error"
-            icon="i-lucide-unlink"
+            icon="i-tabler-unlink"
             label="Unbind"
             :loading="unbinding"
             @click="void confirmUnbind()"
@@ -393,7 +393,7 @@ const menuItems = computed(() => [
   [
     {
       label: 'Open in browser',
-      icon: 'i-lucide-external-link',
+      icon: 'i-tabler-external-link',
       onSelect: () => {
         if (props.workstream.ticket?.url) void openExternal(props.workstream.ticket.url)
       }
@@ -402,7 +402,7 @@ const menuItems = computed(() => [
       ? [
           {
             label: 'Review ticket changes',
-            icon: 'i-lucide-git-compare-arrows',
+            icon: 'i-tabler-git-compare',
             onSelect: () => kanban.openDriftModal(props.workstream.tag)
           }
         ]
@@ -411,7 +411,7 @@ const menuItems = computed(() => [
   [
     {
       label: 'Unbind ticket',
-      icon: 'i-lucide-unlink',
+      icon: 'i-tabler-unlink',
       color: 'error' as const,
       onSelect: () => {
         unbindConfirmOpen.value = true
@@ -451,7 +451,7 @@ async function handleManualRefresh(): Promise<void> {
       toast.add({
         title: `${props.workstream.ticket?.key ?? props.workstream.tag} updated`,
         description: 'External ticket changes are ready to review.',
-        icon: 'i-lucide-git-compare-arrows',
+        icon: 'i-tabler-git-compare',
         color: 'warning',
         actions: [
           {
@@ -464,7 +464,7 @@ async function handleManualRefresh(): Promise<void> {
       toast.add({
         title: 'Ticket is up to date',
         description: props.workstream.ticket?.key,
-        icon: 'i-lucide-check',
+        icon: 'i-tabler-check',
         color: 'success'
       })
     }
@@ -489,7 +489,7 @@ async function promoteSubtask(subtask: NormalizedSubtask): Promise<void> {
     toast.add({
       title: `Created ${created.workstreamId ?? 'card'}`,
       description: created.title,
-      icon: 'i-lucide-plus',
+      icon: 'i-tabler-plus',
       color: 'success',
       actions: [
         {
@@ -516,7 +516,7 @@ async function confirmUnbind(): Promise<void> {
     toast.add({
       title: 'Ticket unbound',
       description: `Unbound external ticket from ${props.workstream.name}.`,
-      icon: 'i-lucide-unlink',
+      icon: 'i-tabler-unlink',
       color: 'neutral'
     })
   } catch (error) {

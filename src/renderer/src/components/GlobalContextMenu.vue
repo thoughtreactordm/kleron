@@ -157,7 +157,7 @@ function spellingItems(snap: Snapshot): DropdownMenuItem[] {
     ...(suggestions.length ? suggestions : [{ label: 'No suggestions', disabled: true }]),
     {
       label: 'Add to Dictionary',
-      icon: 'i-lucide-book-plus',
+      icon: 'i-tabler-bookmark-plus',
       onSelect: () => run(snap, () => window.api.contextMenuAddToDictionary(word))
     }
   ]
@@ -173,21 +173,21 @@ const items = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Cut',
-        icon: 'i-lucide-scissors',
+        icon: 'i-tabler-scissors',
         kbds: ['meta', 'x'],
         disabled: !params.canCut,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('cut'))
       },
       {
         label: 'Copy',
-        icon: 'i-lucide-copy',
+        icon: 'i-tabler-copy',
         kbds: ['meta', 'c'],
         disabled: !params.canCopy,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('copy'))
       },
       {
         label: 'Paste',
-        icon: 'i-lucide-clipboard-paste',
+        icon: 'i-tabler-clipboard-text',
         kbds: ['meta', 'v'],
         disabled: !params.canPaste,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('paste'))
@@ -196,7 +196,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Select All',
-        icon: 'i-lucide-text-select',
+        icon: 'i-tabler-select',
         kbds: ['meta', 'a'],
         onSelect: () => selectAll(snap)
       }

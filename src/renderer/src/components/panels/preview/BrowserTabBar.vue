@@ -46,7 +46,7 @@
             />
             <UIcon
               v-else
-              name="i-lucide-globe"
+              name="i-tabler-world"
               class="size-3.5 shrink-0 opacity-70"
             />
             <span class="truncate">{{ tabOf(item.value)?.title || 'New Tab' }}</span>
@@ -55,7 +55,7 @@
               text="Hibernated to save memory — click to restore"
             >
               <UIcon
-                name="i-lucide-moon"
+                name="i-tabler-moon"
                 class="size-3 shrink-0 text-muted"
               />
             </UTooltip>
@@ -70,7 +70,7 @@
 
     <UTooltip text="New Tab">
       <UButton
-        icon="i-lucide-plus"
+        icon="i-tabler-plus"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -138,14 +138,14 @@ function contextMenuItems(tabId: string): ContextMenuItem[][] {
   const items: ContextMenuItem[] = [
     {
       label: 'Close Tab',
-      icon: 'i-lucide-x',
+      icon: 'i-tabler-x',
       onSelect: () => emit('close', tabId)
     }
   ]
   if (props.tabs.length > 1) {
     items.push({
       label: 'Close Other Tabs',
-      icon: 'i-lucide-copy-x',
+      icon: 'i-tabler-copy-x',
       onSelect: () => emit('closeOthers', tabId)
     })
   }
@@ -153,14 +153,14 @@ function contextMenuItems(tabId: string): ContextMenuItem[][] {
   if (idx > 0) {
     moveItems.push({
       label: 'Move Left',
-      icon: 'i-lucide-arrow-left',
+      icon: 'i-tabler-arrow-left',
       onSelect: () => emit('reorder', tabId, idx - 1)
     })
   }
   if (idx !== -1 && idx < props.tabs.length - 1) {
     moveItems.push({
       label: 'Move Right',
-      icon: 'i-lucide-arrow-right',
+      icon: 'i-tabler-arrow-right',
       onSelect: () => emit('reorder', tabId, idx + 1)
     })
   }

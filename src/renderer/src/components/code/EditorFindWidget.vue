@@ -14,7 +14,7 @@
           size="xs"
           color="neutral"
           variant="ghost"
-          :icon="showReplace ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="showReplace ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           :aria-expanded="showReplace"
           aria-label="Toggle replace"
           @click="toggleReplace"
@@ -72,7 +72,7 @@
               <UButton
                 color="neutral"
                 variant="outline"
-                icon="i-lucide-chevron-up"
+                icon="i-tabler-chevron-up"
                 aria-label="Previous match"
                 :disabled="!hasMatches"
                 @click="findRelative(-1)"
@@ -82,7 +82,7 @@
               <UButton
                 color="neutral"
                 variant="outline"
-                icon="i-lucide-chevron-down"
+                icon="i-tabler-chevron-down"
                 aria-label="Next match"
                 :disabled="!hasMatches"
                 @click="findRelative(1)"
@@ -95,7 +95,7 @@
               size="xs"
               color="neutral"
               variant="ghost"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Close find"
               @click="close"
             />
@@ -124,7 +124,7 @@
               <UButton
                 color="neutral"
                 variant="outline"
-                icon="i-lucide-replace"
+                icon="i-tabler-replace"
                 aria-label="Replace"
                 :disabled="!hasMatches"
                 @click="runReplace"
@@ -134,7 +134,7 @@
               <UButton
                 color="neutral"
                 variant="outline"
-                icon="i-lucide-replace-all"
+                icon="i-tabler-replace"
                 aria-label="Replace all"
                 :disabled="!hasMatches"
                 @click="runReplaceAll"
@@ -181,9 +181,9 @@ const props = defineProps<{
 type ToggleKey = 'caseSensitive' | 'wholeWord' | 'regexp'
 
 const TOGGLES: { key: ToggleKey; icon: string; label: string }[] = [
-  { key: 'caseSensitive', icon: 'i-lucide-case-sensitive', label: 'Match case' },
-  { key: 'wholeWord', icon: 'i-lucide-whole-word', label: 'Match whole word' },
-  { key: 'regexp', icon: 'i-lucide-regex', label: 'Use regular expression' }
+  { key: 'caseSensitive', icon: 'i-tabler-letter-case', label: 'Match case' },
+  { key: 'wholeWord', icon: 'i-tabler-abc', label: 'Match whole word' },
+  { key: 'regexp', icon: 'i-tabler-regex', label: 'Use regular expression' }
 ]
 
 const isOpen = ref(false)

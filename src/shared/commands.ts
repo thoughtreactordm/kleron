@@ -127,39 +127,39 @@ const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
 }
 
 const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
-  'file:open': 'i-lucide-folder-open',
-  'file:save': 'i-lucide-download',
-  'file:close': 'i-lucide-circle-x',
-  'edit:undo': 'i-lucide-undo-2',
-  'edit:redo': 'i-lucide-redo-2',
-  'edit:cut': 'i-lucide-scissors',
-  'edit:copy': 'i-lucide-copy',
-  'edit:paste': 'i-lucide-clipboard-paste',
-  'edit:find': 'i-lucide-search',
-  'edit:replace': 'i-lucide-replace',
-  'view:explorer': 'i-lucide-folder-tree',
-  'view:agents': 'i-lucide-bot',
-  'view:terminal': 'i-lucide-terminal',
-  'view:prose': 'i-lucide-feather',
-  'view:git': 'i-lucide-git-branch',
-  'view:history': 'i-lucide-git-graph',
-  'view:editor': 'i-lucide-code',
-  'view:preview': 'i-lucide-monitor',
-  'view:insights': 'i-lucide-zap',
-  'view:wellbeing': 'i-lucide-heart-pulse',
-  'view:settings': 'i-lucide-settings',
-  'view:zoomIn': 'i-lucide-zoom-in',
-  'view:zoomOut': 'i-lucide-zoom-out',
-  'view:zoomReset': 'i-lucide-scan-search',
-  'go:file': 'i-lucide-search',
-  'go:definition': 'i-lucide-square-arrow-out-up-right',
-  'go:references': 'i-lucide-list-tree',
-  'go:symbol': 'i-lucide-braces',
-  'go:line': 'i-lucide-corner-down-right',
-  'agent:newChat': 'i-lucide-message-square-plus',
-  'help:about': 'i-lucide-info',
-  'file:saveWorkspaceAs': 'i-lucide-save',
-  'file:openWorkspace': 'i-lucide-columns-2'
+  'file:open': 'i-tabler-folder-open',
+  'file:save': 'i-tabler-download',
+  'file:close': 'i-tabler-circle-x',
+  'edit:undo': 'i-tabler-arrow-back-up',
+  'edit:redo': 'i-tabler-arrow-forward-up',
+  'edit:cut': 'i-tabler-scissors',
+  'edit:copy': 'i-tabler-copy',
+  'edit:paste': 'i-tabler-clipboard-text',
+  'edit:find': 'i-tabler-search',
+  'edit:replace': 'i-tabler-replace',
+  'view:explorer': 'i-tabler-binary-tree',
+  'view:agents': 'i-tabler-robot',
+  'view:terminal': 'i-tabler-terminal-2',
+  'view:prose': 'i-tabler-feather',
+  'view:git': 'i-tabler-git-branch',
+  'view:history': 'i-tabler-git-fork',
+  'view:editor': 'i-tabler-code',
+  'view:preview': 'i-tabler-device-desktop',
+  'view:insights': 'i-tabler-bolt',
+  'view:wellbeing': 'i-tabler-heartbeat',
+  'view:settings': 'i-tabler-settings',
+  'view:zoomIn': 'i-tabler-zoom-in',
+  'view:zoomOut': 'i-tabler-zoom-out',
+  'view:zoomReset': 'i-tabler-zoom-scan',
+  'go:file': 'i-tabler-search',
+  'go:definition': 'i-tabler-external-link',
+  'go:references': 'i-tabler-list-tree',
+  'go:symbol': 'i-tabler-braces',
+  'go:line': 'i-tabler-corner-down-right',
+  'agent:newChat': 'i-tabler-message-2-plus',
+  'help:about': 'i-tabler-info-circle',
+  'file:saveWorkspaceAs': 'i-tabler-device-floppy',
+  'file:openWorkspace': 'i-tabler-columns-2'
 }
 
 // ---------------------------------------------------------------------------
@@ -292,7 +292,7 @@ const PANEL_PICKER_SEEDS: CommandSeed[] = [
     id: 'panel:add-to-group',
     label: 'Panels: Add Panel to Group…',
     category: 'Panels',
-    icon: 'i-lucide-square-plus'
+    icon: 'i-tabler-square-plus'
   }
 ]
 
@@ -301,11 +301,11 @@ const PANEL_PICKER_SEEDS: CommandSeed[] = [
 // ---------------------------------------------------------------------------
 
 const PRESET_ICONS: Record<string, string> = {
-  Orchestration: 'i-lucide-network',
-  Minimal: 'i-lucide-minimize-2',
-  Writing: 'i-lucide-pen-line',
-  Designer: 'i-lucide-palette',
-  Agentic: 'i-lucide-bot'
+  Orchestration: 'i-tabler-network',
+  Minimal: 'i-tabler-arrows-minimize',
+  Writing: 'i-tabler-pencil',
+  Designer: 'i-tabler-palette',
+  Agentic: 'i-tabler-robot'
 }
 
 const PRESET_SEEDS: CommandSeed[] = [
@@ -326,7 +326,7 @@ const MODE_SEEDS: CommandSeed[] = [
     id: 'layout:toggle-mode',
     label: 'Toggle Editor Mode',
     category: 'Layout',
-    icon: 'i-lucide-layout-panel-left'
+    icon: 'i-tabler-layout-sidebar'
   }
 ]
 
@@ -339,19 +339,19 @@ const CONTEXT_SEEDS: CommandSeed[] = [
     id: 'context:clear-all',
     label: 'Clear All Context Cards',
     category: 'Context',
-    icon: 'i-lucide-trash-2'
+    icon: 'i-tabler-trash'
   },
   {
     id: 'context:pin-selection',
     label: 'Pin Current Selection',
     category: 'Context',
-    icon: 'i-lucide-pin'
+    icon: 'i-tabler-pin'
   },
   {
     id: 'context:toggle-preview',
     label: 'Toggle Context Card Preview',
     category: 'Context',
-    icon: 'i-lucide-eye'
+    icon: 'i-tabler-eye'
   }
 ]
 
@@ -365,21 +365,21 @@ const BROWSER_SEEDS: CommandSeed[] = [
     label: 'Browser: Open / Focus',
     aliases: ['Preview: Open', 'Open Preview', 'Open Browser'],
     category: 'Browser',
-    icon: 'i-lucide-monitor'
+    icon: 'i-tabler-device-desktop'
   },
   {
     id: 'browser:new-tab',
     label: 'Browser: New Tab',
     aliases: ['Preview: New Tab', 'New Browser Tab'],
     category: 'Browser',
-    icon: 'i-lucide-plus'
+    icon: 'i-tabler-plus'
   },
   {
     id: 'browser:close-tab',
     label: 'Browser: Close Tab',
     aliases: ['Preview: Close Tab', 'Close Browser Tab'],
     category: 'Browser',
-    icon: 'i-lucide-x'
+    icon: 'i-tabler-x'
   },
   {
     id: 'browser:toggle-docked-insights',
@@ -390,14 +390,14 @@ const BROWSER_SEEDS: CommandSeed[] = [
       'Insights: Toggle Docked'
     ],
     category: 'Browser',
-    icon: 'i-lucide-zap'
+    icon: 'i-tabler-bolt'
   },
   {
     id: 'browser:undock-insights',
     label: 'Browser: Undock Insights',
     aliases: ['Preview: Undock Insights', 'Insights: Undock to Panel'],
     category: 'Browser',
-    icon: 'i-lucide-external-link'
+    icon: 'i-tabler-external-link'
   },
   {
     id: 'browser:run-a11y-audit',
@@ -409,7 +409,7 @@ const BROWSER_SEEDS: CommandSeed[] = [
       'A11y Audit'
     ],
     category: 'Browser',
-    icon: 'i-lucide-accessibility'
+    icon: 'i-tabler-accessible'
   },
   {
     id: 'browser:toggle-annotate-mode',
@@ -422,105 +422,105 @@ const BROWSER_SEEDS: CommandSeed[] = [
       'DOM / Text Annotate'
     ],
     category: 'Browser',
-    icon: 'i-lucide-highlighter'
+    icon: 'i-tabler-highlight'
   },
   {
     id: 'browser:toggle-review-tray',
     label: 'Browser: Toggle Review Tray',
     aliases: ['Review Tray', 'Toggle Review Tray', 'Preview: Review Tray'],
     category: 'Browser',
-    icon: 'i-lucide-clipboard-list'
+    icon: 'i-tabler-clipboard-list'
   },
   {
     id: 'browser:start-micro-recording-viewport',
     label: 'Browser: Start Micro-Recording (Viewport)',
     aliases: ['Record Viewport', 'Start Browser Recording'],
     category: 'Browser',
-    icon: 'i-lucide-video'
+    icon: 'i-tabler-video'
   },
   {
     id: 'browser:start-micro-recording-region',
     label: 'Browser: Start Micro-Recording (Region)',
     aliases: ['Record Region', 'Record Marquee', 'Start Region Recording'],
     category: 'Browser',
-    icon: 'i-lucide-crop'
+    icon: 'i-tabler-crop'
   },
   {
     id: 'preview:start',
     label: 'Browser: Start',
     aliases: ['Start Preview', 'Preview: Start'],
     category: 'Browser',
-    icon: 'i-lucide-play'
+    icon: 'i-tabler-player-play'
   },
   {
     id: 'preview:stop',
     label: 'Browser: Stop',
     aliases: ['Stop Preview', 'Preview: Stop'],
     category: 'Browser',
-    icon: 'i-lucide-square'
+    icon: 'i-tabler-square'
   },
   {
     id: 'preview:reload',
     label: 'Browser: Reload',
     aliases: ['Reload Preview', 'Preview: Reload'],
     category: 'Browser',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'preview:switch-config',
     label: 'Browser: Switch Build Config',
     aliases: ['Switch Build Config', 'Preview: Switch Build Config'],
     category: 'Browser',
-    icon: 'i-lucide-settings-2'
+    icon: 'i-tabler-settings-2'
   },
   {
     id: 'preview:toggle-picker',
     label: 'Browser: Toggle Picker Mode',
     aliases: ['Toggle Picker Mode', 'Preview: Toggle Picker Mode'],
     category: 'Browser',
-    icon: 'i-lucide-crosshair'
+    icon: 'i-tabler-crosshair'
   },
   {
     id: 'preview:focus-url-bar',
     label: 'Browser: Focus URL Bar',
     aliases: ['Focus Preview URL Bar', 'Preview: Focus URL Bar'],
     category: 'Browser',
-    icon: 'i-lucide-link'
+    icon: 'i-tabler-link'
   },
   {
     id: 'preview:toggle-screenshot-capture',
     label: 'Browser: Toggle Screenshot Capture',
     aliases: ['Toggle Screenshot Capture', 'Preview: Toggle Screenshot Capture'],
     category: 'Browser',
-    icon: 'i-lucide-camera'
+    icon: 'i-tabler-camera'
   },
   {
     id: 'preview:capture-screenshot',
     label: 'Browser: Capture Element Screenshot',
     aliases: ['Capture Element Screenshot', 'Preview: Capture Element Screenshot'],
     category: 'Browser',
-    icon: 'i-lucide-camera'
+    icon: 'i-tabler-camera'
   },
   {
     id: 'preview:zoom-in',
     label: 'Browser: Zoom In',
     aliases: ['Zoom In Preview', 'Preview: Zoom In'],
     category: 'Browser',
-    icon: 'i-lucide-zoom-in'
+    icon: 'i-tabler-zoom-in'
   },
   {
     id: 'preview:zoom-out',
     label: 'Browser: Zoom Out',
     aliases: ['Zoom Out Preview', 'Preview: Zoom Out'],
     category: 'Browser',
-    icon: 'i-lucide-zoom-out'
+    icon: 'i-tabler-zoom-out'
   },
   {
     id: 'preview:zoom-reset',
     label: 'Browser: Reset Zoom',
     aliases: ['Reset Preview Zoom', 'Preview: Reset Zoom'],
     category: 'Browser',
-    icon: 'i-lucide-scan-search'
+    icon: 'i-tabler-zoom-scan'
   }
 ]
 
@@ -533,67 +533,67 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     id: 'explorer:toggle-ignored-files',
     label: 'Toggle Ignored Files',
     category: 'Panels',
-    icon: 'i-lucide-eye-off'
+    icon: 'i-tabler-eye-off'
   },
   {
     id: 'explorer:new-file',
     label: 'Explorer: New File',
     category: 'Panels',
-    icon: 'i-lucide-file-plus'
+    icon: 'i-tabler-file-plus'
   },
   {
     id: 'explorer:new-folder',
     label: 'Explorer: New Folder',
     category: 'Panels',
-    icon: 'i-lucide-folder-plus'
+    icon: 'i-tabler-folder-plus'
   },
   {
     id: 'explorer:collapse-all',
     label: 'Explorer: Collapse All',
     category: 'Panels',
-    icon: 'i-lucide-chevrons-down-up'
+    icon: 'i-tabler-caret-up-down'
   },
   {
     id: 'explorer:refresh',
     label: 'Explorer: Refresh',
     category: 'Panels',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'explorer:find-in-files',
     label: 'Explorer: Find in Files',
     category: 'Panels',
-    icon: 'i-lucide-text-search'
+    icon: 'i-tabler-file-text-search'
   },
   {
     id: 'explorer:replace-in-files',
     label: 'Explorer: Replace in Files',
     category: 'Panels',
-    icon: 'i-lucide-replace-all'
+    icon: 'i-tabler-replace'
   },
   {
     id: 'explorer:reveal-active',
     label: 'Explorer: Reveal Active File',
     category: 'Panels',
-    icon: 'i-lucide-locate'
+    icon: 'i-tabler-current-location'
   },
   {
     id: 'explorer:rename',
     label: 'Explorer: Rename Selected',
     category: 'Panels',
-    icon: 'i-lucide-pencil'
+    icon: 'i-tabler-pencil'
   },
   {
     id: 'explorer:delete',
     label: 'Explorer: Delete Selected',
     category: 'Panels',
-    icon: 'i-lucide-trash-2'
+    icon: 'i-tabler-trash'
   },
   {
     id: 'picker:open',
     label: 'Open Project Picker',
     category: 'Panels',
-    icon: 'i-lucide-columns-2'
+    icon: 'i-tabler-columns-2'
   }
 ]
 
@@ -607,19 +607,19 @@ const WORKSPACE_SEEDS: CommandSeed[] = [
     id: 'workspace:add-folder',
     label: 'Add Folder to Workspace…',
     category: 'General',
-    icon: 'i-lucide-folder-plus'
+    icon: 'i-tabler-folder-plus'
   },
   {
     id: 'workspace:remove-folder',
     label: 'Remove Folder from Workspace…',
     category: 'General',
-    icon: 'i-lucide-folder-minus'
+    icon: 'i-tabler-folder-minus'
   },
   {
     id: 'workspace:switch-active-repo',
     label: 'Switch Active Repo…',
     category: 'General',
-    icon: 'i-lucide-git-branch'
+    icon: 'i-tabler-git-branch'
   }
 ]
 
@@ -632,49 +632,49 @@ const AGENT_SEEDS: CommandSeed[] = [
     id: 'agents:bridge-status',
     label: 'Show Kleron Bridge Status',
     category: 'Agent',
-    icon: 'i-lucide-plug-zap'
+    icon: 'i-tabler-plug-connected'
   },
   {
     id: 'agents:bridge-restart',
     label: 'Restart Kleron Bridge',
     category: 'Agent',
-    icon: 'i-lucide-rotate-ccw'
+    icon: 'i-tabler-rotate'
   },
   {
     id: 'agents:toggle-codex-multiturn',
     label: 'Toggle Codex Multi-Turn Chat',
     category: 'Agent',
-    icon: 'i-lucide-messages-square'
+    icon: 'i-tabler-messages'
   },
   {
     id: 'agents:toggle-delegator-routing',
     label: 'Delegator: Toggle Smart Routing',
     category: 'Agent',
-    icon: 'i-lucide-route'
+    icon: 'i-tabler-route'
   },
   {
     id: 'agents:next-routing-profile',
     label: 'Delegator: Switch Default Routing Profile',
     category: 'Agent',
-    icon: 'i-lucide-route'
+    icon: 'i-tabler-route'
   },
   {
     id: 'agents:clear-always-allowed',
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
-    icon: 'i-lucide-shield-x'
+    icon: 'i-tabler-shield-x'
   },
   {
     id: 'agents:refresh-kiro-models',
     label: 'Refresh Kiro Models',
     category: 'Agent',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'agents:clear-run-history',
     label: 'Agents: Clear Run History',
     category: 'Agent',
-    icon: 'i-lucide-history'
+    icon: 'i-tabler-history'
   }
 ]
 
@@ -687,193 +687,193 @@ const CHAT_SEEDS: CommandSeed[] = [
     id: 'chat:permission-allow',
     label: 'Chat: Allow Pending Tool',
     category: 'Chat',
-    icon: 'i-lucide-check'
+    icon: 'i-tabler-check'
   },
   {
     id: 'chat:permission-allow-always',
     label: 'Chat: Always Allow (Auto Mode)',
     category: 'Chat',
-    icon: 'i-lucide-check-check'
+    icon: 'i-tabler-checks'
   },
   {
     id: 'chat:permission-deny',
     label: 'Chat: Deny Pending Tool',
     category: 'Chat',
-    icon: 'i-lucide-x'
+    icon: 'i-tabler-x'
   },
   {
     id: 'chat:permission-cycle-mode',
     label: 'Chat: Cycle Permission Mode',
     category: 'Chat',
-    icon: 'i-lucide-shield-check'
+    icon: 'i-tabler-shield-check'
   },
   {
     id: 'chat:select-agent',
     label: 'Chat: Select Agent',
     category: 'Chat',
-    icon: 'i-lucide-bot'
+    icon: 'i-tabler-robot'
   },
   {
     id: 'chat:attach',
     label: 'Chat: Attach File, Doc, Artifact or Card…',
     category: 'Chat',
-    icon: 'i-lucide-plus'
+    icon: 'i-tabler-plus'
   },
   {
     id: 'chat:spin-off',
     label: 'Chat: Spin Off Side Chat from Selection or Latest Reply',
     category: 'Chat',
-    icon: 'i-lucide-split'
+    icon: 'i-tabler-layout-board-split'
   },
   {
     id: 'chat:effort-increase',
     label: 'Chat: Increase Effort',
     category: 'Chat',
-    icon: 'i-lucide-chevron-up'
+    icon: 'i-tabler-chevron-up'
   },
   {
     id: 'chat:effort-decrease',
     label: 'Chat: Decrease Effort',
     category: 'Chat',
-    icon: 'i-lucide-chevron-down'
+    icon: 'i-tabler-chevron-down'
   },
   {
     id: 'chat:toggle-fafo',
     label: 'Chat: Toggle FAFO Mode',
     category: 'Chat',
-    icon: 'i-lucide-bomb'
+    icon: 'i-tabler-bomb'
   },
   {
     id: 'chat:refresh-usage',
     label: 'Chat: Refresh Provider Usage',
     category: 'Chat',
-    icon: 'i-lucide-gauge'
+    icon: 'i-tabler-gauge'
   },
   {
     id: 'chat:speak-last',
     label: 'Chat: Speak Last Assistant Message',
     category: 'Chat',
-    icon: 'i-lucide-volume-2'
+    icon: 'i-tabler-volume'
   },
   {
     id: 'chat:stop-speech',
     label: 'Chat: Stop Speech',
     category: 'Chat',
-    icon: 'i-lucide-square'
+    icon: 'i-tabler-square'
   },
   {
     id: 'chat:toggle-dictation',
     label: 'Chat: Start/Stop Dictation',
     category: 'Chat',
-    icon: 'i-lucide-mic'
+    icon: 'i-tabler-microphone'
   },
   {
     id: 'chat:download-stt-model',
     label: 'Chat: Download Speech-to-Text Model',
     category: 'Chat',
-    icon: 'i-lucide-download'
+    icon: 'i-tabler-download'
   },
   {
     id: 'chat:cycle-density',
     label: 'Chat: Cycle Density',
     category: 'Chat',
-    icon: 'i-lucide-rows-3'
+    icon: 'i-tabler-layout-rows'
   },
   {
     id: 'chat:cycle-verbosity',
     label: 'Chat: Cycle Verbosity',
     category: 'Chat',
-    icon: 'i-lucide-sliders-horizontal'
+    icon: 'i-tabler-adjustments-horizontal'
   },
   {
     id: 'chat:show-earlier',
     label: 'Chat: Show Earlier Messages',
     category: 'Chat',
-    icon: 'i-lucide-chevron-up'
+    icon: 'i-tabler-chevron-up'
   },
   {
     id: 'chat:rolodex-toggle',
     label: 'Chat: Toggle Rolodex',
     category: 'Chat',
-    icon: 'i-lucide-gallery-vertical-end'
+    icon: 'i-tabler-versions'
   },
   {
     id: 'chat:rolodex-next',
     label: 'Chat: Jump to Next Rolodex Mark',
     category: 'Chat',
-    icon: 'i-lucide-chevron-down'
+    icon: 'i-tabler-chevron-down'
   },
   {
     id: 'chat:rolodex-previous',
     label: 'Chat: Jump to Previous Rolodex Mark',
     category: 'Chat',
-    icon: 'i-lucide-chevron-up'
+    icon: 'i-tabler-chevron-up'
   },
   {
     id: 'chat:stop-turn',
     label: 'Chat: Stop Current Turn',
     category: 'Chat',
-    icon: 'i-lucide-square'
+    icon: 'i-tabler-square'
   },
   {
     id: 'chat:push-queued',
     label: 'Chat: Push Next Queued Message',
     category: 'Chat',
-    icon: 'i-lucide-corner-right-up'
+    icon: 'i-tabler-corner-right-up'
   },
   {
     id: 'chat:clear-queue',
     label: 'Chat: Clear Message Queue',
     category: 'Chat',
-    icon: 'i-lucide-list-x'
+    icon: 'i-tabler-playlist-x'
   },
   {
     id: 'chat:compact-context',
     label: 'Chat: Compact Context',
     category: 'Chat',
-    icon: 'i-lucide-fold-vertical'
+    icon: 'i-tabler-fold'
   },
   {
     id: 'chat:distill-to-wiki',
     label: 'Chat: Distill Chat to Wiki',
     category: 'Chat',
-    icon: 'i-lucide-book-up'
+    icon: 'i-tabler-book-upload'
   },
   {
     id: 'chat:expand-all-subagents',
     label: 'Chat: Expand All Subagents',
     category: 'Chat',
-    icon: 'i-lucide-unfold-vertical'
+    icon: 'i-tabler-arrows-vertical'
   },
   {
     id: 'chat:collapse-all-subagents',
     label: 'Chat: Collapse All Subagents',
     category: 'Chat',
-    icon: 'i-lucide-fold-vertical'
+    icon: 'i-tabler-fold'
   },
   {
     id: 'chat:toggle-subagent-drawer',
     label: 'Chat: Toggle Subagent Drawer',
     category: 'Chat',
-    icon: 'i-lucide-panel-bottom'
+    icon: 'i-tabler-layout-bottombar'
   },
   {
     id: 'chat:new-group',
     label: 'Chat: New Group',
     category: 'Chat',
-    icon: 'i-lucide-folder-plus'
+    icon: 'i-tabler-folder-plus'
   },
   {
     id: 'chat:open-group',
     label: 'Chat: Open Group…',
     category: 'Chat',
-    icon: 'i-lucide-folder-open'
+    icon: 'i-tabler-folder-open'
   },
   {
     id: 'chat:toggle-sidebar',
     label: 'Chat: Toggle Chat Sidebar',
     category: 'Chat',
-    icon: 'i-lucide-panel-left'
+    icon: 'i-tabler-layout-sidebar'
   }
 ]
 
@@ -888,46 +888,51 @@ const CHAT_SEEDS: CommandSeed[] = [
 // ---------------------------------------------------------------------------
 
 const GIT_SEEDS: CommandSeed[] = [
-  { id: 'git:pull', label: 'Git: Pull', category: 'Git', icon: 'i-lucide-arrow-down' },
-  { id: 'git:push', label: 'Git: Push', category: 'Git', icon: 'i-lucide-arrow-up' },
-  { id: 'git:fetch', label: 'Git: Fetch', category: 'Git', icon: 'i-lucide-refresh-cw' },
+  { id: 'git:pull', label: 'Git: Pull', category: 'Git', icon: 'i-tabler-arrow-down' },
+  { id: 'git:push', label: 'Git: Push', category: 'Git', icon: 'i-tabler-arrow-up' },
+  { id: 'git:fetch', label: 'Git: Fetch', category: 'Git', icon: 'i-tabler-refresh' },
   {
     id: 'git:commit',
     label: 'Git: Commit',
     category: 'Git',
-    icon: 'i-lucide-git-commit-horizontal'
+    icon: 'i-tabler-git-commit'
   },
   {
     id: 'git:create-branch',
     label: 'Git: Create Branch',
     category: 'Git',
-    icon: 'i-lucide-git-branch-plus'
+    icon: 'i-tabler-git-branch'
   },
   {
     id: 'git:checkout-branch',
     label: 'Git: Checkout Branch',
     category: 'Git',
-    icon: 'i-lucide-git-branch'
+    icon: 'i-tabler-git-branch'
   },
-  { id: 'git:merge', label: 'Git: Merge Branch', category: 'Git', icon: 'i-lucide-git-merge' },
+  { id: 'git:merge', label: 'Git: Merge Branch', category: 'Git', icon: 'i-tabler-git-merge' },
   {
     id: 'git:rebase',
     label: 'Git: Rebase onto Branch',
     category: 'Git',
-    icon: 'i-lucide-git-pull-request-arrow'
+    icon: 'i-tabler-git-pull-request'
   },
-  { id: 'git:stash', label: 'Git: Stash Changes', category: 'Git', icon: 'i-lucide-archive' },
+  {
+    id: 'git:stash',
+    label: 'Git: Stash Changes',
+    category: 'Git',
+    icon: 'i-tabler-archive'
+  },
   {
     id: 'git:stash-pop',
     label: 'Git: Stash Pop',
     category: 'Git',
-    icon: 'i-lucide-archive-restore'
+    icon: 'i-tabler-archive-restore'
   },
   {
     id: 'git:discard-all',
     label: 'Git: Discard All Changes',
     category: 'Git',
-    icon: 'i-lucide-trash-2'
+    icon: 'i-tabler-trash'
   }
 ]
 
@@ -940,38 +945,38 @@ const INSIGHTS_SEEDS: CommandSeed[] = [
     id: 'insights:show-console',
     label: 'Insights: Show Console',
     category: 'Panels',
-    icon: 'i-lucide-terminal'
+    icon: 'i-tabler-terminal-2'
   },
   {
     id: 'insights:show-network',
     label: 'Insights: Show Network',
     category: 'Panels',
-    icon: 'i-lucide-globe'
+    icon: 'i-tabler-world'
   },
   {
     id: 'insights:show-storage',
     label: 'Insights: Show Storage',
     category: 'Panels',
-    icon: 'i-lucide-database'
+    icon: 'i-tabler-database'
   },
   {
     id: 'insights:show-a11y',
     label: 'Insights: Show Accessibility',
     aliases: ['Insights: Accessibility', 'Show Accessibility Audit'],
     category: 'Panels',
-    icon: 'i-lucide-accessibility'
+    icon: 'i-tabler-accessible'
   },
   {
     id: 'insights:clear-tab',
     label: 'Insights: Clear Current Tab',
     category: 'Panels',
-    icon: 'i-lucide-trash-2'
+    icon: 'i-tabler-trash'
   },
   {
     id: 'insights:refresh-storage',
     label: 'Insights: Refresh Storage',
     category: 'Panels',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   }
 ]
 
@@ -984,7 +989,7 @@ const TERMINAL_SEEDS: CommandSeed[] = [
     id: 'terminal:new-panel',
     label: 'New Terminal Panel',
     category: 'Terminal',
-    icon: 'i-lucide-terminal'
+    icon: 'i-tabler-terminal-2'
   }
 ]
 
@@ -997,168 +1002,168 @@ const KANBAN_SEEDS: CommandSeed[] = [
     id: 'checks:run',
     label: 'Run Checks',
     category: 'Kanban',
-    icon: 'i-lucide-shield-check'
+    icon: 'i-tabler-shield-check'
   },
   {
     id: 'kanban:open-board',
     label: 'Open Kanban Board',
     category: 'Kanban',
-    icon: 'i-lucide-layout-dashboard'
+    icon: 'i-tabler-layout-kanban'
   },
   {
     id: 'kanban:init-board',
     label: 'Initialize Kanban Board',
     category: 'Kanban',
-    icon: 'i-lucide-kanban-square'
+    icon: 'i-tabler-layout-kanban'
   },
   {
     id: 'kanban:keep-board-local',
     label: 'Keep board local (git-exclude)',
     category: 'Kanban',
-    icon: 'i-lucide-eye-off'
+    icon: 'i-tabler-eye-off'
   },
   {
     id: 'kanban:new-card',
     label: 'New Kanban Card',
     category: 'Kanban',
-    icon: 'i-lucide-plus'
+    icon: 'i-tabler-plus'
   },
   {
     id: 'kanban:open-scope-deck',
     label: 'Open Kanban Scope Deck',
     category: 'Kanban',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   },
   {
     id: 'kanban:filter',
     label: 'Filter Kanban Cards',
     category: 'Kanban',
-    icon: 'i-lucide-list-filter'
+    icon: 'i-tabler-filter'
   },
   {
     id: 'kanban:toggle-view-mode',
     label: 'Toggle Kanban Board / List View',
     category: 'Kanban',
-    icon: 'i-lucide-table-2'
+    icon: 'i-tabler-table'
   },
   {
     id: 'kanban:toggle-group-by-workstream',
     label: 'Toggle Kanban Group by Workstream',
     category: 'Kanban',
-    icon: 'i-lucide-layers'
+    icon: 'i-tabler-stack-2'
   },
   {
     id: 'kanban:toggle-inspector-mode',
     label: 'Toggle Kanban Inspector Layout (Bottom Split / Canvas Push)',
     category: 'Kanban',
-    icon: 'i-lucide-panel-bottom'
+    icon: 'i-tabler-layout-bottombar'
   },
   {
     id: 'kanban:prev-card',
     label: 'Previous Kanban Card',
     category: 'Kanban',
-    icon: 'i-lucide-chevron-left'
+    icon: 'i-tabler-chevron-left'
   },
   {
     id: 'kanban:next-card',
     label: 'Next Kanban Card',
     category: 'Kanban',
-    icon: 'i-lucide-chevron-right'
+    icon: 'i-tabler-chevron-right'
   },
   {
     id: 'kanban:kickoff-card',
     label: 'Kick Off Pinned Kanban Card',
     category: 'Kanban',
-    icon: 'i-lucide-rocket'
+    icon: 'i-tabler-rocket'
   },
   {
     id: 'kanban:create-branch',
     label: 'Create Branch for Card',
     category: 'Kanban',
-    icon: 'i-lucide-git-branch-plus'
+    icon: 'i-tabler-git-branch'
   },
   {
     id: 'kanban:copy-branch-name',
     label: 'Copy Card Branch Name',
     category: 'Kanban',
-    icon: 'i-lucide-git-branch'
+    icon: 'i-tabler-git-branch'
   },
   {
     id: 'kanban:copy-pr-meta',
     label: 'Copy Card PR Title & Footer',
     category: 'Kanban',
-    icon: 'i-lucide-git-pull-request'
+    icon: 'i-tabler-git-pull-request'
   },
   {
     id: 'kanban:manage-workstreams',
     label: 'Manage Workstreams',
     category: 'Kanban',
-    icon: 'i-lucide-layers'
+    icon: 'i-tabler-stack-2'
   },
   {
     id: 'kanban:new-workstream',
     label: 'New Workstream',
     category: 'Kanban',
-    icon: 'i-lucide-plus'
+    icon: 'i-tabler-plus'
   },
   {
     id: 'kanban:import-ticket',
     label: 'Import external ticket',
     category: 'Kanban',
-    icon: 'i-lucide-ticket'
+    icon: 'i-tabler-ticket'
   },
   {
     id: 'kanban:refresh-tickets',
     label: 'Refresh linked tickets',
     category: 'Kanban',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'kanban:copy-workstream-summary',
     label: 'Kanban: Copy workstream status summary',
     category: 'Kanban',
-    icon: 'i-lucide-clipboard-list'
+    icon: 'i-tabler-clipboard-list'
   },
   {
     id: 'kanban:move-card-up',
     label: 'Move Selected Card Up',
     category: 'Kanban',
-    icon: 'i-lucide-arrow-up',
+    icon: 'i-tabler-arrow-up',
     handsOffFocus: true
   },
   {
     id: 'kanban:move-card-down',
     label: 'Move Selected Card Down',
     category: 'Kanban',
-    icon: 'i-lucide-arrow-down',
+    icon: 'i-tabler-arrow-down',
     handsOffFocus: true
   },
   {
     id: 'kanban:move-card-left',
     label: 'Move Selected Card to Previous Column',
     category: 'Kanban',
-    icon: 'i-lucide-arrow-left',
+    icon: 'i-tabler-arrow-left',
     handsOffFocus: true
   },
   {
     id: 'kanban:move-card-right',
     label: 'Move Selected Card to Next Column',
     category: 'Kanban',
-    icon: 'i-lucide-arrow-right',
+    icon: 'i-tabler-arrow-right',
     handsOffFocus: true
   },
   {
     id: 'kanban:rename-card',
     label: 'Rename Selected Card',
     category: 'Kanban',
-    icon: 'i-lucide-pencil',
+    icon: 'i-tabler-pencil',
     handsOffFocus: true
   },
   {
     id: 'palette:kanban',
     label: 'Go to Kanban Card…',
     category: 'Kanban',
-    icon: 'i-lucide-square-kanban'
+    icon: 'i-tabler-layout-kanban'
   }
 ]
 
@@ -1171,49 +1176,49 @@ const WIKI_SEEDS: CommandSeed[] = [
     id: 'wiki:open-panel',
     label: 'Open Wiki Panel',
     category: 'Wiki',
-    icon: 'i-lucide-book-open-text'
+    icon: 'i-tabler-book-2'
   },
   {
     id: 'wiki:new-doc',
     label: 'New Wiki Doc',
     category: 'Wiki',
-    icon: 'i-lucide-file-plus'
+    icon: 'i-tabler-file-plus'
   },
   {
     id: 'wiki:toggle-edit',
     label: 'Toggle Wiki Read/Edit Mode',
     category: 'Wiki',
-    icon: 'i-lucide-pencil'
+    icon: 'i-tabler-pencil'
   },
   {
     id: 'wiki:search',
     label: 'Search Wiki',
     category: 'Wiki',
-    icon: 'i-lucide-search'
+    icon: 'i-tabler-search'
   },
   {
     id: 'wiki:open-scope-deck',
     label: 'Open Wiki Scope Deck',
     category: 'Wiki',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   },
   {
     id: 'palette:wiki',
     label: 'Go to Wiki Doc…',
     category: 'Wiki',
-    icon: 'i-lucide-book-open-text'
+    icon: 'i-tabler-book-2'
   },
   {
     id: 'wiki:back',
     label: 'Wiki: Back',
     category: 'Wiki',
-    icon: 'i-lucide-arrow-left'
+    icon: 'i-tabler-arrow-left'
   },
   {
     id: 'wiki:forward',
     label: 'Wiki: Forward',
     category: 'Wiki',
-    icon: 'i-lucide-arrow-right'
+    icon: 'i-tabler-arrow-right'
   }
 ]
 
@@ -1226,67 +1231,67 @@ const PROSE_SEEDS: CommandSeed[] = [
     id: 'prose:toggle-source',
     label: 'Prose: Toggle Source Mode',
     category: 'Prose',
-    icon: 'i-lucide-code-xml'
+    icon: 'i-tabler-code'
   },
   {
     id: 'prose:toggle-navigator',
     label: 'Prose: Toggle Navigator',
     category: 'Prose',
-    icon: 'i-lucide-panel-left'
+    icon: 'i-tabler-layout-sidebar'
   },
   {
     id: 'prose:search',
     label: 'Prose: Search Pinned Folders',
     category: 'Prose',
-    icon: 'i-lucide-search'
+    icon: 'i-tabler-search'
   },
   {
     id: 'prose:pin-folder',
     label: 'Prose: Pin Folder…',
     category: 'Prose',
-    icon: 'i-lucide-pin'
+    icon: 'i-tabler-pin'
   },
   {
     id: 'prose:new-doc',
     label: 'Prose: New Doc',
     category: 'Prose',
-    icon: 'i-lucide-file-plus'
+    icon: 'i-tabler-file-plus'
   },
   {
     id: 'prose:new-folder',
     label: 'Prose: New Folder',
     category: 'Prose',
-    icon: 'i-lucide-folder-plus'
+    icon: 'i-tabler-folder-plus'
   },
   {
     id: 'prose:promote-to-wiki',
     label: 'Prose: Promote to Wiki',
     category: 'Prose',
-    icon: 'i-lucide-book-up'
+    icon: 'i-tabler-book-upload'
   },
   {
     id: 'prose:ai-rewrite',
     label: 'Prose: Rewrite Selection',
     category: 'Prose',
-    icon: 'i-lucide-wand-sparkles'
+    icon: 'i-tabler-wand'
   },
   {
     id: 'prose:ai-expand',
     label: 'Prose: Expand Selection',
     category: 'Prose',
-    icon: 'i-lucide-unfold-vertical'
+    icon: 'i-tabler-arrows-vertical'
   },
   {
     id: 'prose:ai-summarize',
     label: 'Prose: Summarize Selection',
     category: 'Prose',
-    icon: 'i-lucide-list-collapse'
+    icon: 'i-tabler-list-details'
   },
   {
     id: 'prose:ai-continue',
     label: 'Prose: Continue Writing',
     category: 'Prose',
-    icon: 'i-lucide-pen-line'
+    icon: 'i-tabler-pencil'
   }
 ]
 
@@ -1299,43 +1304,43 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     id: 'artifact:open-latest',
     label: 'Open Latest Artifact',
     category: 'Artifacts',
-    icon: 'i-lucide-shapes'
+    icon: 'i-tabler-category'
   },
   {
     id: 'artifact:refine',
     label: 'Refine Artifact With…',
     category: 'Artifacts',
-    icon: 'i-lucide-wand-sparkles'
+    icon: 'i-tabler-wand'
   },
   {
     id: 'artifact:close-all',
     label: 'Close All Artifact Panels',
     category: 'Artifacts',
-    icon: 'i-lucide-x'
+    icon: 'i-tabler-x'
   },
   {
     id: 'artifact:open-scope-deck',
     label: 'Open Artifacts Scope Deck',
     category: 'Artifacts',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   },
   {
     id: 'editor:open-scope-deck',
     label: 'Open Editor Scope Deck',
     category: 'Editor',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   },
   {
     id: 'media:open-scope-deck',
     label: 'Open Media Scope Deck',
     category: 'Panels',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   },
   {
     id: 'palette:artifact',
     label: 'Go to Artifact…',
     category: 'Artifacts',
-    icon: 'i-lucide-shapes'
+    icon: 'i-tabler-category'
   }
 ]
 
@@ -1348,7 +1353,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     id: 'settings:open-mcp',
     label: 'Settings: Open Agent Bridge (MCP)',
     category: 'Panels',
-    icon: 'i-lucide-plug'
+    icon: 'i-tabler-plug'
   },
   {
     id: 'settings:open-ollama',
@@ -1360,103 +1365,103 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     id: 'settings:open-runtime-adapter',
     label: 'Settings: Open Providers',
     category: 'Panels',
-    icon: 'i-lucide-bot'
+    icon: 'i-tabler-robot'
   },
   {
     id: 'settings:open-delegator-router',
     label: 'Settings: Open Smart Routing',
     category: 'Panels',
-    icon: 'i-lucide-route'
+    icon: 'i-tabler-route'
   },
   {
     id: 'settings:open-familiar',
     label: 'Settings: Open Squad',
     category: 'Panels',
-    icon: 'i-lucide-paw-print'
+    icon: 'i-tabler-paw'
   },
   {
     id: 'settings:open-project-management',
     label: 'Settings: Open Kanban & Workstreams',
     category: 'Panels',
-    icon: 'i-lucide-kanban-square'
+    icon: 'i-tabler-layout-kanban'
   },
   {
     id: 'settings:open-language-servers',
     label: 'Language Servers: Open Settings',
     category: 'Panels',
-    icon: 'i-lucide-file-cog'
+    icon: 'i-tabler-file-settings'
   },
   {
     id: 'settings:open-appearance',
     label: 'Settings: Open Appearance',
     category: 'Panels',
-    icon: 'i-lucide-palette'
+    icon: 'i-tabler-palette'
   },
   {
     id: 'settings:open-shortcuts',
     label: 'Settings: Open Keyboard Shortcuts',
     category: 'Panels',
-    icon: 'i-lucide-keyboard'
+    icon: 'i-tabler-keyboard'
   },
   {
     id: 'settings:open-storage',
     label: 'Settings: Open Storage',
     category: 'Panels',
-    icon: 'i-lucide-hard-drive'
+    icon: 'i-tabler-disc'
   },
   {
     id: 'storage:clear-cache',
     label: 'Storage: Clear Caches',
     category: 'Panels',
-    icon: 'i-lucide-eraser'
+    icon: 'i-tabler-eraser'
   },
   {
     id: 'settings:open-notifications',
     label: 'Settings: Open Notification Settings',
     category: 'Panels',
-    icon: 'i-lucide-bell'
+    icon: 'i-tabler-bell'
   },
   {
     id: 'notifications:test',
     label: 'Notifications: Send Test Notification',
     category: 'Panels',
-    icon: 'i-lucide-bell-ring'
+    icon: 'i-tabler-bell-ringing'
   },
   {
     id: 'settings:open-provider-keys',
     label: 'Settings: Open Provider API Keys',
     category: 'Panels',
-    icon: 'i-lucide-key-round'
+    icon: 'i-tabler-key'
   },
   {
     id: 'openrouter:refresh-models',
     label: 'OpenRouter: Refresh Models',
     category: 'Panels',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'vercel-gateway:refresh-models',
     label: 'Vercel AI Gateway: Refresh Models',
     category: 'Panels',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
-    icon: 'i-lucide-download'
+    icon: 'i-tabler-download'
   },
   {
     id: 'models:manage-visible-brands',
     label: 'Models: Manage Visible Brands',
     category: 'Agent',
-    icon: 'i-lucide-sliders-horizontal'
+    icon: 'i-tabler-adjustments-horizontal'
   },
   {
     id: 'models:clear-recent',
     label: 'Models: Clear Recent Models',
     category: 'Agent',
-    icon: 'i-lucide-history'
+    icon: 'i-tabler-history'
   }
 ]
 
@@ -1473,9 +1478,9 @@ const HUB_BACKDROP_LABELS: Record<HubBackdropStyle, string> = {
 }
 
 const HUB_BACKDROP_ICONS: Record<HubBackdropStyle, string> = {
-  halftone: 'i-lucide-hexagon',
-  static: 'i-lucide-image',
-  off: 'i-lucide-eye-off'
+  halftone: 'i-tabler-hexagon',
+  static: 'i-tabler-photo',
+  off: 'i-tabler-eye-off'
 }
 
 const WIDGET_SEEDS: CommandSeed[] = [
@@ -1483,31 +1488,31 @@ const WIDGET_SEEDS: CommandSeed[] = [
     id: 'widgets:install',
     label: 'Widgets: Install Widget…',
     category: 'General',
-    icon: 'i-lucide-download'
+    icon: 'i-tabler-download'
   },
   {
     id: 'widgets:reload',
     label: 'Widgets: Reload Custom Widgets',
     category: 'General',
-    icon: 'i-lucide-refresh-cw'
+    icon: 'i-tabler-refresh'
   },
   {
     id: 'widgets:open-folder',
     label: 'Widgets: Open Widgets Folder',
     category: 'General',
-    icon: 'i-lucide-folder-open'
+    icon: 'i-tabler-folder-open'
   },
   {
     id: 'widgets:toggle-dev-mode',
     label: 'Widgets: Toggle Widget Dev Mode',
     category: 'General',
-    icon: 'i-lucide-bug-play'
+    icon: 'i-tabler-play-bug'
   },
   {
     id: 'widgets:restart-backend',
     label: 'Widgets: Restart Widget Backend',
     category: 'General',
-    icon: 'i-lucide-rotate-cw'
+    icon: 'i-tabler-rotate-clockwise'
   }
 ]
 
@@ -1516,86 +1521,86 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     id: 'settings:open-noctalia',
     label: 'Settings: Desktop Color Sync (Noctalia, matugen, KDE, Omarchy)',
     category: 'General',
-    icon: 'i-lucide-palette'
+    icon: 'i-tabler-palette'
   },
   {
     id: 'appearance:light',
     label: 'Appearance: Light Mode',
     category: 'General',
-    icon: 'i-lucide-sun'
+    icon: 'i-tabler-sun'
   },
   {
     id: 'appearance:dark',
     label: 'Appearance: Dark Mode',
     category: 'General',
-    icon: 'i-lucide-moon'
+    icon: 'i-tabler-moon'
   },
   {
     id: 'appearance:system',
     label: 'Appearance: System Mode',
     category: 'General',
-    icon: 'i-lucide-monitor'
+    icon: 'i-tabler-device-desktop'
   },
   {
     id: 'appearance:toggle',
     label: 'Appearance: Toggle Light/Dark',
     category: 'General',
-    icon: 'i-lucide-sun-moon'
+    icon: 'i-tabler-sun-moon'
   },
   {
     id: 'theme:toggle-system-accent',
     label: 'Theme: Toggle System Accent Color',
     category: 'General',
-    icon: 'i-lucide-droplet'
+    icon: 'i-tabler-droplet'
   },
   {
     id: polishCommandId('depth'),
     label: 'Theme: Toggle Depth Polish',
     category: 'General',
-    icon: 'i-lucide-layers'
+    icon: 'i-tabler-stack-2'
   },
   {
     id: polishCommandId('sheen'),
     label: 'Theme: Toggle Sheen Polish',
     category: 'General',
-    icon: 'i-lucide-sparkles'
+    icon: 'i-tabler-sparkles'
   },
   {
     id: polishCommandId('glass'),
     label: 'Theme: Toggle Glass Polish',
     category: 'General',
-    icon: 'i-lucide-panel-top'
+    icon: 'i-tabler-layout-navbar'
   },
   {
     id: 'theme:open-editor',
     label: 'Theme: Open Theme Editor',
     category: 'General',
-    icon: 'i-lucide-palette',
+    icon: 'i-tabler-palette',
     aliases: ['customize theme', 'theme tokens', 'theme studio', 'appearance']
   },
   {
     id: 'theme:import',
     label: 'Theme: Import Theme File',
     category: 'General',
-    icon: 'i-lucide-upload'
+    icon: 'i-tabler-upload'
   },
   {
     id: 'theme:export',
     label: 'Theme: Export Active Theme',
     category: 'General',
-    icon: 'i-lucide-download'
+    icon: 'i-tabler-download'
   },
   ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
     id: themeCommandId(theme.id),
     label: `Theme: ${theme.label}`,
     category: 'General',
-    icon: 'i-lucide-palette'
+    icon: 'i-tabler-palette'
   })),
   ...DARK_SURFACES.map((surface): CommandSeed => ({
     id: darkSurfaceCommandId(surface),
     label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
     category: 'General',
-    icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
+    icon: surface === 'oled' ? 'i-tabler-circle' : 'i-tabler-moon-stars'
   })),
   ...HUB_BACKDROP_STYLES.map((style): CommandSeed => ({
     id: hubBackdropCommandId(style),
@@ -1607,7 +1612,7 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     id: panelSpacingCommandId(spacing.id),
     label: `Panel Spacing: ${spacing.label}`,
     category: 'General',
-    icon: 'i-lucide-space'
+    icon: 'i-tabler-space'
   }))
 ]
 
@@ -1647,13 +1652,13 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
     id: 'onboarding:start',
     label: 'Run Setup Wizard',
     category: 'General',
-    icon: 'i-lucide-zap'
+    icon: 'i-tabler-bolt'
   },
   {
     id: 'onboarding:feature-tour',
     label: 'Start Feature Tour',
     category: 'General',
-    icon: 'i-lucide-compass'
+    icon: 'i-tabler-compass'
   }
 ]
 
@@ -1677,7 +1682,7 @@ const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
     id: 'experience:show-customized',
     label: 'Show Customized Settings',
     category: 'General',
-    icon: 'i-lucide-sliders-horizontal'
+    icon: 'i-tabler-adjustments-horizontal'
   }
 ]
 
@@ -1690,7 +1695,7 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
     id: 'bugReport.open',
     label: 'Report a Bug',
     category: 'General',
-    icon: 'i-lucide-bug'
+    icon: 'i-tabler-bug'
   }
 ]
 

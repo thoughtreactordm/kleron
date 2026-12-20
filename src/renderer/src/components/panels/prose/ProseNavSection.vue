@@ -8,7 +8,7 @@
       :title="tooltip"
     >
       <UIcon
-        name="i-lucide-chevron-right"
+        name="i-tabler-chevron-right"
         class="size-3.5 shrink-0 text-dimmed transition-transform"
         :class="open && 'rotate-90'"
       />

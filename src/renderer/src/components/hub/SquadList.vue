@@ -19,7 +19,7 @@
         squad.listError ? { title: `Couldn't read the squad`, description: squad.listError } : null
       "
       :empty="{
-        icon: 'i-lucide-paw-print',
+        icon: 'i-tabler-paw',
         title: 'No Familiars in the squad',
         description: list?.removedBuiltIns.length
           ? 'Add one with New Familiar, or restore the built-ins from the ⋯ menu.'
@@ -30,7 +30,7 @@
     >
       <template #toolbar>
         <UButton
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           label="New Familiar"
           size="sm"
           variant="subtle"
@@ -38,7 +38,7 @@
         />
         <UDropdownMenu :items="headerMenu">
           <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             size="sm"
             color="neutral"
             variant="ghost"
@@ -57,7 +57,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-file-warning"
+          name="i-tabler-file-alert"
           class="size-7 p-0.5 text-error block"
         />
       </template>
@@ -243,7 +243,7 @@ const newOpen = ref(false)
 const headerMenu = computed((): DropdownMenuItem[] => [
   {
     label: 'Restore removed built-ins',
-    icon: 'i-lucide-rotate-ccw',
+    icon: 'i-tabler-rotate',
     disabled: !list.value?.removedBuiltIns.length,
     onSelect: () => void act('restore the built-in Familiars', () => squad.restoreBuiltIns())
   }

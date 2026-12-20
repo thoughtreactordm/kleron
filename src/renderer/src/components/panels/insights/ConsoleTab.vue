@@ -30,7 +30,7 @@
       <template #actions>
         <UTooltip text="Clear all">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -46,7 +46,7 @@
          flex-1 child of this column. -->
     <PanelEmpty
       v-if="coalescedEvents.length === 0"
-      icon="i-lucide-terminal"
+      icon="i-tabler-terminal-2"
       :title="feedStore.consoleEventCount ? 'No matching output' : 'No console output'"
       :description="
         feedStore.consoleEventCount
@@ -109,7 +109,7 @@
 
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -139,7 +139,7 @@
       <template #actions>
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -212,7 +212,7 @@
         :disabled="!props.activeSessionId"
         variant="none"
         size="sm"
-        icon="i-lucide-chevron-right"
+        icon="i-tabler-chevron-right"
         placeholder="Evaluate JavaScript…"
         spellcheck="false"
         autocomplete="off"
@@ -255,11 +255,11 @@ interface LevelDef {
 }
 
 const LEVELS: LevelDef[] = [
-  { id: 'log', icon: 'i-lucide-circle-dot', color: 'neutral' },
-  { id: 'info', icon: 'i-lucide-info', color: 'info' },
-  { id: 'warn', icon: 'i-lucide-triangle-alert', color: 'warning' },
-  { id: 'error', icon: 'i-lucide-circle-x', color: 'error' },
-  { id: 'debug', icon: 'i-lucide-bug', color: 'neutral' }
+  { id: 'log', icon: 'i-tabler-circle-dot', color: 'neutral' },
+  { id: 'info', icon: 'i-tabler-info-circle', color: 'info' },
+  { id: 'warn', icon: 'i-tabler-alert-triangle', color: 'warning' },
+  { id: 'error', icon: 'i-tabler-circle-x', color: 'error' },
+  { id: 'debug', icon: 'i-tabler-bug', color: 'neutral' }
 ]
 
 const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<

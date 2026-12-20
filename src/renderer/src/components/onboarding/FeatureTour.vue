@@ -50,14 +50,14 @@
                 size="xs"
                 variant="soft"
                 color="neutral"
-                icon="i-lucide-arrow-left"
+                icon="i-tabler-arrow-left"
                 label="Back"
                 @click="prev"
               />
               <UButton
                 size="xs"
-                :icon="isLast ? 'i-lucide-check' : undefined"
-                :trailing-icon="isLast ? undefined : 'i-lucide-arrow-right'"
+                :icon="isLast ? 'i-tabler-check' : undefined"
+                :trailing-icon="isLast ? undefined : 'i-tabler-arrow-right'"
                 :label="isLast ? 'Done' : 'Next'"
                 @click="nextOrDone"
               />
@@ -97,7 +97,7 @@ const steps = computed<TourStep[]>(() => [
     id: 'chat',
     tourId: 'chat',
     panel: 'chat',
-    icon: 'i-lucide-messages-square',
+    icon: 'i-tabler-messages',
     title: 'Chat',
     description:
       workspaceMode.value === 'editor'
@@ -108,7 +108,7 @@ const steps = computed<TourStep[]>(() => [
     id: 'chat-bar',
     tourId: 'chat-bar',
     panel: 'chat',
-    icon: 'i-lucide-sliders-horizontal',
+    icon: 'i-tabler-adjustments-horizontal',
     title: 'The Command Bar',
     description:
       'Everything for a turn lives here: pin files, selections, and cards as context, swap the agent/model, and set reasoning effort. FAFO runs the agent on your current branch with no worktree.'
@@ -117,7 +117,7 @@ const steps = computed<TourStep[]>(() => [
     id: 'agents',
     tourId: 'agents',
     panel: 'agents',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     title: 'Agents',
     description:
       'Watch every running agent — live status, output, and the conversation each one is bound to.'
@@ -126,7 +126,7 @@ const steps = computed<TourStep[]>(() => [
     id: 'kanban',
     tourId: 'kanban',
     panel: 'kanban',
-    icon: 'i-lucide-layout-dashboard',
+    icon: 'i-tabler-layout-kanban',
     title: 'Kanban',
     description:
       'Plan and track work as cards. Kick a card off to an agent and it moves across the board as work progresses.'
@@ -135,14 +135,14 @@ const steps = computed<TourStep[]>(() => [
     id: 'wiki',
     tourId: 'wiki',
     panel: 'wiki',
-    icon: 'i-lucide-book-open-text',
+    icon: 'i-tabler-book-2',
     title: 'Wiki',
     description:
       'An Obsidian-compatible, git-tracked knowledge base. Specs here become the source of truth agents work from.'
   },
   {
     id: 'palette',
-    icon: 'i-lucide-command',
+    icon: 'i-tabler-command',
     title: 'Command Palette',
     description:
       'This is the command palette — press Ctrl+P anytime to jump to files, run commands, switch layouts, and trigger almost anything in Kleron.'

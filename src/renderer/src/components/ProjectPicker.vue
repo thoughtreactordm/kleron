@@ -24,7 +24,7 @@
           aria-hidden="true"
         >
           <UIcon
-            name="i-lucide-columns-2"
+            name="i-tabler-columns-2"
             class="size-3.5"
           />
         </span>
@@ -48,7 +48,7 @@
           class="flex min-w-0 items-center gap-1.5 text-toned transition-colors group-hover:text-default"
         >
           <UIcon
-            name="i-lucide-git-branch"
+            name="i-tabler-git-branch"
             class="size-3.5 shrink-0 text-muted transition-colors group-hover:text-toned"
           />
           <span class="truncate font-mono text-xs">{{ branchLabel }}</span>
@@ -62,7 +62,7 @@
 
       <template #trailing>
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="ms-0.5 size-3.5 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none group-hover:text-default"
           :class="isProjectPickerOpen && 'rotate-180 text-highlighted'"
         />

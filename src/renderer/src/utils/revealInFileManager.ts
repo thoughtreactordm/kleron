@@ -28,7 +28,7 @@ export async function revealInFileManager(path: string): Promise<void> {
 export function revealFileAction(path: string): NotifyErrorAction {
   return {
     label: `Reveal in ${fileManagerName()}`,
-    icon: 'i-lucide-folder-search',
+    icon: 'i-tabler-folder-search',
     onClick: () => revealInFileManager(path)
   }
 }
