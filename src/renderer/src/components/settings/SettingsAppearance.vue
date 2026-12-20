@@ -134,9 +134,16 @@
               <UFormField
                 v-show="vis('appearance.polish.glass')"
                 :label="label('appearance.polish.glass')"
-                :description="desc('appearance.polish.glass')"
-                :help="glassHelp"
               >
+                <template #description>
+                  <span class="block">{{ desc('appearance.polish.glass') }}</span>
+                  <span
+                    v-if="glassHelp"
+                    class="mt-1 block text-warning"
+                  >
+                    {{ glassHelp }}
+                  </span>
+                </template>
                 <USwitch v-model="polishGlass" />
               </UFormField>
 
@@ -147,9 +154,17 @@
                 <UFormField
                   v-show="vis('appearance.polish.glassCanvas')"
                   :label="label('appearance.polish.glassCanvas')"
-                  :description="desc('appearance.polish.glassCanvas')"
-                  :help="glassCanvasHelp"
                 >
+                  <template #description>
+                    <span class="block">{{ desc('appearance.polish.glassCanvas') }}</span>
+                    <span
+                      v-if="glassCanvasHelp"
+                      class="mt-1 block"
+                      :class="glassWindowBackingChanged ? 'text-warning' : 'text-dimmed'"
+                    >
+                      {{ glassCanvasHelp }}
+                    </span>
+                  </template>
                   <USwitch
                     v-model="polishGlassCanvas"
                     :disabled="glassWindow.support === 'unsupported'"

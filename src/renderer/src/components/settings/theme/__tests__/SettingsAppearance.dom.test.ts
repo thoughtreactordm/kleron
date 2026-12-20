@@ -285,4 +285,40 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     await settle()
     expect(toggle.attributes('aria-expanded')).toBe('true')
   })
+
+  it('renders Glass Window Transparency notes in the description slot instead of under the switch', async () => {
+    api.glassWindowState = { seeThrough: true, support: 'compositor' }
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    settings._applyChanged({
+      'appearance.polish.glass': true,
+      'appearance.polish.glassCanvas': true
+    })
+
+    const mounted = mountInApp(SettingsAppearance, { pinia })
+    wrapper = mounted.wrapper
+    await settle()
+
+    const canvasRow = wrapper
+      .findAll('[data-slot="root"]')
+      .find(
+        (el) =>
+          el.text().includes('Glass Window Transparency') &&
+          el.find('[data-slot="description"]').exists()
+      )
+    expect(canvasRow).toBeDefined()
+    expect(canvasRow!.find('[data-slot="help"]').exists()).toBe(false)
+    expect(canvasRow!.find('[data-slot="description"]').text()).toContain(
+      'Window translucency is active'
+    )
+
+    await canvasRow!.find('button[role="switch"]').trigger('click')
+    await settle()
+    expect(settings.get('appearance.polish.glassCanvas')).toBe(false)
+    expect(canvasRow!.find('[data-slot="help"]').exists()).toBe(false)
+    expect(canvasRow!.find('[data-slot="description"]').text()).toContain(
+      'Canvas is solid immediately'
+    )
+  })
 })
