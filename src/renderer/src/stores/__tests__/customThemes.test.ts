@@ -407,4 +407,55 @@ describe('customThemes store', () => {
       glassCanvasOpacity: 60
     })
   })
+
+  it('syncs theme.customCss across activate, dirty tracking, save, export, revert, built-in switch, and CodeMirror open (WS67-4)', async () => {
+    const theme = makeTheme({
+      id: 'midnight',
+      customCss: ':root { --ui-radius: 0.5rem; }'
+    })
+    themesList.mockResolvedValue([theme])
+    themesSave.mockImplementation(async ({ theme: incoming }: { theme: KleronThemeFile }) => ({
+      ok: true,
+      theme: incoming,
+      orphanTokens: [],
+      warnings: []
+    }))
+    themesExport.mockResolvedValue({ ok: true, path: '/tmp/midnight.kleron-theme.json' })
+    themesOpenCssInEditor.mockResolvedValue({ path: '/userData/themes/midnight.custom.css' })
+
+    const settings = useSettingsStore()
+    const store = useCustomThemesStore()
+    await store.hydrate()
+    await store.activateTheme('midnight')
+
+    expect(settings.get('theme.customCss')).toBe(':root { --ui-radius: 0.5rem; }')
+    expect(store.isDirty).toBe(false)
+
+    // Inline CSS edit marks theme dirty and exports live CSS snapshot.
+    await settings.set('theme.customCss', ':root { --ui-radius: 1rem; }')
+    expect(store.isDirty).toBe(true)
+
+    await store.exportTheme()
+    expect(themesExport).toHaveBeenLastCalledWith({
+      theme: expect.objectContaining({
+        id: 'midnight',
+        customCss: ':root { --ui-radius: 1rem; }'
+      })
+    })
+
+    // Save persists live CSS into the portable theme.
+    const saved = await store.saveActiveTheme()
+    expect(saved?.customCss).toBe(':root { --ui-radius: 1rem; }')
+    expect(store.isDirty).toBe(false)
+
+    // Opening CSS in CodeMirror delegates to themesOpenCssInEditor and pins the tab.
+    expect(await store.openCssInEditor()).toBe(true)
+    expect(themesOpenCssInEditor).toHaveBeenCalledWith({ id: 'midnight' })
+    expect(openFileMock).toHaveBeenCalledWith('/userData/themes/midnight.custom.css', { pin: true })
+
+    // Switching back to a built-in theme clears activeCustomId, overrides, and customCss.
+    await store.selectBuiltInTheme('nocturne')
+    expect(settings.get('theme.activeCustomId')).toBeNull()
+    expect(settings.get('theme.customCss')).toBe('')
+  })
 })

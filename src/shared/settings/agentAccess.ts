@@ -6,6 +6,7 @@
 // SettingsService and the Kleron MCP settings tools.
 // ---------------------------------------------------------------------------
 
+import { validateThemeCss, validateThemeOverrides } from '../theme/themeFile'
 import { SETTINGS_METADATA } from './metadata'
 import { isSecretSettingKey } from './secrets'
 import { getSettingsSection } from './sections'
@@ -68,6 +69,10 @@ export function validateSettingValue(key: keyof SettingsSchema, value: unknown):
     if (meta.enum && !meta.enum.includes(value)) {
       return `${key}: must be one of ${meta.enum.join(', ')}`
     }
+    if (key === 'theme.customCss') {
+      const cssResult = validateThemeCss(value)
+      if (!cssResult.ok) return `${key}: ${cssResult.error}`
+    }
   }
   if (meta.valueType === 'string[]') {
     if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
@@ -75,8 +80,12 @@ export function validateSettingValue(key: keyof SettingsSchema, value: unknown):
     }
   }
   if (meta.valueType === 'record') {
-    if (typeof value !== 'object' || value === null) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       return `${key}: expected object`
+    }
+    if (key === 'theme.overrides') {
+      const overridesResult = validateThemeOverrides(value)
+      if (!overridesResult.ok) return `${key}: ${overridesResult.error}`
     }
   }
   return null

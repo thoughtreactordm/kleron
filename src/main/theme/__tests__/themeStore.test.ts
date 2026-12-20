@@ -223,4 +223,21 @@ describe('themeStore', () => {
     expect(cssEvents.at(-1)?.error).toContain('128 KB')
     expect((await store.get('styled'))?.customCss).toBe('/* v2 */')
   })
+
+  it('seeds materialized CSS from live initialCss for both draft and active named themes (WS67-4)', async () => {
+    const { path: draftPath } = await store.materializeCss(undefined, '/* draft live */')
+    expect(await fs.readFile(draftPath, 'utf8')).toBe('/* draft live */')
+
+    await fs.writeFile(draftPath, '/* draft updated */', 'utf8')
+    await store.syncCssFromDisk(path.basename(draftPath))
+    expect(cssEvents.at(-1)).toEqual({
+      id: null,
+      path: draftPath,
+      css: '/* draft updated */'
+    })
+
+    await store.save(makeTheme({ id: 'live-css', name: 'Live CSS', customCss: '/* saved */' }))
+    const { path: namedPath } = await store.materializeCss('live-css', '/* unsaved inline */')
+    expect(await fs.readFile(namedPath, 'utf8')).toBe('/* unsaved inline */')
+  })
 })

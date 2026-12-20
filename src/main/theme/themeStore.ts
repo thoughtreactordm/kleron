@@ -49,7 +49,7 @@ export interface ThemeStore {
   delete(id: string): Promise<ThemeDeleteResult>
   importFromFile(sourcePath: string): Promise<ThemeImportResult>
   exportToFile(theme: KleronThemeFile, targetPath: string): Promise<ThemeExportResult>
-  materializeCss(id?: string): Promise<ThemeOpenCssResult>
+  materializeCss(id?: string, initialCss?: string): Promise<ThemeOpenCssResult>
   syncCssFromDisk(filename: string): Promise<void>
   stopWatching(): void
 }
@@ -557,24 +557,26 @@ export function createThemeStore(themesDir: string, hooks: ThemeStoreHooks = {})
     })
   }
 
-  async function materializeCss(id?: string): Promise<ThemeOpenCssResult> {
+  async function materializeCss(id?: string, initialCss?: string): Promise<ThemeOpenCssResult> {
     await fsp.mkdir(themesDir, { recursive: true })
-    let initialCss = ''
+    let seedCss = ''
     if (id !== undefined) {
       const theme = await get(id)
       if (!theme) {
         throw new Error(`Theme "${id}" was not found.`)
       }
-      initialCss = theme.customCss ?? ''
+      seedCss = initialCss !== undefined ? initialCss : (theme.customCss ?? '')
+    } else if (initialCss !== undefined) {
+      seedCss = initialCss
     }
 
     const filename = cssFilenameFor(id)
     const filePath = cssFilePath(id)
     const existing = await readTextIfExists(filePath)
-    if (id !== undefined) {
-      if (existing === null || existing !== initialCss) {
-        lastSyncedCss.set(filename, initialCss)
-        await atomicWriteFile(filePath, initialCss)
+    if (id !== undefined || initialCss !== undefined) {
+      if (existing === null || existing !== seedCss) {
+        lastSyncedCss.set(filename, seedCss)
+        await atomicWriteFile(filePath, seedCss)
       } else {
         lastSyncedCss.set(filename, existing)
       }

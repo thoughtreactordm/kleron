@@ -2,7 +2,7 @@
 // workspace awareness.
 
 import { z } from 'zod'
-import { app } from 'electron'
+import { app, nativeTheme } from 'electron'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'fs'
 import { basename, join, resolve } from 'path'
 import { broadcast } from '../services/windowBroadcast'
@@ -25,6 +25,12 @@ import {
   validateSettingValue,
   type SettingsSchema
 } from '../../shared/settings'
+import {
+  parseOverrides,
+  selectTheme,
+  utf8ByteLength,
+  type ThemeOverrides
+} from '../../shared/theme'
 import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
 import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
 
@@ -41,6 +47,118 @@ const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 /** Apply one validated, write-gated setting; SettingsService.set persists and broadcasts. */
 function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {
   ;(settingsService.set as (k: keyof SettingsSchema, v: never) => void)(key, value as never)
+}
+
+const CSS_PREVIEW_MAX_CHARS = 320
+const MAX_OVERRIDE_DIFF_ITEMS = 12
+
+function isThemeInspectionKey(key: string): boolean {
+  return (
+    key.startsWith('theme.') ||
+    key === 'appearance.colorMode' ||
+    key.startsWith('appearance.polish.')
+  )
+}
+
+function buildActiveThemeSummary(allValues: SettingsSchema): Record<string, unknown> {
+  const colorMode = allValues['appearance.colorMode']
+  const resolvedMode: 'light' | 'dark' =
+    colorMode === 'light'
+      ? 'light'
+      : colorMode === 'dark'
+        ? 'dark'
+        : nativeTheme?.shouldUseDarkColors === false
+          ? 'light'
+          : 'dark'
+  const overrides = parseOverrides(allValues['theme.overrides'])
+  const selected = selectTheme({
+    themeId: allValues['theme.name'],
+    mode: resolvedMode,
+    darkSurface: allValues['theme.darkSurface'],
+    overrides
+  })
+  const customCss = allValues['theme.customCss'] ?? ''
+
+  return {
+    baseTheme: selected.themeId,
+    activeCustomId: allValues['theme.activeCustomId'],
+    colorMode,
+    resolvedMode,
+    darkSurface: allValues['theme.darkSurface'],
+    polish: {
+      depth: allValues['appearance.polish.depth'],
+      sheen: allValues['appearance.polish.sheen'],
+      glass: allValues['appearance.polish.glass'],
+      glassCanvas: allValues['appearance.polish.glassCanvas'],
+      glassCanvasOpacity: allValues['appearance.polish.glassCanvasOpacity']
+    },
+    customCssEnabled: allValues['theme.customCssEnabled'],
+    customCss,
+    customCssBytes: utf8ByteLength(customCss),
+    overrides,
+    resolvedTokens: Object.fromEntries(selected.resolved.tokens)
+  }
+}
+
+function formatByteCount(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
+}
+
+function formatCssPreview(currentCss: string, nextCss: string): string {
+  const currentBytes = utf8ByteLength(currentCss)
+  const nextBytes = utf8ByteLength(nextCss)
+  if (nextCss.length === 0) {
+    return `clear (${formatByteCount(currentBytes)} → 0 B)`
+  }
+  const lines = nextCss.split(/\r?\n/).length
+  const compact = nextCss.trim().replace(/\s+/g, ' ')
+  const snippet =
+    compact.length > CSS_PREVIEW_MAX_CHARS ? `${compact.slice(0, CSS_PREVIEW_MAX_CHARS)}…` : compact
+  const sizeSummary = `${lines} ${lines === 1 ? 'line' : 'lines'}, ${formatByteCount(nextBytes)}`
+  const delta = currentBytes > 0 ? ` (was ${formatByteCount(currentBytes)})` : ''
+  return `${sizeSummary}${delta}: ${snippet}`
+}
+
+function formatOverridesDiff(currentRaw: unknown, nextRaw: unknown): string {
+  const current: ThemeOverrides = parseOverrides(currentRaw)
+  const next: ThemeOverrides = parseOverrides(nextRaw)
+  const allKeys = [...new Set([...Object.keys(current), ...Object.keys(next)])].sort()
+  const diffs: string[] = []
+
+  for (const tokenKey of allKeys) {
+    const had = Object.hasOwn(current, tokenKey)
+    const has = Object.hasOwn(next, tokenKey)
+    if (!had && has) {
+      diffs.push(`+${tokenKey}=${JSON.stringify(next[tokenKey])}`)
+    } else if (had && !has) {
+      diffs.push(`-${tokenKey}`)
+    } else if (JSON.stringify(current[tokenKey]) !== JSON.stringify(next[tokenKey])) {
+      diffs.push(
+        `~${tokenKey}: ${JSON.stringify(current[tokenKey])} → ${JSON.stringify(next[tokenKey])}`
+      )
+    }
+  }
+
+  if (diffs.length === 0) return '(no token changes)'
+  if (diffs.length <= MAX_OVERRIDE_DIFF_ITEMS) return diffs.join(', ')
+  const shown = diffs.slice(0, MAX_OVERRIDE_DIFF_ITEMS).join(', ')
+  return `${shown}, … (+${diffs.length - MAX_OVERRIDE_DIFF_ITEMS} more)`
+}
+
+function formatProposedChange(
+  key: keyof SettingsSchema,
+  value: unknown,
+  currentValues: SettingsSchema
+): string {
+  const label = getSettingMeta(key)?.label
+  const prefix = label ? `${label} (${key})` : key
+  if (key === 'theme.customCss' && typeof value === 'string') {
+    return `${prefix} → ${formatCssPreview(currentValues['theme.customCss'] ?? '', value)}`
+  }
+  if (key === 'theme.overrides') {
+    return `${prefix} → ${formatOverridesDiff(currentValues['theme.overrides'], value)}`
+  }
+  return `${prefix} → ${JSON.stringify(value)}`
 }
 
 export const openProject = defineTool({
@@ -154,7 +272,8 @@ export const getSettings = defineTool({
     'Settings tab `group`, or exact `keys`. Secret keys (API keys, tokens) are completely hidden ' +
     'and never returned. Security and permission-relaxing keys are returned with ' +
     '`writableByAgent: false` so you can see their current state and guide the user to toggle ' +
-    'them manually in Settings.',
+    'them manually in Settings. When appearance/theme keys match, also returns `activeTheme` ' +
+    'with resolved theme tokens, token overrides, Polish flags, and Custom CSS status.',
   inputSchema: {
     query: z
       .string()
@@ -237,6 +356,9 @@ export const getSettings = defineTool({
       mode,
       count: settings.length,
       settings
+    }
+    if (settings.some((s) => isThemeInspectionKey(s.key))) {
+      payload.activeTheme = buildActiveThemeSummary(allValues)
     }
     if (settings.length === 0) {
       payload.availableGroups = SETTINGS_SECTIONS.map((s) => ({
@@ -327,13 +449,9 @@ export const changeSettings = defineTool({
       return textResult(JSON.stringify({ applied: {}, rejected }), true)
     }
 
+    const currentValues = settingsService.getAll()
     const trimmedReason = reason?.trim()
-    const summary = proposed
-      .map(([k, v]) => {
-        const label = getSettingMeta(k)?.label
-        return label ? `${label} (${k}) → ${JSON.stringify(v)}` : `${k} → ${JSON.stringify(v)}`
-      })
-      .join(', ')
+    const summary = proposed.map(([k, v]) => formatProposedChange(k, v, currentValues)).join(', ')
     const reasonSuffix = trimmedReason ? ` Reason: ${trimmedReason}` : ''
     const gate = await gateOr(
       ctx,

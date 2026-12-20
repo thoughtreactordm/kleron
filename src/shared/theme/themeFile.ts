@@ -131,6 +131,7 @@ export interface ThemeLiveSnapshot {
   darkSurface: DarkSurface
   tokens: ThemeOverrides
   polish?: ThemePolishFlags
+  customCss?: string
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -166,6 +167,111 @@ export function slugifyThemeId(name: string, existingIds?: ReadonlySet<string>):
     suffix += 1
   }
   return `${base}-${suffix}`
+}
+
+export function validateThemeOverrides(
+  raw: unknown
+):
+  | { ok: true; overrides: Record<string, string | RampSpec>; orphanTokens: string[] }
+  | { ok: false; code: 'invalid-tokens'; error: string } {
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      code: 'invalid-tokens',
+      error: 'Theme tokens must be a plain object.'
+    }
+  }
+
+  const tokenEntries = Object.entries(raw)
+  if (tokenEntries.length > MAX_THEME_TOKENS) {
+    return {
+      ok: false,
+      code: 'invalid-tokens',
+      error: `Theme defines ${tokenEntries.length} tokens, exceeding the limit of ${MAX_THEME_TOKENS}.`
+    }
+  }
+
+  const normalizedTokens: Record<string, string | RampSpec> = {}
+  const orphanTokens: string[] = []
+
+  for (const [key, value] of tokenEntries) {
+    if (key.length === 0 || key.length > MAX_TOKEN_KEY_LENGTH || FORBIDDEN_TOKEN_KEYS.has(key)) {
+      return {
+        ok: false,
+        code: 'invalid-tokens',
+        error: `Theme contains an invalid token key "${key}".`
+      }
+    }
+
+    const descriptor = findToken(key)
+    if (descriptor) {
+      if (descriptor.kind === 'ramp') {
+        if (!isPlainObject(value)) {
+          return {
+            ok: false,
+            code: 'invalid-tokens',
+            error: `Token "${key}" must be a valid color ramp object.`
+          }
+        }
+        const spec = readRampSpec(value)
+        if (!spec || resolveRamp(spec) === null) {
+          return {
+            ok: false,
+            code: 'invalid-tokens',
+            error: `Token "${key}" contains an invalid color ramp specification.`
+          }
+        }
+        normalizedTokens[key] = spec
+      } else {
+        if (typeof value !== 'string' || !isSafeValue(value)) {
+          return {
+            ok: false,
+            code: 'invalid-tokens',
+            error: `Token "${key}" must be a safe non-empty string value (max 512 chars, no ";", "{", "}", "</", or CSS comments).`
+          }
+        }
+        normalizedTokens[key] = value
+      }
+      continue
+    }
+
+    // Unknown token keys are non-fatal orphans, preserved as long as their value is safe.
+    if (typeof value === 'string') {
+      if (!isSafeValue(value)) {
+        return {
+          ok: false,
+          code: 'invalid-tokens',
+          error: `Unknown token "${key}" contains an unsafe or invalid string value.`
+        }
+      }
+      normalizedTokens[key] = value
+      orphanTokens.push(key)
+      continue
+    }
+
+    if (isPlainObject(value)) {
+      const spec = readRampSpec(value)
+      if (!spec) {
+        return {
+          ok: false,
+          code: 'invalid-tokens',
+          error: `Unknown token "${key}" contains an invalid ramp specification.`
+        }
+      }
+      normalizedTokens[key] = spec
+      orphanTokens.push(key)
+      continue
+    }
+
+    return {
+      ok: false,
+      code: 'invalid-tokens',
+      error: `Unknown token "${key}" must be a safe string or valid ramp specification.`
+    }
+  }
+
+  orphanTokens.sort((a, b) => a.localeCompare(b))
+  return { ok: true, overrides: normalizedTokens, orphanTokens }
 }
 
 export function validateThemeCss(
@@ -367,93 +473,9 @@ export function validateThemeFile(
     }
   }
 
-  const tokenEntries = Object.entries(raw.tokens)
-  if (tokenEntries.length > MAX_THEME_TOKENS) {
-    return {
-      ok: false,
-      code: 'invalid-tokens',
-      error: `Theme defines ${tokenEntries.length} tokens, exceeding the limit of ${MAX_THEME_TOKENS}.`
-    }
-  }
-
-  const normalizedTokens: Record<string, string | RampSpec> = {}
-  const orphanTokens: string[] = []
-
-  for (const [key, value] of tokenEntries) {
-    if (key.length === 0 || key.length > MAX_TOKEN_KEY_LENGTH || FORBIDDEN_TOKEN_KEYS.has(key)) {
-      return {
-        ok: false,
-        code: 'invalid-tokens',
-        error: `Theme contains an invalid token key "${key}".`
-      }
-    }
-
-    const descriptor = findToken(key)
-    if (descriptor) {
-      if (descriptor.kind === 'ramp') {
-        if (!isPlainObject(value)) {
-          return {
-            ok: false,
-            code: 'invalid-tokens',
-            error: `Token "${key}" must be a valid color ramp object.`
-          }
-        }
-        const spec = readRampSpec(value)
-        if (!spec || resolveRamp(spec) === null) {
-          return {
-            ok: false,
-            code: 'invalid-tokens',
-            error: `Token "${key}" contains an invalid color ramp specification.`
-          }
-        }
-        normalizedTokens[key] = spec
-      } else {
-        if (typeof value !== 'string' || !isSafeValue(value)) {
-          return {
-            ok: false,
-            code: 'invalid-tokens',
-            error: `Token "${key}" must be a safe non-empty string value (max 512 chars, no ";", "{", "}", "</", or CSS comments).`
-          }
-        }
-        normalizedTokens[key] = value
-      }
-      continue
-    }
-
-    // Unknown token keys are non-fatal orphans, preserved as long as their value is safe.
-    if (typeof value === 'string') {
-      if (!isSafeValue(value)) {
-        return {
-          ok: false,
-          code: 'invalid-tokens',
-          error: `Unknown token "${key}" contains an unsafe or invalid string value.`
-        }
-      }
-      normalizedTokens[key] = value
-      orphanTokens.push(key)
-      continue
-    }
-
-    if (isPlainObject(value)) {
-      const spec = readRampSpec(value)
-      if (!spec) {
-        return {
-          ok: false,
-          code: 'invalid-tokens',
-          error: `Unknown token "${key}" contains an invalid ramp specification.`
-        }
-      }
-      normalizedTokens[key] = spec
-      orphanTokens.push(key)
-      continue
-    }
-
-    return {
-      ok: false,
-      code: 'invalid-tokens',
-      error: `Unknown token "${key}" must be a safe string or valid ramp specification.`
-    }
-  }
+  const tokensResult = validateThemeOverrides(raw.tokens)
+  if (!tokensResult.ok) return tokensResult
+  const { overrides: normalizedTokens, orphanTokens } = tokensResult
 
   let polish: ThemePolishFlags | undefined
   if (raw.polish !== undefined) {
@@ -507,8 +529,6 @@ export function validateThemeFile(
     customCss = cssResult.css
   }
 
-  orphanTokens.sort((a, b) => a.localeCompare(b))
-
   const theme: KleronThemeFile = {
     schemaVersion: THEME_SCHEMA_VERSION,
     id: raw.id,
@@ -558,6 +578,10 @@ export function isThemeDirty(theme: KleronThemeFile, live: ThemeLiveSnapshot): b
     ) {
       return true
     }
+  }
+
+  if (live.customCss !== undefined && (theme.customCss ?? '') !== live.customCss) {
+    return true
   }
 
   const themeKeys = Object.keys(theme.tokens)

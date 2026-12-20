@@ -1590,6 +1590,13 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: 'i-tabler-download'
   },
+  {
+    id: 'theme:disable-custom-css',
+    label: 'Theme: Disable Custom CSS (Safe Mode)',
+    category: 'General',
+    icon: 'i-tabler-shield-off',
+    aliases: ['safe mode', 'reset custom css', 'disable custom css', 'custom css']
+  },
   ...BUILT_IN_THEMES.map((theme): CommandSeed => ({
     id: themeCommandId(theme.id),
     label: `Theme: ${theme.label}`,

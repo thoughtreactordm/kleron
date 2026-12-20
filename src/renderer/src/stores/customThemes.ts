@@ -78,7 +78,8 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
         glass: settingsStore.get(POLISH_KEYS.glass),
         glassCanvas: settingsStore.get(POLISH_GLASS_KEYS.canvas),
         glassCanvasOpacity: settingsStore.get(POLISH_GLASS_KEYS.canvasOpacity)
-      }
+      },
+      customCss: settingsStore.get('theme.customCss')
     }
   }
 
@@ -89,7 +90,8 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
   const hasLegacyTweaks = computed(
     () =>
       activeCustomId.value === null &&
-      hasOverrides(parseOverrides(settingsStore.get('theme.overrides')))
+      (hasOverrides(parseOverrides(settingsStore.get('theme.overrides'))) ||
+        settingsStore.get('theme.customCss').trim().length > 0)
   )
   const isDirty = computed(
     () => activeTheme.value !== null && isThemeDirty(activeTheme.value, currentLiveSnapshot())
@@ -107,6 +109,31 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
           notifyError({
             title: 'Custom CSS not applied',
             description: payload.error
+          })
+          return
+        }
+        if (
+          payload.css !== null &&
+          payload.css.trim().length > 0 &&
+          !settingsStore.get('theme.customCssEnabled')
+        ) {
+          useToast().add({
+            title: 'Custom CSS saved',
+            description: 'Custom CSS is currently disabled. Enable it to apply your stylesheet.',
+            icon: 'i-tabler-info-circle',
+            color: 'info',
+            actions: [
+              {
+                label: 'Enable',
+                color: 'primary',
+                variant: 'soft',
+                onClick: () => {
+                  void settingsStore.set('theme.customCssEnabled', true).catch((error) => {
+                    notifyError({ title: "Couldn't enable Custom CSS", error })
+                  })
+                }
+              }
+            ]
           })
         }
       })
@@ -198,7 +225,9 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
             }
           }
         : {}),
-      ...(existing?.customCss !== undefined ? { customCss: existing.customCss } : {})
+      ...((live.customCss ?? existing?.customCss ?? '').length > 0
+        ? { customCss: live.customCss ?? existing?.customCss ?? '' }
+        : {})
     }
   }
 
@@ -217,6 +246,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
     await settingsStore.set('theme.activeCustomId', theme.id)
     await settingsStore.set('theme.name', safeBase)
     await settingsStore.set('theme.overrides', cloneTokens(theme.tokens))
+    await settingsStore.set('theme.customCss', theme.customCss ?? '')
     if (theme.darkSurface !== undefined) {
       await settingsStore.set('theme.darkSurface', theme.darkSurface)
     }
@@ -253,6 +283,27 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       }
     }
 
+    if (theme.customCss?.trim() && !settingsStore.get('theme.customCssEnabled')) {
+      useToast().add({
+        title: 'Custom CSS included',
+        description: `"${theme.name}" bundles custom CSS. Enable Custom CSS in Settings to apply it.`,
+        icon: 'i-tabler-code',
+        color: 'info',
+        actions: [
+          {
+            label: 'Enable',
+            color: 'primary',
+            variant: 'soft',
+            onClick: () => {
+              void settingsStore.set('theme.customCssEnabled', true).catch((error) => {
+                notifyError({ title: "Couldn't enable Custom CSS", error })
+              })
+            }
+          }
+        ]
+      })
+    }
+
     if (safeBase !== theme.baseTheme) {
       useToast().add({
         title: 'Base theme unavailable',
@@ -268,6 +319,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
     if (activeCustomId.value !== null) {
       await settingsStore.set('theme.activeCustomId', null)
       await settingsStore.set('theme.overrides', {})
+      await settingsStore.set('theme.customCss', '')
     }
     await settingsStore.set('theme.name', builtInId)
   }

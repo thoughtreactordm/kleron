@@ -324,4 +324,96 @@ describe('kleron_change_settings (WS64-4 / Q8–Q9)', () => {
     expect(data.applied).toEqual({ 'experience.mode': 'nimble' })
     expect(data.note).toContain('tools for this mode')
   })
+
+  it('returns activeTheme summary with resolved tokens, Polish flags, and Custom CSS via kleron_get_settings (WS67-4)', async () => {
+    state.overrides['theme.name'] = 'nocturne'
+    state.overrides['appearance.polish.depth'] = true
+    state.overrides['theme.overrides'] = { 'shape.radius': '0.75rem' }
+    state.overrides['theme.customCssEnabled'] = true
+    state.overrides['theme.customCss'] = ':root { --kleron-panel-gap-px: 8px; }'
+    const { ctx } = makeCtx()
+
+    const res = await getSettings.handler({ group: 'appearance' }, ctx)
+    expect(res.isError).toBe(false)
+    const data = JSON.parse(res.content)
+    const keys = data.settings.map((s: { key: string }) => s.key)
+    expect(keys).toContain('theme.customCssEnabled')
+    expect(keys).toContain('theme.customCss')
+    expect(keys).toContain('theme.overrides')
+    expect(keys).toContain('appearance.polish.depth')
+
+    expect(data.activeTheme).toMatchObject({
+      baseTheme: 'nocturne',
+      customCssEnabled: true,
+      customCss: ':root { --kleron-panel-gap-px: 8px; }',
+      overrides: { 'shape.radius': '0.75rem' },
+      polish: expect.objectContaining({ depth: true, sheen: false, glass: false })
+    })
+    expect(data.activeTheme.resolvedTokens['shape.radius']).toBe('0.75rem')
+    expect(typeof data.activeTheme.resolvedTokens['surface.base']).toBe('string')
+  })
+
+  it('gates theme token overrides, Polish flags, and Custom CSS edits behind gateOr approval cards (WS67-4)', async () => {
+    const { ctx, decisions } = makeCtx('allow')
+    const res = await changeSettings.handler(
+      {
+        changes: {
+          'theme.overrides': { 'shape.radius': '0.625rem' },
+          'appearance.polish.sheen': true,
+          'theme.customCssEnabled': true,
+          'theme.customCss': '.kleron-panel { letter-spacing: 0.01em; }'
+        },
+        reason: 'Subtle sheen and custom spacing'
+      },
+      ctx
+    )
+
+    expect(res.isError).toBe(false)
+    expect(decisions).toHaveLength(1)
+    expect(decisions[0].toolName).toBe('kleron_change_settings')
+    expect(decisions[0].message).toContain('+shape.radius="0.625rem"')
+    expect(decisions[0].message).toContain('Custom CSS (theme.customCss)')
+    expect(decisions[0].message).toContain('.kleron-panel { letter-spacing: 0.01em; }')
+    expect(state.overrides['theme.overrides']).toEqual({ 'shape.radius': '0.625rem' })
+    expect(state.overrides['appearance.polish.sheen']).toBe(true)
+    expect(state.overrides['theme.customCssEnabled']).toBe(true)
+    expect(state.overrides['theme.customCss']).toBe('.kleron-panel { letter-spacing: 0.01em; }')
+  })
+
+  it('rejects declined, oversized CSS, and unsafe token overrides without silently writing (WS67-4)', async () => {
+    // 1. Declined approval card writes nothing.
+    const declinedCtx = makeCtx('deny', 'No custom CSS please')
+    const declinedRes = await changeSettings.handler(
+      {
+        changes: {
+          'theme.customCssEnabled': true,
+          'theme.customCss': 'body { opacity: 0.2; }'
+        }
+      },
+      declinedCtx.ctx
+    )
+    expect(declinedRes.isError).toBe(true)
+    expect(declinedCtx.decisions).toHaveLength(1)
+    expect(state.overrides['theme.customCssEnabled']).toBeUndefined()
+    expect(state.overrides['theme.customCss']).toBeUndefined()
+
+    // 2. Oversized CSS & unsafe token overrides are rejected before prompting.
+    const invalidCtx = makeCtx('allow')
+    const invalidRes = await changeSettings.handler(
+      {
+        changes: {
+          'theme.customCss': 'x'.repeat(128 * 1024 + 10),
+          'theme.overrides': { 'shape.radius': '1rem; } body { display: none' }
+        }
+      },
+      invalidCtx.ctx
+    )
+    expect(invalidRes.isError).toBe(true)
+    expect(invalidCtx.decisions).toHaveLength(0)
+    const invalidData = JSON.parse(invalidRes.content)
+    expect(invalidData.applied).toEqual({})
+    expect(invalidData.rejected).toHaveLength(2)
+    expect(state.overrides['theme.customCss']).toBeUndefined()
+    expect(state.overrides['theme.overrides']).toBeUndefined()
+  })
 })

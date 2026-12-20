@@ -149,9 +149,14 @@ describe('agentAccess governance (WS64-4)', () => {
     expect(patternViolations).toEqual([])
   })
 
-  it('never marks record-typed or internal hidden keys (except experience.mode) as write-gated', () => {
+  it('never marks unvalidated record-typed or internal hidden keys (except experience.mode) as write-gated', () => {
+    // Only schema-validated record keys (`theme.overrides` via `validateThemeOverrides`) may be write-gated.
+    const VALIDATED_WRITABLE_RECORD_KEYS = new Set(['theme.overrides'])
     const recordWritable = SETTINGS_METADATA.filter(
-      (m) => m.valueType === 'record' && m.agentAccess === 'write-gated'
+      (m) =>
+        m.valueType === 'record' &&
+        m.agentAccess === 'write-gated' &&
+        !VALIDATED_WRITABLE_RECORD_KEYS.has(m.key)
     ).map((m) => m.key)
     expect(recordWritable).toEqual([])
 
@@ -174,6 +179,9 @@ describe('agentAccess governance (WS64-4)', () => {
       'appearance.hubBackdrop',
       'theme.name',
       'theme.darkSurface',
+      'theme.overrides',
+      'theme.customCssEnabled',
+      'theme.customCss',
       'editor.fontSize',
       'editor.fontFamily',
       'editor.tabSize',
@@ -222,5 +230,30 @@ describe('agentAccess helpers', () => {
     expect(validateSettingValue('theme.activeCustomId', 'midnight')).toBeNull()
     expect(validateSettingValue('theme.activeCustomId', 123)).toContain('expected string')
     expect(validateSettingValue('theme.name', null)).toContain('expected string')
+  })
+
+  it('validates theme.customCss size/NUL constraints and theme.overrides token safety', () => {
+    expect(validateSettingValue('theme.customCss', ':root { --ui-radius: 0.5rem; }')).toBeNull()
+    expect(validateSettingValue('theme.customCss', '')).toBeNull()
+    expect(validateSettingValue('theme.customCss', 'a'.repeat(128 * 1024 + 1))).toContain('128 KB')
+    expect(validateSettingValue('theme.customCss', 'body {}\0')).toContain('null bytes')
+
+    expect(
+      validateSettingValue('theme.overrides', {
+        'shape.radius': '0.5rem',
+        'color.primary': { mode: 'seed', seed: '#6366f1' }
+      })
+    ).toBeNull()
+    expect(
+      validateSettingValue('theme.overrides', {
+        'shape.radius': '0.5rem; } body { display: none'
+      })
+    ).toContain('safe non-empty string')
+    expect(
+      validateSettingValue('theme.overrides', {
+        'color.primary': { mode: 'invalid' }
+      })
+    ).toContain('invalid color ramp')
+    expect(validateSettingValue('theme.overrides', ['not-an-object'])).toContain('expected object')
   })
 })

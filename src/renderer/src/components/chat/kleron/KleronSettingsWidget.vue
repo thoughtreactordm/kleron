@@ -44,14 +44,32 @@
  */
 import { computed } from 'vue'
 import { SETTINGS_METADATA } from '@shared/settings'
+import { utf8ByteLength } from '@shared/theme'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'
 
 const props = defineProps<{
   spec: Extract<WidgetSpec, { kind: 'settings' }>
 }>()
 
-function formatValue(value: unknown): string {
+function formatValue(key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
+  if (key === 'theme.customCss' && typeof value === 'string') {
+    if (!value) return '(empty)'
+    const lines = value.split(/\r?\n/).length
+    const bytes = utf8ByteLength(value)
+    const size = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
+    return `${lines} ${lines === 1 ? 'line' : 'lines'} (${size})`
+  }
+  if (
+    key === 'theme.overrides' &&
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value)
+  ) {
+    const count = Object.keys(value).length
+    if (count === 0) return '(cleared)'
+    return `${count} ${count === 1 ? 'token' : 'tokens'}`
+  }
   if (typeof value === 'string') return value || '(empty)'
   return JSON.stringify(value) ?? String(value)
 }
@@ -60,7 +78,7 @@ const changes = computed(() =>
   props.spec.changes.map(({ key, value }) => ({
     key,
     label: SETTINGS_METADATA.find((m) => m.key === key)?.label ?? key,
-    value: formatValue(value)
+    value: formatValue(key, value)
   }))
 )
 </script>

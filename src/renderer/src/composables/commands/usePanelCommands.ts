@@ -26,6 +26,7 @@ import {
   type PolishLayerId
 } from '@shared/commands'
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
+import { applyCustomCss } from '@renderer/theme/customCss'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { HUB_BACKDROP_STYLES, MODE_ORDER } from '@shared/settings/schema'
@@ -243,6 +244,25 @@ export function usePanelCommands(): void {
   })
   registerAction('theme:import', () => void useCustomThemesStore().importTheme())
   registerAction('theme:export', () => void useCustomThemesStore().exportTheme())
+  registerAction('theme:disable-custom-css', async () => {
+    // Clear the injected stylesheet immediately so recovery works even if persistence lags.
+    applyCustomCss(false, '')
+    try {
+      await settingsStore.set('theme.customCssEnabled', false)
+      useToast().add({
+        title: 'Custom CSS disabled (Safe Mode)',
+        description: 'Your custom CSS was preserved. Re-enable it in Settings → Appearance.',
+        icon: 'i-tabler-shield-check',
+        color: 'info'
+      })
+    } catch (error) {
+      notifyError({
+        title: "Couldn't save Safe Mode preference",
+        description: 'Custom CSS was cleared for this window, but saving the setting failed.',
+        error
+      })
+    }
+  })
   for (const surface of DARK_SURFACES) {
     registerAction(
       darkSurfaceCommandId(surface),

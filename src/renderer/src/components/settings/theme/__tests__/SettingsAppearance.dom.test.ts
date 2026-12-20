@@ -321,4 +321,48 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
       'Canvas is solid immediately'
     )
   })
+
+  it('supports Custom CSS kill-switch, inline editing, Edit in CodeMirror, and Reset CSS without losing text on toggle off (WS67-4)', async () => {
+    api.themesOpenCssInEditor = vi.fn(async () => ({
+      path: '/userData/themes/_draft.custom.css'
+    }))
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+
+    const mounted = mountInApp(SettingsAppearance, { pinia })
+    wrapper = mounted.wrapper
+    await settle()
+
+    const section = wrapper.find('[data-custom-css-section]')
+    expect(section.exists()).toBe(true)
+
+    // Toggle Enable Custom CSS on.
+    const toggle = section.find('button[role="switch"]')
+    expect(settings.get('theme.customCssEnabled')).toBe(false)
+    await toggle.trigger('click')
+    await settle()
+    expect(settings.get('theme.customCssEnabled')).toBe(true)
+
+    // Type CSS inline.
+    const textarea = section.find<HTMLTextAreaElement>('textarea[aria-label="Custom CSS"]')
+    await textarea.setValue(':root { --ui-radius: 0.75rem; }')
+    await new Promise((r) => setTimeout(r, 350))
+    await settle()
+    expect(settings.get('theme.customCss')).toBe(':root { --ui-radius: 0.75rem; }')
+
+    // Toggling off disables without deleting CSS text.
+    await toggle.trigger('click')
+    await settle()
+    expect(settings.get('theme.customCssEnabled')).toBe(false)
+    expect(settings.get('theme.customCss')).toBe(':root { --ui-radius: 0.75rem; }')
+    expect(textarea.element.value).toBe(':root { --ui-radius: 0.75rem; }')
+
+    // Reset CSS clears the CSS text.
+    await section.find('[data-reset-custom-css]').trigger('click')
+    await settle()
+    expect(settings.get('theme.customCss')).toBe('')
+    expect(textarea.element.value).toBe('')
+  })
 })

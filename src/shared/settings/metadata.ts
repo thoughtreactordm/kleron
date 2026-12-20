@@ -840,7 +840,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Override individual theme tokens: colors, surfaces, text, fonts, radius and motion.',
     group: 'appearance',
-    agentAccess: 'read'
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'theme.customCssEnabled',
+    label: 'Enable Custom CSS',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Inject your custom CSS override layer after the active theme and Polish layers. Toggle off at any time for instant safe recovery without deleting your CSS.',
+    group: 'appearance',
+    tier: 'ungated', // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'theme.customCss',
+    label: 'Custom CSS',
+    valueType: 'string',
+    default: '',
+    description:
+      'Custom CSS rules applied after base theme tokens and Polish when Custom CSS is enabled. Synced with your active portable theme on save.',
+    group: 'appearance',
+    tier: 'ungated', // sub-setting of theme.customCssEnabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'appearance.terminalAnsiPalette',

@@ -182,6 +182,8 @@
             </div>
           </div>
 
+          <ThemeCustomCssSection :filter="props.filter" />
+
           <div
             v-show="showDisplaySection"
             class="space-y-2"
@@ -271,6 +273,7 @@ import { useSettingsFields, settingModel } from '@renderer/composables/useSettin
 import SettingsDrill from './SettingsDrill.vue'
 import SettingControl from './SettingControl.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
+import ThemeCustomCssSection from './theme/ThemeCustomCssSection.vue'
 import ThemeGallery from './theme/ThemeGallery.vue'
 import ThemeStudio from './theme/ThemeStudio.vue'
 import ThemeFileModals from './theme/ThemeFileModals.vue'

@@ -166,7 +166,7 @@ const activeMenuItems = computed<DropdownMenuItem[][]>(() => [
       }
     },
     {
-      label: 'Edit Custom CSS…',
+      label: 'Edit CSS in CodeMirror',
       icon: 'i-tabler-file-code-2',
       onSelect: () => {
         if (store.activeTheme) void store.openCssInEditor(store.activeTheme.id)
@@ -197,6 +197,9 @@ function onRevert(): void {
 
 async function revertBuiltInTweaks(): Promise<void> {
   await settingsStore.set('theme.overrides', {})
+  if (settingsStore.get('theme.customCss').length > 0) {
+    await settingsStore.set('theme.customCss', '')
+  }
   toast.add({
     title: 'Reverted unsaved tweaks',
     icon: 'i-tabler-rotate',

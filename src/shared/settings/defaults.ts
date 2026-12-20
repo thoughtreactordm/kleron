@@ -120,6 +120,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'theme.systemAccent': false,
   'theme.darkSurface': 'default',
   'theme.overrides': {},
+  'theme.customCssEnabled': false,
+  'theme.customCss': '',
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
   // All off is the flat look Kleron ships with by default (spec-themes-2 TH5).

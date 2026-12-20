@@ -339,6 +339,10 @@ export interface SettingsSchema {
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
   'theme.overrides': ThemeOverrides
+  /** Master kill-switch for the managed custom CSS override layer (spec-themes-2 TH4). */
+  'theme.customCssEnabled': boolean
+  /** Custom CSS override stylesheet injected after base tokens and Polish when enabled. */
+  'theme.customCss': string
   /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
   /** UI zoom level */

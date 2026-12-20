@@ -54,6 +54,15 @@ export function registerThemeHandlers(getMainWindow: () => BrowserWindow | null)
       broadcast('themes:changed')
     },
     onCssUpdated: (payload) => {
+      if (!payload.error && payload.css !== null) {
+        const activeId = settingsService.get('theme.activeCustomId')
+        const matchesActive =
+          (payload.id === null && activeId === null) ||
+          (payload.id !== null && payload.id === activeId)
+        if (matchesActive && settingsService.get('theme.customCss') !== payload.css) {
+          settingsService.set('theme.customCss', payload.css)
+        }
+      }
       broadcast('themes:css-updated', payload)
     }
   })
@@ -75,6 +84,7 @@ export function registerThemeHandlers(getMainWindow: () => BrowserWindow | null)
     if (settingsService.get('theme.activeCustomId') === req.id) {
       settingsService.set('theme.activeCustomId', null)
       settingsService.set('theme.overrides', {})
+      settingsService.set('theme.customCss', '')
       if (!findTheme(settingsService.get('theme.name'))) {
         settingsService.set('theme.name', DEFAULT_THEME_ID)
       }
@@ -154,7 +164,10 @@ export function registerThemeHandlers(getMainWindow: () => BrowserWindow | null)
         id = req.id
       }
     }
-    return getStore().materializeCss(id)
+    const activeId = settingsService.get('theme.activeCustomId')
+    const shouldSeedLive = id === undefined ? activeId === null : id === activeId
+    const initialCss = shouldSeedLive ? settingsService.get('theme.customCss') : undefined
+    return getStore().materializeCss(id, initialCss)
   })
 }
 

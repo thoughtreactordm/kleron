@@ -126,6 +126,7 @@ export {
   utf8ByteLength,
   validateThemeCss,
   validateThemeFile,
+  validateThemeOverrides,
   type KleronThemeFile,
   type ThemeColorMode,
   type ThemeCssUpdatedEvent,
