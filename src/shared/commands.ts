@@ -10,6 +10,7 @@
 import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
 import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
+import { HUB_BACKDROP_STYLES, type HubBackdropStyle } from './settings/types'
 import type { ShortcutAction } from './shortcuts'
 import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
@@ -1465,6 +1466,18 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
   oled: 'OLED Black'
 }
 
+const HUB_BACKDROP_LABELS: Record<HubBackdropStyle, string> = {
+  halftone: 'Hex Halftone',
+  static: 'Static',
+  off: 'Off'
+}
+
+const HUB_BACKDROP_ICONS: Record<HubBackdropStyle, string> = {
+  halftone: 'i-lucide-hexagon',
+  static: 'i-lucide-image',
+  off: 'i-lucide-eye-off'
+}
+
 const WIDGET_SEEDS: CommandSeed[] = [
   {
     id: 'widgets:install',
@@ -1577,6 +1590,12 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     category: 'General',
     icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
   })),
+  ...HUB_BACKDROP_STYLES.map((style): CommandSeed => ({
+    id: hubBackdropCommandId(style),
+    label: `Theme: ${HUB_BACKDROP_LABELS[style]} Hub Backdrop`,
+    category: 'General',
+    icon: HUB_BACKDROP_ICONS[style]
+  })),
   ...PANEL_SPACINGS.map((spacing): CommandSeed => ({
     id: panelSpacingCommandId(spacing.id),
     label: `Panel Spacing: ${spacing.label}`,
@@ -1593,6 +1612,11 @@ export function themeCommandId(themeId: string): string {
 /** Palette command selecting a dark-surface depth. */
 export function darkSurfaceCommandId(surface: DarkSurface): string {
   return `theme:surface-${surface}`
+}
+
+/** Palette command selecting the Hub background branding style. */
+export function hubBackdropCommandId(style: HubBackdropStyle): string {
+  return `theme:hub-backdrop-${style}`
 }
 
 export type PolishLayerId = 'depth' | 'sheen' | 'glass'

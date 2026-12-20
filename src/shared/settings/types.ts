@@ -61,6 +61,10 @@ export type TailwindNeutral = TailwindColor
 /** Light, dark, or follow the operating system. Dim and OLED refine dark only. */
 export type ColorModePreference = 'system' | 'light' | 'dark'
 
+/** Background branding treatment rendered behind the Hub. */
+export const HUB_BACKDROP_STYLES = ['halftone', 'static', 'off'] as const
+export type HubBackdropStyle = (typeof HUB_BACKDROP_STYLES)[number]
+
 /**
  * How hard the Delegator steers a Claude orchestrator toward the delegate tools.
  * `suggest` exposes the tools but injects no system prompt (description-only);
@@ -349,6 +353,8 @@ export interface SettingsSchema {
   'appearance.polish.glassCanvas': boolean
   /** Glass sub-setting: opacity percentage (0–100) of the themed canvas tint over the window */
   'appearance.polish.glassCanvasOpacity': number
+  /** Background branding treatment behind the Hub: shimmering hex halftone, static logos, or off */
+  'appearance.hubBackdrop': HubBackdropStyle
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean

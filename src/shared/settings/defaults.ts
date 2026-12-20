@@ -128,6 +128,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.polish.glass': false,
   'appearance.polish.glassCanvas': true,
   'appearance.polish.glassCanvasOpacity': 70,
+  'appearance.hubBackdrop': 'halftone',
 
   // Explorer
   'explorer.hideIgnoredFiles': false,

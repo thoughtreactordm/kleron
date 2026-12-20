@@ -171,6 +171,7 @@ describe('agentAccess governance (WS64-4)', () => {
       'appearance.polish.glass',
       'appearance.polish.glassCanvas',
       'appearance.polish.glassCanvasOpacity',
+      'appearance.hubBackdrop',
       'theme.name',
       'theme.darkSurface',
       'editor.fontSize',

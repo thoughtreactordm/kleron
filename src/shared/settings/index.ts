@@ -39,6 +39,8 @@ export {
   type StoredExperienceMode,
   type ChatToolAutoExpandMode,
   type ColorModePreference,
+  HUB_BACKDROP_STYLES,
+  type HubBackdropStyle,
   type SecretSettingKey,
   type SecretsStatus,
   type SettingMetadata,

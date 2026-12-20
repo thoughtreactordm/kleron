@@ -18,6 +18,7 @@ import {
   type ChatRolodexKind,
   type ChatRolodexSize,
   DELEGATE_STOP_POLICIES,
+  HUB_BACKDROP_STYLES,
   type SettingMetadata
 } from './types'
 
@@ -913,6 +914,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Opacity of the themed canvas tint over the translucent window background.',
     group: 'appearance',
     tier: 'ungated', // sub-setting of appearance.polish.glass
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'appearance.hubBackdrop',
+    label: 'Hub Backdrop',
+    valueType: 'string',
+    default: 'halftone',
+    enum: [...HUB_BACKDROP_STYLES],
+    description:
+      'Background branding behind the Hub: shimmering hex halftone, static watermarks, or off.',
+    group: 'appearance',
+    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   // ── Explorer ────────────────────────────────────────────────────────────

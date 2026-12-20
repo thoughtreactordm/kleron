@@ -18,6 +18,7 @@ import { CUSTOMIZED_QUERY } from '../useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import {
   darkSurfaceCommandId,
+  hubBackdropCommandId,
   modeCommandId,
   panelSpacingCommandId,
   polishCommandId,
@@ -27,7 +28,7 @@ import {
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
-import { MODE_ORDER } from '@shared/settings/schema'
+import { HUB_BACKDROP_STYLES, MODE_ORDER } from '@shared/settings/schema'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
@@ -243,6 +244,12 @@ export function usePanelCommands(): void {
     registerAction(
       darkSurfaceCommandId(surface),
       () => void settingsStore.set('theme.darkSurface', surface)
+    )
+  }
+  for (const style of HUB_BACKDROP_STYLES) {
+    registerAction(
+      hubBackdropCommandId(style),
+      () => void settingsStore.set('appearance.hubBackdrop', style)
     )
   }
   // setPanelSpacing reports its own failures.

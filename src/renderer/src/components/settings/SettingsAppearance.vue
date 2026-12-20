@@ -129,6 +129,17 @@
       </div>
 
       <UFormField
+        v-show="vis('appearance.hubBackdrop')"
+        :label="label('appearance.hubBackdrop')"
+        :description="desc('appearance.hubBackdrop')"
+      >
+        <SettingControl
+          setting-key="appearance.hubBackdrop"
+          :items="HUB_BACKDROP_ITEMS"
+        />
+      </UFormField>
+
+      <UFormField
         v-if="!syncingDesktop"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
@@ -160,6 +171,7 @@ import { isLinux } from '@shared/platform'
 import { syncsDesktopPalette } from '@shared/theme/noctalia'
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { HubBackdropStyle } from '@shared/settings'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
 import { panelGapPx, type DarkSurface } from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
@@ -194,6 +206,12 @@ const DARK_SURFACE_ITEMS: { label: string; value: DarkSurface; icon: string }[] 
   { label: 'Theme default', value: 'default', icon: 'i-lucide-moon' },
   { label: 'Dim', value: 'dim', icon: 'i-lucide-moon-star' },
   { label: 'OLED black', value: 'oled', icon: 'i-lucide-circle' }
+]
+
+const HUB_BACKDROP_ITEMS: { label: string; value: HubBackdropStyle; icon: string }[] = [
+  { label: 'Hex halftone', value: 'halftone', icon: 'i-lucide-hexagon' },
+  { label: 'Static', value: 'static', icon: 'i-lucide-image' },
+  { label: 'Off', value: 'off', icon: 'i-lucide-eye-off' }
 ]
 
 const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({
