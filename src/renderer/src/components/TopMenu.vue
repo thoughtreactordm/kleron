@@ -3,7 +3,7 @@
     title=""
     :ui="{
       root: headerRootClass,
-      container: 'mx-0 !pl-0 !pr-2 spaced:!pt-1.5 !max-w-none h-full',
+      container: 'mx-0 !pl-0 !pr-2 !max-w-none h-full',
       left: 'h-full'
     }"
     :toggle="false"
@@ -631,8 +631,9 @@ const appVersion = __APP_VERSION__
 // The shell chrome (header, Spaces strip, bottom bar) sits on the canvas in
 // both modes, like Dockview's rails and tab bars; flush adds hairlines between
 // chrome and grid where spaced uses the gap. The Hub is floating cards in
-// both modes, so it never takes the hairline. Spaced also drops the content
-// 6px so it centres over the header plus the gap above the panels.
+// both modes, so it never takes the hairline. PanelHost keeps padding-top: 0
+// in both modes, so the header container stays vertically centred without
+// extra spaced top padding.
 const headerRootClass = computed(
   () =>
     `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
