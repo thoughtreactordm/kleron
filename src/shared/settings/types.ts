@@ -339,6 +339,16 @@ export interface SettingsSchema {
   'appearance.terminalAnsiPalette': string
   /** UI zoom level */
   'appearance.uiScale': number
+  /** Polish: soft surface shadows, grounded press settle, and recessed fields */
+  'appearance.polish.depth': boolean
+  /** Polish: hue-matched lit top edges, subtle tonal control shading, and focus halo */
+  'appearance.polish.sheen': boolean
+  /** Polish: frosted overlays and translucent window backing behind panels */
+  'appearance.polish.glass': boolean
+  /** Glass sub-setting: allow the window canvas behind panels to become translucent */
+  'appearance.polish.glassCanvas': boolean
+  /** Glass sub-setting: opacity percentage (0–100) of the themed canvas tint over the window */
+  'appearance.polish.glassCanvasOpacity': number
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean

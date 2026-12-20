@@ -15,6 +15,11 @@ import {
 } from '@shared/theme'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { notifyError } from '@renderer/utils/notifyError'
+import {
+  DEFAULT_GLASS_CANVAS_OPACITY,
+  POLISH_GLASS_KEYS,
+  POLISH_KEYS
+} from '@renderer/theme/polish'
 import { useSettingsStore } from './settings'
 
 function cloneTokenValue(value: string | RampSpec): string | RampSpec {
@@ -66,7 +71,14 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       baseTheme: settingsStore.get('theme.name'),
       colorMode: settingsStore.get('appearance.colorMode'),
       darkSurface: settingsStore.get('theme.darkSurface'),
-      tokens: parseOverrides(settingsStore.get('theme.overrides'))
+      tokens: parseOverrides(settingsStore.get('theme.overrides')),
+      polish: {
+        depth: settingsStore.get(POLISH_KEYS.depth),
+        sheen: settingsStore.get(POLISH_KEYS.sheen),
+        glass: settingsStore.get(POLISH_KEYS.glass),
+        glassCanvas: settingsStore.get(POLISH_GLASS_KEYS.canvas),
+        glassCanvasOpacity: settingsStore.get(POLISH_GLASS_KEYS.canvasOpacity)
+      }
     }
   }
 
@@ -168,7 +180,24 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       colorMode: live.colorMode,
       darkSurface: live.darkSurface,
       tokens: cloneTokens(live.tokens),
-      ...(existing?.polish !== undefined ? { polish: { ...existing.polish } } : {}),
+      ...(live.polish !== undefined
+        ? {
+            polish: {
+              depth: live.polish.depth,
+              sheen: live.polish.sheen,
+              glass: live.polish.glass,
+              ...(existing?.polish?.glassCanvas !== undefined ||
+              (live.polish.glassCanvas !== undefined && live.polish.glassCanvas !== true)
+                ? { glassCanvas: live.polish.glassCanvas }
+                : {}),
+              ...(existing?.polish?.glassCanvasOpacity !== undefined ||
+              (live.polish.glassCanvasOpacity !== undefined &&
+                live.polish.glassCanvasOpacity !== DEFAULT_GLASS_CANVAS_OPACITY)
+                ? { glassCanvasOpacity: live.polish.glassCanvasOpacity }
+                : {})
+            }
+          }
+        : {}),
       ...(existing?.customCss !== undefined ? { customCss: existing.customCss } : {})
     }
   }
@@ -193,6 +222,35 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
     }
     if (theme.colorMode !== undefined) {
       await settingsStore.set('appearance.colorMode', theme.colorMode)
+    }
+    if (theme.polish !== undefined) {
+      await settingsStore.set(POLISH_KEYS.depth, theme.polish.depth)
+      await settingsStore.set(POLISH_KEYS.sheen, theme.polish.sheen)
+      await settingsStore.set(POLISH_KEYS.glass, theme.polish.glass)
+      if (theme.polish.glassCanvas !== undefined) {
+        await settingsStore.set(POLISH_GLASS_KEYS.canvas, theme.polish.glassCanvas)
+      }
+      if (theme.polish.glassCanvasOpacity !== undefined) {
+        await settingsStore.set(POLISH_GLASS_KEYS.canvasOpacity, theme.polish.glassCanvasOpacity)
+      }
+      const glassWindow = window.api?.glassWindowState
+      const desiredBacking =
+        theme.polish.glass &&
+        (theme.polish.glassCanvas ?? settingsStore.get(POLISH_GLASS_KEYS.canvas))
+      if (
+        glassWindow &&
+        glassWindow.support !== 'unsupported' &&
+        desiredBacking !== glassWindow.seeThrough
+      ) {
+        useToast().add({
+          title: desiredBacking ? 'Glass window backing pending' : 'Opaque window backing pending',
+          description: desiredBacking
+            ? 'Restart Kleron to enable translucent window backing for this theme.'
+            : 'Restart Kleron to restore opaque window backing.',
+          icon: 'i-lucide-info',
+          color: 'info'
+        })
+      }
     }
 
     if (safeBase !== theme.baseTheme) {

@@ -230,5 +230,144 @@ describe('themeFile', () => {
         })
       ).toBe(false)
     })
+
+    it('detects polish flag drift only when the theme bundles polish', () => {
+      const withPolish = makeValidTheme({ polish: { depth: true, sheen: false, glass: false } })
+      const baseLive = {
+        baseTheme: withPolish.baseTheme,
+        colorMode: 'dark' as const,
+        darkSurface: 'oled' as const,
+        tokens: withPolish.tokens
+      }
+
+      expect(
+        isThemeDirty(withPolish, {
+          ...baseLive,
+          polish: { depth: true, sheen: false, glass: false }
+        })
+      ).toBe(false)
+      expect(
+        isThemeDirty(withPolish, {
+          ...baseLive,
+          polish: { depth: false, sheen: false, glass: false }
+        })
+      ).toBe(true)
+      expect(
+        isThemeDirty(withPolish, {
+          ...baseLive,
+          polish: { depth: true, sheen: true, glass: false }
+        })
+      ).toBe(true)
+      expect(
+        isThemeDirty(withPolish, {
+          ...baseLive,
+          polish: { depth: true, sheen: false, glass: true }
+        })
+      ).toBe(true)
+
+      const withoutPolish = makeValidTheme({ polish: undefined })
+      expect(
+        isThemeDirty(withoutPolish, {
+          ...baseLive,
+          polish: { depth: true, sheen: true, glass: true }
+        })
+      ).toBe(false)
+
+      const withCanvasOpts = makeValidTheme({
+        polish: {
+          depth: false,
+          sheen: false,
+          glass: true,
+          glassCanvas: false,
+          glassCanvasOpacity: 40
+        }
+      })
+      expect(
+        isThemeDirty(withCanvasOpts, {
+          ...baseLive,
+          polish: {
+            depth: false,
+            sheen: false,
+            glass: true,
+            glassCanvas: false,
+            glassCanvasOpacity: 40
+          }
+        })
+      ).toBe(false)
+      expect(
+        isThemeDirty(withCanvasOpts, {
+          ...baseLive,
+          polish: {
+            depth: false,
+            sheen: false,
+            glass: true,
+            glassCanvas: true,
+            glassCanvasOpacity: 40
+          }
+        })
+      ).toBe(true)
+      expect(
+        isThemeDirty(withCanvasOpts, {
+          ...baseLive,
+          polish: {
+            depth: false,
+            sheen: false,
+            glass: true,
+            glassCanvas: false,
+            glassCanvasOpacity: 70
+          }
+        })
+      ).toBe(true)
+    })
+
+    it('validates optional polish.glassCanvas and polish.glassCanvasOpacity bounds', () => {
+      const valid = validateThemeFile(
+        makeValidTheme({
+          polish: {
+            depth: false,
+            sheen: false,
+            glass: true,
+            glassCanvas: false,
+            glassCanvasOpacity: 55
+          }
+        })
+      )
+      expect(valid).toMatchObject({
+        ok: true,
+        theme: {
+          polish: {
+            depth: false,
+            sheen: false,
+            glass: true,
+            glassCanvas: false,
+            glassCanvasOpacity: 55
+          }
+        }
+      })
+      expect(
+        validateThemeFile(
+          makeValidTheme({
+            polish: {
+              depth: false,
+              sheen: false,
+              glass: true,
+              glassCanvasOpacity: 101
+            }
+          })
+        )
+      ).toMatchObject({ ok: false, code: 'invalid-field' })
+      expect(
+        validateThemeFile(
+          makeValidTheme({
+            polish: {
+              depth: false,
+              sheen: false,
+              glass: true,
+              glassCanvas: 'yes' as unknown as boolean
+            }
+          })
+        )
+      ).toMatchObject({ ok: false, code: 'invalid-field' })
+    })
   })
 })

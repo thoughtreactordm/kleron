@@ -1323,10 +1323,18 @@ export interface UserDirs {
   localAppData: string
 }
 
+export type GlassBackingSupport = 'vibrancy' | 'acrylic' | 'compositor' | 'unsupported'
+
+export interface WindowGlassBackingState {
+  seeThrough: boolean
+  support: GlassBackingSupport
+}
+
 export interface IpcSendSyncMap {
   // core
   'platform:windowsBuild': () => number
   'diagnostics:enabled': () => boolean
+  'window:glassBacking': () => WindowGlassBackingState
   'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }

@@ -35,6 +35,8 @@ export interface ThemePolishFlags {
   depth: boolean
   sheen: boolean
   glass: boolean
+  glassCanvas?: boolean
+  glassCanvasOpacity?: number
 }
 
 export interface KleronThemeFile {
@@ -128,6 +130,7 @@ export interface ThemeLiveSnapshot {
   colorMode: ThemeColorMode
   darkSurface: DarkSurface
   tokens: ThemeOverrides
+  polish?: ThemePolishFlags
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -466,10 +469,34 @@ export function validateThemeFile(
         error: 'Theme field "polish" must specify boolean depth, sheen, and glass flags.'
       }
     }
+    if (raw.polish.glassCanvas !== undefined && typeof raw.polish.glassCanvas !== 'boolean') {
+      return {
+        ok: false,
+        code: 'invalid-field',
+        error: 'Theme field "polish.glassCanvas" must be a boolean.'
+      }
+    }
+    if (
+      raw.polish.glassCanvasOpacity !== undefined &&
+      (typeof raw.polish.glassCanvasOpacity !== 'number' ||
+        !Number.isFinite(raw.polish.glassCanvasOpacity) ||
+        raw.polish.glassCanvasOpacity < 0 ||
+        raw.polish.glassCanvasOpacity > 100)
+    ) {
+      return {
+        ok: false,
+        code: 'invalid-field',
+        error: 'Theme field "polish.glassCanvasOpacity" must be a number between 0 and 100.'
+      }
+    }
     polish = {
       depth: raw.polish.depth,
       sheen: raw.polish.sheen,
-      glass: raw.polish.glass
+      glass: raw.polish.glass,
+      ...(raw.polish.glassCanvas !== undefined ? { glassCanvas: raw.polish.glassCanvas } : {}),
+      ...(raw.polish.glassCanvasOpacity !== undefined
+        ? { glassCanvasOpacity: raw.polish.glassCanvasOpacity }
+        : {})
     }
   }
 
@@ -517,6 +544,21 @@ export function isThemeDirty(theme: KleronThemeFile, live: ThemeLiveSnapshot): b
   if (effectiveBase !== live.baseTheme) return true
   if (theme.colorMode !== undefined && theme.colorMode !== live.colorMode) return true
   if (theme.darkSurface !== undefined && theme.darkSurface !== live.darkSurface) return true
+  if (theme.polish !== undefined && live.polish !== undefined) {
+    if (
+      theme.polish.depth !== live.polish.depth ||
+      theme.polish.sheen !== live.polish.sheen ||
+      theme.polish.glass !== live.polish.glass ||
+      (theme.polish.glassCanvas !== undefined &&
+        live.polish.glassCanvas !== undefined &&
+        theme.polish.glassCanvas !== live.polish.glassCanvas) ||
+      (theme.polish.glassCanvasOpacity !== undefined &&
+        live.polish.glassCanvasOpacity !== undefined &&
+        theme.polish.glassCanvasOpacity !== live.polish.glassCanvasOpacity)
+    ) {
+      return true
+    }
+  }
 
   const themeKeys = Object.keys(theme.tokens)
   const liveKeys = Object.keys(live.tokens)

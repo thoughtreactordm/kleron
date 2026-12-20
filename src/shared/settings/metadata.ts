@@ -861,6 +861,60 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     enum: UI_SCALE_STEPS.map(String)
   },
+  {
+    key: 'appearance.polish.depth',
+    label: 'Depth',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft surface shadows, grounded press settle, and recessed input fields.',
+    group: 'appearance',
+    tier: 'ungated', // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'appearance.polish.sheen',
+    label: 'Sheen',
+    valueType: 'boolean',
+    default: false,
+    description: 'Hue-matched lit top edges, subtle tonal control shading, and a soft focus halo.',
+    group: 'appearance',
+    tier: 'ungated', // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'appearance.polish.glass',
+    label: 'Glass',
+    valueType: 'boolean',
+    default: false,
+    description: 'Frosted popovers, menus, and dialogs, with a translucent window behind panels.',
+    group: 'appearance',
+    tier: 'ungated', // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'appearance.polish.glassCanvas',
+    label: 'Glass Window Transparency',
+    valueType: 'boolean',
+    default: true,
+    description: 'Make the window canvas behind panels translucent when Glass is enabled.',
+    group: 'appearance',
+    tier: 'ungated', // sub-setting of appearance.polish.glass
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'appearance.polish.glassCanvasOpacity',
+    label: 'Window Canvas Opacity',
+    valueType: 'number',
+    default: 70,
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: '%',
+    description: 'Opacity of the themed canvas tint over the translucent window background.',
+    group: 'appearance',
+    tier: 'ungated', // sub-setting of appearance.polish.glass
+    agentAccess: 'write-gated'
+  },
   // ── Explorer ────────────────────────────────────────────────────────────
   {
     key: 'explorer.hideIgnoredFiles',

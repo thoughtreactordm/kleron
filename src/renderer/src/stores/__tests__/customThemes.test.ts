@@ -297,4 +297,114 @@ describe('customThemes store', () => {
       })
     })
   })
+
+  it('applies bundled polish flags on activateTheme and leaves current polish untouched when omitted', async () => {
+    const withPolish = makeTheme({
+      id: 'polished',
+      polish: { depth: true, sheen: true, glass: false }
+    })
+    const withoutPolish = makeTheme({ id: 'plain', polish: undefined })
+    themesList.mockResolvedValue([withPolish, withoutPolish])
+
+    const settings = useSettingsStore()
+    const store = useCustomThemesStore()
+    await store.hydrate()
+
+    await store.activateTheme('polished')
+    expect(settings.get('appearance.polish.depth')).toBe(true)
+    expect(settings.get('appearance.polish.sheen')).toBe(true)
+    expect(settings.get('appearance.polish.glass')).toBe(false)
+
+    await store.activateTheme('plain')
+    expect(settings.get('appearance.polish.depth')).toBe(true)
+    expect(settings.get('appearance.polish.sheen')).toBe(true)
+    expect(settings.get('appearance.polish.glass')).toBe(false)
+  })
+
+  it('tracks polish dirty state, reverts, and persists live polish on save/saveAs/export', async () => {
+    const theme = makeTheme({
+      id: 'midnight',
+      polish: { depth: true, sheen: false, glass: false }
+    })
+    themesList.mockResolvedValue([theme])
+    themesSave.mockImplementation(async ({ theme: incoming }: { theme: KleronThemeFile }) => ({
+      ok: true,
+      theme: incoming,
+      orphanTokens: [],
+      warnings: []
+    }))
+    themesExport.mockResolvedValue({ ok: true, path: '/tmp/out.kleron-theme.json' })
+
+    const settings = useSettingsStore()
+    const store = useCustomThemesStore()
+    await store.hydrate()
+    await store.activateTheme('midnight')
+
+    expect(store.isDirty).toBe(false)
+    await settings.set('appearance.polish.sheen', true)
+    expect(store.isDirty).toBe(true)
+
+    await store.revertActiveTheme()
+    expect(settings.get('appearance.polish.sheen')).toBe(false)
+    expect(store.isDirty).toBe(false)
+
+    await settings.set('appearance.polish.sheen', true)
+    await settings.set('appearance.polish.glass', true)
+    await store.exportTheme()
+    expect(themesExport).toHaveBeenLastCalledWith({
+      theme: expect.objectContaining({
+        id: 'midnight',
+        polish: { depth: true, sheen: true, glass: true }
+      })
+    })
+
+    const saved = await store.saveActiveTheme()
+    expect(saved?.polish).toEqual({ depth: true, sheen: true, glass: true })
+    expect(store.isDirty).toBe(false)
+
+    await settings.set('appearance.polish.depth', false)
+    const savedAs = await store.saveAsTheme({ name: 'Frosted Copy' })
+    expect(savedAs?.polish).toEqual({ depth: false, sheen: true, glass: true })
+  })
+
+  it('applies and persists glassCanvas and glassCanvasOpacity when bundled or changed from defaults', async () => {
+    const theme = makeTheme({
+      id: 'frosted',
+      polish: {
+        depth: false,
+        sheen: true,
+        glass: true,
+        glassCanvas: false,
+        glassCanvasOpacity: 45
+      }
+    })
+    themesList.mockResolvedValue([theme])
+    themesSave.mockImplementation(async ({ theme: incoming }: { theme: KleronThemeFile }) => ({
+      ok: true,
+      theme: incoming,
+      orphanTokens: [],
+      warnings: []
+    }))
+
+    const settings = useSettingsStore()
+    const store = useCustomThemesStore()
+    await store.hydrate()
+    await store.activateTheme('frosted')
+
+    expect(settings.get('appearance.polish.glassCanvas')).toBe(false)
+    expect(settings.get('appearance.polish.glassCanvasOpacity')).toBe(45)
+    expect(store.isDirty).toBe(false)
+
+    await settings.set('appearance.polish.glassCanvasOpacity', 60)
+    expect(store.isDirty).toBe(true)
+
+    const saved = await store.saveActiveTheme()
+    expect(saved?.polish).toEqual({
+      depth: false,
+      sheen: true,
+      glass: true,
+      glassCanvas: false,
+      glassCanvasOpacity: 60
+    })
+  })
 })

@@ -9,7 +9,9 @@
  * Reduced motion is irrelevant to colour and is not read here.
  */
 
+import os from 'os'
 import { BrowserWindow, nativeTheme } from 'electron'
+import type { GlassBackingSupport } from '@shared/ipc/contract'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
 import { syncsDesktopPalette, withNoctaliaColors } from '@shared/theme/noctalia'
@@ -100,6 +102,74 @@ export function supportsDynamicTitleBarOverlay(
   return platform !== 'darwin' && !isLinuxTilingCompositor(env, platform)
 }
 
+/** Windows 11 22H2+ build required for Electron `backgroundMaterial: 'acrylic'`. */
+export const WINDOWS_ACRYLIC_MIN_BUILD = 22621
+
+/**
+ * Determine whether the current platform/session can render native translucent
+ * window backing for Glass polish (spec-themes-2 TH5).
+ */
+export function detectGlassBackingSupport(
+  platform: NodeJS.Platform = process.platform,
+  windowsBuild: number = platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0,
+  env: NodeJS.ProcessEnv = process.env
+): GlassBackingSupport {
+  if (platform === 'darwin') return 'vibrancy'
+  if (platform === 'win32') {
+    return windowsBuild >= WINDOWS_ACRYLIC_MIN_BUILD ? 'acrylic' : 'unsupported'
+  }
+  if (platform === 'linux') {
+    // Wayland is always composited; X11 sessions may run a compositor (picom, KWin, Mutter).
+    // Headless sessions without a display server stay opaque.
+    if (!env.WAYLAND_DISPLAY && !env.DISPLAY) return 'unsupported'
+    return 'compositor'
+  }
+  return 'unsupported'
+}
+
+/** Windows created see-through by the Glass polish, read once when each is made. */
+const seeThrough = new WeakSet<BrowserWindow>()
+
+/**
+ * Glass polish (spec-themes-2 TH5 / spec-ui-effects): constructor options that
+ * make a window see-through so the renderer's translucent canvas reveals the
+ * desktop behind it. Returns `{}` when Glass is off or unsupported so the
+ * window keeps its opaque theme background.
+ */
+export function seeThroughWindowOptions(
+  glassEnabled: boolean = settingsService.get('appearance.polish.glass') &&
+    settingsService.get('appearance.polish.glassCanvas'),
+  platform: NodeJS.Platform = process.platform,
+  windowsBuild?: number,
+  env: NodeJS.ProcessEnv = process.env
+): Partial<Electron.BrowserWindowConstructorOptions> {
+  if (!glassEnabled) return {}
+  const support = detectGlassBackingSupport(platform, windowsBuild, env)
+  if (support === 'unsupported') return {}
+  const clear = { backgroundColor: '#00000000' }
+  if (support === 'vibrancy') {
+    return { ...clear, transparent: true, vibrancy: 'under-window', visualEffectState: 'active' }
+  }
+  if (support === 'acrylic') {
+    // Do NOT set `transparent: true` on Windows — avoids DWM layered-window artifacts with acrylic.
+    return { ...clear, backgroundMaterial: 'acrylic' }
+  }
+  return { ...clear, transparent: true }
+}
+
+/** Record a window created with see-through Glass backing so theme sync leaves it clear. */
+export function markSeeThrough(
+  win: BrowserWindow,
+  options: Partial<Electron.BrowserWindowConstructorOptions>
+): void {
+  if (options.backgroundColor === '#00000000') seeThrough.add(win)
+}
+
+/** True when `win` was created with translucent Glass window backing. */
+export function isWindowSeeThrough(win: BrowserWindow): boolean {
+  return seeThrough.has(win)
+}
+
 /**
  * `titleBarOverlay` for a new window, from the current theme.
  * - macOS draws its own traffic lights and ignores colours, but `true` still
@@ -113,12 +183,13 @@ export function titleBarOverlayOptions(
   chrome: WindowChrome,
   height = MAIN_TITLEBAR_OVERLAY_HEIGHT,
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  seeThroughBacking = false
 ): Electron.TitleBarOverlay | boolean {
   if (platform === 'darwin') return true
   if (isLinuxTilingCompositor(env, platform)) return false
   return {
-    color: chrome.titlebar,
+    color: seeThroughBacking ? '#00000000' : chrome.titlebar,
     symbolColor: chrome.titlebarSymbol,
     height
   }
@@ -137,7 +208,8 @@ export function installWindowThemeSync(): void {
     if (background === last) return
     last = background
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.setBackgroundColor(background)
+      // A see-through window keeps its clear background (Glass polish).
+      if (!win.isDestroyed() && !seeThrough.has(win)) win.setBackgroundColor(background)
     }
   }
   settingsService.on('changed', apply)

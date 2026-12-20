@@ -20,10 +20,13 @@ import {
   darkSurfaceCommandId,
   modeCommandId,
   panelSpacingCommandId,
-  themeCommandId
+  polishCommandId,
+  themeCommandId,
+  type PolishLayerId
 } from '@shared/commands'
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
+import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { MODE_ORDER } from '@shared/settings/schema'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -204,6 +207,30 @@ export function usePanelCommands(): void {
     'theme:toggle-system-accent',
     () => void settingsStore.set('theme.systemAccent', !settingsStore.get('theme.systemAccent'))
   )
+  for (const layer of ['depth', 'sheen', 'glass'] as const satisfies readonly PolishLayerId[]) {
+    registerAction(polishCommandId(layer), () => {
+      const next = !settingsStore.get(POLISH_KEYS[layer])
+      void settingsStore.set(POLISH_KEYS[layer], next)
+      if (layer === 'glass') {
+        const glassWindow = window.api?.glassWindowState
+        const desiredBacking = next && settingsStore.get(POLISH_GLASS_KEYS.canvas)
+        if (
+          glassWindow &&
+          glassWindow.support !== 'unsupported' &&
+          desiredBacking !== glassWindow.seeThrough
+        ) {
+          useToast().add({
+            title: next ? 'Glass polish enabled' : 'Glass polish disabled',
+            description: desiredBacking
+              ? 'Menus frost immediately. Restart Kleron for translucent window backing.'
+              : 'Menus are solid immediately. Restart Kleron to restore opaque window backing.',
+            icon: 'i-lucide-info',
+            color: 'info'
+          })
+        }
+      }
+    })
+  }
   for (const theme of BUILT_IN_THEMES) {
     registerAction(
       themeCommandId(theme.id),

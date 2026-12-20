@@ -122,6 +122,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'theme.overrides': {},
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
+  // All off is the flat look Kleron ships with by default (spec-themes-2 TH5).
+  'appearance.polish.depth': false,
+  'appearance.polish.sheen': false,
+  'appearance.polish.glass': false,
+  'appearance.polish.glassCanvas': true,
+  'appearance.polish.glassCanvasOpacity': 70,
 
   // Explorer
   'explorer.hideIgnoredFiles': false,

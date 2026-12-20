@@ -76,6 +76,59 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.polish.depth')"
+        :label="label('appearance.polish.depth')"
+        :description="desc('appearance.polish.depth')"
+      >
+        <USwitch v-model="polishDepth" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('appearance.polish.sheen')"
+        :label="label('appearance.polish.sheen')"
+        :description="desc('appearance.polish.sheen')"
+      >
+        <USwitch v-model="polishSheen" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('appearance.polish.glass')"
+        :label="label('appearance.polish.glass')"
+        :description="desc('appearance.polish.glass')"
+        :help="glassHelp"
+      >
+        <USwitch v-model="polishGlass" />
+      </UFormField>
+
+      <div
+        v-if="polishGlass || Boolean(props.filter)"
+        class="space-y-6 ps-4 border-s-2 border-default"
+      >
+        <UFormField
+          v-show="vis('appearance.polish.glassCanvas')"
+          :label="label('appearance.polish.glassCanvas')"
+          :description="desc('appearance.polish.glassCanvas')"
+          :help="glassCanvasHelp"
+        >
+          <USwitch
+            v-model="polishGlassCanvas"
+            :disabled="glassWindow.support === 'unsupported'"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('appearance.polish.glassCanvasOpacity')"
+          :label="label('appearance.polish.glassCanvasOpacity')"
+          :description="desc('appearance.polish.glassCanvasOpacity')"
+        >
+          <SettingControl
+            setting-key="appearance.polish.glassCanvasOpacity"
+            :disabled="!polishGlassCanvas || glassWindow.support === 'unsupported'"
+          />
+        </UFormField>
+      </div>
+
+      <UFormField
         v-if="!syncingDesktop"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
@@ -112,6 +165,7 @@ import { panelGapPx, type DarkSurface } from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
 import { currentTheme, resolvedColorMode, systemAccent } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
+import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
@@ -191,4 +245,44 @@ const panelSpacingItems = computed(() => [
     ? [{ label: `Custom (${panelGap.value}px)`, value: CUSTOM_SPACING, disabled: true }]
     : [])
 ])
+
+const polishDepth = settingModel(POLISH_KEYS.depth)
+const polishSheen = settingModel(POLISH_KEYS.sheen)
+const polishGlass = settingModel(POLISH_KEYS.glass)
+const polishGlassCanvas = settingModel(POLISH_GLASS_KEYS.canvas)
+
+const glassWindow = window.api?.glassWindowState ?? {
+  seeThrough: false,
+  support: 'unsupported' as const
+}
+
+const desiredGlassWindow = computed(() => polishGlass.value && polishGlassCanvas.value)
+const glassWindowBackingChanged = computed(
+  () => glassWindow.support !== 'unsupported' && desiredGlassWindow.value !== glassWindow.seeThrough
+)
+
+const glassHelp = computed<string | undefined>(() => {
+  if (glassWindow.support !== 'unsupported' && !polishGlass.value && glassWindow.seeThrough) {
+    return 'Menus and canvas are solid immediately. Restart Kleron to restore a standard opaque window backing.'
+  }
+  return undefined
+})
+
+const glassCanvasHelp = computed<string | undefined>(() => {
+  if (glassWindow.support === 'unsupported') {
+    return 'Native window translucency is unavailable on this platform or session; menus and dialogs still frost.'
+  }
+  if (glassWindowBackingChanged.value) {
+    if (desiredGlassWindow.value) {
+      return glassWindow.support === 'compositor'
+        ? 'Restart Kleron to enable translucent window backing; your compositor decides whether the desktop blurs.'
+        : 'Restart Kleron to enable translucent window backing.'
+    }
+    return 'Canvas is solid immediately. Restart Kleron to restore a standard opaque window backing.'
+  }
+  if (desiredGlassWindow.value && glassWindow.support === 'compositor') {
+    return 'Window translucency is active; your compositor decides whether the desktop behind it blurs.'
+  }
+  return undefined
+})
 </script>

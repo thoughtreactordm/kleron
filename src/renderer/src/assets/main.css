@@ -11,6 +11,8 @@
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
+/* Polish (spec-themes-2 TH5 / spec-ui-effects): depth, sheen and glass over the flat look. */
+@import '../theme/polish.css';
 
 /*
  * `spaced:` applies when panel spacing is above zero. `applyTheme` sets the
@@ -21,17 +23,6 @@
 
 :root {
   --ui-header-height: 2.75rem;
-}
-
-/*
- * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
- * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
- * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
- * it rests. All share the 8s duration so they stay in step (the second burst
- * is staggered with animation-delay). Motion, and the logo's own colour
- * (currentColor), carry the signal, so it reads under any theme.
- */
-@theme {
   /*
    * For a sheet tab-joined on its left edge (useTabJoin side 'right'): shadow-lg
    * bleeds ~12px sideways, over the tab. This one falls right and down, ~1px
@@ -45,7 +36,33 @@
   /* For a sheet joined on its bottom edge (side 'top'): rises, clear of the tab below. */
   --shadow-sheet-top:
     0 -6px 15px -8px rgb(0 0 0 / 0.1), 0 -3px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
+}
 
+/*
+ * Tab-joined sheets (TabJoinSeam) cast their flat/Tailwind shadow away from the
+ * attached trigger so Nuxt UI's `shadow-lg` never bleeds across the tab. Unlayered
+ * so it overrides Tailwind's layered `shadow-lg`; `[data-fx-depth='on']` in
+ * `polish.css` outranks it by specificity and replaces `--tw-shadow` with `--fx-drop`.
+ */
+:is(.fx-overlay.fx-sheet-end, .fx-overlay:has(.fx-join[data-fx-join-side='right'])) {
+  --tw-shadow: var(--shadow-sheet-end);
+}
+:is(.fx-overlay.fx-sheet-start, .fx-overlay:has(.fx-join[data-fx-join-side='left'])) {
+  --tw-shadow: var(--shadow-sheet-start);
+}
+:is(.fx-overlay.fx-sheet-top, .fx-overlay:has(.fx-join[data-fx-join-side='top'])) {
+  --tw-shadow: var(--shadow-sheet-top);
+}
+
+/*
+ * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
+ * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
+ * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
+ * it rests. All share the 8s duration so they stay in step (the second burst
+ * is staggered with animation-delay). Motion, and the logo's own colour
+ * (currentColor), carry the signal, so it reads under any theme.
+ */
+@theme {
   --animate-logo-nudge: logo-nudge 8s ease-in-out infinite;
   --animate-logo-sheen: logo-sheen 8s ease-in-out infinite;
   --animate-logo-glow: logo-glow 8s ease-in-out infinite;

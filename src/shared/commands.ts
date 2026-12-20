@@ -1536,6 +1536,24 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-droplet'
   },
   {
+    id: polishCommandId('depth'),
+    label: 'Theme: Toggle Depth Polish',
+    category: 'General',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: polishCommandId('sheen'),
+    label: 'Theme: Toggle Sheen Polish',
+    category: 'General',
+    icon: 'i-lucide-sparkles'
+  },
+  {
+    id: polishCommandId('glass'),
+    label: 'Theme: Toggle Glass Polish',
+    category: 'General',
+    icon: 'i-lucide-panel-top'
+  },
+  {
     id: 'theme:import',
     label: 'Theme: Import Theme File',
     category: 'General',
@@ -1575,6 +1593,13 @@ export function themeCommandId(themeId: string): string {
 /** Palette command selecting a dark-surface depth. */
 export function darkSurfaceCommandId(surface: DarkSurface): string {
   return `theme:surface-${surface}`
+}
+
+export type PolishLayerId = 'depth' | 'sheen' | 'glass'
+
+/** Palette command toggling a UI 2.0 Polish layer (spec-themes-2 TH5). */
+export function polishCommandId(layer: PolishLayerId): string {
+  return `theme:toggle-polish-${layer}`
 }
 
 /** Palette command applying a Panel spacing preset (spec-spaced-panels §5.9). */
