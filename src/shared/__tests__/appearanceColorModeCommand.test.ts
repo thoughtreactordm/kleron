@@ -34,6 +34,13 @@ describe('appearance color mode commands', () => {
       category: 'Panels',
       icon: 'i-lucide-palette'
     })
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'theme:open-editor',
+      label: 'Theme: Open Theme Editor',
+      category: 'General',
+      icon: 'i-lucide-palette',
+      aliases: ['customize theme', 'theme tokens', 'theme studio', 'appearance']
+    })
   })
 
   it('binds the toggle command to a rebindable shortcut action', () => {

@@ -1567,6 +1567,13 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-panel-top'
   },
   {
+    id: 'theme:open-editor',
+    label: 'Theme: Open Theme Editor',
+    category: 'General',
+    icon: 'i-lucide-palette',
+    aliases: ['customize theme', 'theme tokens', 'theme studio', 'appearance']
+  },
+  {
     id: 'theme:import',
     label: 'Theme: Import Theme File',
     category: 'General',

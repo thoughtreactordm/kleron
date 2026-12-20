@@ -1,19 +1,33 @@
 <template>
   <section
-    class="flex h-full min-h-0 flex-col"
+    class="flex flex-col overflow-hidden rounded-lg border border-default bg-default"
     aria-label="Theme tokens"
   >
     <header class="flex shrink-0 flex-col gap-2 border-b border-default px-4 py-3">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="query"
           icon="i-lucide-search"
           size="sm"
-          class="min-w-0 flex-1"
+          class="min-w-48 flex-1"
           placeholder="Search tokens by name, description, or keyword"
           aria-label="Search theme tokens"
           spellcheck="false"
-        />
+        >
+          <template
+            v-if="query.length > 0"
+            #trailing
+          >
+            <UButton
+              color="neutral"
+              variant="link"
+              size="xs"
+              icon="i-lucide-x"
+              aria-label="Clear token search"
+              @click="query = ''"
+            />
+          </template>
+        </UInput>
 
         <UTooltip text="Show only the tokens you have overridden">
           <UButton
@@ -44,13 +58,41 @@
         </UTooltip>
       </div>
 
+      <UTabs
+        :model-value="activeGroup"
+        :items="categoryTabs"
+        :content="false"
+        variant="link"
+        color="primary"
+        size="xs"
+        :ui="{ list: 'overflow-x-auto border-b-0 -mx-1 px-1', trigger: 'shrink-0' }"
+        @update:model-value="onSelectCategory"
+      />
+
+      <div
+        v-if="isCrossCategoryFilter"
+        class="flex items-center justify-between gap-2 type-micro text-muted"
+      >
+        <span>Showing matches across all categories</span>
+        <UButton
+          color="neutral"
+          variant="link"
+          size="xs"
+          label="Clear filter"
+          class="shrink-0 p-0"
+          @click="clearFilters"
+        />
+      </div>
+
       <p class="type-micro text-dimmed">
         Editing
         <span class="text-muted">{{ themeLabel }}</span>
         in
         <span class="text-muted">{{ currentTheme.mode }}</span>
-        mode. Overrides sit on top of whichever theme and mode are showing, and are kept when you
-        switch away.
+        mode. Changes apply live to the app and preview.
+        <template v-if="desktopSynced">
+          Your desktop supplies colors; other overrides still apply.
+        </template>
       </p>
 
       <p
@@ -63,21 +105,29 @@
     </header>
 
     <div
-      class="min-h-0 flex-1 overflow-y-auto"
+      class="max-h-[32rem] overflow-y-auto divide-y divide-default/40"
       role="list"
       aria-label="Theme tokens"
     >
       <div
         v-if="catalog.rows.length === 0"
-        class="px-4 py-10 text-center type-supporting text-dimmed"
+        class="flex flex-col items-center gap-2 px-4 py-10 text-center type-supporting text-dimmed"
       >
-        <template v-if="overriddenOnly && query.trim().length === 0">
+        <p v-if="overriddenOnly && query.trim().length === 0">
           Nothing is overridden. Every token is the theme's own.
-        </template>
-        <template v-else>
+        </p>
+        <p v-else>
           Nothing matches “{{ query.trim() }}”. Search runs over names, descriptions, keywords and
           custom property names.
-        </template>
+        </p>
+        <UButton
+          v-if="isCrossCategoryFilter"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          label="Clear filter"
+          @click="clearFilters"
+        />
       </div>
 
       <TokenEditorRow
@@ -137,13 +187,15 @@
 </template>
 
 <script setup lang="ts">
+import type { TabsItem } from '@nuxt/ui'
 import { useMediaQuery } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import TokenEditorRow from './TokenEditorRow.vue'
-import { buildTokenRows, groupTokenIds } from './tokenRows'
+import { ORPHAN_GROUP_ID, buildTokenRows, countOverridesByGroup, groupTokenIds } from './tokenRows'
 import { currentTheme } from '@renderer/composables/useThemeSync'
 import {
   CONTRAST_PAIRS,
+  TOKEN_GROUPS,
   findContrastFailures,
   findTheme,
   withOverride,
@@ -154,7 +206,7 @@ import {
 } from '@shared/theme'
 
 /**
- * The token editor — everything `theme.overrides` means to a user.
+ * The inline categorized token editor — everything `theme.overrides` means to a user.
  *
  * Two things are worth knowing about how it works, because neither is visible
  * in the markup:
@@ -162,22 +214,21 @@ import {
  * 1. **There is no apply button and no preview mode, and building one would be
  *    a bug.** The settings store is reactive and `useThemeSync` watches
  *    `theme.overrides`, so writing an override repaints on the next tick.
- *    Preview is not a feature here; it is the absence of one.
  * 2. **Effective values are read from the painted theme, not resolved again.**
  *    `currentTheme` is what is on screen — including the theme's own ramp where
- *    an override failed, and including the reduced-motion clamp. A second
- *    resolution here could disagree with the window behind the dialog, and the
- *    user would have no way to tell which was lying.
+ *    an override failed, and including the reduced-motion clamp.
  */
 const props = defineProps<{
   modelValue: ThemeOverrides
   disabled?: boolean
+  desktopSynced?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [ThemeOverrides] }>()
 
 const query = ref('')
 const overriddenOnly = ref(false)
+const activeGroup = ref<string>(TOKEN_GROUPS[0].id)
 
 const resolved = computed(() => currentTheme.value.resolved)
 const tokens = computed(() => resolved.value.tokens)
@@ -187,6 +238,54 @@ const unresolved = computed(() => new Set(resolved.value.unresolved))
 const themeLabel = computed(
   () => findTheme(currentTheme.value.themeId)?.label ?? currentTheme.value.themeId
 )
+
+watch(unknownIds, (ids) => {
+  if (activeGroup.value === ORPHAN_GROUP_ID && ids.length === 0) {
+    activeGroup.value = TOKEN_GROUPS[0].id
+  }
+})
+
+const overridesByGroup = computed(() => countOverridesByGroup(props.modelValue, unknownIds.value))
+
+const categoryTabs = computed<TabsItem[]>(() => {
+  const tabs: TabsItem[] = TOKEN_GROUPS.map((group) => {
+    const count = overridesByGroup.value[group.id] ?? 0
+    return {
+      value: group.id,
+      label: group.label,
+      badge:
+        count > 0
+          ? { label: String(count), color: 'primary' as const, variant: 'subtle' as const }
+          : undefined
+    }
+  })
+  if (unknownIds.value.length > 0) {
+    tabs.push({
+      value: ORPHAN_GROUP_ID,
+      label: 'Not in this theme',
+      badge: {
+        label: String(overridesByGroup.value[ORPHAN_GROUP_ID] ?? unknownIds.value.length),
+        color: 'warning' as const,
+        variant: 'subtle' as const
+      }
+    })
+  }
+  return tabs
+})
+
+const isCrossCategoryFilter = computed(() => query.value.trim().length > 0 || overriddenOnly.value)
+
+function onSelectCategory(next: string | number): void {
+  activeGroup.value = String(next)
+  if (isCrossCategoryFilter.value) {
+    clearFilters()
+  }
+}
+
+function clearFilters(): void {
+  query.value = ''
+  overriddenOnly.value = false
+}
 
 /**
  * Which tokens the user has moved, which is also what `findContrastFailures`
@@ -219,6 +318,7 @@ const catalog = computed(() =>
   buildTokenRows({
     overrides: props.modelValue,
     unknown: unknownIds.value,
+    groupId: isCrossCategoryFilter.value ? null : activeGroup.value,
     query: query.value,
     overriddenOnly: overriddenOnly.value
   })
@@ -253,12 +353,12 @@ function revertGroup(groupId: string): void {
 }
 
 /*
- * No confirmation. This clears one key, every row it clears is on screen with
+ * No confirmation. This clears one key, every row it clears is reachable with
  * its own revert beside it, and the count in the label says exactly how much is
  * about to go.
  */
 function revertEverything(): void {
-  if (catalog.value.overridden === 0 && unknownIds.value.length === 0) return
+  if (storedCount.value === 0) return
   emit('update:modelValue', {})
 }
 

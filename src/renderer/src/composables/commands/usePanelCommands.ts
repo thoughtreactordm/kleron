@@ -238,6 +238,9 @@ export function usePanelCommands(): void {
       () => void useCustomThemesStore().selectBuiltInTheme(theme.id)
     )
   }
+  registerAction('theme:open-editor', () => {
+    openSettingsAt({ section: 'appearance', anchor: 'appearance-theme-editor' })
+  })
   registerAction('theme:import', () => void useCustomThemesStore().importTheme())
   registerAction('theme:export', () => void useCustomThemesStore().exportTheme())
   for (const surface of DARK_SURFACES) {

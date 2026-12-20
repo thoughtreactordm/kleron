@@ -57,6 +57,8 @@ export interface TokenRowsInput {
   readonly overrides: ThemeOverrides
   /** `resolveTheme().unknown` — overrides naming no token in this build. */
   readonly unknown: readonly string[]
+  /** When set, draw only this `TOKEN_GROUPS` id (or `ORPHAN_GROUP_ID`). */
+  readonly groupId?: string | null
   readonly query?: string
   /** Draw only what the user has actually moved. */
   readonly overriddenOnly?: boolean
@@ -72,9 +74,11 @@ export interface TokenRows {
   readonly filtered: boolean
 }
 
+export const ORPHAN_GROUP_ID = 'unknown' as const
+
 /** The heading the orphans sit under, kept out of `TOKEN_GROUPS` on purpose. */
 const ORPHAN_GROUP = {
-  id: 'unknown',
+  id: ORPHAN_GROUP_ID,
   label: 'Not in this theme',
   help: 'Overrides naming a token this build does not define. Kept, and inert until it comes back.'
 } as const
@@ -103,12 +107,14 @@ function matches(descriptor: TokenDescriptor, needle: string, groupLabel: string
 export function buildTokenRows(input: TokenRowsInput): TokenRows {
   const needle = (input.query ?? '').trim().toLowerCase()
   const overriddenOnly = input.overriddenOnly ?? false
+  const scopedGroupId = input.groupId ?? null
   const { overrides } = input
 
   const rows: TokenEditorRow[] = []
   let matched = 0
 
   for (const group of TOKEN_GROUPS) {
+    if (scopedGroupId !== null && group.id !== scopedGroupId) continue
     const tokens = PUBLIC_TOKENS.filter(
       (token) =>
         token.group === group.id &&
@@ -145,10 +151,13 @@ export function buildTokenRows(input: TokenRowsInput): TokenRows {
    * by definition something the user changed, so filtering to "changed"
    * and losing them would be the one filter that drops what it promises to show.
    */
-  const orphans = input.unknown
-    .filter((id) => needle.length === 0 || id.toLowerCase().includes(needle))
-    .slice()
-    .sort((a, b) => a.localeCompare(b))
+  const orphans =
+    scopedGroupId === null || scopedGroupId === ORPHAN_GROUP_ID
+      ? input.unknown
+          .filter((id) => needle.length === 0 || id.toLowerCase().includes(needle))
+          .slice()
+          .sort((a, b) => a.localeCompare(b))
+      : []
 
   if (orphans.length > 0) {
     rows.push({
@@ -191,10 +200,28 @@ export function groupTokenIds(
   overrides: ThemeOverrides,
   unknown: readonly string[]
 ): string[] {
-  if (groupId === ORPHAN_GROUP.id) {
+  if (groupId === ORPHAN_GROUP_ID) {
     return unknown.filter((id) => isOverridden(id, overrides))
   }
   return PUBLIC_TOKENS.filter(
     (token) => token.group === groupId && isOverridden(token.id, overrides)
   ).map((token) => token.id)
+}
+
+/** Count overridden tokens per `TOKEN_GROUPS` id plus `ORPHAN_GROUP_ID`. */
+export function countOverridesByGroup(
+  overrides: ThemeOverrides,
+  unknown: readonly string[]
+): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const group of TOKEN_GROUPS) {
+    counts[group.id] = 0
+  }
+  for (const token of PUBLIC_TOKENS) {
+    if (isOverridden(token.id, overrides)) {
+      counts[token.group] = (counts[token.group] ?? 0) + 1
+    }
+  }
+  counts[ORPHAN_GROUP_ID] = unknown.filter((id) => isOverridden(id, overrides)).length
+  return counts
 }
