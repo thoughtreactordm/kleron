@@ -147,10 +147,7 @@
                 <USwitch v-model="polishGlass" />
               </UFormField>
 
-              <div
-                v-if="polishGlass || Boolean(props.filter)"
-                class="space-y-1 border-s-2 border-default ps-4"
-              >
+              <template v-if="polishGlass || Boolean(props.filter)">
                 <UFormField
                   v-show="vis('appearance.polish.glassCanvas')"
                   :label="label('appearance.polish.glassCanvas')"
@@ -181,7 +178,7 @@
                     :disabled="!polishGlassCanvas || glassWindow.support === 'unsupported'"
                   />
                 </UFormField>
-              </div>
+              </template>
             </div>
           </div>
 
