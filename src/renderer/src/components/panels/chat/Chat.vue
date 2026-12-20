@@ -42,7 +42,7 @@
         aria-modal="true"
         aria-label="Conversations"
         data-chat-sidebar-drawer
-        class="absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
+        class="fx-overlay absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
         @keydown="onSidebarDrawerKeydown"
       >
         <ChatSidebar
@@ -445,7 +445,7 @@
             >
               <div
                 v-if="slashMenu.isOpen.value"
-                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+                class="fx-overlay absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
               >
                 <div class="py-1">
                   <button
@@ -504,7 +504,7 @@
             >
               <div
                 v-if="mentionMenu.isOpen.value"
-                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+                class="fx-overlay absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
               >
                 <div class="py-1">
                   <button

@@ -4,7 +4,7 @@
   <UCard
     v-if="isOpen"
     variant="subtle"
-    class="bg-elevated absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
+    class="fx-overlay bg-elevated absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
     :ui="{ body: 'p-1 sm:p-1' }"
     @keydown.esc.stop.prevent="dismiss"
   >

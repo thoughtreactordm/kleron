@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="messages.length"
-    class="mb-2 rounded-lg border border-default bg-elevated/40"
+    class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
     <div class="flex w-full items-center gap-2 px-3 py-2">
       <button

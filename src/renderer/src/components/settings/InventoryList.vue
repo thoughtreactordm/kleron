@@ -84,7 +84,7 @@
     <!-- Loading: skeleton rows in the same frame the list will fill. -->
     <div
       v-if="list.view.value === 'loading'"
-      class="rounded-lg ring ring-default divide-y divide-default"
+      class="fx-card rounded-lg ring ring-default divide-y divide-default"
     >
       <div
         v-for="n in 3"
@@ -155,7 +155,7 @@
           :get-row-id="rowId"
           :meta="meta"
           :ui="{
-            root: 'rounded-lg ring ring-default',
+            root: 'fx-card rounded-lg ring ring-default',
             thead: 'hidden',
             tr: 'group data-[expanded=true]:bg-elevated/40',
             td: 'py-2.5',

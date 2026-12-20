@@ -109,7 +109,7 @@
             <div
               v-for="item in KANBAN_CARD_PROPERTY_META"
               :key="item.key"
-              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-elevated/60 transition-colors"
+              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-accented/75 transition-colors"
             >
               <span class="type-supporting text-default truncate flex-1 min-w-0">
                 {{ item.label }}

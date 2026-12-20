@@ -10,7 +10,7 @@
     :transition="!reducedMotion"
     :ui="{
       // raw-colour-ok: the break scrim dims the app in every theme
-      overlay: 'z-[9999] bg-black/50 dark:bg-black/70 backdrop-blur-sm',
+      overlay: 'fx-scrim-custom z-[9999] bg-black/50 dark:bg-black/70 backdrop-blur-sm',
       content: 'z-[9999] max-w-md',
       header: 'flex-col items-center px-8 pt-8 pb-0 sm:px-8 border-none text-center',
       wrapper: 'flex flex-col items-center gap-2',

@@ -5,7 +5,7 @@
        (spec-familiar-squad U2). -->
   <section
     v-if="items.length"
-    class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
+    class="fx-card flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
   >
     <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
       <UIcon

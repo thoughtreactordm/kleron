@@ -2,7 +2,7 @@
   <!-- Slim vertical rail when collapsed: still accepts card & workstream-group drops. -->
   <div
     v-if="collapsed"
-    class="w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
+    class="fx-well w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
     :class="
       dropIndex !== null
         ? 'bg-primary/10 ring-2 ring-primary/40'
@@ -243,7 +243,7 @@
     <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
-      class="flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
+      class="fx-well flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/35 ring-1 ring-primary/40'

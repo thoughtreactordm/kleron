@@ -15,7 +15,7 @@
       <UCard
         variant="outline"
         :ui="{ body: 'px-2.5! py-1.5!' }"
-        class="pointer-events-auto bg-default/95 backdrop-blur-sm shadow-lg"
+        class="fx-overlay pointer-events-auto bg-default/95 backdrop-blur-sm shadow-lg"
         role="toolbar"
         :aria-label="`Bulk actions for ${selectedCount} selected cards`"
       >

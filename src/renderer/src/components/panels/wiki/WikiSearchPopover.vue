@@ -48,7 +48,9 @@
                 type="button"
                 class="w-full text-left rounded-md px-3 py-2 transition-colors flex flex-col gap-0.5"
                 :class="
-                  i === selected ? 'bg-elevated text-default' : 'hover:bg-elevated/60 text-muted'
+                  i === selected
+                    ? 'bg-accented/75 text-highlighted'
+                    : 'hover:bg-accented/75 text-muted'
                 "
                 @click="openResult(result)"
                 @mousemove="selected = i"

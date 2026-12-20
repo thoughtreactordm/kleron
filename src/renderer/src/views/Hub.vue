@@ -59,9 +59,10 @@
       />
 
       <!-- Same material as a spaced panel card, so the Hub and a space read as
-           one surface family across the switch. -->
+           one surface family across the switch. `fx-panel` gives it a panel's
+           polish too (theme/polish.css). -->
       <div
-        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
+        class="fx-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
       >
         <DockviewProviders>
           <Chat show-sidebar />

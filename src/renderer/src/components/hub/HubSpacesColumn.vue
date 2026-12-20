@@ -40,7 +40,7 @@
            and a click goes to it. -->
       <section
         v-if="active.length"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
       >
         <p class="type-section-label text-muted">Active</p>
         <UContextMenu
@@ -63,20 +63,17 @@
             >
               <template #default="{ triggerRef, tabClass, open: peeking }">
                 <!-- A div while renaming: an input can't sit inside a button.
-                     While its peek is open the card is a tab, whose ring
-                     stands in for its border. -->
+                     Uses an outer ring in both resting and peeking states so the card's
+                     top edge and inset Sheen rim stay pixel-aligned with the tab bridge
+                     and popover sheet. -->
                 <UButton
                   :ref="triggerRef"
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
                   :class="[
-                    peeking
-                      ? 'border-transparent'
-                      : row.space.attention.length
-                        ? 'border-warning/40'
-                        : 'border-default',
+                    peeking ? '' : row.space.attention.length ? 'ring-warning/40' : 'ring-default',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"
@@ -297,8 +294,12 @@
          unfolding mustn't take your Familiars away. -->
     <FamiliarTiles
       horizontal
-      class="mx-2 border-t border-default pt-3"
+      class="mx-2"
     >
+      <div
+        class="fx-divider-h mb-1.5 border-t border-default"
+        aria-hidden="true"
+      />
       <p class="type-section-label text-muted">Familiars</p>
     </FamiliarTiles>
   </nav>

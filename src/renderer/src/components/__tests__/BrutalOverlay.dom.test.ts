@@ -69,4 +69,16 @@ describe('BrutalOverlay', () => {
     expect(store.brutalActive).toBe(false)
     expect(store.brutalMessage).toBe('')
   })
+
+  it('marks its overlay as fx-scrim-custom while keeping its dark break scrim classes', async () => {
+    await open()
+    const overlay = document.querySelector('[data-slot="overlay"]')
+    expect(overlay).not.toBeNull()
+    expect(overlay!.classList.contains('fx-scrim')).toBe(true)
+    expect(overlay!.classList.contains('fx-scrim-custom')).toBe(true)
+    expect(overlay!.classList.contains('bg-black/50')).toBe(true)
+    expect(overlay!.classList.contains('dark:bg-black/70')).toBe(true)
+    expect(overlay!.classList.contains('backdrop-blur-sm')).toBe(true)
+    expect(overlay!.classList.contains('bg-elevated/75')).toBe(false)
+  })
 })

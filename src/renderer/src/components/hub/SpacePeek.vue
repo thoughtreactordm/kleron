@@ -115,7 +115,7 @@
       <div
         v-for="column in boardColumns"
         :key="column.label"
-        class="flex flex-col rounded-md bg-elevated/50 px-2 py-1"
+        class="fx-well flex flex-col rounded-md bg-elevated/50 px-2 py-1"
       >
         <span class="type-item-title tabular-nums">{{ column.count }}</span>
         <span class="type-micro truncate text-muted">{{ column.label }}</span>
@@ -132,34 +132,37 @@
       }}
     </p>
 
-    <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
-      <span class="type-micro text-dimmed">
-        {{
-          isHere
-            ? 'You are here'
-            : (hint ??
-              (space.live
-                ? 'Click the tile to switch'
-                : space.suspended
-                  ? 'Click the tile to resume'
-                  : 'Click the tile to open'))
-        }}
-      </span>
-      <div class="flex items-center gap-1">
-        <UTooltip
-          v-for="action in actions"
-          :key="action.label"
-          :text="action.label"
-        >
-          <UButton
-            :icon="action.icon"
-            :aria-label="action.label"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="action.run"
-          />
-        </UTooltip>
+    <div class="flex flex-col gap-2">
+      <USeparator />
+      <div class="flex items-center justify-between gap-2">
+        <span class="type-micro text-dimmed">
+          {{
+            isHere
+              ? 'You are here'
+              : (hint ??
+                (space.live
+                  ? 'Click the tile to switch'
+                  : space.suspended
+                    ? 'Click the tile to resume'
+                    : 'Click the tile to open'))
+          }}
+        </span>
+        <div class="flex items-center gap-1">
+          <UTooltip
+            v-for="action in actions"
+            :key="action.label"
+            :text="action.label"
+          >
+            <UButton
+              :icon="action.icon"
+              :aria-label="action.label"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="action.run"
+            />
+          </UTooltip>
+        </div>
       </div>
     </div>
   </div>

@@ -242,4 +242,69 @@ describe('useTabJoin & TabJoinSeam', () => {
     expect(joinsAtEnd(join)).toBe(false)
     wrapper.unmount()
   })
+
+  it('marks flush-top side joins for a continuous top sheen rim and omits it on shifted or bottom joins', async () => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-controls', 'peek-sheet')
+    const wrapper = document.createElement('div')
+    const content = document.createElement('div')
+    content.id = 'peek-sheet'
+    content.dataset.side = 'right'
+    wrapper.appendChild(content)
+    document.body.append(button, wrapper)
+
+    // Flush-top side join (offset 0, reach 8)
+    mockRect(button, { left: 12, top: 40, width: 260, height: 80 })
+    mockRect(wrapper, { left: 280, top: 40, width: 320, height: 220 })
+
+    const open = ref(false)
+    const scope = effectScope()
+    const state = scope.run(() =>
+      useTabJoin(
+        () => open.value,
+        () => button,
+        () => 'right'
+      )
+    )!
+
+    open.value = true
+    await nextTick()
+    await nextTick()
+    flushRaf(2)
+
+    expect(state.triggerClass.value).toContain('fx-tab-join-start')
+    const flushSeam = mount(TabJoinSeam, { props: { join: state.join.value } })
+    const flushSpans = flushSeam.findAll('span')
+    expect(flushSpans[0].attributes('data-fx-join-rim')).toBe('top')
+    expect(flushSpans[1].attributes('data-fx-join-rim')).toBe('top')
+    flushSeam.unmount()
+
+    // Shifted side join (offset 40, not flush at top)
+    const shiftedJoin: TabJoin = {
+      side: 'right',
+      offset: 40,
+      length: 80,
+      extent: 220,
+      reach: 8,
+      hairline: 1
+    }
+    const shiftedSeam = mount(TabJoinSeam, { props: { join: shiftedJoin } })
+    expect(shiftedSeam.findAll('[data-fx-join-rim]')).toHaveLength(0)
+    shiftedSeam.unmount()
+
+    // Bottom join flush at start
+    const bottomJoin: TabJoin = {
+      side: 'bottom',
+      offset: 0,
+      length: 80,
+      extent: 220,
+      reach: 8,
+      hairline: 1
+    }
+    const bottomSeam = mount(TabJoinSeam, { props: { join: bottomJoin } })
+    expect(bottomSeam.findAll('[data-fx-join-rim]')).toHaveLength(0)
+    bottomSeam.unmount()
+
+    scope.stop()
+  })
 })

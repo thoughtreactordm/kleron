@@ -6,7 +6,7 @@
       <div
         v-for="stat in stats"
         :key="stat.label"
-        class="min-w-0 rounded-md ring ring-default px-3 py-2 flex flex-col gap-0.5"
+        class="fx-card min-w-0 rounded-md ring ring-default px-3 py-2 flex flex-col gap-0.5"
       >
         <dt class="type-section-label text-dimmed truncate">{{ stat.label }}</dt>
         <dd

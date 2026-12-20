@@ -2,7 +2,7 @@
   <component
     :is="missing ? 'div' : 'button'"
     :type="missing ? undefined : 'button'"
-    class="flex w-full items-center gap-3 rounded-lg border bg-elevated/40 px-3 py-2.5 text-left transition-colors"
+    class="fx-card flex w-full items-center gap-3 rounded-lg border bg-elevated/40 px-3 py-2.5 text-left transition-colors"
     :class="
       missing
         ? 'border-dashed border-default opacity-70'

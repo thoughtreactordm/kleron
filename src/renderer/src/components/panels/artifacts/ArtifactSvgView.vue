@@ -53,7 +53,7 @@
          usually far too small to read — so the view is never stuck at 1:1. -->
     <div
       v-if="sanitized.markup"
-      class="absolute bottom-2 right-2 flex items-center gap-0.5 rounded-md border border-default bg-elevated/90 p-0.5 shadow-sm backdrop-blur"
+      class="fx-overlay absolute bottom-2 right-2 flex items-center gap-0.5 rounded-md border border-default bg-elevated/90 p-0.5 shadow-sm backdrop-blur"
     >
       <UTooltip
         text="Zoom out"

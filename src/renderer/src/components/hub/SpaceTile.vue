@@ -85,8 +85,9 @@ const ariaLabel = computed(
 // they read in light and dark modes alike. The current one carries the
 // primary colour; pinned-but-closed and suspended ones are just their dimmed letter.
 const tileClass = computed(() => {
-  if (props.current) return 'bg-default ring ring-primary/50 text-primary'
-  if (props.space.live) return 'bg-default ring ring-default text-toned hover:text-highlighted'
+  if (props.current) return 'fx-raised bg-default ring ring-primary/50 text-primary'
+  if (props.space.live)
+    return 'fx-raised bg-default ring ring-default text-toned hover:text-highlighted'
   return 'text-dimmed hover:bg-default hover:ring hover:ring-default hover:text-toned'
 })
 </script>

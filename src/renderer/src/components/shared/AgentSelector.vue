@@ -186,7 +186,7 @@
                       <div
                         v-for="brand in hiddenBrandKeys"
                         :key="brand"
-                        class="flex items-center justify-between gap-2 px-2 py-1 rounded-md hover:bg-elevated/60"
+                        class="flex items-center justify-between gap-2 px-2 py-1 rounded-md hover:bg-accented/75"
                       >
                         <span class="flex items-center gap-2 min-w-0 text-xs text-default">
                           <UIcon

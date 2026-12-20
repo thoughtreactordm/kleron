@@ -26,7 +26,7 @@
         class="absolute w-80 max-w-[calc(100vw-1rem)] pointer-events-auto"
         :style="cardStyle"
       >
-        <div class="rounded-lg border border-default bg-default p-4 shadow-lg space-y-3">
+        <div class="fx-overlay rounded-lg border border-default bg-default p-4 shadow-lg space-y-3">
           <div class="flex items-center gap-2">
             <UIcon
               :name="current.icon"

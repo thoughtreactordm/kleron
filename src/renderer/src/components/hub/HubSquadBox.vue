@@ -5,7 +5,7 @@
        in the peek (U1). -->
   <!-- data-peek-container: the rows' peeks hang off the box's edge. -->
   <section
-    class="flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
+    class="fx-card flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
     aria-label="Squad"
     data-peek-container
   >
@@ -206,21 +206,24 @@
         />
       </div>
 
-      <div class="flex items-center gap-1.5 border-t border-default pt-2">
-        <UButton
-          :icon="paused ? 'i-lucide-play' : 'i-lucide-pause'"
-          :label="paused ? 'Resume squad' : 'Pause squad'"
-          size="xs"
-          :color="paused ? 'primary' : 'warning'"
-          variant="soft"
-          :loading="pausing"
-          @click="togglePause"
-        />
-        <span class="type-micro min-w-0 flex-1 truncate text-dimmed">{{
-          paused
-            ? 'Parked jobs pick up where they stopped'
-            : 'Running jobs park; nothing new starts'
-        }}</span>
+      <div class="flex flex-col gap-2">
+        <USeparator />
+        <div class="flex items-center gap-1.5">
+          <UButton
+            :icon="paused ? 'i-lucide-play' : 'i-lucide-pause'"
+            :label="paused ? 'Resume squad' : 'Pause squad'"
+            size="xs"
+            :color="paused ? 'primary' : 'warning'"
+            variant="soft"
+            :loading="pausing"
+            @click="togglePause"
+          />
+          <span class="type-micro min-w-0 flex-1 truncate text-dimmed">{{
+            paused
+              ? 'Parked jobs pick up where they stopped'
+              : 'Running jobs park; nothing new starts'
+          }}</span>
+        </div>
       </div>
     </template>
   </section>

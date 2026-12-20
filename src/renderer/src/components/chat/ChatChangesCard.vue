@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="worktree && files.length > 0"
-    class="mb-2 overflow-hidden rounded-md border border-default bg-elevated/50"
+    class="fx-card mb-2 overflow-hidden rounded-md border border-default bg-elevated/50"
   >
     <div class="flex items-center justify-between gap-2 px-3 py-2">
       <UButton

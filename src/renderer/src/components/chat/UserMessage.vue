@@ -24,7 +24,7 @@
           />
           <div
             v-else
-            class="w-full max-w-[320px] rounded-lg border border-default/80 bg-elevated/50 px-3 py-2 text-left shadow-sm"
+            class="fx-card w-full max-w-[320px] rounded-lg border border-default/80 bg-elevated/50 px-3 py-2 text-left shadow-sm"
           >
             <div class="mb-1 flex items-center gap-1.5 min-w-0">
               <UIcon

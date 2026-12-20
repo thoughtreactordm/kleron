@@ -271,8 +271,11 @@ export function useTabJoin(
   const triggerClass = computed(() => {
     if (!isOpen.value) return ''
     const side = join.value?.side ?? defaultSide()
+    const atStart = join.value ? joinsAtStart(join.value) : side === 'left' || side === 'right'
     return [
-      'bg-[var(--kleron-tab-surface,var(--ui-bg))]! text-highlighted ring ring-default',
+      'bg-[var(--kleron-tab-surface,var(--ui-bg))]! text-highlighted ring ring-default fx-tab-trigger',
+      `fx-tab-side-${side}`,
+      ...(atStart ? ['fx-tab-join-start'] : []),
       {
         top: 'rounded-t-none',
         bottom: 'rounded-b-none',

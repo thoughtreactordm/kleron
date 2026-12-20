@@ -16,7 +16,7 @@
 
   <div
     v-if="tasks.length"
-    class="mb-2 rounded-lg border border-default bg-elevated/40"
+    class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
     <div class="flex items-center gap-1 pr-2">
       <button

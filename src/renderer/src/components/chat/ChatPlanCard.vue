@@ -1,6 +1,6 @@
 <template>
   <div
-    class="plan-card rounded-lg border"
+    class="fx-card plan-card rounded-lg border"
     :class="borderClass"
   >
     <!-- Header -->

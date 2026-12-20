@@ -114,7 +114,7 @@
       <div
         v-for="t in tally"
         :key="t.label"
-        class="flex flex-col rounded-md bg-elevated/50 px-2 py-1"
+        class="fx-well flex flex-col rounded-md bg-elevated/50 px-2 py-1"
       >
         <span class="type-item-title tabular-nums">{{ t.count }}</span>
         <span class="type-micro truncate text-muted">{{ t.label }}</span>
@@ -135,23 +135,26 @@
       />
     </div>
 
-    <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
-      <span class="type-micro text-dimmed">Click the tile to open the thread</span>
-      <div class="flex items-center gap-1">
-        <UTooltip
-          v-for="action in actions"
-          :key="action.label"
-          :text="action.label"
-        >
-          <UButton
-            :icon="action.icon"
-            :aria-label="action.label"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="action.run"
-          />
-        </UTooltip>
+    <div class="flex flex-col gap-2">
+      <USeparator />
+      <div class="flex items-center justify-between gap-2">
+        <span class="type-micro text-dimmed">Click the tile to open the thread</span>
+        <div class="flex items-center gap-1">
+          <UTooltip
+            v-for="action in actions"
+            :key="action.label"
+            :text="action.label"
+          >
+            <UButton
+              :icon="action.icon"
+              :aria-label="action.label"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="action.run"
+            />
+          </UTooltip>
+        </div>
       </div>
     </div>
   </div>

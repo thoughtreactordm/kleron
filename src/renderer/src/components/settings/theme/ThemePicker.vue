@@ -22,7 +22,7 @@
       <template #label="{ item }">
         <UTooltip :text="item.label">
           <span
-            class="flex size-9 items-center justify-center gap-0.5 rounded-md ring ring-default"
+            class="fx-raised flex size-9 items-center justify-center gap-0.5 rounded-md ring ring-default"
             :style="{ backgroundColor: swatches[item.value]?.surface }"
           >
             <span
