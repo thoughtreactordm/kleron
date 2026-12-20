@@ -871,6 +871,8 @@ export function useKickoff() {
     // focused one) so its thread, worktree, and binding stay one-to-one.
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(card.title)
+    chatStore.setComposerAgent(conversationId, agent, { sticky: false })
+    chatStore.setComposerEffort(conversationId, effort, { sticky: false })
     void layoutStore.showConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
@@ -1065,6 +1067,8 @@ export function useKickoff() {
     const title = `Refine ${workstream.tag}: ${workstream.name}`
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(title)
+    chatStore.setComposerAgent(conversationId, agent, { sticky: false })
+    chatStore.setComposerEffort(conversationId, effort, { sticky: false })
     void layoutStore.showConversationPanel(conversationId)
 
     const userMsg: ChatMessage = {

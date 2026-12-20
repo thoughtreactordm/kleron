@@ -82,7 +82,11 @@ export function createComposer(c: ComposerContext) {
     return resolveAgent(readState(convId).agentId)
   }
 
-  function writeComposerAgent(convId: string | null, agent: AgentConfig | null): void {
+  function writeComposerAgent(
+    convId: string | null,
+    agent: AgentConfig | null,
+    opts?: { sticky?: boolean }
+  ): void {
     const state = readState(convId)
     const prevBrand = resolveAgent(state.agentId)?.brand
     const nextBrand = agent?.brand
@@ -90,14 +94,18 @@ export function createComposer(c: ComposerContext) {
     if (prevBrand && prevBrand !== nextBrand) {
       agentCommands.delete(keyFor(convId))
     }
-    persistStickySelection(state.agentId, state.effort)
+    if (opts?.sticky !== false) persistStickySelection(state.agentId, state.effort)
     persistComposerSelection(keyFor(convId))
   }
 
-  function writeComposerEffort(convId: string | null, effort: EffortLevel | null): void {
+  function writeComposerEffort(
+    convId: string | null,
+    effort: EffortLevel | null,
+    opts?: { sticky?: boolean }
+  ): void {
     const state = readState(convId)
     state.effort = effort
-    persistStickySelection(state.agentId, state.effort)
+    if (opts?.sticky !== false) persistStickySelection(state.agentId, state.effort)
     persistComposerSelection(keyFor(convId))
   }
 
@@ -188,11 +196,19 @@ export function createComposer(c: ComposerContext) {
   function effectiveEffortFor(convId: string | null): EffortLevel | null {
     return boundedEffort(agentConfigFor(convId), effortFor(convId), true)
   }
-  function setComposerAgent(convId: string | null, agent: AgentConfig | null): void {
-    writeComposerAgent(convId, agent)
+  function setComposerAgent(
+    convId: string | null,
+    agent: AgentConfig | null,
+    opts?: { sticky?: boolean }
+  ): void {
+    writeComposerAgent(convId, agent, opts)
   }
-  function setComposerEffort(convId: string | null, effort: EffortLevel | null): void {
-    writeComposerEffort(convId, effort)
+  function setComposerEffort(
+    convId: string | null,
+    effort: EffortLevel | null,
+    opts?: { sticky?: boolean }
+  ): void {
+    writeComposerEffort(convId, effort, opts)
   }
   function setFafoFor(convId: string | null, v: boolean): void {
     ensureViewState(convId).fafoMode = v
