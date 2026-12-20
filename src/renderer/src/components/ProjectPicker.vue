@@ -1,48 +1,73 @@
 <template>
   <UPopover
     :open="isProjectPickerOpen"
-    :content="{ align: 'start', sideOffset: 4 }"
+    :content="{ align: 'center', sideOffset: 6 }"
     :ui="{ content: 'w-[min(24rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
     @update:open="isProjectPickerOpen = $event"
   >
-    <!-- Trigger: [◧] workspace │ ⑂ branch ● ▾ -->
-    <button
-      type="button"
-      class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted hover:bg-elevated hover:text-default transition-colors cursor-pointer max-w-[480px]"
+    <!-- Trigger: [◧] workspace [folder] │ ⑂ branch ● ▾ -->
+    <UButton
+      variant="outline"
+      color="neutral"
+      size="md"
+      class="group h-8 max-w-[min(34rem,42vw)] gap-2 rounded-lg px-2.5 text-default cursor-pointer"
+      :class="
+        isProjectPickerOpen
+          ? 'bg-elevated dark:bg-accented/75 ring-primary/45'
+          : 'bg-default dark:bg-elevated hover:bg-elevated dark:hover:bg-accented/75'
+      "
       :aria-label="triggerLabel"
     >
-      <UIcon
-        name="i-lucide-columns-2"
-        class="size-3.5 shrink-0 text-primary"
-      />
-      <span class="truncate font-medium text-default">{{ workspaceName }}</span>
+      <template #leading>
+        <span
+          class="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 transition-colors group-hover:bg-primary/20"
+          aria-hidden="true"
+        >
+          <UIcon
+            name="i-lucide-columns-2"
+            class="size-3.5"
+          />
+        </span>
+      </template>
+
+      <span class="type-item-title truncate text-highlighted">{{ workspaceName }}</span>
       <UBadge
         v-if="activeFolderName && activeFolderName !== workspaceName"
         :label="activeFolderName"
         color="secondary"
         variant="subtle"
-        size="sm"
-        class="shrink-0 max-w-[160px]"
+        size="md"
+        class="shrink-0 max-w-[160px] py-0.5"
       />
       <template v-if="branchLabel">
-        <span class="text-dimmed shrink-0">│</span>
-        <UIcon
-          name="i-lucide-git-branch"
-          class="size-3.5 shrink-0"
+        <span
+          class="h-3.5 shrink-0 border-l border-accented"
+          aria-hidden="true"
         />
-        <span class="truncate">{{ branchLabel }}</span>
+        <span
+          class="flex min-w-0 items-center gap-1.5 text-toned transition-colors group-hover:text-default"
+        >
+          <UIcon
+            name="i-lucide-git-branch"
+            class="size-3.5 shrink-0 text-muted transition-colors group-hover:text-toned"
+          />
+          <span class="truncate font-mono text-xs">{{ branchLabel }}</span>
+        </span>
         <span
           v-if="isDirty"
-          class="text-warning shrink-0"
+          class="size-2 shrink-0 rounded-full bg-warning ring-2 ring-warning/25"
           aria-hidden="true"
-          >●</span
-        >
+        />
       </template>
-      <UIcon
-        name="i-lucide-chevron-down"
-        class="size-3.5 shrink-0"
-      />
-    </button>
+
+      <template #trailing>
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="ms-0.5 size-3.5 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none group-hover:text-default"
+          :class="isProjectPickerOpen && 'rotate-180 text-highlighted'"
+        />
+      </template>
+    </UButton>
 
     <template #content>
       <RepoSwitcher
