@@ -100,7 +100,14 @@ const polishRoles = {
     slots: { base: 'fx-well fx-check' },
     variants: {
       variant: {
-        card: { root: 'fx-card' }
+        card: { root: 'fx-card fx-interactive' }
+      }
+    }
+  },
+  checkboxGroup: {
+    variants: {
+      variant: {
+        card: { item: 'fx-card fx-interactive' }
       }
     }
   },
@@ -108,7 +115,7 @@ const polishRoles = {
     slots: { base: 'fx-well fx-radio' },
     variants: {
       variant: {
-        card: { item: 'fx-card' }
+        card: { item: 'fx-card fx-interactive' }
       }
     }
   },

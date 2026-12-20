@@ -477,7 +477,6 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     .fx-card.cursor-pointer,
     .fx-card[data-kanban-card],
     .fx-card.fx-interactive,
-    .fx-card:has([role='radio'], [role='checkbox']),
     .chat-card:has(.chat-card-header--clickable),
     .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
   ) {
@@ -492,7 +491,6 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     .fx-card.cursor-pointer,
     .fx-card[data-kanban-card],
     .fx-card.fx-interactive,
-    .fx-card:has([role='radio'], [role='checkbox']),
     .chat-card:has(.chat-card-header--clickable),
     .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
   ):not(.fx-tab-trigger):hover {
@@ -931,7 +929,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
     .fx-card.cursor-pointer,
     .fx-card[data-kanban-card],
     .fx-card.fx-interactive,
-    .fx-card:has([role='radio'], [role='checkbox']),
     .chat-card:has(.chat-card-header--clickable),
     .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
   ):not(.fx-tab-trigger):hover {
@@ -951,7 +948,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
     .fx-card.cursor-pointer,
     .fx-card[data-kanban-card],
     .fx-card.fx-interactive,
-    .fx-card:has([role='radio'], [role='checkbox']),
     .chat-card:has(.chat-card-header--clickable),
     .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
   ):not(.fx-tab-trigger):hover {
@@ -1553,7 +1549,6 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
       .fx-card.cursor-pointer,
       .fx-card[data-kanban-card],
       .fx-card.fx-interactive,
-      .fx-card:has([role='radio'], [role='checkbox']),
       .chat-card:has(.chat-card-header--clickable),
       .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
     ),

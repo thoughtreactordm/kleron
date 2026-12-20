@@ -456,4 +456,11 @@ describe('polish.css invariants', () => {
       '--fx-groove-light-v: oklch(from var(--fx-light) l c h / 0.72);'
     )
   })
+
+  it('does not infer card hover interactivity from nested radios or checkboxes inside static UCard containers', () => {
+    // Segmented SettingControls use role="radio" inside static Settings UCards;
+    // only explicitly interactive cards (e.g. variant="card" via fx-interactive) should take card hover styling.
+    expect(POLISH_CSS).not.toContain(".fx-card:has([role='radio'], [role='checkbox'])")
+    expect(POLISH_CSS).toContain('.fx-card.fx-interactive')
+  })
 })
