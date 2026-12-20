@@ -1,141 +1,269 @@
 <template>
-  <SettingsSection section="appearance">
-    <div class="space-y-6">
-      <UFormField
-        v-show="vis('appearance.colorMode')"
-        :label="label('appearance.colorMode')"
-        :description="desc('appearance.colorMode')"
-      >
-        <SettingControl
-          setting-key="appearance.colorMode"
-          :items="COLOR_MODE_ITEMS"
-        />
-      </UFormField>
+  <div>
+    <SettingsDrill
+      v-model="openView"
+      section="appearance"
+      :item-label="studioTitle"
+      fallback-label="Customize Theme"
+      :filter="filter"
+    >
+      <template #crumb>
+        <span class="inline-flex min-w-0 items-center gap-2">
+          <span
+            v-if="activeSwatch"
+            class="flex size-5 shrink-0 items-center justify-center gap-0.5 rounded ring ring-default"
+            :style="{ backgroundColor: activeSwatch.surface }"
+            aria-hidden="true"
+          >
+            <span
+              v-for="(color, index) in activeSwatch.accents"
+              :key="index"
+              class="size-1.5 rounded-full"
+              :style="{ backgroundColor: color }"
+            />
+          </span>
+          <span class="truncate">{{ studioTitle }}</span>
+        </span>
+      </template>
 
-      <UFormField
-        v-if="isLinux()"
-        v-show="vis('theme.colorSource')"
-        :label="label('theme.colorSource')"
-        :description="desc('theme.colorSource')"
-      >
-        <NoctaliaControl />
-      </UFormField>
+      <template #list="{ open }">
+        <div class="space-y-8">
+          <ThemeGallery
+            v-if="!syncingDesktop"
+            v-show="vis('theme.name') || vis('theme.activeCustomId')"
+            :override-count="overrideCount"
+            @customize="open(THEME_EDITOR_ITEM)"
+            @save-legacy="modals?.openSaveLegacy()"
+          />
 
-      <UFormField
-        v-if="!syncingDesktop"
-        v-show="vis('theme.systemAccent')"
-        :label="label('theme.systemAccent')"
-        :description="systemAccentDescription"
-      >
-        <USwitch v-model="useSystemAccent" />
-      </UFormField>
+          <div class="space-y-1">
+            <UFormField
+              v-if="syncingDesktop || Boolean(props.filter)"
+              v-show="vis('theme.overrides')"
+              :label="label('theme.overrides')"
+              :description="
+                syncingDesktop
+                  ? 'Your desktop supplies colors; other overrides still apply.'
+                  : desc('theme.overrides')
+              "
+            >
+              <UButton
+                color="neutral"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-sliders-horizontal"
+                trailing-icon="i-lucide-chevron-right"
+                :label="
+                  overrideCount > 0 ? `Open Theme Editor (${overrideCount})` : 'Open Theme Editor'
+                "
+                data-open-theme-editor
+                @click="open(THEME_EDITOR_ITEM)"
+              />
+            </UFormField>
 
-      <UFormField
-        v-if="!syncingDesktop"
-        v-show="vis('theme.darkSurface')"
-        :label="label('theme.darkSurface')"
-        :description="darkSurfaceDescription"
-      >
-        <SettingControl
-          setting-key="theme.darkSurface"
-          :items="DARK_SURFACE_ITEMS"
-          :disabled="isLightAppearance || syncingDesktop"
-        />
-      </UFormField>
+            <UFormField
+              v-show="vis('appearance.colorMode')"
+              :label="label('appearance.colorMode')"
+              :description="desc('appearance.colorMode')"
+            >
+              <SettingControl
+                setting-key="appearance.colorMode"
+                :items="COLOR_MODE_ITEMS"
+              />
+            </UFormField>
 
-      <section
-        v-show="showThemeWorkspace"
-        id="appearance-theme-editor"
-        class="space-y-4 pt-2"
-        aria-label="Themes and tokens"
-      >
-        <div
-          v-if="!props.filter"
-          class="space-y-0.5"
-        >
-          <h3 class="type-section-label text-highlighted">Themes & tokens</h3>
-          <p class="type-supporting text-muted">
-            Switch between built-in and saved portable themes, toggle UI polish layers, and edit
-            individual design tokens live with WCAG 2.1 AA contrast checks.
-          </p>
+            <UFormField
+              v-if="isLinux()"
+              v-show="vis('theme.colorSource')"
+              :label="label('theme.colorSource')"
+              :description="desc('theme.colorSource')"
+            >
+              <NoctaliaControl />
+            </UFormField>
+
+            <UFormField
+              v-if="!syncingDesktop"
+              v-show="vis('theme.systemAccent')"
+              :label="label('theme.systemAccent')"
+              :description="systemAccentDescription"
+            >
+              <USwitch v-model="useSystemAccent" />
+            </UFormField>
+
+            <UFormField
+              v-if="!syncingDesktop"
+              v-show="vis('theme.darkSurface')"
+              :label="label('theme.darkSurface')"
+              :description="darkSurfaceDescription"
+            >
+              <SettingControl
+                setting-key="theme.darkSurface"
+                :items="DARK_SURFACE_ITEMS"
+                :disabled="isLightAppearance || syncingDesktop"
+              />
+            </UFormField>
+          </div>
+
+          <div
+            v-show="showPolishSection"
+            class="space-y-2"
+          >
+            <h3
+              v-if="!props.filter"
+              class="type-section-label text-highlighted"
+            >
+              Polish
+            </h3>
+            <div class="space-y-1">
+              <UFormField
+                v-show="vis('appearance.polish.depth')"
+                :label="label('appearance.polish.depth')"
+                :description="desc('appearance.polish.depth')"
+              >
+                <USwitch v-model="polishDepth" />
+              </UFormField>
+
+              <UFormField
+                v-show="vis('appearance.polish.sheen')"
+                :label="label('appearance.polish.sheen')"
+                :description="desc('appearance.polish.sheen')"
+              >
+                <USwitch v-model="polishSheen" />
+              </UFormField>
+
+              <UFormField
+                v-show="vis('appearance.polish.glass')"
+                :label="label('appearance.polish.glass')"
+                :description="desc('appearance.polish.glass')"
+                :help="glassHelp"
+              >
+                <USwitch v-model="polishGlass" />
+              </UFormField>
+
+              <div
+                v-if="polishGlass || Boolean(props.filter)"
+                class="space-y-1 border-s-2 border-default ps-4"
+              >
+                <UFormField
+                  v-show="vis('appearance.polish.glassCanvas')"
+                  :label="label('appearance.polish.glassCanvas')"
+                  :description="desc('appearance.polish.glassCanvas')"
+                  :help="glassCanvasHelp"
+                >
+                  <USwitch
+                    v-model="polishGlassCanvas"
+                    :disabled="glassWindow.support === 'unsupported'"
+                  />
+                </UFormField>
+
+                <UFormField
+                  v-show="vis('appearance.polish.glassCanvasOpacity')"
+                  :label="label('appearance.polish.glassCanvasOpacity')"
+                  :description="desc('appearance.polish.glassCanvasOpacity')"
+                >
+                  <SettingControl
+                    setting-key="appearance.polish.glassCanvasOpacity"
+                    :disabled="!polishGlassCanvas || glassWindow.support === 'unsupported'"
+                  />
+                </UFormField>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-show="showDisplaySection"
+            class="space-y-2"
+          >
+            <h3
+              v-if="!props.filter"
+              class="type-section-label text-highlighted"
+            >
+              Display
+            </h3>
+            <div class="space-y-1">
+              <UFormField
+                v-show="vis('appearance.panelSpacing')"
+                label="Panel Spacing"
+                description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
+              >
+                <USelect
+                  v-model="panelSpacing"
+                  :items="panelSpacingItems"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField
+                v-show="vis('appearance.hubBackdrop')"
+                :label="label('appearance.hubBackdrop')"
+                :description="desc('appearance.hubBackdrop')"
+              >
+                <SettingControl
+                  setting-key="appearance.hubBackdrop"
+                  :items="HUB_BACKDROP_ITEMS"
+                />
+              </UFormField>
+
+              <UFormField
+                v-show="vis('appearance.uiScale')"
+                :label="label('appearance.uiScale')"
+                :description="desc('appearance.uiScale')"
+              >
+                <SettingControl
+                  setting-key="appearance.uiScale"
+                  :items="UI_SCALE_ITEMS"
+                />
+              </UFormField>
+            </div>
+          </div>
         </div>
+      </template>
 
-        <ThemeBar
-          v-show="showThemeBar"
-          :desktop-synced="syncingDesktop"
-        />
-
-        <ThemePreviewStrip v-show="showPreviewStrip" />
-
-        <ThemePolishStrip
-          v-show="showPolishStrip"
-          :filter="props.filter"
-        />
-
-        <ThemeTokenEditor
-          v-show="vis('theme.overrides')"
+      <template #detail>
+        <ThemeStudio
           v-model="themeOverrides"
           :desktop-synced="syncingDesktop"
+          :data-inventory-item="THEME_EDITOR_ITEM"
+          @save-as="modals?.openSaveAs()"
+          @rename="modals?.openRename()"
+          @delete="modals?.openDelete()"
         />
-      </section>
+      </template>
+    </SettingsDrill>
 
-      <UFormField
-        v-show="vis('appearance.panelSpacing')"
-        label="Panel Spacing"
-        description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
-      >
-        <USelect
-          v-model="panelSpacing"
-          :items="panelSpacingItems"
-          value-key="value"
-          class="w-48"
-        />
-      </UFormField>
-
-      <UFormField
-        v-show="vis('appearance.hubBackdrop')"
-        :label="label('appearance.hubBackdrop')"
-        :description="desc('appearance.hubBackdrop')"
-      >
-        <SettingControl
-          setting-key="appearance.hubBackdrop"
-          :items="HUB_BACKDROP_ITEMS"
-        />
-      </UFormField>
-
-      <UFormField
-        v-show="vis('appearance.uiScale')"
-        :label="label('appearance.uiScale')"
-        :description="desc('appearance.uiScale')"
-      >
-        <SettingControl
-          setting-key="appearance.uiScale"
-          :items="UI_SCALE_ITEMS"
-        />
-      </UFormField>
-    </div>
-  </SettingsSection>
+    <ThemeFileModals ref="modals" />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { isLinux } from '@shared/platform'
 import { syncsDesktopPalette } from '@shared/theme/noctalia'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { HubBackdropStyle } from '@shared/settings'
 import { UI_SCALE_STEPS } from '@shared/settings/defaults'
-import { panelGapPx, parseOverrides, type DarkSurface, type ThemeOverrides } from '@shared/theme'
+import {
+  findTheme,
+  panelGapPx,
+  parseOverrides,
+  type DarkSurface,
+  type ThemeOverrides
+} from '@shared/theme'
 import { PANEL_SPACINGS, type PanelSpacing } from '@shared/theme/spacing'
 import { currentTheme, resolvedColorMode, systemAccent } from '@renderer/composables/useThemeSync'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
+import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
-import SettingsSection from './SettingsSection.vue'
+import SettingsDrill from './SettingsDrill.vue'
 import SettingControl from './SettingControl.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
-import ThemeBar from './theme/ThemeBar.vue'
-import ThemePreviewStrip from './theme/ThemePreviewStrip.vue'
-import ThemePolishStrip from './theme/ThemePolishStrip.vue'
-import ThemeTokenEditor from './theme/ThemeTokenEditor.vue'
+import ThemeGallery from './theme/ThemeGallery.vue'
+import ThemeStudio from './theme/ThemeStudio.vue'
+import ThemeFileModals from './theme/ThemeFileModals.vue'
+
+const THEME_EDITOR_ITEM = 'theme-editor'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -144,8 +272,28 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+const customThemesStore = useCustomThemesStore()
+
+const openView = ref<string | null>(null)
+const modals = ref<InstanceType<typeof ThemeFileModals> | null>(null)
+
 const syncingDesktop = computed(() => syncsDesktopPalette(settingsStore.get('theme.colorSource')))
 const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
+
+const studioTitle = computed(
+  () =>
+    customThemesStore.activeTheme?.name ??
+    findTheme(settingsStore.get('theme.name'))?.label ??
+    'Customize Theme'
+)
+
+const activeSwatch = computed(() => {
+  const tokens = currentTheme.value.resolved.tokens
+  return {
+    surface: tokens.get('surface.base'),
+    accents: [tokens.get('accent.primary'), tokens.get('accent.secondary')]
+  }
+})
 
 const COLOR_MODE_ITEMS = [
   { label: 'System', value: 'system', icon: 'i-lucide-monitor' },
@@ -197,9 +345,9 @@ const themeOverrides = computed<ThemeOverrides>({
     rawThemeOverrides.value = next
   }
 })
+const overrideCount = computed(() => Object.keys(themeOverrides.value).length)
 
-const showThemeBar = computed(() => vis('theme.name') || vis('theme.activeCustomId'))
-const showPolishStrip = computed(
+const showPolishSection = computed(
   () =>
     vis('appearance.polish.depth') ||
     vis('appearance.polish.sheen') ||
@@ -207,12 +355,49 @@ const showPolishStrip = computed(
     vis('appearance.polish.glassCanvas') ||
     vis('appearance.polish.glassCanvasOpacity')
 )
-const showPreviewStrip = computed(
-  () => !props.filter || showThemeBar.value || showPolishStrip.value || vis('theme.overrides')
+const showDisplaySection = computed(
+  () => vis('appearance.panelSpacing') || vis('appearance.hubBackdrop') || vis('appearance.uiScale')
 )
-const showThemeWorkspace = computed(
-  () => showThemeBar.value || showPolishStrip.value || vis('theme.overrides')
+
+const polishDepth = settingModel(POLISH_KEYS.depth)
+const polishSheen = settingModel(POLISH_KEYS.sheen)
+const polishGlass = settingModel(POLISH_KEYS.glass)
+const polishGlassCanvas = settingModel(POLISH_GLASS_KEYS.canvas)
+
+const glassWindow = window.api?.glassWindowState ?? {
+  seeThrough: false,
+  support: 'unsupported' as const
+}
+
+const desiredGlassWindow = computed(() => polishGlass.value && polishGlassCanvas.value)
+const glassWindowBackingChanged = computed(
+  () => glassWindow.support !== 'unsupported' && desiredGlassWindow.value !== glassWindow.seeThrough
 )
+
+const glassHelp = computed<string | undefined>(() => {
+  if (glassWindow.support !== 'unsupported' && !polishGlass.value && glassWindow.seeThrough) {
+    return 'Menus and canvas are solid immediately. Restart Kleron to restore a standard opaque window backing.'
+  }
+  return undefined
+})
+
+const glassCanvasHelp = computed<string | undefined>(() => {
+  if (glassWindow.support === 'unsupported') {
+    return 'Native window translucency is unavailable on this platform or session; menus and dialogs still frost.'
+  }
+  if (glassWindowBackingChanged.value) {
+    if (desiredGlassWindow.value) {
+      return glassWindow.support === 'compositor'
+        ? 'Restart Kleron to enable translucent window backing; your compositor decides whether the desktop blurs.'
+        : 'Restart Kleron to enable translucent window backing.'
+    }
+    return 'Canvas is solid immediately. Restart Kleron to restore a standard opaque window backing.'
+  }
+  if (desiredGlassWindow.value && glassWindow.support === 'compositor') {
+    return 'Window translucency is active; your compositor decides whether the desktop behind it blurs.'
+  }
+  return undefined
+})
 
 // Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no
 // settings key or experience-mode tier and shows in every mode (spec S2, S20).

@@ -239,7 +239,7 @@ export function usePanelCommands(): void {
     )
   }
   registerAction('theme:open-editor', () => {
-    openSettingsAt({ section: 'appearance', anchor: 'appearance-theme-editor' })
+    openSettingsAt({ section: 'appearance', item: 'theme-editor' })
   })
   registerAction('theme:import', () => void useCustomThemesStore().importTheme())
   registerAction('theme:export', () => void useCustomThemesStore().exportTheme())

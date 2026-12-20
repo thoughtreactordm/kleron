@@ -105,7 +105,7 @@
     </header>
 
     <div
-      class="max-h-[32rem] overflow-y-auto divide-y divide-default/40"
+      class="divide-y divide-default/40"
       role="list"
       aria-label="Theme tokens"
     >

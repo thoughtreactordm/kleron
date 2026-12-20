@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { TOKEN_GROUPS, type KleronThemeFile } from '@shared/theme'
+import { BUILT_IN_THEMES, TOKEN_GROUPS, type KleronThemeFile } from '@shared/theme'
 import SettingsAppearance from '@renderer/components/settings/SettingsAppearance.vue'
 import { useCustomThemesStore } from '@renderer/stores/customThemes'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -33,7 +34,16 @@ function makeCustomTheme(overrides: Partial<KleronThemeFile> = {}): KleronThemeF
   }
 }
 
-describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
+async function clickTab(wrapper: VueWrapper, labelPrefix: string): Promise<void> {
+  const editor = wrapper.find('[aria-label="Theme tokens"]')
+  const tab = editor.findAll('[role="tab"]').find((item) => item.text().startsWith(labelPrefix))
+  expect(tab).toBeDefined()
+  tab!.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await tab!.trigger('click')
+  await settle()
+}
+
+describe('SettingsAppearance — gallery overview and drill-in Theme Studio', () => {
   let wrapper: VueWrapper
   let api: Record<string, unknown>
 
@@ -52,26 +62,51 @@ describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
 
   afterEach(() => {
     wrapper?.unmount()
+    document.body.innerHTML = ''
   })
 
-  it('renders the token editor inline with all 8 TOKEN_GROUPS tabs and no modal trigger', async () => {
-    const mounted = mountInApp(SettingsAppearance)
+  it('renders mini-window theme cards for built-in and saved themes, no dropdown, and borderless polish switches', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+
+    const mounted = mountInApp(SettingsAppearance, { pinia })
     wrapper = mounted.wrapper
     await settle()
 
     expect(wrapper.text()).not.toContain('Customize tokens…')
-    expect(wrapper.find('#appearance-theme-editor').exists()).toBe(true)
+    expect(wrapper.find('[data-theme-gallery]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Active theme"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Theme tokens"]').exists()).toBe(false)
 
-    const editor = wrapper.find('[aria-label="Theme tokens"]')
-    expect(editor.exists()).toBe(true)
-
-    const tabLabels = editor.findAll('[role="tab"]').map((tab) => tab.text().trim())
-    for (const group of TOKEN_GROUPS) {
-      expect(tabLabels.some((label) => label.startsWith(group.label))).toBe(true)
+    for (const theme of BUILT_IN_THEMES) {
+      expect(wrapper.find(`[data-theme-card="builtin:${theme.id}"]`).exists()).toBe(true)
     }
+    expect(wrapper.find('[data-theme-card="custom:midnight-amber"]').exists()).toBe(true)
+
+    // Clicking a built-in card switches theme directly.
+    await wrapper.find('[data-theme-card="builtin:nocturne"]').trigger('click')
+    await settle()
+    expect(settings.get('theme.name')).toBe('nocturne')
+
+    // Clicking a saved custom theme card activates it directly.
+    await wrapper.find('[data-theme-card="custom:midnight-amber"]').trigger('click')
+    await settle()
+    expect(settings.get('theme.activeCustomId')).toBe('midnight-amber')
+
+    // Borderless Polish switches on the overview toggle the store directly.
+    const switches = wrapper.findAll('button[role="switch"]')
+    expect(switches.length).toBeGreaterThanOrEqual(3)
+    const depthLabel = wrapper
+      .findAll('[data-slot="root"]')
+      .find((el) => el.text().includes('Depth') && el.find('button[role="switch"]').exists())
+    expect(depthLabel).toBeDefined()
+    await depthLabel!.find('button[role="switch"]').trigger('click')
+    await settle()
+    expect(settings.get('appearance.polish.depth')).toBe(true)
   })
 
-  it('switches categories and filters across all categories for search, Yours, and Revert all', async () => {
+  it('drills into Theme Studio with breadcrumb, 8 token tabs, cross-category search, Yours, and Revert all', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingsStore()
@@ -86,37 +121,37 @@ describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
     wrapper = mounted.wrapper
     await settle()
 
+    await wrapper.find('[data-open-theme-editor]').trigger('click')
+    await settle()
+
     const editor = wrapper.find('[aria-label="Theme tokens"]')
-    // Default tab is the first group (`color`), so `shape.radius` is not shown yet.
+    expect(editor.exists()).toBe(true)
+
+    const tabLabels = editor.findAll('[role="tab"]').map((tab) => tab.text().trim())
+    for (const group of TOKEN_GROUPS) {
+      expect(tabLabels.some((label) => label.startsWith(group.label))).toBe(true)
+    }
+
+    // Default tab is `color`; Shape and Motion are hidden until selected.
     expect(editor.find('[data-token-id="color.primary"]').exists()).toBe(true)
     expect(editor.find('[data-token-id="shape.radius"]').exists()).toBe(false)
 
-    // Switch to Shape tab.
-    const shapeTab = editor.findAll('[role="tab"]').find((tab) => tab.text().startsWith('Shape'))
-    expect(shapeTab).toBeDefined()
-    shapeTab!.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    await shapeTab!.trigger('click')
-    await settle()
+    await clickTab(wrapper, 'Shape')
     expect(editor.find('[data-token-id="shape.radius"]').exists()).toBe(true)
     expect(editor.find('[data-token-id="motion.duration"]').exists()).toBe(false)
 
-    // Switch to Motion tab.
-    const motionTab = editor.findAll('[role="tab"]').find((tab) => tab.text().startsWith('Motion'))
-    expect(motionTab).toBeDefined()
-    motionTab!.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    await motionTab!.trigger('click')
-    await settle()
+    await clickTab(wrapper, 'Motion')
     expect(editor.find('[data-token-id="motion.duration"]').exists()).toBe(true)
     expect(editor.find('[data-token-id="shape.radius"]').exists()).toBe(false)
 
-    // Search spans all categories even while Motion is active.
+    // Cross-category search finds Shape tokens while Motion is selected.
     const searchInput = editor.find<HTMLInputElement>('input[aria-label="Search theme tokens"]')
     await searchInput.setValue('radius')
     await settle()
     expect(editor.text()).toContain('Showing matches across all categories')
     expect(editor.find('[data-token-id="shape.radius"]').exists()).toBe(true)
 
-    // Clear search and test Yours (2) filter across categories.
+    // Clear search and test Yours (2) across categories.
     await searchInput.setValue('')
     await settle()
     const yoursBtn = editor.findAll('button').find((btn) => btn.text().includes('Yours (2)'))
@@ -135,9 +170,17 @@ describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
     await revertAllBtn!.trigger('click')
     await settle()
     expect(settings.get('theme.overrides')).toEqual({})
+
+    // Clicking the Appearance breadcrumb returns to the gallery overview.
+    const backCrumb = wrapper.findAll('button').find((btn) => btn.text().trim() === 'Appearance')
+    expect(backCrumb).toBeDefined()
+    await backCrumb!.trigger('click')
+    await settle()
+    expect(wrapper.find('[data-theme-gallery]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Theme tokens"]').exists()).toBe(false)
   })
 
-  it('shows dirty state and invokes Save, Revert, Save As, Import, and Export in ThemeBar', async () => {
+  it('supports Theme Action Bar Save/Revert/Save As/Import/Export and slim 2-pane Preview with Polish pills', async () => {
     const saved = makeCustomTheme()
     api.themesList = vi.fn(async () => [saved])
 
@@ -158,41 +201,50 @@ describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
     wrapper = mounted.wrapper
     await settle()
 
+    // Open Theme Studio via deep-link item navigation (same path as Theme: Open Theme Editor).
+    useSettingsNavigationStore().requestItem({ section: 'appearance', item: 'theme-editor' })
+    await settle()
+
     const customThemes = useCustomThemesStore()
     expect(customThemes.activeTheme?.id).toBe(saved.id)
     expect(customThemes.isDirty).toBe(true)
 
     const themeBar = wrapper.find('[data-theme-bar]')
+    expect(themeBar.exists()).toBe(true)
     expect(themeBar.find('[data-theme-dirty]').text()).toContain('Modified')
 
-    // Trigger Save.
+    // Save
     const saveBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Save')
-    expect(saveBtn).toBeDefined()
     await saveBtn!.trigger('click')
     await settle()
     expect(api.themesSave).toHaveBeenCalledTimes(1)
 
-    // Dirty again so Revert is shown.
+    // Dirty again and Revert
     await settings.set('theme.overrides', { 'shape.radius': '1rem' })
     await settle()
     const revertBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Revert')
-    expect(revertBtn).toBeDefined()
     await revertBtn!.trigger('click')
     await settle()
     expect(settings.get('theme.overrides')).toEqual({ 'shape.radius': '0.75rem' })
 
-    // Trigger Import & Export.
-    const importBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Import…')
-    const exportBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Export')
-    await importBtn!.trigger('click')
-    await exportBtn!.trigger('click')
+    // Import & Export
+    await themeBar
+      .findAll('button')
+      .find((btn) => btn.text().trim() === 'Import…')!
+      .trigger('click')
+    await themeBar
+      .findAll('button')
+      .find((btn) => btn.text().trim() === 'Export')!
+      .trigger('click')
     await settle()
     expect(api.themesImport).toHaveBeenCalledTimes(1)
     expect(api.themesExport).toHaveBeenCalledTimes(1)
 
-    // Open Save As modal and submit a new portable theme.
-    const saveAsBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Save As…')
-    await saveAsBtn!.trigger('click')
+    // Save As modal
+    await themeBar
+      .findAll('button')
+      .find((btn) => btn.text().trim() === 'Save As…')!
+      .trigger('click')
     await settle()
     const nameInput = document.body.querySelector<HTMLInputElement>(
       '#custom-theme-form input[placeholder="e.g. Midnight Amber"]'
@@ -201,57 +253,31 @@ describe('SettingsAppearance — inline theme workspace (WS67-3)', () => {
     nameInput!.value = 'Oceanic Slate'
     nameInput!.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
-    const form = document.body.querySelector<HTMLFormElement>('#custom-theme-form')
-    expect(form).not.toBeNull()
-    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    document.body
+      .querySelector<HTMLFormElement>('#custom-theme-form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()
     expect(api.themesSave).toHaveBeenCalledTimes(2)
-  })
 
-  it('toggles Depth, Sheen, and Glass in ThemePolishStrip and updates preview badges', async () => {
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const settings = useSettingsStore()
-
-    const mounted = mountInApp(SettingsAppearance, { pinia })
-    wrapper = mounted.wrapper
-    await settle()
-
-    const polishStrip = wrapper.find('[data-theme-polish-strip]')
-    const previewStrip = wrapper.find('[data-theme-preview-strip]')
-    expect(previewStrip.text()).toContain('Flat')
-
-    for (const [id, key, label] of [
-      ['depth', 'appearance.polish.depth', 'Depth'],
-      ['sheen', 'appearance.polish.sheen', 'Sheen'],
-      ['glass', 'appearance.polish.glass', 'Glass']
-    ] as const) {
-      const card = polishStrip.find(`[data-polish-card="${id}"]`)
-      expect(card.exists()).toBe(true)
-      const toggle = card.find('button[role="switch"]')
-      expect(toggle.exists()).toBe(true)
-      await toggle.trigger('click')
-      await settle()
-      expect(settings.get(key)).toBe(true)
-      expect(previewStrip.find('[data-preview-toggle]').text()).toContain(label)
-    }
-  })
-
-  it('renders the ThemePreviewStrip tiles and collapses/expands via its toggle', async () => {
-    const mounted = mountInApp(SettingsAppearance)
-    wrapper = mounted.wrapper
-    await settle()
-
+    // Slim 2-pane preview vignette + polish pills do not collapse the preview.
     const strip = wrapper.find('[data-theme-preview-strip]')
     expect(strip.find('[data-preview-tile="controls"]').exists()).toBe(true)
-    expect(strip.find('[data-preview-tile="chat"]').exists()).toBe(true)
     expect(strip.find('[data-preview-tile="code"]').exists()).toBe(true)
-
-    const syntaxLines = strip.find('[data-preview-syntax]').text().trim().split('\n')
-    expect(syntaxLines).toHaveLength(4)
+    expect(strip.find('[data-preview-syntax]').text().trim().split('\n')).toHaveLength(4)
 
     const toggle = strip.find('[data-preview-toggle]')
     expect(toggle.attributes('aria-expanded')).toBe('true')
+    for (const [id, key] of [
+      ['depth', 'appearance.polish.depth'],
+      ['sheen', 'appearance.polish.sheen'],
+      ['glass', 'appearance.polish.glass']
+    ] as const) {
+      await strip.find(`[data-polish-pill="${id}"]`).trigger('click')
+      await settle()
+      expect(settings.get(key)).toBe(true)
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+    }
+
     await toggle.trigger('click')
     await settle()
     expect(toggle.attributes('aria-expanded')).toBe('false')
