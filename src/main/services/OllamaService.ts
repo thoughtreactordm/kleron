@@ -1,4 +1,4 @@
-import { spawn } from 'child_process'
+import { spawn } from '../platform/process'
 import { settingsService } from './SettingsService'
 import { isWindows } from '@shared/platform'
 import { resolveLoginShellPATH } from '../platform'

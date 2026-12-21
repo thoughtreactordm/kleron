@@ -1,7 +1,7 @@
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { execFileSync } from './process'
 import { homedir } from 'os'
 
 export interface ResolveExecutableOptions {

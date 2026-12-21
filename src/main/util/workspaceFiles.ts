@@ -3,7 +3,7 @@
 // Hidden from git through `.git/info/exclude`, never clobbering the user's own
 // files, and removed again when the run ends. Electron-free.
 
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import { promises as fs } from 'fs'
 import { dirname, isAbsolute, resolve } from 'path'
 import { promisify } from 'util'

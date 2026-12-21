@@ -14,7 +14,7 @@
 // injection, revoke on stop) so a new brand can't forget any step of it.
 // Subclasses supply argv, resume-id capture, and optional hooks.
 
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
 import { bindCliSessionMcp, releaseSessionMcp } from '../services/sessionMcp'

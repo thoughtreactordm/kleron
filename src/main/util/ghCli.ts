@@ -6,7 +6,7 @@
 // Electron-free.
 // =============================================================================
 
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 
 const GH_TIMEOUT_MS = 15_000
 const DEFAULT_MAX_BUFFER = 1024 * 1024

@@ -14,7 +14,7 @@
 // with a fake PTY.
 // =============================================================================
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../platform/process'
 import { createPreviewUrlDetector, type PreviewUrlDetector } from './previewUrlDetector'
 
 interface Disposable {

@@ -1,5 +1,5 @@
 import { shell } from 'electron'
-import { spawn } from 'child_process'
+import { spawn } from '../platform/process'
 import path from 'path'
 import { foldPathCase } from '@shared/platform'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'

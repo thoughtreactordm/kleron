@@ -1,7 +1,7 @@
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
 import { getGit, createGit } from './gitService'
 import type {

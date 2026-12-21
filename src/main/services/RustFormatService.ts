@@ -14,7 +14,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { spawn } from 'child_process'
+import { spawn } from '../platform/process'
 import { getCurrentProjectPath } from './projectState'
 
 export type RustFormatResult = { ok: true; code: string } | { ok: false; error: string }

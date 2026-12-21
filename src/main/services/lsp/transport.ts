@@ -22,7 +22,7 @@
 // stub — see [[vitest-no-electron-stub]].
 // =============================================================================
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from '../../platform/process'
 import net from 'net'
 
 /**
