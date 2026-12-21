@@ -193,16 +193,40 @@ describe('turnReplyWriter', () => {
     const { writer, written } = harness()
 
     writer.onBackgroundCompletion(
-      event('agent:background-complete', { timestamp: 5000, content: 'the run finished' })
+      event('agent:background-complete', {
+        timestamp: 5000,
+        callId: 'run-7',
+        content: 'the run finished'
+      })
+    )
+    // Two runs can settle in the same millisecond, so the id is the call's.
+    writer.onBackgroundCompletion(
+      event('agent:background-complete', {
+        timestamp: 5000,
+        callId: 'run-8',
+        content: 'the other one finished'
+      })
     )
 
-    expect(written).toHaveLength(1)
+    expect(written.map((w) => w.input.id)).toEqual([
+      'bg-stream:conv-1-run-7',
+      'bg-stream:conv-1-run-8'
+    ])
     expect(written[0].input).toMatchObject({
-      id: 'bg-stream:conv-1-5000',
       role: 'agent',
       content: 'the run finished',
       parts: [{ type: 'text', text: 'the run finished' }]
     })
+  })
+
+  it('falls back to the timestamp when a background completion has no call id', () => {
+    const { writer, written } = harness()
+
+    writer.onBackgroundCompletion(
+      event('agent:background-complete', { timestamp: 5000, content: 'the run finished' })
+    )
+
+    expect(written[0].input.id).toBe('bg-stream:conv-1-5000')
   })
 
   it('folds a background completion inside an open turn into no reply text', () => {

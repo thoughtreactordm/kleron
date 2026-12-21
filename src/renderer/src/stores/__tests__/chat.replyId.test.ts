@@ -112,13 +112,14 @@ describe('a streamed reply is one row, written by main and by the desk', () => {
     h.emitParserEvent(
       streamEvent('agent:background-complete', term, {
         timestamp: 8080,
+        callId: 'run-7',
         content: 'the run finished'
       })
     )
 
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
     const [, input] = lastAdd(h) as [string, { id: string; onConflict?: string }]
-    expect(input.id).toBe(`bg-${term}-8080`)
+    expect(input.id).toBe(`bg-${term}-run-7`)
     expect(input.onConflict).toBe('replace')
   })
 

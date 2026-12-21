@@ -492,7 +492,13 @@ export function isTurnReplyId(id: string): boolean {
   return id.startsWith(REPLY_ID_PREFIX)
 }
 
-/** As {@link replyIdForTurn}, for an out-of-turn background completion (WS31-12). */
-export function backgroundReplyId(event: Pick<StreamEvent, 'agentId' | 'timestamp'>): string {
-  return `bg-${event.agentId}-${event.timestamp}`
+/**
+ * As {@link replyIdForTurn}, for an out-of-turn background completion
+ * (WS31-12). Keyed on the run's own call id where there is one — two runs can
+ * settle in the same millisecond — and on the timestamp otherwise.
+ */
+export function backgroundReplyId(
+  event: Pick<StreamEvent, 'agentId' | 'timestamp' | 'callId'>
+): string {
+  return `bg-${event.agentId}-${event.callId ?? event.timestamp}`
 }
