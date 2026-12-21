@@ -1,9 +1,6 @@
 // familiar/squad/squadThreadsMain.ts — the electron side of the Familiars' Hub
-// threads (spec-familiar-squad §7: R12, R23, R25, U15). It wires the thread
-// lookup and steers (`squadThreads.ts`) and the thread tools to the running
-// squad, posts job lines to the window, and serves the renderer's thread store
-// (`stores/squadThreads.ts`), which owns the threads' messages.
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -58,21 +55,18 @@ export interface ThreadDeps {
   roster: SquadRoster
   host: SquadHost
   routing: SquadRouting
-  /** The chat app's side, for replies mirrored back to it (U33). */
+
   chatApp?: Pick<SquadConnector, 'mirror'>
 }
 
-/** The squad's thread side, while it runs: what the host calls on a job's change. */
 export interface RunningThreads {
   onJobState(job: Job, from: JobState, before: Job): void
   onAsk(rec: SquadAskRecord, job: Job): void
   close(): void
 }
 
-/** How many of a Familiar's jobs its thread's steer lists. */
 const STEER_RECENT_JOBS = 8
 
-/** How long the window gets to deliver a message. Well inside the 60s MCP limit. */
 const DELIVER_TIMEOUT_MS = 30_000
 
 const SUMMARY_OWNER = `${DETACHED_TASK_OWNER_PREFIX}squad-thread`
@@ -80,25 +74,18 @@ const SUMMARY_TIMEOUT_SECONDS = 120
 
 const pending = new Map<string, (outcome: SquadRouteOutcome) => void>()
 
-/** The Familiar whose thread a Hub conversation is. */
 function threadFamiliar(roster: SquadRoster, conversationId: string): Familiar | null {
   const origin = getConversation(SCRATCH_PROJECT_KEY, conversationId)?.origin
   if (origin?.kind !== 'squad') return null
   return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
 }
 
-/** The Familiar whose Hub job a Hub conversation is (the brief, U34). */
 function hubJobFamiliar(roster: SquadRoster, conversationId: string): Familiar | null {
   const origin = getConversation(SCRATCH_PROJECT_KEY, conversationId)?.origin
   if (origin?.kind !== 'squad-job') return null
   return roster.squad.familiars.find((f) => f.id === origin.familiar) ?? null
 }
 
-/**
- * Ask the window to deliver a message to the squad: `kleron_squad_message`,
- * or `@name …` from the chat app (`fromChatApp`, U33), whose reply the window
- * mirrors back over {@link SQUAD_MIRROR_CHANNEL}.
- */
 export function askWindow(
   text: string,
   familiar?: FamiliarId,
@@ -133,11 +120,6 @@ export function askWindow(
 }
 
 export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
-  /**
-   * The Familiar a Hub job's chat starts a job for. Only once the brief's own
-   * turn is over: what follows is the owner talking in that chat, so the
-   * unattended run never starts work by itself (U34).
-   */
   const hubJobStarter = (conversationId: string): Familiar => {
     const familiar = hubJobFamiliar(roster, conversationId)
     if (!familiar) throw new Error("This chat isn't a Familiar's thread or Hub job.")
@@ -167,7 +149,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
         )
       }
       if (!chatDbRouter.isHubChat(conversationId)) return null
-      // A Hub job has its brief: it isn't a chat passing messages to the squad.
+
       if (hubJobFamiliar(roster, conversationId)) return null
       return hubSquadSteer(roster.squad.familiars.filter((f) => f.on))
     }
@@ -222,7 +204,6 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
   }
 }
 
-/** The renderer's thread store reads and writes through these (call once). */
 export function installThreadIpc(get: () => ThreadDeps | null): void {
   const need = (): ThreadDeps => {
     const deps = get()
@@ -240,29 +221,28 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       ...(f.effort !== undefined ? { effort: f.effort } : {})
     }))
   )
-  // The strip's tiles and peeks (R24, U1), and the peek's Pause.
+
   handleIpc('squad:status', (): SquadFamiliarStatus[] => {
     const deps = get()
     return deps ? deps.host.statuses(deps.roster.squad.familiars) : []
   })
-  // Needs you's squad rows (R23, U2): the open asks the tiles count.
+
   handleIpc('squad:asks', (): SquadAskView[] => {
     const deps = get()
     return deps ? deps.host.askViews(deps.roster.squad.familiars) : []
   })
-  // The Hub's Squad box (U3, U18).
+
   handleIpc('squad:summary', async (): Promise<SquadSummary | null> => {
     const deps = get()
     return deps ? deps.host.summary(deps.roster.squad.familiars) : null
   })
-  // No `familiar`: the whole squad (U18).
+
   handleIpc('squad:pause', (_e, input: { familiar?: FamiliarId; paused: boolean }) => {
     const { host } = need()
     if (input.paused) host.pause(input.familiar)
     else host.resume(input.familiar)
   })
-  // Switching on and off and the domain file are the squad list's, in squadMain (U7).
-  // A Familiar's recent work is its job chats (R23), and steering needs the running one (U15).
+
   handleIpc('squad:jobs', (_e, familiar: FamiliarId) => get()?.host.jobsOf(familiar) ?? [])
   handleIpc('squad:route-message', (_e, text: string): Promise<SquadMessageRoute> =>
     need().routing.routeMessage(text)
@@ -309,7 +289,14 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
     if (typeof reply?.familiar !== 'string' || typeof reply.text !== 'string') return
     get()
       ?.chatApp?.mirror(reply.familiar, reply.text)
-      .catch((err) => console.warn('[squad] mirroring a reply to the chat app failed:', err))
+      .catch((err) =>
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'mirroring a reply to the chat app failed',
+          data: { error: serializeError(err) }
+        })
+      )
   })
 }
 

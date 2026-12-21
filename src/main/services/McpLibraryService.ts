@@ -1,3 +1,4 @@
+// const libraryDrops = createRepeatCollapser(60_000)
 import { execFile } from '../platform/process'
 import fs from 'fs'
 import os from 'os'
@@ -7,7 +8,11 @@ import { resolveLoginShellPATH } from '../platform'
 import { resolveSpawnTarget } from '../platform/executable'
 import type { McpLibraryClient, McpLibraryScope, McpLibraryEntry } from '@shared/mcpRegistry'
 import type { SpaceId } from '@shared/spaces'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import { widgetBackendManager } from './widgets/WidgetBackendManager'
+
+const libraryDrops = createRepeatCollapser(60_000)
 
 const execFileAsync = promisify(execFile)
 
@@ -38,11 +43,6 @@ interface CodexListEntry {
   }
 }
 
-/**
- * The `~/.claude.json` project entry for `projectPath`. Claude Code keys
- * Windows projects with forward slashes (`C:/Users/...`), while Kleron holds
- * the native backslash path, so an exact lookup never matched on Windows.
- */
 export function claudeProjectEntry<T>(
   projects: Record<string, T> | undefined,
   projectPath: string,
@@ -69,7 +69,12 @@ export class McpLibraryService {
     try {
       entries.push(...(await this.listCodex(projectPath)))
     } catch (error) {
-      // surfaced: returned to the caller in `warnings`
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'mcp:library',
+        msg: 'listing Codex MCP servers failed; the error is returned as a warning',
+        data: { projectPath, error: serializeError(error) }
+      })
       warnings.push(error instanceof Error ? error.message : String(error))
     }
 
@@ -136,8 +141,6 @@ export class McpLibraryService {
   }
 
   private async listCodex(projectPath: string | null): Promise<McpLibraryEntry[]> {
-    // Bare name: resolveSpawnTarget walks PATHEXT, so an npm `codex.cmd` and a
-    // standalone `codex.exe` both resolve. `codex.cmd` missed the latter.
     const command = 'codex'
     const loginPath = resolveLoginShellPATH() ?? process.env.PATH
     let stdout: string
@@ -211,12 +214,10 @@ export function normalizeCodexList(parsed: unknown[], source: string): McpLibrar
   })
 }
 
-/** Codex reads `$CODEX_HOME/config.toml`, defaulting to `~/.codex`. */
 function codexConfigPath(): string {
   return path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml')
 }
 
-/** `~`-relative when under the home directory, for display only. */
 export function displayPath(filePath: string, home: string = os.homedir()): string {
   const rel = path.relative(home, filePath)
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel)
@@ -236,10 +237,17 @@ function stringArray(value: unknown[] | undefined): string[] | undefined {
 function readJson<T>(filePath: string): T | null {
   if (!fs.existsSync(filePath)) return null
   try {
-    // A UTF-8 BOM (Notepad, Windows PowerShell 5.1) makes JSON.parse throw.
     return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')) as T
-  } catch {
-    // client config is user-owned and may be malformed or mid-edit: treat as absent
+  } catch (err) {
+    const { report, repeats } = libraryDrops(`read-json\u0000${filePath}`, Date.now())
+    if (report) {
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'mcp:library',
+        msg: 'an MCP config file could not be read; treating it as absent',
+        data: { path: filePath, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+      })
+    }
     return null
   }
 }

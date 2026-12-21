@@ -1,4 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{
+    level: string
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+  }>
+}))
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: (typeof diag.records)[number]) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 import { ConnectorHub, acceptsInbound } from '../connectors/hub'
 import type { ConnectorTables } from '../connectors/connectorTables'
 import type {
@@ -234,11 +250,21 @@ describe('ConnectorHub: inbound owner allowlist (C8)', () => {
       },
       inbound
     })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    diag.records.length = 0
     await hub.sync()
     const emit = adapters[0].onInbound!
     expect(() => emit(text('u1', 'c1'))).not.toThrow()
-    expect(warn).toHaveBeenCalledWith('[familiar] connector text failed:', 'boom')
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        tag: 'familiar',
+        msg: 'a connector step failed',
+        data: expect.objectContaining({
+          kind: 'text',
+          error: expect.objectContaining({ message: 'boom' })
+        })
+      })
+    )
     config.enabled = false
     await hub.sync()
     emit(text('u1', 'c1'))

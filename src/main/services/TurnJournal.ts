@@ -1,8 +1,13 @@
+// Per-terminal in-memory record of the in-flight turn's events for renderer reload replay.
+import { createRepeatCollapser } from '@shared/diagnostics'
 import type { StreamEvent } from '@shared/streamEvents'
+import { recordDiagnostic } from '../diagnostics/record'
+
+const journalDrops = createRepeatCollapser(60_000)
 
 const TURN_START = 'turn:start'
 const TURN_TERMINAL = new Set(['turn:end', 'turn:waiting', 'agent:complete', 'agent:error'])
-/** Not replayable: transient or handled by their own stores. Familiar's run_events reuse it. */
+
 export const TURN_JOURNAL_SKIP: ReadonlySet<string> = new Set([
   'agent:raw',
   'agent:usage',
@@ -11,9 +16,8 @@ export const TURN_JOURNAL_SKIP: ReadonlySet<string> = new Set([
   'agent:title',
   'agent:config'
 ])
-const MAX_EVENTS = 1000 // matches StreamParserService MAX_RING_BUFFER
+const MAX_EVENTS = 1000
 
-/** A reply or thinking chunk streamed as a delta: no message, only `content`. */
 function isTextDelta(event: StreamEvent): boolean {
   return (
     (event.type === 'agent:reasoning' || event.type === 'agent:thinking') &&
@@ -27,12 +31,6 @@ interface JournalEntry {
   events: StreamEvent[]
 }
 
-/**
- * Per-terminal record of the current turn's stream events, kept so a renderer
- * that reloads mid-turn (Vite page reload, window recreate) can rebuild the
- * streaming bubble from main, which is the only process that saw the events.
- * Brand-agnostic by construction: it observes `parser:event` after batching.
- */
 export class TurnJournal {
   private entries = new Map<string, JournalEntry>()
 
@@ -44,9 +42,22 @@ export class TurnJournal {
         continue
       }
       const entry = this.entries.get(event.agentId)
-      if (!entry) continue // events before the first turn:start are not a turn
-      // Streamed text arrives as many tiny deltas (`message: ''`); keep one event per run
-      // of them so a long reply cannot push its own head out of the cap.
+      if (!entry) {
+        const { report, repeats } = journalDrops(
+          `pre-turn\u0000${event.agentId}\u0000${event.type}`,
+          Date.now()
+        )
+        if (report) {
+          recordDiagnostic({
+            level: 'debug',
+            tag: 'turn:journal',
+            msg: 'dropped events before the first turn:start',
+            data: { agentId: event.agentId, type: event.type, ...(repeats ? { repeats } : {}) }
+          })
+        }
+        continue
+      }
+
       const last = entry.events[entry.events.length - 1]
       if (isTextDelta(event) && last && last.type === event.type && isTextDelta(last)) {
         entry.events[entry.events.length - 1] = { ...last, content: last.content! + event.content }
@@ -63,18 +74,30 @@ export class TurnJournal {
       }
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
-        // Retain index 0 (turn:start) so replay always has the bubble-creating event.
         if (entry.events.length > 1) {
           entry.events.splice(1, 1)
         } else {
           entry.events.shift()
+        }
+        const { report, repeats } = journalDrops(`overflow\u0000${event.agentId}`, Date.now())
+        if (report) {
+          recordDiagnostic({
+            level: 'debug',
+            tag: 'turn:journal',
+            msg: 'turn journal overflow dropped the oldest event',
+            data: {
+              agentId: event.agentId,
+              type: event.type,
+              maxEvents: MAX_EVENTS,
+              ...(repeats ? { repeats } : {})
+            }
+          })
         }
       }
       if (TURN_TERMINAL.has(event.type)) this.entries.delete(event.agentId)
     }
   }
 
-  /** Events of the in-flight turn on `terminalId`, or null when no turn is open. */
   activeTurn(terminalId: string): StreamEvent[] | null {
     const entry = this.entries.get(terminalId)
     return entry?.active ? entry.events : null

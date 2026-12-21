@@ -1,15 +1,6 @@
-// =============================================================================
 // widgetDevSdkServer — ephemeral loopback HTTP bridge for Vite HMR dev widgets.
-// =============================================================================
-// Chromium blocks cross-scheme redirects from `http://localhost:<port>/__kleron.js`
-// to `kleron-widget://<id>/__kleron.js` (`ERR_UNSAFE_REDIRECT`). When
-// `widgets.devMode` is on and at least one Vite HMR dev link is active, this
-// server binds strictly to `127.0.0.1:0` and serves `/<id>/__kleron.{js,css,d.ts}`
-// over standard HTTP so `onBeforeRequest` can use a same-scheme `http:` → `http:`
-// redirect. Kept electron-free so `widgetHandlers.ts` stays decoupled from
-// `widgetProtocol.ts` and `@electron-toolkit/utils`.
-// =============================================================================
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import * as http from 'http'
 import { WIDGET_SCHEME } from '../../../shared/widgets'
 import { widgetRegistry } from './WidgetRegistryService'
@@ -22,7 +13,6 @@ let devSdkServer: http.Server | null = null
 let devSdkOrigin: string | null = null
 let devSdkStartPromise: Promise<string | null> | null = null
 
-/** Register the `serveWidgetRequest` implementation (called by `widgetProtocol.ts`). */
 export function registerDevSdkHandler(
   handler: DevSdkRequestHandler,
   isDevMode: () => boolean
@@ -31,15 +21,10 @@ export function registerDevSdkHandler(
   devModeCheck = isDevMode
 }
 
-/** Current loopback HTTP origin serving `/__kleron.*` for active Vite dev links, or null. */
 export function devSdkServerOrigin(): string | null {
   return devSdkOrigin
 }
 
-/**
- * Start the ephemeral loopback HTTP dev-SDK server when `hasViteLinks` is true,
- * or close it when no Vite dev links remain (or dev mode is off).
- */
 export function syncDevSdkServer(hasViteLinks: boolean): void {
   if (!hasViteLinks || !serveHandler || (devModeCheck && !devModeCheck())) {
     stopDevSdkServer()
@@ -52,7 +37,12 @@ export function syncDevSdkServer(hasViteLinks: boolean): void {
   devSdkServer = server
   devSdkStartPromise = new Promise<string | null>((resolve) => {
     server.once('error', (err) => {
-      console.warn('[widgets] dev SDK loopback server failed', err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'widgets',
+        msg: 'dev SDK loopback server failed',
+        data: { error: serializeError(err) }
+      })
       if (devSdkServer === server) {
         devSdkServer = null
         devSdkOrigin = null
@@ -73,14 +63,12 @@ export function syncDevSdkServer(hasViteLinks: boolean): void {
   })
 }
 
-/** Wait for any in-flight dev-SDK loopback server startup to finish binding its port. */
 export async function waitForDevSdkServer(): Promise<string | null> {
   if (devSdkOrigin) return devSdkOrigin
   if (devSdkStartPromise) return devSdkStartPromise
   return null
 }
 
-/** Stop the ephemeral loopback HTTP dev-SDK server immediately. */
 export function stopDevSdkServer(): void {
   const server = devSdkServer
   devSdkServer = null
@@ -89,8 +77,13 @@ export function stopDevSdkServer(): void {
   if (server) {
     try {
       server.close()
-    } catch {
-      // server already closed
+    } catch (err) {
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'widgets:dev-sdk',
+        msg: 'closing the dev SDK server failed',
+        data: { error: serializeError(err) }
+      })
     }
   }
 }

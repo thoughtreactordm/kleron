@@ -37,6 +37,21 @@ vi.mock('../../windowBroadcast', () => ({
   broadcast: (...args: unknown[]) => h.broadcast(...args)
 }))
 
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{
+    level: string
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+  }>
+}))
+vi.mock('../../../diagnostics/record', () => ({
+  recordDiagnostic: (r: (typeof diag.records)[number]) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 import { buildSanitizedBackendEnv, WidgetBackendManager } from '../WidgetBackendManager'
 import { widgetRegistry } from '../WidgetRegistryService'
 import { clearWidgetLogs, readWidgetLogs, recordWidgetLog } from '../widgetDevLog'
@@ -71,7 +86,6 @@ function makeBackendManifest(
   }
 }
 
-/** Companion script supporting echo, env dump, notify push, error, slow call, and stdout/stderr logs. */
 const ECHO_COMPANION_JS = `
 const readline = require('readline');
 console.log('companion non-protocol stdout boot');
@@ -261,7 +275,6 @@ describe('WidgetBackendManager', () => {
     const m = writeGlobalWidget('echo-rpc', ECHO_COMPANION_JS, { env: ['ALLOWED_CUSTOM_VAR'] })
     widgetRegistry.setManifests([m])
 
-    // Lazy-starts on first call
     const res = await manager.call<{ pong: string; pid: number }>('echo-rpc', 'ping', {
       value: 'hello'
     })
@@ -271,7 +284,6 @@ describe('WidgetBackendManager', () => {
     expect(statuses.map((s) => s.status.state)).toContain('starting')
     expect(statuses.map((s) => s.status.state)).toContain('running')
 
-    // Server-initiated notification pushes to emitEvent + onEvent listeners
     const listenerEvents: WidgetBackendEvent[] = []
     const off = manager.onEvent((ev) => listenerEvents.push(ev))
     await manager.call('echo-rpc', 'emitNotification', {
@@ -287,7 +299,6 @@ describe('WidgetBackendManager', () => {
     expect(listenerEvents).toEqual(events)
     off()
 
-    // Sanitized env check from inside the real child process
     const childEnv = await manager.call<Record<string, string | undefined>>('echo-rpc', 'env')
     expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined()
     expect(childEnv.OPENAI_API_KEY).toBeUndefined()
@@ -297,12 +308,10 @@ describe('WidgetBackendManager', () => {
     expect(childEnv.ELECTRON_RUN_AS_NODE).toBe('1')
     expect(childEnv.KLERON_WIDGET_DATA_DIR).toBe(path.join(rootDir, 'echo-rpc', 'data'))
 
-    // RPC error propagation
     await expect(
       manager.call('echo-rpc', 'fail', { message: 'custom backend failure' })
     ).rejects.toThrow('custom backend failure')
 
-    // Per-call timeout
     await expect(manager.call('echo-rpc', 'slow', { ms: 2000 }, 150)).rejects.toThrow(/timed out/i)
   })
 
@@ -396,6 +405,7 @@ describe('WidgetBackendManager', () => {
 
   it('caps crash loops with bounded exponential backoff and recovers on restart()', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    diag.records.length = 0
     try {
       const m = writeGlobalWidget('crasher', CRASH_COMPANION_JS, { restartPolicy: 'on-failure' })
       widgetRegistry.setManifests([m])
@@ -406,15 +416,16 @@ describe('WidgetBackendManager', () => {
       const crashed = manager.status('crasher')
       expect(crashed.state).toBe('crashed')
       expect(crashed.error).toMatch(/crashed 3 times/i)
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[widget-backend]'),
-        expect.objectContaining({ widgetId: 'crasher' })
+      expect(diag.records).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          tag: 'widget-backend',
+          data: expect.objectContaining({ widgetId: 'crasher' })
+        })
       )
 
-      // Calling while crashed fails cleanly without restarting automatically
       await expect(manager.call('crasher', 'ping')).rejects.toThrow(/crashed/i)
 
-      // Replace script with a healthy companion and recover via restart()
       fs.writeFileSync(path.join(rootDir, 'crasher', 'backend.js'), ECHO_COMPANION_JS, 'utf8')
       const restarted = await manager.restart('crasher')
       expect(restarted).toEqual({ state: 'running' })
@@ -434,11 +445,9 @@ describe('WidgetBackendManager', () => {
     expect(ping.pong).toBe('ok')
     expect(manager.status('kill-me').state).toBe('running')
 
-    // Flip global kill switch off -> immediately stops running companions
     setSetting('widgets.allowBackends', false)
     await waitFor(() => manager.status('kill-me').state === 'stopped')
 
-    // New calls fail closed while disabled
     await expect(manager.call('kill-me', 'ping')).rejects.toThrow(/disabled/i)
   })
 
@@ -466,7 +475,6 @@ describe('WidgetBackendManager', () => {
       expect(first.pong).toBe('proj')
       expect(manager.status(projId).state).toBe('running')
 
-      // Tamper with backend.js on disk and advance clock past TrustedFolder's 1s cache TTL
       fs.writeFileSync(path.join(projDir, 'backend.js'), `${ECHO_COMPANION_JS}\n// tampered\n`)
       const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
       try {
@@ -475,7 +483,6 @@ describe('WidgetBackendManager', () => {
         nowSpy.mockRestore()
       }
 
-      // Process was immediately killed upon revocation
       await waitFor(() => {
         try {
           process.kill(first.pid, 0)
@@ -486,7 +493,6 @@ describe('WidgetBackendManager', () => {
       })
       expect(manager.status(projId).state).toBe('stopped')
 
-      // Re-trust with new hash and verify stopForSpace stops only that space's companion
       const globalManifest = writeGlobalWidget('global-keep', ECHO_COMPANION_JS)
       const rehashed = hashWidgetFolder(projDir)
       expect(rehashed.ok).toBe(true)

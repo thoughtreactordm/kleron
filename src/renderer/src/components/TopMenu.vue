@@ -461,6 +461,7 @@
 </template>
 
 <script setup lang="ts">
+// TopMenu — the app menu bar: menus, shortcuts, and recent-item actions.
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -562,8 +563,7 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
 })
 const { openFolder } = useDialog()
 const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
-// File > Open Recent: all local workspaces & projects from the space registry,
-// searchable in a CommandPickerModal instead of an overflowing submenu.
+
 const spaceRegistry = useSpaceRegistry()
 const recentProjects = computed(() => localSpaces(spaceRegistry.entries.value, 'project'))
 const recentWorkspaces = computed(() => localSpaces(spaceRegistry.entries.value, 'workspace'))
@@ -626,14 +626,7 @@ function onRecentPicked(item: CommandPaletteItem): void {
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
-// macOS keeps the corner for the logo (H20): the lights sit after it, so the
-// header isn't inset past them; its left slot pads after them instead.
-// The shell chrome (header, Spaces strip, bottom bar) sits on the canvas in
-// both modes, like Dockview's rails and tab bars; flush adds hairlines between
-// chrome and grid where spaced uses the gap. The Hub is floating cards in
-// both modes, so it never takes the hairline. PanelHost keeps padding-top: 0
-// in both modes, so the header container stays vertically centred without
-// extra spaced top padding.
+
 const headerRootClass = computed(
   () =>
     `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
@@ -673,10 +666,13 @@ const openSourcePackages = [
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
 ]
 
-/** App-UI zoom = the `appearance.uiScale` setting, stepped along UI_SCALE_STEPS. */
 async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
   const current = settingsStore.get('appearance.uiScale') as number
-  await settingsStore.set('appearance.uiScale', stepUiScale(current, direction))
+  try {
+    await settingsStore.set('appearance.uiScale', stepUiScale(current, direction))
+  } catch (error) {
+    notifyError({ title: "Couldn't change the zoom", error })
+  }
 }
 
 useIpcListener(window.api.onMenuAction, (action) => {
@@ -721,9 +717,6 @@ function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
 }
 
-// Settings opens differently per app state: in a space, it's a Dockview panel in
-// the grid; in the Hub the grid is hidden (or there is none), so it's the
-// right-side slideover.
 function toggleSettings(): void {
   if (inSpace.value) {
     if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
@@ -737,17 +730,13 @@ function isSettingsOpen(): boolean {
   return inSpace.value ? isPanelOpen('settings') : settingsNavigation.isOpen
 }
 
-/** Focus + selection from just before a top menu opened; Edit actions run against it. */
 const menuTarget = shallowRef<EditTarget | null>(null)
 
 function captureMenuTarget(): void {
-  // Switching menus while one is open would capture the open menu's own item.
   if (document.activeElement?.closest('[role="menu"]')) return
   menuTarget.value = captureEditTarget()
 }
 
-// Reka hands focus back to the menu button on close. Return it to where the
-// user was instead, unless the chosen action already moved it somewhere.
 function onCloseAutoFocus(event: Event): void {
   event.preventDefault()
   const target = menuTarget.value
@@ -755,10 +744,6 @@ function onCloseAutoFocus(event: Event): void {
   if (target && lost) restoreEditTarget(target)
 }
 
-// ── Open menu joins its sheet ──────────────────────────────────────────────
-// As with the panel "+" (PanelTabAdd), the open menu button becomes a tab and
-// its sheet hangs flush off it. One menu is open at a time, so the bar and the
-// collapsed menu share a single join keyed by the open menu.
 const COLLAPSED_MENU = '\0collapsed'
 const openMenu = ref<string | null>(null)
 const menuTriggers = new Map<string, HTMLElement>()
@@ -787,8 +772,7 @@ const menuContent = computed(() => ({
   align: 'start' as const,
   sideOffset: TAB_JOIN_GAP,
   onCloseAutoFocus,
-  // The root sheet only; sub-menus take `ui.content`. `relative` places the
-  // seam, and the flare sits outside the sheet, so it must not clip.
+
   class: `relative overflow-visible ${menuCornerClass.value}`
 }))
 
@@ -831,10 +815,9 @@ async function saveFiles(all: boolean): Promise<void> {
   }
 }
 
-// Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'file:open': () => handleOpenFolder(),
-  'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
+  'file:openRecent': () => {},
   'file:save': () => void saveFiles(false),
   'file:saveAll': () => void saveFiles(true),
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
@@ -882,9 +865,6 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   }
 }
 
-// Palette entries seeded from the schema run the same handlers. Editor ids are
-// skipped: useEditorCommands registers frame-deferred versions so the palette's
-// close doesn't steal the focus those commands take.
 for (const [id, handler] of Object.entries(actionHandlers)) {
   if (!(id in EDITOR_NAV_COMMANDS) && !(id in EDITOR_EDIT_COMMANDS)) registerAction(id, handler)
 }
@@ -897,7 +877,6 @@ function runMenuAction(action: MenuActionId): void {
   actionHandlers[action]?.()
 }
 
-/** View toggles backed by a Dockview panel, for their checked icon. */
 const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
   'view:explorer': 'explorer',
   'view:agents': 'agents',
@@ -914,9 +893,6 @@ const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
-  // Dynamic item: expand into a submenu of recent workspaces + projects. When
-  // any workspace exists both groups get a label header; the projects-only case
-  // stays a flat, unlabeled list (the long-standing behavior).
   if (item.dynamic === 'recentProjects') {
     const offeredWorkspaces = workspacesEnabled() ? recentWorkspaces.value : []
     const hasAny = offeredWorkspaces.length > 0 || recentProjects.value.length > 0
@@ -930,7 +906,6 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     }
   }
 
-  // Checked-icon state for toggle actions (in-app only, backed by dockview)
   let icon: string | undefined
   const panelId = PANEL_TOGGLE_ACTIONS[item.action]
   if (panelId) icon = isPanelOpen(panelId) ? 'i-tabler-check' : undefined
@@ -957,16 +932,10 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 }
 
-/** Hide View toggles for panels that are turned off (WS24-2), and in the Hub what acts on a space. */
 function isLeafOffered(leaf: MenuSchemaLeaf): boolean {
   return layoutStore.isCommandOffered(leaf.action) && (inSpace.value || isHubLeaf(leaf))
 }
 
-/**
- * In the Hub, the menus offer only what works there: nothing that needs the
- * project (`noProject` items), panel toggles and tab/group cycling (the grid
- * is hidden behind it) or editor commands. Settings opens as the slideover.
- */
 function isHubLeaf(leaf: MenuSchemaLeaf): boolean {
   const action: string = leaf.action
   if (leaf.disabledWhen === 'noProject') return false
@@ -978,13 +947,10 @@ function isHubLeaf(leaf: MenuSchemaLeaf): boolean {
 interface MenuBarItem {
   label: string
   items?: DropdownMenuItem[][]
-  /** Number badge on the trigger (Spaces: other spaces that need you). */
+
   count?: number
 }
 
-// The Spaces menu (spec-hub, Spaces menu). Not in menuSchema: its items are
-// the registry's spaces, so the strip builds one model for both this menu and
-// the macOS native one (sent to main below).
 const spacesStrip = useSpacesStrip()
 
 const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = {
@@ -1057,11 +1023,7 @@ const spacesMenu = computed<MenuBarItem>(() => {
   }
 })
 
-// macOS: main builds the native Spaces menu (after Go) from the same model,
-// rebuilt whenever it changes; picks come back over `menu:execute`.
 if (isMac()) {
-  // Compared as JSON: the model is rebuilt on any strip change (a branch, an
-  // icon), most of which leave the menu as it was.
   watch(
     () => JSON.stringify(spacesStrip.menu.value),
     (model) => window.api.setSpacesMenu(JSON.parse(model)),
@@ -1077,17 +1039,13 @@ const menuBar = computed<MenuBarItem[]>(() => {
         .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
         .filter((section) => section.length > 0)
     }))
-    // A menu left empty (Go, in the Hub) drops out of the bar
+
     .filter((group) => group.items.length > 0)
-  // Spaces leads, beside the logo, in the slot macOS gives the app menu: it's
-  // app-level (across projects), where File and the rest act on the open one
+
   groups.unshift(spacesMenu.value)
   return groups
 })
 
-// Narrow widths collapse the menu bar into one dropdown: each top-level group
-// (File, Edit, View…) becomes a parent item whose children are that group's items.
-// Spaces opens its searchable picker modal instead of an overflowing submenu.
 const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   menuBar.value.map((menu) =>
     menu.label === 'Spaces'
@@ -1105,7 +1063,6 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   )
 ])
 
-/** A space's grid is on screen: a project is open and the Hub isn't over it. */
 const inSpace = computed(() => !!appStore.currentProject && !spacesStrip.atHub.value)
 
 const presetIcons: Record<LayoutPresetName, string> = {

@@ -1,25 +1,34 @@
 // git/gitDirs.ts — the git dirs of the checkout a path is in, read from disk.
-// Synchronous and spawns nothing, so a session start or a spawn can ask on
-// every turn. Electron-free.
-
 import fs from 'fs'
 import path from 'path'
+import { recordDiagnostic } from '../diagnostics/record'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+
+const gitDirDrops = createRepeatCollapser(60_000)
+function gitDirDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = gitDirDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'git:probe',
+    msg: 'a best-effort probe failed; using the fallback',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
 
 export interface GitDirs {
-  /** The checkout's top folder: the one holding `.git`. */
   root: string
-  /** Its own git dir: `<root>/.git` for a main checkout, `<repo>/.git/worktrees/<id>` for a linked worktree. */
+
   gitDir: string
-  /** The repo's shared git dir. The same as `gitDir` in a main checkout. */
+
   commonDir: string
 }
 
-/**
- * The checkout `cwd` is in, found by walking up to the nearest `.git`. A
- * folder there is a main checkout. A file is a linked worktree, whose
- * `gitdir:` line names its private git dir. Null outside a checkout, or when
- * the worktree's `.git` file can't be read.
- */
 export function gitDirsOf(cwd: string | undefined): GitDirs | null {
   if (!cwd) return null
   let dir = path.resolve(cwd)
@@ -28,8 +37,8 @@ export function gitDirsOf(cwd: string | undefined): GitDirs | null {
     let stat: fs.Stats | undefined
     try {
       stat = fs.statSync(dotGit)
-    } catch {
-      // Not here: look one folder up.
+    } catch (err) {
+      gitDirDrop('gitDirs.ts:statSync', err)
     }
     if (stat?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit }
     if (stat?.isFile()) return linkedWorktreeDirs(dir, dotGit)
@@ -45,15 +54,15 @@ function linkedWorktreeDirs(root: string, dotGit: string): GitDirs | null {
     const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))
     if (!m) return null
     gitDir = path.resolve(root, m[1].trim())
-  } catch {
-    // .git file unreadable: not a usable linked worktree, so report no git dirs
+  } catch (err) {
+    gitDirDrop('gitDirs.ts:trim', err)
     return null
   }
   let commonDir = path.resolve(gitDir, '..', '..')
   try {
     commonDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim())
-  } catch {
-    // Older layouts have no `commondir`: `<common>/worktrees/<id>` it is.
+  } catch (err) {
+    gitDirDrop('gitDirs.ts:trim', err)
   }
   return { root, gitDir, commonDir }
 }

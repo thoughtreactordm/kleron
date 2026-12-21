@@ -1,8 +1,6 @@
 // familiar/squad/squadMain.ts — runs the squad while `familiar.enabled`, the
-// squad's master switch (spec-familiar-squad §10.1): the SquadRoster on
-// `~/.kleron/familiars/` (R21), and the SquadHost on `userData/familiar/squad.db`.
-// Turning Familiar on for the first time is when the built-ins appear.
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { app, powerMonitor } from 'electron'
 import { createHash } from 'crypto'
 import fs from 'fs'
@@ -100,16 +98,14 @@ interface Running {
   routing: SquadRouting
   threads: RunningThreads
   schedules: SquadSchedules
-  /** The chat app (spec-familiar-squad §8): the hub that talks to Discord, and the squad's side of it. */
+
   chatHub: ConnectorHub
   chatApp: SquadConnector
   close(): void
 }
 
-/** Each Familiar's avatar render, as the window last drew it (U30). Kept across a squad restart. */
 const avatarRenders = new Map<FamiliarId, SpeakerAvatar>()
 
-/** The squad's event set (WS37-25, U32), read per call so an edit applies at once. */
 function squadEvents(): SquadEventSwitches {
   return {
     'needs-you': settingsService.get('familiar.notify.needsYou'),
@@ -119,7 +115,6 @@ function squadEvents(): SquadEventSwitches {
   }
 }
 
-/** The chat app's settings, read per call so an edit applies at once. */
 function chatAppConfig(): ConnectorConfig {
   return {
     enabled: settingsService.get('familiar.connector.enabled'),
@@ -129,12 +124,11 @@ function chatAppConfig(): ConnectorConfig {
 
 const discordToken = (): string => getSecretsService().get('familiar.connector.discord.token')
 
-/** squad.db's chat app rows, as the hub reads them. */
 function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
   let toldRefused = false
   return {
     ...store.connector,
-    // Refused once a session, said once (WS38-1): Familiars post through the bot until fixed.
+
     canSaveConnectorWebhook: () => {
       if (store.connector.canSaveConnectorWebhook()) {
         toldRefused = false
@@ -158,19 +152,13 @@ function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
 let running: Running | null = null
 let unsubscribe: (() => void) | null = null
 let installed = false
-/** Quit came first: the squad must not start after {@link disposeSquad}. */
+
 let disposed = false
-/** The weekly allowance as last seen, to spot a raise. */
+
 let allowance: number | null = null
-/** Whether queueWhilePaused was on, to sweep waiting Agent To Do cards when flipped on. */
+
 let queueWhilePausedSetting: boolean | null = null
 
-/**
- * squad.db and its WAL files, readable by the owner only (WS38-1): it holds
- * the Familiars' webhooks. SQLite creates `-wal` and `-shm` with the main
- * file's mode, so tightening it first covers files made later; ones left
- * from an earlier launch are tightened here too.
- */
 function restrictSquadDb(file: string): void {
   fs.closeSync(fs.openSync(file, 'a', 0o600))
   for (const f of [file, `${file}-wal`, `${file}-shm`]) {
@@ -178,7 +166,12 @@ function restrictSquadDb(file: string): void {
       fs.chmodSync(f, 0o600)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.warn(`[squad] couldn't make ${path.basename(f)} owner-only:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: "couldn't make {basename} owner-only",
+          data: { basename: path.basename(f), error: serializeError(err) }
+        })
       }
     }
   }
@@ -192,7 +185,7 @@ function openSquadDb(): Database.Database {
   const db: Database.Database = new BetterSqlite3(file)
   try {
     db.pragma('journal_mode = WAL')
-    // A replaced webhook token is zeroed, not left in a free page (WS38-1).
+
     db.pragma('secure_delete = ON')
     applyMigrations(db, squadSql)
   } catch (err) {
@@ -204,31 +197,48 @@ function openSquadDb(): Database.Database {
 
 function startSquad(): Running {
   const roster = new SquadRoster(familiarsDir())
-  // Routing waits for the first load: an empty squad would leave every card unrouted.
+
   let rosterReady = false
   roster
     .start()
-    .catch((err) => console.warn('[squad] the roster failed to start:', err))
+    .catch((err) =>
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'the roster failed to start',
+        data: { error: serializeError(err) }
+      })
+    )
     .finally(() => {
       rosterReady = true
-      // The window's Familiar list (threads, !name) reads the roster now it's loaded.
+
       changed()
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
-      // Spaces reopen at launch before this, so a slot missed while quit has where to run.
+
       syncSchedules()
       void carryBriefSchedule(roster)
     })
   const db = openSquadDb()
   const store = new SquadStore(db as unknown as FamiliarDb, getSecretsService())
-  // Finished history past `storage.historyRetentionDays` goes, as the route log's does (WS48-5).
+
   try {
     const removed = store.prune(historyCutoff())
-    if (removed) console.log('[squad] pruned old history', { removed })
+    if (removed)
+      recordDiagnostic({
+        level: 'info',
+        tag: 'squad',
+        msg: 'pruned old history',
+        data: { removed }
+      })
   } catch (err) {
-    console.warn('[squad] history prune failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'history prune failed',
+      data: { error: serializeError(err) }
+    })
   }
 
-  // Routes and jobs push one refetch signal; a host change can be a pickup.
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
   const pauseCount = (): number => {
     const p = store.pauses()
@@ -238,7 +248,7 @@ function startSquad(): Running {
   const changed = (): void => broadcast(SQUAD_CHANGED_CHANNEL)
   const reconcileSoon = (): void => {
     changed()
-    // Resuming a pause lets Agent To Do cards that waited while paused route right away (SH3).
+
     const nextPauseCount = pauseCount()
     const resumed = nextPauseCount < lastPauseCount
     lastPauseCount = nextPauseCount
@@ -253,8 +263,6 @@ function startSquad(): Running {
     }, 200)
   }
 
-  // The chat app (spec-familiar-squad §8, U30, U31). Built before the host so
-  // every change below can post; the answers reach the host and routing lazily.
   const chatHub: ConnectorHub = new ConnectorHub({
     store: chatAppStore(store),
     settings: chatAppConfig,
@@ -276,7 +284,7 @@ function startSquad(): Running {
       events: squadEvents(),
       answerAsks: settingsService.get('familiar.connector.answerAsks')
     }),
-    // Needs you's own answers: the same calls as squad:act-ask, act-asks, answer-route and stuck-to-todo.
+
     answer: {
       act: (askId, action) => host.actOnAsk(askId, action),
       actMany: (askIds, action) => host.actOnAsks(askIds, action),
@@ -287,7 +295,6 @@ function startSquad(): Running {
     deliver: (text, familiar) => askWindow(text, familiar, true)
   })
 
-  // ntfy and the OS (WS37-25, §8): the same event set, through WS34's layer.
   const pings = new SquadPings({
     store,
     squad: () => roster.squad,
@@ -297,10 +304,12 @@ function startSquad(): Running {
     notify: (req) => notify(req),
     say: (familiar, text) => {
       chatApp.say(familiar, text).catch((err) => {
-        console.warn(
-          '[squad:chat-say] chat app line failed:',
-          err instanceof Error ? err.message : err
-        )
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad:chat-say',
+          msg: 'chat app line failed',
+          data: { familiar, error: serializeError(err) }
+        })
       })
     }
   })
@@ -345,7 +354,7 @@ function startSquad(): Running {
     library,
     fileCard: async (spaceId, input) => {
       const card = await fileBoardCard(spaceId, input)
-      // Route it now, after the host records the hand-off, not on the board watcher's beat.
+
       setTimeout(() => sweep([spaceId]), 0)
       return card
     },
@@ -375,8 +384,7 @@ function startSquad(): Running {
       chatApp.syncSoon()
       pings.sweep()
     },
-    // Card jobs move their card (R27), and the thread hears of it (R25). Routing
-    // and threads are built just below; no job changes before start().
+
     onJobState: (job, from, before) => {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
@@ -387,8 +395,7 @@ function startSquad(): Running {
     },
     onAsk: (rec, job) => threads.onAsk(rec, job)
   })
-  // Why Agent To Do pickups skip a space (switched off, no git). Routing reads
-  // it synchronously, so each sweep refreshes it for its spaces first.
+
   const skips = new Map<string, FamiliarsSkip | null>()
   const routing = new SquadRouting({
     store,
@@ -421,20 +428,19 @@ function startSquad(): Running {
   })
   const threads = startThreads({ roster, host, routing })
 
-  /**
-   * Today's brief landed (U36). The thread line carries it and the Squad box
-   * pins it. Whenever the chat app is paired, it posts there whole, as the
-   * Familiar. The ntfy and OS ping is SquadPings', on its own "brief" switch.
-   */
   const deliverBrief = (job: Job): void => {
     const brief = store.briefFor(job.id)
     if (!brief) return
-    chatApp
-      .say(job.familiar, brief.body)
-      .catch((err) => console.warn('[squad] posting the brief to the chat app failed:', err))
+    chatApp.say(job.familiar, brief.body).catch((err) =>
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'posting the brief to the chat app failed',
+        data: { error: serializeError(err) }
+      })
+    )
   }
-  // Schedule triggers (WS37-18). They wait for the roster: an empty squad would
-  // drop every source, and a slot missed while quit would never catch up.
+
   const schedules = new SquadSchedules({
     store: store.schedules,
     squad: () => roster.squad,
@@ -454,50 +460,71 @@ function startSquad(): Running {
     void schedules.tick()
   }
   const scheduleTimer = setInterval(() => void schedules.tick(), SQUAD_PUMP_MS)
-  // JS timers stop while the machine sleeps; the scheduler compares slots with squad.db.
+
   const wake = (): void => void schedules.wake()
   powerMonitor.on('resume', wake)
   powerMonitor.on('unlock-screen', wake)
   const sweep = (spaceIds: string[]): void => {
     const ids = [...new Set(spaceIds)]
     void Promise.all(
-      // an unreadable setting is stored as null (not skipped), so the space keeps working
-      ids.map(async (id) => skips.set(id, await familiarsSkip(id).catch(() => null)))
+      ids.map(async (id) =>
+        skips.set(
+          id,
+          await familiarsSkip(id).catch((err) => {
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'squad:skip-read',
+              msg: 'familiars skip state read failed in sweep',
+              data: { spaceId: id, error: serializeError(err) }
+            })
+            return null
+          })
+        )
+      )
     ).then(() => {
-      // sweep never rejects: it logs a space it couldn't read
       if (rosterReady && running?.routing === routing) void routing.sweep(ids)
     })
   }
 
   const offBoards = onBroadcast((channel, args) => {
-    // A space switched back on picks up the cards waiting in its Agent To Do.
     if (channel === 'spaces:changed') return sweep(liveSpaceIds())
-    // A card enters Agent To Do on a board write in a live space (R9).
+
     if (channel !== KANBAN_CHANGED_CHANNEL) return
     const tag = args[0] as Partial<SpaceTag> | undefined
     sweep([...(tag?.spaceIds ?? liveSpaceIds()), ...routing.openSpaces()])
   })
-  // A Familiar switched on can take what nobody could, and an edited schedule moves.
+
   const offRoster = roster.onChanged(() => {
     changed()
     sweep(liveSpaceIds())
     syncSchedules()
-    // A renamed or newly switched-on Familiar gets its webhook.
+
     void chatHub.prepareSpeakers()
   })
 
   host.start()
-  // Webhook tokens decrypt (and plaintext ones encrypt, WS38-1) before the
-  // chat app reads one; a token not decrypted yet would make a new webhook.
+
   void store.connector
     .loadConnectorWebhooks()
     .then((moved) => {
       if (!moved) return
-      console.log(`[squad] encrypted ${moved} webhook token(s) kept as plaintext`)
-      // Older WAL frames may still hold the plaintext rows: fold them in and empty it.
+      recordDiagnostic({
+        level: 'info',
+        tag: 'squad',
+        msg: 'encrypted {moved} webhook token(s) kept as plaintext',
+        data: { moved: moved }
+      })
+
       db.pragma('wal_checkpoint(TRUNCATE)')
     })
-    .catch((err) => console.warn('[squad] loading webhook tokens failed:', err))
+    .catch((err) =>
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'loading webhook tokens failed',
+        data: { error: serializeError(err) }
+      })
+    )
     .finally(() => void chatHub.sync())
   setSquadAsksBackend(host)
   setFamiliarLibraryBackend({
@@ -521,11 +548,11 @@ function startSquad(): Running {
   })
   setExtraArtifactStoresProvider(() => library.personalArtifactStores())
   setSquadSpendCheck((worktree) => host.canSpend(worktree))
-  // Read live, so an edit to `code:` applies to the next session (R35).
+
   setSquadReadOnlyCheck(
     (familiar) => roster.squad.familiars.find((f) => f.id === familiar)?.code === false
   )
-  // Verify (WS43-9, SH10): a finished job's card runs its checks in the job's worktree; a fail re-briefs it.
+
   verifyFlow.setSquad({
     jobFor: (pmRoot, cardId) => {
       const targetRoot = path.resolve(pmRoot)
@@ -595,21 +622,26 @@ function apply(): void {
     try {
       running = startSquad()
     } catch (err) {
-      console.warn('[squad] failed to start:', err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'failed to start',
+        data: { error: serializeError(err) }
+      })
     }
   } else if (!on && running) {
     stopSquad('off')
   }
-  // The chat app follows its own switch and provider; Answer Asks changes the buttons.
+
   if (running) {
     void running.chatHub.sync()
     running.chatApp.syncSoon()
   }
-  // A raise lets the jobs the allowance held start now, not on the pump's next beat (U18).
+
   const next = settingsService.get('familiar.squad.allowanceUsdPerWeek')
   if (running && allowance !== null && next > allowance) void running.host.pump()
   allowance = next
-  // Turning queueWhilePaused on lets paused Agent To Do cards route immediately (SH3).
+
   const nextQueuePaused = settingsService.get('familiar.squad.queueWhilePaused')
   if (running && queueWhilePausedSetting === false && nextQueuePaused) {
     void running.routing.sweep([...liveSpaceIds(), ...running.routing.openSpaces()])
@@ -620,21 +652,20 @@ function apply(): void {
 export function installSquad(): void {
   if (installed) return
   installed = true
-  // The domain files live outside every repo (R21), and Kleron's editor opens them.
+
   allowAppRoot(familiarsDir())
-  // The chat app token was saved or cleared: unpair (a new token is a new bot) and reconnect.
+
   onSecretChanged((key) => {
     if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
   })
-  // The squad starts once secrets are decrypted (the chat app reads its token at
-  // start); boot doesn't wait for that (WS48-2). The IPC below answers "off" until then.
+
   void secretsReady().then(() => {
     if (disposed) return
     unsubscribe = settingsService.onChange(apply)
     apply()
     if (!running) void carryBriefSchedule(listRoster())
   })
-  // The board's squad chips (U4), the drop on an avatar (R9), and your answer to a route ask (R10).
+
   handleIpc('squad:board', (_e, spaceId: string) => running?.routing.views(spaceId) ?? [])
   handleIpc(
     'squad:assign',
@@ -649,8 +680,7 @@ export function installSquad(): void {
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     await routing.answer(input.askId, input.familiar)
   })
-  // Needs you's answers (R23, U2): Send, Delete, Allow once, Keep, Dismiss; and a stuck
-  // job's ways out (U17): Give a hint and retry, Move to To Do.
+
   handleIpc('squad:act-ask', (_e, input: { id: string; action: AskAction; draft?: string }) => {
     const host = running?.host
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
@@ -671,7 +701,7 @@ export function installSquad(): void {
     if (!routing) throw new Error('The squad is off: turn on Familiar first.')
     await routing.moveStuckToTodo(input.jobId)
   })
-  // The job chat (WS37-13): its header reads the job, and Stop and Take over (U14) end it.
+
   handleIpc('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
   handleIpc('squad:stop-job', (_e, input: { jobId: string }) => {
     const host = running?.host
@@ -683,7 +713,7 @@ export function installSquad(): void {
     if (!host) throw new Error('The squad is off: turn on Familiar first.')
     return host.takeOver(input.jobId)
   })
-  // Parked jobs (SH4): list, cancel individual, or clear in bulk.
+
   handleIpc(
     'squad:list-parked',
     (_e, familiar?: FamiliarId) => running?.host.listParkedJobs(familiar) ?? []
@@ -701,7 +731,7 @@ export function installSquad(): void {
       return host.clearParkedJobs(input)
     }
   )
-  // Familiar Library (spec-familiar-polish-2 FP4, WS60-5).
+
   handleIpc('squad:library-list', (_e, filter: FamiliarLibraryListFilter) =>
     running ? running.library.list(filter) : []
   )
@@ -731,15 +761,14 @@ export function installSquad(): void {
     if (!library) throw new Error('The squad is off: turn on Familiar first.')
     return library.remove(input)
   })
-  // Each Familiar's Hub thread (R25), !name and routed messages (R12).
+
   installThreadIpc(() => running)
   handleIpc('squad:avatar-renders', (_e, renders: { familiar: FamiliarId; png: string }[]) =>
     setAvatarRenders(Array.isArray(renders) ? renders : [])
   )
   installListIpc(() => running)
   installChatAppIpc()
-  // A test seam for starting a job by hand, as a harness needs (a long job on cue).
-  // The app's own starts are cards, thread messages and schedules (WS37-18).
+
   if (!app.isPackaged) {
     handleIpc(
       'squad:dev-start-job',
@@ -759,17 +788,14 @@ export function installSquad(): void {
   }
 }
 
-/** The loaded squad, or null while Familiar is off. */
 export function getSquadRoster(): SquadRoster | null {
   return running?.roster ?? null
 }
 
-/** The squad host, or null while Familiar is off. */
 export function getSquadHost(): SquadHost | null {
   return running?.host ?? null
 }
 
-/** Settings → Squad → Chat app (spec-familiar-squad §8): it drives the running squad's hub. */
 function installChatAppIpc(): void {
   const chatHub = (): ConnectorHub => {
     const hub = running?.chatHub
@@ -786,10 +812,6 @@ function installChatAppIpc(): void {
   handleIpc(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
 }
 
-/**
- * The window's avatar renders (U30): Discord can't draw the kit's SVG, so the
- * window rasterizes each Familiar's look and main uploads it to its webhook.
- */
 function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): void {
   let changedAny = false
   for (const { familiar, png } of renders) {
@@ -802,7 +824,6 @@ function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): voi
   if (changedAny) void running?.chatHub.prepareSpeakers()
 }
 
-/** Park running jobs and stop (call on app quit). They resume on the next launch. */
 export function disposeSquad(): void {
   disposed = true
   unsubscribe?.()

@@ -1,19 +1,6 @@
-// =============================================================================
 // Phase X — Preview Mode — PreviewSessionManager
-// =============================================================================
-// The single authority for preview-session lifecycle across all worktrees.
-// Per WS-A spec (resolved OQ#1, 2026-04-09) all Preview Mode main-process
-// code lives under src/main/preview/.
-//
-// The public facade: create, queries, agent waits and navigation, the CDP
-// escape hatch and the HMR bus live here. The session state machine (start /
-// stop / sleep / wake, dev-server runs) is PreviewServerLifecycle; the
-// embedded WebContentsView (mount, listeners, debugger arm, bounds, zoom,
-// teardown) is PreviewViewHost; retention frames are previewRetention.
-//
-// Reference: WS-A — Preview Session Layer §Architecture, §Lifecycle invariants.
-// =============================================================================
-
+import { recordDiagnostic } from '../diagnostics/record'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
@@ -59,6 +46,23 @@ import {
   type PreviewViewportOverride
 } from './previewSessionRecord'
 
+const previewDrops = createRepeatCollapser(60_000)
+function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = previewDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'preview:drop',
+    msg: 'preview best-effort step failed',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
+
 export type {
   DebuggerAttachedEvent,
   PreviewLoadResult,
@@ -66,7 +70,6 @@ export type {
   PreviewViewportOverride
 } from './previewSessionRecord'
 
-/** Default permissive support descriptor used when caller doesn't supply one. */
 const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
   framework: 'unknown',
   previewable: 'unknown',
@@ -109,7 +112,7 @@ function safeRecordDiagnostic(
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
-  /** In-flight `capturePage` promises per session, to prevent stacked CDP captures. */
+
   private readonly pendingCaptures = new Map<string, Promise<string | null>>()
   /** Recent link-to-tab opens keyed by `${sessionId}::${url}` to dedupe auxclick + windowOpen. */
   private readonly recentLinkOpens = new Map<string, number>()
@@ -121,7 +124,7 @@ export class PreviewSessionManager extends EventEmitter {
     failSession: (record, failure) => this.lifecycle.failSession(record, failure),
     openLinkInNewTab: (sessionId, url, opts) => {
       void this.openLinkInNewTab(sessionId, url, opts).catch((err) => {
-        console.warn(`[PreviewSession ${sessionId}] openLinkInNewTab failed:`, err)
+        previewDrop('PreviewSessionManager.ts:openLinkInNewTab', err, { sessionId })
       })
     }
   })
@@ -142,7 +145,9 @@ export class PreviewSessionManager extends EventEmitter {
             for (const record of this.records.values()) {
               if (record.session.kind === 'static' || record.session.status !== 'ready') continue
               void this.enforceWarmTabCap(record.session.id).catch((err) => {
-                console.warn(`[PreviewSession ${record.session.id}] enforceWarmTabCap failed:`, err)
+                previewDrop('PreviewSessionManager.ts:enforceWarmTabCap', err, {
+                  sessionId: record.session.id
+                })
               })
             }
           })
@@ -173,30 +178,10 @@ export class PreviewSessionManager extends EventEmitter {
     this.view.attachWindow(window)
   }
 
-  // ---------------------------------------------------------------------------
-  // Detection — owned by "Implement supported-project detection" card
-  // ---------------------------------------------------------------------------
-
   detectSupport(projectRoot: string): Promise<ProjectSupport> {
     return detectSupportFn(projectRoot)
   }
 
-  // ---------------------------------------------------------------------------
-  // Lifecycle — create / start / stop owned by THIS bundle
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Create a session in the `idle` state. Spec interface accepts only
-   * `worktreeId`; the skeleton extends it to also take projectRoot and
-   * devCommand directly so it can land before the auto-detection card.
-   * The detection card will wrap this with a worktree-lookup function.
-   *
-   * `kind` defaults to `dev-server`. For `kind: 'static'` (WS14-4) there is no
-   * worktree, projectRoot, or dev command — the session mounts `staticUrl`
-   * directly and worktreeId/projectRoot are left null. A `dev-server` session
-   * given a `staticUrl` is a manual-URL session (WS18-12 G1): it keeps its
-   * projectRoot but mounts that URL instead of running a command.
-   */
   create(opts: CreatePreviewSessionOptions): PreviewSession {
     const now = Date.now()
     const kind = opts.kind ?? 'dev-server'
@@ -251,48 +236,34 @@ export class PreviewSessionManager extends EventEmitter {
     return session
   }
 
-  /**
-   * Spawn the worktree's dev server through the existing PTY service as a new
-   * run (D8), attach the URL detector, transition idle → starting → ready on
-   * first localhost match; static and manual-URL sessions mount their URL
-   * directly. Returns the session snapshot at the moment start() returns
-   * (typically still `starting`). See PreviewServerLifecycle.start.
-   */
   start(sessionId: string): Promise<PreviewSession> {
     return this.lifecycle.start(sessionId)
   }
 
-  /** Tear down a session. Idempotent; see PreviewServerLifecycle.stop for the ordering. */
   stop(sessionId: string): Promise<void> {
     return this.lifecycle.stop(sessionId)
   }
 
-  /** Stop + start, preserving the session id (resolved OQ#5). */
   restart(sessionId: string): Promise<PreviewSession> {
     return this.lifecycle.restart(sessionId)
   }
 
-  /** Stop every active session (window close, before-quit). Idempotent. */
   stopAll(): Promise<void> {
     return this.lifecycle.stopAll()
   }
 
-  /** Stop any session whose `projectRoot` matches (a worktree being removed). */
   stopByProjectRoot(projectRoot: string): Promise<void> {
     return this.lifecycle.stopByProjectRoot(projectRoot)
   }
 
-  /** Stop every dev-server session outside `roots` (the window's workspace changed, C6). */
   stopDevServersOutside(roots: readonly string[]): Promise<void> {
     return this.lifecycle.stopDevServersOutside(roots)
   }
 
-  /** Put a `ready` session to sleep: view gone, dev server kept. Idempotent. */
   sleep(sessionId: string): Promise<void> {
     return this.lifecycle.sleep(sessionId)
   }
 
-  /** Remount a sleeping session's view without restarting its dev server. */
   wake(sessionId: string): Promise<PreviewSession> {
     return this.lifecycle.wake(sessionId)
   }
@@ -737,7 +708,6 @@ export class PreviewSessionManager extends EventEmitter {
     return this.records.get(sessionId)?.session ?? null
   }
 
-  /** The last known good frame from the retention loop (JPEG data URI), if any. */
   getRetainedScreenshot(sessionId: string): string | null {
     return this.records.get(sessionId)?.retainedScreenshotDataUri ?? null
   }
@@ -749,20 +719,10 @@ export class PreviewSessionManager extends EventEmitter {
     return null
   }
 
-  /** Why the session last failed, or null. */
   getLastFailure(sessionId: string): PreviewFailure | null {
     return this.records.get(sessionId)?.lastFailure ?? null
   }
 
-  // ---------------------------------------------------------------------------
-  // Agent waits (WS18-7)
-  // ---------------------------------------------------------------------------
-
-  /**
-   * True when the view exists and the renderer last reported it visible with a
-   * non-zero rectangle, i.e. Chromium can paint it. A view nobody laid out sits
-   * at 0×0 and its screenshots hang.
-   */
   hasSurface(sessionId: string): boolean {
     const record = this.records.get(sessionId)
     if (!record?.view || record.view.webContents.isDestroyed()) return false
@@ -770,11 +730,6 @@ export class PreviewSessionManager extends EventEmitter {
     return record.lastVisible && !!b && b.width > 0 && b.height > 0
   }
 
-  /**
-   * Resolve true once the session has a paintable surface (see hasSurface),
-   * false at the timeout. Relies on the renderer reporting visibility honestly
-   * (WS18-9), so a hidden or popped-out panel times out instead of lying.
-   */
   waitForSurface(sessionId: string, timeoutMs: number): Promise<boolean> {
     return this.waitFor(
       ['session:surface', 'session:changed'],
@@ -783,10 +738,6 @@ export class PreviewSessionManager extends EventEmitter {
     )
   }
 
-  /**
-   * Resolve once the session has left `starting` (ready, crashed, …) or the
-   * timeout passes, with its status at that point.
-   */
   async waitForStartup(sessionId: string, timeoutMs: number): Promise<PreviewSession | null> {
     await this.waitFor(
       ['session:changed'],
@@ -796,7 +747,6 @@ export class PreviewSessionManager extends EventEmitter {
     return this.get(sessionId)
   }
 
-  /** Re-check `done` on each of `events` until it holds or `timeoutMs` passes. */
   private waitFor(events: string[], done: () => boolean, timeoutMs: number): Promise<boolean> {
     if (done()) return Promise.resolve(true)
     return new Promise((resolve) => {
@@ -813,22 +763,6 @@ export class PreviewSessionManager extends EventEmitter {
     })
   }
 
-  // ---------------------------------------------------------------------------
-  // Agent-driven navigation (WS18-2)
-  // ---------------------------------------------------------------------------
-  //
-  // Navigation uses Electron's native `webContents.loadURL` / `reload` (the same
-  // primitive `mountSessionView` uses), not CDP `Page.navigate`. Every wait —
-  // navigate, reload and the post-action settle — goes through one mechanism,
-  // `settleOn` (previewSettle): load, or DOM quiet plus the next paint, with a
-  // bounded timeout so a wedged SPA returns a truthful `ready: false` rather
-  // than blocking forever.
-  //
-  // The ORIGIN boundary is NOT enforced here — callers pass an already-resolved,
-  // origin-checked absolute URL (see previewOrigin.resolvePreviewNavigation). The
-  // manager only performs a load on a live, ready session.
-
-  /** Adapt a view's WebContents events and debugger to the electron-free settle. */
   private settleSource(wc: WebContentsView['webContents'], busy?: () => boolean): SettleSource {
     const listen = (event: SettleEvent, listener: () => void): (() => void) => {
       if (wc.isDestroyed()) return () => {}
@@ -840,8 +774,6 @@ export class PreviewSessionManager extends EventEmitter {
           }
         }
         case 'fail': {
-          // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page
-          // failed — only fail on the main frame.
           const onFail = (
             _event: unknown,
             _errorCode: number,
@@ -910,7 +842,6 @@ export class PreviewSessionManager extends EventEmitter {
     return record
   }
 
-  /** Navigate the session's view to an already-resolved, same-origin absolute URL. */
   async navigate(
     sessionId: string,
     url: string,
@@ -921,11 +852,7 @@ export class PreviewSessionManager extends EventEmitter {
     const outcome = await settleOn(
       this.settleSource(wc, opts?.busy),
       () => {
-        // loadURL rejects on client-side redirects / aborts; the load-event
-        // listeners decide the real outcome, so the rejection is swallowed.
-        void wc.loadURL(url).catch(() => {
-          // redirects/aborts reject here; the settle listeners decide the outcome
-        })
+        void wc.loadURL(url).catch(() => {})
       },
       {
         timeoutMs: opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS,
@@ -936,7 +863,6 @@ export class PreviewSessionManager extends EventEmitter {
     return this.loadResult(record, outcome, url)
   }
 
-  /** Reload the session's current page. */
   async reload(sessionId: string, opts?: PreviewSettleOptions): Promise<PreviewLoadResult> {
     const record = this.liveViewOrThrow(sessionId, 'reload')
     const wc = record.view!.webContents
@@ -948,14 +874,12 @@ export class PreviewSessionManager extends EventEmitter {
     return this.loadResult(record, outcome, record.session.url ?? '')
   }
 
-  /** Navigate backward in the session's native navigation history if possible. */
   goBack(sessionId: string): void {
     const record = this.liveViewOrThrow(sessionId, 'goBack')
     const history = record.view!.webContents.navigationHistory
     if (history.canGoBack()) history.goBack()
   }
 
-  /** Navigate forward in the session's native navigation history if possible. */
   goForward(sessionId: string): void {
     const record = this.liveViewOrThrow(sessionId, 'goForward')
     const history = record.view!.webContents.navigationHistory
@@ -994,15 +918,6 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  /**
-   * Bounded post-action settle for agent input and screenshots (WS18-4,
-   * WS18-13). The same `settleOn` as navigate/reload with a no-op trigger: if
-   * the input the caller just dispatched navigated the page, this resolves when
-   * the new page loads (or goes quiet); otherwise as soon as the DOM is quiet
-   * and painted. One mechanism, not a second wait primitive. The caller
-   * dispatches first, then awaits this, so an immediate follow-up screenshot
-   * sees the result.
-   */
   async settle(
     sessionId: string,
     opts: PreviewSettleOptions & { timeoutMs: number }
@@ -1102,18 +1017,12 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // On-demand screenshot (screen-swap composable)
-  // ---------------------------------------------------------------------------
-
   async capturePage(sessionId: string): Promise<string | null> {
     const record = this.records.get(sessionId)
     if (!record?.view || record.view.webContents.isDestroyed()) return null
     if (!record.view.webContents.debugger.isAttached()) return null
     if (record.session.status !== 'ready') return null
-    // A hidden or zero-sized view has no live compositor surface: sending
-    // `Page.captureScreenshot` to it can stall Chromium's compositor on rapid
-    // warm-space toggles. Return the last visible retention frame instead.
+
     if (!record.lastVisible || !record.lastBounds?.width || !record.lastBounds.height) {
       return record.retainedScreenshotDataUri
     }
@@ -1134,7 +1043,6 @@ export class PreviewSessionManager extends EventEmitter {
             return data ? `data:image/png;base64,${data}` : null
           })
           .catch(() => {
-            // debugger detached or page gone mid-capture; the thumbnail is optional
             return null
           })
         return await Promise.race([shot, timeout])
@@ -1226,23 +1134,6 @@ export class PreviewSessionManager extends EventEmitter {
     return view.webContents.debugger.sendCommand(method, params) as Promise<T>
   }
 
-  /**
-   * Subscribe to CDP protocol events emitted by the session's attached
-   * debugger. Fills the WS-C contract gap ("a `navigated` / `hmr` / picker
-   * event source") with the narrowest possible surface: a single listener
-   * that receives every `(method, params)` the debugger forwards, plus an
-   * unsubscribe function.
-   *
-   * WS-C's element picker uses this to listen for
-   * `Overlay.inspectNodeRequested` / `Overlay.nodeHighlightRequested`; WS-E's
-   * insights strip can layer its own consumer on top later.
-   *
-   * The subscription lives on the session, not the current view: it keeps
-   * receiving events across debugger re-attaches, reloads and remounts until
-   * unsubscribed, so consumers never have to resubscribe (D10). Pair it with
-   * `enableDomain` so the events actually flow. Throws only for an unknown
-   * session.
-   */
   onCdpEvent(sessionId: string, listener: (method: string, params: unknown) => void): () => void {
     const record = this.records.get(sessionId)
     if (!record) {
@@ -1254,14 +1145,6 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  /**
-   * Claim a CDP domain (`'Runtime'`, `'Network'`, `'DOM'`, …) for `owner` on
-   * this session. The first claim sends `<domain>.enable`; the claim then
-   * outlives the debugger, and every (re-)attach re-enables all claimed
-   * domains before consumers hear about it. Safe to call before the view
-   * exists: the domain is enabled on the first attach, ahead of `loadURL`.
-   * Rejects if the enable itself fails.
-   */
   async enableDomain(sessionId: string, domain: string, owner: string): Promise<void> {
     const record = this.records.get(sessionId)
     if (!record) {
@@ -1271,17 +1154,16 @@ export class PreviewSessionManager extends EventEmitter {
     const view = record.view
     if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
     const enabling = view.webContents.debugger.sendCommand(`${domain}.enable`)
-    // Collected so an in-progress mount can wait for it before loading the page.
-    // The enable's own rejection still reaches the caller through `await enabling` below.
-    record.pendingEnables?.push(enabling.catch(() => undefined)) // waiters only need it settled
+
+    record.pendingEnables?.push(
+      enabling.catch((err) => {
+        previewDrop('PreviewSessionManager.ts:push', err)
+        return undefined
+      })
+    )
     await enabling
   }
 
-  /**
-   * Release `owner`'s claim on a CDP domain. The domain is only disabled when
-   * no other consumer still holds it, so closing the Insights panel can't
-   * blind the agent's readback. Best-effort: never throws.
-   */
   async disableDomain(sessionId: string, domain: string, owner: string): Promise<void> {
     const record = this.records.get(sessionId)
     if (!record || !record.domainRefs.release(domain, owner)) return
@@ -1289,28 +1171,15 @@ export class PreviewSessionManager extends EventEmitter {
     if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
     try {
       await view.webContents.debugger.sendCommand(`${domain}.disable`)
-    } catch {
-      // Session going away — nothing to disable.
+    } catch (err) {
+      previewDrop('PreviewSessionManager.ts:sendCommand', err)
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // HMR signal bus (WS-A writes, WS-D reads)
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Called by WS-A's Vite HMR websocket tap when it receives and normalizes a
-   * Vite HMR event for `sessionId`. WS-D's HmrWatcher subscribes via
-   * `onHmrSignal` to receive these.
-   */
   emitHmrSignal(sessionId: string, signal: HmrSignal): void {
     this.emit('session:hmr-signal', { sessionId, signal })
   }
 
-  /**
-   * Subscribe to HMR signals for a specific session. Returns an unsubscribe
-   * function. Called by WS-D's `hmrWatcher` during the `awaiting-hmr` state.
-   */
   onHmrSignal(sessionId: string, handler: (signal: HmrSignal) => void): () => void {
     const listener = (payload: { sessionId: string; signal: HmrSignal }): void => {
       if (payload.sessionId === sessionId) handler(payload.signal)
@@ -1321,19 +1190,6 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Mount surface — bounds + visibility for the embedded view
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Reposition / resize the embedded view. Called from the renderer's
-   * overlay tracker (useNativeViewOverlay) whenever the panel's rectangle
-   * changes: resize, sash drag, tab switch, a neighbouring group closing.
-   *
-   * Bounds are cached on the record so that a session whose URL has not yet
-   * been detected can still receive bounds-update calls; the cached value is
-   * applied at mount time.
-   */
   setBounds(
     sessionId: string,
     bounds: { x: number; y: number; width: number; height: number }
@@ -1345,42 +1201,21 @@ export class PreviewSessionManager extends EventEmitter {
     this.view.applyBounds(record, bounds)
   }
 
-  /**
-   * Re-place every mounted view from its last reported rect. Called when the
-   * host zoom changes: a panel whose CSS-px rect did not move still has new
-   * window coordinates, and the renderer dedupes unchanged rects.
-   */
   reapplyBounds(): void {
     this.view.reapplyBounds(this.records.values())
   }
 
-  /**
-   * Show / hide the embedded view without unmounting it: the panel is a
-   * background tab, collapsed, under a menu or modal, or closed. The dev-server
-   * PTY and the CDP attach survive.
-   */
   setVisible(sessionId: string, visible: boolean): void {
     const record = this.records.get(sessionId)
     if (!record) return
     const unchanged = record.lastVisible === visible
     record.lastVisible = visible
     if (!unchanged) this.emit('session:surface', { sessionId })
-    // Redundant toggles are not free: hiding a WebContentsView releases its
-    // compositor surface, and re-showing it can leave the view blank until
-    // something forces a repaint. A resize that pushes the same value on every
-    // frame must not put the view through that.
+
     if (unchanged) return
     this.view.applyVisible(record, visible)
   }
 
-  /**
-   * Set the embedded page's zoom (1 = 100%). The session record is the source
-   * of truth: the factor is re-applied after every navigation because Chromium
-   * otherwise restores its per-origin persisted zoom level on commit, which
-   * (a) leaks between sessions on the same host and (b) silently overrides
-   * whatever the user picked. Emits `session:changed` so the toolbar label and
-   * any other mirror of the session stay in sync.
-   */
   setZoom(sessionId: string, factor: number): void {
     const record = this.records.get(sessionId)
     if (!record) return
@@ -1399,12 +1234,10 @@ export class PreviewSessionManager extends EventEmitter {
   }
 }
 
-/** Compatibility wrapper for older callers that need the dev-server shell path. */
 export function resolveShellForDevServer(): string {
   return getShellSpawnConfig().shell.path
 }
 
-/** Singleton — constructed lazily so tests can substitute their own instance. */
 let _instance: PreviewSessionManager | null = null
 export function getPreviewSessionManager(): PreviewSessionManager {
   if (!_instance) _instance = new PreviewSessionManager()
