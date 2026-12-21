@@ -29,7 +29,13 @@ import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
 import { setMainWindow } from './mainWindowRef'
 import { shouldReloadAppAfterFailedLoad } from './failedLoad'
-import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
+import {
+  currentWindowChrome,
+  MAIN_TITLEBAR_OVERLAY_HEIGHT,
+  markSeeThrough,
+  seeThroughWindowOptions,
+  titleBarOverlayOptions
+} from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
@@ -223,6 +229,8 @@ const TRAFFIC_LIGHTS = { x: 52, y: 19 }
 export function createWindow(opts: { hidden?: boolean } = {}): void {
   resetCloseGuard()
   const chrome = currentWindowChrome()
+  const seeThrough = seeThroughWindowOptions()
+  const isSeeThrough = Boolean(seeThrough.backgroundColor)
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -230,12 +238,19 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     title: 'Kleron',
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlayOptions(chrome),
+    titleBarOverlay: titleBarOverlayOptions(
+      chrome,
+      MAIN_TITLEBAR_OVERLAY_HEIGHT,
+      process.env,
+      process.platform,
+      isSeeThrough
+    ),
     // H20: the lights sit to the right of the logo (TopMenu's 36px button at
     // px-2), centred in the 35px header, so the logo keeps the corner at 26px.
     ...(isMac() ? { trafficLightPosition: TRAFFIC_LIGHTS } : {}),
     autoHideMenuBar: true,
     ...(!isMac() ? { icon } : {}),
+    ...seeThrough,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -244,6 +259,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     }
   })
   setMainWindow(mainWindow)
+  markSeeThrough(mainWindow, seeThrough)
 
   mainWindow.on('ready-to-show', () => {
     if (!isMac()) {
@@ -402,8 +418,8 @@ function menuBarIcon(): NativeImage {
 
 /**
  * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's
- * Linux StatusNotifier export hard-crashes the main process (SIGILL) on the
- * 3757px source; trays draw at 16–32px, so 64px leaves HiDPI headroom.
+ * Linux StatusNotifier export can crash on oversized images; trays draw at
+ * 16–32px, so 64px leaves HiDPI headroom.
  */
 function trayIcon(): NativeImage {
   return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })

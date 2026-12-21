@@ -116,6 +116,20 @@ export interface AdapterCapabilities {
    * the static brand descriptors.
    */
   visionInput?: boolean
+  /**
+   * How a live session compacts its context on request (spec-chat-compaction
+   * CC4): `'slash'` sends `/compact [focus]` as a turn (Claude, Antigravity);
+   * `'native'` is a transport request that takes no focus (Codex App Server
+   * `thread/compact/start`); `'kleron'` is Kleron's own checkpoint compactor,
+   * which takes a focus (the HTTP brands, CC5). Unset: no manual compaction
+   * (Cursor, Kiro, Muse).
+   */
+  manualCompact?: 'slash' | 'native' | 'kleron'
+  /**
+   * The session exposes a native review turn (Codex App Server `review/start`),
+   * surfaced in the composer's `/` menu as `/review`.
+   */
+  nativeReview?: boolean
 }
 
 /** One Kleron-managed widget companion MCP endpoint attached to a session (WS55-7). */

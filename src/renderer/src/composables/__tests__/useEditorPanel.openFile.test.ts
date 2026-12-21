@@ -78,7 +78,7 @@ describe('useEditorPanel.openFile', () => {
     expect(notifyError).toHaveBeenCalledWith({
       title: "Couldn't open missing.ts",
       description: "The file doesn't exist in the project folder.",
-      icon: 'i-lucide-file-x'
+      icon: 'i-tabler-file-x'
     })
     expect(mockCodeStore.openFile).not.toHaveBeenCalled()
   })
@@ -99,7 +99,7 @@ describe('useEditorPanel.openFile', () => {
     expect(notifyError).toHaveBeenCalledWith({
       title: "Couldn't open missing.ts",
       description: "The file isn't in this chat's worktree or the project folder.",
-      icon: 'i-lucide-file-x'
+      icon: 'i-tabler-file-x'
     })
     expect(mockCodeStore.openFile).not.toHaveBeenCalled()
   })
@@ -146,7 +146,7 @@ describe('useEditorPanel.openFile', () => {
     expect(notifyError).toHaveBeenCalledWith({
       title: "Couldn't open unreadable.ts",
       error: readError,
-      icon: 'i-lucide-file-x',
+      icon: 'i-tabler-file-x',
       actions: [
         expect.objectContaining({ label: 'Retry' }),
         expect.objectContaining({ label: expect.stringMatching(/^Reveal in /) })

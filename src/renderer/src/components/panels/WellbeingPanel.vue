@@ -4,7 +4,7 @@
       <!-- Disabled state -->
       <PanelEmpty
         v-if="!wellbeingStore.isEnabled"
-        icon="i-lucide-heart-off"
+        icon="i-tabler-heart-off"
         title="Wellbeing features are disabled"
         description="Enable them in Settings."
       />
@@ -52,7 +52,7 @@
               <IconButton
                 v-if="timer.isDynamic"
                 label="Open timer in a panel"
-                icon="i-lucide-picture-in-picture-2"
+                icon="i-tabler-picture-in-picture"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -71,7 +71,7 @@
             <div class="grid grid-cols-2 gap-2">
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
-                  name="i-lucide-droplets"
+                  name="i-tabler-droplets"
                   class="text-lg text-muted mb-1"
                 />
                 <span class="type-display text-highlighted">{{ stats.hydrationCount }}</span>
@@ -80,7 +80,7 @@
 
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
-                  name="i-lucide-bone"
+                  name="i-tabler-bone"
                   class="text-lg text-muted mb-1"
                 />
                 <span class="type-display text-highlighted">{{ stats.postureChecks }}</span>
@@ -89,7 +89,7 @@
 
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
-                  name="i-lucide-footprints"
+                  name="i-tabler-shoe"
                   class="text-lg text-muted mb-1"
                 />
                 <span class="type-display text-highlighted">{{ stats.getUpsDismissed }}</span>
@@ -98,7 +98,7 @@
 
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
-                  name="i-lucide-shield-alert"
+                  name="i-tabler-shield-exclamation"
                   class="text-lg text-muted mb-1"
                 />
                 <span class="type-display text-highlighted">{{ stats.brutalTriggers }}</span>
@@ -107,7 +107,7 @@
 
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50 col-span-2">
                 <UIcon
-                  name="i-lucide-clock"
+                  name="i-tabler-clock"
                   class="text-lg text-muted mb-1"
                 />
                 <span class="type-display text-highlighted">
@@ -163,7 +163,7 @@ const activeTimers = computed(() => {
         timers.push({
           id,
           name: dynamic.name,
-          icon: 'i-lucide-timer',
+          icon: 'i-tabler-stopwatch',
           seconds,
           isDynamic: true
         })
@@ -215,7 +215,7 @@ const statsContextItems = computed<ContextMenuItem[][]>(() => [
   [
     {
       label: 'Pin to Chat',
-      icon: 'i-lucide-pin',
+      icon: 'i-tabler-pin',
       onSelect: pinStatsToChat
     }
   ]

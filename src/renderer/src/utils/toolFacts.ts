@@ -104,13 +104,13 @@ function shellFacts(result: ToolResultPart): ToolFact[] {
           kind: 'badge',
           label: exitCode != null ? `exit ${exitCode}` : 'failed',
           color: 'error',
-          icon: 'i-lucide-x'
+          icon: 'i-tabler-x'
         }
       : {
           kind: 'badge',
           label: exitCode != null && exitCode !== 0 ? `exit ${exitCode}` : '',
           color: 'success',
-          icon: 'i-lucide-check'
+          icon: 'i-tabler-check'
         }
   ]
   // A clipped result is only a prefix, so its last line isn't the real one.
@@ -139,7 +139,7 @@ function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFac
       kind: 'badge',
       label: obj.success ? 'done' : 'failed',
       color: obj.success ? 'success' : 'error',
-      icon: obj.success ? 'i-lucide-check' : 'i-lucide-x'
+      icon: obj.success ? 'i-tabler-check' : 'i-tabler-x'
     }
   ]
   if (typeof obj.model === 'string' && obj.model) {

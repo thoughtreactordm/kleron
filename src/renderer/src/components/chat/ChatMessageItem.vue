@@ -5,6 +5,7 @@
     :data-message-id="msg.id"
     class="chat-msg-root"
     :class="grouped ? 'pt-0.5 pb-1' : 'py-1'"
+    v-bind="fileRefAuxOpen"
   >
     <SquadJobLine
       v-if="squadPart.type === 'squad-job-line'"
@@ -29,6 +30,14 @@
     :event="verifyStuckPart.event"
   />
 
+  <!-- A context compaction (spec-chat-compaction CC3) -->
+  <CompactionDividerRow
+    v-else-if="msg.role === 'system' && compactionPart"
+    :data-message-id="msg.id"
+    :part="compactionPart"
+    :message-id="msg.id"
+  />
+
   <!-- System: centered muted -->
   <div
     v-else-if="msg.role === 'system'"
@@ -43,6 +52,7 @@
     v-else-if="jobChat && isJobBrief(msg)"
     :msg="msg"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
   <!-- User message -->
@@ -54,27 +64,42 @@
     :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
     :user-context="userContext"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
   <!-- Agent message -->
   <!-- data-message-id falls through to the UChatMessage root; chat-search
        hits scroll to it (Chat.vue `revealMessage`). -->
-  <AgentMessage
-    v-else
-    :data-message-id="msg.id"
-    :msg="msg"
-    :stopped="stopMark === 'stopped'"
-    :familiar="familiar"
-    :grouped="grouped"
-    :edit-proposed="editProposed"
-    :on-markdown-click="onMarkdownClick"
-    @select-choice="(part, key) => emit('selectChoice', part, key)"
-    @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-    @approve-plan="(part) => emit('approvePlan', part)"
-    @reject-plan="(part) => emit('rejectPlan', part)"
-    @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-    @retry="emit('retry')"
-  />
+  <template v-else>
+    <AgentMessage
+      :data-message-id="msg.id"
+      :msg="msg"
+      :stopped="stopMark === 'stopped'"
+      :familiar="familiar"
+      :grouped="grouped"
+      :edit-proposed="editProposed"
+      :on-markdown-click="onMarkdownClick"
+      v-bind="fileRefAuxOpen"
+      @select-choice="(part, key) => emit('selectChoice', part, key)"
+      @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+      @approve-plan="(part) => emit('approvePlan', part)"
+      @reject-plan="(part) => emit('rejectPlan', part)"
+      @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+      @retry="emit('retry')"
+    />
+    <!-- The open reply's context is being compacted (spec-chat-compaction CC3) -->
+    <div
+      v-if="compacting"
+      class="flex items-center gap-1.5 px-4 py-1 text-xs text-muted"
+      role="status"
+    >
+      <UIcon
+        name="i-tabler-loader-2"
+        class="size-3.5 animate-spin"
+      />
+      Compacting context…
+    </div>
+  </template>
 
   <!-- File reference preview overlay (shared across all message roles).
        Rendered via Teleport so it escapes any overflow:hidden ancestors.
@@ -116,6 +141,8 @@ import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
 import SquadJobBrief from './squad/SquadJobBrief.vue'
 import VerifyStuckRow from './VerifyStuckRow.vue'
+import CompactionDividerRow from './CompactionDividerRow.vue'
+import { useUsageStore } from '@renderer/stores/usage'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
 const props = defineProps<{
@@ -148,6 +175,21 @@ const verifyStuckPart = computed(
       (p): p is Extract<ChatMessagePart, { type: 'verify-stuck' }> => p.type === 'verify-stuck'
     ) ?? null
 )
+const compactionPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'compaction-divider' }> =>
+        p.type === 'compaction-divider'
+    ) ?? null
+)
+const usageStore = useUsageStore()
+/** Only the streaming reply shows the pill, so it sits in the live turn. */
+const compacting = computed(
+  () =>
+    props.msg.role === 'agent' &&
+    !!props.msg.streaming &&
+    usageStore.isCompactingTerminal(props.msg.terminalId)
+)
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
@@ -160,7 +202,8 @@ const emit = defineEmits<{
 // Shared file-reference preview overlay + delegated markdown click handler.
 // Owned here so user, agent-text, and fallback markdown all funnel into one
 // overlay instance.
-const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, closePreview } = useFileRefPreview()
+const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, fileRefAuxOpen, closePreview } =
+  useFileRefPreview()
 
 /** The squad job this chat belongs to, if any (WS37-13). */
 const jobChat = useSquadJobChat()

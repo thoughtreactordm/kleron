@@ -26,7 +26,7 @@ describe('splitStreamingMarkdown', () => {
     ])
     expect(during[1].pending).toEqual({
       kind: 'table',
-      icon: 'i-lucide-table-2',
+      icon: 'i-tabler-table',
       label: 'Formatting table…',
       detail: '1 row'
     })
@@ -62,7 +62,7 @@ describe('splitStreamingMarkdown', () => {
     ])
     expect(during[1].pending).toEqual({
       kind: 'code',
-      icon: 'i-lucide-code-2',
+      icon: 'i-tabler-code-circle',
       label: 'Writing TypeScript…',
       detail: '2 lines'
     })
@@ -87,7 +87,7 @@ describe('splitStreamingMarkdown', () => {
       closed: false,
       pending: {
         kind: 'blockquote',
-        icon: 'i-lucide-message-square-quote',
+        icon: 'i-tabler-message-2',
         label: 'Formatting callout…'
       }
     })

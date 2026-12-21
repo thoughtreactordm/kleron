@@ -51,7 +51,7 @@
         class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
       >
         <UIcon
-          name="i-lucide-circle-alert"
+          name="i-tabler-alert-circle"
           class="mt-0.5 size-3.5 shrink-0 text-warning"
         />
         <span class="type-supporting min-w-0 flex-1">{{ item }}</span>
@@ -62,7 +62,7 @@
       class="flex items-center gap-2"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
       />
       <span class="type-supporting min-w-0 flex-1 truncate">{{ data.job.title }}</span>
@@ -74,7 +74,7 @@
       class="type-supporting flex items-center gap-2 text-toned"
     >
       <UIcon
-        name="i-lucide-corner-down-right"
+        name="i-tabler-corner-down-right"
         class="size-3.5 shrink-0 text-dimmed"
       />
       <span class="min-w-0 truncate">Next: {{ card }}</span>
@@ -124,8 +124,8 @@ const TONE = {
   neutral: 'border-default bg-elevated text-muted'
 } as const
 const actions = [
-  { label: 'Pause', icon: 'i-lucide-pause' },
-  { label: 'Domain file', icon: 'i-lucide-file-pen' },
-  { label: 'Switch off', icon: 'i-lucide-power' }
+  { label: 'Pause', icon: 'i-tabler-player-pause' },
+  { label: 'Domain file', icon: 'i-tabler-file-pencil' },
+  { label: 'Switch off', icon: 'i-tabler-power' }
 ]
 </script>

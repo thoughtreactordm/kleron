@@ -9,7 +9,7 @@
         <!-- Leading progress icon + bar + count -->
         <div class="flex items-center gap-1.5 shrink-0">
           <UIcon
-            name="i-lucide-list-checks"
+            name="i-tabler-list-check"
             class="size-3.5 text-muted shrink-0"
             aria-hidden="true"
           />
@@ -31,9 +31,10 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-book-open"
+          icon="i-tabler-book"
           :label="workstream.spec"
           class="h-6"
+          v-bind="auxOpenListeners((intent) => openDoc(workstream.spec!, intent))"
           @click="openDoc(workstream.spec)"
         />
         <UTooltip
@@ -44,8 +45,8 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-git-merge"
-            trailing-icon="i-lucide-copy"
+            icon="i-tabler-git-merge"
+            trailing-icon="i-tabler-copy"
             :label="workstream.integrationBranch"
             class="h-6 font-mono"
             @click="void copyBranch(workstream.integrationBranch)"
@@ -53,7 +54,7 @@
         </UTooltip>
         <UBadge
           v-if="workstream.ticket || workstream.ticketKey"
-          icon="i-lucide-ticket"
+          icon="i-tabler-ticket"
           color="neutral"
           variant="outline"
           size="sm"
@@ -65,7 +66,7 @@
           size="xs"
           variant="subtle"
           color="warning"
-          icon="i-lucide-git-compare-arrows"
+          icon="i-tabler-git-compare"
           label="Ticket updated"
           class="h-6"
           @click="kanban.openDriftModal(workstream.tag)"
@@ -79,7 +80,7 @@
           size="xs"
           :variant="drawerOpen ? 'soft' : 'ghost'"
           :color="drawerOpen ? 'primary' : 'neutral'"
-          :icon="drawerOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="drawerOpen ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           :label="workstream.ticket ? 'Brief & Ticket' : 'Brief'"
           :aria-expanded="drawerOpen"
           data-kanban-brief-ticket-toggle
@@ -90,7 +91,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-link"
+          icon="i-tabler-link"
           label="Bind ticket"
           @click="kanban.requestImportTicketModal(workstream.tag)"
         />
@@ -106,7 +107,7 @@
             size="xs"
             variant="ghost"
             color="primary"
-            icon="i-lucide-sparkles"
+            icon="i-tabler-sparkles"
             label="Refine"
             :loading="refining"
             :disabled="!refineAgent"
@@ -118,7 +119,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-clipboard-list"
+            icon="i-tabler-clipboard-list"
             label="Summary"
             @click="void copyWorkstreamStatusSummary(workstream)"
           />
@@ -128,7 +129,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             aria-label="Edit workstream"
             @click="kanban.requestEditWorkstream(workstream.tag)"
           />
@@ -138,7 +139,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             aria-label="Clear workstream scope"
             @click="kanban.setActiveScope('all')"
           />
@@ -214,6 +215,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { notifyError } from '@renderer/utils/notifyError'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
@@ -275,7 +277,7 @@ async function copyBranch(branch: string): Promise<void> {
     toast.add({
       title: 'Branch copied',
       description: branch,
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       color: 'success'
     })
   } catch (error) {

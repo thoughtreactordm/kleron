@@ -52,6 +52,8 @@ import type {
   DiagnosisWorkspaceRemoveInput
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
+import type { ChatCompactResult } from '../chat'
+import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
 import type {
   ChatCreateTarget,
   ChatGroup,
@@ -193,9 +195,12 @@ import type {
 import type { PermissionDecision } from '../permissions'
 import type { PopoutDispatch } from '../popout'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewSession,
-  ProjectSupport
+  ProjectSupport,
+  ViewportSpec
 } from '../preview/preview'
 import type {
   PreviewBuildConfig,
@@ -248,6 +253,19 @@ import type {
 import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } from '../storage'
 import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
+import type {
+  KleronThemeFile,
+  ThemeCssUpdatedEvent,
+  ThemeDeleteRequest,
+  ThemeDeleteResult,
+  ThemeExportRequest,
+  ThemeExportResult,
+  ThemeImportResult,
+  ThemeOpenCssRequest,
+  ThemeOpenCssResult,
+  ThemeSaveRequest,
+  ThemeSaveResult
+} from '../theme'
 import type { NoctaliaSetupResult, NoctaliaStatus, NoctaliaVersion } from '../theme/noctalia'
 import type {
   WidgetBackendEvent,
@@ -804,9 +822,14 @@ export interface IpcInvokeMap {
   'tracker:refreshWorkstream': (tag: string, opts?: TrackerRefreshOptions) => TrackerRefreshResult
   'tracker:markDriftReviewed': (tag: string) => TicketSnapshotView | null
   // chat
-  'slashCommands:list': (
-    projectPath?: string
-  ) => Array<{ name: string; description: string; argumentHint?: string; source: string }>
+  'slashCommands:list': (projectPath?: string) => Array<{
+    name: string
+    description: string
+    argumentHint?: string
+    displayText?: string
+    source: string
+    brand?: string
+  }>
 
   'chat:createConversation': (
     input: CreateConversationInput,
@@ -866,6 +889,8 @@ export interface IpcInvokeMap {
     conversationId: string
     groupId: string | null
   }) => void | null
+  /** Count one compaction on the chat; returns the new total, null when its space is gone (spec-chat-compaction CC3). */
+  'chat:recordCompaction': (conversationId: string) => number | null
 
   'claudeStream:start': (opts: {
     conversationId: string
@@ -906,6 +931,22 @@ export interface IpcInvokeMap {
   } | null
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
+  /**
+   * Compact a chat's live agent session now, with an optional focus for the
+   * summary (spec-chat-compaction CC4, §3.4). Sessions are keyed by
+   * conversation, so it takes no project path.
+   */
+  'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
+  /**
+   * Edit an HTTP/Ollama checkpoint's summary (spec-chat-compaction CC6, §3.4):
+   * stored, and swapped into the chat's live session when it stands on it.
+   */
+  'chat:updateCompactionCheckpoint': (payload: {
+    conversationId: string
+    checkpointId: string
+    summary: string
+  }) => { ok: boolean; error?: string }
+  'chat:distillToWiki': (input: ChatDistillInput) => ChatDistillDraft
   // speech
   'speech:synthesize': (payload: {
     id: string
@@ -993,6 +1034,22 @@ export interface IpcInvokeMap {
   'preview:go-back': (sessionId: string) => void
   'preview:go-forward': (sessionId: string) => void
   'preview:capturePage': (sessionId: string) => string | null
+  'preview:tab:create': (payload: {
+    sessionId: string
+    opts?: CreateBrowserTabOptions
+  }) => BrowserTab
+  'preview:tab:switch': (payload: { sessionId: string; tabId: string }) => BrowserTab
+  'preview:tab:close': (payload: { sessionId: string; tabId: string }) => void
+  'preview:tab:reorder': (payload: {
+    sessionId: string
+    tabId: string
+    toIndex: number
+  }) => BrowserTab[]
+  'preview:setViewport': (payload: {
+    sessionId: string
+    viewport: ViewportSpec | null
+    fitScale?: number
+  }) => ViewportSpec | null
   'preview:revokeAgentControl': (conversationId: string) => void
   'preview-config:get': (projectPath?: string) => ResolvedPreviewConfig
 
@@ -1115,6 +1172,14 @@ export interface IpcInvokeMap {
   'remote:cancelPairing': () => void
   'remote:revokeDevice': (id: string) => boolean
   'remote:disconnectAll': () => Promise<void>
+
+  // themes
+  'themes:list': () => KleronThemeFile[]
+  'themes:save': (req: ThemeSaveRequest) => ThemeSaveResult
+  'themes:delete': (req: ThemeDeleteRequest) => ThemeDeleteResult
+  'themes:import': () => ThemeImportResult
+  'themes:export': (req: ThemeExportRequest) => ThemeExportResult
+  'themes:open-css-in-editor': (req?: ThemeOpenCssRequest) => ThemeOpenCssResult
 }
 
 export interface IpcSendMap {
@@ -1148,6 +1213,7 @@ export interface IpcSendMap {
   }) => void
   'preview:setVisible': (payload: { sessionId: string; visible: boolean }) => void
   'preview:setZoom': (payload: { sessionId: string; factor: number }) => void
+  'preview:setViewportScale': (payload: { sessionId: string; scale: number }) => void
 }
 
 export interface IpcEventMap {
@@ -1200,6 +1266,8 @@ export interface IpcEventMap {
   'secrets:changed': (status: SecretsStatus) => void
   'theme:noctaliaChanged': (status: NoctaliaStatus) => void
   'theme:systemAccentChanged': (accent: string | null) => void
+  'themes:changed': () => void
+  'themes:css-updated': (payload: ThemeCssUpdatedEvent) => void
   // chat
   /** One event, or a batch flushed together. */
   'parser:event': (data: StreamEvent | StreamEvent[]) => void
@@ -1268,13 +1336,23 @@ export interface UserDirs {
   localAppData: string
 }
 
+export type GlassBackingSupport = 'vibrancy' | 'acrylic' | 'compositor' | 'unsupported'
+
+export interface WindowGlassBackingState {
+  seeThrough: boolean
+  support: GlassBackingSupport
+}
+
 export interface IpcSendSyncMap {
   // core
   'platform:windowsBuild': () => number
   'diagnostics:enabled': () => boolean
+  'window:glassBacking': () => WindowGlassBackingState
   'diag:reportSync': (report: DiagReport) => boolean
   // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
+  // preview
+  'preview:setVisibleSync': (payload: { sessionId: string; visible: boolean }) => boolean
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap

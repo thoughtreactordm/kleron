@@ -8,14 +8,14 @@ import {
 } from '@shared/spacesMenu'
 
 const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
-  hub: 'i-lucide-hexagon',
-  back: 'i-lucide-undo-2',
-  strip: 'i-lucide-panel-left',
-  'needs-you': 'i-lucide-circle-alert',
-  pinned: 'i-lucide-pin',
-  suspended: 'i-lucide-circle-pause',
-  suspend: 'i-lucide-pause',
-  close: 'i-lucide-power'
+  hub: 'i-tabler-hexagon',
+  back: 'i-tabler-arrow-back-up',
+  strip: 'i-tabler-layout-sidebar',
+  'needs-you': 'i-tabler-alert-circle',
+  pinned: 'i-tabler-pin',
+  suspended: 'i-tabler-circle-pause',
+  suspend: 'i-tabler-player-pause',
+  close: 'i-tabler-power'
 }
 
 /**
@@ -42,7 +42,7 @@ export function useSpacesCommands(): void {
         // Re-registered rather than updated: registerCommand keeps an existing label.
         if (registered.has(id)) unregisterCommand(id)
         registerCommand(
-          { id, label, category: 'Spaces', icon: ICONS[kind] ?? 'i-lucide-box' },
+          { id, label, category: 'Spaces', icon: ICONS[kind] ?? 'i-tabler-box' },
           () => strip.runMenuAction(action)
         )
       }

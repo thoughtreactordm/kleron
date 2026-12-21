@@ -34,7 +34,7 @@
           v-if="error"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           :description="error"
         />
       </div>
@@ -48,7 +48,7 @@
           v-if="draft.warnings.length"
           color="warning"
           variant="subtle"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           title="Not everything carries over"
         >
           <template #description>
@@ -67,7 +67,7 @@
           v-if="error"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           :description="error"
         />
       </div>

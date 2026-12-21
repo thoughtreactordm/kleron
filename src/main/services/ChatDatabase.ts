@@ -6,21 +6,31 @@ import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
 import { cachedStatement } from '../util/sqlStatements'
-import { CHAT_GROUP_COLORS, CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
+import {
+  CHAT_GROUP_COLORS,
+  CHAT_MESSAGES_PAGE_SIZE,
+  CHAT_SPIN_OFF_ELEMENT_KINDS
+} from '../../shared/chatDb'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
+import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
 import type {
   ChatGroup,
   ChatGroupIconKind,
   ChatMessagesPage,
   ChatMessagesPageOptions,
+  ChatSpinOffElementKind,
+  ChatSpinOffSource,
+  CompactionCheckpoint,
   Conversation,
   ConversationOrigin,
   ConversationSummary,
   ChatSearchResult,
   SearchMessagesOptions,
   CreateChatGroupInput,
+  CreateCompactionCheckpointInput,
   CreateConversationInput,
   UpdateChatGroupInput,
+  UpdateCompactionCheckpointInput,
   UpdateConversationInput,
   CreateMessageInput,
   PersistedChatMessage,
@@ -121,18 +131,26 @@ const stmt = (db: Database.Database, sql: string): Database.Statement =>
  * its AUTOINCREMENT `id`, which would collide with the target's own rows.
  * task_worktrees is not moved: bindings need a project, so scratch has none.
  */
-const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string }> = [
-  // Drop per-project group_id on cross-DB move so target FK never fails (WS57-1).
-  { table: 'conversations', where: 'id IN (SELECT value FROM json_each(?))', omit: 'group_id' },
+const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string[] }> = [
+  // Drop per-project group_id and handoff_from_id on cross-DB move so target FKs never fail (WS57-1, WS65-1).
+  {
+    table: 'conversations',
+    where: 'id IN (SELECT value FROM json_each(?))',
+    omit: ['group_id', 'handoff_from_id']
+  },
   { table: 'messages', where: 'conversationId IN (SELECT value FROM json_each(?))' },
   {
     table: 'message_parts',
     where:
       'messageId IN (SELECT id FROM src.messages WHERE conversationId IN (SELECT value FROM json_each(?)))',
-    omit: 'id'
+    omit: ['id']
   },
   { table: 'agent_runs', where: 'conversation_id IN (SELECT value FROM json_each(?))' },
-  { table: 'subagent_runs', where: 'conversationId IN (SELECT value FROM json_each(?))' }
+  { table: 'subagent_runs', where: 'conversationId IN (SELECT value FROM json_each(?))' },
+  {
+    table: 'chat_compaction_checkpoints',
+    where: 'conversation_id IN (SELECT value FROM json_each(?))'
+  }
 ]
 
 /** The narrow surface the move needs, shared by better-sqlite3 and node:sqlite. */
@@ -179,9 +197,10 @@ export function moveConversationRows(
     target.exec('BEGIN')
     try {
       for (const { table, where, omit } of CONVERSATION_TABLES) {
+        const omitSet = omit ? new Set(omit) : null
         const sourceColumns = new Set(columnsOf(target, 'src', table))
         const columns = columnsOf(target, 'main', table)
-          .filter((c) => c !== omit && sourceColumns.has(c))
+          .filter((c) => !omitSet?.has(c) && sourceColumns.has(c))
           .map((c) => `"${c}"`)
           .join(', ')
         target
@@ -242,6 +261,56 @@ interface ConversationRow {
   messageCount: number
   // Chat group membership (025).
   group_id: string | null
+  // Spin-off provenance (026, WS65-1).
+  handoff_from_id: string | null
+  spin_off_source: string | null
+  // Compactions recorded (027, WS62).
+  compaction_count?: number
+}
+
+const VALID_SPIN_OFF_ELEMENT_KINDS = new Set<string>(CHAT_SPIN_OFF_ELEMENT_KINDS)
+
+function normalizeSpinOffSource(raw: unknown): ChatSpinOffSource | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  if (
+    typeof obj.sourceConversationId !== 'string' ||
+    !obj.sourceConversationId.trim() ||
+    typeof obj.sourceMessageId !== 'string' ||
+    !obj.sourceMessageId.trim() ||
+    typeof obj.elementKind !== 'string' ||
+    !VALID_SPIN_OFF_ELEMENT_KINDS.has(obj.elementKind) ||
+    typeof obj.excerpt !== 'string'
+  ) {
+    return null
+  }
+  const label = typeof obj.label === 'string' && obj.label.trim() ? obj.label.trim() : undefined
+  return {
+    sourceConversationId: obj.sourceConversationId.trim(),
+    sourceMessageId: obj.sourceMessageId.trim(),
+    elementKind: obj.elementKind as ChatSpinOffElementKind,
+    excerpt: obj.excerpt,
+    ...(label ? { label } : {})
+  }
+}
+
+function parseSpinOffSource(raw: string | null): ChatSpinOffSource | null {
+  if (!raw) return null
+  try {
+    return normalizeSpinOffSource(JSON.parse(raw))
+  } catch {
+    // unparseable stored spin-off metadata: treat as absent (per-row, so not logged)
+    return null
+  }
+}
+
+function validateSpinOffSource(
+  source: ChatSpinOffSource | null | undefined
+): ChatSpinOffSource | null {
+  if (source === undefined || source === null) return null
+  const normalized = normalizeSpinOffSource(source)
+  if (!normalized) throw new Error('Invalid chat spin-off source metadata')
+  return normalized
 }
 
 function parseComposerSelection(raw: string | null): PersistedComposerSelection | null {
@@ -327,7 +396,10 @@ function rowToConversation(row: ConversationRow): Conversation {
     composerSelection: parseComposerSelection(row.composerSelection),
     cwd: row.cwd ?? null,
     origin: parseOrigin(row.origin),
-    groupId: row.group_id ?? null
+    groupId: row.group_id ?? null,
+    handoffFromId: row.handoff_from_id ?? null,
+    spinOffSource: parseSpinOffSource(row.spin_off_source),
+    compactionCount: row.compaction_count ?? 0
   }
 }
 
@@ -337,11 +409,32 @@ export function createConversation(
 ): Conversation {
   const db = getChatDatabase(projectPath)
   const now = Date.now()
+  const spinOffSource = validateSpinOffSource(input.spinOffSource)
+  // Link a spin-off to its parent through handoff_from_id when the parent row
+  // exists in this DB; if the parent was already deleted or absent, keep spinOffSource
+  // without tripping the FK constraint.
+  let handoffFromId: string | null
+  if (input.handoffFromId !== undefined) {
+    handoffFromId = input.handoffFromId ?? null
+  } else if (spinOffSource) {
+    const parentRow = stmt(db, 'SELECT 1 AS ok FROM conversations WHERE id = ?').get(
+      spinOffSource.sourceConversationId
+    ) as { ok: number } | undefined
+    handoffFromId = parentRow ? spinOffSource.sourceConversationId : null
+  } else {
+    handoffFromId = null
+  }
 
   stmt(
     db,
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd, origin, group_id)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd, @origin, @groupId)`
+    `INSERT INTO conversations (
+       id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet,
+       composerSelection, cwd, origin, group_id, handoff_from_id, spin_off_source
+     )
+     VALUES (
+       @id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet,
+       @composerSelection, @cwd, @origin, @groupId, @handoffFromId, @spinOffSource
+     )`
   ).run({
     id: input.id,
     title: input.title,
@@ -354,7 +447,9 @@ export function createConversation(
     composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
     cwd: input.cwd ?? null,
     origin: input.origin ? JSON.stringify(input.origin) : null,
-    groupId: input.groupId ?? null
+    groupId: input.groupId ?? null,
+    handoffFromId,
+    spinOffSource: spinOffSource ? JSON.stringify(spinOffSource) : null
   })
 
   return {
@@ -369,7 +464,9 @@ export function createConversation(
     composerSelection: input.composerSelection ?? null,
     cwd: input.cwd ?? null,
     origin: input.origin ?? null,
-    groupId: input.groupId ?? null
+    groupId: input.groupId ?? null,
+    handoffFromId,
+    spinOffSource
   }
 }
 
@@ -411,7 +508,9 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
     lastMessagePreview: row.lastMessagePreview,
     titleManuallySet: row.titleManuallySet === 1,
     origin: parseOrigin(row.origin),
-    groupId: row.group_id ?? null
+    groupId: row.group_id ?? null,
+    handoffFromId: row.handoff_from_id ?? null,
+    spinOffSource: parseSpinOffSource(row.spin_off_source)
   }))
 }
 
@@ -458,6 +557,11 @@ export function updateConversation(
     sets.push('cwd = @cwd')
     params.cwd = input.cwd
   }
+  if (input.spinOffSource !== undefined) {
+    const validated = validateSpinOffSource(input.spinOffSource)
+    sets.push('spin_off_source = @spinOffSource')
+    params.spinOffSource = validated ? JSON.stringify(validated) : null
+  }
 
   if (sets.length === 0) return
 
@@ -501,8 +605,8 @@ interface ChatGroupRow {
 }
 
 const VALID_GROUP_COLORS = new Set<string>(CHAT_GROUP_COLORS)
-const DEFAULT_GROUP_ICON_KIND: ChatGroupIconKind = 'lucide'
-const DEFAULT_GROUP_ICON_VALUE = 'i-lucide-folder'
+const DEFAULT_GROUP_ICON_KIND: ChatGroupIconKind = 'tabler'
+const DEFAULT_GROUP_ICON_VALUE = 'i-tabler-folder'
 
 function validateGroupName(name: string): string {
   const trimmed = name.trim()
@@ -512,7 +616,7 @@ function validateGroupName(name: string): string {
 
 function validateGroupIconKind(kind: ChatGroupIconKind | undefined): ChatGroupIconKind {
   if (kind === undefined) return DEFAULT_GROUP_ICON_KIND
-  if (kind !== 'lucide' && kind !== 'emoji') {
+  if (kind !== 'tabler' && kind !== 'emoji') {
     throw new Error(`Invalid chat group iconKind: ${String(kind)}`)
   }
   return kind
@@ -526,12 +630,22 @@ function validateGroupColor(color: string | null | undefined): string | null {
   return color
 }
 
+function normalizeGroupIconValue(
+  iconKind: ChatGroupIconKind,
+  iconValue: string | undefined
+): string {
+  const trimmed = iconValue?.trim()
+  if (!trimmed) return DEFAULT_GROUP_ICON_VALUE
+  return iconKind === 'emoji' ? trimmed : remapLegacyLucideIcon(trimmed, DEFAULT_GROUP_ICON_VALUE)
+}
+
 function rowToChatGroup(row: ChatGroupRow): ChatGroup {
+  const iconKind: ChatGroupIconKind = row.icon_kind === 'emoji' ? 'emoji' : 'tabler'
   return {
     id: row.id,
     name: row.name,
-    iconKind: row.icon_kind === 'emoji' ? 'emoji' : 'lucide',
-    iconValue: row.icon_value,
+    iconKind,
+    iconValue: normalizeGroupIconValue(iconKind, row.icon_value),
     color: row.color ?? null,
     sortOrder: row.sort_order,
     collapsed: row.collapsed === 1,
@@ -582,7 +696,7 @@ export function createGroup(projectPath: string, input: CreateChatGroupInput): C
   const db = getChatDatabase(projectPath)
   const name = validateGroupName(input.name)
   const iconKind = validateGroupIconKind(input.iconKind)
-  const iconValue = input.iconValue?.trim() || DEFAULT_GROUP_ICON_VALUE
+  const iconValue = normalizeGroupIconValue(iconKind, input.iconValue)
   const color = validateGroupColor(input.color)
   const now = Date.now()
   const id = crypto.randomUUID()
@@ -637,13 +751,15 @@ export function updateGroup(
     sets.push('name = @name')
     params.name = validateGroupName(input.name)
   }
+  const effectiveKind =
+    input.iconKind !== undefined ? validateGroupIconKind(input.iconKind) : existing.iconKind
   if (input.iconKind !== undefined) {
     sets.push('icon_kind = @iconKind')
-    params.iconKind = validateGroupIconKind(input.iconKind)
+    params.iconKind = effectiveKind
   }
   if (input.iconValue !== undefined) {
     sets.push('icon_value = @iconValue')
-    params.iconValue = input.iconValue.trim() || DEFAULT_GROUP_ICON_VALUE
+    params.iconValue = normalizeGroupIconValue(effectiveKind, input.iconValue)
   }
   if (input.color !== undefined) {
     sets.push('color = @color')
@@ -687,6 +803,136 @@ export function setConversationGroup(
 ): void {
   const db = getChatDatabase(projectPath)
   stmt(db, 'UPDATE conversations SET group_id = ? WHERE id = ?').run(groupId, conversationId)
+}
+
+/**
+ * How a conversation is related to the one peeking at it (WS65-1/WS65-3):
+ * `parent` is the chat it was spun off from, `spin-off` a chat spun off from it,
+ * `group` another chat in the same Chat Group.
+ */
+export type PeekRelation = 'parent' | 'spin-off' | 'group'
+
+/** One conversation `kleron_chat_peek` may read, from `listPeekableConversations`. */
+export interface PeekableConversationSummary {
+  id: string
+  title: string
+  relation: PeekRelation
+  createdAt: number
+  updatedAt: number
+  firstUserPromptPreview: string | null
+  messageCount: number
+  status: string
+  spinOffSource: ChatSpinOffSource | null
+}
+
+interface PeekableRow extends ConversationRow {
+  firstUserPrompt: string | null
+  runStatus: string | null
+}
+
+const PEEK_PREVIEW_MAX_CHARS = 200
+
+function formatPeekPreview(raw: string | null): string | null {
+  if (!raw) return null
+  const normalized = raw.replace(/\s+/g, ' ').trim()
+  if (!normalized) return null
+  if (normalized.length <= PEEK_PREVIEW_MAX_CHARS) return normalized
+  return `${normalized.slice(0, PEEK_PREVIEW_MAX_CHARS - 1).trimEnd()}…`
+}
+
+/** Conversations `kleron_chat_peek` may read from `self`: same group, its parent, or its spin-offs. */
+const PEEKABLE_WHERE = `c.id != @selfId AND (
+       (@groupId IS NOT NULL AND c.group_id = @groupId)
+       OR c.id = @parentId
+       OR c.handoff_from_id = @selfId
+     )`
+
+/**
+ * List the conversations `conversationId` may peek at, excluding itself,
+ * newest-updated first. Single-DB query, so cross-space reads are impossible.
+ */
+export function listPeekableConversations(
+  projectPath: string,
+  conversationId: string,
+  limit = 20
+): { conversations: PeekableConversationSummary[]; total: number; truncated: boolean } {
+  const db = getChatDatabase(projectPath)
+  const self = stmt(db, 'SELECT group_id, handoff_from_id FROM conversations WHERE id = ?').get(
+    conversationId
+  ) as Pick<ConversationRow, 'group_id' | 'handoff_from_id'> | undefined
+  if (!self) return { conversations: [], total: 0, truncated: false }
+
+  const boundedLimit = Math.max(1, Math.min(50, Math.floor(limit)))
+  const scope = {
+    selfId: conversationId,
+    groupId: self.group_id,
+    parentId: self.handoff_from_id
+  }
+
+  const countRow = stmt(
+    db,
+    `SELECT COUNT(*) AS total FROM conversations c WHERE ${PEEKABLE_WHERE}`
+  ).get(scope) as { total: number }
+
+  const rows = stmt(
+    db,
+    `SELECT
+       c.*,
+       (
+         SELECT COALESCE(NULLIF(m.displayContent, ''), m.content)
+         FROM messages m
+         WHERE m.conversationId = c.id
+           AND m.role = 'user'
+           AND m.content NOT LIKE @marker
+         ORDER BY m.sortOrder ASC
+         LIMIT 1
+       ) AS firstUserPrompt,
+       (
+         SELECT ar.status
+         FROM agent_runs ar
+         WHERE ar.conversation_id = c.id
+         ORDER BY COALESCE(ar.updated_at, ar.started_at, '') DESC
+         LIMIT 1
+       ) AS runStatus
+     FROM conversations c
+     WHERE ${PEEKABLE_WHERE}
+     ORDER BY c.updatedAt DESC, c.createdAt DESC
+     LIMIT @limit`
+  ).all({ ...scope, marker: STOP_MARKER_LIKE, limit: boundedLimit }) as PeekableRow[]
+
+  const conversations: PeekableConversationSummary[] = rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    relation:
+      row.id === self.handoff_from_id
+        ? 'parent'
+        : row.handoff_from_id === conversationId
+          ? 'spin-off'
+          : 'group',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    firstUserPromptPreview: formatPeekPreview(row.firstUserPrompt),
+    messageCount: row.messageCount,
+    status: row.runStatus ?? 'idle',
+    spinOffSource: parseSpinOffSource(row.spin_off_source)
+  }))
+
+  return { conversations, total: countRow.total, truncated: countRow.total > conversations.length }
+}
+
+/** True when `conversationId` has anything to peek at: a Chat Group, a parent, or a spin-off. */
+export function hasPeekableConversations(projectPath: string, conversationId: string): boolean {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(
+    db,
+    `SELECT 1 AS ok FROM conversations c
+     WHERE c.id = @id AND (
+       c.group_id IS NOT NULL
+       OR c.handoff_from_id IS NOT NULL
+       OR EXISTS (SELECT 1 FROM conversations k WHERE k.handoff_from_id = c.id)
+     )`
+  ).get({ id: conversationId }) as { ok: number } | undefined
+  return row !== undefined
 }
 
 // --- Messages CRUD ---
@@ -907,6 +1153,15 @@ export function updateMessage(
   return run()
 }
 
+export function countConversationMessages(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(
+    db,
+    'SELECT COUNT(*) AS count FROM messages WHERE conversationId = ? AND content NOT LIKE ?'
+  ).get(conversationId, STOP_MARKER_LIKE) as { count: number }
+  return row.count
+}
+
 export function getMessagesByConversation(
   projectPath: string,
   conversationId: string
@@ -1074,6 +1329,127 @@ export function compactConversationMessages(
     const rows = listIds.all(conversationId) as { id: string }[]
     rows.forEach((row, i) => renumber.run(i, row.id))
   })()
+}
+
+// --- Compaction checkpoints (spec-chat-compaction CC2, CC6) ---
+// Non-destructive, unlike compactConversationMessages above: a checkpoint
+// points at the last message it stands in for, and every message stays.
+
+interface CompactionCheckpointRow {
+  id: string
+  conversation_id: string
+  up_to_message_id: string
+  summary: string
+  trigger: string
+  pre_tokens: number | null
+  post_tokens: number | null
+  model: string | null
+  created_at: number
+  updated_at: number
+}
+
+function rowToCheckpoint(row: CompactionCheckpointRow): CompactionCheckpoint {
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    upToMessageId: row.up_to_message_id,
+    summary: row.summary,
+    trigger: row.trigger === 'manual' || row.trigger === 'detected' ? row.trigger : 'auto',
+    preTokens: row.pre_tokens,
+    postTokens: row.post_tokens,
+    model: row.model,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+function getCompactionCheckpoint(db: Database.Database, id: string): CompactionCheckpoint | null {
+  const row = stmt(db, 'SELECT * FROM chat_compaction_checkpoints WHERE id = ?').get(id) as
+    CompactionCheckpointRow | undefined
+  return row ? rowToCheckpoint(row) : null
+}
+
+/** One checkpoint by id, or null when it is gone. */
+export function getCompactionCheckpointById(
+  projectPath: string,
+  id: string
+): CompactionCheckpoint | null {
+  return getCompactionCheckpoint(getChatDatabase(projectPath), id)
+}
+
+export function insertCompactionCheckpoint(
+  projectPath: string,
+  input: CreateCompactionCheckpointInput
+): CompactionCheckpoint {
+  const db = getChatDatabase(projectPath)
+  const now = Date.now()
+  const checkpoint: CompactionCheckpoint = {
+    id: crypto.randomUUID(),
+    conversationId: input.conversationId,
+    upToMessageId: input.upToMessageId,
+    summary: input.summary,
+    trigger: input.trigger ?? 'auto',
+    preTokens: input.preTokens ?? null,
+    postTokens: input.postTokens ?? null,
+    model: input.model ?? null,
+    createdAt: now,
+    updatedAt: now
+  }
+  stmt(
+    db,
+    `INSERT INTO chat_compaction_checkpoints
+       (id, conversation_id, up_to_message_id, summary, trigger, pre_tokens, post_tokens, model, created_at, updated_at)
+     VALUES
+       (@id, @conversationId, @upToMessageId, @summary, @trigger, @preTokens, @postTokens, @model, @createdAt, @updatedAt)`
+  ).run(checkpoint)
+  return checkpoint
+}
+
+/** The conversation's newest checkpoint, the one a replay starts from. */
+export function getLatestCompactionCheckpoint(
+  projectPath: string,
+  conversationId: string
+): CompactionCheckpoint | null {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(
+    db,
+    `SELECT * FROM chat_compaction_checkpoints WHERE conversation_id = ?
+     ORDER BY created_at DESC, rowid DESC LIMIT 1`
+  ).get(conversationId) as CompactionCheckpointRow | undefined
+  return row ? rowToCheckpoint(row) : null
+}
+
+/** Edit a checkpoint (the user corrected its summary). Null when it is gone. */
+export function updateCompactionCheckpoint(
+  projectPath: string,
+  id: string,
+  updates: UpdateCompactionCheckpointInput
+): CompactionCheckpoint | null {
+  const db = getChatDatabase(projectPath)
+  const sets = ['updated_at = @updatedAt']
+  const params: Record<string, unknown> = { id, updatedAt: Date.now() }
+  if (updates.summary !== undefined) {
+    sets.push('summary = @summary')
+    params.summary = updates.summary
+  }
+  if (updates.postTokens !== undefined) {
+    sets.push('post_tokens = @postTokens')
+    params.postTokens = updates.postTokens
+  }
+  db.prepare(`UPDATE chat_compaction_checkpoints SET ${sets.join(', ')} WHERE id = @id`).run(params)
+  return getCompactionCheckpoint(db, id)
+}
+
+/** Count one more compaction on the conversation; returns the new count (0 when it is gone). */
+export function incrementCompactionCount(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  stmt(db, 'UPDATE conversations SET compaction_count = compaction_count + 1 WHERE id = ?').run(
+    conversationId
+  )
+  const row = stmt(db, 'SELECT compaction_count FROM conversations WHERE id = ?').get(
+    conversationId
+  ) as { compaction_count: number } | undefined
+  return row?.compaction_count ?? 0
 }
 
 // --- Full-text search ---

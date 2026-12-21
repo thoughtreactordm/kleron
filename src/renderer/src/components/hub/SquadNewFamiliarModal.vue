@@ -52,7 +52,7 @@
               <UBadge
                 v-if="preview.code === false"
                 label="Doesn't change code"
-                icon="i-lucide-book-open"
+                icon="i-tabler-book"
                 color="neutral"
                 variant="soft"
                 size="sm"
@@ -79,7 +79,7 @@
           v-if="check && !check.ok"
           color="error"
           variant="subtle"
-          icon="i-lucide-file-warning"
+          icon="i-tabler-file-alert"
           title="It won't load yet"
           :description="check.error"
         />
@@ -102,7 +102,7 @@
         <template v-if="step === 'describe'">
           <UButton
             label="Draft it"
-            icon="i-lucide-sparkles"
+            icon="i-tabler-sparkles"
             :loading="drafting"
             :disabled="!sentence.trim()"
             @click="draft"
@@ -117,7 +117,7 @@
         <template v-else>
           <UButton
             label="Add to squad"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             :loading="adding"
             :disabled="!check?.ok"
             @click="add"

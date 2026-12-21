@@ -43,7 +43,7 @@ export function experienceModeSteer(
       'Kleron has no experience mode yet, so its project tools stay hidden until the user picks one:',
       ...modes,
       'Help the user choose: if it is unclear how they want to work, ask. Recommend one mode, and ' +
-        'once they agree apply it with kleron_change_settings { "experience.mode": "<mode>" }. ' +
+        'once they agree apply it with kleron_change_settings { "changes": { "experience.mode": "<mode>" } }. ' +
         'Until then do not try to open or create projects or change other settings.'
     ].join('\n')
   }

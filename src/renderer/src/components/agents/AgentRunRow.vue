@@ -42,7 +42,7 @@
         <button
           v-else
           type="button"
-          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           @click="focusConversation"
         >
           <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
@@ -67,7 +67,7 @@
               :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
             >
               <UIcon
-                name="i-lucide-loader-circle"
+                name="i-tabler-loader-2"
                 class="size-3.5 shrink-0 animate-spin text-muted"
               />
             </UTooltip>
@@ -126,7 +126,7 @@
               class="min-w-0 flex items-center gap-1"
             >
               <UIcon
-                name="i-lucide-git-branch"
+                name="i-tabler-git-branch"
                 class="size-3.5 shrink-0"
               />
               <span class="truncate font-mono">{{ group.branch }}</span>
@@ -153,7 +153,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="expanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           class="px-0.5 py-0.5 text-muted"
         >
           <AgentRunWorkSummary :parts="summary" />

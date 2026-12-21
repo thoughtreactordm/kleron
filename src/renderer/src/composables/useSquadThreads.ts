@@ -538,7 +538,12 @@ export function useSquadThreads(): SquadThreadsApi {
           const id = `squad.thread.${f.id}`
           commands.add(id)
           registerCommand(
-            { id, label: `Open ${f.name}'s Thread`, category: 'Agent', icon: 'i-lucide-paw-print' },
+            {
+              id,
+              label: `Open ${f.name}'s Thread`,
+              category: 'Agent',
+              icon: 'i-tabler-paw'
+            },
             () => void openThread(f.id)
           )
         }

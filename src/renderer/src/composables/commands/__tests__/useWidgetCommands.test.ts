@@ -41,12 +41,12 @@ function makeV3Manifest(id: string, overrides: Partial<WidgetManifest> = {}): Wi
     name: 'Quota Meter',
     author: 'kleron',
     type: 'rich',
-    icon: 'i-lucide-gauge',
+    icon: 'i-tabler-gauge',
     surfaces: ['gadget', 'panel'],
     panel: { title: 'Quota Meter' },
     trigger: {},
     commands: [
-      { id: 'refresh-quota', title: 'Refresh Quota', icon: 'i-lucide-refresh-cw' },
+      { id: 'refresh-quota', title: 'Refresh Quota', icon: 'i-tabler-refresh' },
       { id: 'open-summary', title: 'Open Summary' }
     ],
     permissions: { 'usage.read': true, 'chat.draft': true },
@@ -82,13 +82,13 @@ describe('useWidgetCommands — v3 manifest palette commands (WS55-2)', () => {
       id: refreshId,
       label: 'Quota Meter: Refresh Quota',
       category: 'General',
-      icon: 'i-lucide-refresh-cw'
+      icon: 'i-tabler-refresh'
     })
     expect(registeredCommands.get(summaryId)).toMatchObject({
       id: summaryId,
       label: 'Quota Meter: Open Summary',
       category: 'General',
-      icon: 'i-lucide-gauge'
+      icon: 'i-tabler-gauge'
     })
     expect(commandPanelId(refreshId)).toBe('widget')
   })

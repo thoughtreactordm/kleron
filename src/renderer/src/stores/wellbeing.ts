@@ -373,7 +373,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   function showTimerToast(cfg: DynamicTimerConfig): void {
     useToast().add({
       color: cfg.color,
-      icon: 'i-lucide-timer',
+      icon: 'i-tabler-stopwatch',
       title: cfg.name,
       description: cfg.message,
       duration: 15000

@@ -12,7 +12,7 @@
         class="flex items-center gap-2 text-sm text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-4 animate-spin"
         />
         Reading the doc…
@@ -21,7 +21,7 @@
         v-else-if="planError"
         color="error"
         variant="subtle"
-        icon="i-lucide-circle-alert"
+        icon="i-tabler-alert-circle"
         title="This doc can't be promoted"
         :description="planError"
       />
@@ -74,7 +74,7 @@
               class="flex items-center gap-1.5 truncate"
             >
               <UIcon
-                name="i-lucide-image"
+                name="i-tabler-photo"
                 class="size-3.5 shrink-0 text-muted"
               />
               <span class="truncate">{{ asset }}</span>
@@ -86,7 +86,7 @@
           v-if="plan.external.length"
           color="warning"
           variant="subtle"
-          icon="i-lucide-link-2-off"
+          icon="i-tabler-link-off"
           :title="`${plan.external.length} link${plan.external.length === 1 ? '' : 's'} will point outside the wiki`"
         >
           <template #description>
@@ -117,7 +117,7 @@
         />
         <UButton
           label="Promote"
-          icon="i-lucide-book-up"
+          icon="i-tabler-book-upload"
           :disabled="!canPromote"
           :loading="promoting"
           @click="promote"
@@ -233,7 +233,7 @@ async function promote(): Promise<void> {
     if (!wikiPath) return
     proseStore.promotePath = null
     openWiki(wikiPath)
-    toast.add({ title: 'Promoted to the wiki', color: 'success', icon: 'i-lucide-book-up' })
+    toast.add({ title: 'Promoted to the wiki', color: 'success', icon: 'i-tabler-book-upload' })
   } catch (err) {
     notifyError({ title: "Couldn't promote to the wiki", error: err })
   } finally {

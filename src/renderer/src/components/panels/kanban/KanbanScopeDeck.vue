@@ -14,7 +14,7 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       :aria-label="`Scope: ${triggerLabel}`"
       class="max-w-56 font-medium"
       :class="triggerClass"
@@ -85,13 +85,13 @@
               <template v-if="deckItem(raw).kind === 'workstream'">
                 <UIcon
                   v-if="deckItem(raw).inWork"
-                  name="i-lucide-activity"
+                  name="i-tabler-activity"
                   class="size-3.5 text-primary shrink-0"
                   aria-label="Being worked"
                 />
                 <UIcon
                   v-if="deckItem(raw).hasDrift"
-                  name="i-lucide-git-compare-arrows"
+                  name="i-tabler-git-compare"
                   class="size-3.5 text-warning shrink-0"
                   aria-label="Ticket updated"
                 />
@@ -116,7 +116,7 @@
               />
               <UIcon
                 v-if="deckItem(raw).active"
-                name="i-lucide-check"
+                name="i-tabler-check"
                 class="size-3.5 text-primary shrink-0"
               />
             </span>
@@ -125,7 +125,7 @@
           <template #empty>
             <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
               <UIcon
-                name="i-lucide-search-x"
+                name="i-tabler-search-off"
                 class="size-5"
               />
               <span class="text-sm">No views or workstreams match</span>
@@ -258,10 +258,10 @@ const triggerLabel = computed(() => {
 
 const triggerIcon = computed(() => {
   const scope = kanban.activeScope
-  if (scope === 'live') return 'i-lucide-activity'
-  if (scope === 'triage') return 'i-lucide-inbox'
-  if (scope === 'workstreams') return 'i-lucide-folder-kanban'
-  return 'i-lucide-layers'
+  if (scope === 'live') return 'i-tabler-activity'
+  if (scope === 'triage') return 'i-tabler-inbox'
+  if (scope === 'workstreams') return 'i-tabler-layout-kanban'
+  return 'i-tabler-stack-2'
 })
 
 const boardCardCount = computed(
@@ -290,7 +290,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:all',
       kind: 'view',
       label: 'All Work',
-      icon: 'i-lucide-layers',
+      icon: 'i-tabler-stack-2',
       number: 1,
       active: kanban.activeScope === 'all',
       badge: String(boardCardCount.value),
@@ -303,7 +303,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:live',
       kind: 'view',
       label: 'Live & Blocked',
-      icon: 'i-lucide-activity',
+      icon: 'i-tabler-activity',
       number: 2,
       active: kanban.activeScope === 'live',
       badge: String(kanban.liveCards.length),
@@ -327,7 +327,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:triage',
       kind: 'view',
       label: 'Triage Queue',
-      icon: 'i-lucide-inbox',
+      icon: 'i-tabler-inbox',
       number: 3,
       active: kanban.activeScope === 'triage',
       badge: String(kanban.triageCards.length),
@@ -343,7 +343,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:workstreams',
       kind: 'view',
       label: pluralName.value,
-      icon: 'i-lucide-folder-kanban',
+      icon: 'i-tabler-layout-kanban',
       number: 4,
       active: kanban.activeScope === 'workstreams',
       badge: String(kanban.workstreams.length),
@@ -443,7 +443,7 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
       id: 'action:new-workstream',
       kind: 'action',
       label: `New ${singularLower.value}…`,
-      icon: 'i-lucide-plus',
+      icon: 'i-tabler-plus',
       fuzzyFields: [
         `New ${singularLower.value}`,
         'new',
@@ -464,7 +464,7 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
         id: 'action:import-ticket',
         kind: 'action',
         label: 'Import external ticket…',
-        icon: 'i-lucide-download',
+        icon: 'i-tabler-download',
         fuzzyFields: [
           'Import external ticket',
           'import',

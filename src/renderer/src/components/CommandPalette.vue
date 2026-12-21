@@ -34,7 +34,7 @@
           >
             <template #leading>
               <UIcon
-                name="i-lucide-git-branch"
+                name="i-tabler-git-branch"
                 class="size-3"
               />
             </template>
@@ -86,7 +86,7 @@
           >
             <template #leading>
               <UIcon
-                :name="chatSelectedAgent.icon ?? 'i-lucide-bot'"
+                :name="chatSelectedAgent.icon ?? 'i-tabler-robot'"
                 class="size-3"
               />
             </template>
@@ -100,7 +100,7 @@
           >
             <template #leading>
               <UIcon
-                name="i-lucide-book-open-text"
+                name="i-tabler-book-2"
                 class="size-3"
               />
             </template>
@@ -114,7 +114,7 @@
           >
             <template #leading>
               <UIcon
-                name="i-lucide-square-kanban"
+                name="i-tabler-layout-kanban"
                 class="size-3"
               />
             </template>
@@ -128,7 +128,7 @@
           >
             <template #leading>
               <UIcon
-                name="i-lucide-shapes"
+                name="i-tabler-category"
                 class="size-3"
               />
             </template>
@@ -148,18 +148,18 @@
               <UIcon
                 :name="
                   isGitMode
-                    ? 'i-lucide-git-branch'
+                    ? 'i-tabler-git-branch'
                     : isWikiMode
-                      ? 'i-lucide-book-open-text'
+                      ? 'i-tabler-book-2'
                       : isKanbanMode
-                        ? 'i-lucide-square-kanban'
+                        ? 'i-tabler-layout-kanban'
                         : isArtifactMode
-                          ? 'i-lucide-shapes'
+                          ? 'i-tabler-category'
                           : isChatMode
-                            ? 'i-lucide-message-square'
+                            ? 'i-tabler-message'
                             : isTerminalMode
-                              ? 'i-lucide-terminal'
-                              : 'i-lucide-search'
+                              ? 'i-tabler-terminal-2'
+                              : 'i-tabler-search'
                 "
                 class="size-6"
               />

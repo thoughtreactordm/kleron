@@ -18,7 +18,7 @@ import { defineTool, errMessage, textResult, toolRoot, type KleronToolContext } 
 import { gateAlways } from './gate'
 
 /** Resolve the chat.db key for the calling chat: Hub's db when `ctx.hub`, else its space's PM root. */
-function chatGroupDbKey(ctx: KleronToolContext): string | null {
+export function chatGroupDbKey(ctx: KleronToolContext): string | null {
   if (ctx.hub) return SCRATCH_PROJECT_KEY
   return toolRoot(ctx)
 }
@@ -68,13 +68,13 @@ export const chatGroupCreate = defineTool({
   inputSchema: {
     name: z.string().min(1).describe('Display name for the chat group'),
     iconKind: z
-      .enum(['lucide', 'emoji'])
+      .enum(['tabler', 'emoji'])
       .optional()
-      .describe("Icon kind: 'lucide' (default) or 'emoji'"),
+      .describe("Icon kind: 'tabler' (default) or 'emoji'"),
     iconValue: z
       .string()
       .optional()
-      .describe("Lucide icon name (e.g. 'i-lucide-folder') or emoji glyph"),
+      .describe("Tabler icon name (e.g. 'i-tabler-folder') or emoji glyph"),
     assignSelf: z
       .boolean()
       .optional()

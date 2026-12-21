@@ -2,7 +2,7 @@
   <!-- The window's footer landmark (role contentinfo): plan usage, waiting
        chats and the widget triggers. -->
   <footer
-    class="fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-canvas px-3 spaced:border-t-0 text-xs text-muted"
+    class="fx-footer fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-canvas px-3 spaced:border-t-0 spaced:bg-transparent text-xs text-muted"
   >
     <!-- Left: always-visible plan usage per signed-in provider. (Branch info
          moved to the top-bar Project Picker in WS19-4.) -->
@@ -46,7 +46,7 @@
           :aria-label="`${signedOutLabel} — signed-out agent accounts`"
         >
           <UIcon
-            name="i-lucide-log-in"
+            name="i-tabler-login"
             class="size-3.5"
           />
           <span class="font-medium">{{ signedOutLabel }}</span>
@@ -78,7 +78,7 @@
               size="xs"
               variant="link"
               color="neutral"
-              trailing-icon="i-lucide-arrow-right"
+              trailing-icon="i-tabler-arrow-right"
               @click="openSettingsAt({ section: 'providers' })"
             />
           </div>

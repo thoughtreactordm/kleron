@@ -45,7 +45,7 @@
           <UButton
             v-if="chat?.bot"
             label="Invite bot"
-            icon="i-lucide-user-plus"
+            icon="i-tabler-user-plus"
             color="neutral"
             variant="subtle"
             size="sm"
@@ -57,13 +57,13 @@
         v-if="problem"
         color="error"
         variant="subtle"
-        icon="i-lucide-circle-alert"
+        icon="i-tabler-alert-circle"
         title="The chat app can't connect"
         :description="problem"
         :actions="[
           {
             label: 'Retry',
-            icon: 'i-lucide-refresh-cw',
+            icon: 'i-tabler-refresh',
             color: 'neutral',
             variant: 'subtle',
             loading: busy === 'retry',
@@ -85,12 +85,12 @@
             label="Paired"
             color="success"
             variant="subtle"
-            icon="i-lucide-link"
+            icon="i-tabler-link"
           />
           <span class="text-sm text-muted">since {{ pairedSince }}</span>
           <UButton
             label="Send test"
-            icon="i-lucide-send"
+            icon="i-tabler-send"
             color="neutral"
             variant="subtle"
             size="sm"
@@ -99,7 +99,7 @@
           />
           <UButton
             label="Unpair"
-            icon="i-lucide-unlink"
+            icon="i-tabler-unlink"
             color="error"
             variant="ghost"
             size="sm"
@@ -119,7 +119,7 @@
             />
             <UButton
               label="Copy"
-              icon="i-lucide-copy"
+              icon="i-tabler-copy"
               color="neutral"
               variant="subtle"
               size="sm"
@@ -127,7 +127,7 @@
             />
             <UButton
               label="New code"
-              icon="i-lucide-refresh-cw"
+              icon="i-tabler-refresh"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -142,7 +142,7 @@
         <UButton
           v-else
           label="Pair"
-          icon="i-lucide-link"
+          icon="i-tabler-link"
           color="neutral"
           variant="subtle"
           :loading="busy === 'pair'"
@@ -267,7 +267,7 @@ function sendTest(): Promise<boolean> {
       title: 'Test message sent',
       description:
         'Each Familiar says hello as itself. Tap a button on the test to check it comes back.',
-      icon: 'i-lucide-send',
+      icon: 'i-tabler-send',
       color: 'success'
     })
   })

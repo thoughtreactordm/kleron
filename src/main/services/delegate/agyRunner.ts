@@ -29,6 +29,8 @@ import {
   openAgySession
 } from '../../adapters/antigravity/agyAcp'
 import { agyWindowOf, recordAgyCatalog } from '../../adapters/antigravity/agyCatalog'
+import { recordAgentOom } from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from './commandPolicy'
 import { gateShellCommand } from './shellGate'
@@ -494,6 +496,21 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     if (deadline.timedOut()) return finish(deadline.timeoutMessage())
     if (deadline.signal.aborted) return finish(CANCELLED)
     if (caught) {
+      const exit = await Promise.race([
+        session.proc.exited,
+        new Promise<null>((r) => setTimeout(() => r(null), 500))
+      ])
+      if (exit?.oom?.oomKilled) {
+        recordAgentOom({
+          role: 'acp-agy-delegate',
+          unitName: exit.oom.unitName,
+          memoryLimitBytes: exit.oom.memoryLimitBytes,
+          memoryPeakBytes: exit.oom.memoryPeakBytes
+        })
+        return finish(
+          formatAgentOomMessage('Antigravity', exit.oom.memoryLimitBytes, exit.oom.memoryPeakBytes)
+        )
+      }
       const last = session.proc.stderrTail().at(-1)
       return finish(
         `agy acp failed mid-turn: ${caught instanceof Error ? caught.message : String(caught)}.` +

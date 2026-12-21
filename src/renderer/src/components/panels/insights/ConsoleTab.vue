@@ -30,7 +30,7 @@
       <template #actions>
         <UTooltip text="Clear all">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -46,12 +46,12 @@
          flex-1 child of this column. -->
     <PanelEmpty
       v-if="coalescedEvents.length === 0"
-      icon="i-lucide-terminal"
+      icon="i-tabler-terminal-2"
       :title="feedStore.consoleEventCount ? 'No matching output' : 'No console output'"
       :description="
         feedStore.consoleEventCount
           ? 'Try another search, or show more levels.'
-          : 'Logs and errors from the preview appear here.'
+          : 'Logs and errors from the Browser appear here.'
       "
     />
 
@@ -109,7 +109,7 @@
 
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -139,7 +139,7 @@
       <template #actions>
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -212,7 +212,7 @@
         :disabled="!props.activeSessionId"
         variant="none"
         size="sm"
-        icon="i-lucide-chevron-right"
+        icon="i-tabler-chevron-right"
         placeholder="Evaluate JavaScript…"
         spellcheck="false"
         autocomplete="off"
@@ -226,7 +226,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch } from 'vue'
-import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useInsightsFeedStore, type ConsoleLevel } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/preview/insights'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -244,10 +244,8 @@ const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
 // ---------------------------------------------------------------------------
-// Level filter (local to this tab)
+// Level filter (persisted in feedStore across dock <-> undock)
 // ---------------------------------------------------------------------------
-
-type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
 
 interface LevelDef {
   id: ConsoleLevel
@@ -257,11 +255,11 @@ interface LevelDef {
 }
 
 const LEVELS: LevelDef[] = [
-  { id: 'log', icon: 'i-lucide-circle-dot', color: 'neutral' },
-  { id: 'info', icon: 'i-lucide-info', color: 'info' },
-  { id: 'warn', icon: 'i-lucide-triangle-alert', color: 'warning' },
-  { id: 'error', icon: 'i-lucide-circle-x', color: 'error' },
-  { id: 'debug', icon: 'i-lucide-bug', color: 'neutral' }
+  { id: 'log', icon: 'i-tabler-circle-dot', color: 'neutral' },
+  { id: 'info', icon: 'i-tabler-info-circle', color: 'info' },
+  { id: 'warn', icon: 'i-tabler-alert-triangle', color: 'warning' },
+  { id: 'error', icon: 'i-tabler-circle-x', color: 'error' },
+  { id: 'debug', icon: 'i-tabler-bug', color: 'neutral' }
 ]
 
 const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
@@ -269,16 +267,10 @@ const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
   LevelDef
 >
 
-const hiddenLevels = ref<Set<ConsoleLevel>>(new Set())
+const hiddenLevels = computed(() => feedStore.consoleHiddenLevels)
 
 function toggleLevel(level: ConsoleLevel): void {
-  if (hiddenLevels.value.has(level)) {
-    hiddenLevels.value.delete(level)
-  } else {
-    hiddenLevels.value.add(level)
-  }
-  // Trigger reactivity on the Set
-  hiddenLevels.value = new Set(hiddenLevels.value)
+  feedStore.toggleConsoleLevel(level)
 }
 
 // ---------------------------------------------------------------------------

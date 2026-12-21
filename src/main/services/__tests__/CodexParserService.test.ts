@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import probe from './fixtures/codex-app-server.json'
 import { describe, expect, it } from 'vitest'
 import { CodexParser } from '../CodexParserService'
 import type { StreamEvent } from '../../../shared/streamEvents'
@@ -155,8 +158,111 @@ describe('CodexParser — todo_list → Task diffing', () => {
   })
 })
 
+describe('CodexParser — update_plan normalization', () => {
+  it('emits normalized update_plan events across item shapes and deduplicates identical phases', () => {
+    const { events } = run('stream-session', [
+      { type: 'thread.started', thread_id: 't' },
+      { type: 'turn.started' },
+      // 1. Direct update_plan item (started + completed with same plan → emitted once)
+      {
+        type: 'item.started',
+        item: {
+          type: 'update_plan',
+          explanation: 'Kickoff',
+          plan: [
+            { step: 'Inspect store', status: 'in_progress' },
+            { step: 'Add tests', status: 'pending' }
+          ]
+        }
+      },
+      {
+        type: 'item.completed',
+        item: {
+          type: 'update_plan',
+          explanation: 'Kickoff',
+          plan: [
+            { step: 'Inspect store', status: 'in_progress' },
+            { step: 'Add tests', status: 'pending' }
+          ]
+        }
+      },
+      // 2. function_call with JSON-encoded arguments updating status
+      {
+        type: 'item.completed',
+        item: {
+          type: 'function_call',
+          name: 'update_plan',
+          arguments: JSON.stringify({
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'in_progress' }
+            ]
+          })
+        }
+      },
+      // 3. mcp_tool_call with tool: 'update_plan' — no orphan tool-result on completed
+      {
+        type: 'item.started',
+        item: {
+          type: 'mcp_tool_call',
+          server: 'codex',
+          tool: 'update_plan',
+          arguments: {
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'completed' }
+            ]
+          }
+        }
+      },
+      {
+        type: 'item.completed',
+        item: {
+          type: 'mcp_tool_call',
+          server: 'codex',
+          tool: 'update_plan',
+          arguments: {
+            plan: [
+              { step: 'Inspect store', status: 'completed' },
+              { step: 'Add tests', status: 'completed' }
+            ]
+          },
+          result: 'Plan updated'
+        }
+      }
+    ])
+
+    const planEvents = events.filter(
+      (e) => e.type === 'agent:tool-use' && e.toolName === 'update_plan'
+    )
+    expect(planEvents).toHaveLength(3)
+    expect(planEvents[0].toolInput).toEqual({
+      explanation: 'Kickoff',
+      plan: [
+        { step: 'Inspect store', status: 'in_progress' },
+        { step: 'Add tests', status: 'pending' }
+      ]
+    })
+    expect(planEvents[1].toolInput).toEqual({
+      plan: [
+        { step: 'Inspect store', status: 'completed' },
+        { step: 'Add tests', status: 'in_progress' }
+      ]
+    })
+    expect(planEvents[2].toolInput).toEqual({
+      plan: [
+        { step: 'Inspect store', status: 'completed' },
+        { step: 'Add tests', status: 'completed' }
+      ]
+    })
+
+    // No orphan agent:tool-result should leak from update_plan calls.
+    expect(events.filter((e) => e.type === 'agent:tool-result')).toEqual([])
+  })
+})
+
 describe('CodexParser — completeStaleTurn safety net', () => {
-  it('emits synthetic turn:end when process exits without turn.completed', () => {
+  it('reports a crash when process exits without turn.completed', () => {
     const events: StreamEvent[] = []
     const parser = new CodexParser(
       'stream:conv1',
@@ -181,7 +287,7 @@ describe('CodexParser — completeStaleTurn safety net', () => {
     // Process exits without turn.completed
     parser.completeStaleTurn()
 
-    const turnEnds = events.filter((e) => e.type === 'turn:end')
+    const turnEnds = events.filter((e) => e.type === 'agent:error')
     expect(turnEnds).toHaveLength(1)
     expect(turnEnds[0].message).toContain('process exit')
   })
@@ -272,4 +378,120 @@ describe('CodexParser — error event message extraction', () => {
       expect.objectContaining({ type: 'agent:error', message: 'Unknown error' })
     ])
   })
+})
+
+describe('Codex exec turn boundaries', () => {
+  it('keeps warnings live and settles failures, crashes and interrupts once', () => {
+    const { parser, events } = run('stream-session', [
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { type: 'error', message: 'retrying' } },
+      { type: 'warning', message: 'rerouted' },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'answer' } },
+      { type: 'turn.failed', error: { message: 'failed' } }
+    ])
+    parser.completeStaleTurn('exit code 1')
+    parser.beginTurn()
+    parser.completeStaleTurn('SIGSEGV')
+    parser.beginTurn()
+    parser.markTurnInterrupted()
+    parser.feed('{"type":"turn.failed"}\n')
+    parser.completeStaleTurn('SIGINT')
+    expect(types(events)).toEqual([
+      'turn:start',
+      'agent:warning',
+      'agent:warning',
+      'agent:reasoning',
+      'agent:error',
+      'agent:error',
+      'turn:end'
+    ])
+    expect(events.at(-2)?.message).toContain('SIGSEGV')
+    expect(events.at(-1)?.message).toContain('interrupted')
+  })
+
+  it('pairs reversed results and each file across repeated snapshots and reused IDs', () => {
+    const a = { type: 'command_execution', id: 'A' }
+    const b = { type: 'mcp_tool_call', id: 'B', tool: 'read' }
+    const files = { type: 'file_change', id: 'F', changes: [{ path: 'x' }, { path: 'y' }] }
+    const { events, parser } = run('stream-session', [
+      { type: 'turn.started' },
+      ...[a, b, files].map((item) => ({ type: 'item.started', item })),
+      { type: 'item.updated', item: files },
+      ...[b, { ...files, changes: [] }, a].map((item) => ({ type: 'item.completed', item }))
+    ])
+    const ids = events.slice(1).map((e) => e.callId)
+    const [shell, mcp, x, y] = ids
+    expect(new Set(ids.slice(0, 4)).size).toBe(4)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(ids.slice(4)).toEqual([mcp, x, y, shell])
+    parser.beginTurn()
+    parser.feed(JSON.stringify({ type: 'item.started', item: a }) + '\n')
+    expect(events.at(-1)?.callId).not.toBe(shell)
+  })
+})
+
+describe('Codex App Server compatibility', () => {
+  it('preserves the resume anchor and answer across exec and server history', () => {
+    const { exec, resume, resumed, serverStart, execResume } = probe.observed
+    const { events } = run('stream-session', exec)
+    expect(events.find((e) => e.type === 'turn:start')?.sessionId).toBe(resume.params.threadId)
+    expect(resumed.result.thread.id).toBe(resume.params.threadId)
+    expect(events.filter((e) => e.type === 'agent:reasoning').map((e) => e.message)).toEqual(
+      resumed.result.thread.turns[0].items
+        .filter((i) => i.type === 'agentMessage')
+        .map((i) => i.text)
+    )
+    const reverse = run('stream-session', [execResume, { type: 'turn.started' }])
+    expect(reverse.events.find((e) => e.type === 'turn:start')?.sessionId).toBe(
+      serverStart.result.thread.id
+    )
+  })
+  it.skipIf(!process.env.CODEX_SCHEMA_DIR)(
+    'retains the stable protocol subset in a generated schema',
+    () => {
+      const required = {
+        ClientRequest: [
+          'initialize',
+          'account/read',
+          'thread/start',
+          'thread/resume',
+          'thread/read',
+          'turn/start',
+          'turn/interrupt',
+          'turn/steer',
+          'hooks/list',
+          'mcpServerStatus/list'
+        ],
+        ServerRequest: [
+          probe.synthetic.approval.method,
+          'item/fileChange/requestApproval',
+          'item/permissions/requestApproval',
+          'item/tool/requestUserInput'
+        ],
+        ServerNotification: [
+          probe.synthetic.expired.method,
+          'turn/started',
+          'turn/completed',
+          'item/started',
+          'item/completed',
+          'item/agentMessage/delta',
+          'item/reasoning/summaryTextDelta',
+          'serverRequest/resolved',
+          'model/rerouted',
+          'hook/started',
+          'hook/completed'
+        ]
+      }
+      for (const [name, methods] of Object.entries(required)) {
+        const schema = JSON.parse(
+          readFileSync(join(process.env.CODEX_SCHEMA_DIR!, name + '.json'), 'utf8')
+        )
+        expect(
+          schema.oneOf.flatMap(
+            (entry: { properties: { method: { enum: string[] } } }) => entry.properties.method.enum
+          )
+        ).toEqual(expect.arrayContaining(methods))
+      }
+    }
+  )
 })

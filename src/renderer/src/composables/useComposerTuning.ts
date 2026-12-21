@@ -18,7 +18,7 @@ export interface PermissionModeInfo {
 }
 
 /** Leanest to richest, so the effort pills read as a scale. */
-const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
+export const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
   { value: null, label: 'Default' },
   { value: 'none', label: 'None' },
   { value: 'low', label: 'Low' },
@@ -33,25 +33,33 @@ export const PERMISSION_MODES: PermissionModeInfo[] = [
   {
     value: 'default',
     label: 'Default',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     color: 'neutral',
     hint: 'Ask before each file edit, command, or tool use.'
   },
   {
     value: 'auto',
     label: 'Auto',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     color: 'primary',
     hint: 'Run tools without prompting. Questions still surface.'
   },
   {
     value: 'plan',
     label: 'Plan',
-    icon: 'i-lucide-clipboard-list',
+    icon: 'i-tabler-clipboard-list',
     color: 'warning',
     hint: 'Research and present a plan for approval before executing.'
   }
 ]
+
+/**
+ * Hints that differ by brand. Codex's Default keeps the chat in its sandbox and
+ * only asks before leaving it, not before every edit or command (WS61-10).
+ */
+const BRAND_MODE_HINTS: Partial<Record<string, Partial<Record<PermissionMode, string>>>> = {
+  openai: { default: 'Work freely inside the sandbox. Ask before anything that leaves it.' }
+}
 
 /** Ollama context-window stops (`ollama.numCtx`). */
 export const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
@@ -152,11 +160,13 @@ export function useComposerTuning(
 
   const activeMode = computed(() => {
     const stored = chatStore.permissionModeFor(convId.value)
-    return (
+    const mode =
       availableModes.value.find((m) => m.value === stored) ??
       availableModes.value[0] ??
       PERMISSION_MODES[0]
-    )
+    const brand = agent.value?.brand
+    const hint = brand ? BRAND_MODE_HINTS[brand]?.[mode.value] : undefined
+    return hint ? { ...mode, hint } : mode
   })
   function setMode(value: PermissionMode): void {
     chatStore.setPermissionModeFor(convId.value, value)

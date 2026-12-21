@@ -36,6 +36,8 @@ import {
 import { withSystemAccent } from '@shared/theme/systemAccent'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
+import { applyCustomCss, CUSTOM_CSS_KEYS } from '@renderer/theme/customCss'
+import { applyPolish, POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { hairlinePx } from '@renderer/composables/useTabJoin'
 
 /** Desktop palette snapshot shared by theme application and the Appearance control. */
@@ -310,6 +312,28 @@ export function useThemeSync(): void {
     applyTheme(currentTheme.value)
     void syncDependents()
   }
+
+  // ── Polish (spec-themes-2 TH5) ─────────────────────────────────────────
+  watch(
+    () => ({
+      depth: settings.get(POLISH_KEYS.depth),
+      sheen: settings.get(POLISH_KEYS.sheen),
+      glass: settings.get(POLISH_KEYS.glass),
+      glassCanvas: settings.get(POLISH_GLASS_KEYS.canvas),
+      glassCanvasOpacity: settings.get(POLISH_GLASS_KEYS.canvasOpacity)
+    }),
+    (flags) => applyPolish(flags),
+    { immediate: true }
+  )
+
+  // ── Custom CSS override layer (spec-themes-2 TH4) ──────────────────────
+  // Injected last in <head> (after base tokens and polish.css) and cleared
+  // immediately when `theme.customCssEnabled` is toggled off.
+  watch(
+    () => [settings.get(CUSTOM_CSS_KEYS.enabled), settings.get(CUSTOM_CSS_KEYS.css)] as const,
+    ([enabled, css]) => applyCustomCss(enabled, css),
+    { immediate: true }
+  )
 
   // ── Color mode (system / light / dark) ──────────────────────────────────
   watch(

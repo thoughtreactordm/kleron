@@ -3,7 +3,9 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
+import { useInsightsHost } from '../useInsightsHost'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
@@ -16,13 +18,18 @@ import { CUSTOMIZED_QUERY } from '../useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import {
   darkSurfaceCommandId,
+  hubBackdropCommandId,
   modeCommandId,
   panelSpacingCommandId,
-  themeCommandId
+  polishCommandId,
+  themeCommandId,
+  type PolishLayerId
 } from '@shared/commands'
 import { PANEL_SPACINGS } from '@shared/theme/spacing'
+import { applyCustomCss } from '@renderer/theme/customCss'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
-import { MODE_ORDER } from '@shared/settings/schema'
+import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
+import { HUB_BACKDROP_STYLES, MODE_ORDER } from '@shared/settings/schema'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
@@ -68,13 +75,13 @@ export function usePanelCommands(): void {
 
   // Insights tab commands
   function showInsightsTab(tab: InsightsTab): void {
-    layoutStore.ensurePanel('insights')
-    feedStore.setActiveTab(tab)
+    useInsightsHost().showTab(tab)
   }
 
   registerAction('insights:show-console', () => showInsightsTab('console'))
   registerAction('insights:show-network', () => showInsightsTab('network'))
   registerAction('insights:show-storage', () => showInsightsTab('storage'))
+  registerAction('insights:show-a11y', () => showInsightsTab('a11y'))
   registerAction('insights:clear-tab', () => feedStore.clearAll())
   registerAction('insights:refresh-storage', () => {
     showInsightsTab('storage')
@@ -202,13 +209,70 @@ export function usePanelCommands(): void {
     'theme:toggle-system-accent',
     () => void settingsStore.set('theme.systemAccent', !settingsStore.get('theme.systemAccent'))
   )
-  for (const theme of BUILT_IN_THEMES) {
-    registerAction(themeCommandId(theme.id), () => void settingsStore.set('theme.name', theme.id))
+  for (const layer of ['depth', 'sheen', 'glass'] as const satisfies readonly PolishLayerId[]) {
+    registerAction(polishCommandId(layer), () => {
+      const next = !settingsStore.get(POLISH_KEYS[layer])
+      void settingsStore.set(POLISH_KEYS[layer], next)
+      if (layer === 'glass') {
+        const glassWindow = window.api?.glassWindowState
+        const desiredBacking = next && settingsStore.get(POLISH_GLASS_KEYS.canvas)
+        if (
+          glassWindow &&
+          glassWindow.support !== 'unsupported' &&
+          desiredBacking !== glassWindow.seeThrough
+        ) {
+          useToast().add({
+            title: next ? 'Glass polish enabled' : 'Glass polish disabled',
+            description: desiredBacking
+              ? 'Menus frost immediately. Restart Kleron for translucent window backing.'
+              : 'Menus are solid immediately. Restart Kleron to restore opaque window backing.',
+            icon: 'i-tabler-info-circle',
+            color: 'info'
+          })
+        }
+      }
+    })
   }
+  for (const theme of BUILT_IN_THEMES) {
+    registerAction(
+      themeCommandId(theme.id),
+      () => void useCustomThemesStore().selectBuiltInTheme(theme.id)
+    )
+  }
+  registerAction('theme:open-editor', () => {
+    openSettingsAt({ section: 'appearance', item: 'theme-editor' })
+  })
+  registerAction('theme:import', () => void useCustomThemesStore().importTheme())
+  registerAction('theme:export', () => void useCustomThemesStore().exportTheme())
+  registerAction('theme:disable-custom-css', async () => {
+    // Clear the injected stylesheet immediately so recovery works even if persistence lags.
+    applyCustomCss(false, '')
+    try {
+      await settingsStore.set('theme.customCssEnabled', false)
+      useToast().add({
+        title: 'Custom CSS disabled (Safe Mode)',
+        description: 'Your custom CSS was preserved. Re-enable it in Settings → Appearance.',
+        icon: 'i-tabler-shield-check',
+        color: 'info'
+      })
+    } catch (error) {
+      notifyError({
+        title: "Couldn't save Safe Mode preference",
+        description: 'Custom CSS was cleared for this window, but saving the setting failed.',
+        error
+      })
+    }
+  })
   for (const surface of DARK_SURFACES) {
     registerAction(
       darkSurfaceCommandId(surface),
       () => void settingsStore.set('theme.darkSurface', surface)
+    )
+  }
+  for (const style of HUB_BACKDROP_STYLES) {
+    registerAction(
+      hubBackdropCommandId(style),
+      () => void settingsStore.set('appearance.hubBackdrop', style)
     )
   }
   // setPanelSpacing reports its own failures.

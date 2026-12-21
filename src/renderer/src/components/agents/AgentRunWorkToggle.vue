@@ -59,7 +59,7 @@ const { summary, mayHaveWork, isLoaded, expanded } = useRunGroupWork(() => props
 const available = computed(() => mayHaveWork.value || expanded.value)
 
 const chevron = computed(() =>
-  expanded.value ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'
+  expanded.value ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'
 )
 
 const ariaLabel = computed(() => {

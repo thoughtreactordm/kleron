@@ -151,7 +151,6 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   // Deliver the prompt on stdin (matching cursorDelegateArgs) to avoid OS argv
   // length limits on large prompts/pins.
   protected readonly promptViaStdin = true
-  protected readonly resumeIdProbe = '"session_id"'
 
   override async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
     try {

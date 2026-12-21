@@ -2,18 +2,22 @@
   <UDropdownMenu
     v-if="customized"
     :items="items"
-    :content="{ align: 'end' }"
+    :content="{ align: 'start' }"
   >
-    <UBadge
-      as="button"
-      type="button"
-      label="Customized"
-      color="primary"
-      variant="subtle"
-      size="sm"
-      trailing-icon="i-lucide-chevron-down"
-      class="cursor-pointer"
-    />
+    <UButton
+      size="xs"
+      color="neutral"
+      variant="soft"
+      trailing-icon="i-tabler-chevron-down"
+      class="px-2 py-0.5 text-muted hover:text-highlighted"
+      :ui="{ trailingIcon: 'size-3 text-dimmed' }"
+      data-setting-tier-badge
+    >
+      <template #leading>
+        <span class="size-1.5 rounded-full bg-primary shrink-0" />
+      </template>
+      Customized
+    </UButton>
   </UDropdownMenu>
 </template>
 
@@ -46,7 +50,7 @@ const items = computed<DropdownMenuItem[]>(() => {
     {
       label: `Reset to ${modeLabel} default`,
       description: `${modeLabel} uses ${fallback}`,
-      icon: 'i-lucide-rotate-ccw',
+      icon: 'i-tabler-rotate',
       onSelect: reset
     }
   ]

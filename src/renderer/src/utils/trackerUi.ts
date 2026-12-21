@@ -17,13 +17,13 @@ export function providerLabel(provider: TrackerProvider): string {
 export function providerIcon(provider: TrackerProvider): string {
   switch (provider) {
     case 'jira':
-      return 'i-lucide-ticket'
+      return 'i-tabler-ticket'
     case 'github':
-      return 'i-lucide-github'
+      return 'i-tabler-brand-github'
     case 'linear':
-      return 'i-lucide-square-kanban'
+      return 'i-tabler-layout-kanban'
     case 'link':
-      return 'i-lucide-globe'
+      return 'i-tabler-world'
   }
 }
 
@@ -56,13 +56,13 @@ export function statusBadgeColor(category: TicketStatusCategory): 'success' | 'i
 export function statusCategoryIcon(category: TicketStatusCategory): string {
   switch (category) {
     case 'done':
-      return 'i-lucide-check-circle-2'
+      return 'i-tabler-circle-check'
     case 'in-progress':
-      return 'i-lucide-clock'
+      return 'i-tabler-clock'
     case 'todo':
-      return 'i-lucide-circle'
+      return 'i-tabler-circle'
     default:
-      return 'i-lucide-help-circle'
+      return 'i-tabler-help-circle'
   }
 }
 

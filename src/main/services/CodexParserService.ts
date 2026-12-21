@@ -10,6 +10,7 @@ import type {
   TransportMode
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
+import { extractChecklistSnapshot } from '../../shared/chat/checklist'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 
 const MAX_RING_BUFFER = 1000
@@ -23,7 +24,9 @@ interface CodexChange {
 }
 
 interface CodexItem {
+  id?: string
   type?: string
+  name?: string
   text?: string
   command?: string
   aggregated_output?: string
@@ -37,6 +40,8 @@ interface CodexItem {
   message?: string
   changes?: CodexChange[]
   items?: { text?: string; completed?: boolean }[]
+  plan?: { step?: string; status?: string; [key: string]: unknown }[]
+  explanation?: string
   content?: unknown
   role?: string
   [key: string]: unknown
@@ -76,7 +81,10 @@ export class CodexParser {
   private startedEmitted = false
   /** Ring-buffer index marking the start of the current turn (stream-session). */
   private turnStartIndex = 0
-  /** True once turn:end has been emitted for the current turn. Reset on turn.started. */
+  private turnSerial = 0
+  private interrupted = false
+  private calls = new Set<string>()
+  private files = new Map<string, Set<string>>()
   private turnEndEmitted = false
   /**
    * Snapshot of the most recent native `todo_list` items, diffed into
@@ -84,6 +92,8 @@ export class CodexParser {
    * without any MCP round-trip. Positional: index i ↔ checklist task id `i+1`.
    */
   private todoItems: { text: string; completed: boolean }[] = []
+  /** Last emitted `update_plan` JSON fingerprint so duplicate phases don't re-emit. */
+  private lastPlanJson: string | undefined
 
   constructor(
     private agentId: string,
@@ -123,22 +133,48 @@ export class CodexParser {
     }
   }
 
-  /**
-   * Flush any incomplete JSONL line from the buffer (e.g. a line missing its
-   * trailing newline), then emit a synthetic turn:end if the real one was
-   * never received. Called from the session on per-turn process exit.
-   */
-  completeStaleTurn(): void {
-    if (this.transportMode !== 'stream-session') return
+  // A process may fail before sending even its first JSONL record.
+  beginTurn(): void {
+    this.turnSerial++
+    this.turnEndEmitted = false
+    this.interrupted = false
+    this.failed = false
+    this.calls.clear()
+    this.files.clear()
+    this.turnStartIndex = this.ringBuffer.length
+  }
 
-    // Flush a trailing line that lacked \n
+  markTurnInterrupted(): void {
+    this.interrupted = true
+  }
+
+  completeStaleTurn(
+    reason = 'missing turn.completed',
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
+    if (this.transportMode !== 'stream-session') return
     const tail = this.lines.flush()
     if (tail.trim()) this.feed(tail + '\n')
-
-    if (!this.turnEndEmitted) {
-      this.turnEndEmitted = true
-      this.emit(this.makeEvent('turn:end', 'Turn finished (process exit)', {}))
+    if (this.turnEndEmitted) return
+    this.turnEndEmitted = true
+    if (errorOverride) {
+      this.emit(
+        this.makeEvent('agent:error', errorOverride.message, {
+          ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+          ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+        })
+      )
+      return
     }
+    this.emit(
+      this.interrupted
+        ? this.makeEvent('turn:end', 'Turn interrupted')
+        : this.makeEvent('agent:error', `Unexpected Codex process exit (${reason})`)
+    )
   }
 
   finalize(): void {
@@ -182,6 +218,8 @@ export class CodexParser {
     // it wherever it shows up so CodexExecSession can anchor the next `resume`.
     if (event.thread_id) this.threadId = event.thread_id
 
+    if (this.turnEndEmitted && event.type === 'turn.started') this.beginTurn()
+    if (this.interrupted || (this.turnEndEmitted && event.type !== 'thread.started')) return []
     switch (event.type) {
       case 'thread.started': {
         if (this.sessionStartedAt == null) this.sessionStartedAt = Date.now()
@@ -211,7 +249,7 @@ export class CodexParser {
         // with turn:start. One-shot runs use a single agent:started/complete pair.
         if (this.transportMode === 'stream-session') {
           this.turnStartIndex = this.ringBuffer.length
-          this.turnEndEmitted = false
+          if (!this.turnSerial) this.beginTurn()
           return [
             this.makeEvent('turn:start', 'Turn started (Codex)', {
               ...(this.threadId && { sessionId: this.threadId })
@@ -245,11 +283,18 @@ export class CodexParser {
         return results
       }
 
+      case 'warning':
+        return [this.makeEvent('agent:warning', event.message ?? 'Codex warning')]
+
       case 'turn.failed':
+        this.turnEndEmitted = true
         this.failed = true
-        return [this.makeEvent('agent:error', event.error?.message ?? 'Turn failed')]
+        return [
+          this.makeEvent('agent:error', event.error?.message ?? event.message ?? 'Turn failed')
+        ]
 
       case 'error':
+        this.turnEndEmitted = true
         this.failed = true
         return [
           this.makeEvent('agent:error', event.error?.message ?? event.message ?? 'Unknown error')
@@ -289,6 +334,16 @@ export class CodexParser {
   private processItem(phase: string, item: CodexItem | undefined): StreamEvent[] {
     if (!item) return []
 
+    const callId = item.id ? JSON.stringify([this.turnSerial, item.id]) : undefined
+    if (
+      callId &&
+      phase !== 'item.completed' &&
+      ['command_execution', 'mcp_tool_call', 'web_search'].includes(item.type ?? '') &&
+      item.tool !== 'update_plan'
+    ) {
+      if (this.calls.has(callId)) return []
+      this.calls.add(callId)
+    }
     switch (item.type) {
       case 'agent_message': {
         const text = this.extractItemText(item)
@@ -317,6 +372,7 @@ export class CodexParser {
           const statusStr = statusParts.length > 0 ? ` (${statusParts.join(', ')})` : ''
           return [
             this.makeEvent('agent:tool-result', `Shell result${statusStr}`, {
+              callId,
               ...(item.aggregated_output != null && clipToolResult(item.aggregated_output)),
               isError: item.exit_code != null && item.exit_code !== 0,
               ...(item.exit_code != null && { exitCode: item.exit_code })
@@ -329,6 +385,7 @@ export class CodexParser {
             'agent:shell-cmd',
             `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`,
             {
+              callId,
               toolName: 'command_execution',
               toolInput: { command: item.command },
               content: item.aggregated_output?.slice(0, 500)
@@ -341,38 +398,49 @@ export class CodexParser {
         const changes = item.changes ?? []
         const filePaths = this.extractFilePaths(changes)
 
-        if (phase === 'item.completed') {
-          return [
+        // Older frames may omit the item ID. Keep file identities separate
+        // from anonymous shell/MCP calls even in that case.
+        const key = callId ?? 'anonymous-files'
+        const seen = this.files.get(key) ?? new Set<string>()
+        this.files.set(key, seen)
+        const fileId = (path: string): string => JSON.stringify([this.turnSerial, item.id, path])
+        const events: StreamEvent[] = []
+        if (!filePaths.length && !seen.size && changes.length) filePaths.push('')
+        for (const path of filePaths) {
+          if (seen.has(path)) continue
+          seen.add(path)
+          events.push(
             this.makeEvent(
-              'agent:tool-result',
-              `Modified ${filePaths.length || changes.length} file(s)`,
+              'agent:file-edit',
+              path ? `Edit: ${path}` : `File changes: ${changes.length} file(s)`,
               {
-                ...clipToolResult(
-                  filePaths.length > 0 ? filePaths.join(', ') : JSON.stringify(changes)
-                )
+                callId: fileId(path),
+                toolName: 'file_change',
+                toolInput: path ? { file_path: path } : { changes }
               }
             )
-          ]
-        }
-        // Emit per-file events for chat stream display and handoff extraction
-        if (filePaths.length > 0) {
-          return filePaths.map((fp) =>
-            this.makeEvent('agent:file-edit', `Edit: ${fp}`, {
-              toolName: 'file_change',
-              toolInput: { file_path: fp }
-            })
           )
         }
-        return [
-          this.makeEvent('agent:file-edit', `File changes: ${changes.length} file(s)`, {
-            toolName: 'file_change',
-            toolInput: { changes },
-            content: JSON.stringify(changes).slice(0, 500)
-          })
-        ]
+        if (phase === 'item.completed') {
+          for (const path of seen) {
+            events.push(
+              this.makeEvent('agent:tool-result', path ? `Modified ${path}` : 'File changes', {
+                callId: fileId(path),
+                ...clipToolResult(path || JSON.stringify(changes)),
+                isError: item.status === 'failed'
+              })
+            )
+          }
+          this.files.delete(key)
+        }
+        return events
       }
 
       case 'mcp_tool_call': {
+        if (item.tool === 'update_plan') {
+          const planEvents = this.normalizeUpdatePlan(item.arguments ?? item)
+          if (planEvents !== null) return planEvents
+        }
         if (phase === 'item.completed') {
           const resultStr =
             typeof item.result === 'string' ? item.result : JSON.stringify(item.result ?? '')
@@ -380,13 +448,14 @@ export class CodexParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${resultStr.slice(0, 100)}${resultStr.length > 100 ? '\u2026' : ''}`,
-              clipToolResult(resultStr)
+              { callId, ...clipToolResult(resultStr), isError: item.status === 'failed' }
             )
           ]
         }
         const toolName = [item.server, item.tool].filter(Boolean).join(':')
         return [
           this.makeEvent('agent:tool-use', toolName || 'mcp_tool_call', {
+            callId,
             toolName: toolName || 'mcp_tool_call',
             toolInput: item.arguments
           })
@@ -394,8 +463,12 @@ export class CodexParser {
       }
 
       case 'web_search':
+        if (callId && phase === 'item.completed' && this.calls.has(callId)) {
+          return [this.makeEvent('agent:tool-result', 'Search finished', { callId })]
+        }
         return [
           this.makeEvent('agent:tool-use', 'web_search', {
+            callId,
             toolName: 'web_search',
             toolInput: { query: item.query }
           })
@@ -404,11 +477,25 @@ export class CodexParser {
       case 'todo_list':
         return this.diffTodoList(item.items ?? [])
 
+      case 'update_plan':
+        return (
+          this.normalizeUpdatePlan(item.plan !== undefined ? item : (item.arguments ?? item)) ?? []
+        )
+
+      case 'warning':
       case 'error':
-        this.failed = true
-        return [this.makeEvent('agent:error', item.message ?? 'Item error')]
+        return [this.makeEvent('agent:warning', item.message ?? 'Item error')]
 
       default: {
+        if (
+          (item.type === 'function_call' ||
+            item.type === 'tool_call' ||
+            item.type === 'custom_tool_call') &&
+          (item.name === 'update_plan' || item.tool === 'update_plan')
+        ) {
+          const planEvents = this.normalizeUpdatePlan(item.arguments ?? item)
+          if (planEvents !== null) return planEvents
+        }
         const text = this.extractItemText(item)
         if (text.trim()) {
           console.warn(
@@ -490,6 +577,46 @@ export class CodexParser {
       }
     }
     return events
+  }
+
+  /**
+   * Normalize a Codex `update_plan` payload into an `agent:tool-use` event with
+   * canonical `{ plan: [{ step, status }] }` input so the renderer's unified
+   * checklist reducer updates `conversationTasks` cleanly without tool chips.
+   * Returns `null` when `raw` does not contain a valid plan array.
+   */
+  private normalizeUpdatePlan(raw: unknown): StreamEvent[] | null {
+    const parsed =
+      typeof raw === 'string'
+        ? parseJsonLine<Record<string, unknown>>(raw.trim())
+        : raw && typeof raw === 'object' && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : undefined
+    const items = extractChecklistSnapshot(parsed)
+    if (items === null) return null
+
+    const plan = items.map((item) => ({
+      step: item.subject,
+      status: item.status,
+      ...(item.activeForm ? { activeForm: item.activeForm } : {})
+    }))
+    const explanation =
+      typeof parsed?.explanation === 'string' && parsed.explanation.trim()
+        ? parsed.explanation.trim()
+        : undefined
+    const fingerprint = JSON.stringify(plan)
+    if (fingerprint === this.lastPlanJson) return []
+    this.lastPlanJson = fingerprint
+
+    return [
+      this.makeEvent('agent:tool-use', 'Update plan', {
+        toolName: 'update_plan',
+        toolInput: {
+          plan,
+          ...(explanation ? { explanation } : {})
+        }
+      })
+    ]
   }
 
   /** Extract file paths from a Codex changes array, trying multiple property names. */

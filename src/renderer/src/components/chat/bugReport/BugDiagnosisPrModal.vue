@@ -12,7 +12,7 @@
           class="flex items-center justify-center gap-2 py-6 text-sm text-muted"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 animate-spin text-primary"
           />
           <span>Inspecting branch diff…</span>
@@ -22,13 +22,13 @@
           v-else-if="loadError"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           title="Couldn't load workspace diff"
           :description="loadError"
           :actions="[
             {
               label: 'Retry',
-              icon: 'i-lucide-refresh-cw',
+              icon: 'i-tabler-refresh',
               onClick: () => void loadDiff()
             }
           ]"
@@ -38,7 +38,7 @@
           <div class="flex flex-wrap items-center gap-1.5">
             <UBadge
               :label="diff.branch"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               color="neutral"
               variant="subtle"
               size="sm"
@@ -73,7 +73,7 @@
             v-if="!diff.clean"
             color="warning"
             variant="subtle"
-            icon="i-lucide-alert-triangle"
+            icon="i-tabler-alert-triangle"
             :title="`${diff.uncommittedCount} uncommitted ${diff.uncommittedCount === 1 ? 'change' : 'changes'} in workspace`"
             description="Ask the agent to commit or discard uncommitted files before pushing and opening a Draft PR."
           />
@@ -82,7 +82,7 @@
             v-else-if="diff.aheadCommits === 0"
             color="warning"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             title="No commits on this branch yet"
             description="Wait for the agent to finish implementing, verifying, and committing the fix."
           />
@@ -126,7 +126,7 @@
                 variant="ghost"
                 color="neutral"
                 size="xs"
-                :icon="showRawDiff ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :icon="showRawDiff ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
                 :label="diff.truncated ? 'Diff preview (truncated)' : 'Diff preview'"
                 @click="showRawDiff = !showRawDiff"
               />
@@ -175,7 +175,7 @@
           variant="ghost"
           color="neutral"
           size="sm"
-          icon="i-lucide-refresh-cw"
+          icon="i-tabler-refresh"
           label="Refresh Diff"
           :loading="loading"
           :disabled="submitting"
@@ -193,7 +193,7 @@
           <UButton
             color="primary"
             size="sm"
-            icon="i-lucide-git-pull-request-draft"
+            icon="i-tabler-git-pull-request-draft"
             :label="submitting ? 'Pushing & creating Draft PR…' : 'Push & Open Draft PR'"
             :loading="submitting"
             :disabled="!canSubmit"
@@ -306,12 +306,12 @@ async function pushAndOpenDraftPr(): Promise<void> {
     toast.add({
       title: 'Draft PR opened',
       description: `Pushed ${res.branch} to ${res.remote} and created a Draft PR.`,
-      icon: 'i-lucide-git-pull-request-draft',
+      icon: 'i-tabler-git-pull-request-draft',
       color: 'success',
       actions: [
         {
           label: 'Open PR',
-          icon: 'i-lucide-external-link',
+          icon: 'i-tabler-external-link',
           onClick: () => {
             void window.api.openExternal(res.prUrl)
           }
@@ -326,7 +326,7 @@ async function pushAndOpenDraftPr(): Promise<void> {
       actions: [
         {
           label: 'Retry',
-          icon: 'i-lucide-refresh-cw',
+          icon: 'i-tabler-refresh',
           onClick: () => void pushAndOpenDraftPr()
         }
       ]

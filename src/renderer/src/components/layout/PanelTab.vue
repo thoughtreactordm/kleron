@@ -70,7 +70,7 @@
           >
             <IconButton
               label="Close tab"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -207,11 +207,11 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
 
   const closeGroup: ContextMenuItem[] = []
   if (c.closable) {
-    closeGroup.push({ label: 'Close', icon: 'i-lucide-x', onSelect: close })
+    closeGroup.push({ label: 'Close', icon: 'i-tabler-x', onSelect: close })
   }
   closeGroup.push({
     label: 'Close Others',
-    icon: 'i-lucide-minus',
+    icon: 'i-tabler-minus',
     onSelect: async () => {
       const group = panelApi.group
       for (const p of [...group.panels]) {
@@ -227,12 +227,12 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Move Right',
-        icon: 'i-lucide-arrow-right',
+        icon: 'i-tabler-arrow-right',
         onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'right' })
       },
       {
         label: 'Move Below',
-        icon: 'i-lucide-arrow-down',
+        icon: 'i-tabler-arrow-down',
         onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'bottom' })
       }
     ])
@@ -247,14 +247,14 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
       groups.push([
         {
           label: isAutoHide ? 'Auto-hide (On)' : 'Auto-hide (Off)',
-          icon: isAutoHide ? 'i-lucide-eye-off' : 'i-lucide-eye',
+          icon: isAutoHide ? 'i-tabler-eye-off' : 'i-tabler-eye',
           onSelect: () => {
             if (edgePos) layout.toggleEdgeAutoHide(edgePos)
           }
         },
         {
           label: 'Unpin from Sidebar',
-          icon: 'i-lucide-pin-off',
+          icon: 'i-tabler-pin-off',
           onSelect: () => layout.unpinFromEdge(panelId.value)
         }
       ])
@@ -262,17 +262,17 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
       groups.push([
         {
           label: 'Pin Left',
-          icon: 'i-lucide-panel-left',
+          icon: 'i-tabler-layout-sidebar',
           onSelect: () => layout.pinToEdge(panelId.value, 'left')
         },
         {
           label: 'Pin Right',
-          icon: 'i-lucide-panel-right',
+          icon: 'i-tabler-layout-sidebar-right',
           onSelect: () => layout.pinToEdge(panelId.value, 'right')
         },
         {
           label: 'Pin Bottom',
-          icon: 'i-lucide-panel-bottom',
+          icon: 'i-tabler-layout-bottombar',
           onSelect: () => layout.pinToEdge(panelId.value, 'bottom')
         }
       ])
@@ -283,7 +283,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   groups.push([
     {
       label: isMaximized ? 'Restore' : 'Maximize',
-      icon: isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2',
+      icon: isMaximized ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize',
       onSelect: () => {
         if (isMaximized) api.exitMaximizedGroup()
         else {
@@ -298,7 +298,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Pop Out',
-        icon: 'i-lucide-external-link',
+        icon: 'i-tabler-external-link',
         onSelect: () => layout.popOutPanel(panelId.value)
       }
     ])

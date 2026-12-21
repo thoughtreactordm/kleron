@@ -7,7 +7,7 @@
   >
     <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
       <UIcon
-        name="i-lucide-circle-alert"
+        name="i-tabler-alert-circle"
         class="size-4 text-warning"
       />
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Needs you</h2>
@@ -24,7 +24,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           class="group w-full gap-2 px-1.5"
           :ui="{ trailingIcon: 'ms-auto group-data-[state=open]:rotate-180 transition-transform' }"
         >
@@ -86,7 +86,7 @@
             class="flex size-6 shrink-0 items-center justify-center rounded-md bg-elevated text-warning"
           >
             <UIcon
-              name="i-lucide-split"
+              name="i-tabler-layout-board-split"
               class="size-3.5"
             />
           </span>
@@ -128,7 +128,7 @@
             class="flex size-6 shrink-0 items-center justify-center rounded-md bg-elevated text-warning"
           >
             <UIcon
-              name="i-lucide-shield-question"
+              name="i-tabler-shield-question"
               class="size-3.5"
             />
           </span>
@@ -139,14 +139,14 @@
         </UButton>
         <div class="flex gap-1.5 ps-10 pb-1.5">
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow"
             size="xs"
             color="primary"
             variant="soft"
           />
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Deny"
             size="xs"
             color="neutral"
@@ -170,7 +170,7 @@ const groups = [
         label: 'Delete merged branch vivi/ws9-2-folder-scoops on origin',
         context: 'Kleron · weekly branch tidy · 1h',
         actions: [
-          { label: 'Delete', icon: 'i-lucide-trash-2', primary: true },
+          { label: 'Delete', icon: 'i-tabler-trash', primary: true },
           { label: 'Keep', ghost: true }
         ]
       },
@@ -180,8 +180,8 @@ const groups = [
         draft:
           "Widths now come from the panel's stored size, so a reload keeps them. Covered by the new layout test.",
         actions: [
-          { label: 'Send', icon: 'i-lucide-send', primary: true },
-          { label: 'Edit', icon: 'i-lucide-pencil' },
+          { label: 'Send', icon: 'i-tabler-send', primary: true },
+          { label: 'Edit', icon: 'i-tabler-pencil' },
           { label: 'Dismiss', ghost: true }
         ]
       }
@@ -194,7 +194,7 @@ const groups = [
         label: 'Accept 4 draft cards from spec-hub P4',
         context: 'Kleron · spec to cards · 20m',
         actions: [
-          { label: 'Review', icon: 'i-lucide-list-checks', primary: true },
+          { label: 'Review', icon: 'i-tabler-list-check', primary: true },
           { label: 'Dismiss', ghost: true }
         ]
       }

@@ -18,12 +18,22 @@
 import type MarkdownIt from 'markdown-it'
 import { WIKILINK_PATTERN } from '@shared/wiki'
 import type { WikiNodeKind } from '@shared/wiki'
+import type { OpenIntent } from './auxOpen'
 
 /** Styling state for a wikilink span at render time. */
 export type WikilinkStyle = WikiNodeKind | 'broken' | 'unknown'
 
 /** Synchronous render-time resolver: target → styling state. */
 export type WikilinkResolver = (target: string) => WikilinkStyle
+
+/** What `MarkdownViewer` reports with a wikilink click. */
+export interface WikilinkClickMeta {
+  heading?: string
+  /** Ctrl/Cmd held: open in a new tab. */
+  ctrlKey: boolean
+  /** Set for a middle-click (Q5): reuse a panel, or open a new one with Shift. */
+  aux?: OpenIntent
+}
 
 /** The markdown-it `env` shape this plugin reads. */
 export interface WikilinkEnv {

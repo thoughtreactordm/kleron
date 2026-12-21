@@ -6,7 +6,7 @@
     :content="{ align: 'end', onCloseAutoFocus: handleCloseAutoFocus }"
   >
     <UButton
-      icon="i-lucide-ellipsis-vertical"
+      icon="i-tabler-dots-vertical"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -87,12 +87,12 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   const first: DropdownMenuItem[] = [
     {
       label: 'Open chat',
-      icon: 'i-lucide-message-square',
+      icon: 'i-tabler-message',
       onSelect: () => void openChat()
     },
     {
       label: 'Rename',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       onSelect: () => {
         suppressCloseAutoFocus = true
         emit('rename')
@@ -103,7 +103,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (showBackgroundTasks.value && (hasWork.value || !isLoaded.value)) {
     first.push({
       label: expanded.value ? 'Collapse subagents' : 'Expand subagents',
-      icon: expanded.value ? 'i-lucide-chevrons-down-up' : 'i-lucide-chevrons-up-down',
+      icon: expanded.value ? 'i-tabler-caret-up-down' : 'i-tabler-caret-up-down',
       onSelect: () => (expanded.value = !expanded.value)
     })
   }
@@ -112,13 +112,13 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     .filter((g) => g.id !== currentGroupId.value)
     .map((g) => ({
       label: g.iconKind === 'emoji' ? `${g.iconValue} ${g.name}` : g.name,
-      icon: g.iconKind === 'lucide' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
+      icon: g.iconKind === 'tabler' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
       onSelect: () => void moveToGroup(g.id)
     }))
   if (currentGroupId.value !== null) {
     moveTargets.push({
       label: 'Ungrouped',
-      icon: 'i-lucide-folder-minus',
+      icon: 'i-tabler-folder-minus',
       onSelect: () => void moveToGroup(null)
     })
   }
@@ -126,7 +126,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Move to group',
-        icon: 'i-lucide-folder-input',
+        icon: 'i-tabler-folder-up',
         children: moveTargets
       }
     ])
@@ -137,19 +137,19 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Preview worktree',
-        icon: 'i-lucide-play',
+        icon: 'i-tabler-player-play',
         disabled,
         onSelect: () => void worktreeActions.previewWorktree(wt)
       },
       {
         label: 'Merge worktree',
-        icon: 'i-lucide-git-merge',
+        icon: 'i-tabler-git-merge',
         disabled,
         onSelect: () => void worktreeActions.mergeWorktree(wt)
       },
       {
         label: 'Discard worktree…',
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'error',
         disabled,
         onSelect: () => worktreeActions.openDiscardDialog(wt)
@@ -163,7 +163,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       {
         label: 'Remove from Agents',
         description: 'The chat is kept',
-        icon: 'i-lucide-list-x',
+        icon: 'i-tabler-playlist-x',
         onSelect: () => agentRunsStore.deleteConversationRuns(props.group.conversationId)
       }
     ])

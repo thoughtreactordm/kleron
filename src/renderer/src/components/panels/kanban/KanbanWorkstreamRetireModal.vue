@@ -97,7 +97,7 @@
         <UAlert
           color="neutral"
           variant="subtle"
-          icon="i-lucide-archive"
+          icon="i-tabler-archive"
           title="Files stay recoverable in .arch/"
           description="Archived files remain on disk and in git under .arch/, hidden from boards, search, and agents. This tag won't be reused."
         />
@@ -114,7 +114,7 @@
         />
         <UButton
           color="primary"
-          icon="i-lucide-archive"
+          icon="i-tabler-archive"
           label="Retire"
           :disabled="!canSubmit"
           :loading="retiring"
@@ -278,7 +278,7 @@ async function confirmRetire(): Promise<void> {
     toast.add({
       title: `Retired ${ws.tag}`,
       description: parts.length > 0 ? parts.join(' · ') : ws.name,
-      icon: 'i-lucide-archive',
+      icon: 'i-tabler-archive',
       color: 'success'
     })
     emit('retired', ws.tag)

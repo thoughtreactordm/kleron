@@ -213,7 +213,7 @@ export async function transfer(
       actions: [
         {
           label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           onClick: () => void transfer(op, sources, targetDir, options)
         }
       ]
@@ -254,7 +254,7 @@ export async function transfer(
       done.length === 1 ? `${verb} ${basename(done[0].to)}` : `${verb} ${done.length} items`
     useToast().add({
       title,
-      icon: moving ? 'i-lucide-folder-input' : 'i-lucide-copy',
+      icon: moving ? 'i-tabler-folder-up' : 'i-tabler-copy',
       color: 'success',
       actions: moving
         ? [
@@ -331,7 +331,7 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
       actions: [
         {
           label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           onClick: () => void stagedDelete(paths, undoSeconds)
         }
       ]
@@ -351,7 +351,7 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
     const token = ++generation
     const entry = toast.add({
       title: `Deleted ${label}`,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral',
       duration: undoSeconds * 1000,
       actions: [
@@ -438,7 +438,7 @@ export async function copyPaths(paths: string[], relative: boolean): Promise<voi
   }
   useToast().add({
     title: paths.length === 1 ? 'Copied path' : `Copied ${paths.length} paths`,
-    icon: 'i-lucide-check',
+    icon: 'i-tabler-check',
     color: 'success',
     duration: 1500
   })

@@ -11,7 +11,7 @@
       :content="{ side: 'left' }"
     >
       <UButton
-        icon="i-lucide-paw-print"
+        icon="i-tabler-paw"
         aria-label="Show Familiars"
         color="neutral"
         variant="ghost"
@@ -26,7 +26,7 @@
       :content="{ side: 'left' }"
     >
       <UButton
-        icon="i-lucide-circle-alert"
+        icon="i-tabler-alert-circle"
         :aria-label="`Needs you: ${needsYou}`"
         color="warning"
         variant="ghost"

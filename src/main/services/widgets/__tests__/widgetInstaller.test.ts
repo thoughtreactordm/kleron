@@ -108,7 +108,7 @@ function validManifest(
     name: `Widget ${id}`,
     author: 'Test Author',
     type: 'rich',
-    icon: 'i-lucide-box',
+    icon: 'i-tabler-box',
     surfaces: ['panel'],
     panel: { title: `Widget ${id}` },
     trigger: {},

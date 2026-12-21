@@ -55,7 +55,7 @@
               :content="{ align: 'end', onCloseAutoFocus: onMenuCloseAutoFocus }"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -71,7 +71,7 @@
       <template #empty>
         <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
           <UIcon
-            name="i-lucide-search-x"
+            name="i-tabler-search-off"
             class="size-5"
           />
           <span class="text-sm">Nothing matches</span>
@@ -334,7 +334,7 @@ const folderItems = computed<SwitcherItem[]>(() => {
       id: `folder:${folder.id}`,
       label: folder.name,
       suffix: git?.branch ?? undefined,
-      icon: active ? 'i-lucide-check' : 'i-lucide-folder',
+      icon: active ? 'i-tabler-check' : 'i-tabler-folder',
       ui: active ? PRIMARY_ICON : undefined,
       disabled: !folder.available,
       dirty: git?.dirty,
@@ -350,7 +350,7 @@ function renameFolder(folder: WorkspaceFolder): void {
     {
       verb: 'Rename to',
       placeholder: 'Folder name…',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       confirm: async (name) => {
         if (name !== folder.name) await workspaceStore.renameFolder(folder.id, name)
         return true
@@ -374,7 +374,7 @@ function setPmRoot(folder: WorkspaceFolder): Promise<void> {
       title: `${folder.name} is now the PM root`,
       description: 'Board, wiki and chat re-pointed to this folder.',
       color: 'success',
-      icon: 'i-lucide-folder-git-2'
+      icon: 'i-tabler-folder-root'
     })
   })
 }
@@ -388,7 +388,7 @@ function removeFolder(folder: WorkspaceFolder): Promise<void> {
           title: 'Cannot remove the PM root',
           description: 'Set another folder as the PM root first.',
           color: 'warning',
-          icon: 'i-lucide-shield-alert'
+          icon: 'i-tabler-shield-exclamation'
         })
       } else {
         notifyError({
@@ -404,10 +404,10 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
   const isPmRoot = folder.id === workspaceStore.pmRootId
   return [
     [
-      { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => renameFolder(folder) },
+      { label: 'Rename', icon: 'i-tabler-pencil', onSelect: () => renameFolder(folder) },
       {
         label: 'Set as PM Root',
-        icon: 'i-lucide-folder-git-2',
+        icon: 'i-tabler-folder-root',
         // Never re-point the PM root at a folder another window holds — main
         // would stand up the board/wiki/chat watchers on a contested root.
         disabled: isPmRoot || !folder.available,
@@ -419,7 +419,7 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
           [
             {
               label: 'Remove from Workspace',
-              icon: 'i-lucide-trash-2',
+              icon: 'i-tabler-trash',
               color: 'error' as const,
               disabled: isPmRoot,
               onSelect: () => void removeFolder(folder)
@@ -448,7 +448,7 @@ function addFolder(): Promise<void> {
           ADD_REJECTIONS[result.reason] ??
           'Could not add that folder to the workspace. Try another folder.',
         color: 'warning',
-        icon: 'i-lucide-folder-x'
+        icon: 'i-tabler-folder-x'
       })
       return
     }
@@ -479,7 +479,7 @@ const branchItems = computed<SwitcherItem[]>(() => {
     return {
       id: `branch:${name}`,
       label: name,
-      icon: name === current ? 'i-lucide-check' : 'i-lucide-git-branch',
+      icon: name === current ? 'i-tabler-check' : 'i-tabler-git-branch',
       ui: name === current ? PRIMARY_ICON : undefined,
       onSelect: () => void selectBranch(name)
     }
@@ -496,7 +496,7 @@ function heldBranchItem(name: string, path: string): SwitcherItem {
   return {
     id: `branch:${name}`,
     label: name,
-    icon: 'i-lucide-git-fork',
+    icon: 'i-tabler-git-fork',
     description: canOpen ? `Open its worktree at ${path}` : `Checked out in worktree at ${path}`,
     badges: ['In worktree'],
     keywords: path,
@@ -520,7 +520,7 @@ const createFromSearch = computed<SwitcherItem[]>(() => {
     {
       id: 'branch:create',
       label: `Create branch “${name}”`,
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       description: problem ?? undefined,
       disabled: !!problem,
       ui: problem ? { itemDescription: 'text-error' } : undefined,
@@ -616,7 +616,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
     return {
       id: `worktree:${wt.id}`,
       label: wt.branch,
-      icon: 'i-lucide-git-fork',
+      icon: 'i-tabler-git-fork',
       ui: active ? PRIMARY_ICON : undefined,
       badges: card ? [card] : [],
       keywords: card,
@@ -639,7 +639,7 @@ function selectWorktree(wt: Pick<WorktreeInfo, 'path' | 'branch'>): Promise<void
         title: 'Cannot switch',
         description: 'That worktree does not belong to any folder in this workspace.',
         color: 'warning',
-        icon: 'i-lucide-folder-x'
+        icon: 'i-tabler-folder-x'
       })
       return
     }
@@ -702,7 +702,7 @@ const recentWorkspaceItems = computed<SwitcherItem[]>(() =>
         id: `recent-workspace:${w.path}`,
         label: w.name,
         description: shortenPath(w.path),
-        icon: 'i-lucide-columns-2',
+        icon: 'i-tabler-columns-2',
         ui: PRIMARY_ICON,
         onSelect: () => void openRecentWorkspace(w)
       }))
@@ -715,7 +715,7 @@ const recentProjectItems = computed<SwitcherItem[]>(() =>
         id: `recent:${r.path}`,
         label: r.name,
         description: shortenPath(r.path),
-        icon: 'i-lucide-history',
+        icon: 'i-tabler-history',
         onSelect: () => void openRecentProject(r)
       }))
     : []
@@ -729,12 +729,12 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:create-branch',
       label: 'Create branch…',
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       onSelect: () =>
         startPrompt({
           verb: 'Create branch',
           placeholder: 'New branch name…',
-          icon: 'i-lucide-git-branch-plus',
+          icon: 'i-tabler-git-branch',
           validate: validateBranchName,
           confirm: createBranch
         })
@@ -744,13 +744,13 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:rename-workspace',
       label: 'Rename workspace…',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       onSelect: () =>
         startPrompt(
           {
             verb: 'Rename to',
             placeholder: 'Workspace name…',
-            icon: 'i-lucide-pencil',
+            icon: 'i-tabler-pencil',
             confirm: async (name) => {
               if (name !== workspaceStore.workspace?.name) {
                 await workspaceStore.renameWorkspace(name)
@@ -766,7 +766,7 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:add-folder',
       label: 'Add folder to workspace…',
-      icon: 'i-lucide-folder-plus',
+      icon: 'i-tabler-folder-plus',
       onSelect: () => void addFolder()
     })
   }

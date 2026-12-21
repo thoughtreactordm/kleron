@@ -11,7 +11,7 @@
       <UFieldGroup size="xs">
         <UButton
           label="New"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           color="neutral"
           variant="subtle"
           @click="openFolder"
@@ -22,7 +22,7 @@
           size="sm"
         >
           <UButton
-            icon="i-lucide-chevron-down"
+            icon="i-tabler-chevron-down"
             aria-label="More ways to add a space"
             color="neutral"
             variant="subtle"
@@ -40,7 +40,7 @@
            and a click goes to it. -->
       <section
         v-if="active.length"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
       >
         <p class="type-section-label text-muted">Active</p>
         <UContextMenu
@@ -63,20 +63,17 @@
             >
               <template #default="{ triggerRef, tabClass, open: peeking }">
                 <!-- A div while renaming: an input can't sit inside a button.
-                     While its peek is open the card is a tab, whose ring
-                     stands in for its border. -->
+                     Uses an outer ring in both resting and peeking states so the card's
+                     top edge and inset Sheen rim stay pixel-aligned with the tab bridge
+                     and popover sheet. -->
                 <UButton
                   :ref="triggerRef"
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
                   :class="[
-                    peeking
-                      ? 'border-transparent'
-                      : row.space.attention.length
-                        ? 'border-warning/40'
-                        : 'border-default',
+                    peeking ? '' : row.space.attention.length ? 'ring-warning/40' : 'ring-default',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"
@@ -119,7 +116,7 @@
                     </span>
                     <UIcon
                       v-if="row.entry.pinned"
-                      name="i-lucide-pin"
+                      name="i-tabler-pin"
                       class="size-3.5 shrink-0 text-muted"
                       aria-label="Pinned"
                     />
@@ -138,7 +135,7 @@
                     <span class="shrink-0">{{ row.space.location }}</span>
                     <template v-if="row.space.branch">
                       <UIcon
-                        name="i-lucide-git-branch"
+                        name="i-tabler-git-branch"
                         class="ms-1 size-3.5 shrink-0"
                       />
                       <span class="truncate font-mono">{{ row.space.branch }}</span>
@@ -149,7 +146,7 @@
                     >
                       <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
                         <UIcon
-                          name="i-lucide-paw-print"
+                          name="i-tabler-paw"
                           class="size-3.5"
                         />
                         <span>{{ FAMILIARS_SKIP[row.space.familiarsSkip].label }}</span>
@@ -163,7 +160,7 @@
                   >
                     <UIcon
                       v-if="row.space.attention.length"
-                      name="i-lucide-circle-alert"
+                      name="i-tabler-alert-circle"
                       class="size-3.5 shrink-0"
                     />
                     <span class="truncate">{{ activity(row.space) }}</span>
@@ -177,7 +174,7 @@
               size="sm"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 :aria-label="`Actions for ${row.entry.name}`"
                 color="neutral"
                 variant="ghost"
@@ -244,7 +241,7 @@
           v-if="inactive.length"
           v-model="filter"
           aria-label="Filter spaces"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Filter"
           size="xs"
           variant="soft"
@@ -278,7 +275,7 @@
           </p>
           <UEmpty
             v-if="!inactive.length"
-            icon="i-lucide-folder-open"
+            icon="i-tabler-folder-open"
             :title="rows.length ? 'No other spaces' : 'No spaces yet'"
             :description="
               rows.length
@@ -297,8 +294,12 @@
          unfolding mustn't take your Familiars away. -->
     <FamiliarTiles
       horizontal
-      class="mx-2 border-t border-default pt-3"
+      class="mx-2"
     >
+      <div
+        class="fx-divider-h mb-1.5 border-t border-default"
+        aria-hidden="true"
+      />
       <p class="type-section-label text-muted">Familiars</p>
     </FamiliarTiles>
   </nav>
@@ -410,13 +411,13 @@ async function openFolder(): Promise<void> {
 }
 
 const newItems = computed<DropdownMenuItem[]>(() => [
-  { label: 'New project', icon: 'i-lucide-folder-plus', onSelect: () => void openFolder() },
-  { label: 'Open folder…', icon: 'i-lucide-folder-open', onSelect: () => void openFolder() },
+  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => void openFolder() },
+  { label: 'Open folder…', icon: 'i-tabler-folder-open', onSelect: () => void openFolder() },
   ...(workspacesEnabled()
     ? [
         {
           label: 'Open workspace…',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           onSelect: () => void openWorkspaceFromDialog()
         }
       ]
@@ -426,7 +427,7 @@ const newItems = computed<DropdownMenuItem[]>(() => [
 const emptyActions = computed<ButtonProps[]>(() => [
   {
     label: 'Open folder',
-    icon: 'i-lucide-folder-open',
+    icon: 'i-tabler-folder-open',
     size: 'xs',
     color: 'neutral',
     variant: 'subtle',
@@ -436,7 +437,7 @@ const emptyActions = computed<ButtonProps[]>(() => [
     ? [
         {
           label: 'Open workspace',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           size: 'xs' as const,
           color: 'neutral' as const,
           variant: 'ghost' as const,
@@ -534,9 +535,9 @@ function dotClass(space: StripSpace): string {
 }
 
 function locationIcon(location: string): string {
-  if (location.startsWith('SSH')) return 'i-lucide-server'
-  if (location === 'Devcontainer') return 'i-lucide-container'
-  return 'i-lucide-laptop'
+  if (location.startsWith('SSH')) return 'i-tabler-server'
+  if (location === 'Devcontainer') return 'i-tabler-container'
+  return 'i-tabler-device-laptop'
 }
 
 function activity(space: StripSpace): string {

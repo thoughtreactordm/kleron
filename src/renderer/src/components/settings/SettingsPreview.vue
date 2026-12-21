@@ -7,11 +7,9 @@
         :label="label('preview.defaultCwd')"
         :description="desc('preview.defaultCwd')"
       >
-        <USelect
-          v-model="previewDefaultCwd"
+        <SettingControl
+          setting-key="preview.defaultCwd"
           :items="WORKING_DIR_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -28,15 +26,25 @@
         :label="label('preview.defaultZoom')"
         :description="desc('preview.defaultZoom')"
       >
-        <USelect
+        <SettingControl
           v-model="previewDefaultZoom"
+          setting-key="preview.defaultZoom"
           :items="ZOOM_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
-      <div v-show="anyVis('preview.captureScreenshots', 'insights.defaultTab')">
+      <div
+        v-show="
+          anyVis(
+            'preview.captureScreenshots',
+            'insights.defaultTab',
+            'browser.insightsDefaultDock',
+            'browser.maxWarmTabs',
+            'browser.microRecordingFps',
+            'browser.microRecordingMaxSeconds'
+          )
+        "
+      >
         <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
           <UFormField
@@ -51,12 +59,44 @@
             :label="label('insights.defaultTab')"
             :description="desc('insights.defaultTab')"
           >
-            <USelect
-              v-model="insightsDefaultTab"
+            <SettingControl
+              setting-key="insights.defaultTab"
               :items="INSIGHTS_TAB_ITEMS"
-              value-key="value"
-              class="w-48"
             />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.insightsDefaultDock')"
+            :label="label('browser.insightsDefaultDock')"
+            :description="desc('browser.insightsDefaultDock')"
+          >
+            <SettingControl
+              setting-key="browser.insightsDefaultDock"
+              :items="INSIGHTS_DOCK_ITEMS"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.maxWarmTabs')"
+            :label="label('browser.maxWarmTabs')"
+            :description="desc('browser.maxWarmTabs')"
+          >
+            <SettingControl setting-key="browser.maxWarmTabs" />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.microRecordingFps')"
+            :label="label('browser.microRecordingFps')"
+            :description="desc('browser.microRecordingFps')"
+          >
+            <SettingControl
+              setting-key="browser.microRecordingFps"
+              :items="MICRO_RECORDING_FPS_ITEMS"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.microRecordingMaxSeconds')"
+            :label="label('browser.microRecordingMaxSeconds')"
+            :description="desc('browser.microRecordingMaxSeconds')"
+          >
+            <SettingControl setting-key="browser.microRecordingMaxSeconds" />
           </UFormField>
         </div>
       </div>
@@ -65,14 +105,14 @@
         v-show="vis('preview.buildConfigs')"
         ref="listRef"
         title="Build configs"
-        description="Saved for this project only. The star marks the one Preview runs."
+        description="Saved for this project only. The star marks the one Browser runs."
         :groups="groups"
         :columns="columns"
         :expandable="() => true"
         :search-text="(c) => `${c.name} ${c.command}`"
         :loading="store.loading"
         :empty="{
-          icon: 'i-lucide-folder-open',
+          icon: 'i-tabler-folder-open',
           title: 'Open a project',
           description: 'Build configs are saved per project. Open one to add and edit them.'
         }"
@@ -81,7 +121,7 @@
           <UBadge
             v-if="store.hasProject && folderName"
             :label="folderName"
-            icon="i-lucide-folder"
+            icon="i-tabler-folder"
             variant="subtle"
             color="neutral"
             size="sm"
@@ -89,7 +129,7 @@
           />
           <UButton
             v-if="store.hasProject"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             label="Add config"
             variant="ghost"
             color="neutral"
@@ -99,9 +139,9 @@
         </template>
 
         <template #active-cell="{ row }">
-          <UTooltip :text="isActive(row.original) ? 'Preview runs this config' : 'Run this one'">
+          <UTooltip :text="isActive(row.original) ? 'Browser runs this config' : 'Run this one'">
             <UButton
-              icon="i-lucide-star"
+              icon="i-tabler-star"
               size="xs"
               variant="ghost"
               :color="isActive(row.original) ? 'primary' : 'neutral'"
@@ -123,7 +163,7 @@
               :text="nameError(row.original)!"
             >
               <UIcon
-                name="i-lucide-triangle-alert"
+                name="i-tabler-alert-triangle"
                 class="size-3.5 shrink-0 text-warning"
               />
             </UTooltip>
@@ -212,7 +252,7 @@
             <div class="flex justify-end gap-2 px-4 pt-2">
               <UButton
                 label="Duplicate"
-                icon="i-lucide-copy"
+                icon="i-tabler-copy"
                 variant="outline"
                 color="neutral"
                 size="sm"
@@ -224,7 +264,7 @@
               >
                 <UButton
                   label="Delete"
-                  icon="i-lucide-trash-2"
+                  icon="i-tabler-trash"
                   variant="ghost"
                   color="error"
                   size="sm"
@@ -251,6 +291,7 @@ import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import PreviewEnvEditor from './PreviewEnvEditor.vue'
 
@@ -269,7 +310,6 @@ const WORKING_DIR_ITEMS = [
   { label: 'PM root', value: 'pmRoot' }
 ]
 
-const previewDefaultCwd = settingModel('preview.defaultCwd')
 const previewAutoStart = settingModel('preview.autoStartOnProjectOpen')
 const previewCaptureScreenshots = settingModel('preview.captureScreenshots')
 
@@ -280,16 +320,25 @@ const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
 
 const previewDefaultZoom = computed({
   get: () => settingsStore.get('preview.defaultZoom') as number,
-  set: (v: number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(v))
+  set: (v: string | number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(Number(v)))
 })
 
 const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
   { label: 'Console', value: 'console' },
   { label: 'Network', value: 'network' },
-  { label: 'Storage', value: 'storage' }
+  { label: 'Storage', value: 'storage' },
+  { label: 'Accessibility', value: 'a11y' }
 ]
 
-const insightsDefaultTab = settingModel('insights.defaultTab')
+const INSIGHTS_DOCK_ITEMS: Array<{ label: string; value: 'bottom' | 'right' }> = [
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Right', value: 'right' }
+]
+
+const MICRO_RECORDING_FPS_ITEMS: Array<{ label: string; value: 10 | 15 }> = [
+  { label: '10 Hz', value: 10 },
+  { label: '15 Hz', value: 15 }
+]
 
 // ── Build configs (PV2–PV7) ───────────────────────────────────────────────
 
@@ -341,7 +390,7 @@ async function deleteConfig(id: string): Promise<void> {
   if (!removed) return
   toast.add({
     title: `Deleted ${removed.config.name || 'config'}`,
-    icon: 'i-lucide-trash-2',
+    icon: 'i-tabler-trash',
     color: 'neutral',
     actions: [
       {

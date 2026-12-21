@@ -256,7 +256,7 @@ export function useGitActions(): UseGitActions {
           notifyError({
             title: `Couldn't queue ${entry.path} for review`,
             error: err,
-            icon: 'i-lucide-file-x'
+            icon: 'i-tabler-file-x'
           })
         }
       }
@@ -298,7 +298,7 @@ export function useGitActions(): UseGitActions {
       notifyError({
         title: `Couldn't open the diff for ${relativePath}`,
         error: err,
-        icon: 'i-lucide-file-x'
+        icon: 'i-tabler-file-x'
       })
       return
     }

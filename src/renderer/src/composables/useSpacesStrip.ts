@@ -74,11 +74,11 @@ export interface SpaceAttention {
 /** Each attention kind's icon, wherever an item is listed. */
 export function attentionIcon(kind: SpaceAttention['kind']): string {
   return {
-    permission: 'i-lucide-shield-question',
-    ask_user: 'i-lucide-message-circle-question',
-    approval: 'i-lucide-stamp',
-    squad: 'i-lucide-paw-print',
-    unreachable: 'i-lucide-unplug'
+    permission: 'i-tabler-shield-question',
+    ask_user: 'i-tabler-message-circle-question',
+    approval: 'i-tabler-email-stamp',
+    squad: 'i-tabler-paw',
+    unreachable: 'i-tabler-plug-off'
   }[kind]
 }
 
@@ -151,10 +151,16 @@ export function svgMask(icon: string | undefined): string | null {
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
     const svg = doc.documentElement
     if (svg.nodeName === 'svg') {
-      const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
-      const plate = firstShape(svg)
-      const shapes = svg.querySelectorAll(SHAPES).length
-      if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      const explicitPlates = svg.querySelectorAll('[data-icon-plate]')
+      if (explicitPlates.length > 0) {
+        for (const el of explicitPlates) el.remove()
+        for (const el of svg.querySelectorAll('[filter]')) el.removeAttribute('filter')
+      } else {
+        const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
+        const plate = firstShape(svg)
+        const shapes = svg.querySelectorAll(SHAPES).length
+        if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      }
       mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}")`
     }
   } catch {
@@ -294,7 +300,7 @@ async function loadRegistry(): Promise<void> {
     notifyError({
       title: "Couldn't load your spaces",
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: loadRegistry }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: loadRegistry }]
     })
   }
 }
@@ -429,7 +435,7 @@ async function change(title: string, run: () => Promise<unknown>): Promise<void>
     notifyError({
       title,
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => change(title, run) }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => change(title, run) }]
     })
   }
 }
@@ -757,7 +763,7 @@ export function useSpacesStrip(): SpacesStripApi {
       notifyError({
         title: how === 'suspend' ? "Couldn't suspend the space" : "Couldn't close the space",
         error: err,
-        actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => end(how, id) }]
+        actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => end(how, id) }]
       })
     }
   }

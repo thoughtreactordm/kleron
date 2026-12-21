@@ -98,6 +98,12 @@ export interface AcpToolCall {
    */
   background?: boolean
   /**
+   * Set by the dialect for a question the agent ends its turn on and answers
+   * from the user's next prompt (agy's native `ask_question`). Turn-end
+   * settling leaves it open; that prompt completes it.
+   */
+  awaitsUserTurn?: boolean
+  /**
    * Dialect-stamped live-task identity for a background-marked call
    * (WS31-11): when the dialect's `patchToolCall` recognizes out-of-band
    * work it sets these, and the shared layer emits the `agent:task-*`
@@ -249,6 +255,8 @@ export function settleAcpTurn(state: AcpEventState, ctx: AcpEventContext): AcpEv
   const out: AcpEvent[] = []
   for (const call of [...state.tools.values()]) {
     if (isLiveBackgroundCall(call)) continue
+    // A question the turn ended on: the user's next prompt answers and completes it.
+    if (call.awaitsUserTurn && call.announced && !call.settled) continue
     state.tools.delete(call.callId)
     if (!call.announced || call.settled) continue
     const content = `${ctx.dialect.agentName} ended the turn before this tool call finished.`

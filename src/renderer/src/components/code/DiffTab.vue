@@ -4,7 +4,7 @@
       <div class="flex min-w-0 flex-1 items-center gap-1">
         <IconButton
           :label="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
-          :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
+          :icon="tab.sideBySide ? 'i-tabler-columns-2' : 'i-tabler-align-left'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -15,7 +15,7 @@
 
         <IconButton
           label="Previous change (Shift+F7)"
-          icon="i-lucide-chevron-up"
+          icon="i-tabler-chevron-up"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -24,7 +24,7 @@
         />
         <IconButton
           label="Next change (F7)"
-          icon="i-lucide-chevron-down"
+          icon="i-tabler-chevron-down"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -37,7 +37,7 @@
 
           <IconButton
             label="Accept this change — keep the modified side"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             size="xs"
             variant="ghost"
             color="success"
@@ -46,7 +46,7 @@
           />
           <IconButton
             label="Revert this change — restore the original"
-            icon="i-lucide-undo-2"
+            icon="i-tabler-arrow-back-up"
             size="xs"
             variant="ghost"
             color="error"
@@ -57,7 +57,7 @@
           <UDropdownMenu :items="bulkItems">
             <IconButton
               label="Accept or revert all changes"
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -73,7 +73,7 @@
           >
             <span class="flex items-center gap-1 text-warning">
               <UIcon
-                name="i-lucide-file-pen"
+                name="i-tabler-file-pencil"
                 class="size-3"
               />
               Unsaved buffer
@@ -87,7 +87,7 @@
             size="xs"
             variant="soft"
             color="primary"
-            icon="i-lucide-save"
+            icon="i-tabler-device-floppy"
             :loading="applying"
             @click="applyToFile"
           >
@@ -190,7 +190,7 @@ function renderMergeControl(
     as: 'span',
     role: 'button',
     label: accept ? 'Accept' : 'Revert',
-    icon: accept ? 'i-lucide-check' : 'i-lucide-undo-2',
+    icon: accept ? 'i-tabler-check' : 'i-tabler-arrow-back-up',
     title: accept ? 'Keep the modified side' : 'Restore the original',
     size: 'xs',
     variant: 'subtle',
@@ -239,12 +239,12 @@ const bulkItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Accept all changes',
-      icon: 'i-lucide-check-check',
+      icon: 'i-tabler-checks',
       onSelect: () => void acceptAll()
     },
     {
       label: 'Revert all changes',
-      icon: 'i-lucide-rotate-ccw',
+      icon: 'i-tabler-rotate',
       onSelect: () => void revertAll()
     }
   ]
@@ -337,7 +337,7 @@ async function applyToFile(): Promise<void> {
         title: 'Applied to file',
         description: props.tab.title,
         color: 'success',
-        icon: 'i-lucide-check'
+        icon: 'i-tabler-check'
       })
       return
     }
@@ -360,21 +360,21 @@ async function applyToFile(): Promise<void> {
         title: 'Applied — but an open editor is out of sync',
         description: `${conflicted[0].title} has unsaved changes, so it was left alone. Saving it will overwrite what you just applied.`,
         color: 'warning',
-        icon: 'i-lucide-triangle-alert'
+        icon: 'i-tabler-alert-triangle'
       })
     } else {
       toast.add({
         title: staged ? 'Applied and staged' : 'Applied to file',
         description: props.tab.title,
         color: 'success',
-        icon: 'i-lucide-check'
+        icon: 'i-tabler-check'
       })
     }
   } catch (err) {
     notifyError({
       title: `Couldn't apply changes to ${props.tab.title}`,
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: applyToFile }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: applyToFile }]
     })
   } finally {
     applying.value = false

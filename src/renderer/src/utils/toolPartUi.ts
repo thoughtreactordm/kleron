@@ -3,6 +3,7 @@
  */
 
 import type { TailwindPaletteColor } from '@shared/uiColors'
+import { stripToolNamespace } from '@shared/chat/checklist'
 
 /** What kind of action a tool call performs — drives card hue across all brands. */
 export type ToolCategory = 'read' | 'write' | 'exec' | 'search' | 'web' | 'plan' | 'agent' | 'other'
@@ -68,15 +69,23 @@ const WEB_TOOLS = new Set([
   'search_web',
   'read_url_content'
 ])
-const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'todo_list', 'ExitPlanMode'])
+const PLAN_TOOLS = new Set([
+  'TodoWrite',
+  'update_steps',
+  'update_plan',
+  'TaskCreate',
+  'TaskUpdate',
+  'todo_list',
+  'ExitPlanMode'
+])
 const AGENT_TOOLS = new Set(['Agent', 'Task', 'invoke_subagent', 'subagent'])
 
 /**
- * Strip MCP namespacing (`mcp__<server>__`) so Kleron tools match whether a
- * brand reports them namespaced (Claude) or bare (Codex, Antigravity, Kiro).
+ * Strip MCP namespacing (`mcp__<server>__` or `<server>:`) so Kleron tools match
+ * whether a brand reports them namespaced (Claude, Codex) or bare (Antigravity, Kiro).
  */
 function baseToolName(toolName: string): string {
-  return toolName.replace(/^mcp__.+?__/, '')
+  return stripToolNamespace(toolName)
 }
 
 /** The Kleron MCP op (`kanban_move_card`, …) or null for non-Kleron tools. */
@@ -90,6 +99,7 @@ export function toolCategory(toolName: string): ToolCategory {
   if (op !== null) {
     if (op.startsWith('delegate')) return 'agent'
     if (op.endsWith('_search')) return 'search'
+    if (op === 'chat_peek') return 'read'
     if (op.startsWith('preview_') || op.endsWith('_artifact')) return 'web'
     return 'plan'
   }
@@ -111,29 +121,30 @@ export function toolHue(toolName: string): string {
 }
 
 const CATEGORY_ICON: Record<ToolCategory, string> = {
-  read: 'i-lucide-file-text',
-  write: 'i-lucide-file-pen',
-  exec: 'i-lucide-terminal',
-  search: 'i-lucide-search',
-  web: 'i-lucide-globe',
-  plan: 'i-lucide-list-checks',
-  agent: 'i-lucide-bot',
-  other: 'i-lucide-wrench'
+  read: 'i-tabler-file-text',
+  write: 'i-tabler-file-pencil',
+  exec: 'i-tabler-terminal-2',
+  search: 'i-tabler-search',
+  web: 'i-tabler-world',
+  plan: 'i-tabler-list-check',
+  agent: 'i-tabler-robot',
+  other: 'i-tabler-tool'
 }
 
 export function toolIcon(toolName: string): string {
   const op = kleronOp(toolName)
   if (op !== null) {
-    if (op.startsWith('kanban_') || op === 'open_card') return 'i-lucide-columns-3'
-    if (op === 'wiki_search') return 'i-lucide-search'
-    if (op.startsWith('wiki_') || op === 'open_doc') return 'i-lucide-book-open'
-    if (op.startsWith('task_')) return 'i-lucide-circle-dot'
-    if (op.startsWith('workstream_')) return 'i-lucide-git-branch'
-    if (op === 'report_progress') return 'i-lucide-megaphone'
-    if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-lucide-cat'
-    if (op === 'space_dispatch') return 'i-lucide-send'
+    if (op.startsWith('kanban_') || op === 'open_card') return 'i-tabler-columns-3'
+    if (op === 'wiki_search') return 'i-tabler-search'
+    if (op === 'chat_peek') return 'i-tabler-eye'
+    if (op.startsWith('wiki_') || op === 'open_doc') return 'i-tabler-book'
+    if (op.startsWith('task_')) return 'i-tabler-circle-dot'
+    if (op.startsWith('workstream_')) return 'i-tabler-git-branch'
+    if (op === 'report_progress') return 'i-tabler-speakerphone'
+    if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-tabler-cat'
+    if (op === 'space_dispatch') return 'i-tabler-send'
     if (op === 'squad_file_card' || op === 'squad_message' || op === 'squad_start_job') {
-      return 'i-lucide-paw-print'
+      return 'i-tabler-paw'
     }
   }
   return CATEGORY_ICON[toolCategory(toolName)]

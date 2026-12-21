@@ -23,7 +23,7 @@
             variant="link"
             color="primary"
             size="xs"
-            trailing-icon="i-lucide-external-link"
+            trailing-icon="i-tabler-external-link"
             :label="snapshot.ticketKey"
             class="px-0 font-mono font-medium"
             @click="void openExternal(snapshot.url)"
@@ -37,7 +37,7 @@
           class="flex items-center justify-center gap-2 py-8 text-sm text-muted"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 animate-spin"
           />
           <span>Loading ticket diff…</span>
@@ -89,7 +89,7 @@
                 "
               />
               <UIcon
-                name="i-lucide-arrow-right"
+                name="i-tabler-arrow-right"
                 class="size-3.5 text-muted"
               />
               <UBadge
@@ -250,7 +250,7 @@
                     :label="statusCategoryLabel(st.before)"
                   />
                   <UIcon
-                    name="i-lucide-arrow-right"
+                    name="i-tabler-arrow-right"
                     class="size-3 text-muted"
                   />
                   <UBadge
@@ -278,7 +278,7 @@
         <UButton
           v-if="drift?.hasDrift"
           color="primary"
-          icon="i-lucide-check"
+          icon="i-tabler-check"
           label="Mark reviewed"
           :loading="marking"
           data-testid="drift-mark-reviewed-btn"
@@ -372,7 +372,7 @@ async function handleMarkReviewed(): Promise<void> {
     toast.add({
       title: 'Ticket changes marked reviewed',
       description: snapshot.value?.ticketKey ?? tag,
-      icon: 'i-lucide-check',
+      icon: 'i-tabler-check',
       color: 'success'
     })
     emit('reviewed', tag)

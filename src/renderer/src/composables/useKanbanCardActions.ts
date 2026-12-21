@@ -72,7 +72,7 @@ export function useKanbanCardActions(): {
     toast.add({
       title: 'Pinned to chat',
       description: card.title,
-      icon: 'i-lucide-pin',
+      icon: 'i-tabler-pin',
       color: 'success'
     })
   }
@@ -90,7 +90,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Card deleted',
         description: card.title,
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'neutral'
       })
     } catch (e) {
@@ -144,7 +144,7 @@ export function useKanbanCardActions(): {
     toast.add({
       title: result.checkout ? 'Branch created & checked out' : 'Branch created',
       description: repoLabel ? `${branchName} (${repoLabel})` : branchName,
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       color: 'success'
     })
     return true
@@ -166,7 +166,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Branch name copied',
         description: branch,
-        icon: 'i-lucide-git-branch',
+        icon: 'i-tabler-git-branch',
         color: 'success'
       })
       return true
@@ -193,7 +193,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: meta.footer ? 'PR title & footer copied' : 'PR title copied',
         description: meta.title,
-        icon: 'i-lucide-git-pull-request',
+        icon: 'i-tabler-git-pull-request',
         color: 'success'
       })
       return true
@@ -228,7 +228,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Status summary copied',
         description: `${workstream.tag} · ${workstream.name}`,
-        icon: 'i-lucide-clipboard-check',
+        icon: 'i-tabler-clipboard-check',
         color: 'success'
       })
       return true

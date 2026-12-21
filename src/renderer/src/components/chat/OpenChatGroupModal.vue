@@ -23,7 +23,7 @@
             </span>
             <UIcon
               v-else
-              :name="item.group.iconValue || 'i-lucide-folder'"
+              :name="item.group.iconValue || 'i-tabler-folder'"
               class="size-4 shrink-0 text-muted"
             />
             <span class="min-w-0 flex-1 truncate text-sm text-default">{{ item.group.name }}</span>

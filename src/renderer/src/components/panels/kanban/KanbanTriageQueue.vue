@@ -31,7 +31,7 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        icon="i-lucide-arrow-left"
+        icon="i-tabler-arrow-left"
         label="All Work"
         @click="kanban.setActiveScope('all')"
       />
@@ -44,7 +44,7 @@
         class="mx-auto flex max-w-md flex-col items-center justify-center py-16 text-center"
       >
         <UIcon
-          name="i-lucide-check-circle-2"
+          name="i-tabler-circle-check"
           class="size-9 text-muted mb-3"
         />
         <p class="type-item-title text-highlighted">Triage queue is clear</p>
@@ -56,7 +56,7 @@
           size="xs"
           variant="soft"
           color="neutral"
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="Return to All Work"
           class="mt-4"
           @click="kanban.setActiveScope('all')"
@@ -93,7 +93,7 @@
           <div class="flex items-start justify-between gap-3">
             <button
               type="button"
-              class="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm cursor-pointer"
+              class="min-w-0 flex-1 text-left focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm cursor-pointer"
               @click="emit('open', card)"
             >
               <div class="flex flex-wrap items-center gap-1.5 mb-1">
@@ -138,7 +138,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-x"
+                  icon="i-tabler-x"
                   :aria-label="`Dismiss ${card.title}`"
                   @click="emit('dismiss', card)"
                 />

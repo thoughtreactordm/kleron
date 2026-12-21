@@ -24,25 +24,14 @@
           :label="label('explorer.search.maxResults')"
           :description="desc('explorer.search.maxResults')"
         >
-          <UInputNumber
-            v-model="searchMaxResults"
-            :min="100"
-            :max="100000"
-            :step="100"
-            class="w-36"
-          />
+          <SettingControl setting-key="explorer.search.maxResults" />
         </UFormField>
         <UFormField
           v-show="vis('explorer.deleteUndoSeconds')"
           :label="label('explorer.deleteUndoSeconds')"
           :description="desc('explorer.deleteUndoSeconds')"
         >
-          <UInputNumber
-            v-model="deleteUndoSeconds"
-            :min="3"
-            :max="60"
-            class="w-36"
-          />
+          <SettingControl setting-key="explorer.deleteUndoSeconds" />
         </UFormField>
         <UFormField
           v-show="vis('general.skipDeleteConfirm')"
@@ -74,11 +63,10 @@
           :label="label('git.history.scope')"
           :description="desc('git.history.scope')"
         >
-          <USelect
-            v-model="historyScope"
+          <SettingControl
+            setting-key="git.history.scope"
             :items="HISTORY_SCOPE_ITEMS"
-            value-key="value"
-            class="w-56"
+            width-class="w-56"
           />
         </UFormField>
         <UFormField
@@ -86,14 +74,7 @@
           :label="label('git.history.maxCommits')"
           :description="desc('git.history.maxCommits')"
         >
-          <UInput
-            v-model.number="historyMaxCommits"
-            type="number"
-            :min="50"
-            :max="5000"
-            :step="50"
-            class="w-24"
-          />
+          <SettingControl setting-key="git.history.maxCommits" />
         </UFormField>
       </div>
     </div>
@@ -109,26 +90,14 @@
           :label="label('media.waveformResolution')"
           :description="desc('media.waveformResolution')"
         >
-          <UInput
-            v-model.number="mediaWaveformResolution"
-            type="number"
-            :min="24"
-            :max="256"
-            :step="1"
-            class="w-24"
-          />
+          <SettingControl setting-key="media.waveformResolution" />
         </UFormField>
         <UFormField
           v-show="vis('media.defaultPlaybackSpeed')"
           :label="label('media.defaultPlaybackSpeed')"
           :description="desc('media.defaultPlaybackSpeed')"
         >
-          <USelect
-            v-model="mediaDefaultPlaybackSpeed"
-            :items="PLAYBACK_SPEED_ITEMS"
-            value-key="value"
-            class="w-28"
-          />
+          <SettingControl setting-key="media.defaultPlaybackSpeed" />
         </UFormField>
       </div>
     </div>
@@ -136,11 +105,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import type { GraphScope } from '@shared/gitGraph'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -148,28 +116,9 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
-const settingsStore = useSettingsStore()
-
 // ── Explorer ──────────────────────────────────────────────────────────────────
 
 const hideIgnoredFiles = settingModel('explorer.hideIgnoredFiles')
-
-const searchMaxResults = computed({
-  get: () => settingsStore.get('explorer.search.maxResults') as number,
-  set: (v: number | null) => {
-    if (v == null || !Number.isFinite(v)) return
-    settingsStore.set('explorer.search.maxResults', v)
-  }
-})
-
-const deleteUndoSeconds = computed({
-  get: () => settingsStore.get('explorer.deleteUndoSeconds') as number,
-  set: (v: number | null) => {
-    if (v == null || !Number.isFinite(v)) return
-    settingsStore.set('explorer.deleteUndoSeconds', v)
-  }
-})
-
 const skipDeleteConfirm = settingModel('general.skipDeleteConfirm')
 
 // ── Git ───────────────────────────────────────────────────────────────────────
@@ -181,21 +130,4 @@ const HISTORY_SCOPE_ITEMS: { label: string; value: GraphScope }[] = [
   { label: 'Local branches and tags', value: 'local' },
   { label: 'Current branch only', value: 'current' }
 ]
-
-const historyScope = settingModel('git.history.scope')
-const historyMaxCommits = settingModel('git.history.maxCommits')
-
-// ── Media viewer ──────────────────────────────────────────────────────────────
-
-const PLAYBACK_SPEED_ITEMS = [
-  { label: '0.5x', value: 0.5 },
-  { label: '0.75x', value: 0.75 },
-  { label: '1x', value: 1 },
-  { label: '1.25x', value: 1.25 },
-  { label: '1.5x', value: 1.5 },
-  { label: '2x', value: 2 }
-]
-
-const mediaWaveformResolution = settingModel('media.waveformResolution')
-const mediaDefaultPlaybackSpeed = settingModel('media.defaultPlaybackSpeed')
 </script>

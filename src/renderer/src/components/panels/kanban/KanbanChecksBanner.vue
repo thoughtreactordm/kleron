@@ -4,7 +4,7 @@
     color="neutral"
     variant="subtle"
     orientation="horizontal"
-    icon="i-lucide-list-checks"
+    icon="i-tabler-list-check"
     title="Set up checks"
     description="Run this project's typecheck, lint and tests automatically when a card enters In Review."
     :actions="[

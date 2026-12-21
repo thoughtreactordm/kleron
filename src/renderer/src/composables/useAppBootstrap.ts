@@ -31,6 +31,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useBugReportStore } from '@renderer/stores/bugReport'
@@ -209,7 +210,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       toast.add({
         title: 'Pinned to chat',
         description: payload.card.title,
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         color: 'success'
       })
       return
@@ -277,7 +278,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
           title,
           description,
           color: (color ?? 'info') as ToastProps['color'],
-          icon: icon ?? 'i-lucide-bell'
+          icon: icon ?? 'i-tabler-bell'
         })
       })
     )
@@ -378,6 +379,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      void useCustomThemesStore().hydrate()
       useCatalogSync()
       useQueueDrain()
       // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).

@@ -59,14 +59,7 @@
             :label="label('editor.hover.delay')"
             :description="desc('editor.hover.delay')"
           >
-            <UInput
-              v-model.number="hoverDelay"
-              type="number"
-              :min="0"
-              :max="2000"
-              :step="50"
-              class="w-32"
-            />
+            <SettingControl setting-key="editor.hover.delay" />
           </UFormField>
         </div>
       </div>
@@ -121,14 +114,7 @@
               :label="label('editor.lsp.syncDelay')"
               :description="desc('editor.lsp.syncDelay')"
             >
-              <UInput
-                v-model.number="lspSyncDelay"
-                type="number"
-                :min="0"
-                :max="2000"
-                :step="50"
-                class="w-32"
-              />
+              <SettingControl setting-key="editor.lsp.syncDelay" />
             </UFormField>
 
             <div
@@ -149,6 +135,7 @@
 import { computed } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import LanguageServerList from './LanguageServerList.vue'
 
 const props = defineProps<{
@@ -191,6 +178,4 @@ const lspCompletions = settingModel('editor.lsp.completions')
 const lspDiagnostics = settingModel('editor.lsp.diagnostics')
 const lspHover = settingModel('editor.lsp.hover')
 const lspClickToDefinition = settingModel('editor.lsp.clickToDefinition')
-const lspSyncDelay = settingModel('editor.lsp.syncDelay')
-const hoverDelay = settingModel('editor.hover.delay')
 </script>

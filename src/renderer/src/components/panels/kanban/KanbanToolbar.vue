@@ -27,7 +27,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-activity"
+            icon="i-tabler-activity"
             :label="`${kanban.liveCards.length} live`"
             class="shrink-0 text-muted hover:text-highlighted"
             data-kanban-ambient-live
@@ -38,7 +38,7 @@
             size="xs"
             variant="ghost"
             color="warning"
-            icon="i-lucide-inbox"
+            icon="i-tabler-inbox"
             :label="`${kanban.triageCards.length} triage`"
             class="shrink-0"
             data-kanban-ambient-triage
@@ -57,7 +57,7 @@
           v-model="text"
           aria-label="Filter cards"
           size="xs"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Filter by title, ID, label…"
           class="w-full min-w-32 max-w-64"
           :ui="{ trailing: 'gap-1' }"
@@ -70,7 +70,7 @@
             <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
             <UButton
               v-if="text"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="link"
               color="neutral"
@@ -110,8 +110,8 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-columns-3"
-          trailing-icon="i-lucide-chevron-down"
+          icon="i-tabler-columns-3"
+          trailing-icon="i-tabler-chevron-down"
         >
           <UBadge
             v-if="hiddenColumnIds.length"
@@ -127,7 +127,7 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         :loading="refreshing"
         @click="emit('refresh')"
       />
@@ -199,8 +199,8 @@ const showTriageJump = computed(
 )
 
 const viewTabItems: TabsItem[] = [
-  { label: 'Board', value: 'board', icon: 'i-lucide-columns-3' },
-  { label: 'List', value: 'list', icon: 'i-lucide-list' }
+  { label: 'Board', value: 'board', icon: 'i-tabler-columns-3' },
+  { label: 'List', value: 'list', icon: 'i-tabler-list' }
 ]
 
 // ── Board filter text ─────────────────────────────────────────────────────

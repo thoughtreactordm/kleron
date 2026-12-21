@@ -43,7 +43,7 @@ describe('buildPanelCatalog', () => {
 
   it('orders Editors by EDITOR_ORDER with "New <Title>" labels, then Panels, then Widgets', () => {
     const catalog = buildPanelCatalog(
-      input({ widgets: [{ id: 'todo', title: 'Todo', icon: 'i-lucide-list' }] })
+      input({ widgets: [{ id: 'todo', title: 'Todo', icon: 'i-tabler-list' }] })
     )
     const editors = catalog.filter((e) => e.kind === 'editor')
     expect(editors.map((e) => e.id)).toEqual([...EDITOR_ORDER])
@@ -84,7 +84,7 @@ describe('buildPanelCatalog', () => {
     const catalog = buildPanelCatalog(input({ timers: [{ id: 'water', name: 'Hydrate' }] }))
     const panels = catalog.filter((e) => e.kind === 'panel')
     const last = panels[panels.length - 1]
-    expect(last).toMatchObject({ id: 'timer-water', label: 'Hydrate', icon: 'i-lucide-timer' })
+    expect(last).toMatchObject({ id: 'timer-water', label: 'Hydrate', icon: 'i-tabler-stopwatch' })
     expect(panels.slice(0, -1).every((e) => !e.id.startsWith('timer-'))).toBe(true)
   })
 
@@ -99,7 +99,7 @@ describe('buildPanelCatalog', () => {
       input({
         groupOf: (id) => groups[id],
         timers: [{ id: 'water', name: 'Hydrate' }],
-        widgets: [{ id: 'todo', title: 'Todo', icon: 'i-lucide-list' }]
+        widgets: [{ id: 'todo', title: 'Todo', icon: 'i-tabler-list' }]
       })
     )
     const state = (id: string): string | undefined => catalog.find((e) => e.id === id)?.openState
@@ -140,7 +140,7 @@ describe('buildPanelCatalog', () => {
       input({
         spawners,
         timers: [{ id: 'water', name: 'Hydrate' }],
-        widgets: [{ id: 'todo', title: 'Todo', icon: 'i-lucide-list' }]
+        widgets: [{ id: 'todo', title: 'Todo', icon: 'i-tabler-list' }]
       })
     )
     const spawn = (id: string): void => catalog.find((e) => e.id === id)?.spawn()
@@ -160,7 +160,7 @@ describe('buildPanelCatalog', () => {
 describe('panelSurfaceWidgets', () => {
   it('excludes widgets whose manifest has no panel surface', () => {
     const manifest = (m: Partial<WidgetManifest>): { manifest: WidgetManifest } => ({
-      manifest: { id: 'x', name: 'X', icon: 'i-lucide-box', ...m } as WidgetManifest
+      manifest: { id: 'x', name: 'X', icon: 'i-tabler-box', ...m } as WidgetManifest
     })
     const result = panelSurfaceWidgets([
       manifest({ id: 'gadget-only', surfaces: ['gadget'] }),

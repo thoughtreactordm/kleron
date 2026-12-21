@@ -75,9 +75,9 @@ import ThemePicker from '@renderer/components/settings/theme/ThemePicker.vue'
 const settingsStore = useSettingsStore()
 
 const COLOR_MODE_ITEMS = [
-  { label: 'System', value: 'system', icon: 'i-lucide-monitor' },
-  { label: 'Light', value: 'light', icon: 'i-lucide-sun' },
-  { label: 'Dark', value: 'dark', icon: 'i-lucide-moon' }
+  { label: 'System', value: 'system', icon: 'i-tabler-device-desktop' },
+  { label: 'Light', value: 'light', icon: 'i-tabler-sun' },
+  { label: 'Dark', value: 'dark', icon: 'i-tabler-moon' }
 ]
 
 const colorMode = computed({

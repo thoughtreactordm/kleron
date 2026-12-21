@@ -84,11 +84,11 @@ export const useGitStore = defineStore('git', () => {
         failure.kind === 'unsafe-repository'
           ? 'Git refuses it because another user owns the folder. Open the Git panel for the fix.'
           : failure.message,
-      icon: 'i-lucide-git-branch',
+      icon: 'i-tabler-git-branch',
       actions: [
         {
           label: 'Open Git panel',
-          icon: 'i-lucide-git-branch',
+          icon: 'i-tabler-git-branch',
           onClick: () => {
             emitAppEvent('layout:open-panel', { panelId: 'git' }).catch((err: unknown) =>
               notifyError({ title: "Couldn't open the Git panel", error: err })
@@ -97,7 +97,7 @@ export const useGitStore = defineStore('git', () => {
         },
         {
           label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           onClick: () => {
             // A retry that fails the same way should say so again.
             notifiedFailure = null

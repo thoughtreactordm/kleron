@@ -28,7 +28,7 @@
         ]"
       >
         <UIcon
-          name="i-lucide-bomb"
+          name="i-tabler-bomb"
           class="size-3.5 transition-colors"
           :class="composerFafo ? 'text-error' : 'text-muted'"
         />
@@ -47,38 +47,6 @@
         />
       </div>
     </UTooltip>
-    <UTooltip
-      v-if="!embedded"
-      :text="freshModeTooltip"
-    >
-      <div
-        class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
-        :class="[
-          composerFresh
-            ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
-            : 'ring-transparent',
-          stacked ? 'justify-between' : ''
-        ]"
-      >
-        <UIcon
-          name="i-lucide-sparkles"
-          class="size-3.5 transition-colors"
-          :class="composerFresh ? 'text-primary' : 'text-muted'"
-        />
-        <span
-          v-if="!iconOnly"
-          class="text-xs leading-none select-none transition-colors"
-          :class="composerFresh ? 'text-primary font-semibold' : 'text-muted'"
-          >Fresh</span
-        >
-        <USwitch
-          v-model="composerFresh"
-          size="xs"
-          :disabled="props.streaming"
-          aria-label="Toggle Fresh Mode"
-        />
-      </div>
-    </UTooltip>
   </div>
 </template>
 
@@ -93,7 +61,7 @@ const props = defineProps<{
   conversationId?: string | null
   /** Whether this panel's conversation is currently streaming. */
   streaming?: boolean
-  /** Welcome-embed chat hides the FAFO/Fresh toggles. */
+  /** Welcome-embed chat hides the FAFO toggle. */
   embedded?: boolean
   /** Stacked layout for the overflow popover; inline for the wide bar. */
   stacked?: boolean
@@ -109,21 +77,11 @@ const composerFafo = computed<boolean>({
   get: () => chatStore.fafoFor(convId.value),
   set: (v) => chatStore.setFafoFor(convId.value, v)
 })
-const composerFresh = computed<boolean>({
-  get: () => chatStore.freshFor(convId.value),
-  set: (v) => chatStore.setFreshFor(convId.value, v)
-})
 
 const fafoTooltip = computed(() =>
   composerFafo.value
     ? 'FAFO ON — agent will run on your current branch with no worktree.'
     : 'FAFO — run without a worktree on the current branch.'
-)
-
-const freshModeTooltip = computed(() =>
-  composerFresh.value
-    ? 'Fresh Mode ON — every send starts a new conversation.'
-    : 'Fresh Mode — start a new conversation with every send.'
 )
 
 // ── Working directory picker (WS19-14) ───────────────────────────────────
@@ -147,7 +105,9 @@ const cwdTooltip = computed(
 )
 
 /** Whether any secondary control is visible — lets the bar hide an empty popover. */
-const hasControls = computed(() => showCwdPicker.value || !props.embedded)
+const hasControls = computed(
+  () => showCwdPicker.value || (!props.embedded && chatStore.fafoAllowed)
+)
 
 defineExpose({ hasControls })
 </script>

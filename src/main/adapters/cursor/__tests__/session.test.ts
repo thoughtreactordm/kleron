@@ -91,6 +91,7 @@ vi.mock('../../../services/KleronMcpInteractionBroker', () => ({
 }))
 vi.mock('../../../services/StreamParserService', () => ({
   streamParserService: {
+    beginTurn: () => {},
     attach: () => {},
     detach: () => {},
     feed: () => {},
@@ -299,4 +300,24 @@ describe('Kleron MCP outside the working tree (WS38-3)', () => {
     expect(JSON.parse(readFileSync(mcpJson(mine), 'utf-8'))).toEqual(userEntry)
     expect(readFileSync(mcpJson(broken), 'utf-8')).toBe('{ not json')
   })
+})
+
+// Reuse the per-turn child process harness to exercise the other resume dialect.
+it('resumes Codex with the acknowledged thread from split stdout', async () => {
+  const { CodexExecSession } = await import('../../codex/session')
+  const session = new CodexExecSession()
+  try {
+    await session.start({ conversationId: 'exec', cwd: tmpdir() })
+    session.sendUser('exec', 'first')
+    session.sendUser('exec', 'queued')
+    await vi.waitFor(() => expect(procs).toHaveLength(1))
+    procs[0].stdout.emit('data', Buffer.from('banner\n{"type":"thread.started","thread_i'))
+    procs[0].stdout.emit('data', Buffer.from('d":"thread-1"}\n'))
+    procs[0].exit()
+    await vi.waitFor(() => expect(procs).toHaveLength(2))
+    expect(procs[1].args).toEqual(expect.arrayContaining(['resume', 'thread-1']))
+    procs[1].exit()
+  } finally {
+    session.stopAll()
+  }
 })

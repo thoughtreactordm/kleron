@@ -16,7 +16,9 @@
 
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import type { BrowserWindow, WebContentsView } from 'electron'
+import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { settingsService } from '../services/SettingsService'
 import { getShellSpawnConfig } from '../services/shells'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
@@ -27,18 +29,30 @@ import {
   type SettleOutcome,
   type SettleSource
 } from './previewSettle'
-import { clampPreviewZoom } from '@shared/preview/preview'
+import {
+  clampPreviewZoom,
+  isFixedViewport,
+  normalizeManualPreviewUrl
+} from '@shared/preview/preview'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   PreviewSession,
   ProjectSupport,
   CreatePreviewSessionOptions,
   PreviewFailure,
   HmrSignal
 } from '@shared/preview/preview'
-import { PreviewViewHost } from './PreviewViewHost'
+import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
 import {
   PREVIEW_NAV_TIMEOUT_MS,
+  buildDeviceMetricsOverrideParams,
+  fallbackTabTitle,
+  getActiveTab,
+  syncRecordFromTabs,
+  toBrowserTabSnapshot,
+  type InternalBrowserTab,
   type InternalPreviewSessionRecord,
   type PreviewLoadResult,
   type PreviewSettleOptions,
@@ -60,33 +74,94 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
   devCommand: null
 }
 
+const DEFAULT_MAX_WARM_TABS = 4
+const MIN_MAX_WARM_TABS = 1
+const MAX_MAX_WARM_TABS = 8
+const LINK_OPEN_DEDUP_MS = 100
+
+function clampMaxWarmTabs(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_MAX_WARM_TABS
+  return Math.min(MAX_MAX_WARM_TABS, Math.max(MIN_MAX_WARM_TABS, Math.round(raw)))
+}
+
+function safeRecordDiagnostic(
+  level: 'info' | 'warn' | 'error',
+  tag: string,
+  msg: string,
+  data?: Record<string, unknown>
+): void {
+  try {
+    getDiagnosticsLog().record({ src: 'main', level, tag, msg, data })
+  } catch {
+    // Unit tests run without initializing the diagnostics log file.
+  }
+}
+
 /**
  * Owns all preview sessions in the main process. One instance is constructed
  * at app startup; downstream code holds a reference and calls into it.
  *
  * The class extends EventEmitter so consumers can subscribe to lifecycle
  * events (`session:changed`, `session:url-detected`, `session:failed`,
- * `session:crashed`) per the WS-A spec, plus the CDP lifecycle added by
- * WS18-10: `session:debugger-attached` (DebuggerAttachedEvent, emitted before
- * the first `loadURL` and on every re-attach), `session:navigated`
- * ({ sessionId, url, canGoBack, canGoForward } on each main-frame navigation) and
- * `session:view-disposed` ({ sessionId } when the view is torn down). WS18-7
- * adds `session:surface` ({ sessionId } when the renderer reports new bounds or
- * visibility), which the agent waits key off.
+ * `session:crashed`, `session:tab-switched`) plus the CDP lifecycle events:
+ * `session:debugger-attached`, `session:navigated`, `session:view-disposed`,
+ * and `session:surface`.
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
   /** In-flight `capturePage` promises per session, to prevent stacked CDP captures. */
   private readonly pendingCaptures = new Map<string, Promise<string | null>>()
+  /** Recent link-to-tab opens keyed by `${sessionId}::${url}` to dedupe auxclick + windowOpen. */
+  private readonly recentLinkOpens = new Map<string, number>()
+  private lastMaxWarmTabs: number
+  private readonly unsubSettingsChange: (() => void) | null
   private readonly view = new PreviewViewHost({
     emit: (event, payload) => this.emit(event, payload),
     emitChanged: (session) => this.emitChanged(session),
-    failSession: (record, failure) => this.lifecycle.failSession(record, failure)
+    failSession: (record, failure) => this.lifecycle.failSession(record, failure),
+    openLinkInNewTab: (sessionId, url, opts) => {
+      void this.openLinkInNewTab(sessionId, url, opts).catch((err) => {
+        console.warn(`[PreviewSession ${sessionId}] openLinkInNewTab failed:`, err)
+      })
+    }
   })
   private readonly lifecycle = new PreviewServerLifecycle(this.records, this.view, {
     emit: (event, payload) => this.emit(event, payload),
     emitChanged: (session) => this.emitChanged(session)
   })
+
+  constructor() {
+    super()
+    this.lastMaxWarmTabs = this.getMaxWarmTabs()
+    this.unsubSettingsChange =
+      typeof settingsService?.onChange === 'function'
+        ? settingsService.onChange((settings) => {
+            const next = clampMaxWarmTabs(settings?.['browser.maxWarmTabs'])
+            if (next === this.lastMaxWarmTabs) return
+            this.lastMaxWarmTabs = next
+            for (const record of this.records.values()) {
+              if (record.session.kind === 'static' || record.session.status !== 'ready') continue
+              void this.enforceWarmTabCap(record.session.id).catch((err) => {
+                console.warn(`[PreviewSession ${record.session.id}] enforceWarmTabCap failed:`, err)
+              })
+            }
+          })
+        : null
+  }
+
+  /** Clean up manager-level settings subscription (used in tests). */
+  dispose(): void {
+    this.unsubSettingsChange?.()
+  }
+
+  private getMaxWarmTabs(): number {
+    try {
+      return clampMaxWarmTabs(settingsService.get('browser.maxWarmTabs'))
+    } catch {
+      // Fallback when SettingsService is unavailable in isolated tests.
+      return DEFAULT_MAX_WARM_TABS
+    }
+  }
 
   /**
    * Inject the BrowserWindow whose `contentView` will host the preview's
@@ -135,6 +210,8 @@ export class PreviewSessionManager extends EventEmitter {
         ...DEFAULT_PROJECT_SUPPORT,
         devCommand: opts.devCommand ?? null
       },
+      tabs: [],
+      activeTabId: null,
       status: 'idle',
       devServerPtyId: null,
       url: null,
@@ -150,6 +227,10 @@ export class PreviewSessionManager extends EventEmitter {
       runId: 0,
       run: null,
       renderCrashes: [],
+      tabs: [],
+      activeTabId: null,
+      initialUrl: null,
+      tabSwitchSeq: 0,
       view: null,
       lastBounds: null,
       lastVisible: true,
@@ -214,6 +295,434 @@ export class PreviewSessionManager extends EventEmitter {
   /** Remount a sleeping session's view without restarting its dev server. */
   wake(sessionId: string): Promise<PreviewSession> {
     return this.lifecycle.wake(sessionId)
+  }
+
+  // ---------------------------------------------------------------------------
+  // In-panel Browser tabs & warm-tab hibernation (WS66-2 / BR3)
+  // ---------------------------------------------------------------------------
+
+  /** Active tab id for `sessionId`, or null when no tab is mounted. */
+  getActiveTabId(sessionId: string): string | null {
+    return this.records.get(sessionId)?.activeTabId ?? null
+  }
+
+  /** Resolve the owning session/tab for an embedded WebContents (e.g. auxclick IPC). */
+  findSessionByWebContents(wc: WebContents): { sessionId: string; tabId: string } | null {
+    for (const record of this.records.values()) {
+      for (const tab of record.tabs) {
+        if (tab.view && !tab.view.webContents.isDestroyed() && tab.view.webContents === wc) {
+          return { sessionId: record.session.id, tabId: tab.id }
+        }
+      }
+    }
+    return null
+  }
+
+  /** Open a new Browser tab inside a ready non-static session. */
+  async createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
+    const record = this.records.get(sessionId)
+    if (!record) throw new Error(`[PreviewSessionManager.createTab] no session id="${sessionId}"`)
+    if (record.session.kind === 'static') {
+      throw new Error(`[PreviewSessionManager.createTab] static sessions do not support tabs`)
+    }
+    if (record.session.status !== 'ready') {
+      throw new Error(
+        `[PreviewSessionManager.createTab] session id="${sessionId}" is not ready (status="${record.session.status}")`
+      )
+    }
+
+    const rawUrl = opts?.url?.trim()
+    const targetUrl =
+      rawUrl === 'about:blank'
+        ? 'about:blank'
+        : rawUrl
+          ? (normalizeManualPreviewUrl(rawUrl) ?? 'about:blank')
+          : (record.initialUrl ?? 'about:blank')
+    const activate = opts?.activate ?? true
+    const now = Date.now()
+
+    const newTab: InternalBrowserTab = {
+      id: randomUUID(),
+      url: targetUrl,
+      title: fallbackTabTitle(targetUrl),
+      state: activate ? 'active' : 'warm',
+      lastFocusedAt: now,
+      viewportOverride: null,
+      viewportFitScale: 1,
+      scrollY: 0,
+      canGoBack: false,
+      canGoForward: false,
+      view: null,
+      cdpMessageListener: null,
+      cdpDetachListener: null
+    }
+
+    const cap = this.getMaxWarmTabs()
+
+    if (activate) {
+      const seq = ++record.tabSwitchSeq
+      const outgoing = getActiveTab(record)
+      const previousTabId = outgoing?.id ?? null
+      if (outgoing) {
+        if (outgoing.view) {
+          await this.view.captureTabScrollY(outgoing)
+          this.view.snapshotTabMetadata(outgoing)
+          this.view.disarmTabDebugger(record, outgoing)
+          this.view.hideTab(outgoing)
+          outgoing.state = 'warm'
+        } else {
+          outgoing.state = 'hibernated'
+        }
+      }
+
+      record.tabs.push(newTab)
+      record.activeTabId = newTab.id
+      record.session.debuggerAttached = false
+      syncRecordFromTabs(record)
+
+      await this.enforceWarmTabCap(sessionId, newTab.id, 1)
+      this.emitChanged(record.session)
+
+      try {
+        await this.view.mountTab(record, newTab, targetUrl, {
+          activate: true,
+          preserveViewportOverride: false
+        })
+      } catch (err) {
+        newTab.state = 'hibernated'
+        newTab.view = null
+        syncRecordFromTabs(record)
+        this.emitChanged(record.session)
+        throw err
+      }
+
+      if (record.tabSwitchSeq !== seq) {
+        this.view.disarmTabDebugger(record, newTab)
+        this.view.hideTab(newTab)
+        newTab.state = 'warm'
+        syncRecordFromTabs(record)
+        this.emitChanged(record.session)
+        return toBrowserTabSnapshot(newTab)
+      }
+
+      syncRecordFromTabs(record)
+      this.emit('session:tab-switched', {
+        sessionId,
+        previousTabId,
+        activeTabId: newTab.id
+      })
+      this.emit('session:navigated', {
+        sessionId,
+        tabId: newTab.id,
+        url: newTab.url,
+        canGoBack: newTab.canGoBack,
+        canGoForward: newTab.canGoForward
+      })
+      this.emitChanged(record.session)
+      await this.enforceWarmTabCap(sessionId, newTab.id)
+      return toBrowserTabSnapshot(newTab)
+    }
+
+    // Background tab: keep hibernated immediately when cap allows only the active tab.
+    record.tabs.push(newTab)
+    if (cap <= 1) {
+      newTab.state = 'hibernated'
+      syncRecordFromTabs(record)
+      this.emitChanged(record.session)
+      return toBrowserTabSnapshot(newTab)
+    }
+
+    await this.enforceWarmTabCap(sessionId, record.activeTabId ?? undefined, 1)
+    syncRecordFromTabs(record)
+    this.emitChanged(record.session)
+
+    await this.view.mountTab(record, newTab, targetUrl, { activate: false })
+    syncRecordFromTabs(record)
+    this.emitChanged(record.session)
+    await this.enforceWarmTabCap(sessionId, record.activeTabId ?? undefined)
+    return toBrowserTabSnapshot(newTab)
+  }
+
+  /**
+   * Open an intercepted middle-click / `setWindowOpenHandler` http(s) link in a
+   * new Browser tab, deduplicating double fires within 100 ms.
+   */
+  async openLinkInNewTab(
+    sessionId: string,
+    url: string,
+    opts?: { activate?: boolean; disposition?: string }
+  ): Promise<BrowserTab | null> {
+    if (!isHttpUrl(url)) return null
+    const record = this.records.get(sessionId)
+    if (!record || record.session.kind === 'static' || record.session.status !== 'ready') {
+      return null
+    }
+    const key = `${sessionId}::${url}`
+    const now = Date.now()
+    for (const [k, ts] of this.recentLinkOpens) {
+      if (now - ts > LINK_OPEN_DEDUP_MS) this.recentLinkOpens.delete(k)
+    }
+    const last = this.recentLinkOpens.get(key)
+    if (last !== undefined && now - last <= LINK_OPEN_DEDUP_MS) {
+      return null
+    }
+    this.recentLinkOpens.set(key, now)
+
+    safeRecordDiagnostic(
+      'info',
+      'browser:popup-blocked',
+      'Redirected popup link to new Browser tab',
+      {
+        sessionId,
+        url,
+        disposition: opts?.disposition,
+        openedInTab: true
+      }
+    )
+    return this.createTab(sessionId, { url, activate: opts?.activate ?? false })
+  }
+
+  /** Switch focus to `tabId`, disarming the outgoing tab and restoring hibernated tabs lazily. */
+  async switchTab(
+    sessionId: string,
+    tabId: string,
+    opts?: { previousTabId?: string | null }
+  ): Promise<BrowserTab> {
+    const record = this.records.get(sessionId)
+    if (!record) throw new Error(`[PreviewSessionManager.switchTab] no session id="${sessionId}"`)
+    const nextTab = record.tabs.find((t) => t.id === tabId)
+    if (!nextTab) {
+      throw new Error(
+        `[PreviewSessionManager.switchTab] no tab id="${tabId}" in session="${sessionId}"`
+      )
+    }
+
+    if (record.session.status === 'sleeping') {
+      record.activeTabId = nextTab.id
+      nextTab.lastFocusedAt = Date.now()
+      syncRecordFromTabs(record)
+      await this.wake(sessionId)
+      return toBrowserTabSnapshot(nextTab)
+    }
+
+    if (
+      record.activeTabId === nextTab.id &&
+      nextTab.view &&
+      !nextTab.view.webContents.isDestroyed()
+    ) {
+      nextTab.lastFocusedAt = Date.now()
+      nextTab.state = 'active'
+      this.view.showTab(record, nextTab)
+      syncRecordFromTabs(record)
+      this.emitChanged(record.session)
+      return toBrowserTabSnapshot(nextTab)
+    }
+
+    const seq = ++record.tabSwitchSeq
+    const outgoing = getActiveTab(record)
+    const previousTabId =
+      opts?.previousTabId !== undefined ? opts.previousTabId : (outgoing?.id ?? null)
+
+    if (outgoing && outgoing.id !== nextTab.id) {
+      if (outgoing.view && !outgoing.view.webContents.isDestroyed()) {
+        await this.view.captureTabScrollY(outgoing)
+        if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
+        this.view.snapshotTabMetadata(outgoing)
+        this.view.disarmTabDebugger(record, outgoing)
+        this.view.hideTab(outgoing)
+        outgoing.state = 'warm'
+      } else {
+        outgoing.state = 'hibernated'
+      }
+    }
+
+    const wasHibernated =
+      nextTab.state === 'hibernated' || !nextTab.view || nextTab.view.webContents.isDestroyed()
+    record.activeTabId = nextTab.id
+    nextTab.lastFocusedAt = Date.now()
+    nextTab.state = 'active'
+    record.viewportOverride = nextTab.viewportOverride
+    record.session.url = nextTab.url
+
+    if (wasHibernated) {
+      record.view = null
+      record.session.debuggerAttached = false
+      syncRecordFromTabs(record)
+      await this.enforceWarmTabCap(sessionId, nextTab.id, 1)
+      if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
+      this.emitChanged(record.session)
+
+      try {
+        await this.view.mountTab(record, nextTab, nextTab.url || 'about:blank', {
+          activate: true,
+          restoreScrollY: nextTab.scrollY,
+          preserveViewportOverride: true
+        })
+      } catch (err) {
+        nextTab.state = 'hibernated'
+        nextTab.view = null
+        syncRecordFromTabs(record)
+        this.emitChanged(record.session)
+        safeRecordDiagnostic(
+          'error',
+          'browser:tab-restore-failed',
+          'Failed to restore hibernated Browser tab',
+          {
+            sessionId,
+            tabId: nextTab.id,
+            error: (err as Error).message
+          }
+        )
+        throw err
+      }
+
+      if (record.tabSwitchSeq !== seq) {
+        if (record.activeTabId !== nextTab.id) {
+          this.view.disarmTabDebugger(record, nextTab)
+          this.view.hideTab(nextTab)
+          nextTab.state = 'warm'
+          syncRecordFromTabs(record)
+          this.emitChanged(record.session)
+        }
+        return toBrowserTabSnapshot(nextTab)
+      }
+
+      safeRecordDiagnostic('info', 'browser:tab-restored', 'Restored hibernated Browser tab', {
+        sessionId,
+        tabId: nextTab.id,
+        scrollY: nextTab.scrollY
+      })
+    } else {
+      syncRecordFromTabs(record)
+      this.view.showTab(record, nextTab)
+      await this.view.armTabDebugger(record, nextTab, false, true)
+      if (record.tabSwitchSeq !== seq) {
+        if (record.activeTabId !== nextTab.id) {
+          this.view.disarmTabDebugger(record, nextTab)
+          this.view.hideTab(nextTab)
+          nextTab.state = 'warm'
+          syncRecordFromTabs(record)
+          this.emitChanged(record.session)
+        }
+        return toBrowserTabSnapshot(nextTab)
+      }
+    }
+
+    syncRecordFromTabs(record)
+    this.emit('session:tab-switched', {
+      sessionId,
+      previousTabId,
+      activeTabId: nextTab.id
+    })
+    this.emit('session:navigated', {
+      sessionId,
+      tabId: nextTab.id,
+      url: nextTab.url,
+      canGoBack: nextTab.canGoBack,
+      canGoForward: nextTab.canGoForward
+    })
+    this.emitChanged(record.session)
+    await this.enforceWarmTabCap(sessionId, nextTab.id)
+    return toBrowserTabSnapshot(nextTab)
+  }
+
+  /** Close a tab; closing the last tab stops the session cleanly. */
+  async closeTab(sessionId: string, tabId: string): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record) return
+    const idx = record.tabs.findIndex((t) => t.id === tabId)
+    if (idx === -1) return
+
+    if (record.tabs.length <= 1) {
+      await this.stop(sessionId)
+      return
+    }
+
+    const [removed] = record.tabs.splice(idx, 1)
+    const wasActive = record.activeTabId === removed.id
+    this.view.disposeTab(record, removed, { emitViewDisposed: false })
+
+    if (!wasActive) {
+      syncRecordFromTabs(record)
+      this.emitChanged(record.session)
+      return
+    }
+
+    const replacement = record.tabs[Math.min(idx, record.tabs.length - 1)]
+    record.activeTabId = null
+    record.view = null
+    record.session.debuggerAttached = false
+    syncRecordFromTabs(record)
+    await this.switchTab(sessionId, replacement.id, { previousTabId: removed.id })
+  }
+
+  /** Reorder a tab inside the session's ordered tab list. */
+  reorderTab(sessionId: string, tabId: string, toIndex: number): BrowserTab[] {
+    const record = this.records.get(sessionId)
+    if (!record) return []
+    const fromIndex = record.tabs.findIndex((t) => t.id === tabId)
+    if (fromIndex === -1) return record.session.tabs
+    const clamped = Math.min(record.tabs.length - 1, Math.max(0, Math.round(toIndex)))
+    if (fromIndex !== clamped) {
+      const [tab] = record.tabs.splice(fromIndex, 1)
+      record.tabs.splice(clamped, 0, tab)
+      syncRecordFromTabs(record)
+      this.emitChanged(record.session)
+    }
+    return record.session.tabs.map((t) => ({ ...t }))
+  }
+
+  /**
+   * Hibernate least-recently-used warm tabs so live `WebContentsView`s never
+   * exceed `browser.maxWarmTabs` (minus `reserveSlots` for an incoming mount).
+   */
+  async enforceWarmTabCap(
+    sessionId: string,
+    protectTabId?: string,
+    reserveSlots = 0
+  ): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record || record.session.kind === 'static') return
+
+    const maxWarmTabs = this.getMaxWarmTabs()
+    const allowed = Math.max(reserveSlots > 0 ? 0 : 1, maxWarmTabs - reserveSlots)
+    const liveTabs = (): InternalBrowserTab[] =>
+      record.tabs.filter((t) => t.state !== 'hibernated' && t.view !== null)
+
+    let changed = false
+    while (liveTabs().length > allowed) {
+      const candidates = record.tabs
+        .filter(
+          (t) =>
+            t.state === 'warm' &&
+            t.view !== null &&
+            t.id !== record.activeTabId &&
+            t.id !== protectTabId
+        )
+        .sort((a, b) => a.lastFocusedAt - b.lastFocusedAt)
+      const victim = candidates[0]
+      if (!victim) break
+
+      await this.view.captureTabScrollY(victim)
+      this.view.snapshotTabMetadata(victim)
+      this.view.disposeTab(record, victim, { emitViewDisposed: false })
+      victim.state = 'hibernated'
+      victim.canGoBack = false
+      victim.canGoForward = false
+      changed = true
+
+      safeRecordDiagnostic('info', 'browser:tab-hibernated', 'Hibernated inactive Browser tab', {
+        sessionId,
+        tabId: victim.id,
+        liveCount: liveTabs().length,
+        maxWarmTabs
+      })
+    }
+
+    if (changed) {
+      syncRecordFromTabs(record)
+      this.emitChanged(record.session)
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -460,7 +969,20 @@ export class PreviewSessionManager extends EventEmitter {
   ): PreviewLoadResult {
     const wc = record.view?.webContents
     const live = !!wc && !wc.isDestroyed()
-    record.session.url = (live ? wc.getURL() : null) || record.session.url || fallbackUrl
+    const nextUrl = (live ? wc.getURL() : null) || record.session.url || fallbackUrl
+    const nextTitle = live ? wc.getTitle() : ''
+    const active = getActiveTab(record)
+    if (active) {
+      active.url = nextUrl
+      if (nextTitle && nextTitle.trim()) active.title = nextTitle.trim()
+      if (live) {
+        active.canGoBack = wc.navigationHistory?.canGoBack() ?? false
+        active.canGoForward = wc.navigationHistory?.canGoForward() ?? false
+      }
+      syncRecordFromTabs(record)
+    } else {
+      record.session.url = nextUrl
+    }
     record.session.lastActiveAt = Date.now()
     this.emitChanged(record.session)
     return {
@@ -468,7 +990,7 @@ export class PreviewSessionManager extends EventEmitter {
       ready: outcome.ready,
       errored: outcome.errored,
       settledBy: outcome.settledBy,
-      title: live ? wc.getTitle() : ''
+      title: nextTitle
     }
   }
 
@@ -490,28 +1012,79 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   /**
-   * Emulate a viewport size on the session's page (kleron_preview_viewport), or
-   * clear it with `null`. Kept on the record so a debugger re-attach re-applies
-   * it instead of silently snapping back to the panel size.
+   * Emulate a viewport size on the session's active tab (`kleron_preview_viewport`
+   * and responsive toolbar), or clear it with `null`. Kept on the tab record so
+   * debugger re-attaches, tab switches, and hibernation restores re-apply it.
    */
   async setViewportOverride(
     sessionId: string,
-    override: PreviewViewportOverride | null
+    override: PreviewViewportOverride | null,
+    fitScale?: number
   ): Promise<void> {
     const record = this.liveViewOrThrow(sessionId, 'setViewportOverride')
     const dbg = record.view!.webContents.debugger
     if (!dbg.isAttached()) throw new Error('The preview debugger is not attached.')
-    if (override) await dbg.sendCommand('Emulation.setDeviceMetricsOverride', override)
-    else await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
-    record.viewportOverride = override
+    const active = getActiveTab(record)
+    const normalized =
+      override && ((override.width > 0 && override.height > 0) || override.deviceScaleFactor > 0)
+        ? { ...override }
+        : null
+    if (normalized) {
+      const nextFit =
+        fitScale !== undefined
+          ? Math.min(1, Math.max(0.1, fitScale))
+          : isFixedViewport(normalized)
+            ? (active?.viewportFitScale ?? 1)
+            : 1
+      await dbg.sendCommand(
+        'Emulation.setDeviceMetricsOverride',
+        buildDeviceMetricsOverrideParams(normalized, nextFit, this.view.getParentZoomFactor())
+      )
+      if (active) active.viewportFitScale = nextFit
+    } else {
+      await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+      if (active) active.viewportFitScale = 1
+    }
+    if (active) active.viewportOverride = normalized
+    record.viewportOverride = normalized
+    syncRecordFromTabs(record)
+    this.emitChanged(record.session)
   }
 
-  /** The agent's current viewport emulation, or null when the page fills the panel. */
+  /**
+   * Update only the zoom-to-fit scale of the active tab's fixed viewport
+   * override while the panel resizes. Does not emit `session:changed` so
+   * resize drags never trigger a renderer feedback loop.
+   */
+  async setViewportFitScale(sessionId: string, scale: number): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record || record.session.status !== 'ready' || !record.view) return
+    if (record.view.webContents.isDestroyed()) return
+    const dbg = record.view.webContents.debugger
+    if (!dbg.isAttached()) return
+    const active = getActiveTab(record)
+    if (!active?.viewportOverride || !isFixedViewport(active.viewportOverride)) return
+    const clamped = Number.isFinite(scale) ? Math.min(1, Math.max(0.1, scale)) : 1
+    if (Math.abs(active.viewportFitScale - clamped) < 0.002) return
+    active.viewportFitScale = clamped
+    await dbg.sendCommand(
+      'Emulation.setDeviceMetricsOverride',
+      buildDeviceMetricsOverrideParams(
+        active.viewportOverride,
+        clamped,
+        this.view.getParentZoomFactor()
+      )
+    )
+  }
+
+  /** The active tab's current viewport emulation, or null when the page fills the panel. */
   getViewportOverride(sessionId: string): PreviewViewportOverride | null {
-    return this.records.get(sessionId)?.viewportOverride ?? null
+    const record = this.records.get(sessionId)
+    if (!record) return null
+    return getActiveTab(record)?.viewportOverride ?? record.viewportOverride ?? null
   }
 
-  /** Read the live URL / title / status without touching the page. */
+  /** Read the live URL / title / status of the active tab without touching the page. */
   current(sessionId: string): {
     url: string | null
     title: string
@@ -519,11 +1092,12 @@ export class PreviewSessionManager extends EventEmitter {
   } {
     const record = this.records.get(sessionId)
     if (!record) throw new Error(`[PreviewSessionManager.current] no session id="${sessionId}"`)
+    const active = getActiveTab(record)
     const wc = record.view?.webContents
     const live = !!wc && !wc.isDestroyed()
     return {
-      url: (live ? wc.getURL() : record.session.url) || record.session.url,
-      title: live ? wc.getTitle() : '',
+      url: (live ? wc.getURL() : (active?.url ?? record.session.url)) || record.session.url,
+      title: live ? wc.getTitle() : (active?.title ?? ''),
       status: record.session.status
     }
   }
@@ -575,6 +1149,49 @@ export class PreviewSessionManager extends EventEmitter {
 
     this.pendingCaptures.set(sessionId, capture)
     return capture
+  }
+
+  getActiveViewMetrics(sessionId: string): {
+    bounds: Electron.Rectangle
+    visible: boolean
+    tabId: string | null
+    pageUrl: string | null
+  } | null {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return null
+    const active = getActiveTab(record)
+    const wc = record.view.webContents
+    return {
+      bounds: record.view.getBounds(),
+      visible: record.lastVisible,
+      tabId: record.activeTabId ?? null,
+      pageUrl: wc.getURL() || active?.url || record.session.url || null
+    }
+  }
+
+  async captureViewFrame(
+    sessionId: string,
+    dipRect?: Electron.Rectangle
+  ): Promise<Electron.NativeImage | null> {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return null
+    if (!record.lastVisible) return null
+    const view = record.view
+    const wc = view.webContents
+    if (dipRect) {
+      const bounds = view.getBounds()
+      if (bounds.width <= 0 || bounds.height <= 0) return null
+      const viewW = Math.max(1, Math.round(bounds.width))
+      const viewH = Math.max(1, Math.round(bounds.height))
+      const x = Math.min(viewW - 1, Math.max(0, Math.round(dipRect.x)))
+      const y = Math.min(viewH - 1, Math.max(0, Math.round(dipRect.y)))
+      const width = Math.min(viewW - x, Math.max(1, Math.round(dipRect.width)))
+      const height = Math.min(viewH - y, Math.max(1, Math.round(dipRect.height)))
+      const img = await wc.capturePage({ x, y, width, height })
+      return img.isEmpty() ? null : img
+    }
+    const img = await wc.capturePage()
+    return img.isEmpty() ? null : img
   }
 
   // ---------------------------------------------------------------------------
@@ -771,8 +1388,14 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   private emitChanged(session: PreviewSession): void {
-    // Emit a fresh shallow clone so subscribers can't mutate internal state
-    this.emit('session:changed', { ...session })
+    // Emit a fresh shallow clone (with cloned tab entries) so subscribers can't mutate internal state.
+    this.emit('session:changed', {
+      ...session,
+      tabs: session.tabs.map((t) => ({
+        ...t,
+        viewportOverride: t.viewportOverride ? { ...t.viewportOverride } : null
+      }))
+    })
   }
 }
 

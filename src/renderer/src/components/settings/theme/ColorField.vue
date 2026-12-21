@@ -48,7 +48,7 @@
       text="Not a color this build can read. Nothing has been changed."
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         class="size-4 shrink-0 text-error"
       />
     </UTooltip>
@@ -63,7 +63,7 @@
       text="Outside sRGB. The display will show the nearest color it can."
     >
       <UIcon
-        name="i-lucide-blend"
+        name="i-tabler-blend-mode"
         class="size-4 shrink-0 text-warning"
       />
     </UTooltip>

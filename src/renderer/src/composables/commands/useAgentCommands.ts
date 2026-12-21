@@ -18,22 +18,25 @@ import { useKiroModels } from '../useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
+import { useChatSpinOff } from '../useChatSpinOff'
+import { useChatSend } from '../useChatSend'
+import { useChatDistill } from '../useChatDistill'
 import { atHub } from '../hubState'
 import type { ChatGroup } from '@shared/chatDb'
 
 const DENSITY_CYCLE = CHAT_DENSITIES
 const DENSITY_TOAST: Record<ChatDensity, { label: string; icon: string }> = {
-  tight: { label: 'Chat density: Tight (1x)', icon: 'i-lucide-fold-vertical' },
-  cozy: { label: 'Chat density: Cozy (1.5x)', icon: 'i-lucide-rows-3' },
-  spacious: { label: 'Chat density: Spacious (2x)', icon: 'i-lucide-unfold-vertical' }
+  tight: { label: 'Chat density: Tight (1x)', icon: 'i-tabler-fold' },
+  cozy: { label: 'Chat density: Cozy (1.5x)', icon: 'i-tabler-layout-rows' },
+  spacious: { label: 'Chat density: Spacious (2x)', icon: 'i-tabler-arrows-vertical' }
 }
 
 const VERBOSITY_CYCLE = CHAT_VERBOSITY_MODES
 const VERBOSITY_TOAST: Record<ChatVerbosityMode, { label: string; icon: string }> = {
-  quiet: { label: 'Chat verbosity: Quiet', icon: 'i-lucide-eye-off' },
-  compact: { label: 'Chat verbosity: Compact', icon: 'i-lucide-minimize-2' },
-  default: { label: 'Chat verbosity: Standard', icon: 'i-lucide-list-tree' },
-  verbose: { label: 'Chat verbosity: Verbose', icon: 'i-lucide-brain' }
+  quiet: { label: 'Chat verbosity: Quiet', icon: 'i-tabler-eye-off' },
+  compact: { label: 'Chat verbosity: Compact', icon: 'i-tabler-arrows-minimize' },
+  default: { label: 'Chat verbosity: Standard', icon: 'i-tabler-list-tree' },
+  verbose: { label: 'Chat verbosity: Verbose', icon: 'i-tabler-brain' }
 }
 
 export function useAgentCommands(): void {
@@ -46,6 +49,9 @@ export function useAgentCommands(): void {
   const dictation = useSpeechToText()
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
+  const spinOff = useChatSpinOff()
+  const { compactConversation } = useChatSend()
+  const { distillToWiki } = useChatDistill()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
   // panel is active we do not silently act on the last-focused conversation —
@@ -57,30 +63,39 @@ export function useAgentCommands(): void {
     toast.add({
       title: 'No chat panel focused',
       description: 'Opened a conversation — try again.',
-      icon: 'i-lucide-message-square'
+      icon: 'i-tabler-message'
     })
     return false
   }
 
   // ── Chat tool-permission decisions ───────────────────────────────────────
   const MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> = {
-    default: { label: 'Permission mode: Default — prompt per tool', icon: 'i-lucide-shield-check' },
-    auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
-    plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
+    default: {
+      label: 'Permission mode: Default — prompt per tool',
+      icon: 'i-tabler-shield-check'
+    },
+    auto: {
+      label: 'Permission mode: Auto — tools run without prompting',
+      icon: 'i-tabler-bolt'
+    },
+    plan: {
+      label: 'Permission mode: Plan — present a plan first',
+      icon: 'i-tabler-clipboard-list'
+    }
   }
 
   registerAction('chat:permission-allow', () => {
     if (!requireActiveChat()) return
     const tool = chatStore.allowFocusedPermission()
-    if (tool) toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
-    else toast.add({ title: 'No tool awaiting approval', icon: 'i-lucide-info' })
+    if (tool) toast.add({ title: `Allowed ${tool}`, icon: 'i-tabler-check', color: 'success' })
+    else toast.add({ title: 'No tool awaiting approval', icon: 'i-tabler-info-circle' })
   })
 
   registerAction('chat:permission-deny', () => {
     if (!requireActiveChat()) return
     const tool = chatStore.denyFocusedPermission()
-    if (tool) toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
-    else toast.add({ title: 'No tool awaiting approval', icon: 'i-lucide-info' })
+    if (tool) toast.add({ title: `Denied ${tool}`, icon: 'i-tabler-x', color: 'warning' })
+    else toast.add({ title: 'No tool awaiting approval', icon: 'i-tabler-info-circle' })
   })
 
   registerAction('chat:permission-allow-always', () => {
@@ -107,14 +122,20 @@ export function useAgentCommands(): void {
     useContextCardsStore().requestAttachPicker(chatStore.currentConversationId)
   })
 
+  registerAction('chat:spin-off', () => {
+    if (!layout.isCommandOffered('chat:spin-off') || !requireActiveChat()) return
+    // spinOffFromChat reports its own failures and empty cases.
+    void spinOff.spinOffFromChat(chatStore.currentConversationId)
+  })
+
   function cycleEffort(step: 1 | -1): void {
     if (!layout.isCommandOffered('chat:effort-increase') || !requireActiveChat()) return
     const result = chatStore.cycleEffort(step)
     if (!result) {
-      toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
+      toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-tabler-brain' })
       return
     }
-    toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
+    toast.add({ title: `Effort: ${result.label}`, icon: 'i-tabler-brain' })
   }
 
   registerAction('chat:effort-increase', () => cycleEffort(1))
@@ -125,18 +146,8 @@ export function useAgentCommands(): void {
     const on = chatStore.toggleFafo()
     toast.add({
       title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
-      icon: 'i-lucide-bomb',
+      icon: 'i-tabler-bomb',
       color: on ? 'warning' : 'neutral'
-    })
-  })
-
-  registerAction('chat:toggle-fresh', () => {
-    if (!requireActiveChat()) return
-    const on = chatStore.toggleFresh()
-    toast.add({
-      title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-      icon: 'i-lucide-sparkles',
-      color: on ? 'primary' : 'neutral'
     })
   })
 
@@ -146,7 +157,7 @@ export function useAgentCommands(): void {
       title: brands.length
         ? `Refreshing plan usage for ${brands.map(agentBrandLabel).join(', ')}`
         : 'No provider usage loaded yet — send a message first',
-      icon: 'i-lucide-gauge',
+      icon: 'i-tabler-gauge',
       color: brands.length ? 'primary' : 'neutral'
     })
   })
@@ -174,13 +185,13 @@ export function useAgentCommands(): void {
     if (!convId) return
     const hasAny = (backgroundTasksStore.subagentsByConversation.get(convId)?.size ?? 0) > 0
     if (!hasAny) {
-      toast.add({ title: 'No subagents in this conversation', icon: 'i-lucide-info' })
+      toast.add({ title: 'No subagents in this conversation', icon: 'i-tabler-info-circle' })
       return
     }
     backgroundTasksStore.setAllSubagentsExpanded(convId, expanded)
     toast.add({
       title: expanded ? 'Expanded all subagents' : 'Collapsed all subagents',
-      icon: expanded ? 'i-lucide-unfold-vertical' : 'i-lucide-fold-vertical'
+      icon: expanded ? 'i-tabler-arrows-vertical' : 'i-tabler-fold'
     })
   }
 
@@ -193,7 +204,7 @@ export function useAgentCommands(): void {
     if (!convId) return
     const subagents = backgroundTasksStore.subagentsFor(convId)
     if (subagents.length === 0) {
-      toast.add({ title: 'No subagents in this conversation', icon: 'i-lucide-info' })
+      toast.add({ title: 'No subagents in this conversation', icon: 'i-tabler-info-circle' })
       return
     }
     backgroundTasksStore.toggleSubagentDrawer(convId)
@@ -205,7 +216,7 @@ export function useAgentCommands(): void {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
     if (!chatStore.hasMoreOlderFor(convId)) {
-      toast.add({ title: 'No earlier messages to load', icon: 'i-lucide-info' })
+      toast.add({ title: 'No earlier messages to load', icon: 'i-tabler-info-circle' })
       return
     }
     chatStore.requestShowEarlier(convId)
@@ -216,7 +227,7 @@ export function useAgentCommands(): void {
     void settingsStore.set('chat.rolodex.enabled', on)
     toast.add({
       title: on ? 'Chat Rolodex on' : 'Chat Rolodex off',
-      icon: 'i-lucide-gallery-vertical-end'
+      icon: 'i-tabler-versions'
     })
   })
 
@@ -235,12 +246,12 @@ export function useAgentCommands(): void {
     // stopCurrentTurn returns the prompt to reinstate, which is '' for a turn
     // that had none — so ask the store whether anything is running instead.
     if (!chatStore.isStreamingFor(chatStore.currentConversationId)) {
-      toast.add({ title: 'No turn in progress', icon: 'i-lucide-info' })
+      toast.add({ title: 'No turn in progress', icon: 'i-tabler-info-circle' })
       return
     }
     // Same as the Stop button: restores the prompt and marks the turn.
     chatStore.stopCurrentTurn(undefined, { reason: 'user' })
-    toast.add({ title: 'Turn stopped', icon: 'i-lucide-square' })
+    toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
   })
 
   // ── Chat message queue ───────────────────────────────────────────────────
@@ -248,23 +259,49 @@ export function useAgentCommands(): void {
   registerAction('chat:push-queued', () => {
     if (!requireActiveChat()) return
     if (chatStore.requestQueuePush()) return
-    toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })
+    toast.add({ title: 'No queued messages', icon: 'i-tabler-info-circle' })
   })
 
   registerAction('chat:clear-queue', () => {
     if (!requireActiveChat()) return
     const cleared = chatStore.getQueueFor(chatStore.currentConversationId).length
     if (!cleared) {
-      toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })
+      toast.add({ title: 'No queued messages', icon: 'i-tabler-info-circle' })
       return
     }
     chatStore.clearQueue(chatStore.currentConversationId)
     chatStore.setQueuePaused(chatStore.currentConversationId, false)
     toast.add({
       title: `Discarded ${cleared} queued message${cleared === 1 ? '' : 's'}`,
-      icon: 'i-lucide-list-x',
+      icon: 'i-tabler-playlist-x',
       color: 'warning'
     })
+  })
+
+  // `/compact` with no focus; the composer takes `/compact <focus>` (spec-chat-compaction CC4).
+  registerAction('chat:compact-context', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({ title: 'Nothing to compact yet', icon: 'i-tabler-info-circle' })
+      return
+    }
+    compactConversation(convId).catch((err) =>
+      notifyError({ title: "Couldn't compact context", error: err })
+    )
+  })
+
+  // Distill the active chat into a wiki doc, with a preview first (spec-chat-compaction CC8).
+  registerAction('chat:distill-to-wiki', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({ title: 'Nothing to distill yet', icon: 'i-tabler-info-circle' })
+      return
+    }
+    distillToWiki({ conversationId: convId }).catch((err) =>
+      notifyError({ title: "Couldn't distill to Wiki", error: err })
+    )
   })
 
   registerAction('agents:toggle-codex-multiturn', () => {
@@ -272,7 +309,7 @@ export function useAgentCommands(): void {
     void settingsStore.set('chat.codexMultiTurn', next)
     toast.add({
       title: `Codex multi-turn chat ${next ? 'enabled' : 'disabled'}`,
-      icon: next ? 'i-lucide-messages-square' : 'i-lucide-message-square-off',
+      icon: next ? 'i-tabler-messages' : 'i-tabler-message-2-off',
       color: next ? 'success' : 'neutral'
     })
   })
@@ -286,7 +323,7 @@ export function useAgentCommands(): void {
         next && !(settingsStore.get('agents.delegator.enabled') as boolean)
           ? 'The Delegator itself is off — enable it in Settings → Delegation.'
           : undefined,
-      icon: 'i-lucide-route',
+      icon: 'i-tabler-route',
       color: next ? 'success' : 'neutral'
     })
   })
@@ -305,7 +342,7 @@ export function useAgentCommands(): void {
         profiles.length === 1
           ? 'This is the only profile — add more in Settings → Smart Routing.'
           : undefined,
-      icon: 'i-lucide-route',
+      icon: 'i-tabler-route',
       color: 'neutral'
     })
   })
@@ -328,7 +365,7 @@ export function useAgentCommands(): void {
     const count = kiro.catalog.value.models.length
     toast.add({
       title: `Kiro models refreshed: ${count} available`,
-      icon: 'i-lucide-refresh-cw',
+      icon: 'i-tabler-refresh',
       color: 'success'
     })
   })
@@ -344,7 +381,7 @@ export function useAgentCommands(): void {
       title: cleared
         ? `Cleared ${cleared} always-allowed tool${cleared === 1 ? '' : 's'}`
         : 'No always-allowed tools to clear',
-      icon: 'i-lucide-shield-x',
+      icon: 'i-tabler-shield-x',
       color: cleared ? 'success' : 'neutral'
     })
   })
@@ -355,13 +392,13 @@ export function useAgentCommands(): void {
       (settingsStore.get('chat.speech.enabled') as boolean) &&
       (settingsStore.get('chat.speech.tts.enabled') as boolean)
     if (!enabled) {
-      toast.add({ title: 'Speech is disabled in Settings → Voice', icon: 'i-lucide-volume-x' })
+      toast.add({ title: 'Speech is disabled in Settings → Voice', icon: 'i-tabler-volume-off' })
       return
     }
     const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
     const last = agentMsgs[agentMsgs.length - 1]
     if (!last) {
-      toast.add({ title: 'No assistant message to speak', icon: 'i-lucide-info' })
+      toast.add({ title: 'No assistant message to speak', icon: 'i-tabler-info-circle' })
       return
     }
     void speak(speakableText(last.content), last.id)
@@ -374,7 +411,10 @@ export function useAgentCommands(): void {
   // ── Chat dictation (STT) ─────────────────────────────────────────────────
   registerAction('chat:toggle-dictation', () => {
     if (!dictation.isEnabled()) {
-      toast.add({ title: 'Dictation is disabled in Settings → Voice', icon: 'i-lucide-mic-off' })
+      toast.add({
+        title: 'Dictation is disabled in Settings → Voice',
+        icon: 'i-tabler-microphone-off'
+      })
       return
     }
     void dictation.toggle()
@@ -383,14 +423,18 @@ export function useAgentCommands(): void {
   registerAction('chat:download-stt-model', () => {
     const sttOn = settingsStore.get('chat.speech.stt.provider') === 'whisper'
     if (!sttOn) {
-      toast.add({ title: 'Whisper engine is not selected', icon: 'i-lucide-info' })
+      toast.add({ title: 'Whisper engine is not selected', icon: 'i-tabler-info-circle' })
       return
     }
-    toast.add({ title: 'Downloading speech-to-text model…', icon: 'i-lucide-download' })
+    toast.add({ title: 'Downloading speech-to-text model…', icon: 'i-tabler-download' })
     void dictation
       .ensureModelInstalled()
       .then(() =>
-        toast.add({ title: 'Speech-to-text model ready', icon: 'i-lucide-check', color: 'success' })
+        toast.add({
+          title: 'Speech-to-text model ready',
+          icon: 'i-tabler-check',
+          color: 'success'
+        })
       )
       .catch((e) => notifyError({ title: 'Model download failed', error: e }))
   })
@@ -404,7 +448,7 @@ export function useAgentCommands(): void {
           toast.add({
             title: 'Kleron bridge idle',
             description: 'The MCP server starts with the next agent session.',
-            icon: 'i-lucide-plug-zap'
+            icon: 'i-tabler-plug-connected'
           })
           return
         }
@@ -412,7 +456,7 @@ export function useAgentCommands(): void {
         toast.add({
           title: `Kleron bridge running on 127.0.0.1:${status.port}`,
           description: `${status.sessions.length} session(s), ${bound} bound`,
-          icon: 'i-lucide-plug-zap',
+          icon: 'i-tabler-plug-connected',
           color: 'success'
         })
       })
@@ -426,7 +470,7 @@ export function useAgentCommands(): void {
         toast.add({
           title: 'Kleron bridge stopped',
           description: 'All sessions revoked — it restarts with the next agent session.',
-          icon: 'i-lucide-rotate-ccw'
+          icon: 'i-tabler-rotate'
         })
       )
       .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
@@ -459,7 +503,7 @@ export function useAgentCommands(): void {
       if (created) {
         toast.add({
           title: `Created group "${created.name}"`,
-          icon: 'i-lucide-folder-plus',
+          icon: 'i-tabler-folder-plus',
           color: 'success'
         })
       }
@@ -473,7 +517,7 @@ export function useAgentCommands(): void {
       if (atHub.value) {
         toast.add({
           title: 'Open a space to dock a chat group',
-          icon: 'i-lucide-folder-open',
+          icon: 'i-tabler-folder-open',
           color: 'neutral'
         })
         return
@@ -486,7 +530,7 @@ export function useAgentCommands(): void {
         toast.add({
           title: 'No chat groups yet',
           description: 'Run "Chat: New Group" to create one.',
-          icon: 'i-lucide-folder',
+          icon: 'i-tabler-folder',
           color: 'neutral'
         })
         return
@@ -501,7 +545,7 @@ export function useAgentCommands(): void {
       if (opened.length === 0 && chatStore.conversationsInGroup(picked.id).length === 0) {
         toast.add({
           title: `No chats in "${picked.name}"`,
-          icon: 'i-lucide-folder',
+          icon: 'i-tabler-folder',
           color: 'neutral'
         })
       }

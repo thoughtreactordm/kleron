@@ -98,19 +98,19 @@ interface Unavailable {
 const unavailable = computed<Unavailable | null>(() => {
   const w = widget.value
   if (!w || !widgetHasPanelSurface(w.manifest)) {
-    return { icon: 'i-lucide-blocks', title: 'Widget not available' }
+    return { icon: 'i-tabler-components', title: 'Widget not available' }
   }
   // A custom widget turns on through the consent step in Settings → Widgets
   // (W5), which shows its permissions first.
   const review: ButtonProps = {
     label: 'Review permissions',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     onClick: () => openSettingsAt({ section: 'widgets', item: widgetId.value })
   }
   if (w.approval) {
     const state = w.approval.state
     return {
-      icon: 'i-lucide-shield-alert',
+      icon: 'i-tabler-shield-exclamation',
       title:
         state === 'new'
           ? `${w.manifest.name} needs your approval`
@@ -133,7 +133,7 @@ const unavailable = computed<Unavailable | null>(() => {
           ? review
           : {
               label: 'Turn on',
-              icon: 'i-lucide-power',
+              icon: 'i-tabler-power',
               onClick: () => store.toggleWidget(widgetId.value, true)
             }
       ]
@@ -141,13 +141,13 @@ const unavailable = computed<Unavailable | null>(() => {
   }
   if (w.status === 'error') {
     return {
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       title: `${w.manifest.name} failed to load`,
       description: w.error,
       actions: [
         {
           label: 'Reload widgets',
-          icon: 'i-lucide-refresh-cw',
+          icon: 'i-tabler-refresh',
           color: 'neutral',
           variant: 'subtle',
           onClick: () => void store.reloadExternalWidgets()

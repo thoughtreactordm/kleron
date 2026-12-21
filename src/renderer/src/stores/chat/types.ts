@@ -137,12 +137,6 @@ export interface ConversationState {
    * persisted across reloads on purpose.
    */
   fafoMode: boolean
-  /**
-   * Fresh Mode — the next send starts a new conversation rather than
-   * continuing this thread. Per-chat and reload-ephemeral, like FAFO.
-   * New conversations seed from the `chat.freshMode` settings default.
-   */
-  freshMode: boolean
   /** Unsent composer text. Survives panel unmount/remount for this conversation. */
   draft: string
   /** Prior submitted prompts for up/down navigation in this conversation. */

@@ -7,15 +7,18 @@
 // Reference: WS-A — Preview Session Layer §IPC channels.
 // =============================================================================
 
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { revokeAgentPreviewControl } from '../preview/previewAgentControl'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewFailure,
-  PreviewSession
+  PreviewSession,
+  ViewportSpec
 } from '@shared/preview/preview'
-import { handleIpc, onIpcMessage } from './typedIpc'
+import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /**
  * Wire the manager's lifecycle EventEmitter to a renderer push channel.
@@ -82,9 +85,37 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     manager.setVisible(payload.sessionId, payload.visible)
   })
 
+  handleSyncIpc(
+    'preview:setVisibleSync',
+    (_event, payload: { sessionId: string; visible: boolean }): boolean => {
+      manager.setVisible(payload.sessionId, payload.visible)
+      return true
+    }
+  )
+
   onIpcMessage('preview:setZoom', (_event, payload: { sessionId: string; factor: number }) => {
     manager.setZoom(payload.sessionId, payload.factor)
   })
+
+  handleIpc(
+    'preview:setViewport',
+    async (
+      _event,
+      payload: { sessionId: string; viewport: ViewportSpec | null; fitScale?: number }
+    ): Promise<ViewportSpec | null> => {
+      await manager.setViewportOverride(payload.sessionId, payload.viewport, payload.fitScale)
+      return manager.getViewportOverride(payload.sessionId)
+    }
+  )
+
+  onIpcMessage(
+    'preview:setViewportScale',
+    (_event, payload: { sessionId: string; scale: number }) => {
+      void manager.setViewportFitScale(payload.sessionId, payload.scale).catch((err) => {
+        console.warn('[preview:setViewportScale] failed:', err)
+      })
+    }
+  )
 
   handleIpc(
     'preview:sendCommand',
@@ -108,8 +139,53 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     return manager.capturePage(sessionId)
   })
 
+  handleIpc(
+    'preview:tab:create',
+    async (
+      _event,
+      payload: { sessionId: string; opts?: CreateBrowserTabOptions }
+    ): Promise<BrowserTab> => {
+      return manager.createTab(payload.sessionId, payload.opts)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:switch',
+    async (_event, payload: { sessionId: string; tabId: string }): Promise<BrowserTab> => {
+      return manager.switchTab(payload.sessionId, payload.tabId)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:close',
+    async (_event, payload: { sessionId: string; tabId: string }): Promise<void> => {
+      await manager.closeTab(payload.sessionId, payload.tabId)
+    }
+  )
+
+  handleIpc(
+    'preview:tab:reorder',
+    (_event, payload: { sessionId: string; tabId: string; toIndex: number }): BrowserTab[] => {
+      return manager.reorderTab(payload.sessionId, payload.tabId, payload.toIndex)
+    }
+  )
+
   if (forwardingInstalled) return
   forwardingInstalled = true
+
+  ipcMain.on('preview:tab:auxclick-open', (event, payload: { url?: unknown }) => {
+    if (!payload || typeof payload.url !== 'string') return
+    const owner = manager.findSessionByWebContents(event.sender)
+    if (!owner) return
+    void manager
+      .openLinkInNewTab(owner.sessionId, payload.url, {
+        activate: false,
+        disposition: 'background-tab'
+      })
+      .catch((err) => {
+        console.warn(`[PreviewSession ${owner.sessionId}] auxclick open failed:`, err)
+      })
+  })
 
   type EventType = 'changed' | 'url-detected' | 'crashed' | 'failed'
   function push(type: EventType, payload: unknown): void {

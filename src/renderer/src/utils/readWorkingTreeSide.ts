@@ -73,7 +73,7 @@ export function notifyLeftOutOfReview(count: number): void {
       description:
         'Binary files and files over 10 MB are not loaded into a review. Open one by hand to diff it.',
       color: 'neutral',
-      icon: 'i-lucide-info'
+      icon: 'i-tabler-info-circle'
     })
   } catch {
     console.warn(`[review] ${count} file(s) (binary or over the review size cap) were left out`)

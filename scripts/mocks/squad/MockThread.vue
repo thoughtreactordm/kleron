@@ -17,7 +17,7 @@
             color="success"
             variant="subtle"
             size="sm"
-            icon="i-lucide-loader-circle"
+            icon="i-tabler-loader-2"
             :ui="{ leadingIcon: 'animate-spin' }"
           />
         </div>
@@ -31,7 +31,7 @@
       />
       <UDropdownMenu :items="menu">
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           color="neutral"
           variant="ghost"
           size="sm"
@@ -103,7 +103,7 @@
       >
         <template #trailing>
           <UButton
-            icon="i-lucide-arrow-up"
+            icon="i-tabler-arrow-up"
             size="xs"
             aria-label="Send"
           />
@@ -120,17 +120,17 @@ import { VIVI } from './fixtures'
 
 const menu: DropdownMenuItem[][] = [
   [
-    { label: 'Edit domain file', icon: 'i-lucide-file-pen' },
-    { label: 'Recent work', icon: 'i-lucide-history' },
-    { label: 'Memory', icon: 'i-lucide-brain' }
+    { label: 'Edit domain file', icon: 'i-tabler-file-pencil' },
+    { label: 'Recent work', icon: 'i-tabler-history' },
+    { label: 'Memory', icon: 'i-tabler-brain' }
   ],
-  [{ label: 'Switch off', icon: 'i-lucide-power' }]
+  [{ label: 'Switch off', icon: 'i-tabler-power' }]
 ]
 
 const items = [
   {
     kind: 'job',
-    icon: 'i-lucide-circle-check',
+    icon: 'i-tabler-circle-check',
     iconClass: 'text-success',
     text: 'Fixed failing typecheck:web on main',
     link: 'Job chat',
@@ -150,7 +150,7 @@ const items = [
   },
   {
     kind: 'job',
-    icon: 'i-lucide-loader-circle',
+    icon: 'i-tabler-loader-2',
     iconClass: 'text-success animate-spin',
     text: 'WS9-4 · Dock tabs keep their width',
     branch: 'vivi/ws9-4-dock-tabs',
@@ -160,7 +160,7 @@ const items = [
   },
   {
     kind: 'job',
-    icon: 'i-lucide-circle-alert',
+    icon: 'i-tabler-alert-circle',
     iconClass: 'text-warning',
     text: 'Wants to post a reply on PR #409',
     link: 'In Needs you',

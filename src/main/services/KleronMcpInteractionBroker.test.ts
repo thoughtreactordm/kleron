@@ -55,6 +55,43 @@ describe('KleronMcpInteractionBroker', () => {
     expect(broker.hasPendingFor('conv-1')).toBe(false)
   })
 
+  // Q3: agy's native ask_question ends the turn, so its card is detached from
+  // the start and the answer goes back as the agent's next user turn.
+  it('starts a deliverAsTurn interaction detached, holding the slot until answered', async () => {
+    const pending = broker.wait({
+      requestId: 'q1',
+      conversationId: 'conv-1',
+      toolName: 'AskUserQuestion',
+      timeoutMinutes: 30,
+      ackSeconds: 1,
+      deliverAsTurn: true
+    })
+    expect(broker.isDetached('q1')).toBe(true)
+    expect(broker.hasPendingFor('conv-1')).toBe(true)
+    // The ack timer never arms: nothing about the interaction changes on its own.
+    vi.advanceTimersByTime(5_000)
+    expect(broker.isDetached('q1')).toBe(true)
+    expect(broker.resolve({ requestId: 'q1', behavior: 'allow' })).toBe('detached')
+    expect(broker.hasPendingFor('conv-1')).toBe(false)
+    await expect(pending).resolves.toMatchObject({ behavior: 'allow' })
+  })
+
+  it('expires a deliverAsTurn interaction through onDetachedExpiry', async () => {
+    const onDetachedExpiry = vi.fn()
+    const pending = broker.wait({
+      requestId: 'q2',
+      conversationId: 'conv-1',
+      toolName: 'AskUserQuestion',
+      timeoutMinutes: 1,
+      deliverAsTurn: true,
+      onDetachedExpiry
+    })
+    const settled = pending.catch((e: Error) => e.message)
+    vi.advanceTimersByTime(60_000)
+    expect(onDetachedExpiry).toHaveBeenCalledOnce()
+    expect(await settled).toMatch(/No user response/)
+  })
+
   it('reports unknown request ids as undeliverable', () => {
     expect(broker.resolve({ requestId: 'kleron-mcp:nope', behavior: 'deny' })).toBe('unknown')
   })

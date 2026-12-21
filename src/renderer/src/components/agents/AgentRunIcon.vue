@@ -50,7 +50,7 @@ const box = computed(() => ({ width: `${props.size}px`, height: `${props.size}px
 const chat = useChatStore()
 const squad = useSquadStatusStore()
 
-const icon = computed(() => props.agentIcon || 'i-lucide-bot')
+const icon = computed(() => props.agentIcon || 'i-tabler-robot')
 
 /** The Familiar whose job or thread this chat is, from the chat's origin. */
 const familiarId = computed(() => {

@@ -17,9 +17,12 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
 import type {
+  BrowserTab,
+  CreateBrowserTabOptions,
   CreatePreviewSessionOptions,
   PreviewSession,
-  ProjectSupport
+  ProjectSupport,
+  ViewportSpec
 } from '@shared/preview/preview'
 import type { SessionNavigatedEvent } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -59,6 +62,12 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     return (sessionId: string): { canGoBack: boolean; canGoForward: boolean } =>
       navStateBySessionId.value[sessionId] ?? { canGoBack: false, canGoForward: false }
   })
+
+  function activeTabForSession(sessionId: string): BrowserTab | null {
+    const session = sessions.value.find((s) => s.id === sessionId)
+    if (!session || !session.activeTabId) return null
+    return session.tabs.find((t) => t.id === session.activeTabId) ?? null
+  }
 
   function clearNavState(sessionId: string): void {
     if (!(sessionId in navStateBySessionId.value)) return
@@ -153,10 +162,37 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
         }
       }
     }
-    if (event.url) {
-      const idx = sessions.value.findIndex((s) => s.id === event.sessionId)
-      if (idx !== -1 && sessions.value[idx].url !== event.url) {
-        sessions.value[idx] = { ...sessions.value[idx], url: event.url }
+    const idx = sessions.value.findIndex((s) => s.id === event.sessionId)
+    if (idx === -1) return
+    const current = sessions.value[idx]
+    const targetTabId = event.tabId ?? current.activeTabId
+    let tabsChanged = false
+    const nextTabs = targetTabId
+      ? current.tabs.map((tab) => {
+          if (tab.id !== targetTabId) return tab
+          const nextUrl = event.url || tab.url
+          if (
+            tab.url === nextUrl &&
+            tab.canGoBack === event.canGoBack &&
+            tab.canGoForward === event.canGoForward
+          ) {
+            return tab
+          }
+          tabsChanged = true
+          return {
+            ...tab,
+            url: nextUrl,
+            canGoBack: event.canGoBack,
+            canGoForward: event.canGoForward
+          }
+        })
+      : current.tabs
+    const urlChanged = Boolean(event.url && current.url !== event.url)
+    if (urlChanged || tabsChanged) {
+      sessions.value[idx] = {
+        ...current,
+        url: event.url || current.url,
+        tabs: nextTabs
       }
     }
   }
@@ -252,6 +288,56 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     await window.api.previewStop(sessionId)
   }
 
+  // ── In-panel Browser tabs (WS66-2 / BR3) ──────────────────────────────────
+
+  async function createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
+    const plainOpts = opts
+      ? (JSON.parse(JSON.stringify(opts)) as CreateBrowserTabOptions)
+      : undefined
+    return window.api.previewCreateTab(sessionId, plainOpts)
+  }
+
+  async function switchTab(sessionId: string, tabId: string): Promise<BrowserTab> {
+    return window.api.previewSwitchTab(sessionId, tabId)
+  }
+
+  async function closeTab(sessionId: string, tabId: string): Promise<void> {
+    await window.api.previewCloseTab(sessionId, tabId)
+  }
+
+  async function reorderTab(
+    sessionId: string,
+    tabId: string,
+    toIndex: number
+  ): Promise<BrowserTab[]> {
+    const idx = sessions.value.findIndex((s) => s.id === sessionId)
+    const previousTabs = idx !== -1 ? [...sessions.value[idx].tabs] : null
+    if (idx !== -1 && previousTabs) {
+      const fromIndex = previousTabs.findIndex((t) => t.id === tabId)
+      const clamped = Math.min(previousTabs.length - 1, Math.max(0, Math.round(toIndex)))
+      if (fromIndex !== -1 && fromIndex !== clamped) {
+        const nextTabs = [...previousTabs]
+        const [moved] = nextTabs.splice(fromIndex, 1)
+        nextTabs.splice(clamped, 0, moved)
+        sessions.value[idx] = { ...sessions.value[idx], tabs: nextTabs }
+      }
+    }
+    try {
+      const serverTabs = await window.api.previewReorderTab(sessionId, tabId, toIndex)
+      const latestIdx = sessions.value.findIndex((s) => s.id === sessionId)
+      if (latestIdx !== -1 && serverTabs.length > 0) {
+        sessions.value[latestIdx] = { ...sessions.value[latestIdx], tabs: serverTabs }
+      }
+      return serverTabs
+    } catch (err) {
+      const latestIdx = sessions.value.findIndex((s) => s.id === sessionId)
+      if (latestIdx !== -1 && previousTabs) {
+        sessions.value[latestIdx] = { ...sessions.value[latestIdx], tabs: previousTabs }
+      }
+      throw err
+    }
+  }
+
   // ── Zoom ──────────────────────────────────────────────────────────────────
   // Main owns the factor and echoes it back via `session:changed`; the local
   // upsert is only so the toolbar label doesn't wait a round-trip.
@@ -267,6 +353,52 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     const session = sessions.value.find((s) => s.id === sessionId)
     if (!session) return
     setZoom(sessionId, stepPreviewZoom(session.zoomFactor, direction))
+  }
+
+  // ── Responsive viewport & DPR (BR4) ───────────────────────────────────────
+
+  function patchActiveTabViewport(sessionId: string, viewport: ViewportSpec | null): void {
+    const idx = sessions.value.findIndex((s) => s.id === sessionId)
+    if (idx === -1) return
+    const session = sessions.value[idx]
+    if (!session.activeTabId) return
+    const nextTabs = session.tabs.map((tab) =>
+      tab.id === session.activeTabId
+        ? { ...tab, viewportOverride: viewport ? { ...viewport } : null }
+        : tab
+    )
+    sessions.value[idx] = { ...session, tabs: nextTabs }
+  }
+
+  async function setViewport(
+    sessionId: string,
+    viewport: ViewportSpec | null,
+    fitScale?: number
+  ): Promise<ViewportSpec | null> {
+    const session = sessions.value.find((s) => s.id === sessionId)
+    const activeTab = session?.activeTabId
+      ? session.tabs.find((t) => t.id === session.activeTabId)
+      : null
+    const previous = activeTab?.viewportOverride ? { ...activeTab.viewportOverride } : null
+    const plainViewport = viewport ? { ...viewport } : null
+    patchActiveTabViewport(sessionId, plainViewport)
+    try {
+      const applied = await window.api.previewSetViewport(sessionId, plainViewport, fitScale)
+      patchActiveTabViewport(sessionId, applied)
+      return applied
+    } catch (err) {
+      patchActiveTabViewport(sessionId, previous)
+      notifyError({
+        title: "Couldn't update Browser viewport",
+        description: 'Make sure the Browser tab is loaded and try again.',
+        error: err
+      })
+      return previous
+    }
+  }
+
+  function setViewportFitScale(sessionId: string, scale: number): void {
+    window.api.previewSetViewportScale(sessionId, scale)
   }
 
   /**
@@ -360,6 +492,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     isAgentControlling,
     revokeAgentControl,
     sessionForProject,
+    activeTabForSession,
     navigationState,
     subscribeEvents,
     applyEvent,
@@ -369,10 +502,16 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     createFromActiveConfig,
     attachToUrl,
     stop,
+    createTab,
+    switchTab,
+    closeTab,
+    reorderTab,
     restart,
     wake,
     setZoom,
     stepZoom,
+    setViewport,
+    setViewportFitScale,
     detectSupport,
     clear
   }

@@ -4,7 +4,7 @@
     <div class="flex flex-col gap-1.5 rounded-lg bg-elevated px-3 py-2 text-sm text-default">
       <p class="flex items-center gap-1.5">
         <UIcon
-          name="i-lucide-shield-alert"
+          name="i-tabler-shield-exclamation"
           class="size-4 shrink-0 text-error"
         />
         {{ explanation }}

@@ -64,7 +64,7 @@ function makeBackendManifest(
     name: id,
     author: 'kleron-test',
     type: 'rich',
-    icon: 'i-lucide-terminal',
+    icon: 'i-tabler-terminal-2',
     trigger: {},
     backend,
     permissions: grantPermission ? { 'backend.process': true } : {}

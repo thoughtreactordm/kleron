@@ -33,7 +33,7 @@ export function useSpaceMenu(): {
     return {
       type: 'checkbox',
       label: 'Familiars work here',
-      icon: 'i-lucide-paw-print',
+      icon: 'i-tabler-paw',
       description: noGit
         ? "Not a git repo: there's no worktree to work in."
         : 'Scheduled runs and Agent To Do cards.',
@@ -53,14 +53,14 @@ export function useSpaceMenu(): {
       ? [
           {
             label: 'Unpin',
-            icon: 'i-lucide-pin-off',
+            icon: 'i-tabler-pin-off',
             onSelect: () => void registry.setPinned(entry.id, false)
           },
           ...(slot > 0
             ? [
                 {
                   label: 'Move up',
-                  icon: 'i-lucide-arrow-up',
+                  icon: 'i-tabler-arrow-up',
                   onSelect: () =>
                     reorder(movePin(registry.entries.value, entry.id, order[slot - 1]))
                 }
@@ -70,7 +70,7 @@ export function useSpaceMenu(): {
             ? [
                 {
                   label: 'Move down',
-                  icon: 'i-lucide-arrow-down',
+                  icon: 'i-tabler-arrow-down',
                   onSelect: () =>
                     reorder(movePin(registry.entries.value, entry.id, order[slot + 2] ?? null))
                 }
@@ -80,7 +80,7 @@ export function useSpaceMenu(): {
       : [
           {
             label: 'Pin',
-            icon: 'i-lucide-pin',
+            icon: 'i-tabler-pin',
             onSelect: () => void registry.setPinned(entry.id, true)
           }
         ]
@@ -89,7 +89,7 @@ export function useSpaceMenu(): {
       [
         {
           label: live ? 'Go to space' : space.suspended ? 'Resume' : 'Open',
-          icon: 'i-lucide-arrow-right',
+          icon: 'i-tabler-arrow-right',
           onSelect: actions.open
         }
       ],
@@ -100,13 +100,13 @@ export function useSpaceMenu(): {
               {
                 label: 'Suspend',
                 description: 'Stops it and keeps its tile in the strip.',
-                icon: 'i-lucide-pause',
+                icon: 'i-tabler-player-pause',
                 onSelect: () => void strip.suspend(entry.id)
               },
               {
                 label: 'Close',
                 description: 'Stops it.',
-                icon: 'i-lucide-power',
+                icon: 'i-tabler-power',
                 onSelect: () => void strip.close(entry.id)
               }
             ]
@@ -117,7 +117,7 @@ export function useSpaceMenu(): {
                 {
                   label: 'Close',
                   description: 'Drops its tile from the strip.',
-                  icon: 'i-lucide-power',
+                  icon: 'i-tabler-power',
                   onSelect: () => void strip.close(entry.id)
                 }
               ]
@@ -127,12 +127,12 @@ export function useSpaceMenu(): {
       [familiarsItem(space, entry.familiarsOff === true)],
       [
         ...pinItems,
-        ...(rename ? [{ label: 'Rename…', icon: 'i-lucide-pencil', onSelect: rename }] : [])
+        ...(rename ? [{ label: 'Rename…', icon: 'i-tabler-pencil', onSelect: rename }] : [])
       ],
       [
         {
           label: `Reveal in ${fileManagerName()}`,
-          icon: 'i-lucide-folder-search',
+          icon: 'i-tabler-folder-search',
           onSelect: () => void registry.reveal(entry.id)
         }
       ],
@@ -144,7 +144,7 @@ export function useSpaceMenu(): {
               {
                 label: 'Remove from Spaces',
                 description: 'Its files are untouched.',
-                icon: 'i-lucide-list-x',
+                icon: 'i-tabler-playlist-x',
                 onSelect: () => void registry.remove(entry.id)
               }
             ]

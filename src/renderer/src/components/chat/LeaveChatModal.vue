@@ -31,7 +31,7 @@
           label="Discard"
           color="error"
           variant="ghost"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           :disabled="gateState.busy"
           @click="answerLeaveGate('discard')"
         />
@@ -45,7 +45,7 @@
           />
           <UButton
             label="Apply"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             :loading="gateState.busy"
             @click="answerLeaveGate('apply')"
           />

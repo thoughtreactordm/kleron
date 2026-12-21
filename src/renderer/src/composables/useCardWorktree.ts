@@ -81,8 +81,8 @@ export function cardWorktreeSnapshot(taskId: string): CardWorktreeSnapshot {
   if (state !== 'unbound') {
     if (isChatOnly) {
       badge = isRunning
-        ? { label: 'Working in this chat', icon: 'i-lucide-loader-circle', color: 'primary' }
-        : { label: 'Assigned to a chat', icon: 'i-lucide-user-round-check', color: 'neutral' }
+        ? { label: 'Working in this chat', icon: 'i-tabler-loader-2', color: 'primary' }
+        : { label: 'Assigned to a chat', icon: 'i-tabler-user-check', color: 'neutral' }
     } else {
       badge = CARD_WORKTREE_BADGE[state]
     }
@@ -119,7 +119,7 @@ export const CARD_WORKTREE_BADGE: Record<
   Exclude<CardWorktreeState, 'unbound'>,
   { label: string; icon: string; color: 'neutral' | 'primary' | 'success' }
 > = {
-  bound: { label: 'Bound', icon: 'i-lucide-git-branch', color: 'neutral' },
-  running: { label: 'Running', icon: 'i-lucide-loader-circle', color: 'primary' },
-  'merge-ready': { label: 'Merge ready', icon: 'i-lucide-git-merge', color: 'success' }
+  bound: { label: 'Bound', icon: 'i-tabler-git-branch', color: 'neutral' },
+  running: { label: 'Running', icon: 'i-tabler-loader-2', color: 'primary' },
+  'merge-ready': { label: 'Merge ready', icon: 'i-tabler-git-merge', color: 'success' }
 }

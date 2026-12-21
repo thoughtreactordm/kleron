@@ -53,7 +53,7 @@
         />
         <UButton
           label="Clear parked & resume"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           color="warning"
           variant="soft"
           :loading="busy === 'clear'"
@@ -62,7 +62,7 @@
         />
         <UButton
           :label="`Resume & run (${jobs.length})`"
-          icon="i-lucide-play"
+          icon="i-tabler-player-play"
           color="primary"
           :loading="busy === 'run'"
           :disabled="busy !== null"

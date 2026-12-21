@@ -6,6 +6,7 @@
     <div
       ref="rootEl"
       :class="[{ 'flex-1': fill }, 'rounded-md data-[drop=into]:bg-primary/5']"
+      v-bind="rowAuxOpen"
       @contextmenu.capture="onContextMenu"
       @keydown="onKeydown"
       @dragover="onDragOver"
@@ -142,6 +143,7 @@ import { computed, ref } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { setPillDragImage } from '@renderer/utils/dragImage'
+import { delegatedAuxOpen, type OpenIntent } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   items: T[]
@@ -181,6 +183,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [item: T, via: FileNavOpenVia]
+  /** Middle-click on a file or tab row (Q5): reuse a panel, or a new one with Shift. */
+  'open-aux': [item: T, intent: OpenIntent]
   'update:expanded': [keys: string[]]
   'update:modelValue': [keys: string[]]
   move: [move: FileNavMove<T>]
@@ -317,6 +321,16 @@ function onSelect(e: Event, item: T): void {
     origin instanceof KeyboardEvent ? (origin.key === 'Enter' ? 'enter' : 'space') : 'pointer'
   emit('open', original(item), via)
 }
+
+/** The openable row under a middle-click, looked up from its label's `data-file-key`. */
+function openableRowAt(el: HTMLElement): T | null {
+  const row = el.closest<HTMLElement>('[data-slot="link"]')
+  const key = row?.querySelector<HTMLElement>('[data-file-key]')?.dataset.fileKey
+  const item = key ? itemByKey.value.get(key) : undefined
+  return item && (item.kind === 'file' || item.kind === 'tab') && !item.disabled ? item : null
+}
+
+const rowAuxOpen = delegatedAuxOpen(openableRowAt, (item, intent) => emit('open-aux', item, intent))
 
 // A modifier click on a folder selects it without expanding or collapsing it.
 function onToggle(e: Event): void {

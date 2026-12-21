@@ -9,7 +9,7 @@
         class="type-supporting text-dimmed uppercase tracking-wide mb-2 px-2 flex items-center gap-1.5"
       >
         <UIcon
-          name="i-lucide-info"
+          name="i-tabler-info-circle"
           class="size-3.5"
         />
         Properties

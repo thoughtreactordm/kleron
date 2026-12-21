@@ -2,7 +2,7 @@
 // Network, Storage, StackTrace).
 
 import type { ContextCard } from '@shared/contextCards'
-import type { InsightEvent } from '@shared/preview/insights'
+import type { A11yFinding, InsightEvent } from '@shared/preview/insights'
 
 /**
  * One look for the Network and Storage tables. Headers are quiet micro labels,
@@ -97,6 +97,16 @@ export function insightToContextCard(event: InsightEvent): ContextCard {
     ]
       .filter(Boolean)
       .join('\n')
+  } else if (d.category === 'a11y') {
+    title = `[${d.impact}] ${d.ruleId}: ${clip(d.help, 60)}`
+    preview = [
+      `Rule: ${d.ruleId} (${d.impact})`,
+      d.help,
+      `Selector: ${d.targetSelector}`,
+      d.helpUrl ? `Help: ${d.helpUrl}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n')
   }
 
   return {
@@ -109,5 +119,94 @@ export function insightToContextCard(event: InsightEvent): ContextCard {
     source: { panelId: 'insights', metadata: { eventId: event.id, category: event.category } },
     pinned: true,
     createdAt: Date.now()
+  }
+}
+
+function formatA11yLocation(finding: A11yFinding): string | null {
+  if (!finding.sourceBinding) return null
+  const col = finding.sourceBinding.column ? `:${finding.sourceBinding.column}` : ''
+  return `${finding.sourceBinding.file}:${finding.sourceBinding.line}${col}`
+}
+
+function formatA11yFindingMarkdown(finding: A11yFinding, pageUrl?: string | null): string {
+  const location = formatA11yLocation(finding)
+  return [
+    `**[${finding.impact.toUpperCase()}] ${finding.summary}** (\`${finding.ruleId}\` · ${finding.category})`,
+    pageUrl ? `- URL: ${pageUrl}` : '',
+    `- Selector: \`${finding.selector}\``,
+    location ? `- Source: \`${location}\`` : '',
+    finding.failureSummary ? `- Remediation: ${finding.failureSummary}` : '',
+    finding.snippet ? `- HTML: \`${clip(finding.snippet.replace(/\s+/g, ' ').trim(), 220)}\`` : '',
+    finding.helpUrl ? `- Reference: ${finding.helpUrl}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** Convert a single accessibility audit finding into a pinned Chat context card. */
+export function a11yFindingToContextCard(
+  finding: A11yFinding,
+  pageUrl?: string | null
+): ContextCard {
+  const location = formatA11yLocation(finding)
+  return {
+    id: `a11y-${finding.ruleId}-${finding.selector}`,
+    type: 'insight',
+    title: `a11y (${finding.impact}): ${clip(finding.summary, 56)}`,
+    summary: `${finding.ruleId} on ${finding.selector}`,
+    content: finding,
+    preview: formatA11yFindingMarkdown(finding, pageUrl),
+    source: {
+      panelId: 'insights',
+      metadata: {
+        category: 'a11y',
+        ruleId: finding.ruleId,
+        impact: finding.impact,
+        selector: finding.selector,
+        ...(location ? { sourceLocation: location } : {}),
+        ...(pageUrl ? { url: pageUrl } : {})
+      }
+    },
+    pinned: true,
+    createdAt: Date.now(),
+    hint: 'fix this accessibility issue'
+  }
+}
+
+/** Convert a set of visible accessibility findings into a single pinned Chat context card. */
+export function a11yFindingsBatchToContextCard(
+  findings: A11yFinding[],
+  pageUrl?: string | null
+): ContextCard {
+  const preview = [
+    pageUrl ? `Page: ${pageUrl}` : '',
+    `Accessibility audit (${findings.length} finding${findings.length === 1 ? '' : 's'}):`,
+    '',
+    ...findings.map((f, i) => `${i + 1}. ${formatA11yFindingMarkdown(f)}`)
+  ]
+    .filter((line, i, arr) => line !== '' || (i > 0 && arr[i - 1] !== ''))
+    .join('\n')
+
+  return {
+    id: `a11y-batch-${Date.now()}`,
+    type: 'insight',
+    title: `a11y audit: ${findings.length} finding${findings.length === 1 ? '' : 's'}`,
+    summary: findings
+      .slice(0, 3)
+      .map((f) => f.ruleId)
+      .join(', '),
+    content: { url: pageUrl ?? null, findings },
+    preview,
+    source: {
+      panelId: 'insights',
+      metadata: {
+        category: 'a11y',
+        count: findings.length,
+        ...(pageUrl ? { url: pageUrl } : {})
+      }
+    },
+    pinned: true,
+    createdAt: Date.now(),
+    hint: 'fix these accessibility issues'
   }
 }

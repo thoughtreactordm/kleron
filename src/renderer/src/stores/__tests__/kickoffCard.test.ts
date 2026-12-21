@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { setupHarness, type ApiMock } from './_harness'
+import { setupHarness, openSpace, type ApiMock } from './_harness'
 import {
   useKickoff,
   assembleCardPayload,
@@ -7,8 +7,12 @@ import {
 } from '../../composables/useKickoff'
 import { useTaskBindingsStore } from '../taskBindings'
 import { useAppStore } from '../app'
+import { useChatStore } from '../chat'
 import { useKanbanStore } from '../kanban'
+import { useSettingsStore } from '../settings'
 import { useWorkspaceStore } from '../workspace'
+import { useAgentConfig } from '../../composables/useAgentConfig'
+import { useChatSend } from '../../composables/useChatSend'
 import type { AgentConfig, Project } from '../../types'
 import type { KanbanCard, TaskWorktreeBinding, Workstream } from '@shared/kanban'
 
@@ -324,5 +328,131 @@ describe('useKickoff.kickoffCard — branch auto-capture & multi-repo targeting 
       })
     )
     expect(h.api.kanbanUpdateCard).not.toHaveBeenCalled()
+  })
+})
+
+describe('useKickoff.kickoffCard — composer selection seeding (WS10-20)', () => {
+  let h: ApiMock
+
+  function catalogAgent(id: string): AgentConfig {
+    const agent = useAgentConfig().getAgentById(id)
+    if (!agent) throw new Error(`test catalog missing agent ${id}`)
+    return agent
+  }
+
+  beforeEach(() => {
+    h = setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    openSpace('/proj')
+    h.api.gitHeadSha = vi.fn(async () => 'abc123')
+    h.api.gitDiffNames = vi.fn(async () => [] as string[])
+    h.api.kanbanUpdateCard = vi.fn(async (_taskId: string, patch: Partial<KanbanCard>) =>
+      makeCard(patch)
+    )
+    h.api.kanbanMoveCard = vi.fn(async () => makeCard({ status: 'in-progress' }))
+    h.api.taskBindWorktree = vi.fn(
+      async (input: {
+        taskId: string
+        worktreeId?: string | null
+        conversationId?: string | null
+      }) => ({
+        taskId: input.taskId,
+        worktreeId: input.worktreeId ?? null,
+        conversationId: input.conversationId ?? null,
+        createdAt: '2026-06-01T00:00:00Z'
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('seeds the kickoff conversation composer with the kickoff agent and effort without changing global selection', async () => {
+    const chat = useChatStore()
+    const settings = useSettingsStore()
+    const opus = catalogAgent('claude-opus-4.7')
+    const sonnet = catalogAgent('claude-sonnet')
+
+    // Existing chat and global sticky selection are on Opus 4.7 / high.
+    chat.currentConversationId = 'conv-existing'
+    chat.selectedAgent = opus
+    chat.selectedEffort = 'high'
+    expect(settings.get('chat.lastComposerSelection')).toEqual({
+      agentId: 'claude-opus-4.7',
+      effort: 'high'
+    })
+
+    const card = makeCard({ taskId: 'WS10-20', title: 'Kickoff composer seed' })
+    const { kickoffCard } = useKickoff()
+    const result = await kickoffCard({ card, agent: sonnet, effort: 'medium' })
+
+    expect(result.status).toBe('started')
+    if (result.status !== 'started') return
+    const kickoffConvId = result.conversationId
+
+    // Kickoff conversation's composer shows Sonnet and medium effort.
+    expect(chat.agentConfigFor(kickoffConvId)?.id).toBe('claude-sonnet')
+    expect(chat.effortFor(kickoffConvId)).toBe('medium')
+    expect(chat.effectiveEffortFor(kickoffConvId)).toBe('medium')
+    expect(h.api.chatUpdateConversation).toHaveBeenCalledWith(kickoffConvId, {
+      composerSelection: { agentId: 'claude-sonnet', effort: 'medium' }
+    })
+
+    // Follow-up turn in the kickoff conversation runs on Sonnet and medium effort.
+    ;(h.api.claudeStreamStart as ReturnType<typeof vi.fn>).mockClear()
+    const { sendMessage } = useChatSend()
+    await sendMessage(kickoffConvId, {
+      id: 'follow-up-1',
+      text: 'Follow up question',
+      agentPrompt: 'Follow up question',
+      displayContent: 'Follow up question',
+      queuedAt: '2026-06-01T00:01:00Z'
+    })
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: kickoffConvId,
+        model: sonnet.model,
+        effort: 'medium'
+      })
+    )
+
+    // Existing other chats and the global sticky selection remain on Opus 4.7 / high.
+    expect(chat.agentConfigFor('conv-existing')?.id).toBe('claude-opus-4.7')
+    expect(chat.effortFor('conv-existing')).toBe('high')
+    expect(settings.get('chat.lastComposerSelection')).toEqual({
+      agentId: 'claude-opus-4.7',
+      effort: 'high'
+    })
+
+    // A fresh chat opened afterward still inherits the unchanged global selection.
+    const nextConvId = await chat.createConversation('Another chat')
+    expect(chat.agentConfigFor(nextConvId)?.id).toBe('claude-opus-4.7')
+    expect(chat.effortFor(nextConvId)).toBe('high')
+  })
+
+  it('clears the kickoff conversation effort to Default when kickoff omits effort, leaving global effort intact', async () => {
+    const chat = useChatStore()
+    const settings = useSettingsStore()
+    const opus = catalogAgent('claude-opus-4.7')
+    const sonnet = catalogAgent('claude-sonnet')
+
+    chat.currentConversationId = 'conv-existing'
+    chat.selectedAgent = opus
+    chat.selectedEffort = 'high'
+
+    const card = makeCard({ taskId: 'WS10-21', title: 'Kickoff default effort' })
+    const { kickoffCard } = useKickoff()
+    const result = await kickoffCard({ card, agent: sonnet })
+
+    expect(result.status).toBe('started')
+    if (result.status !== 'started') return
+
+    expect(chat.agentConfigFor(result.conversationId)?.id).toBe('claude-sonnet')
+    expect(chat.effortFor(result.conversationId)).toBeNull()
+    expect(settings.get('chat.lastComposerSelection')).toEqual({
+      agentId: 'claude-opus-4.7',
+      effort: 'high'
+    })
   })
 })

@@ -17,7 +17,7 @@
             color="primary"
             size="sm"
             class="px-0"
-            icon="i-lucide-sliders-horizontal"
+            icon="i-tabler-adjustments-horizontal"
             :label="`${customizedCount} ${customizedCount === 1 ? 'setting' : 'settings'} customized`"
             @click="settingsNavigation.requestQuery(CUSTOMIZED_QUERY)"
           />
@@ -64,7 +64,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          icon="i-lucide-zap"
+          icon="i-tabler-bolt"
           label="Re-run wizard"
           @click="rerunOnboarding"
         />
@@ -79,7 +79,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          icon="i-lucide-map"
+          icon="i-tabler-map"
           label="Replay tour"
           :disabled="!appStore.currentProject"
           @click="replayTour"
@@ -97,7 +97,7 @@
             size="xs"
             variant="subtle"
             color="neutral"
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             :loading="capStore.isDetecting"
             label="Re-detect"
             @click="capStore.refresh()"
@@ -119,11 +119,10 @@
           :label="label('diagnostics.mode')"
           :description="desc('diagnostics.mode')"
         >
-          <USelect
-            v-model="diagnosticsMode"
+          <SettingControl
+            setting-key="diagnostics.mode"
             :items="DIAGNOSTICS_MODE_ITEMS"
-            value-key="value"
-            class="w-64"
+            width-class="w-64"
           />
         </UFormField>
 
@@ -173,7 +172,7 @@
               size="xs"
               variant="subtle"
               color="neutral"
-              icon="i-lucide-folder-open"
+              icon="i-tabler-folder-open"
               label="Browse"
               @click="pickLocalKleronRepo"
             />
@@ -182,7 +181,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Clear local Kleron repository path"
               @click="bugReportLocalRepoPath = ''"
             />
@@ -206,6 +205,7 @@ import { useModeSwitch } from '@renderer/composables/useModeSwitch'
 import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import ExperienceModePicker from './ExperienceModePicker.vue'
 import GeneralAppSettings from './GeneralAppSettings.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -281,7 +281,6 @@ const gatingEnabled = settingModel('dependencies.gatingEnabled')
 const reopenLastProject = settingModel('startup.reopenLastProject')
 const workspacesEnabled = settingModel('workspaces.enabled')
 const minimalTopMenu = settingModel('general.minimalTopMenu')
-const diagnosticsMode = settingModel('diagnostics.mode')
 const diagnosticsConsoleTee = settingModel('diagnostics.consoleTee')
 const bugReportShowToastAction = settingModel('bugReport.showToastAction')
 const bugReportRepo = settingModel('bugReport.repo')

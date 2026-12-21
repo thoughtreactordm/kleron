@@ -49,7 +49,7 @@
       >
         <template #trailing>
           <UButton
-            icon="i-lucide-arrow-up"
+            icon="i-tabler-arrow-up"
             size="xs"
             aria-label="Send"
           />
@@ -75,8 +75,8 @@ withDefaults(
 )
 
 const actions = [
-  { label: 'Pause', icon: 'i-lucide-pause' },
-  { label: 'Domain file', icon: 'i-lucide-file-pen' },
-  { label: 'Open thread in the Hub', icon: 'i-lucide-maximize-2' }
+  { label: 'Pause', icon: 'i-tabler-player-pause' },
+  { label: 'Domain file', icon: 'i-tabler-file-pencil' },
+  { label: 'Open thread in the Hub', icon: 'i-tabler-arrows-maximize' }
 ]
 </script>

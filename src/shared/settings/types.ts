@@ -22,6 +22,7 @@ import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
+import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
@@ -60,6 +61,10 @@ export type TailwindNeutral = TailwindColor
 
 /** Light, dark, or follow the operating system. Dim and OLED refine dark only. */
 export type ColorModePreference = 'system' | 'light' | 'dark'
+
+/** Background branding treatment rendered behind the Hub. */
+export const HUB_BACKDROP_STYLES = ['halftone', 'static', 'off'] as const
+export type HubBackdropStyle = (typeof HUB_BACKDROP_STYLES)[number]
 
 /**
  * How hard the Delegator steers a Claude orchestrator toward the delegate tools.
@@ -325,6 +330,8 @@ export interface SettingsSchema {
   'appearance.colorMode': ColorModePreference
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
+  /** Active custom theme file id in `<userData>/themes/`, or null when using a built-in theme. */
+  'theme.activeCustomId': string | null
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
   'theme.colorSource': ThemeColorSource
   /** Seed the primary color from the operating system's accent color. */
@@ -333,10 +340,26 @@ export interface SettingsSchema {
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
   'theme.overrides': ThemeOverrides
+  /** Master kill-switch for the managed custom CSS override layer (spec-themes-2 TH4). */
+  'theme.customCssEnabled': boolean
+  /** Custom CSS override stylesheet injected after base tokens and Polish when enabled. */
+  'theme.customCss': string
   /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
   /** UI zoom level */
   'appearance.uiScale': number
+  /** Polish: soft surface shadows, grounded press settle, and recessed fields */
+  'appearance.polish.depth': boolean
+  /** Polish: hue-matched lit top edges, subtle tonal control shading, and focus halo */
+  'appearance.polish.sheen': boolean
+  /** Polish: frosted overlays and translucent window backing behind panels */
+  'appearance.polish.glass': boolean
+  /** Glass sub-setting: allow the window canvas behind panels to become translucent */
+  'appearance.polish.glassCanvas': boolean
+  /** Glass sub-setting: opacity percentage (0–100) of the themed canvas tint over the window */
+  'appearance.polish.glassCanvasOpacity': number
+  /** Background branding treatment behind the Hub: shimmering hex halftone, static logos, or off */
+  'appearance.hubBackdrop': HubBackdropStyle
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean
@@ -348,15 +371,23 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
-  // Preview
+  // Preview / Browser
   /** Capture element screenshots during picker inspections */
   'preview.captureScreenshots': boolean
-  /** Automatically start the preview dev server when a project is opened */
+  /** Automatically start the Browser dev server when a project is opened */
   'preview.autoStartOnProjectOpen': boolean
-  /** Which folder the preview dev server targets: the active repo (Picker) or the PM root */
+  /** Which folder the Browser dev server targets: the active repo (Picker) or the PM root */
   'preview.defaultCwd': WorkingDirScope
-  /** Page zoom new preview sessions start at (1 = 100%) */
+  /** Page zoom new Browser sessions start at (1 = 100%) */
   'preview.defaultZoom': number
+  /** Where Insights docks inside the Browser panel by default */
+  'browser.insightsDefaultDock': 'bottom' | 'right'
+  /** Max live Browser tabs kept warm in memory before hibernating inactive tabs */
+  'browser.maxWarmTabs': number
+  /** Capture rate (Hz) for Browser micro-recordings (10 or 15 fps) */
+  'browser.microRecordingFps': 10 | 15
+  /** Maximum capture length (seconds) for Browser micro-recordings (3–15) */
+  'browser.microRecordingMaxSeconds': number
 
   // Context Cards
   /** Maximum number of pinned context cards */
@@ -402,6 +433,10 @@ export interface SettingsSchema {
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
   /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode (WS24-3) */
   'layout.allowEditorMode': boolean
+  /** Chat → Editor Mode: keep the active chat open as a panel beside the editor (Q7) */
+  'workspace.chatToEditKeepChat': boolean
+  /** Editor → Chat Mode: put the live or most recent chat into the chat zone (Q7) */
+  'workspace.editToChatFocusLatest': boolean
   /** Whether a panel newly pinned to an edge group starts in auto-hide (hover to reveal) */
   'layout.edgeAutoHide': boolean
 
@@ -425,13 +460,19 @@ export interface SettingsSchema {
   'chat.defaultModel': string
   /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
   'chat.defaultCwd': WorkingDirScope
-  /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
-  'chat.freshMode': boolean
   'chat.autoTitleRemote': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
+  /** Compactions in one chat before the HUD nudges toward a fresh chat (spec-chat-compaction CC3) */
+  'chat.compaction.driftWarningCount': number
+  /** Prune old tool output and fold old turns into a checkpoint summary on HTTP and local Ollama chats (spec-chat-compaction CC5) */
+  'chat.compaction.httpEnabled': boolean
+  /** Share of the context window at which an HTTP/Ollama chat folds old turns into a checkpoint (0.5–0.95) */
+  'chat.compaction.httpTriggerRatio': number
+  /** Recent tool rounds whose full output an HTTP/Ollama chat keeps when it prunes old tool output */
+  'chat.compaction.httpKeepToolTurns': number
   /**
    * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
    * Off: neither runs.
@@ -500,6 +541,8 @@ export interface SettingsSchema {
   'chat.allowMultipleChats': boolean
   /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
   'chat.showGroupIconOnTabs': boolean
+  /** Offer "Spin off side chat" on replies, tool results, errors and code blocks (WS65-3) */
+  'chat.showSpinOffActions': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
@@ -566,6 +609,8 @@ export interface SettingsSchema {
   'agents.planFlow.enabled': boolean
   /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
   'agents.showBackgroundTasks': boolean
+  /** Per-agent memory cap on Linux (systemd user scope); 'auto' uses 25% of RAM, 'off' disables containment */
+  'agents.memoryLimit': AgentMemoryLimit
   /** Agents wide table: which row values get their own column when there's room (toolbar-managed, not edited here) */
   'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
@@ -909,7 +954,7 @@ export interface SettingsSchema {
 
   // Insights
   /** Which tab opens by default in the Insights panel */
-  'insights.defaultTab': 'console' | 'network' | 'storage'
+  'insights.defaultTab': 'console' | 'network' | 'storage' | 'a11y'
 
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
@@ -1003,24 +1048,57 @@ export type SettingsGroup = SettingsSectionId
 
 export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'record'
 
+/**
+ * Declarative UI control hint for Settings fields (`SettingMetadata.uiControl`).
+ * When omitted, `resolveSettingControl` picks a default from `valueType`, `min`/`max`,
+ * and `enum`/option labels.
+ */
+export type SettingUiControl = 'slider' | 'segmented' | 'select' | 'input'
+
+/**
+ * How an AI agent may interact with this setting via `kleron_get_settings` and
+ * `kleron_change_settings` (WS64-4 / Q8–Q9):
+ * - `'hidden'` — API keys, provider tokens, credentials, and secret endpoints;
+ *   never returned by `kleron_get_settings` and never writable.
+ * - `'read'` — security, permission-relaxing, external-endpoint, process-spawning,
+ *   destructive, or internal-state settings; readable (with `writableByAgent: false`
+ *   and a Settings tab breadcrumb) so the agent can guide the user, but rejected on write.
+ * - `'write-gated'` — safe UX, theme, editor, layout, model-preference, and
+ *   experience-mode keys; writable via `kleron_change_settings`, always routed
+ *   through the user approval card (`gateOr`).
+ */
+export type SettingAgentAccess = 'hidden' | 'read' | 'write-gated'
+
 export interface SettingMetadata {
   key: keyof SettingsSchema
   /** Short name shown on the settings control and matched by settings search. */
   label: string
   valueType: SettingValueType
+  /** When true, `null` is accepted alongside values matching `valueType`. */
+  nullable?: boolean
   default: SettingsSchema[keyof SettingsSchema]
   description: string
   group: SettingsGroup
+  /**
+   * Explicit agent access classification for `kleron_get_settings` and
+   * `kleron_change_settings`. Every key declares this explicitly so new
+   * settings cannot silently become writable by agents.
+   */
+  agentAccess: SettingAgentAccess
   /**
    * Internal state with no control on the Settings screen (toolbar toggles,
    * saved layouts, resize widths). Excluded from settings search.
    */
   hidden?: boolean
   enum?: readonly string[]
+  /** Explicit UI control override; omitted means auto-select from bounds / enum options. */
+  uiControl?: SettingUiControl
   min?: number
   max?: number
   /** Numeric increment for slider/number controls (e.g. 0.1 for temperature). */
   step?: number
+  /** Short display unit suffix for numeric readouts (e.g. 'px', 'ms', '%', 's', 'min', '×'). */
+  unit?: string
   /**
    * When true, the value is a secret (API key). Renderer get/getAll/changed
    * redact it to ''; writes go through SecretsService, not settings:set.

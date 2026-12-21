@@ -7,10 +7,13 @@
           'chat.defaultModel',
           'chat.defaultCwd',
           'chat.permissionMode',
-          'chat.freshMode',
           'chat.autoTitleRemote',
           'chat.hud.providerUsage',
-          'chat.hud.bottomBarUsage'
+          'chat.hud.bottomBarUsage',
+          'chat.compaction.driftWarningCount',
+          'chat.compaction.httpEnabled',
+          'chat.compaction.httpTriggerRatio',
+          'chat.compaction.httpKeepToolTurns'
         )
       "
     >
@@ -55,11 +58,9 @@
           :label="label('chat.defaultCwd')"
           :description="desc('chat.defaultCwd')"
         >
-          <USelect
-            v-model="chatDefaultCwd"
+          <SettingControl
+            setting-key="chat.defaultCwd"
             :items="WORKING_DIR_ITEMS"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -67,19 +68,10 @@
           :label="label('chat.permissionMode')"
           :description="desc('chat.permissionMode')"
         >
-          <USelect
-            v-model="chatPermissionMode"
+          <SettingControl
+            setting-key="chat.permissionMode"
             :items="permissionModeItems"
-            value-key="value"
-            class="w-48"
           />
-        </UFormField>
-        <UFormField
-          v-show="vis('chat.freshMode')"
-          :label="label('chat.freshMode')"
-          :description="desc('chat.freshMode')"
-        >
-          <USwitch v-model="chatFreshMode" />
         </UFormField>
         <UFormField
           v-show="vis('chat.autoTitleRemote')"
@@ -102,6 +94,36 @@
         >
           <USwitch v-model="chatHudBottomBarUsage" />
         </UFormField>
+        <UFormField
+          v-show="vis('chat.compaction.driftWarningCount')"
+          :label="label('chat.compaction.driftWarningCount')"
+          :description="desc('chat.compaction.driftWarningCount')"
+        >
+          <SettingControl setting-key="chat.compaction.driftWarningCount" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.compaction.httpEnabled')"
+          :label="label('chat.compaction.httpEnabled')"
+          :description="desc('chat.compaction.httpEnabled')"
+        >
+          <USwitch v-model="chatCompactionHttpEnabled" />
+        </UFormField>
+        <template v-if="chatCompactionHttpEnabled">
+          <UFormField
+            v-show="vis('chat.compaction.httpTriggerRatio')"
+            :label="label('chat.compaction.httpTriggerRatio')"
+            :description="desc('chat.compaction.httpTriggerRatio')"
+          >
+            <SettingControl setting-key="chat.compaction.httpTriggerRatio" />
+          </UFormField>
+          <UFormField
+            v-show="vis('chat.compaction.httpKeepToolTurns')"
+            :label="label('chat.compaction.httpKeepToolTurns')"
+            :description="desc('chat.compaction.httpKeepToolTurns')"
+          >
+            <SettingControl setting-key="chat.compaction.httpKeepToolTurns" />
+          </UFormField>
+        </template>
       </div>
     </div>
 
@@ -156,11 +178,10 @@
           <template #hint>
             <SettingTierBadge setting-key="chat.effortCeiling" />
           </template>
-          <USelect
-            v-model="chatEffortCeiling"
+          <SettingControl
+            setting-key="chat.effortCeiling"
             :items="EFFORT_CEILING_ITEMS"
-            value-key="value"
-            class="w-40"
+            width-class="w-40"
           />
         </UFormField>
       </div>
@@ -171,6 +192,7 @@
         anyVis(
           'chat.allowMultipleChats',
           'chat.showGroupIconOnTabs',
+          'chat.showSpinOffActions',
           'chat.maxConversations',
           'chat.messageWindowSize'
         )
@@ -200,30 +222,28 @@
           <USwitch v-model="chatShowGroupIconOnTabs" />
         </UFormField>
         <UFormField
+          v-show="vis('chat.showSpinOffActions')"
+          :label="label('chat.showSpinOffActions')"
+          :description="desc('chat.showSpinOffActions')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showSpinOffActions" />
+          </template>
+          <USwitch v-model="chatShowSpinOffActions" />
+        </UFormField>
+        <UFormField
           v-show="vis('chat.maxConversations')"
           :label="label('chat.maxConversations')"
           :description="desc('chat.maxConversations')"
         >
-          <UInput
-            v-model.number="chatMaxConversations"
-            type="number"
-            :min="5"
-            :max="500"
-            class="w-32"
-          />
+          <SettingControl setting-key="chat.maxConversations" />
         </UFormField>
         <UFormField
           v-show="vis('chat.messageWindowSize')"
           :label="label('chat.messageWindowSize')"
           :description="desc('chat.messageWindowSize')"
         >
-          <UInput
-            v-model.number="chatMessageWindowSize"
-            type="number"
-            :min="10"
-            :max="500"
-            class="w-32"
-          />
+          <SettingControl setting-key="chat.messageWindowSize" />
         </UFormField>
       </div>
     </div>
@@ -247,11 +267,9 @@
           :label="label('chat.density')"
           :description="densityDescription"
         >
-          <USelect
-            v-model="chatDensity"
+          <SettingControl
+            setting-key="chat.density"
             :items="densityItems"
-            value-key="value"
-            class="w-56"
           />
         </UFormField>
         <UFormField
@@ -259,11 +277,9 @@
           :label="label('chat.verbosityMode')"
           :description="verbosityModeDescription"
         >
-          <USelect
-            v-model="chatVerbosityMode"
+          <SettingControl
+            setting-key="chat.verbosityMode"
             :items="verbosityModeItems"
-            value-key="value"
-            class="w-56"
           />
         </UFormField>
         <UFormField
@@ -278,11 +294,10 @@
           :label="label('chat.tools.autoExpandMode')"
           :description="desc('chat.tools.autoExpandMode')"
         >
-          <USelect
-            v-model="chatToolsAutoExpandMode"
+          <SettingControl
+            setting-key="chat.tools.autoExpandMode"
             :items="TOOL_EXPAND_MODE_ITEMS"
-            value-key="value"
-            class="w-80"
+            width-class="w-80"
           />
         </UFormField>
         <UFormField
@@ -290,13 +305,7 @@
           :label="label('chat.tools.maxVisibleCalls')"
           :description="desc('chat.tools.maxVisibleCalls')"
         >
-          <UInput
-            v-model.number="chatToolsMaxVisibleCalls"
-            type="number"
-            :min="1"
-            :max="20"
-            class="w-32"
-          />
+          <SettingControl setting-key="chat.tools.maxVisibleCalls" />
         </UFormField>
       </div>
     </div>
@@ -332,12 +341,11 @@
               {{ label(row.key) }}
             </span>
           </template>
-          <USelect
-            v-model="row.model.value"
+          <SettingControl
+            :setting-key="row.key"
             :items="ROLODEX_SIZE_ITEMS"
-            value-key="value"
             :disabled="!chatRolodexEnabled"
-            class="w-32"
+            size="xs"
           />
         </UFormField>
       </div>
@@ -375,13 +383,7 @@
           :label="label('contextCards.maxPinned')"
           :description="desc('contextCards.maxPinned')"
         >
-          <UInput
-            v-model.number="maxPinned"
-            type="number"
-            :min="1"
-            :max="20"
-            class="w-24"
-          />
+          <SettingControl setting-key="contextCards.maxPinned" />
         </UFormField>
         <UFormField
           v-show="vis('contextCards.autoDismissOnSend')"
@@ -409,6 +411,7 @@ import {
   type LastComposerSelection
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
@@ -422,6 +425,7 @@ const settingsStore = useSettingsStore()
 
 const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
 const chatShowGroupIconOnTabs = settingModel('chat.showGroupIconOnTabs')
+const chatShowSpinOffActions = settingModel('chat.showSpinOffActions')
 const chatAllowFafo = settingModel('chat.allowFafo')
 const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
 const chatShowEffortPicker = settingModel('chat.showEffortPicker')
@@ -436,15 +440,12 @@ const EFFORT_CEILING_ITEMS: Array<{ label: string; value: ChatEffortCeiling }> =
   { label: 'Low', value: 'low' }
 ]
 
-const chatEffortCeiling = settingModel('chat.effortCeiling')
 const chatDefaultModel = settingModel('chat.defaultModel')
 
 const WORKING_DIR_ITEMS = [
   { label: 'Active repo', value: 'activeRepo' },
   { label: 'PM root', value: 'pmRoot' }
 ]
-
-const chatDefaultCwd = settingModel('chat.defaultCwd')
 
 // Reka's <SelectItem> rejects an empty-string value (it's reserved for clearing
 // the selection), so the "Default" (inherit / no explicit effort) choice uses a
@@ -480,12 +481,10 @@ const lastComposerEffort = computed({
   set: (v: string) => patchLastComposer({ effort: v === EFFORT_DEFAULT ? '' : v })
 })
 
-const chatFreshMode = settingModel('chat.freshMode')
 const chatAutoTitleRemote = settingModel('chat.autoTitleRemote')
 const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
 const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')
-const chatMessageWindowSize = settingModel('chat.messageWindowSize')
-const chatMaxConversations = settingModel('chat.maxConversations')
+const chatCompactionHttpEnabled = settingModel('chat.compaction.httpEnabled')
 const chatWarnOnAgentSwitch = settingModel('chat.warnOnAgentSwitch')
 
 const permissionModeItems = [
@@ -493,8 +492,6 @@ const permissionModeItems = [
   { label: 'Auto', value: 'auto' },
   { label: 'Plan', value: 'plan' }
 ]
-
-const chatPermissionMode = settingModel('chat.permissionMode')
 
 const densityItems: Array<{ label: string; value: ChatDensity }> = [
   { label: 'Tight', value: 'tight' },
@@ -544,9 +541,6 @@ const TOOL_EXPAND_MODE_ITEMS = [
   { label: 'Always expanded', value: 'always' }
 ]
 
-const chatToolsAutoExpandMode = settingModel('chat.tools.autoExpandMode')
-const chatToolsMaxVisibleCalls = settingModel('chat.tools.maxVisibleCalls')
-
 const chatRolodexEnabled = settingModel('chat.rolodex.enabled')
 const ROLODEX_SIZE_ITEMS = [
   { label: 'Off', value: 'off' },
@@ -560,12 +554,11 @@ const rolodexMarkRows = SETTINGS_METADATA.filter((m) =>
 ).map((m) => {
   const key = m.key as `chat.rolodex.marks.${ChatRolodexKind}`
   const kind = key.slice('chat.rolodex.marks.'.length) as ChatRolodexKind
-  return { kind, key, model: settingModel(key) }
+  return { kind, key }
 })
 const ROLODEX_MARK_KEYS = rolodexMarkRows.map((row) => row.key)
 
 // ── Context cards ─────────────────────────────────────────────────────────────
 
-const maxPinned = settingModel('contextCards.maxPinned')
 const autoDismissOnSend = settingModel('contextCards.autoDismissOnSend')
 </script>

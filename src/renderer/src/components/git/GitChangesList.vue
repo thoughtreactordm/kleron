@@ -50,7 +50,7 @@
           <IconButton
             v-if="entry.status !== '?'"
             label="Discard changes"
-            icon="i-lucide-rotate-ccw"
+            icon="i-tabler-rotate"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -59,7 +59,7 @@
           />
           <IconButton
             :label="section === 'staged' ? 'Unstage' : 'Stage'"
-            :icon="section === 'staged' ? 'i-lucide-minus' : 'i-lucide-plus'"
+            :icon="section === 'staged' ? 'i-tabler-minus' : 'i-tabler-plus'"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -151,7 +151,7 @@ function getFileContextItems(file: string, section: 'staged' | 'unstaged'): Cont
     [
       {
         label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: () => pinFileToChat(file, section)
       }
     ]

@@ -9,7 +9,7 @@
     :data-kanban-card="card.taskId"
     :data-kanban-list-row="card.taskId"
     :data-selected="isSelected ? 'true' : 'false'"
-    class="group flex h-9.5 items-center gap-2.5 rounded-md px-3 cursor-pointer select-none transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
+    class="group flex h-9.5 items-center gap-2.5 rounded-md px-3 cursor-pointer select-none transition-colors hover:bg-elevated/70 focus-visible:relative focus-visible:z-[1] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
     :class="[
       (dragging || inGroupDrag) && 'opacity-40',
       isSelected ? 'ring-2 ring-inset ring-primary bg-elevated' : isActive ? 'bg-elevated/80' : ''
@@ -87,7 +87,7 @@
       >
         <UBadge
           label="Blocked"
-          icon="i-lucide-octagon-alert"
+          icon="i-tabler-alert-octagon"
           color="error"
           variant="soft"
           size="sm"
@@ -178,7 +178,7 @@
       >
         <UButton
           :label="prPillLabel(card.prUrl)"
-          icon="i-lucide-git-pull-request"
+          icon="i-tabler-git-pull-request"
           color="primary"
           variant="soft"
           size="xs"

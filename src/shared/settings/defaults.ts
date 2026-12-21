@@ -115,23 +115,37 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Appearance
   'appearance.colorMode': 'dark',
   'theme.name': DEFAULT_THEME_ID,
+  'theme.activeCustomId': null,
   'theme.colorSource': 'kleron',
   'theme.systemAccent': false,
   'theme.darkSurface': 'default',
   'theme.overrides': {},
+  'theme.customCssEnabled': false,
+  'theme.customCss': '',
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
+  // All off is the flat look Kleron ships with by default (spec-themes-2 TH5).
+  'appearance.polish.depth': false,
+  'appearance.polish.sheen': false,
+  'appearance.polish.glass': false,
+  'appearance.polish.glassCanvas': true,
+  'appearance.polish.glassCanvasOpacity': 70,
+  'appearance.hubBackdrop': 'halftone',
 
   // Explorer
   'explorer.hideIgnoredFiles': false,
   'explorer.search.maxResults': 2000,
   'explorer.deleteUndoSeconds': 8,
 
-  // Preview
+  // Preview / Browser
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
   'preview.defaultCwd': 'activeRepo',
   'preview.defaultZoom': 1,
+  'browser.insightsDefaultDock': 'bottom',
+  'browser.maxWarmTabs': 4,
+  'browser.microRecordingFps': 10,
+  'browser.microRecordingMaxSeconds': 10,
 
   // Context Cards
   'contextCards.maxPinned': 5,
@@ -163,6 +177,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { x: number; y: number; width: number; height: number }
   >,
   'layout.allowEditorMode': true,
+  'workspace.chatToEditKeepChat': false,
+  'workspace.editToChatFocusLatest': true,
   'layout.edgeAutoHide': false,
 
   // Panels — availability
@@ -184,10 +200,13 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // composer picker) select an available installed provider instead.
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.freshMode': false,
   'chat.autoTitleRemote': true,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,
+  'chat.compaction.driftWarningCount': 3,
+  'chat.compaction.httpEnabled': true,
+  'chat.compaction.httpTriggerRatio': 0.78,
+  'chat.compaction.httpKeepToolTurns': 4,
   'usage.readLogin.claude': true,
   'usage.readLogin.codex': true,
   'usage.readLogin.antigravity': true,
@@ -217,6 +236,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.rolodex.marks.image': 'off',
   'chat.allowMultipleChats': true,
   'chat.showGroupIconOnTabs': true,
+  'chat.showSpinOffActions': true,
   'chat.allowFafo': true,
   'chat.showEffortPicker': true,
   'chat.effortCeiling': 'unlimited',
@@ -250,6 +270,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.alwaysAllow': [],
   'agents.planFlow.enabled': true,
   'agents.showBackgroundTasks': true,
+  'agents.memoryLimit': 'auto',
   'agents.tableColumns': {},
   'agents.httpAgentic.temperature': 0.3,
   'agents.delegator.enabled': false,

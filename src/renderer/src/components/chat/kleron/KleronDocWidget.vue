@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-1">
     <div class="flex items-center gap-1.5 px-1">
       <UIcon
-        :name="deleted ? 'i-lucide-file-x' : 'i-lucide-file-text'"
+        :name="deleted ? 'i-tabler-file-x' : 'i-tabler-file-text'"
         class="size-3.5 shrink-0 text-muted"
       />
       <span
@@ -31,11 +31,12 @@
       <UButton
         v-else
         label="Open"
-        icon="i-lucide-external-link"
+        icon="i-tabler-external-link"
         variant="ghost"
         color="neutral"
         size="xs"
         class="shrink-0"
+        v-bind="auxOpenListeners((intent) => openDoc(spec.name, intent))"
         @click="openDoc(spec.name)"
       />
     </div>
@@ -59,6 +60,7 @@ import { docExcerpt, docSnapshotOf, type WidgetSpec } from '@renderer/utils/kler
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   spec: Extract<WidgetSpec, { kind: 'doc' }>

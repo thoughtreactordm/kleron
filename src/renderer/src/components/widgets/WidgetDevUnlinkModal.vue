@@ -7,7 +7,7 @@
       <UEmpty
         v-if="links.length === 0"
         variant="naked"
-        icon="i-lucide-unlink"
+        icon="i-tabler-unlink"
         title="No dev widgets linked"
         description="Use “Widgets: Link Dev Widget…” to link a watched build folder or Vite HMR server."
       />
@@ -35,7 +35,7 @@
             </p>
           </div>
           <UButton
-            icon="i-lucide-unlink"
+            icon="i-tabler-unlink"
             label="Unlink"
             color="neutral"
             variant="outline"

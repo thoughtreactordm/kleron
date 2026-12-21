@@ -7,6 +7,8 @@ import { streamParserService } from './StreamParserService'
 import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
 import { settingsService } from './SettingsService'
 import { buildAgentSpawnEnv } from '../platform/environment'
+import { recordAgentOom, wrapAgentSpawn, type AgentScopeHandle } from '../platform/agentContainment'
+import { formatAgentOomMessage } from '@shared/agentMemory'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast, queueBroadcastText } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
@@ -81,6 +83,7 @@ interface SessionEntry extends SessionEntryBase {
   conversationId: string
   terminalId: string
   proc: ChildProcess
+  scope?: AgentScopeHandle | null
   sessionId: string | undefined
   resumeSessionId: string | undefined
   startedAt: number
@@ -230,7 +233,15 @@ export class ClaudeStreamSessionService {
       () => this.streamRepliesEnabled()
     )
 
-    const proc = spawn('claude', args, {
+    const wrapped = wrapAgentSpawn(
+      { command: 'claude', args },
+      {
+        role: 'claude',
+        sessionKey: conversationId,
+        gated: Boolean(gateHook || permissionGate)
+      }
+    )
+    const proc = spawn(wrapped.command, wrapped.args, {
       cwd,
       env: { ...baseEnv, ...mcp?.env, ...gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
@@ -240,6 +251,7 @@ export class ClaudeStreamSessionService {
       conversationId,
       terminalId,
       proc,
+      scope: wrapped.scope,
       sessionId: undefined,
       idle: this.idleTimerFor(conversationId, terminalId),
       dead: false,
@@ -484,21 +496,63 @@ export class ClaudeStreamSessionService {
     proc.on('close', () => {
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       void entry.gateHook?.close()
-      if (this.sessions.get(conversationId) === entry) {
-        // A turn still open, or parked on background work the CLI would have
-        // resumed for, when the process ended on its own (killed, crashed, OOM)
-        // never finished: report it as failed, not as a clean end.
-        const unfinished =
-          streamParserService.hasOpenTurn(terminalId) ||
-          streamParserService.hasPendingBackgroundTasks(terminalId)
-        const diedMidTurn =
-          !entry.endRequested && unfinished ? diedMidTurnMessage(exitCode, exitSignal) : undefined
-        if (diedMidTurn)
-          slog('died-mid-turn', conversationId, { code: exitCode, signal: exitSignal })
-        streamParserService.detach(terminalId, exitCode, diedMidTurn)
+      const finishClose = (
+        oom?: {
+          unitName: string
+          memoryLimitBytes: number
+          memoryPeakBytes?: number
+        } | null
+      ): void => {
+        if (this.sessions.get(conversationId) !== entry) return
+        if (oom) {
+          recordAgentOom({
+            role: 'claude',
+            conversationId,
+            unitName: oom.unitName,
+            memoryLimitBytes: oom.memoryLimitBytes,
+            memoryPeakBytes: oom.memoryPeakBytes
+          })
+          slog('oom-kill', conversationId, {
+            unitName: oom.unitName,
+            memoryLimitBytes: oom.memoryLimitBytes,
+            memoryPeakBytes: oom.memoryPeakBytes
+          })
+          streamParserService.detach(terminalId, exitCode, undefined, {
+            message: formatAgentOomMessage('Claude', oom.memoryLimitBytes, oom.memoryPeakBytes),
+            errorCode: 'oom-kill',
+            oom: {
+              memoryLimitBytes: oom.memoryLimitBytes,
+              ...(oom.memoryPeakBytes !== undefined && { memoryPeakBytes: oom.memoryPeakBytes })
+            }
+          })
+        } else {
+          // A turn still open, or parked on background work the CLI would have
+          // resumed for, when the process ended on its own (killed, crashed, OOM)
+          // never finished: report it as failed, not as a clean end.
+          const unfinished =
+            streamParserService.hasOpenTurn(terminalId) ||
+            streamParserService.hasPendingBackgroundTasks(terminalId)
+          const diedMidTurn =
+            !entry.endRequested && unfinished ? diedMidTurnMessage(exitCode, exitSignal) : undefined
+          if (diedMidTurn)
+            slog('died-mid-turn', conversationId, { code: exitCode, signal: exitSignal })
+          streamParserService.detach(terminalId, exitCode, diedMidTurn)
+        }
         this.sessions.delete(conversationId)
         broadcast('terminal:exit', { id: terminalId, exitCode })
       }
+
+      if (entry.scope && !entry.endRequested && (exitSignal || exitCode !== 0)) {
+        void entry.scope
+          .inspectExit({ code: exitCode, signal: exitSignal })
+          .then((oom) => finishClose(oom.oomKilled ? oom : null))
+          .catch(() => {
+            // scope inspection failed: fall back to the standard exit handler
+            finishClose(null)
+          })
+        return
+      }
+      finishClose(null)
     })
   }
 

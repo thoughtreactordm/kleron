@@ -18,6 +18,7 @@
     <UCollapsible :open="!collapsed">
       <!-- Draggable workstream sub-header: hovering softly reveals the container
            around this group's cards with zero layout shift. -->
+      <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- double-click to scope is a pointer shortcut; the group menu's "Scope to" item is the keyboard path -->
       <div
         class="group/ws flex items-center gap-1.5 px-1 py-1 rounded-md select-none cursor-grab active:cursor-grabbing"
         draggable="true"
@@ -26,9 +27,10 @@
         @pointerleave="headerHovered = false"
         @dragstart="onDragStart"
         @dragend="onDragEnd"
+        @dblclick.stop="onHeaderDblClick"
       >
         <UButton
-          :icon="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+          :icon="collapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -46,7 +48,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-circle-dashed"
+          name="i-tabler-circle-dashed"
           class="size-3.5 shrink-0 text-dimmed"
           aria-hidden="true"
         />
@@ -68,7 +70,7 @@
             text="Clear selection"
           >
             <UButton
-              icon="i-lucide-check-check"
+              icon="i-tabler-checks"
               size="xs"
               variant="ghost"
               color="primary"
@@ -84,7 +86,7 @@
           >
             <UTooltip text="Group actions">
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -184,12 +186,12 @@ const groupMenuItems = computed<DropdownMenuItem[][]>(() => {
   const primary: DropdownMenuItem[] = [
     {
       label: allGroupSelected.value ? 'Clear selection' : 'Select all',
-      icon: 'i-lucide-check-check',
+      icon: 'i-tabler-checks',
       onSelect: () => kanban.selectGroupInColumn(props.columnId, props.group.key)
     },
     {
       label: props.collapsed ? 'Expand group' : 'Collapse group',
-      icon: props.collapsed ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right',
+      icon: props.collapsed ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right',
       onSelect: () => emit('toggle-collapse')
     }
   ]
@@ -200,7 +202,7 @@ const groupMenuItems = computed<DropdownMenuItem[][]>(() => {
       [
         {
           label: `Scope to ${tag}`,
-          icon: 'i-lucide-arrow-up-right',
+          icon: 'i-tabler-arrow-up-right',
           onSelect: () => kanban.setActiveScope(tag)
         }
       ]
@@ -247,6 +249,18 @@ function onGroupDrop(e: DragEvent): void {
     index: props.startIndex + props.group.cards.length,
     payload
   })
+}
+
+/**
+ * Double-clicking the header drills into the workstream's scoped board (Q4).
+ * Its controls (collapse chevron, selection, menu) keep their own clicks: a
+ * double-click on one of them does nothing beyond its two clicks.
+ */
+function onHeaderDblClick(e: MouseEvent): void {
+  const ws = props.group.workstream
+  if (!ws) return
+  if (e.target instanceof Element && e.target.closest('button, a, input, [role="button"]')) return
+  kanban.setActiveScope(ws.tag)
 }
 
 function onDragStart(e: DragEvent): void {

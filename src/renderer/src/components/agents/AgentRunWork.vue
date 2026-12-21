@@ -7,7 +7,7 @@
       class="flex items-center gap-1.5 px-0.5 py-1 text-xs text-muted"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-3.5 shrink-0 animate-spin"
       />
       <span>Loading subagents</span>

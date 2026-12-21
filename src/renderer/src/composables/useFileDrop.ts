@@ -59,7 +59,7 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
   }
 
   function warn(title: string, description: string): void {
-    toast.add({ title, description, color: 'warning', icon: 'i-lucide-alert-triangle' })
+    toast.add({ title, description, color: 'warning', icon: 'i-tabler-alert-triangle' })
   }
 
   const fileDragCount = ref(0)

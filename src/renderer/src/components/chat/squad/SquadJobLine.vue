@@ -102,7 +102,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :trailing-icon="detailOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :trailing-icon="detailOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           class="max-w-full justify-start px-1 text-left text-xs text-muted"
           :ui="{ label: 'truncate' }"
         />
@@ -164,7 +164,7 @@
           >
             <span>{{ steps.length }} steps</span>
             <UIcon
-              :name="stepsOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+              :name="stepsOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
               class="size-3"
             />
           </button>
@@ -315,14 +315,14 @@ watch(
 const openAsks = computed(() => matchingOpenAsksForLine(props.line, squadStatus.asks))
 
 const LOOK: Record<SquadJobLineEvent, { icon: string; badge: string }> = {
-  started: { icon: 'i-lucide-loader-circle', badge: 'Working' },
-  'in-review': { icon: 'i-lucide-git-pull-request', badge: 'In review' },
-  done: { icon: 'i-lucide-circle-check', badge: 'Done' },
-  stuck: { icon: 'i-lucide-octagon-alert', badge: 'Stuck' },
-  asked: { icon: 'i-lucide-circle-alert', badge: 'Waiting on you' },
-  steered: { icon: 'i-lucide-corner-down-right', badge: 'Steered' },
-  'taken-over': { icon: 'i-lucide-hand', badge: 'You took over' },
-  'checks-failed': { icon: 'i-lucide-rotate-ccw', badge: 'Checks failed' }
+  started: { icon: 'i-tabler-loader-2', badge: 'Working' },
+  'in-review': { icon: 'i-tabler-git-pull-request', badge: 'In review' },
+  done: { icon: 'i-tabler-circle-check', badge: 'Done' },
+  stuck: { icon: 'i-tabler-alert-octagon', badge: 'Stuck' },
+  asked: { icon: 'i-tabler-alert-circle', badge: 'Waiting on you' },
+  steered: { icon: 'i-tabler-corner-down-right', badge: 'Steered' },
+  'taken-over': { icon: 'i-tabler-hand-stop', badge: 'You took over' },
+  'checks-failed': { icon: 'i-tabler-rotate', badge: 'Checks failed' }
 }
 
 const isWorking = computed(() => {
@@ -340,11 +340,11 @@ const look = computed(() => {
   if (props.line.event === 'started' && !isWorking.value) {
     if (parkedJob.value) {
       return {
-        icon: 'i-lucide-pause',
+        icon: 'i-tabler-player-pause',
         badge: parkedJob.value.parkedBy === 'pause' ? 'Paused' : 'Parked'
       }
     }
-    return { icon: 'i-lucide-play', badge: 'Started' }
+    return { icon: 'i-tabler-player-play', badge: 'Started' }
   }
   return LOOK[props.line.event]
 })

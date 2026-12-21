@@ -17,7 +17,8 @@ const EMBEDDED_SECTION: Record<string, string> = {
   'SettingsMcpLibrary.vue': 'bridge',
   'SquadChatApp.vue': 'squad',
   'SquadFamiliarPage.vue': 'squad',
-  'SquadFamiliarMenu.vue': 'squad'
+  'SquadFamiliarMenu.vue': 'squad',
+  'theme/ThemeCustomCssSection.vue': 'appearance'
 }
 
 /** Tabs that render in full on any search match instead of filtering row by row. */
@@ -25,17 +26,29 @@ const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue'])
 
 const registryIds = new Set(SEARCH_REGISTRY.map((e) => e.id))
 
-const tabs = readdirSync(settingsDirectory)
-  .filter((name) => name.endsWith('.vue'))
-  .map((file) => {
-    const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
-    // A drill page (SettingsDrill) names its section the same way.
-    const section =
-      /<(?:SettingsSection|SettingsDrill)\b[^>]*?\ssection="([^"]+)"/.exec(source)?.[1] ??
-      EMBEDDED_SECTION[file] ??
-      null
-    return { file, source, section }
-  })
+function collectVueFiles(dir: string, prefix = ''): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '__tests__') continue
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      files.push(...collectVueFiles(resolve(dir, entry.name), rel))
+    } else if (entry.name.endsWith('.vue')) {
+      files.push(rel)
+    }
+  }
+  return files
+}
+
+const tabs = collectVueFiles(settingsDirectory).map((file) => {
+  const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
+  // A drill page (SettingsDrill) names its section the same way.
+  const section =
+    /<(?:SettingsSection|SettingsDrill)\b[^>]*?\ssection="([^"]+)"/.exec(source)?.[1] ??
+    EMBEDDED_SECTION[file] ??
+    null
+  return { file, source, section }
+})
 
 describe('settings search registry', () => {
   it('every tab file belongs to a known section', () => {
@@ -85,10 +98,10 @@ describe('settings search registry', () => {
   })
 
   it('matches dot-notation setting IDs', () => {
-    const query = ref('chat.freshMode')
+    const query = ref('chat.autoTitleRemote')
     const { matchedEntries } = useSettingsSearch(query)
 
-    expect(matchedEntries.value).toEqual(new Set(['chat.freshMode']))
+    expect(matchedEntries.value).toEqual(new Set(['chat.autoTitleRemote']))
   })
 
   it('finds settings by their label', () => {

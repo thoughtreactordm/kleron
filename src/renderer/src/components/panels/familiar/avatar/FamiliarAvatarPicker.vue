@@ -115,7 +115,7 @@
             >
               <UIcon
                 v-if="accent === 'ink' && !inkIsColour"
-                name="i-lucide-ban"
+                name="i-tabler-ban"
                 class="text-dimmed size-4"
               />
               <span

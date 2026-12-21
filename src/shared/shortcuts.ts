@@ -99,6 +99,9 @@ export type ShortcutAction =
   | 'preview.zoomIn'
   | 'preview.zoomOut'
   | 'preview.zoomReset'
+  | 'browser.newTab'
+  | 'browser.closeTab'
+  | 'browser.toggleAnnotateMode'
   | 'preset.orchestration'
   | 'preset.minimal'
   | 'preset.writing'
@@ -111,10 +114,10 @@ export type ShortcutAction =
   | 'chat.permissionMode.cycle'
   | 'chat.agent.select'
   | 'chat.attach'
+  | 'chat.spinOff'
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
   | 'chat.fafo.toggle'
-  | 'chat.freshMode.toggle'
   | 'chat.speech.speakMessage'
   | 'chat.speech.stop'
   | 'chat.speech.dictate'
@@ -385,6 +388,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'preview.zoomIn': { default: 'ctrl_alt_=' },
   'preview.zoomOut': { default: 'ctrl_alt_-' },
   'preview.zoomReset': { default: 'ctrl_alt_0' },
+  'browser.newTab': { default: 'ctrl_alt_t' },
+  'browser.closeTab': { default: 'ctrl_alt_w' },
+  'browser.toggleAnnotateMode': { default: 'ctrl_k ctrl_b' },
   'preset.orchestration': { default: 'ctrl_alt_1' },
   'preset.minimal': { default: 'ctrl_alt_2' },
   'preset.writing': { default: 'ctrl_alt_3' },
@@ -401,10 +407,11 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.agent.select': { default: 'ctrl_alt_e' },
   // U for upload; Cmd+Opt+I would collide with Electron's devtools toggle.
   'chat.attach': { default: 'ctrl_alt_u' },
+  // Unbound by default: bind it in Settings → Keyboard Shortcuts (WS65-3).
+  'chat.spinOff': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
-  'chat.freshMode.toggle': { default: 'ctrl_alt_shift_f' },
   'chat.speech.speakMessage': { default: 'ctrl_alt_s' },
   'chat.speech.stop': { default: 'ctrl_alt_shift_s' },
   // Shift separates Dictate from macOS Dock toggle (Cmd+Opt+D).

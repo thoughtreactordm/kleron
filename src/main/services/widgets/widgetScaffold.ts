@@ -62,7 +62,7 @@ export function planWidget(
   const manifest = scaffoldManifest({
     folder,
     name,
-    icon: 'i-lucide-app-window',
+    icon: 'i-tabler-app-window',
     // The page never calls kleron.select, so it doesn't ask for context cards.
     permissions: {
       ...(page.network.length ? { network: page.network } : {}),

@@ -42,7 +42,7 @@ defineProps<{
   title?: string
   /** Optional secondary line beneath the title. */
   subtitle?: string
-  /** Optional leading icon name (e.g. `i-lucide-settings`). */
+  /** Optional leading icon name (e.g. `i-tabler-settings`). */
   icon?: string
 }>()
 </script>

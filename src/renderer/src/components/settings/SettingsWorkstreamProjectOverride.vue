@@ -7,7 +7,7 @@
           <UBadge
             v-if="projectName"
             :label="projectName"
-            icon="i-lucide-folder"
+            icon="i-tabler-folder"
             variant="subtle"
             color="neutral"
             size="sm"
@@ -24,7 +24,7 @@
       <UButton
         v-if="changedCount"
         label="Reset all"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         variant="ghost"
         color="neutral"
         size="sm"
@@ -438,7 +438,7 @@ async function confirmResetAll(): Promise<void> {
     await kanban.loadWorkstreams()
     toast.add({
       title: 'This project uses the global values again',
-      icon: 'i-lucide-rotate-ccw',
+      icon: 'i-tabler-rotate',
       color: 'success'
     })
   } catch (error) {

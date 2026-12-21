@@ -62,6 +62,12 @@ class PreviewReadbackCollector {
     manager.on('session:debugger-attached', (event: DebuggerAttachedEvent) => {
       this.arm(event.sessionId, event.freshView)
     })
+    manager.on('session:tab-switched', (event: { sessionId: string }) => {
+      this.resetBuffer(event.sessionId)
+    })
+    manager.on('session:changed', (session: { id: string; status: string }) => {
+      if (session.status === 'stopped') this.forget(session.id)
+    })
     // A session may already be live if the collector starts after preview does.
     const armLive = (): void => {
       for (const s of manager.list()) {
@@ -171,6 +177,12 @@ class PreviewReadbackCollector {
   /** In-flight count and quiet time for wait_for's networkIdle; null when not capturing. */
   networkActivity(sessionId: string): { inFlight: number; quietForMs: number } | null {
     return this.sessions.get(sessionId)?.buffer.networkActivity(Date.now()) ?? null
+  }
+
+  /** Clear captured console/network entries for a session (e.g. on active tab switch). */
+  resetBuffer(sessionId: string): void {
+    const state = this.sessions.get(sessionId)
+    if (state) state.buffer = new PreviewSessionBuffer()
   }
 
   /** Test/teardown hook — drop a session's buffers, subscription and claims. */

@@ -87,7 +87,7 @@ export async function loadRunWork(conversationId: string): Promise<void> {
     actions: [
       {
         label: 'Retry',
-        icon: 'i-lucide-rotate-cw',
+        icon: 'i-tabler-rotate-clockwise',
         onClick: () => setRunWorkExpanded(conversationId, true)
       }
     ]

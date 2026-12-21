@@ -15,7 +15,7 @@
           :color="tone.color"
           variant="ghost"
           size="xs"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           aria-label="Callout type"
         />
       </UDropdownMenu>

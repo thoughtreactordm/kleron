@@ -8,14 +8,14 @@
       <!-- Empty state -->
       <PanelEmpty
         v-if="panes.length === 0"
-        icon="i-lucide-terminal"
+        icon="i-tabler-terminal-2"
         title="No terminal open"
         description="Open a terminal to run commands in your project."
       >
         <template #action>
           <UButton
             label="New terminal"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             size="sm"
             variant="soft"
             color="neutral"
@@ -63,7 +63,7 @@
             >
               <IconButton
                 label="New terminal panel"
-                icon="i-lucide-copy-plus"
+                icon="i-tabler-copy-plus"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -71,7 +71,7 @@
               />
               <IconButton
                 :label="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
-                icon="i-lucide-columns-2"
+                icon="i-tabler-columns-2"
                 size="xs"
                 variant="ghost"
                 color="neutral"

@@ -14,7 +14,7 @@
     >
       <UButton
         ref="triggerRef"
-        icon="i-lucide-plus"
+        icon="i-tabler-plus"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -82,7 +82,7 @@
             <template #empty>
               <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
                 <UIcon
-                  name="i-lucide-search-x"
+                  name="i-tabler-search-off"
                   class="size-5"
                 />
                 <span class="text-sm">{{ emptyLabel }}</span>
@@ -132,10 +132,10 @@ import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
 type Source = 'files' | 'wiki' | 'artifact' | 'kanban'
 
 const SOURCE_META: Record<Source, { label: string; icon: string; noun: string }> = {
-  files: { label: 'Files', icon: 'i-lucide-file', noun: 'files' },
-  wiki: { label: 'Wiki', icon: 'i-lucide-book-open', noun: 'wiki docs' },
-  artifact: { label: 'Artifacts', icon: 'i-lucide-shapes', noun: 'artifacts' },
-  kanban: { label: 'Cards', icon: 'i-lucide-square-kanban', noun: 'kanban cards' }
+  files: { label: 'Files', icon: 'i-tabler-file', noun: 'files' },
+  wiki: { label: 'Wiki', icon: 'i-tabler-book', noun: 'wiki docs' },
+  artifact: { label: 'Artifacts', icon: 'i-tabler-category', noun: 'artifacts' },
+  kanban: { label: 'Cards', icon: 'i-tabler-layout-kanban', noun: 'kanban cards' }
 }
 
 /** Without a query, the Files tab lists this many recently changed files. */
@@ -305,14 +305,14 @@ function filesGroup(): Group {
     id: `file:${rel}`,
     label: rel.split('/').pop() ?? rel,
     suffix: folderOf(rel),
-    icon: 'i-lucide-file',
+    icon: 'i-tabler-file',
     onSelect: () => pickFile(rel)
   }))
   if (!searching.value) {
     items.unshift({
       id: 'browse',
       label: 'Browse your computer…',
-      icon: 'i-lucide-hard-drive',
+      icon: 'i-tabler-disc',
       onSelect: () => {
         open.value = false
         emit('browse')
@@ -331,7 +331,7 @@ function wikiGroup(): Group {
       id: `wiki:${entry.name}`,
       label: entry.title || entry.name,
       suffix: folderOf(entry.name),
-      icon: 'i-lucide-file-text',
+      icon: 'i-tabler-file-text',
       onSelect: () =>
         pin(
           pathContextCard({
@@ -353,7 +353,7 @@ function artifactGroup(): Group {
       id: `artifact:${meta.id}`,
       label: meta.title || meta.id,
       suffix: meta.type,
-      icon: 'i-lucide-shapes',
+      icon: 'i-tabler-category',
       // pickArtifact reports its own failures.
       onSelect: () => void pickArtifact(meta)
     }))
@@ -368,7 +368,7 @@ function kanbanGroup(): Group {
       id: `card:${card.taskId}`,
       label: card.title,
       suffix: card.workstreamId ?? '',
-      icon: 'i-lucide-square-kanban',
+      icon: 'i-tabler-layout-kanban',
       onSelect: () => pickCard(card)
     }))
   }

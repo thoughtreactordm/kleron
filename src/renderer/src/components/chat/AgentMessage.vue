@@ -132,7 +132,7 @@
                   class="flex items-center gap-1.5 text-xs text-muted"
                 >
                   <UIcon
-                    name="i-lucide-file-pen-line"
+                    name="i-tabler-file-pencil"
                     class="size-3.5 text-primary"
                   />
                   <span>{{
@@ -149,7 +149,7 @@
               <UBadge
                 v-if="stopped"
                 :label="STOP_MARKER_LABEL.stopped"
-                icon="i-lucide-square"
+                icon="i-tabler-square"
                 color="error"
                 variant="subtle"
                 size="md"
@@ -179,7 +179,7 @@
                 <IconButton
                   :label="isMsgCopied ? 'Copied!' : 'Copy'"
                   :tooltip="armed"
-                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                  :icon="isMsgCopied ? 'i-tabler-check' : 'i-tabler-copy'"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -189,7 +189,7 @@
                   v-if="speechEnabled"
                   :label="isThisSpeaking ? 'Stop' : 'Speak'"
                   :tooltip="armed"
-                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                  :icon="isThisSpeaking ? 'i-tabler-square' : 'i-tabler-volume'"
                   :loading="isThisBusy"
                   size="xs"
                   variant="ghost"
@@ -197,10 +197,20 @@
                   @click="toggleSpeak"
                 />
                 <IconButton
+                  v-if="spinOffAllowed"
+                  label="Spin off side chat"
+                  :tooltip="armed"
+                  icon="i-tabler-layout-board-split"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="spinOffMessage()"
+                />
+                <IconButton
                   v-if="isLastAssistantMessage"
                   label="Retry"
                   :tooltip="armed"
-                  icon="i-lucide-rotate-ccw"
+                  icon="i-tabler-rotate"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -224,7 +234,8 @@ import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
-import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensity } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
@@ -271,7 +282,7 @@ const standardAgentIcon = computed(
   () =>
     props.msg.agentIcon ||
     (props.msg.brand ? agentBrandIcon(props.msg.brand) : undefined) ||
-    'i-lucide-bot'
+    'i-tabler-robot'
 )
 
 const emit = defineEmits<{
@@ -319,6 +330,20 @@ const proposedOpenAsks = computed(() => {
 // Retry belongs to the thread this message is rendered in — the panel that owns
 // it, not whichever conversation currently has focus.
 const { conversationId } = useChatConversation()
+provideChatMessage(computed(() => props.msg.id))
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+
+/** Spin off a side chat seeded with this reply, or the part of it that's selected. */
+function spinOffMessage(selection = ''): void {
+  if (!conversationId.value) return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: props.msg.id,
+    kind: 'assistant-block',
+    text: selection || props.msg.content
+  })
+}
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
 /** Flex gap (not space-y) scaled 1× / 1.5× / 2× with `chat.density`. */
@@ -426,10 +451,23 @@ function onMenuOpen(open: boolean): void {
       excerpt
         ? {
             label: 'Copy',
-            icon: 'i-lucide-copy',
+            icon: 'i-tabler-copy',
             onSelect: () => void copyToClipboard(excerpt)
           }
-        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() }
+        : {
+            label: 'Copy message',
+            icon: 'i-tabler-copy',
+            onSelect: () => void copyMessage()
+          },
+      ...(spinOffAllowed.value && !props.msg.streaming
+        ? [
+            {
+              label: excerpt ? 'Spin off side chat from selection' : 'Spin off side chat',
+              icon: 'i-tabler-layout-board-split',
+              onSelect: () => spinOffMessage(excerpt)
+            }
+          ]
+        : [])
     ]
   ]
 }

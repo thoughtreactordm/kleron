@@ -375,7 +375,7 @@ export const useTerminalStore = defineStore('terminal', () => {
         const actions: NotifyErrorAction[] = [
           {
             label: 'Retry',
-            icon: 'i-lucide-rotate-ccw',
+            icon: 'i-tabler-rotate',
             onClick: () => {
               const retry = findTab(tabId)
               if (!retry || retry.status === 'running') return
@@ -388,13 +388,13 @@ export const useTerminalStore = defineStore('terminal', () => {
         if (request.command) actions.push(copyCommandAction(request.command))
         actions.push({
           label: 'Open settings',
-          icon: 'i-lucide-settings',
+          icon: 'i-tabler-settings',
           onClick: () => openSettingsAt({ query: 'terminal.defaultShell' })
         })
         notifyError({
           title: `Couldn't start ${t.agentId ?? t.shellLabel ?? 'the terminal'}`,
           error: err,
-          icon: 'i-lucide-square-terminal',
+          icon: 'i-tabler-terminal-2',
           actions
         })
       }

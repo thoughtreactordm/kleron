@@ -7,6 +7,7 @@ import {
   kleronMcpInteractionBroker
 } from '../services/KleronMcpInteractionBroker'
 import { handleIpc } from './typedIpc'
+import { httpAgenticSession } from '../adapters/http-agentic/session'
 
 // The `claudeStream:*` channels are retained as stable aliases — they now
 // delegate to the brand-agnostic AgentSessionService facade (which routes
@@ -49,10 +50,17 @@ export function registerClaudeStreamHandlers(): void {
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
       // channel — route by requestId prefix instead of the Claude CLI stdin.
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
+        if (KleronMcpInteractionBroker.isNativeApproval(decision.requestId)) {
+          return {
+            delivered: kleronMcpInteractionBroker.resolve(decision, conversationId) === 'delivered',
+            needsResume: false
+          }
+        }
         const delivery = kleronMcpInteractionBroker.resolve(decision)
         // Anything but a live hand-off means the agent's tool call is gone
-        // (its MCP client timed out at 60s). The renderer replays the decision
-        // as a user turn so the answer isn't silently dropped.
+        // (its MCP client timed out at 60s), or the agent ended its turn on a
+        // native question and reads the answer from its next prompt (agy's
+        // ask_question). The renderer replays the decision as a user turn.
         return { delivered: delivery === 'delivered', needsResume: delivery !== 'delivered' }
       }
       // Claude's native control protocol writes to stdin, which has no such
@@ -81,4 +89,22 @@ export function registerClaudeStreamHandlers(): void {
   handleIpc('claudeStream:getActiveTurn', (_event, conversationId: string) => {
     return agentSessionService.getActiveTurn(conversationId)
   })
+
+  handleIpc('chat:compact', (_event, payload: { conversationId: string; focus?: string }) => {
+    return agentSessionService.compact(payload.conversationId, payload.focus)
+  })
+
+  handleIpc(
+    'chat:updateCompactionCheckpoint',
+    (_event, payload: { conversationId: string; checkpointId: string; summary: string }) => {
+      if (!payload.summary.trim()) return { ok: false, error: 'A summary cannot be empty.' }
+      return httpAgenticSession.updateCheckpoint(
+        payload.conversationId,
+        payload.checkpointId,
+        payload.summary
+      )
+        ? { ok: true }
+        : { ok: false, error: 'That checkpoint is gone, or its chat belongs to a closed space.' }
+    }
+  )
 }

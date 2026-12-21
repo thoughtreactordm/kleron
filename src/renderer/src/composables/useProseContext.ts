@@ -70,7 +70,7 @@ function reportTruncation(target: ProseContextTarget, listing: ProseDocListing |
     title: `${target.label} added to chat context in part`,
     description: `${parts.join(' ')} Pin a smaller folder to attach the rest.`,
     color: 'warning',
-    icon: 'i-lucide-alert-triangle'
+    icon: 'i-tabler-alert-triangle'
   })
 }
 
@@ -102,7 +102,11 @@ export function useProseContext(): {
         description: `${errorMessage(err)} Check the folder still exists, then try again.`,
         error: err,
         actions: [
-          { label: 'Retry', icon: 'i-lucide-rotate-cw', onClick: () => void addToChat(target) }
+          {
+            label: 'Retry',
+            icon: 'i-tabler-rotate-clockwise',
+            onClick: () => void addToChat(target)
+          }
         ]
       })
       return

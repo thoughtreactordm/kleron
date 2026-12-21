@@ -9,8 +9,8 @@
       v-if="seg.kind === 'text'"
       :data-chat-seg="idx"
       class="chat-markdown chat-entrance text-base leading-relaxed"
-      :class="textSpacingClass(idx)"
-      @click="onMarkdownClick"
+      :class="[textSpacingClass(idx), { 'chat-markdown--spin-off': spinOffAllowed && messageId }]"
+      @click="onTextClick"
     >
       <template
         v-for="chunk in renderedTextChunks.get(seg.part)"
@@ -71,7 +71,7 @@
         <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
         <UIcon
           v-if="seg.part.selectedKey === choice.key"
-          name="i-lucide-check"
+          name="i-tabler-check"
           class="mt-0.5 size-4 shrink-0 text-primary"
         />
       </button>
@@ -137,14 +137,24 @@
       :data-chat-seg="idx"
       class="chat-entrance rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error"
     >
-      <div class="flex items-start gap-2">
+      <div class="group/err flex items-start gap-2">
         <UIcon
-          name="i-lucide-alert-circle"
+          name="i-tabler-alert-circle"
           class="mt-0.5 size-4 shrink-0"
         />
-        <pre class="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{{
-          seg.part.text
-        }}</pre>
+        <pre
+          class="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed"
+          >{{ seg.part.text }}</pre>
+        <IconButton
+          v-if="spinOffAllowed && messageId"
+          label="Spin off side chat"
+          icon="i-tabler-layout-board-split"
+          size="xs"
+          variant="ghost"
+          color="error"
+          class="shrink-0 opacity-0 transition-opacity group-hover/err:opacity-100 focus-visible:opacity-100"
+          @click="spinOffError(seg.part.text)"
+        />
       </div>
     </div>
 
@@ -222,8 +232,8 @@
             variant="ghost"
             color="neutral"
             size="sm"
-            icon="i-lucide-sparkles"
-            trailing-icon="i-lucide-chevron-right"
+            icon="i-tabler-sparkles"
+            trailing-icon="i-tabler-chevron-right"
             :label="roundSummary(seg.parts)"
             :ui="{
               trailingIcon: 'transition-transform group-data-[state=open]:rotate-90'
@@ -275,6 +285,8 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensity, ChatVerbosityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
@@ -317,8 +329,41 @@ const settingsStore = useSettingsStore()
 // Choice / plan buttons gate on THIS panel's thread. Reading the store's
 // focused `isStreaming` disabled a quiet thread's cards whenever any other
 // conversation happened to be mid-turn.
-const { conversationId } = useChatConversation()
+const { conversationId, messageId } = useChatConversation()
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
+
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+
+/** Text-part clicks: a code block's spin-off button here, everything else delegated. */
+function onTextClick(event: MouseEvent): void {
+  const btn = (event.target as HTMLElement | null)?.closest<HTMLElement>('.code-spin-off-btn')
+  if (!btn) {
+    props.onMarkdownClick(event)
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  const pre = btn.closest('.code-block-wrapper')?.querySelector('pre')
+  const code = (pre?.querySelector('code') ?? pre)?.textContent?.trim() ?? ''
+  if (!code || !conversationId.value || !messageId.value) return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: messageId.value,
+    kind: 'code-block',
+    text: code
+  })
+}
+
+function spinOffError(text: string): void {
+  if (!conversationId.value || !messageId.value) return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: messageId.value,
+    kind: 'error',
+    text
+  })
+}
 
 const verbosityMode = computed(
   () => (settingsStore.get('chat.verbosityMode') as ChatVerbosityMode) ?? 'default'

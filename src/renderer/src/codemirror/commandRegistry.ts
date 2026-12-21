@@ -249,7 +249,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     // swallows the key before the view ever sees it. `Mod-g` is what the Go menu
     // has always advertised, and matches VS Code; `findNext` keeps F3.
     keybinding: 'Mod-g',
-    icon: 'i-lucide-corner-down-right',
+    icon: 'i-tabler-corner-down-right',
     run: openGotoLineOverlay
   },
   {
@@ -257,7 +257,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Find…',
     category: 'Navigation',
     keybinding: 'Mod-f',
-    icon: 'i-lucide-search',
+    icon: 'i-tabler-search',
     run: openFindOverlay(false)
   },
   {
@@ -265,7 +265,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Replace…',
     category: 'Navigation',
     keybinding: 'Mod-h',
-    icon: 'i-lucide-replace',
+    icon: 'i-tabler-replace',
     run: openFindOverlay(true)
   },
   {
@@ -273,7 +273,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Find Next',
     category: 'Navigation',
     keybinding: 'F3',
-    icon: 'i-lucide-chevron-down',
+    icon: 'i-tabler-chevron-down',
     run: findRelative(1)
   },
   {
@@ -281,7 +281,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Find Previous',
     category: 'Navigation',
     keybinding: 'Shift-F3',
-    icon: 'i-lucide-chevron-up',
+    icon: 'i-tabler-chevron-up',
     run: findRelative(-1)
   },
   // The three LSP verbs. Each reports the keystroke as unhandled in a view with
@@ -296,14 +296,14 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     id: 'editor.goToDefinition',
     label: 'Go to Definition',
     category: 'Navigation',
-    icon: 'i-lucide-square-arrow-out-up-right',
+    icon: 'i-tabler-external-link',
     run: goToDefinition
   },
   {
     id: 'editor.goToReferences',
     label: 'Find All References',
     category: 'Navigation',
-    icon: 'i-lucide-list-tree',
+    icon: 'i-tabler-list-tree',
     run: goToReferences
   },
   {
@@ -313,7 +313,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Go to Symbol in File…',
     category: 'Navigation',
     keybinding: 'Mod-Shift-o',
-    icon: 'i-lucide-braces',
+    icon: 'i-tabler-braces',
     run: goToSymbol
   },
 
@@ -323,7 +323,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Add Selection to Next Occurrence',
     category: 'Selection',
     keybinding: 'Mod-d',
-    icon: 'i-lucide-text-cursor',
+    icon: 'i-tabler-cursor-text',
     run: selectNextOccurrence
   },
   {
@@ -331,7 +331,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Select All Occurrences',
     category: 'Selection',
     keybinding: 'Mod-Shift-l',
-    icon: 'i-lucide-text-select',
+    icon: 'i-tabler-select',
     run: selectSelectionMatches
   },
   {
@@ -339,7 +339,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Add Cursor Above',
     category: 'Selection',
     keybinding: 'Mod-Alt-ArrowUp',
-    icon: 'i-lucide-chevrons-up',
+    icon: 'i-tabler-chevrons-up',
     run: (view) => addCursorVertically(view, -1)
   },
   {
@@ -347,7 +347,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Add Cursor Below',
     category: 'Selection',
     keybinding: 'Mod-Alt-ArrowDown',
-    icon: 'i-lucide-chevrons-down',
+    icon: 'i-tabler-chevrons-down',
     run: (view) => addCursorVertically(view, 1)
   },
 
@@ -357,7 +357,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Move Line Up',
     category: 'Editing',
     keybinding: 'Alt-ArrowUp',
-    icon: 'i-lucide-arrow-up',
+    icon: 'i-tabler-arrow-up',
     run: moveLineUp
   },
   {
@@ -365,7 +365,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Move Line Down',
     category: 'Editing',
     keybinding: 'Alt-ArrowDown',
-    icon: 'i-lucide-arrow-down',
+    icon: 'i-tabler-arrow-down',
     run: moveLineDown
   },
   {
@@ -373,7 +373,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Copy Line Up',
     category: 'Editing',
     keybinding: 'Shift-Alt-ArrowUp',
-    icon: 'i-lucide-copy-plus',
+    icon: 'i-tabler-copy-plus',
     run: copyLineUp
   },
   {
@@ -381,7 +381,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Copy Line Down',
     category: 'Editing',
     keybinding: 'Shift-Alt-ArrowDown',
-    icon: 'i-lucide-copy-plus',
+    icon: 'i-tabler-copy-plus',
     run: copyLineDown
   },
   {
@@ -389,7 +389,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Toggle Line Comment',
     category: 'Editing',
     keybinding: 'Mod-/',
-    icon: 'i-lucide-message-square-code',
+    icon: 'i-tabler-message-2-code',
     run: toggleComment
   },
   {
@@ -397,7 +397,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Indent Line',
     category: 'Editing',
     keybinding: 'Mod-]',
-    icon: 'i-lucide-indent-increase',
+    icon: 'i-tabler-indent-increase',
     run: indentMore
   },
   {
@@ -405,28 +405,28 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Outdent Line',
     category: 'Editing',
     keybinding: 'Mod-[',
-    icon: 'i-lucide-indent-decrease',
+    icon: 'i-tabler-indent-decrease',
     run: indentLess
   },
   {
     id: 'editor.transformUppercase',
     label: 'Transform to Uppercase',
     category: 'Editing',
-    icon: 'i-lucide-case-upper',
+    icon: 'i-tabler-letter-case-upper',
     run: (view) => transformCase(view, (text) => text.toUpperCase())
   },
   {
     id: 'editor.transformLowercase',
     label: 'Transform to Lowercase',
     category: 'Editing',
-    icon: 'i-lucide-case-lower',
+    icon: 'i-tabler-letter-case-lower',
     run: (view) => transformCase(view, (text) => text.toLowerCase())
   },
   {
     id: 'editor.transformTitleCase',
     label: 'Transform to Title Case',
     category: 'Editing',
-    icon: 'i-lucide-case-sensitive',
+    icon: 'i-tabler-letter-case',
     run: (view) =>
       transformCase(view, (text) =>
         text.replace(TITLE_CASE, (word) => word[0].toUpperCase() + word.slice(1).toLowerCase())
@@ -440,7 +440,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Folding',
     keybinding: 'Ctrl-Shift-[',
     mac: 'Cmd-Alt-[',
-    icon: 'i-lucide-chevron-right',
+    icon: 'i-tabler-chevron-right',
     run: foldCode
   },
   {
@@ -449,7 +449,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     category: 'Folding',
     keybinding: 'Ctrl-Shift-]',
     mac: 'Cmd-Alt-]',
-    icon: 'i-lucide-chevron-down',
+    icon: 'i-tabler-chevron-down',
     run: unfoldCode
   },
   {
@@ -457,7 +457,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Fold All',
     category: 'Folding',
     keybinding: 'Ctrl-Alt-[',
-    icon: 'i-lucide-fold-vertical',
+    icon: 'i-tabler-fold',
     run: foldAll
   },
   {
@@ -465,7 +465,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Unfold All',
     category: 'Folding',
     keybinding: 'Ctrl-Alt-]',
-    icon: 'i-lucide-unfold-vertical',
+    icon: 'i-tabler-arrows-vertical',
     run: unfoldAll
   },
 
@@ -475,7 +475,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Format Document',
     category: 'Formatting',
     keybinding: 'Shift-Alt-f',
-    icon: 'i-lucide-wand-sparkles',
+    icon: 'i-tabler-wand',
     run: runFormatDocument
   },
 
@@ -488,7 +488,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Next Change',
     category: 'Diff',
     keybinding: 'F7',
-    icon: 'i-lucide-chevron-down',
+    icon: 'i-tabler-chevron-down',
     run: runDiffAction('goToNext')
   },
   {
@@ -496,42 +496,42 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Previous Change',
     category: 'Diff',
     keybinding: 'Shift-F7',
-    icon: 'i-lucide-chevron-up',
+    icon: 'i-tabler-chevron-up',
     run: runDiffAction('goToPrev')
   },
   {
     id: 'editor.acceptChange',
     label: 'Accept Change',
     category: 'Diff',
-    icon: 'i-lucide-check',
+    icon: 'i-tabler-check',
     run: runDiffAction('accept')
   },
   {
     id: 'editor.revertChange',
     label: 'Revert Change',
     category: 'Diff',
-    icon: 'i-lucide-undo-2',
+    icon: 'i-tabler-arrow-back-up',
     run: runDiffAction('revert')
   },
   {
     id: 'editor.acceptAllChanges',
     label: 'Accept All Changes',
     category: 'Diff',
-    icon: 'i-lucide-check-check',
+    icon: 'i-tabler-checks',
     run: runDiffAction('acceptAll')
   },
   {
     id: 'editor.revertAllChanges',
     label: 'Revert All Changes',
     category: 'Diff',
-    icon: 'i-lucide-rotate-ccw',
+    icon: 'i-tabler-rotate',
     run: runDiffAction('revertAll')
   },
   {
     id: 'editor.toggleDiffLayout',
     label: 'Toggle Diff Layout (Inline / Side-by-Side)',
     category: 'Diff',
-    icon: 'i-lucide-columns-2',
+    icon: 'i-tabler-columns-2',
     run: runDiffAction('toggleLayout')
   },
 
@@ -541,7 +541,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     label: 'Toggle Word Wrap',
     category: 'View',
     keybinding: 'Alt-z',
-    icon: 'i-lucide-wrap-text',
+    icon: 'i-tabler-text-wrap',
     run: toggleWordWrap
   },
   {
@@ -550,7 +550,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     id: 'editor.toggleLanguageServer',
     label: 'Toggle Language Servers',
     category: 'View',
-    icon: 'i-lucide-server-cog',
+    icon: 'i-tabler-server-cog',
     run: toggleLanguageServers
   }
 ]

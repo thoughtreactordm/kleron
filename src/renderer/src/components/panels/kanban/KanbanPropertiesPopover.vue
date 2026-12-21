@@ -12,8 +12,8 @@
     <IconButton
       ref="trigger"
       :label="viewMode === 'list' ? 'List grouping & display' : 'Card properties & grouping'"
-      icon="i-lucide-sliders-horizontal"
-      trailing-icon="i-lucide-chevron-down"
+      icon="i-tabler-adjustments-horizontal"
+      trailing-icon="i-tabler-chevron-down"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -34,7 +34,7 @@
             >
               <UButton
                 label="Status"
-                icon="i-lucide-columns-3"
+                icon="i-tabler-columns-3"
                 :variant="listGroupBy === 'status' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'status' ? 'primary' : 'neutral'"
                 block
@@ -43,7 +43,7 @@
               />
               <UButton
                 label="Workstream"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 :variant="listGroupBy === 'workstream' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'workstream' ? 'primary' : 'neutral'"
                 :disabled="!workstreamsEnabled"
@@ -109,7 +109,7 @@
             <div
               v-for="item in KANBAN_CARD_PROPERTY_META"
               :key="item.key"
-              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-elevated/60 transition-colors"
+              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-accented/75 transition-colors"
             >
               <span class="type-supporting text-default truncate flex-1 min-w-0">
                 {{ item.label }}

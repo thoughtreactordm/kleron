@@ -75,7 +75,7 @@ export function useProviderAccounts(): {
     const base = {
       brand,
       label: agentBrandLabel(brand),
-      icon: agentBrandIcon(brand) ?? 'i-lucide-bot',
+      icon: agentBrandIcon(brand) ?? 'i-tabler-robot',
       signIn
     }
     const capId = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
@@ -144,7 +144,7 @@ export function useProviderAccounts(): {
           useToast().add({
             title: `Copied \`${command}\``,
             description: `Run it in a terminal to sign in to ${label}, then re-check.`,
-            icon: 'i-lucide-clipboard-check'
+            icon: 'i-tabler-clipboard-check'
           })
         )
         .catch((err: unknown) =>
@@ -169,7 +169,7 @@ export function useProviderAccounts(): {
           useToast().add({
             title: `Signed in to ${label}`,
             color: 'success',
-            icon: 'i-lucide-circle-check'
+            icon: 'i-tabler-circle-check'
           })
         } else if (accountFor(brand)?.state === 'signed-out') {
           notifyError({
@@ -216,11 +216,11 @@ export function useSignInAlerts(): void {
           title: `Signed out of ${account.label}`,
           description: account.detail ?? undefined,
           color: 'warning',
-          icon: 'i-lucide-log-in',
+          icon: 'i-tabler-login',
           actions: [
             {
               label: account.signIn.kind === 'api-key' ? 'Add key' : 'Sign in',
-              icon: 'i-lucide-log-in',
+              icon: 'i-tabler-login',
               onClick: () => void signIn(account.brand)
             }
           ]

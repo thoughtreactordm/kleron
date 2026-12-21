@@ -14,7 +14,7 @@
       @update:open="onOpenChange"
     >
       <UButton
-        icon="i-lucide-grip-vertical"
+        icon="i-tabler-grip-vertical"
         color="neutral"
         variant="ghost"
         active-variant="soft"
@@ -87,7 +87,7 @@ async function copyHeadingLink(pos: number): Promise<void> {
   if (anchor === null) return
   const path = props.tab.filepath ? (refFor(props.tab.filepath)?.relPath ?? props.tab.filename) : ''
   if (await copyToClipboard(`${path}#${anchor}`)) {
-    toast.add({ title: 'Link copied', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'Link copied', color: 'success', icon: 'i-tabler-check' })
   } else {
     notifyError({
       title: "Couldn't copy the link",
@@ -121,21 +121,21 @@ const items = computed<DropdownMenuItem[][]>(() => {
   const isSection = isHeading && props.editor.state.doc.resolve(pos).depth === 0
   const ai = node?.type.spec.code ? [] : aiItems(pos, isSection)
   return mapEditorItems(props.editor, [
-    [{ label: 'Turn into', icon: 'i-lucide-repeat-2', children: TURN_INTO }],
+    [{ label: 'Turn into', icon: 'i-tabler-repeat', children: TURN_INTO }],
     [
-      { kind: 'duplicate', pos, label: 'Duplicate', icon: 'i-lucide-copy' },
+      { kind: 'duplicate', pos, label: 'Duplicate', icon: 'i-tabler-copy' },
       ...(isHeading
         ? [
             {
               label: 'Copy link to heading',
-              icon: 'i-lucide-link',
+              icon: 'i-tabler-link',
               onSelect: () => void copyHeadingLink(pos)
             }
           ]
         : [])
     ],
     ...(ai.length ? [ai] : []),
-    [{ kind: 'delete', pos, label: 'Delete', icon: 'i-lucide-trash', color: 'error' }]
+    [{ kind: 'delete', pos, label: 'Delete', icon: 'i-tabler-trash', color: 'error' }]
   ]) as DropdownMenuItem[][]
 })
 </script>

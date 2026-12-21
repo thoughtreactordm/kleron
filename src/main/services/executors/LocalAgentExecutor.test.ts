@@ -399,6 +399,38 @@ describe('LocalAgentExecutor', () => {
     expect(session.interrupted).toEqual([])
   })
 
+  it('returns a rejected Codex steer to the queue ahead of later input', async () => {
+    const bus = streamBus()
+    const sends: string[] = []
+    let agentId = ''
+    let reject: (() => void) | undefined
+    const session = makeSession({
+      onSend(id, text) {
+        agentId = 'stream:' + id
+        sends.push(text)
+      }
+    })
+    session.steer = (_id, _text, onReject) => {
+      if (reject) return false
+      reject = onReject
+      return true
+    }
+    const executor = new LocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const done = executor.dispatch({ runId: 'run-r', prompt: 'p', agentId: 'openai:gpt-5.4' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+    expect(executor.steer('run-r', 'first')).toBe(true)
+    expect(executor.steer('run-r', 'second')).toBe(true)
+    reject!()
+    bus.emit([ev('turn:end', agentId)])
+    expect(sends).toEqual(['p', 'first\n\nsecond'])
+    bus.emit([ev('turn:end', agentId)])
+    expect((await executor.poll(await done)).status).toBe('done')
+  })
+
   it('hands a steer to a session that takes it between tool calls, so the turn runs on', async () => {
     const bus = streamBus()
     const sends: string[] = []

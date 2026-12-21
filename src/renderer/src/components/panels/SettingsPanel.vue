@@ -4,14 +4,14 @@
       <!-- A mode reset to unset while a project is open still gates Settings (WS24-5). -->
       <PanelEmpty
         v-if="settingsStore.mode === 'unset'"
-        icon="i-lucide-sparkles"
+        icon="i-tabler-sparkles"
         title="Choose your experience mode first"
         description="Settings unlock once you pick Lite, Nimble or Advanced."
       >
         <template #action>
           <UButton
             label="Choose mode"
-            icon="i-lucide-arrow-right"
+            icon="i-tabler-arrow-right"
             @click="onboarding.requireMode()"
           />
         </template>
@@ -21,7 +21,7 @@
         <template #actions>
           <IconButton
             label="Edit as JSON"
-            icon="i-lucide-file-json"
+            icon="i-tabler-json"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -29,7 +29,7 @@
           />
           <IconButton
             label="Close"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"

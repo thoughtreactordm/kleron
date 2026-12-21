@@ -53,7 +53,7 @@ export function useKanbanMode(ctx: PaletteContext): AsyncPaletteMode {
       id: c.taskId,
       label: c.title,
       suffix: suffix(c),
-      icon: 'i-lucide-square-kanban',
+      icon: 'i-tabler-layout-kanban',
       onSelect: () => open(c.taskId)
     }
   }

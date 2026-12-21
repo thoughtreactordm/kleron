@@ -14,7 +14,7 @@ export function useClearRunHistory(): { requestClearHistory: () => Promise<void>
     // clearHistory removes every run of each History conversation, so count those.
     const count = agentRunsStore.historyGroups.reduce((n, g) => n + g.runs.length, 0)
     if (count === 0) {
-      toast.add({ title: 'No run history to clear', icon: 'i-lucide-history', color: 'neutral' })
+      toast.add({ title: 'No run history to clear', icon: 'i-tabler-history', color: 'neutral' })
       return
     }
     const confirmed = await overlay

@@ -19,7 +19,7 @@
         @click="collapsed = !collapsed"
       >
         <UIcon
-          :name="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+          :name="collapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
           class="size-3.5 shrink-0 text-dimmed"
         />
         <span class="type-section-label truncate">
@@ -31,7 +31,7 @@
           class="type-micro font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
-            name="i-lucide-git-branch"
+            name="i-tabler-git-branch"
             class="size-3 shrink-0"
           />
           <span class="truncate">{{ branch }}</span>
@@ -70,7 +70,7 @@
           text="Remove folder from workspace"
         >
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -109,6 +109,7 @@
         @update:model-value="setSelection"
         @update:expanded="setExpanded"
         @open="onOpen"
+        @open-aux="onOpenAux"
         @move="onMove"
         @drop-blocked="onDropBlocked"
         @drop-files="onDropFiles"
@@ -222,6 +223,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { GitFileStatusValue } from '@renderer/types'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{ folder: WorkspaceFolder; showHeader: boolean }>()
 
@@ -286,7 +288,7 @@ async function removeFolder(): Promise<void> {
           ? 'The primary folder can’t be removed from the workspace.'
           : 'The folder could not be removed.',
       color: 'warning',
-      icon: 'i-lucide-folder-x'
+      icon: 'i-tabler-folder-x'
     })
   }
 }
@@ -327,7 +329,7 @@ function placeholder(absDir: string, label: string): FileNavItem {
 function draftItem(absDir: string): FileNavItem[] {
   const edit = editing.value
   if (!edit || edit.kind === 'rename' || edit.dirPath !== absDir) return []
-  const icon = edit.kind === 'new-file' ? 'i-lucide-file-plus' : 'i-lucide-folder-plus'
+  const icon = edit.kind === 'new-file' ? 'i-tabler-file-plus' : 'i-tabler-folder-plus'
   return [{ key: edit.key, label: '', kind: 'draft', icon }]
 }
 
@@ -616,7 +618,7 @@ function onDropBlocked(): void {
     title: "Can't move between workspace folders",
     description: "Moving between workspace folders isn't supported, so copy and paste instead.",
     color: 'warning',
-    icon: 'i-lucide-ban'
+    icon: 'i-tabler-ban'
   })
 }
 
@@ -640,7 +642,7 @@ async function copyIn(files: File[], targetDir: string): Promise<void> {
   const slow = setTimeout(() => {
     progress = toast.add({
       title: `Copying ${label}…`,
-      icon: 'i-lucide-loader-circle',
+      icon: 'i-tabler-loader-2',
       duration: 0
     })
   }, 400)
@@ -703,10 +705,10 @@ function refreshAll(): void {
 }
 
 const rootTools = [
-  { label: 'New File', icon: 'i-lucide-file-plus', run: () => startCreate('new-file') },
-  { label: 'New Folder', icon: 'i-lucide-folder-plus', run: () => startCreate('new-folder') },
-  { label: 'Refresh', icon: 'i-lucide-refresh-cw', run: refreshAll },
-  { label: 'Collapse All', icon: 'i-lucide-chevrons-down-up', run: () => (expanded.value = []) }
+  { label: 'New File', icon: 'i-tabler-file-plus', run: () => startCreate('new-file') },
+  { label: 'New Folder', icon: 'i-tabler-folder-plus', run: () => startCreate('new-folder') },
+  { label: 'Refresh', icon: 'i-tabler-refresh', run: refreshAll },
+  { label: 'Collapse All', icon: 'i-tabler-caret-up-down', run: () => (expanded.value = []) }
 ]
 
 // Commands from outside the tree. Root commands name their root; rename and
@@ -817,6 +819,12 @@ function onOpen(item: FileNavItem, via: FileNavOpenVia): void {
     clickTimer = null
     void openFile(path, { preview: true })
   }, 200)
+}
+
+/** Middle-click opens pinned, reusing a tab; Shift+middle-click a new panel (Q5). */
+function onOpenAux(item: FileNavItem, intent: OpenIntent): void {
+  if (item.kind !== 'file' || !item.path) return
+  void openFile(item.path, { preview: false, newPanel: intent.newPanel })
 }
 
 onBeforeUnmount(() => {
@@ -1003,14 +1011,14 @@ function artifactItems(item: FileNavItem): ContextMenuItem[] {
   const entries: ContextMenuItem[] = [
     {
       label: target.version === null ? 'Open Artifact' : `Open Artifact (v${target.version})`,
-      icon: 'i-lucide-shapes',
+      icon: 'i-tabler-category',
       onSelect: () => void openArtifact(target)
     }
   ]
   if (item.kind === 'file') {
     entries.push({
       label: 'Open Source in Editor',
-      icon: 'i-lucide-file-code',
+      icon: 'i-tabler-file-code',
       onSelect: () => void openFile(item.path!, { preview: false, raw: true })
     })
   }
@@ -1024,32 +1032,32 @@ function selectionItems(paths: string[]): ContextMenuItem[][] {
     [
       {
         label: `Pin ${n} to Chat`,
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: () => {
           for (const card of pathCards(paths)) contextCardsStore.add(card)
         }
       }
     ],
     [
-      { label: `Cut ${n} Items`, icon: 'i-lucide-scissors', onSelect: () => cutFiles(paths) },
-      { label: `Copy ${n} Items`, icon: 'i-lucide-copy', onSelect: () => copyFiles(paths) }
+      { label: `Cut ${n} Items`, icon: 'i-tabler-scissors', onSelect: () => cutFiles(paths) },
+      { label: `Copy ${n} Items`, icon: 'i-tabler-copy', onSelect: () => copyFiles(paths) }
     ],
     [
       {
         label: 'Copy Paths',
-        icon: 'i-lucide-clipboard-copy',
+        icon: 'i-tabler-clipboard-copy',
         onSelect: () => void copyPaths(paths, false)
       },
       {
         label: 'Copy Relative Paths',
-        icon: 'i-lucide-clipboard',
+        icon: 'i-tabler-clipboard',
         onSelect: () => void copyPaths(paths, true)
       }
     ],
     [
       {
         label: `Delete ${n} Items`,
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'error',
         onSelect: () => requestDelete(paths)
       }
@@ -1065,30 +1073,30 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
   const head = artifact.length > 0 ? [artifact] : []
   const deleteItem: ContextMenuItem = {
     label: item.kind === 'dir' ? 'Delete Folder' : 'Delete File',
-    icon: 'i-lucide-trash-2',
+    icon: 'i-tabler-trash',
     color: 'error',
     onSelect: () => requestDelete([item.path!])
   }
   const path = item.path!
   const clipboard: ContextMenuItem[] = [
-    { label: 'Cut', icon: 'i-lucide-scissors', onSelect: () => cutFiles([path]) },
-    { label: 'Copy', icon: 'i-lucide-copy', onSelect: () => copyFiles([path]) },
+    { label: 'Cut', icon: 'i-tabler-scissors', onSelect: () => cutFiles([path]) },
+    { label: 'Copy', icon: 'i-tabler-copy', onSelect: () => copyFiles([path]) },
     pasteItem(folderOf(item))
   ]
   const paths: ContextMenuItem[] = [
     {
       label: 'Copy Path',
-      icon: 'i-lucide-clipboard-copy',
+      icon: 'i-tabler-clipboard-copy',
       onSelect: () => void copyPaths([path], false)
     },
     {
       label: 'Copy Relative Path',
-      icon: 'i-lucide-clipboard',
+      icon: 'i-tabler-clipboard',
       onSelect: () => void copyPaths([path], true)
     },
     {
       label: `Reveal in ${fileManagerName()}`,
-      icon: 'i-lucide-folder-search',
+      icon: 'i-tabler-folder-search',
       onSelect: () => void revealInFileManager(path)
     }
   ]
@@ -1096,19 +1104,23 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
   if (item.kind === 'file') {
     return [
       ...head,
-      [{ label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) }],
+      [{ label: 'Pin to Chat', icon: 'i-tabler-pin', onSelect: () => pinToChat(item) }],
       [
         {
           label: 'Open in External Editor',
-          icon: 'i-lucide-external-link',
+          icon: 'i-tabler-external-link',
           onSelect: () => void openExternal(item)
         }
       ],
       clipboard,
       paths,
       [
-        { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) },
-        { label: 'Duplicate', icon: 'i-lucide-copy-plus', onSelect: () => void duplicate(item) }
+        { label: 'Rename', icon: 'i-tabler-pencil', onSelect: () => startRename(item) },
+        {
+          label: 'Duplicate',
+          icon: 'i-tabler-copy-plus',
+          onSelect: () => void duplicate(item)
+        }
       ],
       [deleteItem]
     ]
@@ -1117,24 +1129,28 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
   return [
     ...head,
     [
-      { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) },
-      { label: 'Pin to Prose', icon: 'i-lucide-feather', onSelect: () => void pinPath(item.path!) }
+      { label: 'Pin to Chat', icon: 'i-tabler-pin', onSelect: () => pinToChat(item) },
+      {
+        label: 'Pin to Prose',
+        icon: 'i-tabler-feather',
+        onSelect: () => void pinPath(item.path!)
+      }
     ],
     [
       {
         label: 'New File',
-        icon: 'i-lucide-file-plus',
+        icon: 'i-tabler-file-plus',
         onSelect: () => startCreate('new-file', item.path)
       },
       {
         label: 'New Folder',
-        icon: 'i-lucide-folder-plus',
+        icon: 'i-tabler-folder-plus',
         onSelect: () => startCreate('new-folder', item.path)
       }
     ],
     clipboard,
     paths,
-    [{ label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) }],
+    [{ label: 'Rename', icon: 'i-tabler-pencil', onSelect: () => startRename(item) }],
     [deleteItem]
   ]
 }
@@ -1143,7 +1159,7 @@ function pasteItem(targetDir: string): ContextMenuItem {
   const clip = fileClipboard.value
   return {
     label: clip && clip.paths.length > 1 ? `Paste ${clip.paths.length} Items` : 'Paste',
-    icon: 'i-lucide-clipboard-paste',
+    icon: 'i-tabler-clipboard-text',
     disabled: !clip,
     onSelect: () => void paste(targetDir)
   }
@@ -1152,10 +1168,14 @@ function pasteItem(targetDir: string): ContextMenuItem {
 // Right-click on the empty space below the rows: create or paste at the root.
 const rootContextItems = computed<ContextMenuItem[][]>(() => [
   [
-    { label: 'New File', icon: 'i-lucide-file-plus', onSelect: () => startCreate('new-file') },
+    {
+      label: 'New File',
+      icon: 'i-tabler-file-plus',
+      onSelect: () => startCreate('new-file')
+    },
     {
       label: 'New Folder',
-      icon: 'i-lucide-folder-plus',
+      icon: 'i-tabler-folder-plus',
       onSelect: () => startCreate('new-folder')
     }
   ],

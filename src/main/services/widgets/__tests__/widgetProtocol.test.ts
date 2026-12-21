@@ -35,7 +35,7 @@ describe('serveWidgetRequest', () => {
         name: 'Demo',
         author: 'you',
         type: 'rich',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {}
       } as WidgetManifest
     ])

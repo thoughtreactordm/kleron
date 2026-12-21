@@ -22,6 +22,8 @@ import {
   type SessionNotification
 } from '@agentclientprotocol/sdk'
 import { spawnAcpProcess, type AcpProcess, type AcpSpawnOptions } from '../acp/acpProcess'
+import { recordAgentOom } from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 
 export const AGY_COMMAND = 'agy'
 /**
@@ -368,6 +370,7 @@ async function openAgy(
     args: AGY_ACP_ARGV,
     cwd: opts.cwd,
     ...agySpawnEnv(signIn),
+    containment: { role: 'acp-agy-delegate' },
     onStderrLine: opts.onStderrLine ?? (() => {})
   })
   const onPermission =
@@ -393,6 +396,18 @@ async function openAgy(
       else opts.signal?.addEventListener('abort', onAbort, { once: true })
     })
     const exited = proc.exited.then((exit): never => {
+      if (exit.oom?.oomKilled) {
+        recordAgentOom({
+          role: 'acp-agy-delegate',
+          unitName: exit.oom.unitName,
+          memoryLimitBytes: exit.oom.memoryLimitBytes,
+          memoryPeakBytes: exit.oom.memoryPeakBytes
+        })
+        throw new AgyStartError(
+          formatAgentOomMessage('Antigravity', exit.oom.memoryLimitBytes, exit.oom.memoryPeakBytes),
+          'exited'
+        )
+      }
       if (exit.spawnError) {
         throw new AgyStartError(
           `Couldn't launch \`agy\` (${exit.spawnError}). ${AGY_NOT_INSTALLED_REMEDY}`,

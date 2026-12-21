@@ -7,7 +7,7 @@
       :title="folder.path"
     >
       <UIcon
-        :name="folder.available ? 'i-lucide-folder' : 'i-lucide-folder-x'"
+        :name="folder.available ? 'i-tabler-folder' : 'i-tabler-folder-x'"
         class="size-3.5 shrink-0 text-muted"
       />
       <span
@@ -19,7 +19,7 @@
       <UBadge
         v-if="folder.isPmRoot"
         label="PM root"
-        icon="i-lucide-kanban"
+        icon="i-tabler-layout-kanban"
         color="primary"
         variant="subtle"
         size="sm"
@@ -47,13 +47,13 @@
           class="flex items-center gap-1 font-mono text-xs"
         >
           <UIcon
-            name="i-lucide-git-branch"
+            name="i-tabler-git-branch"
             class="size-3.5"
           />
           {{ folder.branch }}
           <UIcon
             v-if="folder.dirty"
-            name="i-lucide-circle-dot"
+            name="i-tabler-circle-dot"
             class="size-3 text-warning"
             title="Uncommitted changes"
           />
@@ -73,7 +73,7 @@
       :title="spec.worktree.path"
     >
       <UIcon
-        name="i-lucide-git-fork"
+        name="i-tabler-git-fork"
         class="size-3.5 shrink-0"
       />
       Active repo is a worktree

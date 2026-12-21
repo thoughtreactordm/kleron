@@ -55,7 +55,7 @@
               class="flex items-center gap-1.5 text-xs text-info"
             >
               <UIcon
-                name="i-lucide-loader-circle"
+                name="i-tabler-loader-2"
                 class="size-3.5 animate-spin"
               />
               Running. The model and effort are locked, but the mode can still change.
@@ -72,7 +72,7 @@
               <template #trailing>
                 <div class="flex items-center gap-1">
                   <UButton
-                    icon="i-lucide-paperclip"
+                    icon="i-tabler-paperclip"
                     color="neutral"
                     variant="ghost"
                     size="xs"
@@ -85,7 +85,7 @@
                 <div class="flex w-full items-center justify-between gap-1">
                   <div class="flex min-w-0 items-center gap-1">
                     <UButton
-                      icon="i-lucide-panel-left-open"
+                      icon="i-tabler-layout-sidebar-left-expand"
                       variant="ghost"
                       color="neutral"
                       size="sm"
@@ -106,7 +106,7 @@
                         :content="{ align: 'start' }"
                       >
                         <UButton
-                          icon="i-lucide-sliders-horizontal"
+                          icon="i-tabler-adjustments-horizontal"
                           variant="ghost"
                           color="neutral"
                           size="xs"
@@ -122,7 +122,7 @@
                     variant="ghost"
                     color="neutral"
                     size="xs"
-                    icon="i-lucide-trash-2"
+                    icon="i-tabler-trash"
                     :label="width < 600 ? undefined : 'Clear'"
                     aria-label="Clear chat"
                     :disabled="state.streaming"
@@ -159,7 +159,7 @@
             class="flex gap-2"
           >
             <UIcon
-              name="i-lucide-plus"
+              name="i-tabler-plus"
               class="mt-0.5 size-4 shrink-0 text-success"
             /><span>{{ p }}</span>
           </li>
@@ -169,7 +169,7 @@
             class="flex gap-2"
           >
             <UIcon
-              name="i-lucide-minus"
+              name="i-tabler-minus"
               class="mt-0.5 size-4 shrink-0 text-warning"
             /><span>{{ c }}</span>
           </li>
@@ -213,7 +213,7 @@ watch(flow, () => setTimeout(() => (pickerOpen.value = true), 50))
 onMounted(() => setTimeout(() => (pickerOpen.value = true), 300))
 
 const flowTabs: TabsItem[] = [
-  { label: 'Today', value: 'today', icon: 'i-lucide-history' },
+  { label: 'Today', value: 'today', icon: 'i-tabler-history' },
   { label: 'A · Tuning strip', value: 'a' },
   { label: 'B · Side pane', value: 'b' },
   { label: 'C · Summary menu', value: 'c' },
@@ -231,7 +231,7 @@ const widthTabs: TabsItem[] = [
 ]
 const runTabs: TabsItem[] = [
   { label: 'Idle', value: 'idle' },
-  { label: 'Running', value: 'running', icon: 'i-lucide-loader-circle' }
+  { label: 'Running', value: 'running', icon: 'i-tabler-loader-2' }
 ]
 const flowComponent = computed(
   () => ({ today: FlowToday, a: FlowA, b: FlowB, c: FlowC, d: FlowD })[flow.value]

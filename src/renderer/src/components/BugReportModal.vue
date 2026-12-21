@@ -12,7 +12,7 @@
           class="flex items-center gap-2 py-6 justify-center text-sm text-muted"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 animate-spin text-primary"
           />
           <span>Capturing and scrubbing recent diagnostics…</span>
@@ -22,13 +22,13 @@
           v-else-if="bugReport.captureError && !bugReport.bundle"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           title="Couldn't capture diagnostics"
           :description="bugReport.captureError"
           :actions="[
             {
               label: 'Retry',
-              icon: 'i-lucide-refresh-cw',
+              icon: 'i-tabler-refresh',
               onClick: () => bugReport.recapture()
             }
           ]"
@@ -39,7 +39,7 @@
             v-if="bugReport.bundle.error"
             color="error"
             variant="subtle"
-            icon="i-lucide-circle-alert"
+            icon="i-tabler-alert-circle"
             :title="bugReport.bundle.error.title"
             :description="bugReport.bundle.error.description"
           />
@@ -97,7 +97,7 @@
                 variant="ghost"
                 color="neutral"
                 size="xs"
-                :icon="showPreview ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :icon="showPreview ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
                 :label="`Diagnostics preview (${diagnosticsLineCount} ${diagnosticsLineCount === 1 ? 'line' : 'lines'})`"
                 @click="showPreview = !showPreview"
               />
@@ -107,7 +107,7 @@
                   color="success"
                   variant="subtle"
                   size="sm"
-                  icon="i-lucide-shield-check"
+                  icon="i-tabler-shield-check"
                 />
                 <UButton
                   v-if="isDiagnosticsEdited"
@@ -148,7 +148,7 @@
             variant="ghost"
             color="neutral"
             size="sm"
-            icon="i-lucide-copy"
+            icon="i-tabler-copy"
             label="Copy Report"
             :disabled="!bugReport.bundle || bugReport.loading"
             @click="copyReport"
@@ -157,7 +157,7 @@
             variant="subtle"
             color="neutral"
             size="sm"
-            icon="i-lucide-external-link"
+            icon="i-tabler-external-link"
             label="Open on GitHub"
             :disabled="!bugReport.bundle || bugReport.loading"
             @click="openOnGitHub"
@@ -175,7 +175,7 @@
           <UButton
             color="primary"
             size="sm"
-            icon="i-lucide-sparkles"
+            icon="i-tabler-sparkles"
             label="Draft with Agent"
             :loading="launchingAgent"
             :disabled="!bugReport.bundle || bugReport.loading"
@@ -282,7 +282,7 @@ async function copyReport(): Promise<void> {
     toast.add({
       title: 'Bug report copied',
       description: 'Scrubbed report copied to clipboard.',
-      icon: 'i-lucide-check'
+      icon: 'i-tabler-check'
     })
   } catch (error) {
     notifyError({ title: "Couldn't copy bug report", error, reportable: false })
@@ -302,7 +302,7 @@ async function openOnGitHub(): Promise<void> {
         description: copied
           ? 'Long diagnostics were truncated in the URL — full scrubbed report copied to clipboard.'
           : 'Long diagnostics were truncated to fit the URL.',
-        icon: 'i-lucide-external-link'
+        icon: 'i-tabler-external-link'
       })
     }
     await window.api.openExternal(url)

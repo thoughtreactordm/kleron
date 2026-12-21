@@ -38,7 +38,7 @@
           :text="refreshLabel"
         >
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             variant="ghost"
             color="neutral"
             size="sm"
@@ -61,7 +61,7 @@
       v-if="list.filterable.value"
       v-model="list.query.value"
       aria-label="Filter"
-      icon="i-lucide-search"
+      icon="i-tabler-search"
       placeholder="Filter…"
       size="sm"
       class="w-64 mb-3"
@@ -72,7 +72,7 @@
       v-if="error"
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       :title="error.title"
       :description="error.description"
       :actions="[
@@ -84,7 +84,7 @@
     <!-- Loading: skeleton rows in the same frame the list will fill. -->
     <div
       v-if="list.view.value === 'loading'"
-      class="rounded-lg ring ring-default divide-y divide-default"
+      class="fx-card rounded-lg ring ring-default divide-y divide-default"
     >
       <div
         v-for="n in 3"
@@ -124,7 +124,7 @@
             variant="ghost"
             color="neutral"
             size="xs"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             class="-ml-2 text-muted"
             :aria-expanded="list.groupOpen(g)"
             :ui="{ trailingIcon: ['transition-transform', list.groupOpen(g) && 'rotate-180'] }"
@@ -155,7 +155,7 @@
           :get-row-id="rowId"
           :meta="meta"
           :ui="{
-            root: 'rounded-lg ring ring-default',
+            root: 'fx-card rounded-lg ring ring-default',
             thead: 'hidden',
             tr: 'group data-[expanded=true]:bg-elevated/40',
             td: 'py-2.5',
@@ -204,12 +204,12 @@
           <template #chevron-cell="{ row }">
             <UIcon
               v-if="drill && drillable(row.original)"
-              :name="drillIcon?.(row.original) ?? 'i-lucide-chevron-right'"
+              :name="drillIcon?.(row.original) ?? 'i-tabler-chevron-right'"
               class="size-4 text-dimmed transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-muted"
             />
             <UIcon
               v-else-if="expandable(row.original)"
-              name="i-lucide-chevron-down"
+              name="i-tabler-chevron-down"
               class="size-4 text-dimmed transition-transform duration-200 group-hover:text-muted"
               :class="row.getIsExpanded() && 'rotate-180'"
             />

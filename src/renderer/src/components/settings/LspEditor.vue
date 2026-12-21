@@ -90,7 +90,7 @@
       v-if="errors.length"
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       :title="draft ? `Couldn't add this server` : `Couldn't save this server`"
       class="mt-2"
     >

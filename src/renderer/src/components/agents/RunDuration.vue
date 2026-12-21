@@ -24,7 +24,7 @@
           :class="group.waitingSince ? 'text-warning' : 'text-muted'"
         >
           <UIcon
-            name="i-lucide-hourglass"
+            name="i-tabler-hourglass"
             class="size-3.5 shrink-0"
           />
           {{ formatMs(time.waiting) }}

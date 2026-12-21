@@ -51,9 +51,9 @@
                 <UIcon
                   :name="
                     item.error
-                      ? 'i-lucide-circle-alert'
+                      ? 'i-tabler-alert-circle'
                       : item.completed
-                        ? 'i-lucide-check'
+                        ? 'i-tabler-check'
                         : item.icon
                   "
                   class="size-4"
@@ -76,7 +76,7 @@
               <p class="mt-1 text-base text-toned">{{ current.description }}</p>
             </div>
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               variant="ghost"
               color="neutral"
               :aria-label="closeLabel"

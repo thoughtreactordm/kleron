@@ -30,7 +30,7 @@
           />
           <UButton
             label="Open job chat"
-            icon="i-lucide-arrow-up-right"
+            icon="i-tabler-arrow-up-right"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -106,8 +106,8 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:tab': [value: 'chat' | 'library'] }>()
 
 const TAB_ITEMS: TabsItem[] = [
-  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
-  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+  { label: 'Chat', value: 'chat', icon: 'i-tabler-message' },
+  { label: 'Library', value: 'library', icon: 'i-tabler-bookmark' }
 ]
 
 const activeTab = computed<'chat' | 'library'>({

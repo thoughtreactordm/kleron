@@ -33,10 +33,18 @@ describe('PreviewViewHost input forwarding (WS56-8)', () => {
 
     expect(shouldForwardPreviewInput(input({ key: 'i', code: 'KeyI', meta: true }))).toBe(true)
     expect(shouldForwardPreviewInput(input({ key: 'k', code: 'KeyK', meta: true }))).toBe(true)
-    // Option+R on macOS produces '®' with code 'KeyR'
+    // Option+R / Option+T / Option+W on macOS
     const optReload = input({ key: '®', code: 'KeyR', meta: true, alt: true })
     expect(shouldForwardPreviewInput(optReload)).toBe(true)
     expect(forwardedPreviewKeyCode(optReload)).toBe('r')
+
+    const optNewTab = input({ key: '†', code: 'KeyT', meta: true, alt: true })
+    expect(shouldForwardPreviewInput(optNewTab)).toBe(true)
+    expect(forwardedPreviewKeyCode(optNewTab)).toBe('t')
+
+    const optCloseTab = input({ key: '∑', code: 'KeyW', meta: true, alt: true })
+    expect(shouldForwardPreviewInput(optCloseTab)).toBe(true)
+    expect(forwardedPreviewKeyCode(optCloseTab)).toBe('w')
 
     const pin = input({ key: '>', code: 'Period', meta: true, shift: true })
     expect(shouldForwardPreviewInput(pin)).toBe(true)
@@ -60,6 +68,12 @@ describe('PreviewViewHost input forwarding (WS56-8)', () => {
     expect(shouldForwardPreviewInput(input({ key: 'k', code: 'KeyK', control: true }))).toBe(true)
     expect(
       shouldForwardPreviewInput(input({ key: 'r', code: 'KeyR', control: true, alt: true }))
+    ).toBe(true)
+    expect(
+      shouldForwardPreviewInput(input({ key: 't', code: 'KeyT', control: true, alt: true }))
+    ).toBe(true)
+    expect(
+      shouldForwardPreviewInput(input({ key: 'w', code: 'KeyW', control: true, alt: true }))
     ).toBe(true)
     expect(
       shouldForwardPreviewInput(input({ key: '>', code: 'Period', control: true, shift: true }))

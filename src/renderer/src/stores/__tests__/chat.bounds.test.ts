@@ -55,11 +55,11 @@ describe('chat bounds', () => {
     expect(chat.cyclePermissionMode()).toBe('default')
   })
 
-  it('Codex keeps Auto — its exec has no Default mode to fall back to', async () => {
+  it('Codex falls back to its sandboxed Default when Auto is not allowed (App Server)', async () => {
     chat.setComposerAgent('c1', catalogAgent('codex-gpt-5.4'))
     chat.setPermissionModeFor('c1', 'auto')
     await settings.set('chat.allowAutoPermission', false)
-    expect(chat.permissionModeFor('c1')).toBe('auto')
+    expect(chat.permissionModeFor('c1')).toBe('default')
   })
 
   it('clamps composer and card efforts to the ceiling', async () => {

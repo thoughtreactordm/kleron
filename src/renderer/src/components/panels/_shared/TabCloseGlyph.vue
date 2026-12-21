@@ -6,7 +6,7 @@
     @click.stop="emit('close')"
   >
     <UIcon
-      name="i-lucide-x"
+      name="i-tabler-x"
       class="size-3"
     />
   </span>

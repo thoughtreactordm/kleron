@@ -100,6 +100,12 @@ export class ProviderUsageService {
     return out
   }
 
+  acceptCodexAccount(snapshot: ProviderUsageSnapshot): void {
+    if (this.readingOff('openai')) return
+    this.state('openai').snapshot = snapshot
+    this.publish(snapshot)
+  }
+
   /** Fetch now, sharing an in-flight request when one is already running. */
   refresh(brand: AgentBrand): Promise<ProviderUsageSnapshot> {
     const fetcher = this.fetchers.get(brand)
@@ -109,6 +115,7 @@ export class ProviderUsageService {
     if (state.inflight) return state.inflight
     const ctx = this.context(brand)
     state.lastFetchAt = ctx.now
+    const before = state.snapshot
     state.inflight = fetcher
       .fetch(ctx)
       .catch((err: unknown) =>
@@ -119,6 +126,7 @@ export class ProviderUsageService {
       )
       .then((snapshot) => {
         state.inflight = null
+        if (brand === 'openai' && state.snapshot && state.snapshot !== before) return state.snapshot
         // Reading was turned off mid-fetch: its answer must not replace the off state.
         if (this.readingOff(brand)) return this.publishReadingOff(brand, state)
         // Keep the last good windows visible through a transient failure, but

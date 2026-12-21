@@ -107,8 +107,8 @@ export function createApiMock(): ApiMock {
     chatCreateGroup: vi.fn(async (input: { name: string }) => ({
       id: `grp-${Math.random().toString(36).slice(2, 8)}`,
       name: input.name,
-      iconKind: 'lucide',
-      iconValue: 'i-lucide-folder',
+      iconKind: 'tabler',
+      iconValue: 'i-tabler-folder',
       color: null,
       sortOrder: 0,
       collapsed: false,
@@ -118,8 +118,8 @@ export function createApiMock(): ApiMock {
     chatUpdateGroup: vi.fn(async (id: string, input: Record<string, unknown>) => ({
       id,
       name: 'Group',
-      iconKind: 'lucide',
-      iconValue: 'i-lucide-folder',
+      iconKind: 'tabler',
+      iconValue: 'i-tabler-folder',
       color: null,
       sortOrder: 0,
       collapsed: false,
@@ -130,6 +130,8 @@ export function createApiMock(): ApiMock {
     chatReorderGroups: vi.fn(async () => {}),
     chatDeleteGroup: vi.fn(async () => {}),
     chatSetConversationGroup: vi.fn(async () => {}),
+    chatRecordCompaction: vi.fn(async () => 1),
+    chatUpdateCompactionCheckpoint: vi.fn(async () => ({ ok: true })),
 
     // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),

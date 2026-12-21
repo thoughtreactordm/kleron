@@ -36,10 +36,10 @@ const props = withDefaults(defineProps<{ run: CheckRunSummary; size?: 'xs' | 'sm
 type ChipColor = 'info' | 'success' | 'error' | 'neutral'
 
 const LOOKS: Record<CheckRunSummary['status'], { color: ChipColor; icon: string }> = {
-  running: { color: 'info', icon: 'i-lucide-loader-circle' },
-  passed: { color: 'success', icon: 'i-lucide-circle-check' },
-  failed: { color: 'error', icon: 'i-lucide-circle-x' },
-  cancelled: { color: 'neutral', icon: 'i-lucide-circle-slash' }
+  running: { color: 'info', icon: 'i-tabler-loader-2' },
+  passed: { color: 'success', icon: 'i-tabler-circle-check' },
+  failed: { color: 'error', icon: 'i-tabler-circle-x' },
+  cancelled: { color: 'neutral', icon: 'i-tabler-ban' }
 }
 
 const look = computed(() => LOOKS[props.run.status])

@@ -31,7 +31,7 @@
           #trailing
         >
           <UButton
-            :icon="row.shown ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+            :icon="row.shown ? 'i-tabler-eye-off' : 'i-tabler-eye'"
             :aria-label="row.shown ? 'Hide value' : 'Show value'"
             variant="link"
             color="neutral"
@@ -41,7 +41,7 @@
         </template>
       </UInput>
       <UButton
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         aria-label="Remove variable"
         variant="ghost"
         color="neutral"
@@ -50,7 +50,7 @@
       />
     </div>
     <UButton
-      icon="i-lucide-plus"
+      icon="i-tabler-plus"
       label="Add variable"
       variant="ghost"
       color="neutral"

@@ -81,7 +81,7 @@ function writeDevDist(dir: string, id: string, extra: Record<string, unknown> = 
       name: `Dev ${id}`,
       author: 'Author',
       type: 'rich',
-      icon: 'i-lucide-box',
+      icon: 'i-tabler-box',
       surfaces: ['panel'],
       panel: { title: `Dev ${id}` },
       trigger: {},

@@ -49,7 +49,7 @@ export interface NotifyErrorOptions {
   error?: unknown
   /** Why it failed and what to do next; overrides the error's message */
   description?: string
-  /** Lucide icon, default 'i-lucide-circle-alert' */
+  /** Tabler icon, default 'i-tabler-alert-circle' */
   icon?: string
   actions?: NotifyErrorAction[]
   /**
@@ -59,7 +59,7 @@ export interface NotifyErrorOptions {
    */
   budget?: (now: number) => boolean
   /**
-   * Attach a compact `Report` action button (`i-lucide-bug`) that opens the
+   * Attach a compact `Report` action button (`i-tabler-bug`) that opens the
    * Bug Report modal with this error pre-populated. Defaults to `true` when
    * `options.error` is provided; pass `false` for expected validation or
    * user-cancelled errors.
@@ -112,7 +112,7 @@ export function notifyError(options: NotifyErrorOptions): void {
     }
     rawActions.push({
       label: 'Report',
-      icon: 'i-lucide-bug',
+      icon: 'i-tabler-bug',
       onClick: () => opener(errorContext)
     })
   }
@@ -130,7 +130,7 @@ export function notifyError(options: NotifyErrorOptions): void {
       title: options.title,
       description,
       color: 'error',
-      icon: options.icon ?? 'i-lucide-circle-alert',
+      icon: options.icon ?? 'i-tabler-alert-circle',
       actions
     })
   } catch {
@@ -146,11 +146,11 @@ export function notifyError(options: NotifyErrorOptions): void {
 export function copyCommandAction(command: string, label = 'Copy command'): NotifyErrorAction {
   return {
     label,
-    icon: 'i-lucide-copy',
+    icon: 'i-tabler-copy',
     onClick: async () => {
       if (!(await copyToClipboard(command))) throw new Error('The clipboard rejected the copy.')
       try {
-        useToast().add({ title: 'Copied', description: command, icon: 'i-lucide-check' })
+        useToast().add({ title: 'Copied', description: command, icon: 'i-tabler-check' })
       } catch {
         // No toast host (tests, popouts without UApp): the copy still happened.
       }

@@ -53,7 +53,7 @@
                   size="xs"
                   :color="i === 1 ? 'success' : 'neutral'"
                   :variant="i === 1 ? 'soft' : 'outline'"
-                  :icon="i === 1 ? 'i-lucide-check' : undefined"
+                  :icon="i === 1 ? 'i-tabler-check' : undefined"
                   class="justify-start text-start"
                   :ui="{ label: 'whitespace-normal' }"
                 />

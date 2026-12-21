@@ -7,7 +7,7 @@
       </div>
       <UTooltip text="Close">
         <UButton
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -32,7 +32,7 @@
         />
         <UButton
           type="submit"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           label="Add"
           variant="subtle"
         />
@@ -45,7 +45,7 @@
         class="flex h-full flex-col items-center justify-center gap-2 text-center"
       >
         <UIcon
-          name="i-lucide-list-checks"
+          name="i-tabler-list-check"
           class="size-8 text-muted"
         />
         <p class="text-sm text-muted">No tasks yet</p>
@@ -62,7 +62,7 @@
         >
           <IconButton
             :label="task.done ? 'Mark incomplete' : 'Mark complete'"
-            :icon="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+            :icon="task.done ? 'i-tabler-circle-check' : 'i-tabler-circle'"
             size="xs"
             color="neutral"
             variant="link"
@@ -77,7 +77,7 @@
           </p>
           <UTooltip text="Delete">
             <UButton
-              icon="i-lucide-trash-2"
+              icon="i-tabler-trash"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -96,14 +96,14 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        icon="i-lucide-eraser"
+        icon="i-tabler-eraser"
         label="Clear Completed"
         :disabled="todoStore.doneCount === 0"
         @click="todoStore.clearCompleted()"
       />
       <UButton
         size="xs"
-        icon="i-lucide-pin"
+        icon="i-tabler-pin"
         label="Pin to Chat"
         @click="todoStore.pinSnapshot()"
       />

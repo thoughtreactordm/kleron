@@ -509,32 +509,32 @@ const SYMBOL_NAMES: Record<number, string> = {
 }
 
 const SYMBOL_ICONS: Record<number, string> = {
-  1: 'i-lucide-file',
-  2: 'i-lucide-package',
-  3: 'i-lucide-box',
-  4: 'i-lucide-package',
-  5: 'i-lucide-shapes',
-  6: 'i-lucide-code',
-  7: 'i-lucide-wrench',
-  8: 'i-lucide-tag',
-  9: 'i-lucide-hammer',
-  10: 'i-lucide-list',
-  11: 'i-lucide-plug',
-  12: 'i-lucide-code',
-  13: 'i-lucide-variable',
-  14: 'i-lucide-lock',
-  15: 'i-lucide-quote',
-  16: 'i-lucide-hash',
-  17: 'i-lucide-toggle-left',
-  18: 'i-lucide-list-ordered',
-  19: 'i-lucide-braces',
-  20: 'i-lucide-key',
-  21: 'i-lucide-circle-slash',
-  22: 'i-lucide-list',
-  23: 'i-lucide-shapes',
-  24: 'i-lucide-zap',
-  25: 'i-lucide-percent',
-  26: 'i-lucide-type'
+  1: 'i-tabler-file',
+  2: 'i-tabler-package',
+  3: 'i-tabler-box',
+  4: 'i-tabler-package',
+  5: 'i-tabler-category',
+  6: 'i-tabler-code',
+  7: 'i-tabler-tool',
+  8: 'i-tabler-tag',
+  9: 'i-tabler-hammer',
+  10: 'i-tabler-list',
+  11: 'i-tabler-plug',
+  12: 'i-tabler-code',
+  13: 'i-tabler-variable',
+  14: 'i-tabler-lock',
+  15: 'i-tabler-quote',
+  16: 'i-tabler-hash',
+  17: 'i-tabler-toggle-left',
+  18: 'i-tabler-list-numbers',
+  19: 'i-tabler-braces',
+  20: 'i-tabler-key',
+  21: 'i-tabler-ban',
+  22: 'i-tabler-list',
+  23: 'i-tabler-category',
+  24: 'i-tabler-bolt',
+  25: 'i-tabler-percentage',
+  26: 'i-tabler-typography'
 }
 
 export function symbolKindName(kind: number): string {
@@ -542,7 +542,7 @@ export function symbolKindName(kind: number): string {
 }
 
 export function symbolKindIcon(kind: number): string {
-  return SYMBOL_ICONS[kind] ?? 'i-lucide-circle-dot'
+  return SYMBOL_ICONS[kind] ?? 'i-tabler-circle-dot'
 }
 
 /** A symbol flattened for a picker: one row, indented by nesting depth. */

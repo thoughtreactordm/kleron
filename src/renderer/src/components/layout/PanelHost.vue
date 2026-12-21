@@ -46,8 +46,8 @@ const InsightsPanel = cachedAsyncPanel('insightsPanel')
 const WellbeingPanel = cachedAsyncPanel('wellbeingPanel')
 const SettingsPanel = cachedAsyncPanel('settingsPanel')
 const DynamicTimerPanel = cachedAsyncPanel('dynamicTimerPanel')
-const KanbanPanel = cachedAsyncPanel('kanbanPanel')
-const KanbanCardPanel = cachedAsyncPanel('kanbanCardPanel')
+const KanbanPanel = cachedAsyncPanel('kanbanPanel', { deferUntilShown: true })
+const KanbanCardPanel = cachedAsyncPanel('kanbanCardPanel', { deferUntilShown: true })
 const WidgetPanel = cachedAsyncPanel('widgetPanel')
 
 export default {
@@ -106,6 +106,7 @@ import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
+import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
@@ -298,6 +299,9 @@ function onReady(event: DockviewReadyEvent): void {
   let ejecting = false
   event.api.onDidAddPanel((added) => {
     if (ejecting || !isShownGrid()) return
+    if (!isDockRebuilding() && panelKind(added.id) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelOpened(grid.spaceId)
+    }
     if (panelKind(added.id) === 'chat') {
       layout.syncChatZoneConvId(event.api, 'onDidAddPanel')
       return
@@ -376,6 +380,9 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidRemovePanel((removed) => {
     if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
+    if (!isDockRebuilding() && panelKind(removed.id) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelClosed(grid.spaceId)
+    }
     const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
     const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
     if (isChatPanel) {
@@ -704,21 +711,6 @@ onBeforeUnmount(() => {
   background: color-mix(in oklab, var(--ui-text) 25%, transparent);
   color: var(--ui-text-highlighted);
 }
-/* Keyboard focus in every panel. text.highlighted is the one foreground the
-   colour audit holds to AA on both the window and raised surfaces in every
-   built-in theme, so the outline clears the 3:1 non-text minimum everywhere.
-   border-accented, the old value, is a border tone and barely showed. */
-.panel-host :focus-visible {
-  outline-color: var(--ui-text-highlighted);
-}
-/* Nuxt UI draws a tree row's focus as a 25% primary outline on its ::before,
-   too faint to find. Draw a full outline on the row itself (FileNavTree and
-   every other UTree in a panel). */
-.panel-host [role='treeitem']:focus-visible {
-  outline: 2px solid var(--ui-text-highlighted);
-  outline-offset: -2px;
-  border-radius: var(--radius-md);
-}
 
 /* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */
 /* Maps every --dv-* variable dockview's stylesheet consumes onto Nuxt UI */
@@ -758,7 +750,7 @@ onBeforeUnmount(() => {
   /* Tab text */
   --dv-activegroup-visiblepanel-tab-color: var(--ui-text-highlighted);
   --dv-activegroup-hiddenpanel-tab-color: var(--ui-text-muted);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--ui-text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--ui-text-toned);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--ui-text-dimmed);
 
   /* Borders and sashes */
@@ -1095,20 +1087,17 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-/* Active panel group: tint `--kleron-tab-chrome` and paint a second inner 1px
-   stroke via overlays (`::after` on the content container and active tab, plus
-   2px flare borders) rather than changing layout `border-width` or strip
-   `translate`, so focusing a group causes zero layout shift. Mixing two opaque
-   tokens keeps the stroke opaque, so flares and outlines meet cleanly. */
+/* Active panel group: keep every border and scoop flare a crisp 1px hairline
+   and step `--kleron-tab-chrome` up to a slightly firmer edge so focus reads
+   through quiet hierarchy (border contrast, highlighted tab title, accent icon)
+   with zero extra bars, glows, or layout shift. */
 .dockview-theme-kleron .dv-groupview.dv-active-group:not(.dv-edge-collapsed) {
-  --kleron-chrome-w: calc(2 * var(--kleron-hairline));
-  --kleron-flare-drop: calc(-1 * var(--kleron-hairline));
-  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 28%, var(--kleron-border-base));
+  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 12%, var(--ui-border-accented));
 }
 .dockview-theme-kleron
   .dv-groupview.dv-active-group:not(.dv-edge-collapsed)
   .dv-tab.dv-active-tab:focus-visible {
-  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 55%, var(--kleron-border-base));
+  --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 45%, var(--ui-border-accented));
 }
 
 /* Dragging */
@@ -1165,9 +1154,6 @@ onBeforeUnmount(() => {
   --kleron-tab-border: 1px 1px 0;
   --kleron-tab-corners: var(--kleron-tab-radius) var(--kleron-tab-radius) 0 0;
   --kleron-tab-tint-dir: to bottom;
-  --kleron-tab-inner-inset: 0 0 calc(-1 * var(--kleron-hairline)) 0;
-  --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome) var(--ui-bg)
-    var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: var(--kleron-tab-inner-r) var(--kleron-tab-inner-r) 0 0;
   --kleron-flare-start-inset: auto auto var(--kleron-flare-drop) var(--kleron-flare-out);
   --kleron-flare-start-border: var(--kleron-chrome-w) 0 0 var(--kleron-chrome-w);
@@ -1184,9 +1170,6 @@ onBeforeUnmount(() => {
   --kleron-tab-border: 0 1px 1px;
   --kleron-tab-corners: 0 0 var(--kleron-tab-radius) var(--kleron-tab-radius);
   --kleron-tab-tint-dir: to top;
-  --kleron-tab-inner-inset: calc(-1 * var(--kleron-hairline)) 0 0 0;
-  --kleron-tab-inner-color: var(--ui-bg) var(--kleron-tab-chrome) var(--kleron-tab-chrome)
-    var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: 0 0 var(--kleron-tab-inner-r) var(--kleron-tab-inner-r);
   --kleron-flare-start-inset: var(--kleron-flare-drop) auto auto var(--kleron-flare-out);
   --kleron-flare-start-border: 0 0 var(--kleron-chrome-w) var(--kleron-chrome-w);
@@ -1203,9 +1186,6 @@ onBeforeUnmount(() => {
   --kleron-tab-border: 1px 0 1px 1px;
   --kleron-tab-corners: var(--kleron-tab-radius) 0 0 var(--kleron-tab-radius);
   --kleron-tab-tint-dir: to right;
-  --kleron-tab-inner-inset: 0 calc(-1 * var(--kleron-hairline)) 0 0;
-  --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--ui-bg) var(--kleron-tab-chrome)
-    var(--kleron-tab-chrome);
   --kleron-tab-inner-corners: var(--kleron-tab-inner-r) 0 0 var(--kleron-tab-inner-r);
   --kleron-flare-start-inset: var(--kleron-flare-out) var(--kleron-flare-drop) auto auto;
   --kleron-flare-start-border: var(--kleron-chrome-w) 0 0 var(--kleron-chrome-w);
@@ -1222,9 +1202,6 @@ onBeforeUnmount(() => {
   --kleron-tab-border: 1px 1px 1px 0;
   --kleron-tab-corners: 0 var(--kleron-tab-radius) var(--kleron-tab-radius) 0;
   --kleron-tab-tint-dir: to left;
-  --kleron-tab-inner-inset: 0 0 0 calc(-1 * var(--kleron-hairline));
-  --kleron-tab-inner-color: var(--kleron-tab-chrome) var(--kleron-tab-chrome)
-    var(--kleron-tab-chrome) var(--ui-bg);
   --kleron-tab-inner-corners: 0 var(--kleron-tab-inner-r) var(--kleron-tab-inner-r) 0;
   --kleron-flare-start-inset: var(--kleron-flare-out) auto auto var(--kleron-flare-drop);
   --kleron-flare-start-border: var(--kleron-chrome-w) var(--kleron-chrome-w) 0 0;
@@ -1244,7 +1221,7 @@ onBeforeUnmount(() => {
 
 .dockview-theme-kleron .dv-groupview > .dv-tabs-and-actions-container {
   position: relative;
-  /* Above `.dv-content-container::after` (z-index 2) and `.dv-render-overlay` (1). */
+  /* Above panel Sheen (`.dv-content-container::before`, z-index 2) and `.dv-render-overlay` (1). */
   z-index: 3;
   translate: var(--kleron-strip-shift);
 }
@@ -1284,19 +1261,6 @@ html:not([data-panel-spacing='spaced'])
   .dockview-theme-kleron
   .dv-groupview
   > .dv-content-container {
-  border: 0 solid var(--kleron-tab-chrome);
-  border-width: var(--kleron-strip-line);
-}
-
-html:not([data-panel-spacing='spaced'])
-  .dockview-theme-kleron
-  .dv-groupview.dv-active-group:not(.dv-edge-collapsed)
-  > .dv-content-container::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
   border: 0 solid var(--kleron-tab-chrome);
   border-width: var(--kleron-strip-line);
 }
@@ -1342,27 +1306,6 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   corner-shape: scoop;
   pointer-events: none;
   z-index: 1;
-}
-
-/* Second inner 1px stroke on the active group's active tab: concentric inner
-   border on the three closed sides and `--ui-bg` across the 1px panel-facing
-   overhang so it erases `.dv-content-container::after` under the open tab
-   mouth without changing `.dv-tab` border-width or height. */
-.dockview-theme-kleron
-  .dv-groupview.dv-active-group:not(.dv-edge-collapsed)
-  > .dv-tabs-and-actions-container
-  .dv-tabs-container
-  > .dv-tab.dv-active-tab:not(.dv-tab-dragging)
-  > .dv-vue-part
-  > div::after {
-  content: '';
-  position: absolute;
-  inset: var(--kleron-tab-inner-inset);
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--kleron-tab-inner-color);
-  border-radius: var(--kleron-tab-inner-corners);
-  pointer-events: none;
 }
 
 .dockview-theme-kleron
@@ -1449,19 +1392,6 @@ html[data-panel-spacing='spaced']
   border: 1px solid var(--kleron-tab-chrome);
   border-radius: var(--kleron-panel-radius);
   overflow: hidden;
-}
-
-html[data-panel-spacing='spaced']
-  .dockview-theme-kleron
-  .dv-groupview.dv-active-group:not(.dv-edge-collapsed)
-  > .dv-content-container::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  border: 1px solid var(--kleron-tab-chrome);
-  border-radius: max(0px, calc(var(--kleron-panel-radius) - 1px));
 }
 
 /* `renderer: 'always'` panels (widgets) paint in an overlay laid over the

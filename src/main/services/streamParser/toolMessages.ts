@@ -104,7 +104,10 @@ function formatBuiltinTool(name: string, input: ToolInput, summary: string): str
       return desc ? `Agent: ${clipText(desc, 60)}` : summary || 'Agent'
     }
     case 'TodoWrite':
+    case 'update_steps':
       return summary || 'Update steps'
+    case 'update_plan':
+      return summary || 'Update plan'
     default:
       return undefined
   }
@@ -132,6 +135,7 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   propose_plan: (i) => (str(i.title) ? `Propose plan: ${str(i.title)}` : 'Propose plan'),
   report_progress: (i) => str(i.message).slice(0, 80) || 'Progress',
   chat_search: (i) => `Search chats: ${clipText(str(i.query), 40) || '?'}`,
+  chat_peek: (i) => (str(i.action) === 'read' ? 'Peek at related chat' : 'List related chats'),
   // Workspace / project / settings
   open_project: (i) =>
     str(i.projectPath) ? `Open project: ${str(i.projectPath)}` : 'Open project',

@@ -1,11 +1,11 @@
 <template>
   <div
     v-if="worktree && files.length > 0"
-    class="mb-2 overflow-hidden rounded-md border border-default bg-elevated/50"
+    class="fx-card mb-2 overflow-hidden rounded-md border border-default bg-elevated/50"
   >
     <div class="flex items-center justify-between gap-2 px-3 py-2">
       <UButton
-        :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+        :icon="expanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
         color="neutral"
         variant="ghost"
         size="xs"
@@ -14,7 +14,7 @@
         @click="expanded = !expanded"
       >
         <UIcon
-          name="i-lucide-git-branch"
+          name="i-tabler-git-branch"
           class="size-4 shrink-0 text-primary"
         />
         <span class="type-item-title truncate text-highlighted">{{ summary }}</span>
@@ -25,7 +25,7 @@
         <UPopover v-model:open="confirmDiscardOpen">
           <UButton
             label="Discard"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -60,7 +60,7 @@
         >
           <UButton
             label="Apply"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             size="xs"
             :loading="busy"
             :disabled="streaming"
@@ -74,7 +74,7 @@
       v-if="refusal"
       color="warning"
       variant="subtle"
-      icon="i-lucide-triangle-alert"
+      icon="i-tabler-alert-triangle"
       :title="
         refusal.reason === 'conflict'
           ? 'These changes conflict with your project'
@@ -113,7 +113,7 @@
       >
         <div class="flex items-center gap-2 px-3 py-1">
           <UButton
-            :icon="openFiles.has(file.path) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            :icon="openFiles.has(file.path) ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -132,7 +132,7 @@
           <span class="font-mono text-xs text-error">&minus;{{ file.deletions }}</span>
           <UButton
             v-if="editorAvailable"
-            icon="i-lucide-columns-2"
+            icon="i-tabler-columns-2"
             label="Diff"
             color="neutral"
             variant="ghost"
@@ -252,7 +252,7 @@ async function discard(): Promise<void> {
   try {
     await worktrees.discardForConversation(props.conversationId)
     refusal.value = null
-    useToast().add({ title: 'Changes discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
+    useToast().add({ title: 'Changes discarded', color: 'neutral', icon: 'i-tabler-trash' })
   } catch (err) {
     notifyError({ title: "Couldn't discard changes", error: err })
   } finally {

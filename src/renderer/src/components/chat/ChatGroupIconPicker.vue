@@ -15,15 +15,15 @@
         class="w-full"
       />
 
-      <!-- Lucide icon grid -->
+      <!-- Tabler icon grid -->
       <div
-        v-if="activeTab === 'lucide'"
+        v-if="activeTab === 'tabler'"
         class="space-y-2.5"
         data-chat-group-icons-panel
       >
         <UInput
           v-model="iconQuery"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           size="sm"
           placeholder="Search icons…"
           aria-label="Search icons"
@@ -80,7 +80,7 @@
         <div class="flex items-center gap-2">
           <UInput
             v-model="customEmoji"
-            icon="i-lucide-search"
+            icon="i-tabler-search"
             size="sm"
             placeholder="Search or paste any emoji…"
             aria-label="Custom emoji"
@@ -154,13 +154,13 @@
             title="Default color"
             data-chat-group-color="none"
             :class="[
-              'flex size-6 items-center justify-center rounded-full border border-default bg-elevated transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              'flex size-6 items-center justify-center rounded-full border border-default bg-elevated transition-transform hover:scale-105 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
               resolvedColor === null && 'ring-2 ring-primary ring-offset-2 ring-offset-default'
             ]"
             @click="selectColor(null)"
           >
             <UIcon
-              name="i-lucide-ban"
+              name="i-tabler-ban"
               class="size-3.5 text-dimmed"
               aria-hidden="true"
             />
@@ -176,7 +176,7 @@
             :title="opt.label"
             :data-chat-group-color="opt.value"
             :class="[
-              'size-6 rounded-full transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              'size-6 rounded-full transition-transform hover:scale-105 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
               opt.swatchClass,
               resolvedColor === opt.value && 'ring-2 ring-primary ring-offset-2 ring-offset-default'
             ]"
@@ -272,7 +272,7 @@ const props = withDefaults(
     triggerAriaLabel?: string
   }>(),
   {
-    iconKind: 'lucide',
+    iconKind: 'tabler',
     iconValue: DEFAULT_CHAT_GROUP_ICON,
     color: null,
     inline: false,
@@ -304,8 +304,8 @@ const iconQuery = ref('')
 const customEmoji = ref('')
 
 const tabItems: TabsItem[] = [
-  { label: 'Icons', value: 'lucide', icon: 'i-lucide-shapes' },
-  { label: 'Emoji', value: 'emoji', icon: 'i-lucide-smile' }
+  { label: 'Icons', value: 'tabler', icon: 'i-tabler-category' },
+  { label: 'Emoji', value: 'emoji', icon: 'i-tabler-mood-smile' }
 ]
 
 watch(popoverOpen, (isOpen) => {
@@ -325,7 +325,7 @@ const iconColorClass = computed(() => colorMeta.value?.textClass ?? 'text-muted'
 const activeColorLabel = computed(() => colorMeta.value?.label ?? 'Default')
 
 function isIconSelected(name: string): boolean {
-  return props.iconKind === 'lucide' && (props.iconValue || DEFAULT_CHAT_GROUP_ICON) === name
+  return props.iconKind === 'tabler' && (props.iconValue || DEFAULT_CHAT_GROUP_ICON) === name
 }
 
 function isEmojiSelected(emoji: string): boolean {
@@ -334,7 +334,7 @@ function isEmojiSelected(emoji: string): boolean {
 
 function selectIcon(name: string): void {
   emit('select', {
-    iconKind: 'lucide',
+    iconKind: 'tabler',
     iconValue: name,
     color: resolvedColor.value
   })

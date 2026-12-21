@@ -26,6 +26,7 @@ vi.mock('@renderer/stores/backgroundTasks', () => ({ useBackgroundTasksStore: ()
 vi.mock('../../useSpeech', () => ({ useSpeech: () => ({}), speakableText: (t: string) => t }))
 vi.mock('../../useSpeechToText', () => ({ useSpeechToText: () => ({}) }))
 vi.mock('../../useClearRunHistory', () => ({ useClearRunHistory: () => ({}) }))
+vi.mock('../../useChatDistill', () => ({ useChatDistill: () => ({}) }))
 
 import { useAgentCommands } from '../useAgentCommands'
 

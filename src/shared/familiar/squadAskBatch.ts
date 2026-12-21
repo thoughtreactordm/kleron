@@ -197,7 +197,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Keep all',
         dismissUnselected: 'Keep unselected',
         doColor: 'error',
-        doIcon: 'i-lucide-trash-2',
+        doIcon: 'i-tabler-trash',
         doneVerb: 'Deleted',
         dismissVerb: 'Kept'
       }
@@ -208,7 +208,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Dismiss all',
         dismissUnselected: 'Dismiss unselected',
         doColor: 'primary',
-        doIcon: 'i-lucide-file-plus',
+        doIcon: 'i-tabler-file-plus',
         doneVerb: 'Filed',
         dismissVerb: 'Dismissed'
       }
@@ -219,7 +219,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Dismiss all',
         dismissUnselected: 'Dismiss unselected',
         doColor: 'primary',
-        doIcon: 'i-lucide-check',
+        doIcon: 'i-tabler-check',
         doneVerb: 'Applied',
         dismissVerb: 'Dismissed'
       }
@@ -231,7 +231,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
           dismissAll: 'Dismiss all',
           dismissUnselected: 'Dismiss unselected',
           doColor: 'primary',
-          doIcon: 'i-lucide-eraser',
+          doIcon: 'i-tabler-eraser',
           doneVerb: 'Forgotten',
           dismissVerb: 'Dismissed'
         }
@@ -242,7 +242,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Dismiss all',
         dismissUnselected: 'Dismiss unselected',
         doColor: 'primary',
-        doIcon: 'i-lucide-check',
+        doIcon: 'i-tabler-check',
         doneVerb: 'Kept',
         dismissVerb: 'Dismissed'
       }
@@ -253,7 +253,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Dismiss all',
         dismissUnselected: 'Dismiss unselected',
         doColor: 'primary',
-        doIcon: 'i-lucide-send',
+        doIcon: 'i-tabler-send',
         doneVerb: 'Sent',
         dismissVerb: 'Dismissed'
       }
@@ -264,7 +264,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Wait all',
         dismissUnselected: 'Wait unselected',
         doColor: 'primary',
-        doIcon: 'i-lucide-check',
+        doIcon: 'i-tabler-check',
         doneVerb: 'Allowed',
         dismissVerb: 'Waiting'
       }
@@ -275,7 +275,7 @@ export function batchActionCopy(askKind: SquadAsk['kind'], subKind: string): Bat
         dismissAll: 'Dismiss all',
         dismissUnselected: 'Dismiss unselected',
         doColor: 'neutral',
-        doIcon: 'i-lucide-check',
+        doIcon: 'i-tabler-check',
         doneVerb: 'Answered',
         dismissVerb: 'Dismissed'
       }

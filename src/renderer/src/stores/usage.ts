@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
-import type { StreamEvent, UsageSource } from '@shared/streamEvents'
+import type { CompactionTrigger, StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useChatRoutingStore } from './chat/routing'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -50,6 +50,27 @@ export interface ReplayCostSummary {
   updatedAt: number
 }
 
+/** A conversation's compaction state for the HUD and the live pill (spec-chat-compaction CC3). */
+export interface CompactionState {
+  /** Compactions recorded on the conversation, persisted ones included once hydrated. */
+  count: number
+  /** A compaction has started and not yet finished. */
+  isCompacting: boolean
+  /** When the last compaction finished (epoch ms), when known this run or from its divider. */
+  lastCompactedAt?: number
+  lastTrigger?: CompactionTrigger
+  lastPreTokens?: number
+  lastPostTokens?: number
+}
+
+/**
+ * Usage-drop fallback (CC9): a silent compaction is inferred when the context
+ * shrinks by at least this share AND this many tokens between two usage reports
+ * on the same session.
+ */
+export const USAGE_DROP_MIN_RATIO = 0.35
+export const USAGE_DROP_MIN_TOKENS = 15_000
+
 function convIdFromTerminal(terminalId: string): string {
   return terminalId.startsWith('stream:') ? terminalId.slice('stream:'.length) : terminalId
 }
@@ -62,9 +83,73 @@ function convIdFromTerminal(terminalId: string): string {
 export const useUsageStore = defineStore('usage', () => {
   const byTerminalId = ref<Record<string, AgentUsageSnapshot>>({})
 
-  function ingest(event: StreamEvent): void {
-    if (event.type !== 'agent:usage') return
-    const prev = byTerminalId.value[event.agentId] ?? { updatedAt: 0 }
+  /**
+   * Terminals that reported a native compaction whose usage drop has not shown
+   * yet. That drop is the compaction's, not a silent one (CC9).
+   */
+  const nativeCompactionSeen = new Set<string>()
+
+  /**
+   * A silent compaction inferred from a usage drop (CC9), or null. Same session
+   * means the same terminal and, when the event says, the same session start.
+   */
+  function detectUsageDrop(prev: AgentUsageSnapshot, event: StreamEvent): StreamEvent | null {
+    const before = prev.contextUsedTokens
+    const after = event.contextUsedTokens
+    if (before == null || after == null || event.contextCompacted) return null
+    if (event.sessionStartedAt != null && event.sessionStartedAt !== prev.sessionStartedAt) {
+      return null
+    }
+    const dropped = before - after
+    if (dropped < USAGE_DROP_MIN_TOKENS || dropped < before * USAGE_DROP_MIN_RATIO) return null
+    return {
+      type: 'agent:compaction',
+      agentId: event.agentId,
+      agentLabel: event.agentLabel,
+      timestamp: event.timestamp,
+      message: 'Context compacted (detected)',
+      compactionPhase: 'completed',
+      compactionTrigger: 'detected',
+      compactionPreTokens: before,
+      compactionPostTokens: after
+    }
+  }
+
+  /**
+   * Fold an `agent:usage` event into its terminal's snapshot. Returns a
+   * synthesized `agent:compaction` (`trigger: 'detected'`) when the context
+   * dropped sharply with no native compaction reported first (CC9); the caller
+   * routes it like a native one.
+   */
+  function ingest(event: StreamEvent): StreamEvent | null {
+    if (event.type !== 'agent:usage') return null
+    const prev: AgentUsageSnapshot = { ...(byTerminalId.value[event.agentId] ?? { updatedAt: 0 }) }
+    let detected: StreamEvent | null = null
+    if (event.contextCompacted) {
+      nativeCompactionSeen.add(event.agentId)
+    } else if (!isCompactingTerminal(event.agentId)) {
+      const shrank =
+        prev.contextUsedTokens != null &&
+        event.contextUsedTokens != null &&
+        event.contextUsedTokens < prev.contextUsedTokens
+      // The first drop after a native compaction is that compaction's.
+      if (shrank && !nativeCompactionSeen.delete(event.agentId)) {
+        detected = detectUsageDrop(prev, event)
+      }
+    }
+    if (event.contextCompacted) {
+      delete prev.contextUsedTokens
+      delete prev.contextPercentUsed
+    }
+    if (event.usageSource === 'codex' && event.contextUsedTokens != null) {
+      delete prev.costUsd
+      delete prev.turnCostUsd
+      delete prev.turnInputTokens
+      delete prev.turnOutputTokens
+      delete prev.turnCacheReadTokens
+      delete prev.contextPercentUsed
+      delete prev.contextLimit
+    }
     byTerminalId.value[event.agentId] = {
       usageSource: event.usageSource ?? prev.usageSource,
       inputTokens: event.inputTokens ?? prev.inputTokens,
@@ -95,6 +180,91 @@ export const useUsageStore = defineStore('usage', () => {
       cacheMissReason: event.cacheMissReason ?? prev.cacheMissReason,
       updatedAt: event.timestamp
     }
+    return detected
+  }
+
+  // ── Compaction (spec-chat-compaction CC3, CC9) ───────────────────────────
+  // Keyed by conversation: the count is the chat's, across sessions.
+  const compactionByConv = ref<Record<string, CompactionState>>({})
+
+  function compactionStateOf(convId: string): CompactionState {
+    return (compactionByConv.value[convId] ??= { count: 0, isCompacting: false })
+  }
+
+  /**
+   * Apply an `agent:compaction` event to its conversation's state. Returns the
+   * conversation id, or null when the terminal belongs to no conversation.
+   * The count goes up here at once; `setCompactionCount` settles it to the
+   * persisted total.
+   */
+  function ingestCompaction(event: StreamEvent): string | null {
+    if (event.type !== 'agent:compaction') return null
+    if (event.compactionPhase === 'completed' && event.compactionTrigger !== 'detected') {
+      nativeCompactionSeen.add(event.agentId)
+    }
+    const convId = useChatRoutingStore().convIdForTerminal(event.agentId)
+    if (!convId) return null
+    const state = compactionStateOf(convId)
+    switch (event.compactionPhase) {
+      case 'started':
+        state.isCompacting = true
+        break
+      case 'completed':
+        state.isCompacting = false
+        state.count += 1
+        state.lastCompactedAt = event.timestamp
+        state.lastTrigger = event.compactionTrigger ?? 'auto'
+        state.lastPreTokens = event.compactionPreTokens
+        state.lastPostTokens = event.compactionPostTokens
+        break
+      case 'failed':
+        state.isCompacting = false
+        break
+    }
+    return convId
+  }
+
+  /** The turn ended: a compaction that never reported its end is over. */
+  function settleCompaction(convId: string | null): void {
+    const state = convId ? compactionByConv.value[convId] : undefined
+    if (state?.isCompacting) state.isCompacting = false
+  }
+
+  /** The persisted total after a recorded compaction. */
+  function setCompactionCount(convId: string, count: number): void {
+    compactionStateOf(convId).count = count
+  }
+
+  /**
+   * Seed from a hydrated conversation: its persisted count and, when its loaded
+   * page holds a divider, when the last compaction happened. Never lowers a
+   * count already raised live.
+   */
+  function seedCompaction(
+    convId: string,
+    count: number,
+    last?: { at: number; trigger: CompactionTrigger; preTokens?: number; postTokens?: number }
+  ): void {
+    if (count <= 0 && !last) return
+    const state = compactionStateOf(convId)
+    state.count = Math.max(state.count, count)
+    if (last && (state.lastCompactedAt ?? 0) < last.at) {
+      state.lastCompactedAt = last.at
+      state.lastTrigger = last.trigger
+      state.lastPreTokens = last.preTokens
+      state.lastPostTokens = last.postTokens
+    }
+  }
+
+  function compactionFor(convId: string | null): CompactionState | null {
+    return convId ? (compactionByConv.value[convId] ?? null) : null
+  }
+
+  /** Whether the conversation owning this terminal is compacting now. */
+  function isCompactingTerminal(terminalId: string | undefined): boolean {
+    if (!terminalId) return false
+    const convId = useChatRoutingStore().convIdForTerminal(terminalId)
+    return !!convId && !!compactionByConv.value[convId]?.isCompacting
   }
 
   function get(terminalId: string | null): AgentUsageSnapshot | null {
@@ -114,12 +284,15 @@ export const useUsageStore = defineStore('usage', () => {
     delete byTerminalId.value[`stream:${convId}`]
     delete byTerminalId.value[convId]
     delete replayCosts.value[convId]
+    delete compactionByConv.value[convId]
+    nativeCompactionSeen.delete(`stream:${convId}`)
   }
 
   /** Drop the usage snapshot for a single terminal id. */
   function clear(terminalId: string | null): void {
     if (!terminalId) return
     delete byTerminalId.value[terminalId]
+    nativeCompactionSeen.delete(terminalId)
   }
 
   /**
@@ -272,12 +445,22 @@ export const useUsageStore = defineStore('usage', () => {
     replayCosts.value = Object.fromEntries(
       Object.entries(replayCosts.value).filter(([convId]) => !ownedBy(convId))
     )
+    compactionByConv.value = Object.fromEntries(
+      Object.entries(compactionByConv.value).filter(([convId]) => !ownedBy(convId))
+    )
   })
 
   return {
     byTerminalId,
     ingest,
     get,
+    compactionByConv,
+    ingestCompaction,
+    settleCompaction,
+    setCompactionCount,
+    seedCompaction,
+    compactionFor,
+    isCompactingTerminal,
     clear,
     clearForConversation,
     endSessionTimer,

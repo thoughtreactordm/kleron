@@ -27,10 +27,13 @@
              puts a `visible` class on every view, which Tailwind's `visible`
              utility turns back into visibility: visible under a hidden
              ancestor. content-visibility can't be overridden from inside,
-             and it keeps the grid's layout cached for a fast show. -->
+             and it keeps the grid's layout cached for a fast show.
+             In spaced mode, `overflow-x-clip` keeps the horizontal strip
+             transition clipped while `overflow-y-visible` lets bottom-row
+             panel drop/float shadows feather into the canvas behind BottomBar. -->
         <div
           v-if="warmGrids.length > 0"
-          class="fixed overflow-hidden transition-[left] duration-150 ease-out motion-reduce:transition-none"
+          class="fixed overflow-hidden spaced:overflow-x-clip spaced:overflow-y-visible transition-[left] duration-150 ease-out motion-reduce:transition-none"
           :style="spaceStyle"
         >
           <main

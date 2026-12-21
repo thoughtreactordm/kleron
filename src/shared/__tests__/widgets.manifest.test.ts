@@ -17,7 +17,7 @@ function demo(overrides: Record<string, unknown> = {}): Record<string, unknown> 
     name: 'Demo',
     author: 'you',
     type: 'thin',
-    icon: 'i-lucide-box',
+    icon: 'i-tabler-box',
     trigger: {},
     ...overrides
   }
@@ -204,7 +204,7 @@ describe('validateWidgetManifest', () => {
       author: 'Kleron',
       url: 'https://news.ycombinator.com',
       type: 'rich',
-      icon: 'i-lucide-newspaper',
+      icon: 'i-tabler-news',
       entry: 'index.html',
       surfaces: ['gadget', 'panel'],
       panel: { defaultSlot: 'right', minWidth: 320 },
@@ -347,7 +347,7 @@ describe('validateWidgetManifest v3 (WS55-1)', () => {
       v3({
         panel: { singleton: false },
         commands: [
-          { id: 'sync-now', title: 'Sync Now', icon: 'i-lucide-refresh-cw' },
+          { id: 'sync-now', title: 'Sync Now', icon: 'i-tabler-refresh' },
           { id: 'open-log', title: 'Open Log' }
         ],
         backend: {

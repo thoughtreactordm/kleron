@@ -332,7 +332,7 @@ describe('edge-rail placement — programmatic opens stay in the main grid', () 
         name: 'Widget One',
         author: 'test',
         type: 'thin',
-        icon: 'i-lucide-blocks',
+        icon: 'i-tabler-components',
         trigger: {},
         panel: { title: 'Widget One' }
       },

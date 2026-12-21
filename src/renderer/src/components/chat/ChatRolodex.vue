@@ -5,7 +5,7 @@
   >
     <UButton
       v-if="hasMoreOlder"
-      icon="i-lucide-chevrons-up"
+      icon="i-tabler-chevrons-up"
       color="neutral"
       variant="ghost"
       size="xs"

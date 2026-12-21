@@ -202,11 +202,11 @@ function noticeAntigravityOff(): void {
     title: 'Antigravity is now off',
     description:
       "Antigravity is off until you turn it on, because of Google's terms for third-party use. Kleron now chats through Google's own Antigravity CLI (`agy`). Chats that used it now use your default agent.",
-    icon: 'i-lucide-shield-alert',
+    icon: 'i-tabler-shield-exclamation',
     actions: [
       {
         label: 'Open settings',
-        icon: 'i-lucide-settings',
+        icon: 'i-tabler-settings',
         onClick: () => openSettingsAt({ query: 'antigravity.enabled' })
       }
     ]

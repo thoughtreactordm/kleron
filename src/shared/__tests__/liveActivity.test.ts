@@ -36,7 +36,7 @@ describe('describeLiveToolActivity (Familiar re-export)', () => {
         toolInput: { command: 'git commit -m "feat(squad): add resize handles"' }
       })
     ).toEqual({
-      icon: 'i-lucide-git-commit-horizontal',
+      icon: 'i-tabler-git-commit',
       text: 'Committing “feat(squad): add resize handles” to git now…'
     })
   })
@@ -113,7 +113,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolInput: { file_path: '/repo/src/components/WikiEditView.vue' }
       })
     ).toEqual({
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       text: 'Editing WikiEditView.vue…'
     })
 
@@ -124,7 +124,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolInput: { file_path: 'src/renderer/src/stores/layout.ts' }
       })
     ).toEqual({
-      icon: 'i-lucide-file-text',
+      icon: 'i-tabler-file-text',
       text: 'Reading layout.ts…'
     })
 
@@ -135,7 +135,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolInput: { pattern: 'useChatStore' }
       })
     ).toEqual({
-      icon: 'i-lucide-file-search',
+      icon: 'i-tabler-file-search',
       text: 'Searching “useChatStore”…'
     })
 
@@ -145,7 +145,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolName: 'mcp__kleron__kleron_kanban_list_cards'
       })
     ).toEqual({
-      icon: 'i-lucide-kanban',
+      icon: 'i-tabler-layout-kanban',
       text: 'Checking Kanban board…'
     })
 
@@ -155,7 +155,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolName: 'mcp__kleron__kleron_wiki_update'
       })
     ).toEqual({
-      icon: 'i-lucide-book-open',
+      icon: 'i-tabler-book',
       text: 'Updating wiki…'
     })
 
@@ -165,7 +165,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
         toolName: 'mcp__nuxt-ui-remote__get-component'
       })
     ).toEqual({
-      icon: 'i-lucide-wrench',
+      icon: 'i-tabler-tool',
       text: 'Calling get-component…'
     })
   })
@@ -177,7 +177,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
       summary: 'Edit chat.ts'
     })
     expect(describeLiveToolActivity(event)).toEqual({
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       text: 'Editing chat.ts…'
     })
 
@@ -186,7 +186,7 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
       summary: '$ npm run lint'
     })
     expect(describeLiveToolActivity(shellEvent)).toEqual({
-      icon: 'i-lucide-sparkles',
+      icon: 'i-tabler-sparkles',
       text: 'Running linter…'
     })
   })
@@ -196,7 +196,7 @@ describe('deriveLiveBusyStatus', () => {
   it('returns connecting before the first stream chunk', () => {
     expect(deriveLiveBusyStatus({ parts: [], startedAt: START })).toEqual({
       phase: 'connecting',
-      icon: 'i-lucide-loader-circle',
+      icon: 'i-tabler-loader-2',
       label: 'Connecting…',
       startedAt: START
     })
@@ -206,7 +206,7 @@ describe('deriveLiveBusyStatus', () => {
     const thinking: ChatMessagePart[] = [{ type: 'thinking', text: 'Working out the steps' }]
     expect(deriveLiveBusyStatus({ parts: thinking, startedAt: START })).toMatchObject({
       phase: 'thinking',
-      icon: 'i-lucide-sparkles',
+      icon: 'i-tabler-sparkles',
       label: 'Thinking…'
     })
 
@@ -246,7 +246,7 @@ describe('deriveLiveBusyStatus', () => {
     ]
     expect(deriveLiveBusyStatus({ parts, startedAt: START })).toEqual({
       phase: 'tool',
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       label: 'Editing GeneratingIndicator.vue…',
       startedAt: START
     })
@@ -289,7 +289,7 @@ describe('deriveLiveBusyStatus', () => {
     })
     expect(one).toEqual({
       phase: 'delegating',
-      icon: 'i-lucide-bot',
+      icon: 'i-tabler-robot',
       label: 'Waiting on 1 delegate…',
       detail: 'Researcher · sonnet-4-6',
       startedAt: START
@@ -302,7 +302,7 @@ describe('deriveLiveBusyStatus', () => {
     })
     expect(two).toEqual({
       phase: 'delegating',
-      icon: 'i-lucide-bot',
+      icon: 'i-tabler-robot',
       label: 'Waiting on 2 delegates…',
       startedAt: START
     })
@@ -353,7 +353,7 @@ describe('deriveLiveBusyStatus', () => {
       })
     ).toEqual({
       phase: 'waiting-permission',
-      icon: 'i-lucide-circle-help',
+      icon: 'i-tabler-help-circle',
       label: 'Waiting for your approval…',
       startedAt: START
     })
@@ -377,7 +377,7 @@ describe('deriveLiveBusyStatus', () => {
       })
     ).toEqual({
       phase: 'writing',
-      icon: 'i-lucide-pen-line',
+      icon: 'i-tabler-pencil',
       label: 'Writing reply…',
       startedAt: START
     })
@@ -411,7 +411,7 @@ describe('deriveLiveBusyStatus', () => {
       })
     ).toEqual({
       phase: 'tool',
-      icon: 'i-lucide-terminal',
+      icon: 'i-tabler-terminal-2',
       label: 'Running background task…',
       detail: 'task-631 · Building bundle (12 KB)',
       startedAt: START
@@ -425,7 +425,7 @@ describe('deriveLiveBusyStatus', () => {
       })
     ).toEqual({
       phase: 'tool',
-      icon: 'i-lucide-terminal',
+      icon: 'i-tabler-terminal-2',
       label: 'Running 2 background tasks…',
       startedAt: START
     })

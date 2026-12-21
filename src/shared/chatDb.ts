@@ -1,5 +1,5 @@
 import type { ChatMessagePart, ChatMessageRole } from './chat'
-import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
+import type { BackgroundTask, CompactionTrigger, SubagentStep, UsageSource } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */
 export interface PersistedComposerSelection {
@@ -23,6 +23,12 @@ export interface Conversation {
   origin: ConversationOrigin | null
   /** Optional chat group id (WS57-1). Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs (WS65-1; WS62 handoffs reuse it). Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
+  /** Context compactions recorded on this chat (spec-chat-compaction CC3). */
+  compactionCount?: number
 }
 
 /**
@@ -76,6 +82,10 @@ export interface CreateConversationInput {
   titleManuallySet?: boolean
   /** Optional chat group id (WS57-1). */
   groupId?: string | null
+  /** Parent conversation id for handoffs/spin-offs (WS65-1; WS62 handoffs reuse it). Auto-derived from spinOffSource when omitted. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 /**
@@ -95,6 +105,8 @@ export interface UpdateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
+  /** Update or clear spin-off provenance metadata (WS65-1). */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 export interface CreateMessageInput {
@@ -124,11 +136,37 @@ export interface ConversationSummary {
   origin?: ConversationOrigin | null
   /** Optional chat group id (WS57-1). Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs (WS65-1; WS62 handoffs reuse it). Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata (WS65-1). Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
+}
+
+// --- Spin-off provenance (WS65-1) ---
+
+export const CHAT_SPIN_OFF_ELEMENT_KINDS = [
+  'assistant-block',
+  'tool-result',
+  'error',
+  'code-block'
+] as const
+
+export type ChatSpinOffElementKind = (typeof CHAT_SPIN_OFF_ELEMENT_KINDS)[number]
+
+export interface ChatSpinOffSource {
+  sourceConversationId: string
+  sourceMessageId: string
+  /** e.g. 'assistant-block' | 'tool-result' | 'error' | 'code-block' */
+  elementKind: ChatSpinOffElementKind
+  /** Truncated plain-text excerpt seeded into the new chat's opening context */
+  excerpt: string
+  /** Optional tool name or heading label */
+  label?: string
 }
 
 // --- Chat groups (WS57-1, spec-agents-panel-3 §3, AP1) ---
 
-export type ChatGroupIconKind = 'lucide' | 'emoji'
+export type ChatGroupIconKind = 'tabler' | 'emoji'
 
 export const CHAT_GROUP_COLORS = ['primary', 'emerald', 'amber', 'rose', 'violet', 'sky'] as const
 
@@ -151,6 +189,38 @@ export interface CreateChatGroupInput {
   iconKind?: ChatGroupIconKind
   iconValue?: string
   color?: string | null
+}
+
+/**
+ * A compaction checkpoint (spec-chat-compaction CC6): the summary that stands
+ * in for every message up to and including `upToMessageId`, which stay stored.
+ */
+export interface CompactionCheckpoint {
+  id: string
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger: CompactionTrigger
+  preTokens: number | null
+  postTokens: number | null
+  model: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateCompactionCheckpointInput {
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger?: CompactionTrigger
+  preTokens?: number | null
+  postTokens?: number | null
+  model?: string | null
+}
+
+export interface UpdateCompactionCheckpointInput {
+  summary?: string
+  postTokens?: number | null
 }
 
 export interface UpdateChatGroupInput {

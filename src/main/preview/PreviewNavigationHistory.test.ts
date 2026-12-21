@@ -206,6 +206,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(navEvents.some((e) => e.url === 'about:blank')).toBe(false)
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'http://localhost:5173/',
       canGoBack: false,
       canGoForward: false
@@ -235,12 +236,14 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(navEvents).toEqual([
       {
         sessionId: session.id,
+        tabId: manager.getActiveTabId(session.id),
         url: 'http://localhost:5173/about',
         canGoBack: true,
         canGoForward: false
       },
       {
         sessionId: session.id,
+        tabId: manager.getActiveTabId(session.id),
         url: 'http://localhost:5173/settings',
         canGoBack: true,
         canGoForward: false
@@ -264,6 +267,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(manager.get(session.id)?.url).toBe('http://localhost:5173/about')
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'http://localhost:5173/about',
       canGoBack: true,
       canGoForward: true
@@ -274,6 +278,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(manager.get(session.id)?.url).toBe('http://localhost:5173/')
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'http://localhost:5173/',
       canGoBack: false,
       canGoForward: true
@@ -291,6 +296,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(manager.get(session.id)?.url).toBe('http://localhost:5173/settings')
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'http://localhost:5173/settings',
       canGoBack: true,
       canGoForward: false
@@ -327,6 +333,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(view.webContents.setZoomFactor).toHaveBeenLastCalledWith(1.25)
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'https://example.com/docs',
       canGoBack: true,
       canGoForward: false
@@ -338,6 +345,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(view.webContents.setZoomFactor).toHaveBeenLastCalledWith(1.25)
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'http://localhost:5173/',
       canGoBack: false,
       canGoForward: true
@@ -348,6 +356,7 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     expect(manager.get(session.id)?.url).toBe('https://example.com/docs')
     expect(navEvents.at(-1)).toEqual({
       sessionId: session.id,
+      tabId: manager.getActiveTabId(session.id),
       url: 'https://example.com/docs',
       canGoBack: true,
       canGoForward: false

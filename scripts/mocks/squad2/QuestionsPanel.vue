@@ -3,7 +3,7 @@
     <template v-if="decided?.length">
       <div class="flex items-center gap-2 px-1 pt-1">
         <UIcon
-          name="i-lucide-circle-check"
+          name="i-tabler-circle-check"
           class="size-4 text-success"
         />
         <h2 class="text-sm font-semibold text-highlighted">Decided</h2>
@@ -19,7 +19,7 @@
     <template v-if="questions.length">
       <div class="flex items-center gap-2 px-1 pt-2">
         <UIcon
-          name="i-lucide-message-circle-question"
+          name="i-tabler-message-circle-question"
           class="size-4 text-primary"
         />
         <h2 class="text-sm font-semibold text-highlighted">Open questions</h2>

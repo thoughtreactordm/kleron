@@ -18,7 +18,7 @@
       <template #actions>
         <UTooltip text="Clear all">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -34,12 +34,12 @@
          panel, so PanelEmpty couldn't centre itself in one. -->
     <PanelEmpty
       v-if="visibleEvents.length === 0"
-      icon="i-lucide-globe"
+      icon="i-tabler-world"
       :title="feedStore.networkEventCount ? 'No matching requests' : 'No network activity'"
       :description="
         feedStore.networkEventCount
           ? 'Try another search or status.'
-          : 'Requests the preview makes appear here.'
+          : 'Requests the Browser makes appear here.'
       "
     />
     <UTable
@@ -71,7 +71,7 @@
         />
         <UIcon
           v-else
-          name="i-lucide-loader"
+          name="i-tabler-loader"
           class="size-3 animate-spin text-muted"
         />
       </template>
@@ -127,7 +127,7 @@
       <template #actions>
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -158,9 +158,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
-import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useInsightsFeedStore, type NetworkStatusFilter } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, NetworkDetail } from '@shared/preview/insights'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -176,9 +176,7 @@ import {
   shortPath
 } from './insightFormat'
 
-type StatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'
-
-const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+const STATUS_FILTERS: { value: NetworkStatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: '2xx', label: '2xx' },
   { value: '3xx', label: '3xx' },
@@ -204,7 +202,10 @@ const columns: TableColumn<InsightEvent>[] = [
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
-const statusFilter = ref<StatusFilter>('all')
+const statusFilter = computed<NetworkStatusFilter>({
+  get: () => feedStore.networkStatusFilter,
+  set: (v) => feedStore.setNetworkStatusFilter(v)
+})
 
 // The header search, shared with Console through the store.
 const search = computed({

@@ -28,12 +28,11 @@
           :label="label('kanban.defaultBoardStorage')"
           :description="desc('kanban.defaultBoardStorage')"
         >
-          <USelect
-            v-model="kanbanDefaultBoardStorage"
+          <SettingControl
+            setting-key="kanban.defaultBoardStorage"
             :items="BOARD_STORAGE_ITEMS"
-            value-key="value"
             :disabled="!kanbanEnabled"
-            class="w-56"
+            width-class="w-56"
           />
         </UFormField>
         <UFormField
@@ -101,12 +100,10 @@
           :label="label('kanban.boardGroupBy')"
           :description="desc('kanban.boardGroupBy')"
         >
-          <USelect
-            v-model="kanbanBoardGroupBy"
+          <SettingControl
+            setting-key="kanban.boardGroupBy"
             :items="BOARD_GROUP_BY_ITEMS"
-            value-key="value"
             :disabled="!kanbanEnabled"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -114,12 +111,10 @@
           :label="label('kanban.listGroupBy')"
           :description="desc('kanban.listGroupBy')"
         >
-          <USelect
-            v-model="kanbanListGroupBy"
+          <SettingControl
+            setting-key="kanban.listGroupBy"
             :items="LIST_GROUP_BY_ITEMS"
-            value-key="value"
             :disabled="!kanbanEnabled"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -127,12 +122,10 @@
           :label="label('kanban.inspectorMode')"
           :description="desc('kanban.inspectorMode')"
         >
-          <USelect
-            v-model="kanbanInspectorMode"
+          <SettingControl
+            setting-key="kanban.inspectorMode"
             :items="INSPECTOR_MODE_ITEMS"
-            value-key="value"
             :disabled="!kanbanEnabled"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -149,7 +142,7 @@
                     v-for="preset in CARD_PROPERTY_PRESET_ITEMS"
                     :key="preset.value"
                     :label="preset.label"
-                    :icon="activeCardPreset === preset.value ? 'i-lucide-check' : undefined"
+                    :icon="activeCardPreset === preset.value ? 'i-tabler-check' : undefined"
                     :variant="activeCardPreset === preset.value ? 'soft' : 'outline'"
                     :color="activeCardPreset === preset.value ? 'primary' : 'neutral'"
                     :disabled="!kanbanEnabled"
@@ -270,7 +263,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-sparkles"
+              icon="i-tabler-sparkles"
               label="Use auto"
               :disabled="!workstreamsEnabled"
               @click="workstreamsTypeInitial = ''"
@@ -381,7 +374,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.jira"
               :disabled="!trackersEnabled"
@@ -394,7 +387,7 @@
             :class="testResults.jira.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.jira.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.jira.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.jira) }}</span>
@@ -404,12 +397,11 @@
             :label="label('trackers.jira.authMode')"
             :description="desc('trackers.jira.authMode')"
           >
-            <USelect
-              v-model="trackersJiraAuthMode"
+            <SettingControl
+              setting-key="trackers.jira.authMode"
               :items="JIRA_AUTH_MODE_ITEMS"
-              value-key="value"
               :disabled="!trackersEnabled"
-              class="w-64"
+              width-class="w-64"
             />
           </UFormField>
           <UFormField
@@ -466,7 +458,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.github"
               :disabled="!trackersEnabled"
@@ -479,7 +471,7 @@
             :class="testResults.github.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.github.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.github.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.github) }}</span>
@@ -508,7 +500,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-plug-zap"
+              icon="i-tabler-plug-connected"
               label="Test connection"
               :loading="testing.linear"
               :disabled="!trackersEnabled"
@@ -521,7 +513,7 @@
             :class="testResults.linear.ok ? 'text-success' : 'text-error'"
           >
             <UIcon
-              :name="testResults.linear.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'"
+              :name="testResults.linear.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
               class="size-3.5 shrink-0"
             />
             <span>{{ connectionResultText(testResults.linear) }}</span>
@@ -568,12 +560,13 @@ import { useSettingsFields, settingModel } from '@renderer/composables/useSettin
 import { notifyError } from '@renderer/utils/notifyError'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
 import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 
 const BOARD_GROUP_BY_ITEMS = [
-  { label: 'None (flat columns)', value: 'none' },
+  { label: 'None (flat)', value: 'none' },
   { label: 'Workstream', value: 'workstream' }
 ]
 
@@ -638,15 +631,11 @@ function setWorkstreamGlobal<K extends WorkstreamGlobalKey>(
 
 const kanbanEnabled = settingModel('kanban.enabled')
 const kanbanAutoInitBoard = settingModel('kanban.autoInitBoard')
-const kanbanDefaultBoardStorage = settingModel('kanban.defaultBoardStorage')
 const kanbanShowTriageSection = settingModel('kanban.showTriageSection')
 const archiveKanban = settingModel('archive.kanban')
 const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
 const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
-const kanbanBoardGroupBy = settingModel('kanban.boardGroupBy')
-const kanbanListGroupBy = settingModel('kanban.listGroupBy')
-const kanbanInspectorMode = settingModel('kanban.inspectorMode')
 const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
 
 const cardProperties = computed<KanbanCardProperties>(() =>

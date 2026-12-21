@@ -24,7 +24,7 @@
         class="ml-auto @xs/explorer-bar:hidden"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -53,7 +53,7 @@
         <IconButton
           v-if="workspacesEnabled()"
           label="Add folder to workspace"
-          icon="i-lucide-folder-plus"
+          icon="i-tabler-folder-plus"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -62,7 +62,7 @@
 
         <IconButton
           :label="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'"
-          :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+          :icon="hideIgnoredFiles ? 'i-tabler-eye-off' : 'i-tabler-eye'"
           size="xs"
           variant="ghost"
           :color="hideIgnoredFiles ? 'primary' : 'neutral'"
@@ -84,7 +84,7 @@
           v-model="explorerFilter"
           aria-label="Filter files"
           size="xs"
-          icon="i-lucide-list-filter"
+          icon="i-tabler-filter"
           :placeholder="`Filter ${workspaceName || 'files'}…`"
           class="w-full"
           @keydown.escape="explorerFilter = ''"
@@ -94,7 +94,7 @@
             #trailing
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               color="neutral"
               variant="link"
@@ -164,15 +164,15 @@ const soleRoot = computed(() =>
 )
 
 const TABS = [
-  { label: 'Files', value: 'files', icon: 'i-lucide-files' },
-  { label: 'Search', value: 'search', icon: 'i-lucide-text-search' }
+  { label: 'Files', value: 'files', icon: 'i-tabler-files' },
+  { label: 'Search', value: 'search', icon: 'i-tabler-file-text-search' }
 ]
 
 const ROOT_TOOLS = [
-  { action: 'new-file', label: 'New File', icon: 'i-lucide-file-plus' },
-  { action: 'new-folder', label: 'New Folder', icon: 'i-lucide-folder-plus' },
-  { action: 'refresh', label: 'Refresh', icon: 'i-lucide-refresh-cw' },
-  { action: 'collapse-all', label: 'Collapse All', icon: 'i-lucide-chevrons-down-up' }
+  { action: 'new-file', label: 'New File', icon: 'i-tabler-file-plus' },
+  { action: 'new-folder', label: 'New Folder', icon: 'i-tabler-folder-plus' },
+  { action: 'refresh', label: 'Refresh', icon: 'i-tabler-refresh' },
+  { action: 'collapse-all', label: 'Collapse All', icon: 'i-tabler-caret-up-down' }
 ] as const
 
 const hideIgnoredFiles = computed({
@@ -196,14 +196,14 @@ const toolMenuItems = computed<DropdownMenuItem[][]>(() => {
       ? [
           {
             label: 'Add folder to workspace',
-            icon: 'i-lucide-folder-plus',
+            icon: 'i-tabler-folder-plus',
             onSelect: addFolderToWorkspace
           }
         ]
       : []),
     {
       label: 'Hide ignored files',
-      icon: 'i-lucide-eye-off',
+      icon: 'i-tabler-eye-off',
       type: 'checkbox' as const,
       checked: hideIgnoredFiles.value,
       onUpdateChecked: (checked: boolean) => {

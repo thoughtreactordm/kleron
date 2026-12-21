@@ -17,6 +17,7 @@ import { speechApi } from './domains/speech'
 import { squadApi } from './domains/squad'
 import { systemApi } from './domains/system'
 import { terminalApi } from './domains/terminal'
+import { themesApi } from './domains/themes'
 import { widgetsApi } from './domains/widgets'
 import { wikiApi } from './domains/wiki'
 import { workspaceApi } from './domains/workspace'
@@ -33,6 +34,10 @@ const windowsBuild = sendSyncIpc('platform:windowsBuild')
 // renderer diagnostics installer (src/renderer/src/diagnostics/install.ts)
 // needs it before it decides whether to run its dock health probes.
 const diagnosticsEnabled = sendSyncIpc('diagnostics:enabled')
+
+// Whether this window was created with translucent Glass backing and whether
+// the current platform/session supports it (spec-themes-2 TH5).
+const glassWindowState = sendSyncIpc('window:glassBacking')
 
 // Main sends change events (fs, git, kanban, workstreams, wiki, prose) for
 // every live space, each tagged with its spaces (WS35-10). The bridges below
@@ -51,6 +56,7 @@ const api = {
   platform: process.platform as NodeJS.Platform,
   windowsBuild,
   diagnosticsEnabled,
+  glassWindowState,
   // The disk path of a File from an OS drop; '' for one with no backing file (WS29-11).
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
@@ -67,6 +73,7 @@ const api = {
   ...editorApi,
   ...previewPanelApi,
   ...settingsApi,
+  ...themesApi,
   ...artifactsApi,
   ...speechApi,
   ...widgetsApi,

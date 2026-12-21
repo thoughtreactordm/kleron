@@ -49,7 +49,7 @@
           @click="pinSelectionToChat"
         >
           <UIcon
-            name="i-lucide-pin"
+            name="i-tabler-pin"
             class="pointer-events-none size-3"
           />
         </button>
@@ -227,9 +227,9 @@ async function writeToDisk(content: string): Promise<boolean> {
       notifyError({
         title: `Couldn't save ${path.split(/[\\/]/).pop() ?? path}`,
         error: err,
-        icon: 'i-lucide-save-off',
+        icon: 'i-tabler-file-off',
         actions: [
-          { label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: doSave },
+          { label: 'Retry', icon: 'i-tabler-rotate', onClick: doSave },
           revealFileAction(path)
         ]
       })
@@ -448,7 +448,8 @@ onMounted(() => {
         openFind: (options) => findWidgetRef.value?.open(options),
         openGotoLine: () => gotoLineRef.value?.open(),
         openQuickPick: (request) => quickPickRef.value?.open(request),
-        notify: (message) => toast.add({ title: message, icon: 'i-lucide-info', color: 'neutral' })
+        notify: (message) =>
+          toast.add({ title: message, icon: 'i-tabler-info-circle', color: 'neutral' })
       }),
       // Satisfies the registry's `editor.formatDocument`, which owns the
       // keybinding and palette entry but not the formatting itself. Resaving

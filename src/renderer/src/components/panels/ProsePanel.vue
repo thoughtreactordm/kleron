@@ -40,7 +40,7 @@
           />
           <PanelEmpty
             v-else
-            icon="i-lucide-list-tree"
+            icon="i-tabler-list-tree"
             title="Contents"
             description="The open doc's headings show here."
           />
@@ -65,8 +65,8 @@
                   <UButton
                     :icon="
                       railCollapsed('navigator')
-                        ? 'i-lucide-panel-left-open'
-                        : 'i-lucide-panel-left-close'
+                        ? 'i-tabler-layout-sidebar-left-expand'
+                        : 'i-tabler-layout-sidebar-left-collapse'
                     "
                     size="xs"
                     color="neutral"
@@ -85,8 +85,8 @@
                   <UButton
                     :icon="
                       railCollapsed('toc')
-                        ? 'i-lucide-panel-right-open'
-                        : 'i-lucide-panel-right-close'
+                        ? 'i-tabler-layout-sidebar-right-expand'
+                        : 'i-tabler-layout-sidebar-right-collapse'
                     "
                     size="xs"
                     color="neutral"
@@ -113,7 +113,7 @@
                   class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
                 >
                   <UIcon
-                    name="i-lucide-file-text"
+                    name="i-tabler-file-text"
                     class="size-3 shrink-0"
                   />
                   <span class="truncate">{{ tab.filepath }}</span>
@@ -131,7 +131,7 @@
                   v-if="tab.fidelity.kind === 'loss'"
                   color="warning"
                   variant="subtle"
-                  icon="i-lucide-triangle-alert"
+                  icon="i-tabler-alert-triangle"
                   orientation="horizontal"
                   title="Opened as markdown source"
                   :description="`The visual editor would drop or rewrite: ${tab.fidelity.lost.join(', ')}. Editing here keeps the file exactly as written.`"
@@ -217,7 +217,7 @@
                       @dragstart="(e) => handleDragStart(e, tab)"
                     >
                       <UIcon
-                        name="i-lucide-grip-vertical"
+                        name="i-tabler-grip-vertical"
                         class="size-3"
                       />
                       <span>Drag to chat</span>
@@ -234,7 +234,7 @@
 
             <PanelEmpty
               v-if="proseStore.tabs.length === 0"
-              icon="i-lucide-feather"
+              icon="i-tabler-feather"
               title="Open a markdown file from the file explorer"
             />
           </div>
@@ -338,12 +338,12 @@ async function saveTab(id: string): Promise<void> {
   try {
     // An untitled tab opens Save to… instead, which reports its own result.
     if (!(await saveDoc(id))) return
-    toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'Saved', color: 'success', icon: 'i-tabler-check' })
   } catch (err) {
     notifyError({
       title: 'Save failed',
       description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => saveTab(id) }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => saveTab(id) }]
     })
   }
 }
@@ -901,7 +901,7 @@ function getProseContextItems(tab: MarkdownDoc): ContextMenuItem[][] {
     [
       {
         label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: () => pinSelectionToChat(tab)
       }
     ]

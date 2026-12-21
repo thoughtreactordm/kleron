@@ -17,7 +17,7 @@
          the top-right window-controls overlay which would render over it. -->
     <template #actions>
       <UButton
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         variant="ghost"
         color="neutral"
         size="sm"

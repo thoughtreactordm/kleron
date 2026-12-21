@@ -73,7 +73,7 @@
           @click="emit('update:open', false)"
         />
         <UButton
-          icon="i-lucide-eye-off"
+          icon="i-tabler-eye-off"
           label="Keep board local"
           :loading="migrating"
           @click="confirmMigrate"
@@ -149,7 +149,7 @@ async function confirmMigrate(): Promise<void> {
         untracked > 0
           ? `Untracked ${untracked} ${untracked === 1 ? 'file' : 'files'} from git and updated ${targetFile}.`
           : `Added local board rules to ${targetFile}.`,
-      icon: 'i-lucide-eye-off',
+      icon: 'i-tabler-eye-off',
       color: 'success'
     })
     emit('migrated')

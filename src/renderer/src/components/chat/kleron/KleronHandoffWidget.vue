@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-1.5 px-1">
     <UIcon
-      name="i-lucide-paw-print"
+      name="i-tabler-paw"
       class="size-3.5 shrink-0 text-primary"
     />
     <span class="type-supporting min-w-0 flex-1 truncate text-default">

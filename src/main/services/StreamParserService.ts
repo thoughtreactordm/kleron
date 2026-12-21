@@ -6,26 +6,63 @@
 // (`queueBroadcast`), one `parser:event` array per frame.
 
 import { broadcast, queueBroadcast } from './windowBroadcast'
-import type {
-  StreamEvent,
-  AgentCostData,
-  HandoffData,
-  TransportMode,
-  PermissionRequest
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import {
+  STREAM_TERMINAL_PREFIX,
+  type StreamEvent,
+  type AgentCostData,
+  type HandoffData,
+  type TransportMode,
+  type PermissionRequest
 } from '../../shared/streamEvents'
 import { ClaudeStreamParser } from './ClaudeStreamParser'
 import { CodexParser } from './CodexParserService'
 import { CursorStreamParser } from './CursorStreamParser'
 
+export interface StreamErrorOverride {
+  message: string
+  errorCode?: StreamEvent['errorCode']
+  oom?: StreamEvent['oom']
+}
+
 interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
-  finalize(exitCode?: number, diedMidTurn?: string): void
-  completeStaleTurn?(): void
+  finalize(exitCode?: number, diedMidTurn?: string, errorOverride?: StreamErrorOverride): void
+  beginTurn?(): void
+  completeStaleTurn?(reason?: string, errorOverride?: StreamErrorOverride): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
   supersedeInterruptedTurn?(): void
+}
+
+/** One `compaction` diagnostics record per compaction phase (spec-chat-compaction CC10). */
+export function recordCompaction(
+  tabId: string,
+  brand: string | undefined,
+  event: StreamEvent
+): void {
+  const failed = event.compactionPhase === 'failed'
+  getDiagnosticsLog().record({
+    src: 'main',
+    level: failed ? 'warn' : 'info',
+    tag: 'compaction',
+    msg: `context compaction ${event.compactionPhase ?? 'event'}`,
+    data: {
+      tabId,
+      ...(tabId.startsWith(STREAM_TERMINAL_PREFIX) && {
+        conversationId: tabId.slice(STREAM_TERMINAL_PREFIX.length)
+      }),
+      brand: brand ?? 'claude',
+      stage: 'native',
+      phase: event.compactionPhase,
+      trigger: event.compactionTrigger,
+      preTokens: event.compactionPreTokens,
+      postTokens: event.compactionPostTokens,
+      ...(failed && { error: event.compactionError })
+    }
+  })
 }
 
 export class StreamParserService {
@@ -50,6 +87,7 @@ export class StreamParserService {
         onPermissionRequest(event.permission)
         return
       }
+      if (event.type === 'agent:compaction') recordCompaction(tabId, agentBrand, event)
       queueBroadcast('parser:event', event)
     }
     const emitCostFn = (cost: AgentCostData): void => {
@@ -86,10 +124,15 @@ export class StreamParserService {
   }
 
   /** `diedMidTurn`: why the turn failed, when the process ended before its `result`. */
-  detach(tabId: string, exitCode?: number, diedMidTurn?: string): void {
+  detach(
+    tabId: string,
+    exitCode?: number,
+    diedMidTurn?: string,
+    errorOverride?: StreamErrorOverride
+  ): void {
     const parser = this.parsers.get(tabId)
     if (parser) {
-      parser.finalize(exitCode, diedMidTurn)
+      parser.finalize(exitCode, diedMidTurn, errorOverride)
       this.parsers.delete(tabId)
     }
   }
@@ -102,8 +145,12 @@ export class StreamParserService {
     this.parsers.get(tabId)?.feedStderr?.(data)
   }
 
-  completeStaleTurn(tabId: string): void {
-    this.parsers.get(tabId)?.completeStaleTurn?.()
+  beginTurn(tabId: string): void {
+    this.parsers.get(tabId)?.beginTurn?.()
+  }
+
+  completeStaleTurn(tabId: string, reason?: string, errorOverride?: StreamErrorOverride): void {
+    this.parsers.get(tabId)?.completeStaleTurn?.(reason, errorOverride)
   }
 
   /** True if the terminal's agent has in-flight background tasks (Claude only). */

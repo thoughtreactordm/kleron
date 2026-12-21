@@ -639,7 +639,46 @@ describe('ACP normalizeAcpUpdate with AGY_EVENT_DIALECT', () => {
     })
     expect(events[6]).toMatchObject({
       toolName: 'TodoWrite',
-      message: 'Update steps'
+      message: 'Update steps',
+      toolInput: { todos: [] }
+    })
+  })
+
+  it('normalizes agy update_steps payloads into canonical TodoWrite todos', () => {
+    const events = normalizeAgy([
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'steps-1',
+        name: 'update_steps',
+        kind: 'other',
+        status: 'in_progress',
+        title: 'Run update_steps',
+        rawInput: {
+          steps: [
+            { title: 'Audit store', status: 'done' },
+            { title: 'Wire checklist', status: 'in_progress' },
+            { title: 'Skip extra check', status: 'skipped' },
+            { title: 'Retry failed step', status: 'failed' },
+            { title: 'Ship tests', status: 'pending' }
+          ]
+        }
+      }
+    ])
+
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'TodoWrite',
+      message: 'Update steps',
+      toolInput: {
+        todos: [
+          { content: 'Audit store', status: 'completed' },
+          { content: 'Wire checklist', status: 'in_progress' },
+          { content: 'Skip extra check', status: 'completed' },
+          { content: 'Retry failed step', status: 'pending' },
+          { content: 'Ship tests', status: 'pending' }
+        ]
+      }
     })
   })
 
@@ -733,6 +772,12 @@ describe('formatToolMessage / formatKleronTool expanded labels', () => {
     ],
     ['mcp__kleron__kleron_screenshot_artifact', { id: 'art-1' }, 'Screenshot artifact: art-1'],
     ['mcp__kleron__kleron_chat_search', { query: 'ACP' }, 'Search chats: ACP'],
+    ['mcp__kleron__kleron_chat_peek', { action: 'list' }, 'List related chats'],
+    [
+      'mcp__kleron__kleron_chat_peek',
+      { action: 'read', conversationId: 'conv-1' },
+      'Peek at related chat'
+    ],
     [
       'mcp__kleron__kleron_run_checks',
       { checks: ['lint', 'typecheck'] },

@@ -30,7 +30,7 @@
       >
         <UButton
           :label="needsTemplate ? 'Setup' : 'Sync'"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           color="neutral"
           variant="link"
           size="sm"

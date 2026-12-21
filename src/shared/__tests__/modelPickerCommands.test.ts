@@ -7,13 +7,13 @@ describe('Model picker palette commands (WS58-4)', () => {
       id: 'models:manage-visible-brands',
       label: 'Models: Manage Visible Brands',
       category: 'Agent',
-      icon: 'i-lucide-sliders-horizontal'
+      icon: 'i-tabler-adjustments-horizontal'
     })
     expect(COMMAND_SEED).toContainEqual({
       id: 'models:clear-recent',
       label: 'Models: Clear Recent Models',
       category: 'Agent',
-      icon: 'i-lucide-history'
+      icon: 'i-tabler-history'
     })
   })
 })

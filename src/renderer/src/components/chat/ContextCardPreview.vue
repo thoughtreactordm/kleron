@@ -19,7 +19,7 @@
         text="Expand"
       >
         <UButton
-          icon="i-lucide-maximize-2"
+          icon="i-tabler-arrows-maximize"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -97,7 +97,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ expand: [] }>()
 
-const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
+const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-tabler-file')
 const typeLabel = computed(() => CONTEXT_CARD_LABELS[props.card.type] ?? props.card.type)
 
 const isCodeContent = computed(() => CODE_CONTEXT_CARD_TYPES.has(props.card.type))

@@ -52,7 +52,9 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
-import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
+import { chatPeek } from './chatPeek'
+import { openProject, createProject, getSettings, changeSettings, workspaceInfo } from './workspace'
+import { kleronHelp } from './help'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
 import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
@@ -71,6 +73,7 @@ export {
   type KleronToolContext
 } from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
+export { isConversationPeekable } from './chatPeek'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 
 /**
@@ -85,10 +88,12 @@ export const KLERON_TOOLS: KleronTool[] = [
   taskUpdate,
   proposePlan,
   reportProgress,
-  // General tools (always available — open/create project, change safe settings).
+  // General tools (always available — open/create project, inspect/change settings, help).
   openProject,
   createProject,
+  getSettings,
   changeSettings,
+  kleronHelp,
   workspaceInfo,
   // Domain tools.
   previewStatus,
@@ -139,6 +144,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   chatGroupList,
   chatGroupCreate,
   chatGroupAssign,
+  chatPeek,
   createArtifact,
   screenshotArtifact,
   // Hub chats only (spec-hub H31).

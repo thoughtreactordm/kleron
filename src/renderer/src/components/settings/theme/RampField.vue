@@ -15,7 +15,7 @@
         variant="outline"
         size="xs"
         :disabled="disabled"
-        trailing-icon="i-lucide-chevron-down"
+        trailing-icon="i-tabler-chevron-down"
         class="min-w-0 flex-1"
         :aria-label="`Edit the ${descriptor.label} ramp, ${summary}`"
       >

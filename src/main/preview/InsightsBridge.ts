@@ -146,8 +146,10 @@ interface SessionBridgeState {
    * `startMonotonic` is the request's MonotonicTime (seconds), for durations.
    */
   pendingNetwork: Map<string, { eventId: string; startMonotonic: number }>
-  /** Whether the strip wants this session's events (domains claimed). */
-  enabled: boolean
+  /** Whether the strip wants this session's events (pushed via IPC batch). */
+  uiEnabled: boolean
+  /** In-process observers (e.g. BR8 micro-recording correlation). */
+  observers: Set<(item: InsightBatchItem) => void>
 }
 
 // -----------------------------------------------------------------------------
@@ -166,7 +168,7 @@ interface SessionBridgeState {
 export class InsightsBridge {
   private sessions = new Map<string, SessionBridgeState>()
   private getMainWindow: () => BrowserWindow | null
-  private pending: InsightBatchItem[] = []
+  private pending: Array<{ sessionId: string; item: InsightBatchItem }> = []
   private flushTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(getMainWindow: () => BrowserWindow | null) {
@@ -185,7 +187,7 @@ export class InsightsBridge {
    */
   async enable(sessionId: string): Promise<void> {
     let state = this.sessions.get(sessionId)
-    if (state?.enabled) return
+    if (state?.uiEnabled) return
 
     const manager = getPreviewSessionManager()
     if (!manager.get(sessionId)) {
@@ -198,11 +200,70 @@ export class InsightsBridge {
         unsubscribeCdp: null,
         eventCounter: 0,
         pendingNetwork: new Map(),
-        enabled: false
+        uiEnabled: false,
+        observers: new Set()
       }
       this.sessions.set(sessionId, state)
     }
-    state.enabled = true
+    state.uiEnabled = true
+    await this.ensureListening(sessionId, state)
+  }
+
+  /**
+   * Stop listening and release this bridge's domain claims if no in-process
+   * recording observer still needs them. Idempotent.
+   */
+  async disable(sessionId: string): Promise<void> {
+    const state = this.sessions.get(sessionId)
+    if (!state?.uiEnabled) return
+    state.uiEnabled = false
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
+    await this.teardownIfUnused(sessionId, state)
+  }
+
+  /**
+   * Subscribe an in-process listener (used by BR8 micro-recordings) to live
+   * console/network/error events even when the Insights UI panel is closed.
+   * Returns an idempotent async unsubscribe function.
+   */
+  async subscribeRecording(
+    sessionId: string,
+    listener: (item: InsightBatchItem) => void
+  ): Promise<() => Promise<void>> {
+    const manager = getPreviewSessionManager()
+    if (!manager.get(sessionId)) {
+      throw new Error(`[InsightsBridge] no session id="${sessionId}"`)
+    }
+
+    let state = this.sessions.get(sessionId)
+    if (!state) {
+      state = {
+        sessionId,
+        unsubscribeCdp: null,
+        eventCounter: 0,
+        pendingNetwork: new Map(),
+        uiEnabled: false,
+        observers: new Set()
+      }
+      this.sessions.set(sessionId, state)
+    }
+    state.observers.add(listener)
+    await this.ensureListening(sessionId, state)
+
+    let active = true
+    return async () => {
+      if (!active) return
+      active = false
+      const current = this.sessions.get(sessionId)
+      if (!current) return
+      current.observers.delete(listener)
+      await this.teardownIfUnused(sessionId, current)
+    }
+  }
+
+  private async ensureListening(sessionId: string, state: SessionBridgeState): Promise<void> {
+    if (state.unsubscribeCdp) return
+    const manager = getPreviewSessionManager()
     state.unsubscribeCdp = manager.onCdpEvent(sessionId, (method, params) => {
       this.handleCdpEvent(sessionId, method, params)
     })
@@ -216,17 +277,11 @@ export class InsightsBridge {
     )
   }
 
-  /**
-   * Stop listening and release this bridge's domain claims. Idempotent. The
-   * manager only disables a domain once no other consumer holds it, so the
-   * agent's readback keeps capturing after the panel closes.
-   */
-  async disable(sessionId: string): Promise<void> {
-    const state = this.sessions.get(sessionId)
-    if (!state?.enabled) return
-    state.enabled = false
+  private async teardownIfUnused(sessionId: string, state: SessionBridgeState): Promise<void> {
+    if (state.uiEnabled || state.observers.size > 0) return
+    if (!state.unsubscribeCdp) return
 
-    state.unsubscribeCdp?.()
+    state.unsubscribeCdp()
     state.unsubscribeCdp = null
     state.pendingNetwork.clear()
 
@@ -242,13 +297,23 @@ export class InsightsBridge {
    */
   dropViewState(sessionId: string): void {
     this.sessions.get(sessionId)?.pendingNetwork.clear()
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
+  }
+
+  /**
+   * Drop in-flight network and unflushed batch entries when the session switches
+   * active Browser tabs so stale events never bleed into the newly focused tab.
+   */
+  rebindTab(sessionId: string): void {
+    this.sessions.get(sessionId)?.pendingNetwork.clear()
+    this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
   }
 
   /**
    * Check whether insights are currently enabled for a session.
    */
   isEnabled(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.enabled ?? false
+    return this.sessions.get(sessionId)?.uiEnabled ?? false
   }
 
   // ---------------------------------------------------------------------------
@@ -471,21 +536,23 @@ export class InsightsBridge {
   private emit(sessionId: string, fields: Omit<InsightEvent, 'id' | 'sessionId'>): void {
     const state = this.sessions.get(sessionId)
     if (!state) return
+    const tabId = getPreviewSessionManager().getActiveTabId(sessionId) ?? undefined
 
     const event: InsightEvent = {
       id: this.nextEventId(state),
       sessionId,
+      ...(tabId ? { tabId } : {}),
       ...fields
     }
     this.emitRaw(sessionId, event)
   }
 
-  private emitRaw(_sessionId: string, event: InsightEvent): void {
-    this.enqueue({ kind: 'event', event })
+  private emitRaw(sessionId: string, event: InsightEvent): void {
+    this.enqueue(sessionId, { kind: 'event', event })
   }
 
-  private emitUpdate(_sessionId: string, update: InsightEventUpdate): void {
-    this.enqueue({ kind: 'update', update })
+  private emitUpdate(sessionId: string, update: InsightEventUpdate): void {
+    this.enqueue(sessionId, { kind: 'update', update })
   }
 
   // A chatty page logs or fetches far faster than the strip can usefully
@@ -493,16 +560,28 @@ export class InsightsBridge {
   // Coalesce everything over a short window into one IPC send. Items carry
   // their own sessionId, so one bridge-wide FIFO keeps ordering across
   // sessions and keeps each update behind the event it patches.
-  private enqueue(item: InsightBatchItem): void {
-    this.pending.push(item)
+  private enqueue(sessionId: string, item: InsightBatchItem): void {
+    const state = this.sessions.get(sessionId)
+    if (state && state.observers.size > 0) {
+      for (const observer of state.observers) {
+        try {
+          observer(item)
+        } catch (err) {
+          console.warn('[InsightsBridge] recording observer threw:', err)
+        }
+      }
+    }
+    if (!state?.uiEnabled) return
+    this.pending.push({ sessionId, item })
     if (this.flushTimer) return
     this.flushTimer = setTimeout(() => this.flush(), INSIGHTS_FLUSH_WINDOW_MS)
   }
 
   private flush(): void {
     this.flushTimer = null
-    const batch = this.pending
+    const batch = this.pending.map((entry) => entry.item)
     this.pending = []
+    if (batch.length === 0) return
     const window = this.getMainWindow()
     if (!window || window.isDestroyed()) return
     window.webContents.send(INSIGHTS_CHANNELS.BATCH, batch)
@@ -620,8 +699,10 @@ export function initInsightsBridge(getMainWindow: () => BrowserWindow | null): I
   if (instance) return instance
   const bridge = new InsightsBridge(getMainWindow)
   instance = bridge
-  getPreviewSessionManager().on('session:view-disposed', (e: { sessionId: string }) =>
+  const manager = getPreviewSessionManager()
+  manager.on('session:view-disposed', (e: { sessionId: string }) =>
     bridge.dropViewState(e.sessionId)
   )
+  manager.on('session:tab-switched', (e: { sessionId: string }) => bridge.rebindTab(e.sessionId))
   return bridge
 }

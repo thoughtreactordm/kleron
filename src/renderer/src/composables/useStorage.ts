@@ -150,7 +150,7 @@ function report(title: string, result: StorageActionResult): void {
     title: `${title}: freed ${formatDiskSize(result.freedBytes)}`,
     description: result.skipped,
     color: result.skipped ? 'warning' : 'success',
-    icon: 'i-lucide-hard-drive'
+    icon: 'i-tabler-disc'
   })
 }
 

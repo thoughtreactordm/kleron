@@ -60,7 +60,7 @@
           >
             <UButton
               :label="`History (${tabSplit.history.length})`"
-              icon="i-lucide-history"
+              icon="i-tabler-history"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -110,7 +110,7 @@
         />
         <div class="flex shrink-0 items-center gap-0.5">
           <UButton
-            icon="i-lucide-chevron-down"
+            icon="i-tabler-chevron-down"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -118,7 +118,7 @@
             @click="$emit('minimize')"
           />
           <UButton
-            icon="i-lucide-maximize-2"
+            icon="i-tabler-arrows-maximize"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -126,7 +126,7 @@
             @click="$emit('popout')"
           />
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"

@@ -23,7 +23,7 @@
         :content="{ side: horizontal ? 'top' : 'right' }"
       >
         <UButton
-          icon="i-lucide-pause"
+          icon="i-tabler-player-pause"
           size="xs"
           color="warning"
           variant="soft"

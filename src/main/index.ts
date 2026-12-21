@@ -8,6 +8,7 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { registerThemeHandlers, stopThemeWatchers } from './ipc/themeHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
 import { registerNotificationHandlers } from './ipc/notificationHandlers'
@@ -30,6 +31,10 @@ import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerPreviewSessionHandlers } from './ipc/previewSessionIpc'
 import { registerPreviewInspectorHandlers } from './ipc/previewInspectorIpc'
 import { registerPreviewInsightsHandlers } from './ipc/previewInsightsIpc'
+import {
+  registerPreviewRecordingHandlers,
+  disposeAllMicroRecordings
+} from './ipc/previewRecordingIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import {
@@ -281,6 +286,7 @@ app.whenReady().then(() => {
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
+  registerThemeHandlers(() => getMainWindow())
   registerSecretsHandlers()
   // safeStorage is async-only from Electron 46, and a Linux keyring can take
   // seconds to answer, so boot doesn't wait: secret readers await secretsReady()
@@ -307,6 +313,7 @@ app.whenReady().then(() => {
   registerPreviewSessionHandlers(() => getMainWindow())
   registerPreviewInspectorHandlers(() => getMainWindow())
   initInsightsBridge(() => getMainWindow())
+  registerPreviewRecordingHandlers(() => getMainWindow())
   initPreviewReadback()
   registerPreviewInsightsHandlers()
   registerEditorOpenExternalHandlers()
@@ -463,6 +470,7 @@ app.on('before-quit', () => {
   stopNoctaliaThemeSync()
   stopSystemAccentSync()
   settingsService.stopWatching()
+  stopThemeWatchers()
   disposeLspWatchers()
   languageServerManager.shutdownAll()
   widgetBackendManager.stopAll('app-quit').catch(() => {
@@ -489,6 +497,7 @@ app.on('before-quit', () => {
 // already destroyed and never ran that handler. Idempotent: stopped
 // sessions are gone from the registries.
 app.on('will-quit', () => {
+  disposeAllMicroRecordings()
   agentSessionService.stopAll()
 })
 

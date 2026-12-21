@@ -58,7 +58,7 @@ function codexWritableGitDirs(cwd: string | undefined): GitDirs | null {
   return dirs && !squadWorktreeOf(cwd) ? dirs : null
 }
 
-interface CodexSessionEntry extends PerTurnSessionEntry {
+export interface CodexSessionEntry extends PerTurnSessionEntry {
   /** Whether the turn in flight runs sandboxed: read once per turn, before its spawn. */
   sandboxed?: boolean
   /**
@@ -69,7 +69,7 @@ interface CodexSessionEntry extends PerTurnSessionEntry {
 }
 
 export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
-  protected readonly logTag = 'CodexExecSession'
+  protected readonly logTag: string = 'CodexExecSession'
   // Codex's brand id predates the rename; it is persisted in settings and the
   // chat DB, so it stays `'openai'`.
   protected readonly brand = 'openai'
@@ -78,7 +78,6 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   // standalone `codex.exe` both resolve.
   protected readonly command = 'codex'
   protected readonly promptViaStdin = true
-  protected readonly resumeIdProbe = '"thread_id"'
 
   /** Options precede the positional SESSION_ID / `-`. */
   protected buildTurnArgs(entry: CodexSessionEntry): string[] {
@@ -94,12 +93,20 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   }
 
   protected resumeIdFrom(obj: Record<string, unknown>): string | undefined {
-    return typeof obj.thread_id === 'string' ? obj.thread_id : undefined
+    return obj.type === 'thread.started' && typeof obj.thread_id === 'string'
+      ? obj.thread_id
+      : undefined
+  }
+
+  /** Whether the next turn runs sandboxed. Exec follows the setting alone; App Server also reads the mode. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the App Server override reads the entry
+  protected wantsSandbox(_entry: CodexSessionEntry): boolean {
+    return settingsService.get('chat.codexSandbox') === true
   }
 
   /** Snapshot the git command keys and hooks a sandboxed turn could plant. */
   protected async beforeSpawn(entry: CodexSessionEntry): Promise<void> {
-    entry.sandboxed = settingsService.get('chat.codexSandbox') === true
+    entry.sandboxed = this.wantsSandbox(entry)
     entry.gitGuard = undefined
     const dirs = entry.sandboxed ? codexWritableGitDirs(entry.cwd) : null
     if (!dirs) return
@@ -148,7 +155,7 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
     broadcast(NOTIFICATIONS_IPC.toast, {
       ...toast,
       color: 'warning',
-      icon: 'i-lucide-shield-alert'
+      icon: 'i-tabler-shield-exclamation'
     })
   }
 }

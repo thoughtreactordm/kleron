@@ -141,8 +141,8 @@ function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
   return {
     id: 'grp-1',
     name: 'Auth',
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-shield',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-shield',
     color: 'primary',
     sortOrder: 0,
     collapsed: false,
@@ -481,7 +481,12 @@ describe('AgentRunTable grouped table', () => {
   it('renders collapsible ChatGroupHeader and Ungrouped rows, preserves 6-stat strip, and calls openConversationInGroup', async () => {
     chatGroups.value = [
       makeGroup({ id: 'grp-emoji', name: 'Launch', iconKind: 'emoji', iconValue: '🚀' }),
-      makeGroup({ id: 'grp-icon', name: 'Auth', iconKind: 'lucide', iconValue: 'i-lucide-shield' })
+      makeGroup({
+        id: 'grp-icon',
+        name: 'Auth',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-shield'
+      })
     ]
     conversations.value = [
       makeConv({ id: 'c-1', title: 'Launch task', groupId: 'grp-emoji' }),
@@ -582,8 +587,18 @@ describe('AgentRunTable grouped table', () => {
 
   it('filters rows by group via the Group filter dropdown and sorts by Group', async () => {
     chatGroups.value = [
-      makeGroup({ id: 'grp-z', name: 'Zeta', iconKind: 'lucide', iconValue: 'i-lucide-folder' }),
-      makeGroup({ id: 'grp-a', name: 'Alpha', iconKind: 'lucide', iconValue: 'i-lucide-folder' })
+      makeGroup({
+        id: 'grp-z',
+        name: 'Zeta',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-folder'
+      }),
+      makeGroup({
+        id: 'grp-a',
+        name: 'Alpha',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-folder'
+      })
     ]
     conversations.value = [
       makeConv({ id: 'c-z', title: 'Zeta task', groupId: 'grp-z' }),

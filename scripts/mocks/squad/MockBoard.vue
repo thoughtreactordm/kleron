@@ -10,7 +10,7 @@
       <!-- KanbanColumn's header -->
       <div class="group mb-1 flex shrink-0 items-center gap-1.5 rounded-md p-1">
         <UButton
-          icon="i-lucide-chevron-down"
+          icon="i-tabler-chevron-down"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -18,7 +18,7 @@
         />
         <UIcon
           v-if="col.id === 'agent-todo'"
-          name="i-lucide-paw-print"
+          name="i-tabler-paw"
           class="size-3.5 text-primary"
         />
         <span class="type-section-label min-w-0 flex-1 truncate text-highlighted">{{
@@ -109,7 +109,7 @@ const columns = [
         priority: 'low',
         chip: 'Asked you: Cid or Vivi',
         chipColor: 'warning',
-        chipIcon: 'i-lucide-split'
+        chipIcon: 'i-tabler-layout-board-split'
       },
       {
         ws: 'WS29-10',
@@ -117,7 +117,7 @@ const columns = [
         title: 'Explorer: remember collapsed folders',
         dim: true,
         chip: 'Routing…',
-        chipIcon: 'i-lucide-loader-circle'
+        chipIcon: 'i-tabler-loader-2'
       }
     ]
   },

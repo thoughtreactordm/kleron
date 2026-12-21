@@ -22,7 +22,7 @@
               <UButton
                 v-if="status && !status.installed"
                 label="Install Ollama"
-                icon="i-lucide-download"
+                icon="i-tabler-download"
                 size="sm"
                 :loading="installBusy"
                 @click="installOllama"
@@ -32,7 +32,7 @@
                 text="Open the download page"
               >
                 <UButton
-                  icon="i-lucide-external-link"
+                  icon="i-tabler-external-link"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -48,7 +48,7 @@
               />
               <UTooltip text="Check for Ollama again">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -132,14 +132,11 @@
             v-show="vis('agents.httpAgentic.temperature')"
             :id="settingRowId('agents.httpAgentic.temperature')"
             :label="label('agents.httpAgentic.temperature')"
-            :description="`${desc('agents.httpAgentic.temperature')} Now ${temperature.toFixed(1)}.`"
+            :description="desc('agents.httpAgentic.temperature')"
           >
-            <USlider
-              v-model="temperature"
-              :min="0"
-              :max="2"
-              :step="0.1"
-              class="w-64"
+            <SettingControl
+              setting-key="agents.httpAgentic.temperature"
+              :format-value="(v) => v.toFixed(1)"
             />
           </UFormField>
           <UFormField
@@ -148,12 +145,9 @@
             :label="label('ollama.numCtx')"
             :description="desc('ollama.numCtx')"
           >
-            <UInputNumber
-              v-model="numCtx"
-              :min="2048"
-              :max="131072"
-              :step="1024"
-              class="w-40"
+            <SettingControl
+              setting-key="ollama.numCtx"
+              width-class="w-40"
             />
           </UFormField>
           <UFormField
@@ -180,7 +174,7 @@
     <template #actions="{ id }">
       <UButton
         label="Reset to defaults"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         variant="ghost"
         color="neutral"
         size="sm"
@@ -219,6 +213,7 @@ import {
   type OllamaModelProfile
 } from '@shared/ollamaRuntime'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
+import SettingControl from './SettingControl.vue'
 import OverrideField from './OverrideField.vue'
 import { withOverride } from '@renderer/utils/overrideValue'
 
@@ -260,19 +255,6 @@ function resetProfile(model: string): void {
 }
 
 // ── Local agent loop ──────────────────────────────────────────────────────────
-
-const temperature = computed<number>({
-  get: () => settingsStore.get('agents.httpAgentic.temperature') as number,
-  // USlider emits the value as a single-element array ([0.3]); unwrap to a scalar
-  // so the schema's number validator accepts it.
-  set: (v: number | number[]) =>
-    settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
-})
-
-const numCtx = computed<number>({
-  get: () => settingsStore.get('ollama.numCtx') as number,
-  set: (v: number) => settingsStore.set('ollama.numCtx', v)
-})
 
 const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
 

@@ -14,7 +14,7 @@
     <template #footer>
       <div class="flex w-full items-center justify-end gap-2">
         <UButton
-          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+          :icon="copied ? 'i-tabler-check' : 'i-tabler-copy'"
           :label="copied ? 'Copied' : 'Copy'"
           size="xs"
           variant="soft"

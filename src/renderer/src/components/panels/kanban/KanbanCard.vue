@@ -28,6 +28,7 @@
           aria-roledescription="card"
           :aria-label="isSelected ? `${card.title}, selected` : card.title"
           :data-kanban-card="card.taskId"
+          v-bind="cardAuxOpen"
           @dragstart="onDragStart"
           @dragend="onDragEnd"
           @click.stop="onCardClick"
@@ -86,7 +87,7 @@
             >
               <UBadge
                 :label="card.blockedReason ? `Blocked · ${card.blockedReason}` : 'Blocked'"
-                icon="i-lucide-octagon-alert"
+                icon="i-tabler-alert-octagon"
                 color="error"
                 variant="soft"
                 size="sm"
@@ -275,7 +276,7 @@
               >
                 <span class="inline-flex items-center gap-0.5 text-dimmed">
                   <UIcon
-                    name="i-lucide-link"
+                    name="i-tabler-link"
                     class="size-3 shrink-0"
                   />
                   <span>{{ dep }}</span>
@@ -308,7 +309,7 @@
                 data-card-wave
               >
                 <UIcon
-                  name="i-lucide-layers"
+                  name="i-tabler-stack-2"
                   class="size-3 shrink-0"
                 />
                 <span class="truncate">{{ card.wave }}</span>
@@ -347,7 +348,7 @@
             >
               <UButton
                 :label="prLabel"
-                icon="i-lucide-git-pull-request"
+                icon="i-tabler-git-pull-request"
                 color="primary"
                 variant="link"
                 size="xs"
@@ -367,7 +368,7 @@
             >
               <span class="inline-flex items-center gap-0.5 text-dimmed max-w-28">
                 <UIcon
-                  name="i-lucide-folder-git-2"
+                  name="i-tabler-folder-root"
                   class="size-3 shrink-0"
                 />
                 <span class="truncate">{{ repoLabel }}</span>
@@ -385,7 +386,7 @@
                 data-card-agent
               >
                 <UIcon
-                  name="i-lucide-bot"
+                  name="i-tabler-robot"
                   class="size-3 shrink-0"
                 />
                 <span
@@ -449,6 +450,7 @@ import { squadLook, useSquadCard } from '@renderer/composables/useSquadCard'
 import { useSquadBoardStore } from '@renderer/stores/squadBoard'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import {
   KANBAN_CARD_MENU,
   preventContextMenuFocusRestore,
@@ -594,6 +596,12 @@ function openPr(): void {
   if (props.card.prUrl) void openExternal(props.card.prUrl)
 }
 
+// Middle-click (Q5) opens or focuses the card's own tab; a card has one tab,
+// so Shift+middle-click lands on the same one.
+const cardAuxOpen = auxOpenListeners(() => {
+  useLayoutStore().openKanbanCardPanel(props.card.taskId, props.card.title)
+})
+
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
   kanban.selectCard(props.card.taskId, mode)
@@ -728,7 +736,7 @@ async function onAvatarDrop(e: DragEvent): Promise<void> {
 
 // ── Quiet UCard surface + exact Kleron selection visuals ────────────────────
 const cardClass = computed(() => [
-  'group shrink-0 cursor-pointer select-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ui-text-highlighted)!',
+  'group shrink-0 cursor-pointer select-none transition focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
   'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'

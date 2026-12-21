@@ -41,13 +41,13 @@
             <!-- 2: where it runs, which branch, and whether Familiars run here -->
             <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <UIcon
-                name="i-lucide-laptop"
+                name="i-tabler-device-laptop"
                 class="size-3.5 shrink-0"
               />
               <span class="shrink-0">{{ row.space.location }}</span>
               <template v-if="row.space.branch">
                 <UIcon
-                  name="i-lucide-git-branch"
+                  name="i-tabler-git-branch"
                   class="ms-1 size-3.5 shrink-0"
                 />
                 <span class="truncate font-mono">{{ row.space.branch }}</span>
@@ -58,7 +58,7 @@
               >
                 <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
                   <UIcon
-                    name="i-lucide-paw-print"
+                    name="i-tabler-paw"
                     class="size-3.5"
                   />
                   <span>{{ row.git ? 'Off' : 'No git' }}</span>
@@ -77,7 +77,7 @@
             size="sm"
           >
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               :aria-label="`Actions for ${row.space.name}`"
               color="neutral"
               variant="ghost"
@@ -96,7 +96,7 @@
     >
       <div class="flex items-center gap-2">
         <UIcon
-          name="i-lucide-paw-print"
+          name="i-tabler-paw"
           class="size-4 shrink-0 text-muted"
         />
         <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
@@ -119,7 +119,7 @@
       </ul>
       <div class="type-supporting flex items-center gap-2 text-toned">
         <UIcon
-          name="i-lucide-calendar-clock"
+          name="i-tabler-calendar-clock"
           class="size-3.5 shrink-0 text-dimmed"
         />
         <span class="min-w-0 truncate">Next: Cid · Board sweep, tomorrow 09:00</span>
@@ -131,7 +131,7 @@
       >
         <div class="type-supporting flex items-center gap-2 text-toned">
           <UIcon
-            name="i-lucide-circle-slash"
+            name="i-tabler-ban"
             class="size-3.5 shrink-0 text-dimmed"
           />
           <span class="min-w-0 truncate"
@@ -206,21 +206,21 @@ const skipped = computed(() => rows.filter((r) => skipReason(r)))
 
 function menuItems(row: Row): DropdownMenuItem[][] {
   return [
-    [{ label: 'Go to space', icon: 'i-lucide-arrow-right' }],
+    [{ label: 'Go to space', icon: 'i-tabler-arrow-right' }],
     [
       {
         label: 'Suspend',
         description: 'Stops it and keeps its tile in the strip.',
-        icon: 'i-lucide-pause'
+        icon: 'i-tabler-player-pause'
       },
-      { label: 'Close', description: 'Stops it.', icon: 'i-lucide-power' }
+      { label: 'Close', description: 'Stops it.', icon: 'i-tabler-power' }
     ],
     // New: one switch for automatic runs. You can still send a Familiar here yourself.
     [
       {
         type: 'checkbox',
         label: 'Familiars work here',
-        icon: 'i-lucide-paw-print',
+        icon: 'i-tabler-paw',
         description: row.git
           ? 'Scheduled runs and Agent To Do cards.'
           : "Not a git repo: there's no worktree to work in.",
@@ -231,10 +231,10 @@ function menuItems(row: Row): DropdownMenuItem[][] {
       }
     ],
     [
-      { label: 'Pin', icon: 'i-lucide-pin' },
-      { label: 'Rename…', icon: 'i-lucide-pencil' }
+      { label: 'Pin', icon: 'i-tabler-pin' },
+      { label: 'Rename…', icon: 'i-tabler-pencil' }
     ],
-    [{ label: 'Reveal in Files', icon: 'i-lucide-folder-search' }]
+    [{ label: 'Reveal in Files', icon: 'i-tabler-folder-search' }]
   ]
 }
 

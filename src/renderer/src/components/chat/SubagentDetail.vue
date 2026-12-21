@@ -7,13 +7,13 @@
           class="chat-card-section-icon"
           aria-hidden="true"
         >
-          <UIcon name="i-lucide-message-square" />
+          <UIcon name="i-tabler-message" />
         </span>
         <span class="chat-card-section-text">Prompt</span>
         <IconButton
           v-if="prompt"
           :label="isCopied ? 'Copied!' : 'Copy prompt'"
-          :icon="isCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+          :icon="isCopied ? 'i-tabler-check' : 'i-tabler-copy'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -54,7 +54,7 @@
           class="chat-card-section-icon"
           aria-hidden="true"
         >
-          <UIcon name="i-lucide-activity" />
+          <UIcon name="i-tabler-activity" />
         </span>
         <span class="chat-card-section-text">Activity</span>
       </div>
@@ -93,7 +93,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon name="i-lucide-check-circle" />
+            <UIcon name="i-tabler-circle-check" />
           </span>
           <span class="chat-card-section-text">Result</span>
         </div>

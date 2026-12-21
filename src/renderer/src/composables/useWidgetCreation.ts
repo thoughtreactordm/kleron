@@ -46,7 +46,7 @@ export function useWidgetCreation(): {
     const panelId = useLayoutStore().openWidgetPanel(result.widgetId, { beside })
     const edit = {
       label: 'Edit source',
-      icon: 'i-lucide-file-code',
+      icon: 'i-tabler-file-code',
       onClick: () => void useEditorPanel().openFile(result.editPath)
     }
     toast.add({
@@ -57,7 +57,7 @@ export function useWidgetCreation(): {
           : 'After you edit its files, reload the widget to see the change.',
         ...result.warnings
       ].join(' '),
-      icon: 'i-lucide-puzzle',
+      icon: 'i-tabler-puzzle',
       color: result.warnings.length ? 'warning' : 'success',
       actions: [edit]
     })

@@ -16,7 +16,7 @@
 
   <div
     v-if="tasks.length"
-    class="mb-2 rounded-lg border border-default bg-elevated/40"
+    class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
     <div class="flex items-center gap-1 pr-2">
       <button
@@ -25,7 +25,7 @@
         @click="collapsed = !collapsed"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-4 shrink-0 animate-spin text-primary"
         />
         <span class="type-item-title text-highlighted">{{ headline }}</span>
@@ -35,7 +35,7 @@
           >the agent will continue automatically</span
         >
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="ml-auto size-4 shrink-0 text-muted transition-transform"
           :class="collapsed ? '-rotate-90' : ''"
         />
@@ -47,7 +47,7 @@
         size="xs"
         color="neutral"
         variant="ghost"
-        icon="i-lucide-square"
+        icon="i-tabler-square"
         label="Stop"
         @click="emit('stop')"
       />
@@ -102,14 +102,14 @@
               :color="task.status === 'queued' ? 'neutral' : 'primary'"
               variant="subtle"
               size="xs"
-              :leading-icon="task.status === 'queued' ? 'i-lucide-clock' : 'i-lucide-loader-circle'"
+              :leading-icon="task.status === 'queued' ? 'i-tabler-clock' : 'i-tabler-loader-2'"
               :ui="task.status === 'queued' ? undefined : { leadingIcon: 'animate-spin' }"
             />
             <UIcon
               :name="
                 drawer.isActive(task.id)
-                  ? 'i-lucide-panel-bottom-close'
-                  : 'i-lucide-panel-bottom-open'
+                  ? 'i-tabler-layout-bottombar-collapse'
+                  : 'i-tabler-layout-bottombar-expand'
               "
               class="size-3.5 shrink-0"
               :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"

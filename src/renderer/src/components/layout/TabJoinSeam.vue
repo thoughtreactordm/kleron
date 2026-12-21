@@ -10,13 +10,18 @@
       aria-hidden="true"
       class="pointer-events-none absolute border-default bg-[var(--kleron-tab-surface,var(--ui-bg))]"
       :class="bridgeClass"
+      :data-fx-join-rim="hasTopRim ? 'top' : undefined"
       :style="bridgeStyle"
     />
     <!-- Erases the sheet's ring where it meets the open trigger, so the two
-         read as one tab-and-sheet shape. -->
+         read as one tab-and-sheet shape. `fx-join` keeps a joined sheet solid
+         under the Glass polish (theme/polish.css): the seam and flares are. -->
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute bg-[var(--kleron-tab-surface,var(--ui-bg))]"
+      class="fx-join pointer-events-none absolute bg-[var(--kleron-tab-surface,var(--ui-bg))]"
+      :data-fx-join-side="join.side"
+      :data-fx-join-start="joinsAtStart(join) ? 'true' : 'false'"
+      :data-fx-join-rim="hasTopRim ? 'top' : undefined"
       :style="seamStyle"
     />
     <!-- The panel tabs' concave flare (PanelHost §9.4) on the trigger's
@@ -60,6 +65,12 @@ const hairlineOf = (j: TabJoin): number => j.hairline ?? 1
 const hasBridge = computed(() => {
   const j = props.join
   return !!j && j.reach >= hairlineOf(j) * 0.5
+})
+
+/** Flush-top side joins share one straight top edge across trigger, bridge, seam and sheet. */
+const hasTopRim = computed(() => {
+  const j = props.join
+  return !!j && (j.side === 'left' || j.side === 'right') && joinsAtStart(j)
 })
 
 const bridgeClass = computed(

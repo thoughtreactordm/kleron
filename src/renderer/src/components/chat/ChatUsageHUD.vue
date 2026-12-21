@@ -13,7 +13,7 @@
       class="flex items-center gap-1.5"
     >
       <UIcon
-        name="i-lucide-timer"
+        name="i-tabler-stopwatch"
         class="size-3 text-dimmed"
       />
       <span v-if="sessionLifetime">{{ sessionLifetime }}</span>
@@ -36,7 +36,7 @@
         class="hidden items-center gap-1.5 text-dimmed @2xl:flex"
       >
         <UIcon
-          name="i-lucide-coins"
+          name="i-tabler-coin"
           class="size-3"
         />
         <span>{{ tokenSummary }}</span>
@@ -69,21 +69,110 @@
         </div>
       </UTooltip>
 
-      <!-- Context window bar -->
-      <div
-        v-if="contextPct !== null"
-        class="flex items-center gap-1.5"
+      <!-- Context window bar and compaction count; details in the popover
+           (spec-chat-compaction CC3, §6.1) -->
+      <UPopover
+        v-if="contextPct !== null || compactionCount > 0"
+        v-model:open="contextOpen"
+        :ui="{ content: 'w-72' }"
       >
-        <span class="text-dimmed">Ctx.</span>
-        <UProgress
-          :model-value="contextPct"
-          :color="contextBarColor"
+        <UButton
+          color="neutral"
+          variant="ghost"
           size="xs"
-          class="hidden w-12 @md:flex @3xl:w-20"
-          :ui="{ base: 'h-1.5' }"
-        />
-        <span :class="contextTextColor">{{ contextPct }}%</span>
-      </div>
+          :aria-label="contextButtonLabel"
+          :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+        >
+          <template v-if="contextPct !== null">
+            <span class="text-dimmed">Ctx.</span>
+            <UProgress
+              :model-value="contextPct"
+              :color="contextBarColor"
+              size="xs"
+              class="hidden w-12 @md:flex @3xl:w-20"
+              :ui="{ base: 'h-1.5' }"
+            />
+            <span :class="contextTextColor">{{ contextPct }}%</span>
+          </template>
+          <UBadge
+            v-if="compactionCount > 0"
+            :label="`${compactionCount}×`"
+            :color="driftReached ? 'warning' : 'neutral'"
+            variant="subtle"
+            size="xs"
+            class="font-mono"
+          />
+          <UIcon
+            v-if="compaction?.isCompacting"
+            name="i-tabler-loader-2"
+            class="size-3 animate-spin text-dimmed"
+          />
+        </UButton>
+
+        <template #content>
+          <div class="space-y-1.5 p-3 font-sans text-xs">
+            <div class="pb-1 font-medium">Context</div>
+            <div
+              v-for="row in contextRows"
+              :key="row.label"
+              class="flex items-center justify-between gap-3"
+            >
+              <span class="text-muted">{{ row.label }}</span>
+              <span class="font-mono">{{ row.value }}</span>
+            </div>
+            <UAlert
+              v-if="driftNudge"
+              color="warning"
+              variant="subtle"
+              icon="i-tabler-alert-triangle"
+              :title="driftNudge.title"
+              :description="driftNudge.description"
+              :ui="{ root: 'mt-2 p-2', title: 'text-xs', description: 'text-xs' }"
+            />
+            <form
+              v-if="conversationId"
+              class="flex items-center gap-1.5 pt-2"
+              @submit.prevent="compactNow"
+            >
+              <UInput
+                v-model="compactFocus"
+                size="xs"
+                placeholder="Focus (optional)"
+                aria-label="What the compacted summary should focus on"
+                :disabled="!!compactBlocked"
+                class="min-w-0 flex-1"
+              />
+              <UTooltip
+                :text="compactBlocked ?? 'Summarize older turns to free up context'"
+                :content="{ side: 'top' }"
+              >
+                <!-- A disabled button gets no pointer events: the span carries the tooltip. -->
+                <span class="inline-flex">
+                  <UButton
+                    type="submit"
+                    label="Compact now"
+                    icon="i-tabler-fold"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :disabled="!!compactBlocked"
+                  />
+                </span>
+              </UTooltip>
+            </form>
+            <UButton
+              v-if="conversationId && wikiAvailable()"
+              label="Distill to Wiki"
+              icon="i-tabler-book-upload"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              block
+              @click="distillNow"
+            />
+          </div>
+        </template>
+      </UPopover>
 
       <!-- Provider plan usage: one session bar inline, sized like Ctx. Weekly,
            per-model and credit details are in the popover. -->
@@ -115,7 +204,7 @@
               >
               <UIcon
                 v-if="hiddenAlert"
-                name="i-lucide-triangle-alert"
+                name="i-tabler-alert-triangle"
                 class="size-3"
                 :class="hiddenAlert.class"
               />
@@ -125,7 +214,7 @@
               class="flex items-center gap-1 text-warning"
             >
               <UIcon
-                name="i-lucide-log-in"
+                name="i-tabler-login"
                 class="size-3"
               />
               {{ usageNotice }}
@@ -168,7 +257,7 @@
       >
         <div class="flex items-center gap-1 text-warning">
           <UIcon
-            name="i-lucide-triangle-alert"
+            name="i-tabler-alert-triangle"
             class="size-3"
           />
           <span class="hidden @2xl:inline">cache miss: tools changed</span>
@@ -181,7 +270,7 @@
         class="hidden items-center gap-1.5 text-dimmed @5xl:flex"
       >
         <UIcon
-          name="i-lucide-history"
+          name="i-tabler-history"
           class="size-3"
         />
         <span>context reconstruction: {{ replaySummary }}</span>
@@ -194,7 +283,7 @@
       >
         <IconButton
           label="Session details"
-          icon="i-lucide-info"
+          icon="i-tabler-info-circle"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -228,7 +317,12 @@ import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGr
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
+import { useChatDistill } from '@renderer/composables/useChatDistill'
+import { notifyError } from '@renderer/utils/notifyError'
 import { usageTextClass } from '@renderer/utils/usageText'
+import { compactionTokenSpan } from '@renderer/utils/compaction'
+import { timeAgo } from '@renderer/utils/timeAgo'
 import ProviderUsageDetails from './ProviderUsageDetails.vue'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { swallowTransient } from '@shared/errorStrategy'
@@ -359,6 +453,115 @@ const contextTextColor = computed(() => {
   if (pct < 50) return 'text-success'
   if (pct < 75) return 'text-warning'
   return 'text-error'
+})
+
+// ── Compaction (spec-chat-compaction CC3) ──────────────────────────────────
+
+const compaction = computed(() => usageStore.compactionFor(conversationId.value))
+const compactionCount = computed(() => compaction.value?.count ?? 0)
+
+/** Compactions after which the HUD nudges toward a fresh chat. */
+const driftWarningCount = computed(
+  () => (settingsStore.get('chat.compaction.driftWarningCount') as number) || 3
+)
+const driftReached = computed(() => compactionCount.value >= driftWarningCount.value)
+
+/** Context fill at which the popover warns that a compaction is close. */
+const CONTEXT_NUDGE_PCT = 80
+
+const driftNudge = computed<{ title: string; description: string } | null>(() => {
+  if (driftReached.value) {
+    return {
+      title: `Compacted ${compactionCount.value} times`,
+      description:
+        'Each compaction drops some detail, so answers can drift. A fresh chat with a short brief starts clean.'
+    }
+  }
+  if ((contextPct.value ?? 0) >= CONTEXT_NUDGE_PCT) {
+    return {
+      title: `Context ${contextPct.value}% full`,
+      description:
+        'The agent will compact it soon. Finish the current step first, or start a fresh chat.'
+    }
+  }
+  return null
+})
+
+const contextRows = computed(() => {
+  const s = snapshot.value
+  const rows: { label: string; value: string }[] = []
+  if (s?.contextUsedTokens && s.contextLimit) {
+    rows.push({
+      label: 'Used',
+      value: `${formatTokens(s.contextUsedTokens)} / ${formatTokens(s.contextLimit)} (${contextPct.value}%)`
+    })
+  } else if (contextPct.value !== null) {
+    rows.push({ label: 'Used', value: `${contextPct.value}%` })
+  }
+  const c = compaction.value
+  if (c?.isCompacting) rows.push({ label: 'Now', value: 'compacting…' })
+  rows.push({ label: 'Compactions', value: String(compactionCount.value) })
+  if (c?.lastCompactedAt) {
+    const trigger = c.lastTrigger ? ` · ${c.lastTrigger}` : ''
+    rows.push({
+      label: 'Last compacted',
+      value: `${timeAgo(c.lastCompactedAt, now.value)}${trigger}`
+    })
+  }
+  const span = compactionTokenSpan(c?.lastPreTokens, c?.lastPostTokens)
+  if (span) rows.push({ label: 'Last shrank', value: span })
+  return rows
+})
+
+// ── Manual compaction (spec-chat-compaction CC4, §6.1) ─────────────────────
+
+const { compactConversation } = useChatSend()
+const contextOpen = ref(false)
+const compactFocus = ref('')
+
+/** Why Compact now is disabled (its tooltip), or null when it can run. */
+const compactBlocked = computed<string | null>(() => {
+  const id = conversationId.value
+  if (!id) return 'Start the chat first.'
+  const unsupported = compactUnsupportedReason(chatStore.agentConfigFor(id))
+  if (unsupported) return unsupported
+  if (compaction.value?.isCompacting) return 'Compacting now…'
+  if (chatStore.isStreamingFor(id)) return 'Compact once this turn ends.'
+  return null
+})
+
+// ── Distill to Wiki (spec-chat-compaction CC8, §6.1) ───────────────────────
+
+const { wikiAvailable, distillToWiki } = useChatDistill()
+
+function distillNow(): void {
+  const id = conversationId.value
+  if (!id) return
+  contextOpen.value = false
+  distillToWiki({ conversationId: id }).catch((err) =>
+    notifyError({ title: "Couldn't distill to Wiki", error: err })
+  )
+}
+
+function compactNow(): void {
+  const id = conversationId.value
+  if (!id || compactBlocked.value) return
+  const focus = compactFocus.value
+  compactFocus.value = ''
+  contextOpen.value = false
+  compactConversation(id, focus).catch((err) =>
+    notifyError({ title: "Couldn't compact context", error: err })
+  )
+}
+
+const contextButtonLabel = computed(() => {
+  const parts = ['Context details']
+  if (contextPct.value !== null) parts.push(`${contextPct.value}% used`)
+  if (compactionCount.value > 0)
+    parts.push(
+      `compacted ${compactionCount.value} ${compactionCount.value === 1 ? 'time' : 'times'}`
+    )
+  return parts.join(', ')
 })
 
 const turnCount = computed(() => {
@@ -589,6 +792,7 @@ const infoButtonClass = computed<string | null>(() => {
 const hasContent = computed(
   () =>
     !!replaySummary.value ||
+    compactionCount.value > 0 ||
     !!sessionChip.value ||
     !!usageNotice.value ||
     (!!snapshot.value &&

@@ -59,7 +59,7 @@
       :text="newLabel"
     >
       <UButton
-        icon="i-lucide-file-plus"
+        icon="i-tabler-file-plus"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -102,7 +102,7 @@ const props = withDefaults(
     /** Tooltip for the trailing "new" button; the button is hidden when unset. */
     newLabel?: string
   }>(),
-  { defaultIcon: 'i-lucide-file-text', newLabel: undefined }
+  { defaultIcon: 'i-tabler-file-text', newLabel: undefined }
 )
 
 const emit = defineEmits<{

@@ -152,8 +152,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const TAB_ITEMS: TabsItem[] = [
-  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
-  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+  { label: 'Chat', value: 'chat', icon: 'i-tabler-message' },
+  { label: 'Library', value: 'library', icon: 'i-tabler-bookmark' }
 ]
 const activeTab = ref<'chat' | 'library'>('chat')
 watch(
@@ -202,7 +202,7 @@ const actions = computed((): FamiliarAction[] => [
   controls.settings.value,
   {
     label: 'Open thread in the Hub',
-    icon: 'i-lucide-maximize-2',
+    icon: 'i-tabler-arrows-maximize',
     run: async () => {
       emit('close')
       // openThread reports its own failures.

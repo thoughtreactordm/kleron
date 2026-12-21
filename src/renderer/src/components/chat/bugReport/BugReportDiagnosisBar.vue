@@ -4,7 +4,7 @@
   >
     <div class="flex min-w-0 items-center gap-2">
       <UIcon
-        name="i-lucide-bug"
+        name="i-tabler-bug"
         class="size-4 shrink-0 text-primary"
       />
       <span class="type-item-title text-highlighted">Bug Report</span>
@@ -28,7 +28,7 @@
         text="Inspect local Kleron repo or read-only GitHub/logs to diagnose root cause and draft an issue comment"
       >
         <UButton
-          icon="i-lucide-stethoscope"
+          icon="i-tabler-stethoscope"
           label="Diagnose Root Cause"
           size="xs"
           color="neutral"
@@ -43,7 +43,7 @@
         text="Explicit opt-in: prepare an isolated worktree or fork clone to implement a fix and draft a PR"
       >
         <UButton
-          icon="i-lucide-git-fork"
+          icon="i-tabler-git-fork"
           label="Fork & Attempt Fix"
           size="xs"
           color="primary"

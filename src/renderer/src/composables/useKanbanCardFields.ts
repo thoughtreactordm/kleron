@@ -79,11 +79,11 @@ export interface RepoFieldItem {
 }
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
-  none: { label: 'None', icon: 'i-lucide-minus', color: kanbanPriorityColor('none') },
-  low: { label: 'Low', icon: 'i-lucide-chevrons-down', color: kanbanPriorityColor('low') },
-  medium: { label: 'Medium', icon: 'i-lucide-equal', color: kanbanPriorityColor('medium') },
-  high: { label: 'High', icon: 'i-lucide-chevrons-up', color: kanbanPriorityColor('high') },
-  urgent: { label: 'Urgent', icon: 'i-lucide-flame', color: kanbanPriorityColor('urgent') }
+  none: { label: 'None', icon: 'i-tabler-minus', color: kanbanPriorityColor('none') },
+  low: { label: 'Low', icon: 'i-tabler-chevrons-down', color: kanbanPriorityColor('low') },
+  medium: { label: 'Medium', icon: 'i-tabler-equal', color: kanbanPriorityColor('medium') },
+  high: { label: 'High', icon: 'i-tabler-chevrons-up', color: kanbanPriorityColor('high') },
+  urgent: { label: 'Urgent', icon: 'i-tabler-flame', color: kanbanPriorityColor('urgent') }
 }
 
 export function priorityMeta(priority: string): { label: string; icon: string; color: string } {
@@ -248,7 +248,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
       else groups.set(key, [agent])
     }
     const items: AgentFieldItem[] = [
-      { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-lucide-sparkles' }
+      { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-tabler-sparkles' }
     ]
     for (const [brand, list] of groups) {
       items.push({ type: 'label', label: agentBrandLabel(brand) })
@@ -266,7 +266,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     return items
   })
 
-  const agentLeadingIcon = computed(() => selectedAgent.value?.icon ?? 'i-lucide-sparkles')
+  const agentLeadingIcon = computed(() => selectedAgent.value?.icon ?? 'i-tabler-sparkles')
 
   const effortItems = computed<EffortFieldItem[]>(() => [
     { label: 'Default', value: NO_EFFORT },

@@ -5,19 +5,19 @@
        in the peek (U1). -->
   <!-- data-peek-container: the rows' peeks hang off the box's edge. -->
   <section
-    class="flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
+    class="fx-card flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
     aria-label="Squad"
     data-peek-container
   >
     <div class="flex items-center gap-2">
       <UIcon
-        name="i-lucide-paw-print"
+        name="i-tabler-paw"
         class="size-4 shrink-0 text-muted"
       />
       <h2 class="flex-1 type-panel-title text-highlighted">Squad</h2>
       <UTooltip text="Your squad">
         <UButton
-          icon="i-lucide-settings"
+          icon="i-tabler-settings"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -27,7 +27,7 @@
       </UTooltip>
       <UTooltip text="Collapse">
         <UButton
-          icon="i-lucide-chevrons-right"
+          icon="i-tabler-chevrons-right"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -46,7 +46,7 @@
         Familiars notice work in their domain and do it while you're busy.
       </p>
       <UButton
-        icon="i-lucide-play"
+        icon="i-tabler-player-play"
         label="Activate Familiars"
         size="sm"
         color="primary"
@@ -93,7 +93,7 @@
         class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
       >
         <UIcon
-          name="i-lucide-circle-pause"
+          name="i-tabler-circle-pause"
           class="size-3.5 shrink-0 text-warning"
         />
         <span class="type-supporting min-w-0 flex-1 text-default">
@@ -117,14 +117,14 @@
       >
         <div class="flex items-center gap-2">
           <UIcon
-            name="i-lucide-pin"
+            name="i-tabler-pin"
             class="size-3.5 shrink-0 text-muted"
           />
           <span class="type-supporting min-w-0 flex-1 truncate text-default">
             {{ nameOf(brief.familiar) }}'s brief · {{ clock(brief.at) }}
           </span>
           <UIcon
-            :name="briefOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+            :name="briefOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
             class="size-3.5 shrink-0 text-dimmed"
           />
         </div>
@@ -170,7 +170,7 @@
         class="type-supporting flex items-center gap-2 text-toned"
       >
         <UIcon
-          name="i-lucide-calendar-clock"
+          name="i-tabler-calendar-clock"
           class="size-3.5 shrink-0 text-dimmed"
         />
         <span class="min-w-0 truncate">{{ next }}</span>
@@ -183,7 +183,7 @@
       >
         <div class="type-supporting flex items-center gap-2 text-toned">
           <UIcon
-            name="i-lucide-circle-slash"
+            name="i-tabler-ban"
             class="size-3.5 shrink-0 text-dimmed"
           />
           <span class="min-w-0 truncate">Skips {{ skipped.map((s) => s.name).join(', ') }}</span>
@@ -206,21 +206,24 @@
         />
       </div>
 
-      <div class="flex items-center gap-1.5 border-t border-default pt-2">
-        <UButton
-          :icon="paused ? 'i-lucide-play' : 'i-lucide-pause'"
-          :label="paused ? 'Resume squad' : 'Pause squad'"
-          size="xs"
-          :color="paused ? 'primary' : 'warning'"
-          variant="soft"
-          :loading="pausing"
-          @click="togglePause"
-        />
-        <span class="type-micro min-w-0 flex-1 truncate text-dimmed">{{
-          paused
-            ? 'Parked jobs pick up where they stopped'
-            : 'Running jobs park; nothing new starts'
-        }}</span>
+      <div class="flex flex-col gap-2">
+        <USeparator />
+        <div class="flex items-center gap-1.5">
+          <UButton
+            :icon="paused ? 'i-tabler-player-play' : 'i-tabler-player-pause'"
+            :label="paused ? 'Resume squad' : 'Pause squad'"
+            size="xs"
+            :color="paused ? 'primary' : 'warning'"
+            variant="soft"
+            :loading="pausing"
+            @click="togglePause"
+          />
+          <span class="type-micro min-w-0 flex-1 truncate text-dimmed">{{
+            paused
+              ? 'Parked jobs pick up where they stopped'
+              : 'Running jobs park; nothing new starts'
+          }}</span>
+        </div>
       </div>
     </template>
   </section>
@@ -305,7 +308,7 @@ const banner = computed(
     if (!s) return null
     if (s.paused) {
       return {
-        icon: 'i-lucide-pause',
+        icon: 'i-tabler-player-pause',
         text: `Paused since ${clock(s.paused.since)}`,
         warning: true,
         parked: true
@@ -314,7 +317,7 @@ const banner = computed(
     if (s.allowance.holding) {
       const day = new Date(s.allowance.resetsAt).toLocaleDateString(undefined, { weekday: 'long' })
       return {
-        icon: 'i-lucide-wallet',
+        icon: 'i-tabler-wallet',
         text: `Allowance spent · ${plural(s.allowance.holding, 'job')} waiting · resets ${day}`,
         warning: true,
         raise: true
@@ -325,7 +328,7 @@ const banner = computed(
       const who = q.waiting.map(nameOf).join(' and ')
       const resets = q.resetsAt ? ` (resets ${describeSlot(q.resetsAt)})` : ''
       return {
-        icon: 'i-lucide-hourglass',
+        icon: 'i-tabler-hourglass',
         text: `${who} waiting for the ${brandName(q.brand)} ${q.label}${resets}`,
         warning: false
       }

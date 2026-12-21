@@ -29,7 +29,7 @@
         <UButton
           v-if="status.action"
           :label="status.action"
-          icon="i-lucide-log-in"
+          icon="i-tabler-login"
           size="xs"
           color="warning"
           variant="subtle"
@@ -39,7 +39,7 @@
         <span class="text-sm whitespace-nowrap">{{ status.text }}</span>
         <UTooltip text="Re-check">
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -98,12 +98,7 @@
         :label="label('chat.claudeSessionIdleTimeoutMinutes')"
         :description="desc('chat.claudeSessionIdleTimeoutMinutes')"
       >
-        <UInputNumber
-          v-model="claudeIdleMinutes"
-          :min="1"
-          :max="480"
-          class="w-32"
-        />
+        <SettingControl setting-key="chat.claudeSessionIdleTimeoutMinutes" />
       </UFormField>
       <UFormField
         :id="settingRowId('agents.mcp.strictClaudeConfig')"
@@ -154,7 +149,7 @@
           }}</code>
           <UTooltip text="Copy">
             <UButton
-              icon="i-lucide-copy"
+              icon="i-tabler-copy"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -174,11 +169,9 @@
         :label="label('antigravity.apiAuth')"
         :description="API_AUTH_REACH[antigravityApiAuth]"
       >
-        <USelect
-          v-model="antigravityApiAuth"
+        <SettingControl
+          setting-key="antigravity.apiAuth"
           :items="ANTIGRAVITY_API_AUTH_ITEMS"
-          value-key="value"
-          class="w-56"
         />
       </UFormField>
       <UFormField
@@ -201,7 +194,7 @@
         v-if="antigravityApiAuth === 'google'"
         color="info"
         variant="subtle"
-        icon="i-lucide-info"
+        icon="i-tabler-info-circle"
         title="Chat and delegates — Familiars need a key or Vertex"
         description="Google's Antigravity terms allow running the unmodified agy CLI via ACP for interactive chat and subagent delegates, while Kleron still restricts unattended Familiars to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
         class="my-2"
@@ -213,10 +206,10 @@
         :label="label('antigravity.turnTimeoutMs')"
         :description="desc('antigravity.turnTimeoutMs')"
       >
-        <UInputNumber
-          v-model="antigravityTurnTimeoutSec"
-          v-bind="TURN_TIMEOUT_SECONDS"
-          class="w-32"
+        <SettingControl
+          setting-key="antigravity.turnTimeoutMs"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -231,12 +224,9 @@
         :label="label('antigravity.taskLogMaxMb')"
         :description="desc('antigravity.taskLogMaxMb')"
       >
-        <UInputNumber
-          v-model="antigravityTaskLogMaxMb"
-          :min="0"
-          :max="500"
-          :step="5"
-          class="w-32"
+        <SettingControl
+          setting-key="antigravity.taskLogMaxMb"
+          :format-value="formatTaskLogLimit"
         />
       </UFormField>
     </template>
@@ -249,10 +239,10 @@
         :label="label('kiro.turnTimeoutMs')"
         :description="desc('kiro.turnTimeoutMs')"
       >
-        <UInputNumber
-          v-model="kiroTurnTimeoutSec"
-          v-bind="TURN_TIMEOUT_SECONDS"
-          class="w-32"
+        <SettingControl
+          setting-key="kiro.turnTimeoutMs"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -260,12 +250,7 @@
         :label="label('kiro.idleTimeoutMinutes')"
         :description="desc('kiro.idleTimeoutMinutes')"
       >
-        <UInputNumber
-          v-model="kiroIdleMinutes"
-          :min="1"
-          :max="480"
-          class="w-32"
-        />
+        <SettingControl setting-key="kiro.idleTimeoutMinutes" />
       </UFormField>
     </template>
 
@@ -277,10 +262,10 @@
         :label="label('muse.turnTimeoutMs')"
         :description="desc('muse.turnTimeoutMs')"
       >
-        <UInputNumber
-          v-model="museTurnTimeoutSec"
-          v-bind="TURN_TIMEOUT_SECONDS"
-          class="w-32"
+        <SettingControl
+          setting-key="muse.turnTimeoutMs"
+          :display-scale="0.001"
+          unit="s"
         />
       </UFormField>
       <UFormField
@@ -295,12 +280,7 @@
         :label="label('muse.idleTimeoutMinutes')"
         :description="desc('muse.idleTimeoutMinutes')"
       >
-        <UInputNumber
-          v-model="museIdleMinutes"
-          :min="1"
-          :max="480"
-          class="w-32"
-        />
+        <SettingControl setting-key="muse.idleTimeoutMinutes" />
       </UFormField>
     </template>
 
@@ -405,12 +385,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, type WritableComputedRef } from 'vue'
+import { computed, ref } from 'vue'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { SettingsSchema } from '@shared/settings/types'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { PROVIDER_SIGN_IN } from '@shared/providerUsage'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import {
   settingDescription,
@@ -427,13 +406,13 @@ import { openExternal } from '@renderer/utils/openExternal'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { isWindows } from '@shared/platform'
 import SecretInput from './SecretInput.vue'
+import SettingControl from './SettingControl.vue'
 import StatusDot from './StatusDot.vue'
 
 const props = defineProps<{ brand: AgentBrand }>()
 
 const label = settingLabel
 const desc = settingDescription
-const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
 const { signIn, recheck } = useProviderAccounts()
 const { statusFor } = useProviderStatus()
@@ -443,20 +422,8 @@ const toast = useToast()
 const def = computed(() => providerBrandDef(props.brand))
 const status = computed(() => statusFor(props.brand))
 
-type MsKey = 'antigravity.turnTimeoutMs' | 'kiro.turnTimeoutMs' | 'muse.turnTimeoutMs'
-
-/** PR11: turn timeouts are stored in ms but shown and edited in seconds. */
-const TURN_TIMEOUT_SECONDS = { min: 30, max: 600, step: 10 } as const
-
-function secondsOf(key: MsKey): WritableComputedRef<number> {
-  return computed({
-    get: () => Math.round(settingsStore.get(key) / 1000),
-    set: (s) => {
-      // A cleared field emits null; keep the stored value rather than writing NaN.
-      if (typeof s !== 'number' || !Number.isFinite(s)) return
-      void settingsStore.set(key, s * 1000)
-    }
-  })
+function formatTaskLogLimit(mb: number): string {
+  return mb === 0 ? 'Off' : `${mb} MB`
 }
 
 /** How each brand signs in, under its Account row. */
@@ -542,7 +509,6 @@ async function check(): Promise<void> {
 const readLoginClaude = settingModel('usage.readLogin.claude')
 const claudeStreamInput = settingModel('chat.claudeStreamInput')
 const claudeStreamReplies = settingModel('chat.claudeStreamReplies')
-const claudeIdleMinutes = settingModel('chat.claudeSessionIdleTimeoutMinutes')
 const strictClaudeConfig = settingModel('agents.mcp.strictClaudeConfig')
 
 // ── Codex ───────────────────────────────────────────────────────────────────
@@ -555,15 +521,13 @@ const codexSandbox = settingModel('chat.codexSandbox')
 
 const antigravityEnabled = settingModel('antigravity.enabled')
 const readLoginAntigravity = settingModel('usage.readLogin.antigravity')
-const antigravityTurnTimeoutSec = secondsOf('antigravity.turnTimeoutMs')
 const antigravitySuspendTimeoutDuringTools = settingModel('antigravity.suspendTimeoutDuringTools')
-const antigravityTaskLogMaxMb = settingModel('antigravity.taskLogMaxMb')
 const antigravityApiAuth = settingModel('antigravity.apiAuth')
 
 const ANTIGRAVITY_API_AUTH_ITEMS = [
   { label: 'Google account', value: 'google', icon: 'simple-icons:google' },
-  { label: 'Gemini API key', value: 'api-key', icon: 'i-lucide-key-round' },
-  { label: 'Vertex', value: 'vertex', icon: 'i-lucide-cloud' }
+  { label: 'Gemini API key', value: 'api-key', icon: 'i-tabler-key' },
+  { label: 'Vertex', value: 'vertex', icon: 'i-tabler-cloud' }
 ]
 
 /** What each sign-in method can reach (spec-settings-providers, `antigravity.apiAuth`). */
@@ -575,16 +539,9 @@ const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
     'Vertex AI with your gcloud application-default credentials. Runs chat, Familiars and delegates.'
 }
 
-// ── Kiro ────────────────────────────────────────────────────────────────────
-
-const kiroTurnTimeoutSec = secondsOf('kiro.turnTimeoutMs')
-const kiroIdleMinutes = settingModel('kiro.idleTimeoutMinutes')
-
 // ── Muse ────────────────────────────────────────────────────────────────────
 
-const museTurnTimeoutSec = secondsOf('muse.turnTimeoutMs')
 const museSuspendDuringTools = settingModel('muse.suspendTimeoutDuringTools')
-const museIdleMinutes = settingModel('muse.idleTimeoutMinutes')
 
 // ── Cursor ──────────────────────────────────────────────────────────────────
 
@@ -599,7 +556,7 @@ const cursorMissing = computed(
 
 async function copyCursorInstall(): Promise<void> {
   if (await copyToClipboard(CURSOR_INSTALL)) {
-    toast.add({ title: 'Install command copied', icon: 'i-lucide-check', color: 'neutral' })
+    toast.add({ title: 'Install command copied', icon: 'i-tabler-check', color: 'neutral' })
   } else {
     notifyError({ title: "Couldn't copy the install command", description: CURSOR_INSTALL })
   }

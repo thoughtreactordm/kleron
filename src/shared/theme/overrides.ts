@@ -38,11 +38,11 @@ const MAX_VALUE_LENGTH = 512
  */
 const UNSAFE = /[;{}]|<\/|\/\*|\*\//
 
-function isSafeValue(value: string): boolean {
+export function isSafeValue(value: string): boolean {
   return value.length > 0 && value.length <= MAX_VALUE_LENGTH && !UNSAFE.test(value)
 }
 
-function readRampSpec(raw: Record<string, unknown>): RampSpec | null {
+export function readRampSpec(raw: Record<string, unknown>): RampSpec | null {
   switch (raw.mode) {
     case 'palette':
       return typeof raw.palette === 'string' && isTailwindPalette(raw.palette)

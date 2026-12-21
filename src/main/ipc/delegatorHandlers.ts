@@ -11,6 +11,9 @@ import {
 import { DELEGATE_BRAND_OF_AGENT, TIERS, type TierLadder } from '../../shared/delegate/route'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
 import { settingsService } from '../services/SettingsService'
+import { distillChatToWiki } from '../services/chatDistill'
+import { chatDbRouter } from '../services/chatDbRouting'
+import type { ChatDistillInput } from '../../shared/chatDistill'
 import { handleIpc } from './typedIpc'
 
 const TITLE_OWNER = `${DETACHED_TASK_OWNER_PREFIX}chat-title`
@@ -61,4 +64,9 @@ export function registerDelegatorHandlers(): void {
   handleIpc('chat:titleFromModel', (_event, input: { brand: string; text: string }) =>
     titleFromModel(String(input?.brand ?? ''), String(input?.text ?? ''))
   )
+  // Distill to Wiki (spec-chat-compaction CC8): a draft only; the renderer saves it.
+  handleIpc('chat:distillToWiki', (_event, input: ChatDistillInput) => {
+    const projectKey = chatDbRouter.projectFor(input.conversationId) ?? chatDbRouter.visibleKey()
+    return distillChatToWiki(projectKey, input)
+  })
 }

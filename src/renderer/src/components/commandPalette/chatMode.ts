@@ -157,7 +157,7 @@ export function useChatMode(ctx: PaletteContext, active: Ref<boolean>): ChatMode
                 {
                   id: `brand-${brand}-unavailable`,
                   label: `${brandLabel} · not installed`,
-                  icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
+                  icon: brandAgents[0]?.icon ?? 'i-tabler-robot',
                   disabled: true,
                   suffix: capStore.hintFor(cap),
                   onSelect: () => {}
@@ -166,7 +166,7 @@ export function useChatMode(ctx: PaletteContext, active: Ref<boolean>): ChatMode
             : brandAgents.map((agent) => ({
                 id: agent.id,
                 label: agent.label,
-                icon: agent.icon ?? 'i-lucide-bot',
+                icon: agent.icon ?? 'i-tabler-robot',
                 suffix: agent.brand ? agentBrandLabel(agent.brand) : undefined,
                 onSelect: () => chip(agent)
               }))
@@ -188,7 +188,7 @@ export function useChatMode(ctx: PaletteContext, active: Ref<boolean>): ChatMode
         items: recentPrompts.map((prompt) => ({
           id: `recent-chat-${prompt}`,
           label: prompt,
-          icon: 'i-lucide-message-square',
+          icon: 'i-tabler-message',
           onSelect: () => void run(prompt)
         }))
       }

@@ -44,7 +44,7 @@
     size="sm"
   >
     <UButton
-      icon="i-lucide-ellipsis"
+      icon="i-tabler-dots"
       :aria-label="`Actions for ${row.entry.name}`"
       color="neutral"
       variant="ghost"

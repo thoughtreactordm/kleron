@@ -195,7 +195,7 @@ export const MOCK_FAMILIARS: readonly MockFamiliar[] = [
 ]
 
 export const DOCKVIEW_EDGE_TABS = [
-  { id: 'explorer', label: 'Explorer', icon: 'i-lucide-folder-tree', active: true },
-  { id: 'agents', label: 'Agents', icon: 'i-lucide-bot', active: false },
-  { id: 'git', label: 'Git', icon: 'i-lucide-git-branch', active: false }
+  { id: 'explorer', label: 'Explorer', icon: 'i-tabler-binary-tree', active: true },
+  { id: 'agents', label: 'Agents', icon: 'i-tabler-robot', active: false },
+  { id: 'git', label: 'Git', icon: 'i-tabler-git-branch', active: false }
 ] as const

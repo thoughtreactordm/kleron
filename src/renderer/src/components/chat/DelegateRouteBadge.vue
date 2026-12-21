@@ -13,8 +13,8 @@
       <UBadge
         :label="route.tier"
         :color="TIER_COLOR[route.tier]"
-        :leading-icon="route.source === 'heuristic' ? 'i-lucide-zap-off' : undefined"
-        :trailing-icon="escalated ? 'i-lucide-arrow-up' : undefined"
+        :leading-icon="route.source === 'heuristic' ? 'i-tabler-bolt-off' : undefined"
+        :trailing-icon="escalated ? 'i-tabler-arrow-up' : undefined"
         size="xs"
         variant="subtle"
         class="cursor-pointer"
@@ -96,7 +96,7 @@
               >
                 <span class="flex items-center gap-1.5 min-w-0">
                   <UIcon
-                    :name="hop.error ? 'i-lucide-circle-x' : 'i-lucide-circle-check'"
+                    :name="hop.error ? 'i-tabler-circle-x' : 'i-tabler-circle-check'"
                     class="size-3.5 shrink-0"
                     :class="hop.error ? 'text-error' : 'text-success'"
                   />

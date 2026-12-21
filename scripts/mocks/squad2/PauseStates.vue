@@ -19,7 +19,7 @@
               text="Squad paused · click to resume"
             >
               <UButton
-                icon="i-lucide-pause"
+                icon="i-tabler-player-pause"
                 size="xs"
                 color="warning"
                 variant="soft"
@@ -159,7 +159,7 @@ const cases = [
       statusColor: 'warning',
       banner: {
         tone: 'warning',
-        icon: 'i-lucide-pause',
+        icon: 'i-tabler-player-pause',
         text: 'Squad paused by you, 10:42. WS9-4 is parked.',
         action: 'Resume'
       },
@@ -169,7 +169,7 @@ const cases = [
     box: {
       banner: 'Paused since 10:42 · 1 job parked',
       tone: 'warning',
-      icon: 'i-lucide-pause',
+      icon: 'i-tabler-player-pause',
       action: 'Resume squad',
       meter: { label: 'Allowance this week', value: '$6.20 of $20', pct: 31 }
     }
@@ -188,7 +188,7 @@ const cases = [
       statusColor: 'neutral',
       banner: {
         tone: 'neutral',
-        icon: 'i-lucide-hourglass',
+        icon: 'i-tabler-hourglass',
         text: 'Claude window at 82%. Resumes when it resets at 14:10.'
       },
       nextUp: ['WS9-7 · Folder tabs: overflow menu'],
@@ -197,7 +197,7 @@ const cases = [
     box: {
       banner: 'Vivi waiting for the Claude window (resets 14:10)',
       tone: 'neutral',
-      icon: 'i-lucide-hourglass',
+      icon: 'i-tabler-hourglass',
       action: 'Details',
       meter: { label: 'Claude 5-hour window', value: '82% · stops at 80%', pct: 82 }
     }
@@ -216,7 +216,7 @@ const cases = [
       statusColor: 'neutral',
       banner: {
         tone: 'warning',
-        icon: 'i-lucide-wallet',
+        icon: 'i-tabler-wallet',
         text: 'This week’s allowance is spent ($20 of $20).',
         action: 'Raise'
       },
@@ -227,7 +227,7 @@ const cases = [
     box: {
       banner: 'Allowance spent · resets Monday',
       tone: 'warning',
-      icon: 'i-lucide-wallet',
+      icon: 'i-tabler-wallet',
       action: 'Raise',
       meter: { label: 'Allowance this week', value: '$20.00 of $20', pct: 100 }
     },

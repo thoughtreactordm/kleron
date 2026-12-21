@@ -74,6 +74,8 @@ export interface KleronToolGateInput {
   squadHubJob?: boolean
   /** The session's project has a `.kleron/checks.json` (WS43-11): it gets `kleron_run_checks`. */
   checksFile?: boolean
+  /** The calling conversation has a Chat Group, a parent or a spin-off to read (WS65-1): exposes `kleron_chat_peek`. */
+  chatPeekable?: boolean
 }
 
 export function safeBool(
@@ -106,6 +108,8 @@ export function kleronToolGateInput(opts: {
   conversationId?: string
   /** The PM root the session's tools act on (`toolRoot`): its checks.json gates kleron_run_checks. */
   root?: string | null
+  /** Whether the calling conversation has a Chat Group, a parent or a spin-off to read (WS65-1). */
+  chatPeekable?: boolean
 }): KleronToolGateInput {
   const { cwd, conversationId, root, ...rest } = opts
   const squadHubJob = !!squadHubJobOf(conversationId)
@@ -144,12 +148,14 @@ export function modeSelected(): boolean {
 }
 
 /**
- * The only tools an agent sees before a mode is picked (spec D6): enough to
- * recommend and apply one. `kleron_change_settings` restricts itself to
- * `experience.mode` meanwhile.
+ * The only tools an agent sees before a mode is picked (spec D6 + WS64-4):
+ * enough to inspect settings, explain Kleron's features/modes, and apply a mode.
+ * `kleron_change_settings` restricts itself to `experience.mode` meanwhile.
  */
 export const PRE_MODE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'kleron_get_settings',
   'kleron_change_settings',
+  'kleron_help',
   'kleron_workspace_info'
 ])
 
@@ -230,3 +236,5 @@ export const gateChecks = (g: KleronToolGateInput): boolean => !!g.checksFile &&
 /** The widget dev loop tools (WS3-21): only while the user has widget dev mode on. */
 export const gateWidgetDev = (g: KleronToolGateInput): boolean => !!g.widgetDevMode
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
+/** `kleron_chat_peek` (WS65-1): exposed only when the active chat has a Chat Group, a parent or a spin-off. */
+export const gateChatPeek = (g: KleronToolGateInput): boolean => !!g.chatPeekable

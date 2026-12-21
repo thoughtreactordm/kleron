@@ -5,7 +5,7 @@
       class="type-supporting flex items-center gap-1.5 px-1 text-dimmed"
     >
       <UIcon
-        name="i-lucide-monitor-off"
+        name="i-tabler-device-desktop-off"
         class="size-3.5 shrink-0"
       />
       {{ spec.note ?? 'No live preview is running.' }}
@@ -16,7 +16,7 @@
         <UBadge
           v-if="spec.errors"
           :label="`${spec.errors} ${spec.errors === 1 ? 'error' : 'errors'}`"
-          icon="i-lucide-circle-x"
+          icon="i-tabler-circle-x"
           color="error"
           variant="subtle"
           size="sm"
@@ -24,7 +24,7 @@
         <UBadge
           v-if="spec.warnings"
           :label="`${spec.warnings} ${spec.warnings === 1 ? 'warning' : 'warnings'}`"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           color="warning"
           variant="subtle"
           size="sm"
@@ -98,16 +98,26 @@ const PREVIEW_ROWS = 5
 
 /** Icon, icon colour, text colour and row tint per level. */
 const LEVELS: Record<ConsoleLevel, { icon: string; tone: string; text: string; row: string }> = {
-  error: { icon: 'i-lucide-circle-x', tone: 'text-error', text: 'text-error', row: 'bg-error/8' },
+  error: {
+    icon: 'i-tabler-circle-x',
+    tone: 'text-error',
+    text: 'text-error',
+    row: 'bg-error/8'
+  },
   warn: {
-    icon: 'i-lucide-triangle-alert',
+    icon: 'i-tabler-alert-triangle',
     tone: 'text-warning',
     text: 'text-warning',
     row: 'bg-warning/8'
   },
-  info: { icon: 'i-lucide-info', tone: 'text-info', text: 'text-default', row: '' },
-  log: { icon: 'i-lucide-chevron-right', tone: 'text-dimmed', text: 'text-default', row: '' },
-  debug: { icon: 'i-lucide-bug', tone: 'text-dimmed', text: 'text-muted', row: '' }
+  info: { icon: 'i-tabler-info-circle', tone: 'text-info', text: 'text-default', row: '' },
+  log: {
+    icon: 'i-tabler-chevron-right',
+    tone: 'text-dimmed',
+    text: 'text-default',
+    row: ''
+  },
+  debug: { icon: 'i-tabler-bug', tone: 'text-dimmed', text: 'text-muted', row: '' }
 }
 
 const expanded = ref(false)

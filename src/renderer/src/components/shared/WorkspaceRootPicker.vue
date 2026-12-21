@@ -8,10 +8,10 @@
     <slot :open="open">
       <UTooltip :text="tooltip">
         <UButton
-          icon="i-lucide-folder-git-2"
+          icon="i-tabler-folder-root"
           :label="iconOnly ? undefined : label"
           :aria-label="iconOnly ? 'Working directory' : undefined"
-          :trailing-icon="iconOnly ? undefined : 'i-lucide-chevron-down'"
+          :trailing-icon="iconOnly ? undefined : 'i-tabler-chevron-down'"
           :variant="variant"
           color="neutral"
           size="xs"
@@ -56,7 +56,7 @@
             />
             <UIcon
               v-if="item.selected"
-              name="i-lucide-check"
+              name="i-tabler-check"
               class="size-3.5 text-primary shrink-0"
             />
           </div>
@@ -142,7 +142,7 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     return {
       label: r.name,
       description: shortenPath(r.path),
-      icon: isWorktree ? 'i-lucide-git-branch' : 'i-lucide-folder',
+      icon: isWorktree ? 'i-tabler-git-branch' : 'i-tabler-folder',
       path: r.path,
       selected: props.selectedPath === r.path,
       badge,

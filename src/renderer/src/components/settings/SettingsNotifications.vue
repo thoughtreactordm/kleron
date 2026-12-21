@@ -8,11 +8,9 @@
           :label="label('notifications.toastPosition')"
           :description="desc('notifications.toastPosition')"
         >
-          <USelect
-            v-model="toastPosition"
+          <SettingControl
+            setting-key="notifications.toastPosition"
             :items="TOAST_POSITION_ITEMS"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
       </div>
@@ -36,7 +34,7 @@
             v-if="isMac()"
             color="warning"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             description="Unsigned macOS builds can't show desktop notifications yet, so these fall back to in-app toasts."
           />
 
@@ -49,11 +47,10 @@
               :label="label('notifications.os.when')"
               :description="desc('notifications.os.when')"
             >
-              <USelect
-                v-model="osWhen"
+              <SettingControl
+                setting-key="notifications.os.when"
                 :items="WHEN_ITEMS"
-                value-key="value"
-                class="w-64"
+                width-class="w-64"
               />
             </UFormField>
 
@@ -77,7 +74,7 @@
           >
             <UButton
               label="Send test"
-              icon="i-lucide-bell-ring"
+              icon="i-tabler-bell-ringing"
               color="neutral"
               variant="outline"
               @click="sendTestNotification"
@@ -110,11 +107,10 @@
               :label="label('notifications.ntfy.when')"
               :description="desc('notifications.ntfy.when')"
             >
-              <USelect
-                v-model="ntfyWhen"
+              <SettingControl
+                setting-key="notifications.ntfy.when"
                 :items="NTFY_WHEN_ITEMS"
-                value-key="value"
-                class="w-64"
+                width-class="w-64"
               />
             </UFormField>
 
@@ -172,7 +168,7 @@
           >
             <UButton
               label="Send test"
-              icon="i-lucide-send"
+              icon="i-tabler-send"
               color="neutral"
               variant="outline"
               :loading="testingPush"
@@ -195,6 +191,7 @@ import { sendTestNotification } from '@renderer/utils/testNotification'
 import type { NotificationType } from '@shared/notifications'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -291,11 +288,8 @@ const PHONE_KEYS = [
   'notifications.ntfy.token'
 ]
 
-const toastPosition = settingModel('notifications.toastPosition')
 const osEnabled = settingModel('notifications.os.enabled')
-const osWhen = settingModel('notifications.os.when')
 const ntfyEnabled = settingModel('notifications.ntfy.enabled')
-const ntfyWhen = settingModel('notifications.ntfy.when')
 
 const testingPush = ref(false)
 
@@ -306,7 +300,7 @@ async function sendPushTest(): Promise<void> {
     useToast().add({
       title: 'Test push sent',
       description: 'It should reach your phone within a few seconds.',
-      icon: 'i-lucide-send',
+      icon: 'i-tabler-send',
       color: 'success'
     })
   } catch (error) {

@@ -24,11 +24,11 @@
           />
           <div
             v-else
-            class="w-full max-w-[320px] rounded-lg border border-default/80 bg-elevated/50 px-3 py-2 text-left shadow-sm"
+            class="fx-card w-full max-w-[320px] rounded-lg border border-default/80 bg-elevated/50 px-3 py-2 text-left shadow-sm"
           >
             <div class="mb-1 flex items-center gap-1.5 min-w-0">
               <UIcon
-                name="i-lucide-kanban"
+                name="i-tabler-layout-kanban"
                 class="size-3.5 shrink-0 text-muted"
               />
               <span
@@ -108,7 +108,7 @@
         class="mb-1 flex items-center gap-1 text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-corner-down-right"
+          name="i-tabler-corner-down-right"
           class="size-3 shrink-0"
         />
         <span>{{ userContext }}</span>
@@ -128,7 +128,7 @@
         class="type-supporting mt-1.5 flex items-center justify-end gap-1.5 text-muted"
       >
         <UIcon
-          name="i-lucide-corner-down-right"
+          name="i-tabler-corner-down-right"
           class="size-3.5"
         />
         {{ steeredBy }} read this at its next step.
@@ -142,7 +142,7 @@
       >
         <UBadge
           :label="STOP_MARKER_LABEL.cancelled"
-          icon="i-lucide-ban"
+          icon="i-tabler-ban"
           color="error"
           variant="subtle"
           size="md"

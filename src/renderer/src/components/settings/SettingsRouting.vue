@@ -14,7 +14,7 @@
         class="mb-6"
         color="warning"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         title="The Delegator is off"
         description="Smart routing picks models for kleron_delegate calls, so it does nothing until the Delegator is on."
         :actions="[
@@ -49,12 +49,12 @@
         drill
         :glow="glowId"
         :search-text="(r) => `${r.profile.name} ${r.profile.description}`"
-        :empty="{ icon: 'i-lucide-route', title: 'No profiles' }"
+        :empty="{ icon: 'i-tabler-route', title: 'No profiles' }"
         @open="(r) => openRow(r, open)"
       >
         <template #toolbar>
           <UButton
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             label="New profile"
             size="sm"
             variant="subtle"
@@ -70,7 +70,7 @@
           <UAlert
             color="neutral"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             title="Profiles have no effect while Smart Routing is off. You can still set them up."
           />
         </template>
@@ -78,7 +78,7 @@
         <template #star-cell="{ row }">
           <UTooltip :text="isDefault(row.original.id) ? 'Default profile' : 'Make default'">
             <UButton
-              icon="i-lucide-star"
+              icon="i-tabler-star"
               variant="ghost"
               size="sm"
               :color="isDefault(row.original.id) ? 'warning' : 'neutral'"
@@ -148,7 +148,7 @@
               color="warning"
               variant="subtle"
               size="sm"
-              icon="i-lucide-triangle-alert"
+              icon="i-tabler-alert-triangle"
               :label="String(row.original.problems.length)"
             />
           </UTooltip>
@@ -163,14 +163,14 @@
         <UBadge
           v-if="isDefault(openProfile.id)"
           label="Default"
-          icon="i-lucide-star"
+          icon="i-tabler-star"
           variant="subtle"
           class="[&_svg_*]:fill-current"
         />
         <UButton
           v-else
           label="Make default"
-          icon="i-lucide-star"
+          icon="i-tabler-star"
           variant="ghost"
           color="neutral"
           size="sm"
@@ -181,7 +181,7 @@
           :content="{ align: 'end' }"
         >
           <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             variant="ghost"
             color="neutral"
             aria-label="Profile actions"
@@ -233,7 +233,7 @@
             <div class="flex shrink-0 items-center gap-1">
               <UTooltip text="Recheck which models can run">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="sm"
                   color="neutral"
                   variant="ghost"
@@ -243,7 +243,7 @@
                 />
               </UTooltip>
               <UButton
-                icon="i-lucide-sparkles"
+                icon="i-tabler-sparkles"
                 label="Suggest from catalog"
                 size="sm"
                 variant="subtle"
@@ -283,7 +283,7 @@
                   value-key="value"
                   :filter-fields="['label', 'description', 'value']"
                   placeholder="Add"
-                  icon="i-lucide-plus"
+                  icon="i-tabler-plus"
                   variant="ghost"
                   size="xs"
                   :search-input="{
@@ -316,7 +316,7 @@
                   @drop="ladderDnd.onDrop"
                 >
                   <UIcon
-                    name="i-lucide-grip-vertical"
+                    name="i-tabler-grip-vertical"
                     class="size-4 text-dimmed cursor-grab shrink-0"
                   />
                   <span class="w-4 text-xs text-dimmed tabular-nums shrink-0">{{ i + 1 }}</span>
@@ -345,7 +345,7 @@
                     :text="detailFor(id)"
                   >
                     <UIcon
-                      name="i-lucide-info"
+                      name="i-tabler-info-circle"
                       class="size-4 text-dimmed opacity-0 group-hover:opacity-100 shrink-0"
                     />
                   </UTooltip>
@@ -354,7 +354,7 @@
                     :content="{ align: 'end' }"
                   >
                     <UButton
-                      icon="i-lucide-ellipsis"
+                      icon="i-tabler-dots"
                       variant="ghost"
                       color="neutral"
                       size="xs"
@@ -676,14 +676,14 @@ const profileMenu = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Duplicate',
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       onSelect: () => openProfile.value && createProfile(openProfile.value.profile)
     }
   ],
   [
     {
       label: 'Delete',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       disabled: profiles.value.length === 1,
       onSelect: () => (deleteOpen.value = true)
@@ -704,7 +704,7 @@ function deleteOpenProfile(): void {
   if (wasDefault) {
     toast.add({
       title: `${displayName(rest[0].profile)} is now the default profile`,
-      icon: 'i-lucide-star',
+      icon: 'i-tabler-star',
       color: 'neutral'
     })
   }

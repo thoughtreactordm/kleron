@@ -13,7 +13,11 @@ import os from 'os'
 import path from 'path'
 import type { EditCommand } from '@shared/contextMenu'
 import { getMainWindow, setSpacesMenu } from '../window/WindowManager'
-import { supportsDynamicTitleBarOverlay } from '../window/windowTheme'
+import {
+  detectGlassBackingSupport,
+  isWindowSeeThrough,
+  supportsDynamicTitleBarOverlay
+} from '../window/windowTheme'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
@@ -28,6 +32,14 @@ export function registerWindowHandlers(): void {
   handleSyncIpc('platform:windowsBuild', () =>
     isWindows() ? Number(os.release().split('.').pop()) || 0 : 0
   )
+
+  handleSyncIpc('window:glassBacking', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    return {
+      seeThrough: win ? isWindowSeeThrough(win) : false,
+      support: detectGlassBackingSupport()
+    }
+  })
 
   // The user's own directories (WS31-9): the renderer expands home-relative
   // chat paths (`~/…`, `%APPDATA%\…`) before asking main to read anything;
@@ -50,7 +62,6 @@ export function registerWindowHandlers(): void {
 
   handleIpc('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
     if (!supportsDynamicTitleBarOverlay()) return
-    const overlay = symbolColor ? { color, symbolColor } : { color }
     const targets: BrowserWindow[] = []
     const main = getMainWindow()
     if (main) targets.push(main)
@@ -58,7 +69,10 @@ export function registerWindowHandlers(): void {
       if (!entry.win.isDestroyed()) targets.push(entry.win)
     }
     for (const win of targets) {
-      win.setTitleBarOverlay(overlay)
+      const overlayColor = isWindowSeeThrough(win) ? '#00000000' : color
+      win.setTitleBarOverlay(
+        symbolColor ? { color: overlayColor, symbolColor } : { color: overlayColor }
+      )
     }
   })
 

@@ -21,7 +21,12 @@ import { normalizeManualPreviewUrl } from '@shared/preview/preview'
 import type { PreviewSession, PreviewFailure } from '@shared/preview/preview'
 import { startScreenshotCapture, stopScreenshotCapture } from './previewRetention'
 import type { PreviewViewHost } from './PreviewViewHost'
-import type { InternalPreviewSessionRecord, PreviewSessionEvents } from './previewSessionRecord'
+import {
+  getActiveTab,
+  syncRecordFromTabs,
+  type InternalPreviewSessionRecord,
+  type PreviewSessionEvents
+} from './previewSessionRecord'
 
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
 const URL_DETECTION_TIMEOUT_MS = 30_000
@@ -106,6 +111,7 @@ export class PreviewServerLifecycle {
 
     session.status = 'starting'
     session.url = null
+    record.initialUrl = null
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
     record.lastFailure = null
@@ -182,6 +188,7 @@ export class PreviewServerLifecycle {
     const { session } = record
     if (session.status !== 'starting') return
     session.url = url
+    record.initialUrl = url
     session.lastActiveAt = Date.now()
     this.events.emit('session:url-detected', { session, url })
     this.view.mount(record, url).then(
@@ -242,7 +249,7 @@ export class PreviewServerLifecycle {
       // race a destroyed webContents; the last frame stays on the record.
       stopScreenshotCapture(record)
       session.lastErrorLog = run.logTail()
-      this.view.dispose(record)
+      this.view.disposeAll(record)
       session.status = 'crashed'
       session.lastActiveAt = Date.now()
       this.events.emit('session:crashed', {
@@ -273,10 +280,15 @@ export class PreviewServerLifecycle {
     const { session } = record
 
     const manual = session.kind !== 'static'
-    // A manual URL is user-typed: re-check it is plain http(s) before loading.
-    const staticUrl = manual
-      ? normalizeManualPreviewUrl(session.staticUrl ?? '')
-      : session.staticUrl?.trim()
+    const rawStatic = session.staticUrl?.trim() ?? ''
+    // A manual URL is user-typed: re-check it is plain http(s) before loading,
+    // while allowing 'about:blank' for starting a blank tab via Browser: New Tab.
+    const staticUrl =
+      manual && rawStatic === 'about:blank'
+        ? 'about:blank'
+        : manual
+          ? normalizeManualPreviewUrl(rawStatic)
+          : rawStatic
     if (!staticUrl) {
       this.failSession(record, {
         reason: 'no-static-url',
@@ -289,6 +301,7 @@ export class PreviewServerLifecycle {
 
     session.status = 'starting'
     session.url = null
+    record.initialUrl = staticUrl
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
     record.lastFailure = null
@@ -365,10 +378,13 @@ export class PreviewServerLifecycle {
       record.run = null
       run?.release()
 
-      // Tear the embedded view down BEFORE killing the dev-server PTY. The
-      // ordering inside disposeView (detach debugger → removeChildView → close)
-      // is the load-bearing invariant from WS-A §Lifecycle invariants.
-      this.view.dispose(record)
+      // Tear all embedded views down BEFORE killing the dev-server PTY.
+      this.view.disposeAll(record)
+      record.tabs = []
+      record.activeTabId = null
+      record.initialUrl = null
+      record.viewportOverride = null
+      syncRecordFromTabs(record)
 
       run?.kill()
       session.devServerPtyId = null
@@ -476,7 +492,20 @@ export class PreviewServerLifecycle {
     }
 
     stopScreenshotCapture(record)
-    this.view.dispose(record)
+    const active = getActiveTab(record)
+    if (active?.view) {
+      await this.view.captureTabScrollY(active)
+    }
+    for (const tab of record.tabs) {
+      if (tab.view) {
+        this.view.snapshotTabMetadata(tab)
+      }
+      tab.state = 'hibernated'
+      tab.canGoBack = false
+      tab.canGoForward = false
+    }
+    this.view.disposeAll(record)
+    syncRecordFromTabs(record)
 
     session.status = 'sleeping'
     session.lastActiveAt = Date.now()
@@ -516,20 +545,37 @@ export class PreviewServerLifecycle {
     }
 
     const work = (async (): Promise<PreviewSession> => {
-      // Enforce the cap before waking so we never exceed it (see enforceSessionCap).
-      await this.enforceSessionCap(sessionId)
+      // Only dev-server sessions participate in the single-server cap; waking
+      // a static artifact panel must not sleep an active dev server.
+      if (session.kind === 'dev-server') {
+        await this.enforceSessionCap(sessionId)
+      }
 
       // Re-check status after cap enforcement in case stop/crash landed meanwhile.
       if (session.status !== 'sleeping' || !session.url) return session
 
       const runId = record.runId
-      await this.view.mount(record, session.url)
+      const active = getActiveTab(record) ?? record.tabs[0] ?? null
+      if (active) {
+        record.activeTabId = active.id
+        active.state = 'active'
+        active.lastFocusedAt = Date.now()
+        syncRecordFromTabs(record)
+        await this.view.mountTab(record, active, active.url || session.url, {
+          activate: true,
+          restoreScrollY: active.scrollY,
+          preserveViewportOverride: true
+        })
+      } else {
+        await this.view.mount(record, session.url)
+      }
 
       // A stop, restart or crash may have landed during the mount (C4). Each of
       // those disposes the view itself; just never overwrite it with `ready`.
       if (session.status !== 'sleeping' || record.runId !== runId) return session
       session.status = 'ready'
       session.lastActiveAt = Date.now()
+      syncRecordFromTabs(record)
       this.events.emitChanged(session)
       startScreenshotCapture(record)
 
@@ -599,7 +645,7 @@ export class PreviewServerLifecycle {
     // addChildView but failed on loadURL) so we don't leak a WebContentsView or
     // a detached CDP debugger.
     stopScreenshotCapture(record)
-    this.view.dispose(record)
+    this.view.disposeAll(record)
     session.status = 'crashed'
     session.lastActiveAt = Date.now()
     this.events.emit('session:failed', { session, failure })

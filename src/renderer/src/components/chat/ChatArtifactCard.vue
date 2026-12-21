@@ -2,13 +2,14 @@
   <component
     :is="missing ? 'div' : 'button'"
     :type="missing ? undefined : 'button'"
-    class="flex w-full items-center gap-3 rounded-lg border bg-elevated/40 px-3 py-2.5 text-left transition-colors"
+    class="fx-card flex w-full items-center gap-3 rounded-lg border bg-elevated/40 px-3 py-2.5 text-left transition-colors"
     :class="
       missing
         ? 'border-dashed border-default opacity-70'
         : 'border-default hover:border-primary/50 hover:bg-elevated/60'
     "
     :aria-label="missing ? undefined : `${isOpen ? 'Reopen' : 'Open'} artifact ${title}`"
+    v-bind="artifactAuxOpen"
     @click="open"
   >
     <span
@@ -17,7 +18,7 @@
       aria-hidden="true"
     >
       <UIcon
-        :name="missing ? 'i-lucide-file-x' : typeIcon"
+        :name="missing ? 'i-tabler-file-x' : typeIcon"
         class="size-4"
       />
     </span>
@@ -52,7 +53,7 @@
       class="flex shrink-0 items-center gap-1 text-xs text-muted"
     >
       <UIcon
-        :name="isOpen ? 'i-lucide-focus' : 'i-lucide-external-link'"
+        :name="isOpen ? 'i-tabler-focus' : 'i-tabler-external-link'"
         class="size-3.5"
       />
       {{ isOpen ? 'Reopen' : 'Open' }}
@@ -63,6 +64,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { ArtifactType } from '@shared/artifacts'
+import { auxOpenListeners, type OpenIntent } from '@renderer/utils/auxOpen'
 import {
   artifactExists,
   isArtifactOpen,
@@ -92,25 +94,31 @@ const missing = computed(() => exists.value === false)
 const isOpen = computed(() => isArtifactOpen(props.artifactId))
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
-  html: 'i-lucide-globe',
-  svg: 'i-lucide-shapes',
-  markdown: 'i-lucide-file-text',
-  mermaid: 'i-lucide-workflow'
+  html: 'i-tabler-world',
+  svg: 'i-tabler-category',
+  markdown: 'i-tabler-file-text',
+  mermaid: 'i-tabler-sitemap'
 }
 
-const typeIcon = computed(() => TYPE_ICONS[props.artifactType] ?? 'i-lucide-shapes')
+const typeIcon = computed(() => TYPE_ICONS[props.artifactType] ?? 'i-tabler-category')
 
 onMounted(async () => {
   exists.value = await artifactExists(props.artifactId)
 })
 
-function open(): void {
+function open(intent?: OpenIntent): void {
   if (missing.value) return
-  void openArtifact({
-    id: props.artifactId,
-    type: props.artifactType,
-    title: props.title,
-    version: props.version
-  })
+  void openArtifact(
+    {
+      id: props.artifactId,
+      type: props.artifactType,
+      title: props.title,
+      version: props.version
+    },
+    { newPanel: intent?.newPanel }
+  )
 }
+
+// Middle-click (Q5) opens like a click; Shift+middle-click opens a second panel.
+const artifactAuxOpen = auxOpenListeners((intent) => open(intent))
 </script>

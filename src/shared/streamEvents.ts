@@ -10,6 +10,7 @@ export type StreamEventType =
   | 'agent:started'
   | 'agent:reasoning'
   | 'agent:tool-use'
+  | 'agent:tool-progress'
   | 'agent:tool-result'
   | 'agent:cost-update'
   | 'agent:complete'
@@ -35,6 +36,8 @@ export type StreamEventType =
   | 'agent:config'
   /** The agent replaced its advertised slash-command list (ACP `available_commands_update`). */
   | 'agent:commands'
+  /** The agent's context is being, or was, compacted (spec-chat-compaction CC1). */
+  | 'agent:compaction'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -42,6 +45,14 @@ export type StreamEventType =
 /** Out-of-turn background task completion notice, as a standalone message without opening a streaming turn. */
 
 export type TransportMode = 'one-shot' | 'stream-session'
+
+/** Where an `agent:compaction` event sits in a compaction's life. */
+export type CompactionPhase = 'started' | 'completed' | 'failed'
+/**
+ * What set a compaction off: the harness on its own (`auto`), the user
+ * (`manual`), or Kleron inferring one from a usage drop (`detected`, CC9).
+ */
+export type CompactionTrigger = 'auto' | 'manual' | 'detected'
 
 export type UsageSource =
   | 'claude'
@@ -160,7 +171,7 @@ export function clipToolResult(
  *  jobs all normalize to this. Later events may carry only the fields they
  *  learned (e.g. `result` on done) — consumers merge, never replace. */
 export interface SubagentDetails {
-  source: 'claude-native' | 'antigravity-native' | 'kleron-delegate'
+  source: 'codex-native' | 'claude-native' | 'antigravity-native' | 'kleron-delegate'
   /** The exact prompt the parent gave the subagent. */
   prompt?: string
   /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
@@ -249,6 +260,9 @@ export interface PermissionRequest {
 }
 
 export interface StreamEvent {
+  /** Turn-scoped answer or summary segment. */
+  segmentId?: string
+  replaceSegment?: boolean
   type: StreamEventType
   /** Terminal tab ID — unique key for this agent run. */
   agentId: string
@@ -257,6 +271,13 @@ export interface StreamEvent {
   timestamp: number
   /** Human-readable one-line summary of the event. */
   message: string
+  /** Structured error classification for `agent:error` events with dedicated UI handling. */
+  errorCode?: 'oom-kill'
+  /** Present when `errorCode === 'oom-kill'`: scope cap and observed peak in bytes. */
+  oom?: {
+    memoryLimitBytes: number
+    memoryPeakBytes?: number
+  }
   /** Model name from system/init event. */
   model?: string
   /** Tool name for tool-use / tool-result events. */
@@ -283,6 +304,13 @@ export interface StreamEvent {
   costUsd?: number
   /** Brand/source that produced this usage snapshot. */
   usageSource?: UsageSource
+  codexModels?: Array<{
+    model: string
+    label: string
+    efforts: import('./modelCapabilities').ReasoningEffort[]
+    default: boolean
+  }>
+  contextCompacted?: boolean
   /** Input token count (session-wide). */
   inputTokens?: number
   /** Output token count (session-wide). */
@@ -365,14 +393,26 @@ export interface StreamEvent {
   config?: AgentConfigReport
   /** The agent's advertised slash commands — present on `agent:commands`. An empty list clears the menu. */
   commands?: AgentCommand[]
+  /** Compaction fields — present on `agent:compaction` (spec-chat-compaction §3.1). */
+  compactionPhase?: CompactionPhase
+  /** Absent on `started`: Claude only names the trigger at the boundary. */
+  compactionTrigger?: CompactionTrigger
+  compactionPreTokens?: number
+  compactionPostTokens?: number
+  compactionSummary?: string
+  compactionCheckpointId?: string
+  /** Why it failed — present on `phase: 'failed'` when the harness says. */
+  compactionError?: string
 }
 
-/** One agent-advertised slash command (ACP `available_commands_update` entry). */
+/** One agent-advertised slash command (ACP `available_commands_update`, Claude `init`/`commands_changed`). */
 export interface AgentCommand {
   name: string
   description: string
-  /** The agent's `input.hint`, verbatim, when the command takes an argument. */
+  /** The agent's argument hint (ACP `input.hint`, Claude `argumentHint`), verbatim, when the command takes an argument. */
   hint?: string
+  /** Optional classification used by the slash menu for icons (e.g. sparkle for skills). */
+  kind?: 'skill' | 'builtin' | 'command'
 }
 
 /**

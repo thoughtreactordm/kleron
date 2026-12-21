@@ -16,6 +16,7 @@ import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useSettingsNavigationStore } from './settingsNavigation'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
+import { useInsightsFeedStore } from './insightsFeed'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import {
   PANEL_METADATA,
@@ -48,6 +49,8 @@ import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
 import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
 import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { startStartupSpan } from '@renderer/diagnostics/install'
+import { perfSpan } from '@renderer/utils/perfMarks'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   hasV3Snapshot,
@@ -1080,7 +1083,7 @@ export const useLayoutStore = defineStore('layout', () => {
   // lost), so these stay amber warnings rather than error toasts.
   function toastLayoutWarning(title: string, description: string): void {
     try {
-      useToast().add({ title, description, color: 'warning', icon: 'i-lucide-layout-template' })
+      useToast().add({ title, description, color: 'warning', icon: 'i-tabler-layout-board' })
     } catch {
       console.warn('[layout]', title, description)
     }
@@ -1134,6 +1137,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /** Close every docked or popped-out panel whose flag is now off, then persist. */
   function closeUnavailablePanels(): void {
+    if (!panelAvailable('insights')) {
+      useInsightsFeedStore().setHostMode('closed')
+    }
     for (const id of [...poppedOutPanels.value]) {
       if (panelAvailable(id)) continue
       poppedOutPanels.value.delete(id)
@@ -1223,6 +1229,57 @@ export const useLayoutStore = defineStore('layout', () => {
       return convId
     }
     return null
+  }
+
+  /**
+   * The chat Editor → Chat puts into the chat zone (Q7,
+   * `workspace.editToChatFocusLatest`): a chat with a live turn (one open in
+   * the outgoing grid first), else the chat focused in that grid, else the
+   * space's most recently updated chat. Null when none can open here.
+   */
+  function latestChatConvId(api: DockviewApi | null): string | null {
+    const chat = useChatStore()
+    const usable = (convId: string | null | undefined): convId is string =>
+      !!convId && !chat.isReadOnlyFor(convId) && isConversationAllowedInActiveSpace(convId)
+    const byRecency = [...chat.conversations].sort((a, b) => b.updatedAt - a.updatedAt)
+    const docked = (api?.panels ?? [])
+      .filter((p) => panelKind(p.id) === 'chat')
+      .map((p) => parsePanelId(p.id).conversationId)
+    const live = [...docked, ...byRecency.map((c) => c.id)].find(
+      (convId) => usable(convId) && chat.isStreamingFor(convId)
+    )
+    if (live) return live
+    const focused = keptChatConvId(api)
+    if (usable(focused)) return focused
+    return byRecency.find((c) => usable(c.id))?.id ?? null
+  }
+
+  /**
+   * Run the Chat ↔ Editor hand-offs (Q7) once the incoming mode's layout is
+   * live. `outgoing` is read off the outgoing grid before the flip.
+   */
+  async function handOffChat(
+    api: DockviewApi,
+    next: WorkspaceMode,
+    outgoing: { kept: string | null; latest: string | null }
+  ): Promise<void> {
+    const settings = useSettingsStore()
+    if (next === 'editor') {
+      // Keep the chat you were in open beside the editor.
+      const convId = outgoing.kept
+      if (!convId || settings.get('workspace.chatToEditKeepChat') !== true) return
+      if (!panelAvailable('chat') || api.getPanel(chatPanelId(convId))) return
+      const focus = api.activePanel
+      // Single-chat swaps out the editor grid's own chat rather than prompting.
+      await mountConversationPanel(convId, undefined, false)
+      if (!multipleChatsAllowed.value) closeExtraChatPanels()
+      focus?.api.setActive()
+      return
+    }
+    const convId = outgoing.latest
+    if (!convId || settings.get('workspace.editToChatFocusLatest') === false) return
+    if (convId === chatZoneConvId.value) return
+    await replaceChatZoneConversation(convId)
   }
 
   /** Chats left open by {@link closeExtraChatPanels} because a turn was live. */
@@ -1364,60 +1421,81 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const generation = ++restoreGeneration
     const isCurrent = (): boolean => generation === restoreGeneration && dockviewApi.value === api
+    const endRestorePerf = perfSpan('layout:restore')
+    const endRestoreStartup = startStartupSpan('layout.restore')
+    let restoredFromSnapshot = false
 
     try {
-      let restoredFromSnapshot = false
-      if (savedState.value) {
-        try {
-          const snapshot = savedState.value
-          runDockRebuild(() => api.fromJSON(snapshot))
-          reattachActivePanels(api)
-          if (workspaceMode.value === 'chat') {
-            pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
-          }
-          dropUnavailablePanels(api)
-          // A snapshot that restores to an empty grid is a broken workspace, not a
-          // valid layout — fall through to the default preset rather than present a
-          // blank, un-interactable dock. (See the persistLayout floor below: an
-          // empty grid should never have been saved, but restore defends anyway.)
-          if (api.panels.length === 0) throw new Error('restored layout has no panels')
-          restoredFromSnapshot = true
-        } catch (err) {
-          console.error('[layout] snapshot restore failed, seeding default layout', err)
-          if (pendingLegacyCleanup) {
-            toastLayoutWarning(
-              'Layout could not be restored',
-              'Using the default Chat Mode layout. Your previous layout was left untouched.'
-            )
-            pendingLegacyCleanup = null
+      try {
+        if (savedState.value) {
+          try {
+            const snapshot = savedState.value
+            const endFromJsonPerf = perfSpan('layout:fromJSON')
+            const endFromJsonStartup = startStartupSpan('layout.fromJSON')
+            try {
+              runDockRebuild(() => api.fromJSON(snapshot))
+            } finally {
+              endFromJsonPerf()
+              endFromJsonStartup({ panels: api.panels.length })
+            }
+            reattachActivePanels(api)
+            if (workspaceMode.value === 'chat') {
+              pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
+            }
+            dropUnavailablePanels(api)
+            // A snapshot that restores to an empty grid is a broken workspace, not a
+            // valid layout — fall through to the default preset rather than present a
+            // blank, un-interactable dock. (See the persistLayout floor below: an
+            // empty grid should never have been saved, but restore defends anyway.)
+            if (api.panels.length === 0) throw new Error('restored layout has no panels')
+            restoredFromSnapshot = true
+          } catch (err) {
+            console.error('[layout] snapshot restore failed, seeding default layout', err)
+            if (pendingLegacyCleanup) {
+              toastLayoutWarning(
+                'Layout could not be restored',
+                'Using the default Chat Mode layout. Your previous layout was left untouched.'
+              )
+              pendingLegacyCleanup = null
+            }
           }
         }
-      }
-      if (!restoredFromSnapshot) await seedIncomingLayout(api)
-      await finishRestore(
-        api,
-        { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
-        isCurrent
-      )
-    } catch (err) {
-      console.error('[layout] restore failed', err)
-    }
-
-    // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
-    // a snapshot that restored to nothing. Built-in preset only (a custom preset
-    // may be what just failed), and NOT via applyPreset: that calls
-    // rememberActivePreset and would overwrite the user's chosen preset on a
-    // transient failure.
-    if (isCurrent() && api.panels.length === 0) {
-      console.error('[layout] dock empty after restore, building default preset')
-      try {
-        buildPreset(api, defaultPresetForMode())
-        cleanupEmptyEdgeGroups(api)
-        await finishRestore(api, { migratedLegacy: false }, isCurrent)
+        if (!restoredFromSnapshot) await seedIncomingLayout(api)
+        await finishRestore(
+          api,
+          { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
+          isCurrent
+        )
       } catch (err) {
-        console.error('[layout] default preset failed too', err)
-        toastLayoutWarning('Layout could not be restored', 'Choose a layout from the preset menu.')
+        console.error('[layout] restore failed', err)
       }
+
+      // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
+      // a snapshot that restored to nothing. Built-in preset only (a custom preset
+      // may be what just failed), and NOT via applyPreset: that calls
+      // rememberActivePreset and would overwrite the user's chosen preset on a
+      // transient failure.
+      if (isCurrent() && api.panels.length === 0) {
+        console.error('[layout] dock empty after restore, building default preset')
+        try {
+          buildPreset(api, defaultPresetForMode())
+          cleanupEmptyEdgeGroups(api)
+          await finishRestore(api, { migratedLegacy: false }, isCurrent)
+        } catch (err) {
+          console.error('[layout] default preset failed too', err)
+          toastLayoutWarning(
+            'Layout could not be restored',
+            'Choose a layout from the preset menu.'
+          )
+        }
+      }
+    } finally {
+      endRestorePerf()
+      endRestoreStartup({
+        panels: api.panels.length,
+        fromSnapshot: restoredFromSnapshot,
+        mode: workspaceMode.value
+      })
     }
   }
 
@@ -1577,6 +1655,31 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  function closePanel(panelId: string): boolean {
+    let closed = false
+    const api = dockviewApi.value
+    if (api) {
+      const existing = findMountedPanel(api, panelId)
+      if (existing) {
+        // Closing the last panel in a rail must drop the rail at once, as
+        // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
+        // auto-collapses and the next reopen tabs into it unseen.
+        const wasInRail = existing.group.api.location.type === 'edge'
+        api.removePanel(existing)
+        if (wasInRail) cleanupEmptyEdgeGroups(api)
+        closed = true
+      }
+    }
+    if (poppedOutPanels.value.has(panelId)) {
+      poppedOutPanels.value.delete(panelId)
+      window.api.popoutClose(panelId).catch((err) => {
+        console.warn('[layout] popout close failed', err)
+      })
+      closed = true
+    }
+    return closed
+  }
+
   function togglePanel(panelId: string): void {
     if (panelId === 'chat') {
       void launchConversation()
@@ -1584,14 +1687,8 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
-    const existing = findMountedPanel(api, panelId)
-    if (existing) {
-      // Closing the last panel in a rail must drop the rail at once, as
-      // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
-      // auto-collapses and the next reopen tabs into it unseen.
-      const wasInRail = existing.group.api.location.type === 'edge'
-      api.removePanel(existing)
-      if (wasInRail) cleanupEmptyEdgeGroups(api)
+    if (findMountedPanel(api, panelId)) {
+      closePanel(panelId)
     } else {
       const baseId = panelId.includes(':') ? panelId : panelKind(panelId)
       if (guardPanel(baseId)) {
@@ -2010,8 +2107,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /**
    * Replace a mounted conversation's panel with another conversation in the
-   * same group. Fresh Mode uses this so a send forks a new thread without
-   * leaving a second panel behind. Chat-zone occupancy is preserved when
+   * same group. Chat-zone occupancy is preserved when
    * `from` is the zone occupant. If `to` is already mounted, focus it.
    */
   async function swapConversationPanel(fromConvId: string, toConvId: string): Promise<void> {
@@ -2616,7 +2712,7 @@ export const useLayoutStore = defineStore('layout', () => {
   ): Promise<boolean> {
     if (next === workspaceMode.value) return true
     if (next === 'editor' && !editorModeAllowed.value) {
-      toastTurnedOff('Editor Mode', 'i-lucide-layout-panel-left')
+      toastTurnedOff('Editor Mode', 'i-tabler-layout-sidebar')
       return false
     }
     if (isPanelDragging.value) {
@@ -2642,11 +2738,24 @@ export const useLayoutStore = defineStore('layout', () => {
         toastLayoutWarning('Could not save layout', 'Mode switch cancelled.')
         return false
       }
+      // Read off the outgoing grid: the restore below replaces it.
+      const outgoing = {
+        kept: workspaceMode.value === 'chat' ? keptChatConvId(api) : null,
+        latest: workspaceMode.value === 'editor' ? latestChatConvId(api) : null
+      }
       workspaceMode.value = next
       if (spaceId) modeBySpace.set(spaceId, next)
       if (opts.persistMode) writeStoredMode(next, spaceKey)
       loadSavedStateForProject(currentProjectPath())
       await restoreLiveLayout()
+      if (dockviewApi.value === api) {
+        try {
+          await handOffChat(api, next, outgoing)
+        } catch (err) {
+          // The flip itself landed; only the chat hand-off is missing.
+          console.warn('[layout] chat hand-off after mode switch failed', err)
+        }
+      }
       const focus = api.activePanel ?? api.panels[0]
       focus?.api.setActive()
       persistLayoutNow()
@@ -2694,6 +2803,9 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     if (result) {
       poppedOutPanels.value.add(panelId)
+      if (panelKind(panelId) === 'insights') {
+        useInsightsFeedStore().onStandalonePanelOpened()
+      }
       persistLayout()
     }
   }
@@ -2724,6 +2836,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function handlePopoutClosed(panelId: string): void {
     poppedOutPanels.value.delete(panelId)
+    if (panelKind(panelId) === 'insights') {
+      useInsightsFeedStore().onStandalonePanelClosed()
+    }
   }
 
   function isPoppedOut(panelId: string): boolean {
@@ -2785,7 +2900,7 @@ export const useLayoutStore = defineStore('layout', () => {
         title: 'No panel group to add to',
         description: 'Split or open a panel outside the chat zone first.',
         color: 'neutral',
-        icon: 'i-lucide-square-plus'
+        icon: 'i-tabler-square-plus'
       })
       return
     }
@@ -3034,6 +3149,7 @@ export const useLayoutStore = defineStore('layout', () => {
     applyCustomPreset,
     saveCustomPreset,
     deleteCustomPreset,
+    closePanel,
     togglePanel,
     addInstancePanel,
     openConversationPanel,

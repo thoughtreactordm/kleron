@@ -21,14 +21,7 @@
             :label="label('terminal.fontSize')"
             :description="desc('terminal.fontSize')"
           >
-            <UInput
-              v-model.number="termFontSize"
-              type="number"
-              :min="8"
-              :max="24"
-              :step="1"
-              class="w-24"
-            />
+            <SettingControl setting-key="terminal.fontSize" />
           </UFormField>
 
           <UFormField
@@ -36,11 +29,9 @@
             :label="label('appearance.terminalAnsiPalette')"
             :description="desc('appearance.terminalAnsiPalette')"
           >
-            <USelect
-              v-model="terminalAnsiPalette"
+            <SettingControl
+              setting-key="appearance.terminalAnsiPalette"
               :items="ANSI_PALETTE_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
         </div>
@@ -63,11 +54,9 @@
             :label="label('terminal.cursorStyle')"
             :description="desc('terminal.cursorStyle')"
           >
-            <USelect
-              v-model="termCursorStyle"
+            <SettingControl
+              setting-key="terminal.cursorStyle"
               :items="TERMINAL_CURSOR_STYLE_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
         </div>
@@ -109,11 +98,9 @@
             :label="label('terminal.defaultCwd')"
             :description="desc('terminal.defaultCwd')"
           >
-            <USelect
-              v-model="termDefaultCwd"
+            <SettingControl
+              setting-key="terminal.defaultCwd"
               :items="WORKING_DIR_ITEMS"
-              value-key="value"
-              class="w-48"
             />
           </UFormField>
 
@@ -122,13 +109,9 @@
             :label="label('terminal.scrollback')"
             :description="desc('terminal.scrollback')"
           >
-            <UInput
-              v-model.number="termScrollback"
-              type="number"
-              :min="100"
-              :max="100000"
-              :step="100"
-              class="w-32"
+            <SettingControl
+              setting-key="terminal.scrollback"
+              width-class="w-32"
             />
           </UFormField>
 
@@ -161,14 +144,7 @@
             :label="label('terminal.padding')"
             :description="desc('terminal.padding')"
           >
-            <UInput
-              v-model.number="termPadding"
-              type="number"
-              :min="0"
-              :max="32"
-              :step="4"
-              class="w-24"
-            />
+            <SettingControl setting-key="terminal.padding" />
           </UFormField>
         </div>
       </div>
@@ -183,6 +159,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import type { TerminalShellId } from '@shared/terminalShell'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -219,8 +196,6 @@ const ANSI_PALETTE_ITEMS = [
   { label: 'Dracula', value: 'dracula' }
 ]
 
-const terminalAnsiPalette = settingModel('appearance.terminalAnsiPalette')
-
 const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },
   { label: 'Underline', value: 'underline' },
@@ -245,20 +220,15 @@ onMounted(() => {
 })
 
 const termFontFamily = settingModel('terminal.fontFamily')
-const termFontSize = settingModel('terminal.fontSize')
 
 const termDefaultShell = computed({
   get: () => settingsStore.get('terminal.defaultShell'),
   set: (v: string) => settingsStore.set('terminal.defaultShell', v as TerminalShellId)
 })
 
-const termDefaultCwd = settingModel('terminal.defaultCwd')
 const termCursorBlink = settingModel('terminal.cursorBlink')
-const termCursorStyle = settingModel('terminal.cursorStyle')
-const termScrollback = settingModel('terminal.scrollback')
 const termCopyOnSelect = settingModel('terminal.copyOnSelect')
 const termRightClickPaste = settingModel('terminal.rightClickPaste')
 const termShiftEnterNewline = settingModel('terminal.shiftEnterNewline')
-const termPadding = settingModel('terminal.padding')
 const termGpuAcceleration = settingModel('terminal.gpuAcceleration')
 </script>

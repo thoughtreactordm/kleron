@@ -40,7 +40,7 @@
             text="Not started — pick a folder, then start"
           >
             <UIcon
-              name="i-lucide-folder-clock"
+              name="i-tabler-folder-cog"
               class="size-3 text-muted mr-0.5 shrink-0"
             />
           </UTooltip>
@@ -49,7 +49,7 @@
             text="Check run log (read-only)"
           >
             <UIcon
-              name="i-lucide-shield-check"
+              name="i-tabler-shield-check"
               class="size-3 text-muted mr-0.5 shrink-0"
             />
           </UTooltip>
@@ -58,7 +58,7 @@
             ref="renameInputRef"
             v-model="renameValue"
             aria-label="Terminal name"
-            class="bg-transparent border-b border-primary/50 text-sm font-mono w-20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+            class="bg-transparent border-b border-primary/50 text-sm font-mono w-20 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
             @keydown.enter.stop="commitRename"
             @keydown.escape.stop="renamingTabId = null"
             @blur="commitRename"
@@ -91,7 +91,7 @@
       </UTabs>
       <IconButton
         label="New terminal"
-        icon="i-lucide-plus"
+        icon="i-tabler-plus"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -104,7 +104,7 @@
         <IconButton
           v-if="activeTab?.remoteControlUrl"
           label="Show remote control QR code"
-          icon="i-lucide-globe"
+          icon="i-tabler-world"
           size="xs"
           variant="ghost"
           color="primary"
@@ -113,7 +113,7 @@
         <slot name="tools" />
         <IconButton
           label="Close pane"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -153,7 +153,7 @@
         <div class="ml-auto flex items-center gap-1">
           <IconButton
             label="New terminal"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -165,7 +165,7 @@
       <div class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
           <UIcon
-            name="i-lucide-terminal"
+            name="i-tabler-terminal-2"
             class="size-8 mx-auto mb-2 text-muted"
           />
           <p class="text-xs">Click + to open a new terminal</p>

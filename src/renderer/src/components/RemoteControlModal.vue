@@ -22,7 +22,7 @@
           />
           <IconButton
             label="Copy URL"
-            icon="i-lucide-copy"
+            icon="i-tabler-copy"
             size="sm"
             variant="soft"
             color="neutral"
@@ -30,7 +30,7 @@
           />
           <IconButton
             label="Open in browser"
-            icon="i-lucide-external-link"
+            icon="i-tabler-external-link"
             size="sm"
             variant="soft"
             color="neutral"
@@ -82,7 +82,7 @@ watch(
 async function copyUrl(): Promise<void> {
   const success = await copyToClipboard(props.url)
   if (success) {
-    toast.add({ title: 'URL copied', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'URL copied', color: 'success', icon: 'i-tabler-check' })
   }
 }
 

@@ -20,7 +20,7 @@
           v-if="!wbEnabled"
           color="neutral"
           variant="subtle"
-          icon="i-lucide-bell-off"
+          icon="i-tabler-bell-off"
           title="Reminders are off — timers keep their settings but won't fire."
         />
       </div>
@@ -33,7 +33,7 @@
         :columns="columns"
         :expandable="() => true"
         :search-text="(r) => r.name"
-        :empty="{ icon: 'i-lucide-timer', title: 'No timers' }"
+        :empty="{ icon: 'i-tabler-stopwatch', title: 'No timers' }"
       >
         <template #toolbar>
           <UTooltip
@@ -42,7 +42,7 @@
           >
             <UButton
               v-show="vis('wellbeing.dynamicTimers')"
-              icon="i-lucide-plus"
+              icon="i-tabler-plus"
               label="Add timer"
               variant="ghost"
               color="neutral"
@@ -87,7 +87,7 @@
               text="Locks the app until you dismiss it"
             >
               <UIcon
-                name="i-lucide-lock"
+                name="i-tabler-lock"
                 class="size-3.5 shrink-0 text-muted"
               />
             </UTooltip>
@@ -112,12 +112,7 @@
               :label="presetOf(item.id)!.valueLabel"
               :description="rangeText(presetOf(item.id)!)"
             >
-              <UInputNumber
-                :model-value="settingsStore.get(presetOf(item.id)!.valueKey)"
-                v-bind="bounds(presetOf(item.id)!.valueKey)"
-                class="w-36"
-                @update:model-value="setPresetValue(presetOf(item.id)!, $event)"
-              />
+              <SettingControl :setting-key="presetOf(item.id)!.valueKey" />
             </UFormField>
             <UFormField
               :id="settingRowId(presetOf(item.id)!.lockKey)"
@@ -202,7 +197,7 @@
             <div class="flex justify-end gap-2 px-4 pt-2">
               <UButton
                 label="Preview reminder"
-                icon="i-lucide-bell-ring"
+                icon="i-tabler-bell-ringing"
                 variant="outline"
                 color="neutral"
                 size="sm"
@@ -210,7 +205,7 @@
               />
               <UButton
                 label="Delete"
-                icon="i-lucide-trash-2"
+                icon="i-tabler-trash"
                 variant="ghost"
                 color="error"
                 size="sm"
@@ -253,6 +248,7 @@ import {
 } from '@renderer/composables/wellbeingTimers'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import InventoryList from './InventoryList.vue'
 
@@ -397,10 +393,6 @@ function setEnabled(row: TimerRow, on: boolean): void {
   else updateTimer(row.id, { enabled: on })
 }
 
-function setPresetValue(p: Preset, v: number | null | undefined): void {
-  if (typeof v === 'number') settingsStore.set(p.valueKey, v)
-}
-
 function setCustomInterval(id: string, v: number | null | undefined): void {
   if (typeof v === 'number') updateTimer(id, { intervalMinutes: v })
 }
@@ -444,7 +436,7 @@ function deleteTimer(id: string): void {
   settingsStore.set('wellbeing.dynamicTimers', rest)
   toast.add({
     title: `Deleted ${timer.name || 'timer'}`,
-    icon: 'i-lucide-trash-2',
+    icon: 'i-tabler-trash',
     color: 'neutral',
     actions: [
       {

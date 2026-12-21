@@ -4,7 +4,7 @@
     <div
       ref="boardEl"
       tabindex="0"
-      class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
+      class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden focus:outline-none focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
       @keydown="onKeydown"
       @click.self="kanban.clearSelection()"
     >
@@ -30,7 +30,7 @@
         class="flex-1 flex flex-col items-center justify-center gap-1 text-center text-muted self-center"
       >
         <UIcon
-          name="i-lucide-columns-3"
+          name="i-tabler-columns-3"
           class="size-6"
         />
         <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>

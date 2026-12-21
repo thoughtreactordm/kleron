@@ -10,7 +10,7 @@
       size="xs"
       variant="soft"
       color="neutral"
-      trailing-icon="i-lucide-x"
+      trailing-icon="i-tabler-x"
       :aria-label="`Remove ${chip.label} filter`"
       class="h-6 gap-1"
       :data-kanban-filter-chip="chip.id"
@@ -83,7 +83,7 @@ function removeFromFacet(key: FacetKey, value: string): void {
 }
 
 const WORK_LABELS: Record<string, { label: string; icon: string }> = {
-  unbound: { label: 'Not started', icon: 'i-lucide-circle' },
+  unbound: { label: 'Not started', icon: 'i-tabler-circle' },
   bound: { label: CARD_WORKTREE_BADGE.bound.label, icon: CARD_WORKTREE_BADGE.bound.icon },
   running: { label: CARD_WORKTREE_BADGE.running.label, icon: CARD_WORKTREE_BADGE.running.icon },
   'merge-ready': {
@@ -93,14 +93,14 @@ const WORK_LABELS: Record<string, { label: string; icon: string }> = {
 }
 
 const READINESS_LABELS: Record<string, { label: string; icon: string }> = {
-  ready: { label: 'Ready to start', icon: 'i-lucide-circle-play' },
-  blocked: { label: 'Blocked', icon: 'i-lucide-octagon-pause' }
+  ready: { label: 'Ready to start', icon: 'i-tabler-circle-play' },
+  blocked: { label: 'Blocked', icon: 'i-tabler-octagon' }
 }
 
 const UPDATED_LABELS: Record<string, { label: string; icon: string }> = {
-  today: { label: 'Today', icon: 'i-lucide-sun' },
-  week: { label: 'Past 7 days', icon: 'i-lucide-calendar-days' },
-  stale: { label: 'Stale (30+ days)', icon: 'i-lucide-hourglass' }
+  today: { label: 'Today', icon: 'i-tabler-sun' },
+  week: { label: 'Past 7 days', icon: 'i-tabler-calendar-event' },
+  stale: { label: 'Stale (30+ days)', icon: 'i-tabler-hourglass' }
 }
 
 const chips = computed<FilterChip[]>(() => {
@@ -113,13 +113,13 @@ const chips = computed<FilterChip[]>(() => {
       id: `text:${q}`,
       category: 'Search',
       label: `“${q}”`,
-      icon: 'i-lucide-search',
+      icon: 'i-tabler-search',
       remove: () => kanban.setBoardFilter({ text: '' })
     })
   }
 
   for (const state of f.workStates) {
-    const meta = WORK_LABELS[state] ?? { label: state, icon: 'i-lucide-git-branch' }
+    const meta = WORK_LABELS[state] ?? { label: state, icon: 'i-tabler-git-branch' }
     out.push({
       id: `work:${state}`,
       category: 'Work',
@@ -130,7 +130,7 @@ const chips = computed<FilterChip[]>(() => {
   }
 
   for (const r of f.readiness) {
-    const meta = READINESS_LABELS[r] ?? { label: r, icon: 'i-lucide-circle-play' }
+    const meta = READINESS_LABELS[r] ?? { label: r, icon: 'i-tabler-circle-play' }
     out.push({
       id: `readiness:${r}`,
       category: 'Readiness',
@@ -141,7 +141,7 @@ const chips = computed<FilterChip[]>(() => {
   }
 
   for (const u of f.updated) {
-    const meta = UPDATED_LABELS[u] ?? { label: u, icon: 'i-lucide-clock' }
+    const meta = UPDATED_LABELS[u] ?? { label: u, icon: 'i-tabler-clock' }
     out.push({
       id: `updated:${u}`,
       category: 'Updated',
@@ -167,7 +167,7 @@ const chips = computed<FilterChip[]>(() => {
       id: `effort:${e}`,
       category: 'Effort',
       label: e === KANBAN_FILTER_UNSET ? 'None' : effortOptionLabel(e),
-      icon: 'i-lucide-gauge',
+      icon: 'i-tabler-gauge',
       remove: () => removeFromFacet('efforts', e)
     })
   }
@@ -178,7 +178,7 @@ const chips = computed<FilterChip[]>(() => {
         id: `ws:${tag}`,
         category: 'Workstream',
         label: 'None',
-        icon: 'i-lucide-circle-dashed',
+        icon: 'i-tabler-circle-dashed',
         remove: () => removeFromFacet('workstreams', tag)
       })
     } else {
@@ -199,7 +199,8 @@ const chips = computed<FilterChip[]>(() => {
       id: `agent:${id}`,
       category: 'Agent',
       label: id === KANBAN_FILTER_UNSET ? 'None' : (agent?.label ?? id),
-      icon: id === KANBAN_FILTER_UNSET ? 'i-lucide-circle-dashed' : (agent?.icon ?? 'i-lucide-bot'),
+      icon:
+        id === KANBAN_FILTER_UNSET ? 'i-tabler-circle-dashed' : (agent?.icon ?? 'i-tabler-robot'),
       remove: () => removeFromFacet('agents', id)
     })
   }
@@ -209,7 +210,7 @@ const chips = computed<FilterChip[]>(() => {
       id: `label:${l}`,
       category: 'Label',
       label: l,
-      icon: 'i-lucide-tag',
+      icon: 'i-tabler-tag',
       remove: () => removeFromFacet('labels', l)
     })
   }

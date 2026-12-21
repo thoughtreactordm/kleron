@@ -5,7 +5,8 @@
 // per-brand implementation:
 //
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
-//   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
+//   - openai                     → CodexAppServerSession or CodexExecSession, by `codexTransport()`
+//                                  (one `codex app-server` per conversation, or re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
 //   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
@@ -21,6 +22,8 @@ import {
   type ClaudePermissionMode,
   type PermissionDecision
 } from './ClaudeStreamSession'
+import { codexTransport } from '@shared/agentImages'
+import { CodexAppServerSession } from '../adapters/codex/appServerSession'
 import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
@@ -28,7 +31,10 @@ import { agyAcpChat } from '../adapters/antigravity/agySession'
 import { kiroAcpSession } from '../adapters/kiro/session'
 import { museAcpSession } from '../adapters/muse/session'
 import type { AgentBrand } from '../../shared/adapters/types'
-import { isHttpAgenticBrand } from '../../shared/adapters'
+import { isHttpAgenticBrand, manualCompactOf } from '../../shared/adapters'
+import type { ChatCompactResult } from '@shared/chat'
+import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
@@ -74,6 +80,7 @@ interface AgentSessionImpl {
   /** `endCommands`: the user's own Stop, which may also end background commands. */
   interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
+  pendingPermission?(conversationId: string): StreamEvent | undefined
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string): void
   isAlive(conversationId: string): boolean
@@ -81,7 +88,12 @@ interface AgentSessionImpl {
   /** Asked to resume a session its CLI no longer has, so it started empty. */
   lostResume?(conversationId: string): boolean
   /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
-  steer?(conversationId: string, text: string): boolean
+  steer?(conversationId: string, text: string, rejected?: () => void): boolean
+  /**
+   * Start a compaction turn (`manualCompact: 'native'` or `'kleron'`): false
+   * while the session is busy, a reason when it refuses for another one.
+   */
+  compact?(conversationId: string, focus?: string): boolean | string
   stopAll(): void
 }
 
@@ -98,6 +110,7 @@ const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
 ])
 
 export class AgentSessionService {
+  constructor(private readonly codex: AgentSessionImpl = codexExecSession) {}
   /** conversationId → brand, set at start(), retained until the next start(). */
   private brandOf = new Map<string, AgentBrand>()
   /** conversationId → model the session started with (undefined = brand default). */
@@ -124,12 +137,13 @@ export class AgentSessionService {
     if (!this.isAlive(conversationId)) return null
     const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
     const events = this.journal.activeTurn(terminalId)
-    return events ? { terminalId, events } : null
+    const prompt = this.resolve(conversationId)?.pendingPermission?.(conversationId)
+    return events ? { terminalId, events: prompt ? [...events, prompt] : events } : null
   }
 
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'claude') return claudeStreamSessionService
-    if (brand === 'openai') return codexExecSession
+    if (brand === 'openai') return this.codex
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return agyAcpChat
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
@@ -250,8 +264,52 @@ export class AgentSessionService {
     return this.resolve(conversationId)?.lostResume?.(conversationId) ?? false
   }
 
-  steer(conversationId: string, text: string): boolean {
-    return this.resolve(conversationId)?.steer?.(conversationId, text) ?? false
+  steer(conversationId: string, text: string, rejected?: () => void): boolean {
+    return this.resolve(conversationId)?.steer?.(conversationId, text, rejected) ?? false
+  }
+
+  /**
+   * Compact a live session's context now (spec-chat-compaction CC4): a
+   * `'slash'` brand takes `/compact [focus]` as its next turn, Codex App
+   * Server a `thread/compact/start`, and an HTTP brand folds its older turns
+   * into a checkpoint (Kleron's own compactor). The compaction then streams through the
+   * session's usual events, so the chat shows it like any other turn.
+   */
+  compact(conversationId: string, focus?: string): ChatCompactResult {
+    const brand = this.brandOf.get(conversationId)
+    const how = manualCompactOf(brand)
+    const topic = focus?.trim()
+    let error: string | undefined
+    if (!brand || !this.isAlive(conversationId)) {
+      error = 'This chat has no live agent session to compact.'
+    } else if (!how) {
+      error = `${AGENT_BRAND_LABELS[brand] ?? brand} can't compact its context on request.`
+    } else {
+      const sent =
+        how === 'slash'
+          ? this.sendUser(conversationId, topic ? `/compact ${topic}` : '/compact')
+          : (this.resolve(conversationId)?.compact?.(
+              conversationId,
+              ...(how === 'kleron' && topic ? [topic] : [])
+            ) ?? false)
+      if (typeof sent === 'string') error = sent
+      else if (!sent) error = 'The agent is still busy with a turn.'
+    }
+    getDiagnosticsLog().record({
+      src: 'main',
+      level: error ? 'warn' : 'info',
+      tag: 'compaction',
+      msg: error ? 'manual context compaction refused' : 'manual context compaction requested',
+      data: {
+        conversationId,
+        brand: brand ?? null,
+        stage: 'requested',
+        trigger: 'manual',
+        focus: !!topic,
+        ...(error && { error })
+      }
+    })
+    return error ? { ok: false, error } : { ok: true }
   }
 
   /** The brand, model and FAFO mode a conversation's session was started with, if any. */
@@ -306,7 +364,7 @@ export class AgentSessionService {
     // it (muse's shell children included).
     const impls: Array<[string, () => void]> = [
       ['claude', () => claudeStreamSessionService.stopAll()],
-      ['codex', () => codexExecSession.stopAll()],
+      ['codex', () => this.codex.stopAll()],
       ['cursor', () => cursorExecSession.stopAll()],
       ['http-agentic', () => httpAgenticSession.stopAll()],
       ['antigravity', () => agyAcpChat.stopAll()],
@@ -329,4 +387,6 @@ export class AgentSessionService {
   }
 }
 
-export const agentSessionService = new AgentSessionService()
+export const agentSessionService = new AgentSessionService(
+  codexTransport() === 'app-server' ? new CodexAppServerSession() : codexExecSession
+)

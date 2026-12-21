@@ -24,7 +24,11 @@ export function useArtifactCommands(): void {
 
   registerAction('artifact:open-latest', () => {
     if (!appStore.currentProject) {
-      toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
+      toast.add({
+        title: 'No project open',
+        color: 'warning',
+        icon: 'i-tabler-alert-triangle'
+      })
       return
     }
     openLatestArtifact().then(
@@ -34,7 +38,7 @@ export function useArtifactCommands(): void {
             title: 'No artifacts yet',
             description: 'Ask an agent to create one and it will open here.',
             color: 'neutral',
-            icon: 'i-lucide-shapes'
+            icon: 'i-tabler-category'
           })
         }
       },
@@ -58,7 +62,7 @@ export function useArtifactCommands(): void {
         title: 'No artifact open',
         description: 'Open one first — refining works on the artifact in front of you.',
         color: 'neutral',
-        icon: 'i-lucide-shapes'
+        icon: 'i-tabler-category'
       })
       return
     }

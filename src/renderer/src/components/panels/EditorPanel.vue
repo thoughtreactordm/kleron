@@ -17,7 +17,7 @@
               <PanelScopeDeck
                 v-model:open="deckOpen"
                 :deck-id="instanceId"
-                icon="i-lucide-compass"
+                icon="i-tabler-compass"
                 aria-label="Editor Scope Deck"
                 placeholder="Search files…"
                 search-label="Files"

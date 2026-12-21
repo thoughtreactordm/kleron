@@ -85,8 +85,13 @@ export class KleronMcpInteractionBroker {
   private pending = new Map<string, PendingInteraction>()
   private seq = 0
 
-  nextRequestId(): string {
-    return `${KLERON_MCP_REQUEST_PREFIX}${++this.seq}-${Date.now().toString(36)}`
+  /** Native approvals expire with their turn and must never resume as user text. */
+  static isNativeApproval(id: string): boolean {
+    return id.startsWith(KLERON_MCP_REQUEST_PREFIX + 'native:')
+  }
+
+  nextRequestId(nativeApproval = false): string {
+    return `${KLERON_MCP_REQUEST_PREFIX}${nativeApproval ? 'native:' : ''}${++this.seq}-${Date.now().toString(36)}`
   }
 
   /** True when a requestId belongs to this broker rather than the Claude CLI. */
@@ -123,6 +128,13 @@ export class KleronMcpInteractionBroker {
      * Kept as a callback so the broker stays electron-free for unit tests.
      */
     onDetachedExpiry?: () => void
+    /**
+     * The agent already ended its turn on this question and reads the answer
+     * from its next user turn (agy's native `ask_question`). The entry starts
+     * detached: nothing awaits the promise, and `resolve()` reports `detached`
+     * so the renderer sends the answer as that turn.
+     */
+    deliverAsTurn?: boolean
   }): Promise<PermissionDecision> {
     if (this.hasPendingFor(opts.conversationId)) {
       if (STREAM_DEBUG) {
@@ -161,7 +173,7 @@ export class KleronMcpInteractionBroker {
       // interaction itself alive. `entry` is looked up fresh so a resolve that
       // races the timer finds nothing to detach.
       let ackTimer: ReturnType<typeof setTimeout> | null = null
-      if (opts.ackSeconds && opts.ackSeconds > 0) {
+      if (!opts.deliverAsTurn && opts.ackSeconds && opts.ackSeconds > 0) {
         ackTimer = setTimeout(() => {
           const entry = this.pending.get(opts.requestId)
           if (!entry) return
@@ -191,7 +203,7 @@ export class KleronMcpInteractionBroker {
         reject,
         timeout,
         ackTimer,
-        detached: false
+        detached: opts.deliverAsTurn === true
       })
     })
   }
@@ -206,9 +218,14 @@ export class KleronMcpInteractionBroker {
    * needs out-of-band delivery, since a card the user could still click means
    * the agent is waiting on something we can no longer reach in-band.
    */
-  resolve(decision: PermissionDecision): InteractionDelivery {
+  resolve(decision: PermissionDecision, conversationId?: string): InteractionDelivery {
     const entry = this.pending.get(decision.requestId)
-    if (!entry) return 'unknown'
+    if (
+      !entry ||
+      (KleronMcpInteractionBroker.isNativeApproval(decision.requestId) &&
+        entry.conversationId !== conversationId)
+    )
+      return 'unknown'
     clearTimeout(entry.timeout)
     if (entry.ackTimer) clearTimeout(entry.ackTimer)
     this.pending.delete(decision.requestId)

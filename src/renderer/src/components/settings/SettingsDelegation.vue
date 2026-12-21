@@ -51,12 +51,11 @@
         :label="label('agents.delegator.assertiveness')"
         :description="desc('agents.delegator.assertiveness')"
       >
-        <USelect
-          v-model="delegatorAssertiveness"
+        <SettingControl
+          setting-key="agents.delegator.assertiveness"
           :items="assertivenessItems"
-          value-key="value"
           :disabled="!delegatorEnabled"
-          class="w-64"
+          width-class="w-64"
         />
       </UFormField>
       <UFormField
@@ -96,7 +95,7 @@
           <UInputTags
             v-model="delegatorCommandAllowlist"
             placeholder="npm run lint"
-            icon="i-lucide-terminal"
+            icon="i-tabler-terminal-2"
             add-on-blur
             :disabled="!delegatorEnabled || !delegatorAllowBash"
             class="w-full"
@@ -105,7 +104,7 @@
             <UButton
               variant="ghost"
               size="xs"
-              icon="i-lucide-rotate-ccw"
+              icon="i-tabler-rotate"
               :disabled="!delegatorEnabled || !delegatorAllowBash || commandAllowlistIsDefault"
               @click="resetCommandAllowlist"
             >
@@ -119,15 +118,9 @@
         :label="label('agents.delegator.timeoutMinutes')"
         :description="desc('agents.delegator.timeoutMinutes')"
       >
-        <UInput
-          :model-value="delegatorTimeoutMinutes"
-          type="number"
-          :min="1"
-          :max="240"
-          :step="5"
+        <SettingControl
+          setting-key="agents.delegator.timeoutMinutes"
           :disabled="!delegatorEnabled"
-          class="w-32"
-          @update:model-value="setDelegatorTimeoutMinutes($event)"
         />
       </UFormField>
       <UFormField
@@ -135,15 +128,10 @@
         :label="label('agents.delegator.idleTimeoutSeconds')"
         :description="desc('agents.delegator.idleTimeoutSeconds')"
       >
-        <UInput
-          :model-value="delegatorIdleTimeoutSeconds"
-          type="number"
-          :min="0"
-          :max="3600"
-          :step="30"
+        <SettingControl
+          setting-key="agents.delegator.idleTimeoutSeconds"
           :disabled="!delegatorEnabled"
-          class="w-32"
-          @update:model-value="setDelegatorIdleTimeoutSeconds($event)"
+          :format-value="(v) => (v === 0 ? 'Off' : `${v}s`)"
         />
       </UFormField>
       <UFormField
@@ -151,15 +139,9 @@
         :label="label('agents.delegator.maxIterations')"
         :description="desc('agents.delegator.maxIterations')"
       >
-        <UInput
-          :model-value="delegatorMaxIterations"
-          type="number"
-          :min="1"
-          :max="50"
-          :step="1"
+        <SettingControl
+          setting-key="agents.delegator.maxIterations"
           :disabled="!delegatorEnabled"
-          class="w-32"
-          @update:model-value="setDelegatorMaxIterations($event)"
         />
       </UFormField>
       <UFormField
@@ -167,12 +149,11 @@
         :label="label('agents.delegator.onStop')"
         :description="desc('agents.delegator.onStop')"
       >
-        <USelect
-          v-model="delegatorOnStop"
+        <SettingControl
+          setting-key="agents.delegator.onStop"
           :items="onStopItems"
-          value-key="value"
           :disabled="!delegatorEnabled"
-          class="w-64"
+          width-class="w-64"
         />
       </UFormField>
       <!-- Budgets and the route preview belong to the Delegator, not one profile (RS2). -->
@@ -181,13 +162,10 @@
         :label="label('agents.delegator.router.sessionBudgetUsd')"
         :description="desc('agents.delegator.router.sessionBudgetUsd')"
       >
-        <UInput
-          v-model.number="sessionBudgetUsd"
-          type="number"
-          :min="0"
-          :step="0.5"
+        <SettingControl
+          setting-key="agents.delegator.router.sessionBudgetUsd"
           :disabled="!delegatorEnabled"
-          class="w-32"
+          width-class="w-32"
         />
       </UFormField>
       <UFormField
@@ -195,13 +173,10 @@
         :label="label('agents.delegator.router.dailyBudgetUsd')"
         :description="desc('agents.delegator.router.dailyBudgetUsd')"
       >
-        <UInput
-          v-model.number="dailyBudgetUsd"
-          type="number"
-          :min="0"
-          :step="0.5"
+        <SettingControl
+          setting-key="agents.delegator.router.dailyBudgetUsd"
           :disabled="!delegatorEnabled"
-          class="w-32"
+          width-class="w-32"
         />
       </UFormField>
       <UFormField
@@ -230,6 +205,7 @@ import {
   normalizeCommandAllowlist
 } from '@shared/delegate/commandAllowlist'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -252,8 +228,6 @@ const delegatorDefaultDelegate = computed({
   set: (v: string) =>
     settingsStore.set('agents.delegator.defaultDelegate', v === DELEGATE_NONE ? '' : v)
 })
-
-const delegatorAssertiveness = settingModel('agents.delegator.assertiveness')
 
 // Same Reka UI empty-string sentinel pattern as `delegatorDefaultDelegate`:
 // store '' when None is chosen, and normalize custom entries on `@create`.
@@ -287,7 +261,7 @@ const playbookWikiItems = computed(() => {
     {
       label: 'None',
       description: 'Do not point orchestrators at a wiki playbook',
-      icon: 'i-lucide-circle-off',
+      icon: 'i-tabler-circle-off',
       value: PLAYBOOK_NONE
     }
   ]
@@ -296,7 +270,7 @@ const playbookWikiItems = computed(() => {
     items.push({
       label: current,
       description: 'Not in this project’s wiki',
-      icon: 'i-lucide-file-question',
+      icon: 'i-tabler-file-unknown',
       value: current
     })
   }
@@ -306,7 +280,7 @@ const playbookWikiItems = computed(() => {
       items.push({
         label: doc.title || doc.name,
         description: doc.title && doc.title !== doc.name ? doc.name : undefined,
-        icon: 'i-lucide-book-open',
+        icon: 'i-tabler-book',
         value: doc.name
       })
     }
@@ -337,33 +311,6 @@ function resetCommandAllowlist(): void {
   delegatorCommandAllowlist.value = [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST]
 }
 
-const delegatorTimeoutMinutes = computed(
-  () => settingsStore.get('agents.delegator.timeoutMinutes') as number
-)
-function setDelegatorTimeoutMinutes(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  settingsStore.set('agents.delegator.timeoutMinutes', Math.min(240, Math.max(1, n)))
-}
-
-const delegatorIdleTimeoutSeconds = computed(
-  () => settingsStore.get('agents.delegator.idleTimeoutSeconds') as number
-)
-function setDelegatorIdleTimeoutSeconds(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  settingsStore.set('agents.delegator.idleTimeoutSeconds', Math.min(3600, Math.max(0, n)))
-}
-
-const delegatorMaxIterations = computed(
-  () => settingsStore.get('agents.delegator.maxIterations') as number
-)
-function setDelegatorMaxIterations(value: string | number): void {
-  const n = Math.round(Number(value))
-  if (!Number.isFinite(n)) return
-  settingsStore.set('agents.delegator.maxIterations', Math.min(50, Math.max(1, n)))
-}
-
 const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Suggest — expose tools, no push', value: 'suggest' },
   { label: 'Encourage — soft "prefer delegating"', value: 'encourage' },
@@ -371,9 +318,6 @@ const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Force — imperative + disable native subagents', value: 'force' }
 ]
 
-const delegatorOnStop = settingModel('agents.delegator.onStop')
-const sessionBudgetUsd = settingModel('agents.delegator.router.sessionBudgetUsd')
-const dailyBudgetUsd = settingModel('agents.delegator.router.dailyBudgetUsd')
 const exposePreviewTool = settingModel('agents.delegator.router.exposePreviewTool')
 
 const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
@@ -406,7 +350,7 @@ const delegateModelItems = computed(() => {
     {
       label: 'None',
       description: 'Require a per-call model or smart routing',
-      icon: 'i-lucide-circle-off',
+      icon: 'i-tabler-circle-off',
       value: DELEGATE_NONE
     }
   ]

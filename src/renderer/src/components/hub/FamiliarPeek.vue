@@ -43,7 +43,7 @@
       class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
     >
       <UIcon
-        name="i-lucide-circle-pause"
+        name="i-tabler-circle-pause"
         class="size-3.5 shrink-0 text-warning"
       />
       <span class="type-supporting min-w-0 flex-1 text-default">
@@ -70,7 +70,7 @@
         class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
       >
         <UIcon
-          name="i-lucide-circle-alert"
+          name="i-tabler-alert-circle"
           class="mt-0.5 size-3.5 shrink-0 text-warning"
         />
         <span class="type-supporting min-w-0 flex-1">{{ row.label }}</span>
@@ -88,7 +88,7 @@
       class="flex items-center gap-2"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
       />
       <span class="type-supporting min-w-0 flex-1 truncate">{{ status.job.title }}</span>
@@ -101,7 +101,7 @@
       class="type-supporting flex items-center gap-2 text-toned"
     >
       <UIcon
-        name="i-lucide-corner-down-right"
+        name="i-tabler-corner-down-right"
         class="size-3.5 shrink-0 text-dimmed"
       />
       <span class="min-w-0 truncate">Next: {{ title }}</span>
@@ -114,7 +114,7 @@
       <div
         v-for="t in tally"
         :key="t.label"
-        class="flex flex-col rounded-md bg-elevated/50 px-2 py-1"
+        class="fx-well flex flex-col rounded-md bg-elevated/50 px-2 py-1"
       >
         <span class="type-item-title tabular-nums">{{ t.count }}</span>
         <span class="type-micro truncate text-muted">{{ t.label }}</span>
@@ -127,7 +127,7 @@
     >
       <UBadge
         :label="`Library · ${libraryCount} ${libraryCount === 1 ? 'doc' : 'docs'}`"
-        icon="i-lucide-book-marked"
+        icon="i-tabler-bookmark"
         color="neutral"
         variant="soft"
         size="sm"
@@ -135,23 +135,26 @@
       />
     </div>
 
-    <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
-      <span class="type-micro text-dimmed">Click the tile to open the thread</span>
-      <div class="flex items-center gap-1">
-        <UTooltip
-          v-for="action in actions"
-          :key="action.label"
-          :text="action.label"
-        >
-          <UButton
-            :icon="action.icon"
-            :aria-label="action.label"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="action.run"
-          />
-        </UTooltip>
+    <div class="flex flex-col gap-2">
+      <USeparator />
+      <div class="flex items-center justify-between gap-2">
+        <span class="type-micro text-dimmed">Click the tile to open the thread</span>
+        <div class="flex items-center gap-1">
+          <UTooltip
+            v-for="action in actions"
+            :key="action.label"
+            :text="action.label"
+          >
+            <UButton
+              :icon="action.icon"
+              :aria-label="action.label"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="action.run"
+            />
+          </UTooltip>
+        </div>
       </div>
     </div>
   </div>
@@ -250,11 +253,11 @@ const badge = controls.badge
 const banner = computed((): { icon: string; text: string } | null => {
   const s = props.status
   if (!props.familiar.on) {
-    return { icon: 'i-lucide-power', text: 'Switched off: it takes no new work.' }
+    return { icon: 'i-tabler-power', text: 'Switched off: it takes no new work.' }
   }
-  if (s?.paused) return { icon: 'i-lucide-pause', text: 'Paused: nothing new starts.' }
-  if (s?.squadPaused) return { icon: 'i-lucide-pause', text: 'The squad is paused.' }
-  if (s?.waitReason) return { icon: 'i-lucide-clock', text: s.waitReason }
+  if (s?.paused) return { icon: 'i-tabler-player-pause', text: 'Paused: nothing new starts.' }
+  if (s?.squadPaused) return { icon: 'i-tabler-player-pause', text: 'The squad is paused.' }
+  if (s?.waitReason) return { icon: 'i-tabler-clock', text: s.waitReason }
   return null
 })
 

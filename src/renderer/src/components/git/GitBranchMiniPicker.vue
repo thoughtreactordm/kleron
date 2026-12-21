@@ -12,12 +12,12 @@
       aria-label="Switch branch or worktree"
     >
       <UIcon
-        name="i-lucide-git-branch"
+        name="i-tabler-git-branch"
         class="size-3.5 text-muted shrink-0"
       />
       <span class="font-medium truncate">{{ branchLabel }}</span>
       <UIcon
-        name="i-lucide-chevron-down"
+        name="i-tabler-chevron-down"
         class="size-3 text-muted shrink-0"
       />
     </button>

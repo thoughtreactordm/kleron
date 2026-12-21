@@ -11,6 +11,8 @@
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
+/* Polish (spec-themes-2 TH5 / spec-ui-effects): depth, sheen and glass over the flat look. */
+@import '../theme/polish.css';
 
 /*
  * `spaced:` applies when panel spacing is above zero. `applyTheme` sets the
@@ -21,17 +23,6 @@
 
 :root {
   --ui-header-height: 2.75rem;
-}
-
-/*
- * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
- * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
- * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
- * it rests. All share the 8s duration so they stay in step (the second burst
- * is staggered with animation-delay). Motion, and the logo's own colour
- * (currentColor), carry the signal, so it reads under any theme.
- */
-@theme {
   /*
    * For a sheet tab-joined on its left edge (useTabJoin side 'right'): shadow-lg
    * bleeds ~12px sideways, over the tab. This one falls right and down, ~1px
@@ -45,7 +36,33 @@
   /* For a sheet joined on its bottom edge (side 'top'): rises, clear of the tab below. */
   --shadow-sheet-top:
     0 -6px 15px -8px rgb(0 0 0 / 0.1), 0 -3px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
+}
 
+/*
+ * Tab-joined sheets (TabJoinSeam) cast their flat/Tailwind shadow away from the
+ * attached trigger so Nuxt UI's `shadow-lg` never bleeds across the tab. Unlayered
+ * so it overrides Tailwind's layered `shadow-lg`; `[data-fx-depth='on']` in
+ * `polish.css` outranks it by specificity and replaces `--tw-shadow` with `--fx-drop`.
+ */
+:is(.fx-overlay.fx-sheet-end, .fx-overlay:has(.fx-join[data-fx-join-side='right'])) {
+  --tw-shadow: var(--shadow-sheet-end);
+}
+:is(.fx-overlay.fx-sheet-start, .fx-overlay:has(.fx-join[data-fx-join-side='left'])) {
+  --tw-shadow: var(--shadow-sheet-start);
+}
+:is(.fx-overlay.fx-sheet-top, .fx-overlay:has(.fx-join[data-fx-join-side='top'])) {
+  --tw-shadow: var(--shadow-sheet-top);
+}
+
+/*
+ * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
+ * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
+ * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
+ * it rests. All share the 8s duration so they stay in step (the second burst
+ * is staggered with animation-delay). Motion, and the logo's own colour
+ * (currentColor), carry the signal, so it reads under any theme.
+ */
+@theme {
   --animate-logo-nudge: logo-nudge 8s ease-in-out infinite;
   --animate-logo-sheen: logo-sheen 8s ease-in-out infinite;
   --animate-logo-glow: logo-glow 8s ease-in-out infinite;
@@ -111,6 +128,10 @@
 
 *:has(> svg.iconify) {
   --spacing: calc(0.25rem * var(--icon-scale, 1));
+}
+
+svg.iconify {
+  overflow: visible;
 }
 
 html,
@@ -369,6 +390,153 @@ html:not(.dark) {
   .chat-card-pre--expanded {
     max-height: 14rem;
   }
+
+  /*
+   * In-panel resize sashes (Browser docked Insights, Kanban card splits).
+   * Mirrors Kleron's Dockview panel sashes in PanelHost.vue across flush
+   * mode (1px hairline -> secondary on hover/drag over a delayed 4px
+   * border-accented track) and spaced mode (rounded inset secondary bar
+   * sized from --kleron-panel-gap-px and --kleron-panel-radius).
+   */
+  .kleron-sash {
+    --kleron-sash-radius: var(--kleron-panel-radius, var(--radius-xl));
+    --kleron-sash-bar: clamp(2px, calc(var(--kleron-panel-gap-px, 0px) / 2), 4px);
+    --kleron-sash-inset: min(var(--kleron-sash-radius), 25%);
+  }
+
+  .kleron-sash::before,
+  .kleron-sash::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+  }
+
+  /* Flush mode — ::before is the 4px hover/active track, ::after is the
+     centered 1px divider line. Delay applies only on hover entry so moving
+     the pointer away clears the track immediately, matching dockview.css. */
+  .kleron-sash::before {
+    background-color: transparent;
+    transition: background-color 0.1s ease-in-out;
+  }
+
+  .kleron-sash::after {
+    background-color: var(--ui-border);
+    transition: background-color 0.15s ease;
+  }
+
+  .kleron-sash--bar-x::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 4px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-x::after {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-y::before {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 4px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash--bar-y::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      [data-resize-handle-state='hover']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0.2s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :active,
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
+
+  /* Spaced mode — keep a quiet 1px resting seam on ::before since both
+     panes share one panel card, and illuminate the Dockview spaced-mode
+     rounded inset secondary bar on ::after on hover/drag. */
+  html[data-panel-spacing='spaced'] .kleron-sash::before {
+    background-color: var(--ui-border);
+    transition: none;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::before {
+    height: 1px;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::before {
+    width: 1px;
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash::after {
+    background-color: transparent;
+    border-radius: var(--kleron-sash-radius);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::after {
+    left: var(--kleron-sash-inset);
+    right: var(--kleron-sash-inset);
+    height: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::after {
+    top: var(--kleron-sash-inset);
+    bottom: var(--kleron-sash-inset);
+    width: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
 }
 
 /* Custom scrollbars — themed via Nuxt UI CSS variables */
@@ -377,11 +545,11 @@ html:not(.dark) {
   height: 6px;
 }
 
-/* Semantic tokens, not raw palette shades: `--ui-bg` and friends flip with
-   the colour mode and follow dim/OLED, whereas `--color-neutral-900` is dark
-   in both and painted a dark strip down the side of every light-mode pane. */
+/* Transparent track so the scrollbar inherits whatever surface hosts it
+   (standard panes, recessed .fx-well containers, code blocks, glass panels)
+   instead of painting a solid strip over rounded corners or recessed tinting. */
 ::-webkit-scrollbar-track {
-  background: var(--ui-bg);
+  background: transparent;
   border-radius: var(--ui-radius);
 }
 
@@ -395,11 +563,17 @@ html:not(.dark) {
 }
 
 ::-webkit-scrollbar-corner {
-  background: var(--ui-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-button {
   display: none;
+}
+
+/* Keep vertical scrollbar thumbs clear of rounded .fx-well corners at top/bottom scroll ends. */
+.fx-well::-webkit-scrollbar-track:vertical,
+.fx-well > *::-webkit-scrollbar-track:vertical {
+  margin-block: 6px;
 }
 
 .scrollbar-thin::-webkit-scrollbar {
@@ -437,6 +611,73 @@ html:not(.dark) {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+}
+
+/*
+ * Global keyboard focus ring (WCAG 2.1 AA 1.4.11 / 2.4.7).
+ *
+ * `accent.primary` (`--ui-primary`) is audited in `src/shared/theme/contrast.ts`
+ * (`CONTRAST_PAIRS`) to clear 3:1 non-text contrast against `surface.base` and
+ * `surface.elevated` across every built-in theme, mode, and dark surface.
+ *
+ * 1. `@layer base` styles plain native controls (`<button>`, `<a>`, `<input>`,
+ *    etc.) across the whole app with a single inset 1px `--ui-primary` border
+ *    (`outline-offset: -1px`). Keeping the ring on the control edge avoids a
+ *    second outer stroke that would cut through Depth drop shadows, while still
+ *    letting Tailwind utilities (`focus:outline-none`, custom rings) win in
+ *    `@layer utilities`.
+ * 2. Nuxt UI v4's `focus-visible:outline-3` / `has-focus-visible:outline-3`
+ *    renders a 3px outer halo in 25%-alpha colour (`outline-<color>/25`), which
+ *    falls below 3:1 on light and elevated dark surfaces. Retargeting those
+ *    selectors — without setting `outline-style`, so `outline-none` still works —
+ *    puts every Nuxt UI control on the same single inset 1px primary border.
+ * 3. Solid-fill controls (`.bg-primary`, `.fx-solid`, checked switches and
+ *    checkboxes) draw a contrasting 1px `--ui-text-inverted` inner ring
+ *    (`outline-offset: -2px`) so focus stays crisp against solid primary fills
+ *    without adding an outer stroke.
+ * 4. Tree rows (`UTree` / `[role='treeitem']`) suppress Nuxt UI's faint 25%
+ *    `::before` halo and draw the same inset 1px primary border on the row.
+ */
+@layer base {
+  :focus-visible {
+    outline: 1px solid var(--ui-primary);
+    outline-offset: -1px;
+  }
+}
+
+:is(
+    .focus-visible\:outline-3:focus-visible,
+    .has-focus-visible\:outline-3:has(:focus-visible),
+    .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
+    .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
+    .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
+  ) {
+  outline-width: 1px;
+  outline-color: var(--ui-primary);
+  outline-offset: -1px;
+}
+
+:is(
+    .bg-primary,
+    .fx-solid,
+    .fx-switch-track[data-state='checked'],
+    .fx-check[data-state='checked']
+  ):is(
+    .focus-visible\:outline-3:focus-visible,
+    .has-focus-visible\:outline-3:has(:focus-visible)
+  ) {
+  outline-color: var(--ui-text-inverted);
+  outline-offset: -2px;
+}
+
+[role='treeitem']:focus-visible {
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -1px;
+  border-radius: var(--radius-md);
+}
+
+[role='treeitem']:focus-visible::before {
+  outline: none;
 }
 
 /*

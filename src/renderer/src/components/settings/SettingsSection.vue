@@ -75,6 +75,16 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   :deep(
     [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
       > [data-slot='wrapper']
+      > [data-slot='labelWrapper']:has(> [data-slot='hint'] [data-setting-tier-badge])
+  ) {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+.settings-section
+  :deep(
+    [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
+      > [data-slot='wrapper']
       [data-slot='label']
   ) {
   font-weight: 700;
@@ -107,7 +117,7 @@ const subtitle = computed(() => props.description ?? def.value?.description)
       > [data-slot='wrapper']
       + div:has([data-slot='track'])
   ) {
-  width: min(16rem, 100%);
+  width: min(20rem, 100%);
 }
 
 .settings-section

@@ -4,7 +4,7 @@
   >
     <div class="flex items-center gap-2">
       <UIcon
-        name="i-lucide-paw-print"
+        name="i-tabler-paw"
         class="size-4 text-muted"
       />
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
@@ -31,7 +31,7 @@
     <!-- What's scheduled next -->
     <div class="type-supporting flex items-center gap-2 text-toned">
       <UIcon
-        name="i-lucide-calendar-clock"
+        name="i-tabler-calendar-clock"
         class="size-3.5 shrink-0 text-dimmed"
       />
       <span class="min-w-0 truncate">Next: Cid's morning pass, tomorrow 09:00</span>
@@ -63,7 +63,7 @@
     <!-- One switch to stop everything -->
     <div class="flex items-center gap-1.5 border-t border-default pt-2">
       <UButton
-        icon="i-lucide-pause"
+        icon="i-tabler-player-pause"
         label="Pause squad"
         size="xs"
         color="warning"
@@ -72,7 +72,7 @@
       <span class="type-micro flex-1 text-dimmed">Running jobs park; nothing new starts</span>
       <UTooltip text="Squad settings">
         <UButton
-          icon="i-lucide-settings"
+          icon="i-tabler-settings"
           size="xs"
           color="neutral"
           variant="ghost"

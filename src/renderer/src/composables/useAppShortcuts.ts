@@ -32,6 +32,7 @@ import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
 import { openSettingsAt } from './openSettingsAt'
 import { resolvePreviewRoot } from './usePreviewRoot'
@@ -49,9 +50,18 @@ type CaptureBinding = readonly [ShortcutAction, () => boolean | void]
 
 const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
   {
-    default: { label: 'Permission mode: Default — prompt per tool', icon: 'i-lucide-shield-check' },
-    auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
-    plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
+    default: {
+      label: 'Permission mode: Default — prompt per tool',
+      icon: 'i-tabler-shield-check'
+    },
+    auto: {
+      label: 'Permission mode: Auto — tools run without prompting',
+      icon: 'i-tabler-bolt'
+    },
+    plan: {
+      label: 'Permission mode: Plan — present a plan first',
+      icon: 'i-tabler-clipboard-list'
+    }
   }
 
 /** How long a chord leader waits for its second key. */
@@ -95,10 +105,10 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.permissionMode.cycle',
   'chat.agent.select',
   'chat.attach',
+  'chat.spinOff',
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
-  'chat.freshMode.toggle',
   'chat.queue.pushNext',
   'chat.speech.speakMessage',
   'chat.speech.stop',
@@ -181,6 +191,7 @@ export function useAppShortcuts(): AppShortcuts {
   const settingsStore = useSettingsStore()
   const settingsNavigation = useSettingsNavigationStore()
   const contextCardsStore = useContextCardsStore()
+  const chatSpinOff = useChatSpinOff()
   const codeStore = useCodeStore()
   const spacesStrip = useSpacesStrip()
   const speech = useSpeech()
@@ -252,7 +263,7 @@ export function useAppShortcuts(): AppShortcuts {
     const result = chatStore.cycleEffort(step)
     toast.add({
       title: result ? `Effort: ${result.label}` : 'Selected agent has no adjustable effort',
-      icon: 'i-lucide-brain'
+      icon: 'i-tabler-brain'
     })
   }
 
@@ -311,7 +322,7 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const tool = chatStore.allowFocusedPermission()
         if (!tool) return false
-        toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
+        toast.add({ title: `Allowed ${tool}`, icon: 'i-tabler-check', color: 'success' })
         return true
       }
     ],
@@ -320,7 +331,7 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const tool = chatStore.denyFocusedPermission()
         if (!tool) return false
-        toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
+        toast.add({ title: `Denied ${tool}`, icon: 'i-tabler-x', color: 'warning' })
         return true
       }
     ],
@@ -345,10 +356,17 @@ export function useAppShortcuts(): AppShortcuts {
       }
     ],
 
-    // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
+    // Composer selection — agent picker, effort cycle, FAFO toggle. All
     // use ctrl+alt combos, so they never collide with typing into an input.
     ['chat.agent.select', () => chatStore.requestAgentPicker(chatStore.currentConversationId)],
     ['chat.attach', () => contextCardsStore.requestAttachPicker(chatStore.currentConversationId)],
+    [
+      'chat.spinOff',
+      ifOffered('chat:spin-off', () => {
+        // spinOffFromChat reports its own failures and empty cases.
+        void chatSpinOff.spinOffFromChat(chatStore.currentConversationId)
+      })
+    ],
     ['chat.effort.increase', ifOffered('chat:effort-increase', () => cycleEffort(1))],
     ['chat.effort.decrease', ifOffered('chat:effort-decrease', () => cycleEffort(-1))],
     [
@@ -357,21 +375,10 @@ export function useAppShortcuts(): AppShortcuts {
         const on = chatStore.toggleFafo()
         toast.add({
           title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
-          icon: 'i-lucide-bomb',
+          icon: 'i-tabler-bomb',
           color: on ? 'warning' : 'neutral'
         })
       })
-    ],
-    [
-      'chat.freshMode.toggle',
-      () => {
-        const on = chatStore.toggleFresh()
-        toast.add({
-          title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-          icon: 'i-lucide-sparkles',
-          color: on ? 'primary' : 'neutral'
-        })
-      }
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],

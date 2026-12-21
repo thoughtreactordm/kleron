@@ -1,7 +1,7 @@
 <template>
   <div
     ref="rootRef"
-    class="chat-card"
+    class="chat-card group/card"
     :class="{ 'chat-card--error': result?.isError }"
     :style="{ '--tool-hue': hue }"
   >
@@ -56,7 +56,7 @@
         <UBadge
           v-if="running"
           :label="runningBadgeLabel"
-          icon="i-lucide-loader-circle"
+          icon="i-tabler-loader-2"
           color="primary"
           variant="subtle"
           size="sm"
@@ -107,10 +107,11 @@
         <button
           v-if="cardId"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
+          v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardId!))"
           @click.stop="openCard(cardId)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open card
@@ -122,20 +123,30 @@
           @click.stop="openDoc(docRef)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open doc
         </button>
+        <IconButton
+          v-if="spinOffAvailable"
+          label="Spin off side chat"
+          icon="i-tabler-layout-board-split"
+          size="xs"
+          variant="ghost"
+          :color="result?.isError ? 'error' : 'neutral'"
+          class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+          @click.stop="spinOffResult"
+        />
         <UIcon
           v-if="toolUse.filePath && !hasBody"
-          name="i-lucide-external-link"
+          name="i-tabler-external-link"
           class="size-3 shrink-0 text-muted opacity-50"
         />
         <UButton
           v-if="hasBody && widget"
           label="Raw"
-          icon="i-lucide-braces"
+          icon="i-tabler-braces"
           size="xs"
           :variant="expanded ? 'soft' : 'ghost'"
           color="neutral"
@@ -147,7 +158,7 @@
           :label="expanded ? 'Collapse result' : 'Expand result'"
           :tooltip="false"
           :aria-expanded="expanded"
-          :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -178,7 +189,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon name="i-lucide-brain" />
+            <UIcon name="i-tabler-brain" />
           </span>
           <span class="chat-card-section-text">Thinking</span>
         </div>
@@ -195,7 +206,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon :name="result.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'" />
+            <UIcon :name="result.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'" />
           </span>
           <span class="chat-card-section-text">{{
             result.isError ? 'Error' : widget ? 'Raw' : 'Result'
@@ -229,6 +240,8 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
@@ -239,6 +252,7 @@ import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
@@ -287,6 +301,32 @@ const facts = computed(() => {
 /** Still waiting on its result while the turn streams or backgrounded. */
 const running = computed(() => (!!props.streaming && !props.result) || isPendingBackground.value)
 
+// ── Spin-off (WS65-3) ────────────────────────────────────────────────────────
+const { conversationId, messageId } = useChatConversation()
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+const spinOffAvailable = computed(
+  () =>
+    spinOffAllowed.value &&
+    !!messageId.value &&
+    !running.value &&
+    typeof props.result?.content === 'string' &&
+    props.result.content.trim() !== ''
+)
+
+/** Spin off a side chat seeded with this call and its result (or error). */
+function spinOffResult(): void {
+  const result = props.result
+  if (!conversationId.value || !messageId.value || typeof result?.content !== 'string') return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: messageId.value,
+    kind: result.isError ? 'error' : 'tool-result',
+    label: props.toolUse.toolName,
+    text: `${props.toolUse.toolName}: ${props.toolUse.summary}\n\n${result.content}`
+  })
+}
+
 /** Explicit terminal badge when a backgrounded tool call reconciles to Done or Failed. */
 const terminalBadge = computed<{
   label: string
@@ -305,13 +345,13 @@ const terminalBadge = computed<{
     return {
       label: [status, duration].filter(Boolean).join(' · '),
       color: 'error',
-      icon: 'i-lucide-x-circle'
+      icon: 'i-tabler-circle-x'
     }
   }
   return {
     label: ['Done', duration].filter(Boolean).join(' · '),
     color: 'success',
-    icon: 'i-lucide-check-circle'
+    icon: 'i-tabler-circle-check'
   }
 })
 const runningStartedAt = ref(Date.now())

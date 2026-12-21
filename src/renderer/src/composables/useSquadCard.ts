@@ -85,7 +85,7 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
     return {
       label: 'Waiting on its dependencies',
       color: 'neutral',
-      icon: 'i-lucide-hourglass',
+      icon: 'i-tabler-hourglass',
       tooltip: route.reason,
       expression: 'idle'
     }
@@ -94,7 +94,7 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
     return {
       label: 'Routing…',
       color: 'neutral',
-      icon: 'i-lucide-loader-circle',
+      icon: 'i-tabler-loader-2',
       spin: true,
       expression: 'idle'
     }
@@ -104,7 +104,7 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
     return {
       label: `Asked you: ${a.name} or ${b.name}`,
       color: 'warning',
-      icon: 'i-lucide-split',
+      icon: 'i-tabler-layout-board-split',
       tooltip: lines(route.reason, 'Pick one here, or drag the card onto a Familiar.'),
       expression: 'needs',
       ask: { id: route.askId, options: view.options }
@@ -114,7 +114,7 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
     return {
       label: 'Not routed',
       color: 'neutral',
-      icon: 'i-lucide-circle-help',
+      icon: 'i-tabler-help-circle',
       tooltip: route.reason,
       expression: 'idle'
     }

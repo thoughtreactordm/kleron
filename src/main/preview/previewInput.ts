@@ -27,6 +27,7 @@
 // the agent's turn.
 // =============================================================================
 
+import { matchViewportPreset, type ViewportSpec } from '@shared/preview/preview'
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import { getPreviewReadback } from './previewReadback'
 import {
@@ -119,7 +120,7 @@ export interface PreviewWaitForResult {
 
 export interface PreviewViewportResult {
   /** The emulated metrics, or null when the page fills the Preview panel again. */
-  override: { width: number; height: number; deviceScaleFactor: number; mobile: boolean } | null
+  override: ViewportSpec | null
   /** The layout viewport the page now reports (CSS px). */
   width: number
   height: number
@@ -407,12 +408,18 @@ export async function setPreviewViewport(
     if (!opts.width || !opts.height) {
       throw new Error('Pass width and height to emulate a viewport, or reset:true to clear it.')
     }
+    const width = Math.round(opts.width)
+    const height = Math.round(opts.height)
+    const mobile = opts.mobile ?? false
+    const match = matchViewportPreset(width, height, mobile)
     override = {
-      width: Math.round(opts.width),
-      height: Math.round(opts.height),
+      presetId: match.presetId,
+      width,
+      height,
       // 0 keeps the display's own scale factor.
       deviceScaleFactor: opts.deviceScaleFactor ?? 0,
-      mobile: opts.mobile ?? false
+      mobile,
+      ...(match.rotated ? { rotated: true } : {})
     }
   }
   await withTimeout(

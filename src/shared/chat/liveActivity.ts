@@ -106,12 +106,12 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     if (msgMatch?.[1]) {
       const subject = clip(msgMatch[1], 40)
       return {
-        icon: 'i-lucide-git-commit-horizontal',
+        icon: 'i-tabler-git-commit',
         text: familiar ? `Committing “${subject}” to git now…` : `Committing “${subject}”…`
       }
     }
     return {
-      icon: 'i-lucide-git-commit-horizontal',
+      icon: 'i-tabler-git-commit',
       text: familiar ? 'Committing changes to git now…' : 'Committing changes…'
     }
   }
@@ -119,7 +119,7 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
   // Git push
   if (/\bgit\s+push\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-git-branch',
+      icon: 'i-tabler-git-branch',
       text: familiar ? 'Now pushing the branch…' : 'Pushing branch…'
     }
   }
@@ -127,13 +127,13 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
   // GitHub PR creation / edit
   if (/\bgh\s+pr\s+create\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-git-pull-request',
+      icon: 'i-tabler-git-pull-request',
       text: familiar ? 'Opening a pull request now…' : 'Opening pull request…'
     }
   }
   if (/\bgh\s+pr\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-git-pull-request',
+      icon: 'i-tabler-git-pull-request',
       text: familiar ? 'Checking pull request status…' : 'Checking pull request…'
     }
   }
@@ -141,7 +141,7 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
   // Git status / diff / log
   if (/\bgit\s+(status|diff|log)\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-git-compare',
+      icon: 'i-tabler-git-compare',
       text: familiar ? 'Checking git status and diff…' : 'Checking git status…'
     }
   }
@@ -151,30 +151,30 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     /\b(vitest|jest|pytest|cargo\s+test|go\s+test|npm\s+test|npm\s+run\s+test)\b/i.test(trimmed)
   ) {
     return {
-      icon: 'i-lucide-flask-conical',
+      icon: 'i-tabler-flask',
       text: familiar ? 'Running tests now…' : 'Running tests…'
     }
   }
   if (/\b(eslint|prettier|npm\s+run\s+lint)\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-sparkles',
+      icon: 'i-tabler-sparkles',
       text: familiar ? 'Running the linter…' : 'Running linter…'
     }
   }
   if (/\b(tsc|vue-tsc|typecheck|npm\s+run\s+typecheck)\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-shield-check',
+      icon: 'i-tabler-shield-check',
       text: 'Running typecheck…'
     }
   }
   if (/\b(npm\s+run\s+build|vite\s+build|electron-vite\s+build)\b/i.test(trimmed)) {
     return {
-      icon: 'i-lucide-hammer',
+      icon: 'i-tabler-hammer',
       text: familiar ? 'Building the project…' : 'Building project…'
     }
   }
 
-  return { icon: 'i-lucide-terminal', text: `Running ${clip(trimmed, 42)}…` }
+  return { icon: 'i-tabler-terminal-2', text: `Running ${clip(trimmed, 42)}…` }
 }
 
 /**
@@ -196,7 +196,7 @@ export function describeLiveToolActivity(
   // Dedicated Kleron MCP tools
   if (lower.includes('kleron_run_checks')) {
     return {
-      icon: 'i-lucide-shield-check',
+      icon: 'i-tabler-shield-check',
       text: familiar ? 'Running project checks and tests…' : 'Running project checks…'
     }
   }
@@ -204,7 +204,7 @@ export function describeLiveToolActivity(
     const target = typeof input?.target === 'string' ? input.target.trim().toLowerCase() : ''
     const isYou = target === 'you'
     return {
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       text: isYou
         ? familiar
           ? 'Proposing an update to About you…'
@@ -216,36 +216,36 @@ export function describeLiveToolActivity(
   }
   if (lower.includes('kleron_task_in_review')) {
     return {
-      icon: 'i-lucide-git-pull-request',
+      icon: 'i-tabler-git-pull-request',
       text: familiar ? 'Moving the card to In Review…' : 'Moving card to In Review…'
     }
   }
   if (lower.includes('kleron_kanban')) {
     if (!familiar && (lower.includes('get') || lower.includes('list'))) {
-      return { icon: 'i-lucide-kanban', text: 'Checking Kanban board…' }
+      return { icon: 'i-tabler-layout-kanban', text: 'Checking Kanban board…' }
     }
     return {
-      icon: 'i-lucide-kanban',
+      icon: 'i-tabler-layout-kanban',
       text: familiar ? 'Updating the kanban board…' : 'Updating Kanban board…'
     }
   }
   if (lower.includes('kleron_wiki')) {
     if (!familiar && (lower.includes('create') || lower.includes('update'))) {
-      return { icon: 'i-lucide-book-open', text: 'Updating wiki…' }
+      return { icon: 'i-tabler-book', text: 'Updating wiki…' }
     }
     return {
-      icon: 'i-lucide-book-open',
+      icon: 'i-tabler-book',
       text: familiar ? 'Reading the project wiki…' : 'Reading wiki…'
     }
   }
   if (lower.includes('kleron_delegate')) {
     return {
-      icon: 'i-lucide-bot',
+      icon: 'i-tabler-robot',
       text: familiar ? 'Delegating a sub-task…' : 'Delegating task…'
     }
   }
   if (lower.includes('kleron_preview')) {
-    return { icon: 'i-lucide-globe', text: 'Inspecting preview…' }
+    return { icon: 'i-tabler-world', text: 'Inspecting preview…' }
   }
 
   // Shell commands
@@ -264,7 +264,7 @@ export function describeLiveToolActivity(
         : cleanShellMessage(event.message, rawName))
     if (cmd) return describeShellCommand(cmd, voice)
     return {
-      icon: 'i-lucide-terminal',
+      icon: 'i-tabler-terminal-2',
       text: familiar ? 'Running a shell command…' : 'Running command…'
     }
   }
@@ -293,21 +293,21 @@ export function describeLiveToolActivity(
     if (file) {
       const name = basename(file)
       return {
-        icon: 'i-lucide-file-pen-line',
+        icon: 'i-tabler-file-pencil',
         text: familiar ? `I'm editing ${name}…` : `Editing ${name}…`
       }
     }
-    return { icon: 'i-lucide-file-pen-line', text: 'Editing files…' }
+    return { icon: 'i-tabler-file-pencil', text: 'Editing files…' }
   }
 
   // File reads
   if (lower === 'read' || lower === 'read_file' || lower === 'view_file') {
     const file = firstString(input, ['file_path', 'path', 'Path', 'target_file', 'filePath'])
     if (file) {
-      return { icon: 'i-lucide-file-text', text: `Reading ${basename(file)}…` }
+      return { icon: 'i-tabler-file-text', text: `Reading ${basename(file)}…` }
     }
     return {
-      icon: 'i-lucide-file-text',
+      icon: 'i-tabler-file-text',
       text: familiar ? 'Reading project files…' : 'Reading files…'
     }
   }
@@ -324,7 +324,7 @@ export function describeLiveToolActivity(
     lower === 'ls'
   ) {
     const pattern = firstString(input, ['pattern', 'query', 'Query', 'Pattern'])
-    const icon = familiar ? 'i-lucide-search' : 'i-lucide-file-search'
+    const icon = familiar ? 'i-tabler-search' : 'i-tabler-file-search'
     if (pattern) {
       const clipped = clip(pattern, 34)
       return {
@@ -342,17 +342,17 @@ export function describeLiveToolActivity(
   if (lower === 'websearch' || lower === 'web_search' || lower === 'search_web') {
     const query = firstString(input, ['query', 'Query'])
     return {
-      icon: 'i-lucide-globe',
+      icon: 'i-tabler-world',
       text: query ? `Searching web for “${clip(query, 32)}”…` : 'Searching the web…'
     }
   }
   if (lower === 'webfetch' || lower === 'web_fetch' || lower === 'fetch_url') {
-    return { icon: 'i-lucide-globe', text: 'Fetching web page…' }
+    return { icon: 'i-tabler-world', text: 'Fetching web page…' }
   }
 
   if (event.type === 'agent:tool-use' && rawName) {
     return {
-      icon: 'i-lucide-wrench',
+      icon: 'i-tabler-tool',
       text: familiar ? `Working with ${clip(rawName, 32)}…` : `Calling ${clip(displayName, 32)}…`
     }
   }
@@ -462,7 +462,7 @@ function buildDelegatingStatus(
   const detail = n === 1 ? singleDelegateDetail(delegates[0]) : undefined
   return {
     phase: 'delegating',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     label,
     ...(detail ? { detail } : {}),
     startedAt
@@ -483,7 +483,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   if (input.hasPendingPermission) {
     return {
       phase: 'waiting-permission',
-      icon: 'i-lucide-circle-help',
+      icon: 'i-tabler-help-circle',
       label: 'Waiting for your approval…',
       startedAt
     }
@@ -491,7 +491,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   if (latestPendingTool && isUserPromptTool(latestPendingTool.toolName)) {
     return {
       phase: 'waiting-permission',
-      icon: 'i-lucide-circle-help',
+      icon: 'i-tabler-help-circle',
       label: 'Waiting for your response…',
       startedAt
     }
@@ -509,7 +509,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
     })
     return {
       phase: 'tool',
-      icon: activity?.icon ?? 'i-lucide-wrench',
+      icon: activity?.icon ?? 'i-tabler-tool',
       label:
         activity?.text ?? `Calling ${clip(formatToolDisplayName(latestPendingTool.toolName), 32)}…`,
       startedAt
@@ -529,7 +529,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
     const detail = n === 1 && first.label?.trim() ? clip(first.label.trim(), 48) : undefined
     return {
       phase: 'tool',
-      icon: 'i-lucide-terminal',
+      icon: 'i-tabler-terminal-2',
       label: n === 1 ? 'Running background task…' : `Running ${n} background tasks…`,
       ...(detail ? { detail } : {}),
       startedAt
@@ -543,14 +543,14 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
     if (input.content?.trim()) {
       return {
         phase: 'writing',
-        icon: 'i-lucide-pen-line',
+        icon: 'i-tabler-pencil',
         label: 'Writing reply…',
         startedAt
       }
     }
     return {
       phase: 'connecting',
-      icon: 'i-lucide-loader-circle',
+      icon: 'i-tabler-loader-2',
       label: 'Connecting…',
       startedAt
     }
@@ -559,7 +559,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   if (lastPart.type === 'text' && lastPart.text.length > 0) {
     return {
       phase: 'writing',
-      icon: 'i-lucide-pen-line',
+      icon: 'i-tabler-pencil',
       label: 'Writing reply…',
       startedAt
     }
@@ -568,7 +568,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   if (lastPart.type === 'thinking' || lastPart.type === 'tool-result') {
     return {
       phase: 'thinking',
-      icon: 'i-lucide-sparkles',
+      icon: 'i-tabler-sparkles',
       label: 'Thinking…',
       startedAt
     }
@@ -576,7 +576,7 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
 
   return {
     phase: 'thinking',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     label: 'Thinking…',
     startedAt
   }

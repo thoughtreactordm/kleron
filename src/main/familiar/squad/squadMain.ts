@@ -147,7 +147,7 @@ function chatAppStore(store: SquadStore): ConnectorHubDeps['store'] {
           description:
             "Kleron won't keep a webhook token unencrypted: no system keyring is reachable and the plaintext fallback is off. Set up a keyring, or allow the fallback in Settings. The bot posts for them until then.",
           color: 'error',
-          icon: 'i-lucide-key-round'
+          icon: 'i-tabler-key'
         })
       }
       return false

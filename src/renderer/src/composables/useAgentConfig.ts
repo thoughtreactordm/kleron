@@ -1,3 +1,4 @@
+import { codexNativeImages } from '@shared/agentImages'
 import { isMac, isWindows } from '@shared/platform'
 import { computed } from 'vue'
 
@@ -177,10 +178,7 @@ const PHASE1_AGENTS: AgentConfig[] = [
     supportsEffort: getOpenAIModelCapability(m.model)?.supportsReasoningEffort ?? true,
     validEfforts: getOpenAIModelCapability(m.model)?.reasoningEfforts,
     capability: getOpenAIModelCapability(m.model),
-    // Codex CLI prompts are text/stdin in this app today. Keep the model's
-    // vision capability separate from this transport flag until image bytes or
-    // file parts are actually sent through Codex/OpenAI Responses.
-    supportsVision: false
+    supportsVision: codexNativeImages(m.model)
   })),
   // -- Cursor (via `agent` CLI) — Composer models --
   {
@@ -583,6 +581,9 @@ export function usesStreamSession(
   // kickoff()'s one-shot terminal spawn — see @shared/adapters.
   if (hasNoCliTransport(agent.brand)) return true
   const adapter = adapterOf(agent)
+  // Codex on App Server has no one-shot fallback, so `chat.codexMultiTurn` no longer applies to it.
+  if (adapter?.brand === 'openai' && adapter.capabilities.multiTurn === 'stream-session')
+    return true
   return adapter?.capabilities.multiTurn === 'resume-exec' && !!settings.get('chat.codexMultiTurn')
 }
 
@@ -709,11 +710,29 @@ export function useAgentConfig() {
     })
   )
 
+  const baseAgents = computed<AgentConfig[]>(() => {
+    const models = capStore.codexModels
+    if (!models?.length) return PHASE1_AGENTS
+    const template = PHASE1_AGENTS.find((a) => a.brand === 'openai')!
+    const discovered = models.map(({ model, label, efforts }) => ({
+      ...template,
+      model,
+      label,
+      id: 'codex-' + model,
+      validEfforts: efforts,
+      supportsEffort: efforts.length > 0,
+      capability: getOpenAIModelCapability(model),
+      supportsVision: codexNativeImages(model),
+      supportsResume: getOpenAIModelCapability(model)?.supportsResume ?? true
+    }))
+    return [...PHASE1_AGENTS.filter((a) => !discovered.some((m) => m.id === a.id)), ...discovered]
+  })
+
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
     return [
-      ...PHASE1_AGENTS,
+      ...baseAgents.value,
       ...buildMuseAgents(muse.models.value),
       ...buildOllamaAgents(ollama.installed.value),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
@@ -728,6 +747,12 @@ export function useAgentConfig() {
    * falls back to a runnable agent while it's off.
    */
   function isAgentAvailable(agent: AgentConfig): boolean {
+    if (
+      agent.brand === 'openai' &&
+      capStore.codexModels?.length &&
+      !capStore.codexModels.some((m) => m.model === agent.model)
+    )
+      return false
     if (agent.brand === 'antigravity' && !antigravity.enabled.value) return false
     const cap = agentCapability(agent)
     return !cap || capStore.isAvailable(cap)
@@ -811,4 +836,8 @@ export function useAgentConfig() {
     kiroFallbackFor,
     modelLabel
   }
+}
+
+export function supportsInlineImages(agent: AgentConfig): boolean {
+  return (agent.brand === 'claude' || agent.brand === 'openai') && !!agent.supportsVision
 }

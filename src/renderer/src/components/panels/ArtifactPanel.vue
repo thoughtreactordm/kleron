@@ -8,7 +8,7 @@
       <!-- Artifact directory is gone / store read failed -->
       <PanelEmpty
         v-if="entry?.error"
-        icon="i-lucide-file-x"
+        icon="i-tabler-file-x"
         title="Can't open artifact"
         :description="entry.error"
       />
@@ -19,7 +19,7 @@
         class="flex flex-1 items-center justify-center"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-8 animate-spin text-muted"
         />
       </div>
@@ -33,7 +33,7 @@
             <PanelScopeDeck
               v-model:open="deckOpen"
               :deck-id="instanceId"
-              icon="i-lucide-shapes"
+              icon="i-tabler-category"
               :label="entry.meta.title"
               :aria-label="`Artifact: ${entry.meta.title}. Open the Artifacts Scope Deck`"
               placeholder="Search artifacts…"
@@ -64,7 +64,7 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  trailing-icon="i-lucide-chevron-down"
+                  trailing-icon="i-tabler-chevron-down"
                   class="shrink-0 font-mono"
                 />
               </UTooltip>
@@ -103,7 +103,7 @@
                       />
                       <UIcon
                         v-if="item.active"
-                        name="i-lucide-check"
+                        name="i-tabler-check"
                         class="size-3.5 text-primary shrink-0"
                       />
                     </div>
@@ -127,7 +127,7 @@
             >
               <UButton
                 label="Latest"
-                icon="i-lucide-history"
+                icon="i-tabler-history"
                 size="xs"
                 variant="soft"
                 color="warning"
@@ -141,7 +141,7 @@
                  driving chat (WS14-11). -->
               <UTooltip text="Refine with…">
                 <UButton
-                  icon="i-lucide-wand-sparkles"
+                  icon="i-tabler-wand"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -156,7 +156,7 @@
                  reaches for it. -->
               <UTooltip text="Reload">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -169,7 +169,7 @@
                 text="Save a screenshot"
               >
                 <UButton
-                  icon="i-lucide-camera"
+                  icon="i-tabler-camera"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -181,7 +181,7 @@
               </UTooltip>
               <UTooltip text="Open in browser">
                 <UButton
-                  icon="i-lucide-external-link"
+                  icon="i-tabler-external-link"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -191,7 +191,7 @@
               </UTooltip>
               <UTooltip text="Save as…">
                 <UButton
-                  icon="i-lucide-download"
+                  icon="i-tabler-download"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -205,7 +205,7 @@
               >
                 <UTooltip text="More actions">
                   <UButton
-                    icon="i-lucide-ellipsis-vertical"
+                    icon="i-tabler-dots-vertical"
                     size="xs"
                     variant="ghost"
                     color="neutral"
@@ -237,7 +237,7 @@
         <UAlert
           v-if="isHtml && blocked"
           :description="`Blocked ${blocked.url} — ${blocked.reason}. Add the host under Settings → Artifacts → Network Allowlist.`"
-          icon="i-lucide-shield-alert"
+          icon="i-tabler-shield-exclamation"
           color="warning"
           variant="subtle"
           :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'truncate text-xs' }"
@@ -257,7 +257,7 @@
             class="absolute inset-0 z-1"
           >
             <PanelEmpty
-              icon="i-lucide-alert-triangle"
+              icon="i-tabler-alert-triangle"
               title="Can't render this artifact"
               :description="viewError"
             />
@@ -267,7 +267,7 @@
             class="absolute inset-0 z-1 flex items-center justify-center"
           >
             <UIcon
-              name="i-lucide-loader-circle"
+              name="i-tabler-loader-2"
               class="size-8 animate-spin text-muted"
             />
           </div>
@@ -290,14 +290,14 @@
           class="flex flex-1 items-center justify-center"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-8 animate-spin text-muted"
           />
         </div>
 
         <PanelEmpty
           v-else-if="contentError"
-          icon="i-lucide-file-x"
+          icon="i-tabler-file-x"
           title="Can't read this artifact"
           :description="contentError"
         />
@@ -315,13 +315,14 @@
         <MarkdownViewer
           v-else-if="entry.meta.type === 'markdown'"
           :content="content ?? ''"
+          @wikilink-click="(target, meta) => openDoc(target, { newPanel: meta.aux?.newPanel })"
         />
 
         <!-- Unreachable through the store (it validates on ingest and on read),
              but a hand-edited `meta.json` should say what went wrong. -->
         <PanelEmpty
           v-else
-          icon="i-lucide-file-question"
+          icon="i-tabler-file-unknown"
           title="Can't render this artifact"
           :description="unsupportedArtifactTypeMessage(entry.meta.type)"
         />
@@ -378,6 +379,7 @@ import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import {
   getArtifactEntry,
   ensureArtifactLoaded,
@@ -407,6 +409,7 @@ const props = defineProps<{
 
 const toast = useToast()
 const layout = useLayoutStore()
+const { openDoc } = useWikiPanel()
 const grid = useSpaceGrid()
 const { startWidgetCreation } = useWidgetCreation()
 
@@ -544,7 +547,7 @@ const versionPaletteGroups = computed<CommandPaletteGroup[]>(() => [
     items: versions.value.map((v) => ({
       label: `v${v.version}`,
       description: versionSubtitle(v.created, v.bytes),
-      icon: 'i-lucide-history',
+      icon: 'i-tabler-history',
       version: v.version,
       isLatest: v.version === latestVersion.value,
       active: v.version === entry.value?.version
@@ -577,7 +580,7 @@ const compareGroups = computed<CommandPaletteGroup<ArtifactVersionItem>[]>(() =>
           v.bytes,
           typeof currentBytes === 'number' ? v.bytes - currentBytes : undefined
         ),
-        icon: 'i-lucide-git-compare',
+        icon: 'i-tabler-git-compare',
         version: v.version,
         isLatest: v.version === latestVersion.value,
         active: false
@@ -616,7 +619,7 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Open source in Editor',
-        icon: 'i-lucide-file-code',
+        icon: 'i-tabler-file-code',
         onSelect: () =>
           void runVersionAction(openVersionSource(current.artifactId, current.version))
       }
@@ -628,7 +631,7 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Make this a widget…',
-        icon: 'i-lucide-puzzle',
+        icon: 'i-tabler-puzzle',
         onSelect: () =>
           void startWidgetCreation({
             artifact: {
@@ -647,7 +650,7 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     groups.push([
       {
         label: `Compare v${current.version} with…`,
-        icon: 'i-lucide-git-compare',
+        icon: 'i-tabler-git-compare',
         onSelect: () => {
           comparePickerOpen.value = true
         }
@@ -681,7 +684,7 @@ const refineNotice = computed(
     const current = refineRun.value
     if (current?.status === 'running') {
       return {
-        icon: 'i-lucide-loader-circle',
+        icon: 'i-tabler-loader-2',
         color: 'info',
         description: `Refining v${current.fromVersion} with ${current.target}…`,
         actions: [
@@ -699,27 +702,27 @@ const refineNotice = computed(
     }
     if (current?.status === 'failed') {
       return {
-        icon: 'i-lucide-alert-circle',
+        icon: 'i-tabler-alert-circle',
         color: 'error',
         description: `Refinement failed — ${current.error ?? 'the model returned nothing usable'}. v${current.fromVersion} is unchanged.`
       }
     }
     if (current?.status === 'cancelled') {
       return {
-        icon: 'i-lucide-ban',
+        icon: 'i-tabler-ban',
         color: 'neutral',
         description: `Refinement cancelled. v${current.fromVersion} is unchanged.`
       }
     }
     if (current?.unchanged) {
       return {
-        icon: 'i-lucide-equal',
+        icon: 'i-tabler-equal',
         color: 'warning',
         description: `${current.target} returned the same document — no new version was added.`
       }
     }
     return {
-      icon: 'i-lucide-check',
+      icon: 'i-tabler-check',
       color: 'success',
       description: `${current?.target ?? 'The model'} produced v${current?.version ?? ''}.`
     }
@@ -798,7 +801,12 @@ async function report(
   }
   // `saved: false` with no error is a cancelled dialog — say nothing.
   if (!result.saved) return
-  toast.add({ title: action, description: result.path, color: 'success', icon: 'i-lucide-check' })
+  toast.add({
+    title: action,
+    description: result.path,
+    color: 'success',
+    icon: 'i-tabler-check'
+  })
 }
 
 async function openExternal(): Promise<void> {

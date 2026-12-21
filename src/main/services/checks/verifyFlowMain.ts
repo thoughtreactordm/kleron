@@ -66,7 +66,7 @@ export const verifyFlow = new VerifyFlow({
       title,
       description,
       color: 'error',
-      icon: 'i-lucide-shield-alert'
+      icon: 'i-tabler-shield-exclamation'
     })
 })
 

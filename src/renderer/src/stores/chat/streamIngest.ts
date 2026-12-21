@@ -2,6 +2,12 @@
 
 import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
+import type { CompactionDividerPart } from '@shared/chat'
+import { compactionLabel } from '@renderer/utils/compaction'
+import { notifyError } from '@renderer/utils/notifyError'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { formatMemoryLimit } from '@shared/agentMemory'
+import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { BackgroundTask, StreamEvent } from '@shared/streamEvents'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
@@ -12,6 +18,14 @@ import {
   TOOL_CALLS_ONLY_PLACEHOLDER
 } from '@renderer/utils/conversationHistory'
 import { HTTP_AGENTIC_BRANDS } from '@shared/adapters'
+import {
+  extractChecklistSnapshot,
+  isSnapshotChecklistTool,
+  normalizeChecklistStatus,
+  normalizeTaskSubject,
+  type NormalizedChecklistItem
+} from '@shared/chat/checklist'
+import { kleronOp } from '@renderer/utils/toolPartUi'
 import { useAppStore } from '@renderer/stores/app'
 import { useUsageStore } from '@renderer/stores/usage'
 import { DRAFT_KEY, isBareBrandName, STREAM_PREFIX } from './shared'
@@ -59,6 +73,16 @@ export function createStreamIngest(c: StreamIngestContext) {
   } = c
 
   const sessionEndStates = reactive(new Map<string, SessionEndReason>())
+  /**
+   * Bubbles opened for a command turn (`/compact`). One that ends with no
+   * output is dropped rather than saved as "no output": the compaction divider
+   * already says what happened.
+   */
+  const commandBubbles = new Set<string>()
+
+  function markCommandBubble(messageId: string): void {
+    commandBubbles.add(messageId)
+  }
   function getSessionStatus(convId: string): SessionStatus {
     const s = convStates.get(convId)
     if (s && (s.streamingTurnTerminalId !== null || s.activeTerminalId !== null)) return 'streaming'
@@ -113,18 +137,73 @@ export function createStreamIngest(c: StreamIngestContext) {
     return false
   }
 
-  /** Append a task from a TaskCreate tool call (id derived from creation order). */
+  /** Call ids of suppressed checklist tool calls whose matching tool-result should also stay quiet. */
+  const suppressedChecklistCalls = new Set<string>()
+  const MAX_SUPPRESSED_CHECKLIST_CALLS = 500
+
+  function suppressChecklistCall(callId: string | undefined): void {
+    if (!callId) return
+    suppressedChecklistCalls.add(callId)
+    if (suppressedChecklistCalls.size > MAX_SUPPRESSED_CHECKLIST_CALLS) {
+      const oldest = suppressedChecklistCalls.values().next().value
+      if (oldest !== undefined) suppressedChecklistCalls.delete(oldest)
+    }
+  }
+
+  function nextNumericTaskId(list: AgentTask[]): string {
+    let max = 0
+    for (const t of list) {
+      if (/^\d+$/.test(t.id)) {
+        const n = Number(t.id)
+        if (n > max) max = n
+      }
+    }
+    return String(max + 1)
+  }
+
+  function parseTaskUpdateStatus(raw: unknown): AgentTask['status'] | 'deleted' | undefined {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined
+    if (raw.trim().toLowerCase() === 'deleted') return 'deleted'
+    return normalizeChecklistStatus(raw)
+  }
+
+  /** Append (or deduplicate in-place) a task from TaskCreate / kleron_task_create. */
   function ingestTaskCreate(
     terminalId: string,
-    task: { subject: string; activeForm?: string }
+    task: { taskId?: string; subject: string; activeForm?: string }
   ): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
     const list = conversationTasks.get(convKey) ?? []
+    const trimmedSubject = task.subject.trim()
+    const norm = trimmedSubject ? normalizeTaskSubject(trimmedSubject) : ''
+    const existingIdx = norm ? list.findIndex((t) => normalizeTaskSubject(t.subject) === norm) : -1
+
+    if (existingIdx !== -1) {
+      const existing = list[existingIdx]
+      const explicitId =
+        task.taskId && !list.some((t, i) => i !== existingIdx && t.id === task.taskId)
+          ? task.taskId
+          : undefined
+      const promotedId =
+        explicitId ?? (existing.id.startsWith('snapshot:') ? nextNumericTaskId(list) : existing.id)
+      const next = list.slice()
+      next[existingIdx] = {
+        ...existing,
+        id: promotedId,
+        subject: trimmedSubject || existing.subject,
+        activeForm: task.activeForm ?? existing.activeForm
+      }
+      conversationTasks.set(convKey, next)
+      return
+    }
+
+    const id =
+      task.taskId && !list.some((t) => t.id === task.taskId) ? task.taskId : nextNumericTaskId(list)
     conversationTasks.set(convKey, [
       ...list,
       {
-        id: String(list.length + 1),
+        id,
         subject: task.subject,
         activeForm: task.activeForm,
         status: 'pending'
@@ -132,28 +211,91 @@ export function createStreamIngest(c: StreamIngestContext) {
     ])
   }
 
-  /** Mutate a single task from a TaskUpdate tool call (matched by id). */
+  /** Mutate (or remove) a single task from TaskUpdate / kleron_task_update. */
   function ingestTaskUpdate(
     terminalId: string,
-    update: { taskId: string; status?: AgentTask['status']; subject?: string; activeForm?: string }
+    update: {
+      taskId: string
+      status?: AgentTask['status'] | 'deleted'
+      subject?: string
+      activeForm?: string
+    }
   ): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
     const list = conversationTasks.get(convKey)
     if (!list) return
+    if (update.status === 'deleted') {
+      conversationTasks.set(
+        convKey,
+        list.filter((t) => t.id !== update.taskId)
+      )
+      return
+    }
+    const nextStatus = update.status
+    const hasIdMatch = Boolean(update.taskId) && list.some((t) => t.id === update.taskId)
+    const fallbackSubject =
+      !hasIdMatch && update.subject ? normalizeTaskSubject(update.subject) : ''
+    if (!hasIdMatch && !fallbackSubject) return
     conversationTasks.set(
       convKey,
-      list.map((t) =>
-        t.id === update.taskId
+      list.map((t) => {
+        const matched = hasIdMatch
+          ? t.id === update.taskId
+          : normalizeTaskSubject(t.subject) === fallbackSubject
+        return matched
           ? {
               ...t,
-              status: update.status ?? t.status,
+              status: nextStatus ?? t.status,
               subject: update.subject ?? t.subject,
               activeForm: update.activeForm ?? t.activeForm
             }
           : t
-      )
+      })
     )
+  }
+
+  /**
+   * Replace the conversation checklist from a full-snapshot provider tool
+   * (`TodoWrite`, Antigravity `update_steps`, Codex `update_plan`), preserving
+   * existing task ids by normalized subject so incremental `kleron_task_update`
+   * / `TaskUpdate` calls keep targeting the same entries without duplicates.
+   */
+  function ingestChecklistSnapshot(terminalId: string, items: NormalizedChecklistItem[]): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    const existing = conversationTasks.get(convKey) ?? []
+    const existingBySubject = new Map<string, AgentTask>()
+    for (const task of existing) {
+      const key = normalizeTaskSubject(task.subject)
+      if (key && !existingBySubject.has(key)) existingBySubject.set(key, task)
+    }
+    const usedIds = new Set<string>()
+    let snapSeq = 1
+    const nextSnapshotId = (): string => {
+      while (usedIds.has(`snapshot:${snapSeq}`)) snapSeq++
+      const id = `snapshot:${snapSeq++}`
+      usedIds.add(id)
+      return id
+    }
+    const next: AgentTask[] = items.map((item) => {
+      const prev = existingBySubject.get(normalizeTaskSubject(item.subject))
+      let id: string
+      if (prev && !usedIds.has(prev.id)) {
+        id = prev.id
+        usedIds.add(id)
+      } else {
+        id = nextSnapshotId()
+      }
+      const activeForm = item.activeForm ?? prev?.activeForm
+      return {
+        id,
+        subject: item.subject,
+        status: item.status,
+        ...(activeForm ? { activeForm } : {})
+      }
+    })
+    conversationTasks.set(convKey, next)
   }
 
   /** Locate the streaming agent message for a terminal across all conversations. */
@@ -337,6 +479,118 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * An `agent:compaction` event, native or inferred from a usage drop
+   * (spec-chat-compaction CC2, CC3, CC9). Every phase updates the
+   * conversation's live state in the usage store; `completed` also adds a
+   * `compaction-divider` system row, persists it and counts it in the db.
+   */
+  function ingestCompaction(event: StreamEvent): void {
+    const usage = useUsageStore()
+    const convKey = ownerKeyOf(event.agentId)
+    const divides =
+      event.compactionPhase === 'completed' &&
+      !!convKey &&
+      convKey !== DRAFT_KEY &&
+      !isExecutorSessionId(convKey)
+    // The id is the event's own, so a journaled turn replayed after a reload
+    // finds the row it already wrote instead of counting it again.
+    const id = `compaction-${event.agentId}-${event.timestamp}`
+    if (divides && convStates.get(convKey!)?.messages.some((m) => m.id === id)) return
+    usage.ingestCompaction(event)
+    if (!divides) return
+    // Native phases are recorded main-side; only Kleron knows of an inferred one.
+    if (event.compactionTrigger === 'detected') {
+      diagEvent('compaction', 'context compaction detected from a usage drop', {
+        tabId: event.agentId,
+        conversationId: convKey,
+        stage: 'detected',
+        phase: 'completed',
+        trigger: 'detected',
+        preTokens: event.compactionPreTokens,
+        postTokens: event.compactionPostTokens
+      })
+    }
+    const part: CompactionDividerPart = {
+      type: 'compaction-divider',
+      trigger: event.compactionTrigger ?? 'auto',
+      ...(event.compactionPreTokens != null && { preTokens: event.compactionPreTokens }),
+      ...(event.compactionPostTokens != null && { postTokens: event.compactionPostTokens }),
+      ...(event.compactionSummary && { summary: event.compactionSummary }),
+      // Only Kleron's own compactor stores checkpoints, and their summaries are editable (CC6).
+      ...(event.compactionCheckpointId && {
+        checkpointId: event.compactionCheckpointId,
+        editable: true
+      })
+    }
+    const msg: ChatMessage = markRaw({
+      id,
+      role: 'system',
+      content: compactionLabel(part),
+      timestamp: new Date(event.timestamp).toISOString(),
+      parts: [part]
+    })
+    void appendCompactionDivider(convKey!, event.agentId, msg).catch(
+      reportPersistFailure('context compaction divider')
+    )
+  }
+
+  /**
+   * Save an edited HTTP/Ollama checkpoint summary from its divider (CC6): the
+   * checkpoint the next turn's replay reads, then the divider row that shows
+   * it. Throws with the main side's reason when the checkpoint can't be saved.
+   */
+  async function editCompactionSummary(
+    conversationId: string,
+    messageId: string,
+    checkpointId: string,
+    summary: string
+  ): Promise<void> {
+    const text = summary.trim()
+    const res = await window.api.chatUpdateCompactionCheckpoint(conversationId, checkpointId, text)
+    if (!res.ok) throw new Error(res.error ?? 'The checkpoint could not be saved.')
+    const state = convStates.get(conversationId)
+    const idx = state?.messages.findIndex((m) => m.id === messageId) ?? -1
+    if (!state || idx < 0) return
+    const raw = toRaw(state.messages[idx])
+    const parts = (raw.parts ?? []).map((p) =>
+      p.type === 'compaction-divider' && p.checkpointId === checkpointId
+        ? { ...p, summary: text }
+        : p
+    )
+    const updated: ChatMessage = markRaw({ ...raw, parts })
+    state.messages[idx] = updated
+    if (!(await c.persistMessageUpdate(conversationId, updated))) {
+      throw new Error('The checkpoint was saved, but its divider could not be updated.')
+    }
+  }
+
+  async function appendCompactionDivider(
+    convKey: string,
+    terminalId: string,
+    msg: ChatMessage
+  ): Promise<void> {
+    // The row's sort order is its place in the loaded window, so load it first.
+    await c.hydrateConversation(convKey)
+    const state = ensureConvState(convKey)
+    if (state.messages.some((m) => m.id === msg.id)) return
+    // A compaction before the reply's first output sits above its empty bubble.
+    const found = findStreamingMessage(terminalId)
+    const empty =
+      found?.convKey === convKey &&
+      !found.msg.content &&
+      !found.msg.parts?.length &&
+      !pendingParts.get(terminalId)?.length
+    const at = empty ? state.messages.indexOf(found!.msg) : -1
+    if (at >= 0) state.messages.splice(at, 0, msg)
+    else state.messages.push(msg)
+    state.hydrated = true
+    if (convKey === keyFor(_currentConvId.value)) notifyScroll()
+    if (!(await c.persistMessage(convKey, msg))) return
+    const count = await window.api.chatRecordCompaction(convKey)
+    if (count != null) useUsageStore().setCompactionCount(convKey, count)
+  }
+
+  /**
    * A turn's own `turn:start` reports the model that actually replied. Relabel
    * the open bubble only when that names a different model than the label shows
    * (a fallback model), so a normal turn never flips.
@@ -390,38 +644,94 @@ export function createStreamIngest(c: StreamIngestContext) {
         }
         break
       case 'agent:reasoning':
-        appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'text',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
       case 'agent:background-complete':
         appendBackgroundCompletion(terminalId, event)
         break
       case 'agent:thinking':
-        appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
+        appendPart(terminalId, {
+          type: 'thinking',
+          text: event.content ?? event.message,
+          segmentId: event.segmentId,
+          replaceSegment: event.replaceSegment
+        })
         break
+      case 'agent:tool-progress': {
+        const match = (part: ChatMessagePart): boolean =>
+          part.type === 'tool-use' && part.callId === event.callId
+        const part =
+          pendingParts.get(terminalId)?.find(match) ??
+          findStreamingMessage(terminalId)?.msg.parts?.find(match)
+        if (part?.type === 'tool-use')
+          part.toolInput = { ...part.toolInput, progress: event.content }
+        break
+      }
       case 'agent:tool-use':
       case 'agent:file-edit':
       case 'agent:shell-cmd': {
         const input = event.toolInput as Record<string, unknown> | undefined
+        const toolName = event.toolName ?? ''
         // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
         // queries) drive the live checklist above the composer rather than inline
         // chips. Ingest the state-changing ones and suppress every Task* chip.
         // Bare `Task` is Claude's subagent tool (older CLIs name it that rather
         // than `Agent`) — it keeps its chip so the subagent card has an anchor.
-        if (event.toolName?.startsWith('Task') && event.toolName !== 'Task') {
-          if (event.toolName === 'TaskCreate') {
+        if (toolName.startsWith('Task') && toolName !== 'Task') {
+          if (toolName === 'TaskCreate') {
             ingestTaskCreate(terminalId, {
+              taskId: typeof input?.taskId === 'string' ? input.taskId : undefined,
               subject: String(input?.subject ?? ''),
               activeForm: input?.activeForm as string | undefined
             })
-          } else if (event.toolName === 'TaskUpdate') {
+          } else if (toolName === 'TaskUpdate') {
             ingestTaskUpdate(terminalId, {
               taskId: String(input?.taskId ?? ''),
-              status: input?.status as 'pending' | 'in_progress' | 'completed' | undefined,
+              status: parseTaskUpdateStatus(input?.status),
               subject: input?.subject as string | undefined,
               activeForm: input?.activeForm as string | undefined
             })
           }
+          suppressChecklistCall(event.callId)
           break
+        }
+        // Kleron MCP checklist tools (`kleron_task_create` / `kleron_task_update`,
+        // namespaced or bare) feed the same checklist and deduplicate against the
+        // synthetic TaskCreate / TaskUpdate emitted by the MCP tool handler.
+        const op = kleronOp(toolName)
+        if (op === 'task_create' || op === 'task_update') {
+          if (op === 'task_create') {
+            ingestTaskCreate(terminalId, {
+              subject: String(input?.subject ?? ''),
+              activeForm: input?.activeForm as string | undefined
+            })
+          } else {
+            ingestTaskUpdate(terminalId, {
+              taskId: String(input?.taskId ?? ''),
+              status: parseTaskUpdateStatus(input?.status),
+              subject: input?.subject as string | undefined,
+              activeForm: input?.activeForm as string | undefined
+            })
+          }
+          suppressChecklistCall(event.callId)
+          break
+        }
+        // Native snapshot checklist tools: Claude `TodoWrite` (`{ todos }`),
+        // Antigravity `update_steps` (`{ steps }` or canonical `TodoWrite`), and
+        // Codex `update_plan` (`{ plan }`). Suppress the chip only when the
+        // payload parses cleanly into a checklist snapshot.
+        if (isSnapshotChecklistTool(toolName)) {
+          const snapshot = extractChecklistSnapshot(input)
+          if (snapshot !== null) {
+            ingestChecklistSnapshot(terminalId, snapshot)
+            suppressChecklistCall(event.callId)
+            break
+          }
         }
         const filePath =
           (event.type === 'agent:file-edit' || event.toolName === 'Read') && input
@@ -439,6 +749,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         break
       }
       case 'agent:tool-result':
+        if (event.callId && suppressedChecklistCalls.delete(event.callId) && !event.isError) {
+          break
+        }
         appendPart(terminalId, {
           type: 'tool-result',
           callId: event.callId,
@@ -479,6 +792,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         if (key) setAgentCommands(key, event.commands ?? [])
         break
       }
+      case 'agent:compaction':
+        ingestCompaction(event)
+        break
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.
@@ -488,6 +804,22 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:error': {
         if (event.message) {
           appendPart(terminalId, { type: 'error', text: event.message })
+        }
+        if (event.errorCode === 'oom-kill') {
+          const who = event.agentLabel || 'Agent'
+          const cap = event.oom ? formatMemoryLimit(event.oom.memoryLimitBytes) : 'configured'
+          notifyError({
+            title: `${who} hit the memory limit`,
+            description: `Stopped at the ${cap} cap so Kleron and your other chats kept running. Raise the limit in Settings if this task needs more RAM.`,
+            reportable: false,
+            actions: [
+              {
+                label: 'Open settings',
+                icon: 'i-tabler-settings',
+                onClick: () => openSettingsAt({ section: 'providers', key: 'agents.memoryLimit' })
+              }
+            ]
+          })
         }
         const owner = ownerKeyOf(terminalId)
         if (owner) notifyChatEvent(owner, { type: 'turnError', message: event.message })
@@ -499,6 +831,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         appendPart(terminalId, { type: 'error', text: event.message })
         break
       case 'turn:end':
+        useUsageStore().settleCompaction(ownerKeyOf(terminalId))
         notifyTurnComplete(terminalId)
         completeAgentMessage(terminalId, false)
         break
@@ -527,7 +860,11 @@ export function createStreamIngest(c: StreamIngestContext) {
     // would duplicate parts. (startAgentMessage marks the conv hydrated, so this
     // path is normally unreachable for such turns — the check is belt-and-braces.)
     if (findStreamingMessage(snapshot.terminalId)) return
-    for (const event of snapshot.events) ingestStreamEvent(event)
+    for (const event of snapshot.events) {
+      if (event.type === 'agent:permission-request' && event.permission)
+        c.ingestPermissionRequest(event.agentId, event.permission)
+      else ingestStreamEvent(event)
+    }
     persistentStreamConvIds.add(conversationId)
   }
 
@@ -783,7 +1120,16 @@ export function createStreamIngest(c: StreamIngestContext) {
       // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
-        if (last?.type === part.type) {
+        if (part.segmentId) {
+          const existing = msg.parts.find(
+            (p) => p.type === part.type && p.segmentId === part.segmentId
+          )
+          if (existing?.type === part.type) {
+            existing.text = part.replaceSegment ? part.text : existing.text + part.text
+            appendedToStreaming = true
+            continue
+          }
+        } else if (last?.type === part.type && !last.segmentId) {
           last.text += part.text
           appendedToStreaming = true
           continue
@@ -857,8 +1203,12 @@ export function createStreamIngest(c: StreamIngestContext) {
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
 
-    if (found) {
+    if (found && commandBubbles.delete(found.msg.id) && !found.msg.parts?.length) {
+      found.state.messages.splice(found.state.messages.indexOf(found.msg), 1)
+    } else if (found) {
       const { state, msg, convKey } = found
+      if (endReason === 'error' && msg.brand === 'openai' && state.messageQueue.length)
+        state.queuePaused = true
       msg.streaming = false
       // Live rendering ran off `parts`; build the flat content once now for
       // persistence, the no-parts fallback, copy, and diff/plan enhancement.
@@ -988,14 +1338,17 @@ export function createStreamIngest(c: StreamIngestContext) {
     hasActiveTerminal,
     ingestTaskCreate,
     ingestTaskUpdate,
+    ingestChecklistSnapshot,
     findStreamingMessage,
     addMessage,
     startAgentMessage,
+    markCommandBubble,
     setBackgroundWaiting,
     ensureResumeMessage,
     relabelStreamingMessage,
     ingestAgentCommands,
     ingestStreamEvent,
+    editCompactionSummary,
     replayActiveTurn,
     pendingParts,
     flushRafId,

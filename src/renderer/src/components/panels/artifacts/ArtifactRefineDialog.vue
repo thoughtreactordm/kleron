@@ -71,7 +71,7 @@
             </div>
             <UButton
               v-if="agentId"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -98,7 +98,7 @@
           @click="$emit('update:open', false)"
         />
         <UButton
-          icon="i-lucide-wand-sparkles"
+          icon="i-tabler-wand"
           label="Refine"
           :disabled="!instruction.trim()"
           :loading="submitting"
@@ -181,7 +181,7 @@ const delegateItems = computed(() => [
   {
     label: 'Delegator default',
     description: 'Use the default delegate from Settings → Delegation',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     value: NONE
   },
   ...agents.value

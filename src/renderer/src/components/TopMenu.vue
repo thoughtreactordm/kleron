@@ -3,7 +3,7 @@
     title=""
     :ui="{
       root: headerRootClass,
-      container: 'mx-0 !pl-0 !pr-2 spaced:!pt-1.5 !max-w-none h-full',
+      container: 'mx-0 !pl-0 !pr-2 !max-w-none h-full',
       left: 'h-full'
     }"
     :toggle="false"
@@ -31,7 +31,7 @@
         >
           <UButton
             :ref="(el) => setMenuTrigger(COLLAPSED_MENU, el)"
-            icon="i-lucide-menu"
+            icon="i-tabler-menu-2"
             variant="ghost"
             color="neutral"
             size="sm"
@@ -194,9 +194,7 @@
           :text="workspaceMode === 'editor' ? 'Switch to Chat Mode' : 'Switch to Editor Mode'"
         >
           <UButton
-            :icon="
-              workspaceMode === 'editor' ? 'i-lucide-layout-panel-left' : 'i-lucide-messages-square'
-            "
+            :icon="workspaceMode === 'editor' ? 'i-tabler-layout-sidebar' : 'i-tabler-messages'"
             :label="workspaceMode === 'editor' ? 'Editor' : 'Chat'"
             :variant="workspaceMode === 'editor' ? 'soft' : 'ghost'"
             :color="workspaceMode === 'editor' ? 'primary' : 'neutral'"
@@ -215,12 +213,12 @@
           <UButton
             :label="layoutStore.activePreset"
             :icon="
-              presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'
+              presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-tabler-layout-grid'
             "
             variant="soft"
             color="neutral"
             size="sm"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
           />
           <template #content>
             <UCommandPalette
@@ -250,12 +248,12 @@
                 <div class="flex items-center gap-1 shrink-0">
                   <UIcon
                     v-if="item.active"
-                    name="i-lucide-check"
+                    name="i-tabler-check"
                     class="size-3.5 text-primary"
                   />
                   <UButton
                     v-if="item.custom"
-                    icon="i-lucide-trash-2"
+                    icon="i-tabler-trash"
                     size="xs"
                     variant="ghost"
                     color="error"
@@ -270,7 +268,7 @@
               <template #footer>
                 <UButton
                   label="Save current layout…"
-                  icon="i-lucide-plus"
+                  icon="i-tabler-plus"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -303,20 +301,20 @@
         </UDropdownMenu>
         <IconButton
           :label="settingsButtonLabel"
-          icon="i-lucide-settings"
+          icon="i-tabler-settings"
           :variant="isSettingsOpen() ? 'soft' : 'ghost'"
           size="sm"
           @click="toggleSettings()"
         />
         <!-- <UButton
-          icon="i-lucide-git-branch"
+          icon="i-tabler-git-branch"
           :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
           size="sm"
           title="Version Control"
           @click="toggleDockviewPanel('git')"
         />
         <UButton
-          icon="i-lucide-terminal"
+          icon="i-tabler-terminal-2"
           variant="ghost"
           size="sm"
           title="Toggle terminal (Ctrl+`)"
@@ -540,16 +538,16 @@ const settingsStore = useSettingsStore()
 const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
 
 const COLOR_MODE_OPTIONS: { value: ColorModePreference; label: string; icon: string }[] = [
-  { value: 'system', label: 'System', icon: 'i-lucide-monitor' },
-  { value: 'light', label: 'Light', icon: 'i-lucide-sun' },
-  { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' }
+  { value: 'system', label: 'System', icon: 'i-tabler-device-desktop' },
+  { value: 'light', label: 'Light', icon: 'i-tabler-sun' },
+  { value: 'dark', label: 'Dark', icon: 'i-tabler-moon' }
 ]
 
 const colorModeIcon = computed(() => {
   const current = COLOR_MODE_OPTIONS.find(
     (o) => o.value === settingsStore.get('appearance.colorMode')
   )
-  return current?.icon ?? 'i-lucide-moon'
+  return current?.icon ?? 'i-tabler-moon'
 })
 
 const colorModeItems = computed<DropdownMenuItem[][]>(() => {
@@ -557,7 +555,7 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
   return [
     COLOR_MODE_OPTIONS.map((option) => ({
       label: option.label,
-      icon: current === option.value ? 'i-lucide-check' : option.icon,
+      icon: current === option.value ? 'i-tabler-check' : option.icon,
       onSelect: () => void settingsStore.set('appearance.colorMode', option.value)
     }))
   ]
@@ -597,7 +595,7 @@ const recentPaletteGroups = computed<CommandPaletteGroup<RecentPickerItem>[]>(()
       items: offeredWorkspaces.map((w) => ({
         label: w.name,
         description: toDesc(w.path, w.lastOpened),
-        icon: 'i-lucide-columns-2',
+        icon: 'i-tabler-columns-2',
         path: w.path,
         kind: 'workspace' as const
       }))
@@ -610,7 +608,7 @@ const recentPaletteGroups = computed<CommandPaletteGroup<RecentPickerItem>[]>(()
       items: recentProjects.value.map((r) => ({
         label: r.name,
         description: toDesc(r.path, r.lastOpened),
-        icon: 'i-lucide-folder',
+        icon: 'i-tabler-folder',
         path: r.path,
         kind: 'project' as const
       }))
@@ -633,8 +631,9 @@ const appVersion = __APP_VERSION__
 // The shell chrome (header, Spaces strip, bottom bar) sits on the canvas in
 // both modes, like Dockview's rails and tab bars; flush adds hairlines between
 // chrome and grid where spaced uses the gap. The Hub is floating cards in
-// both modes, so it never takes the hairline. Spaced also drops the content
-// 6px so it centres over the header plus the gap above the panels.
+// both modes, so it never takes the hairline. PanelHost keeps padding-top: 0
+// in both modes, so the header container stays vertically centred without
+// extra spaced top padding.
 const headerRootClass = computed(
   () =>
     `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
@@ -827,7 +826,7 @@ async function saveFiles(all: boolean): Promise<void> {
     notifyError({
       title: all ? "Couldn't save every file" : "Couldn't save the file",
       error,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => saveFiles(all) }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => saveFiles(all) }]
     })
   }
 }
@@ -923,7 +922,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     const hasAny = offeredWorkspaces.length > 0 || recentProjects.value.length > 0
     return {
       label: item.label,
-      icon: 'i-lucide-history',
+      icon: 'i-tabler-history',
       disabled: !hasAny,
       onSelect: () => {
         recentModalOpen.value = true
@@ -934,7 +933,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
   let icon: string | undefined
   const panelId = PANEL_TOGGLE_ACTIONS[item.action]
-  if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
+  if (panelId) icon = isPanelOpen(panelId) ? 'i-tabler-check' : undefined
 
   const shortcutAction = COMMAND_SHORTCUT_MAP[item.action]
   const resolvedBinding = shortcutAction ? resolve(shortcutAction) : ''
@@ -990,16 +989,16 @@ const spacesStrip = useSpacesStrip()
 
 const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = {
   hub: markRaw(HubGlyph),
-  back: 'i-lucide-undo-2',
-  strip: 'i-lucide-panel-left',
-  current: 'i-lucide-check',
-  'needs-you': 'i-lucide-circle-alert',
-  running: 'i-lucide-circle-play',
-  idle: 'i-lucide-circle',
-  pinned: 'i-lucide-pin',
-  suspended: 'i-lucide-circle-pause',
-  suspend: 'i-lucide-pause',
-  close: 'i-lucide-power'
+  back: 'i-tabler-arrow-back-up',
+  strip: 'i-tabler-layout-sidebar',
+  current: 'i-tabler-check',
+  'needs-you': 'i-tabler-alert-circle',
+  running: 'i-tabler-circle-play',
+  idle: 'i-tabler-circle',
+  pinned: 'i-tabler-pin',
+  suspended: 'i-tabler-circle-pause',
+  suspend: 'i-tabler-player-pause',
+  close: 'i-tabler-power'
 }
 
 const spacesSearch = ref('')
@@ -1094,7 +1093,7 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
     menu.label === 'Spaces'
       ? {
           label: menu.count ? `${menu.label} (${menu.count})` : menu.label,
-          icon: 'i-lucide-layers',
+          icon: 'i-tabler-stack-2',
           onSelect: () => {
             spacesModalOpen.value = true
           }
@@ -1110,11 +1109,11 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
 const inSpace = computed(() => !!appStore.currentProject && !spacesStrip.atHub.value)
 
 const presetIcons: Record<LayoutPresetName, string> = {
-  Orchestration: 'i-lucide-network',
-  Minimal: 'i-lucide-minimize-2',
-  Writing: 'i-lucide-pen-line',
-  Designer: 'i-lucide-palette',
-  Agentic: 'i-lucide-bot'
+  Orchestration: 'i-tabler-network',
+  Minimal: 'i-tabler-arrows-minimize',
+  Writing: 'i-tabler-pencil',
+  Designer: 'i-tabler-palette',
+  Agentic: 'i-tabler-robot'
 }
 
 const savePresetName = ref('')
@@ -1161,7 +1160,7 @@ const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
   const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
     label: name,
     description: 'Custom saved layout',
-    icon: 'i-lucide-layout-grid',
+    icon: 'i-tabler-layout-grid',
     presetName: name,
     custom: true,
     active: layoutStore.activePreset === name

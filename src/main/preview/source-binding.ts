@@ -16,7 +16,9 @@
 // Reference: WS-C — CDP Bridge & Selection Store §CDP wrapper functions.
 // =============================================================================
 
+import path from 'node:path'
 import { PREVIEW_SOURCE_BINDING_VERSION, type SelectedElement } from '@shared/preview/types'
+import type { BrowserAnnotationSourceBinding } from '@shared/preview/annotations'
 
 /**
  * Axis-aligned bounding box in CSS pixels, (x, y) = top-left. Matches the
@@ -94,4 +96,41 @@ export function parseSourceBinding(
   if (!file) return null
 
   return componentName ? { file, line, column, componentName } : { file, line, column }
+}
+
+function toPosixSlashes(p: string): string {
+  return p.replace(/\\/g, '/')
+}
+
+/**
+ * Normalise a source-binding file path to a workspace-relative POSIX path
+ * when it lies under `projectRoot`, leaving external paths POSIX-normalised.
+ */
+export function normalizeSourcePath(filePath: string, projectRoot?: string | null): string {
+  if (!filePath) return filePath
+  if (projectRoot) {
+    const rel = path.relative(projectRoot, filePath)
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return toPosixSlashes(rel)
+    }
+  }
+  return toPosixSlashes(filePath)
+}
+
+/**
+ * Parse a `data-kleron-source` attribute and normalise its file path against
+ * `projectRoot` for durable Review Tray annotations.
+ */
+export function parseAndNormalizeSourceBinding(
+  raw: string | null | undefined,
+  projectRoot?: string | null
+): BrowserAnnotationSourceBinding | null {
+  const parsed = parseSourceBinding(raw)
+  if (!parsed) return null
+  return {
+    file: normalizeSourcePath(parsed.file, projectRoot),
+    line: parsed.line,
+    column: parsed.column,
+    ...(parsed.componentName ? { componentName: parsed.componentName } : {})
+  }
 }

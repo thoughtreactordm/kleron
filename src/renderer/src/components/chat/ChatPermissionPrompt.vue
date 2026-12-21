@@ -23,12 +23,12 @@
       <div
         v-else-if="req.toolName === 'AskUserQuestion'"
         tabindex="-1"
-        class="rounded-lg border border-primary/40 bg-elevated/40"
+        class="fx-card rounded-lg border border-primary/40 bg-elevated/40"
         @keydown.esc="dismissQuestion(req)"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-circle-help"
+            name="i-tabler-help-circle"
             class="size-4 shrink-0 text-primary"
           />
           <span class="type-item-title text-highlighted">The agent needs your input</span>
@@ -131,7 +131,7 @@
           <div class="flex items-center gap-2 pt-0.5">
             <UButton
               v-if="isMultiStep(req) && stepFor(req.requestId) > 0"
-              icon="i-lucide-arrow-left"
+              icon="i-tabler-arrow-left"
               label="Back"
               size="sm"
               color="neutral"
@@ -140,7 +140,7 @@
             />
             <div class="flex-1" />
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               label="Skip"
               size="sm"
               color="neutral"
@@ -149,7 +149,7 @@
             />
             <UButton
               v-if="isMultiStep(req) && !isLastStep(req)"
-              icon="i-lucide-arrow-right"
+              icon="i-tabler-arrow-right"
               label="Next"
               size="sm"
               color="primary"
@@ -159,7 +159,7 @@
             />
             <UButton
               v-else
-              icon="i-lucide-check"
+              icon="i-tabler-check"
               label="Submit"
               size="sm"
               color="primary"
@@ -175,11 +175,11 @@
       <div
         v-else-if="req.policyDenied"
         role="alert"
-        class="rounded-lg border border-error/40 bg-error/5"
+        class="fx-card rounded-lg border border-error/40 bg-error/5"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-shield-x"
+            name="i-tabler-shield-x"
             class="size-4 shrink-0 text-error"
           />
           <span class="type-item-title text-highlighted"
@@ -209,11 +209,11 @@
         </div>
         <pre
           tabindex="0"
-          class="mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
+          class="fx-well mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
           >{{ inputPreview(req) }}</pre>
         <div class="flex gap-2 border-t border-default px-3 py-2">
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Dismiss"
             size="sm"
             color="neutral"
@@ -226,11 +226,11 @@
       <!-- Generic gated tool — allow / deny, or the agent's own options -->
       <div
         v-else
-        class="rounded-lg border border-warning/40 bg-warning/5"
+        class="fx-card rounded-lg border border-warning/40 bg-warning/5"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
-            name="i-lucide-shield-alert"
+            name="i-tabler-shield-exclamation"
             class="size-4 shrink-0 text-warning"
           />
           <span class="type-item-title text-highlighted"
@@ -257,7 +257,7 @@
         </div>
         <pre
           tabindex="0"
-          class="mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
+          class="fx-well mx-3 mb-2 max-h-48 overflow-y-auto overflow-x-hidden whitespace-pre-wrap wrap-break-word rounded-md bg-default/60 px-2 py-1.5 font-mono text-xs text-muted"
           >{{ inputPreview(req) }}</pre>
         <div
           v-if="optionActions(req)"
@@ -266,7 +266,7 @@
           <UButton
             v-for="opt in optionActions(req)!.options"
             :key="opt.optionId"
-            :icon="opt.kind === 'allow_once' ? 'i-lucide-check' : 'i-lucide-x'"
+            :icon="opt.kind === 'allow_once' ? 'i-tabler-check' : 'i-tabler-x'"
             :label="opt.name"
             size="sm"
             :color="opt.kind === 'allow_once' ? 'primary' : 'neutral'"
@@ -275,7 +275,7 @@
           />
           <UButton
             v-if="optionActions(req)!.cancel"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Cancel"
             size="sm"
             color="neutral"
@@ -288,7 +288,7 @@
           class="flex gap-2 border-t border-default px-3 py-2"
         >
           <UButton
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow"
             size="sm"
             color="primary"
@@ -299,7 +299,7 @@
             text="Allow this and switch the thread to Auto — future tools run without prompting."
           >
             <UButton
-              icon="i-lucide-check-check"
+              icon="i-tabler-checks"
               label="Always allow"
               size="sm"
               color="primary"
@@ -308,7 +308,7 @@
             />
           </UTooltip>
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Deny"
             size="sm"
             color="neutral"

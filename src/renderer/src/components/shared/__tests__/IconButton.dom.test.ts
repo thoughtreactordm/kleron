@@ -21,7 +21,7 @@ describe('IconButton', () => {
       const trigger = ref<{ el: HTMLElement | null } | null>(null)
       const Host = defineComponent({
         setup: () => () =>
-          h(IconButton, { ref: trigger, label: 'Add panel', icon: 'i-lucide-plus', tooltip })
+          h(IconButton, { ref: trigger, label: 'Add panel', icon: 'i-tabler-plus', tooltip })
       })
       const { wrapper } = mountInApp(Host)
       await settle()

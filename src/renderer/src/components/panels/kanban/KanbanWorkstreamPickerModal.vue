@@ -24,7 +24,7 @@
             />
             <UBadge
               v-if="ws.ticketKey"
-              icon="i-lucide-ticket"
+              icon="i-tabler-ticket"
               color="neutral"
               variant="outline"
               :label="ws.ticketKey"

@@ -1,7 +1,7 @@
 <template>
   <div class="flex min-w-0 flex-wrap items-center gap-2">
     <UIcon
-      name="i-lucide-bot"
+      name="i-tabler-robot"
       class="size-4 shrink-0 text-primary"
       :class="wrapTitle && 'mt-1 self-start'"
     />
@@ -32,7 +32,7 @@
       :color="statusColor"
       size="sm"
       variant="subtle"
-      :leading-icon="isRunning ? 'i-lucide-loader-circle' : undefined"
+      :leading-icon="isRunning ? 'i-tabler-loader-2' : undefined"
       :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
     />
     <span

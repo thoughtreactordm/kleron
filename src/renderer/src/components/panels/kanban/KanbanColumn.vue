@@ -2,7 +2,7 @@
   <!-- Slim vertical rail when collapsed: still accepts card & workstream-group drops. -->
   <div
     v-if="collapsed"
-    class="w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
+    class="fx-well w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
     :class="
       dropIndex !== null
         ? 'bg-primary/10 ring-2 ring-primary/40'
@@ -18,7 +18,7 @@
   >
     <IconButton
       :label="`Expand ${column.title} column`"
-      icon="i-lucide-panel-left-open"
+      icon="i-tabler-layout-sidebar-left-expand"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -55,7 +55,7 @@
 
     <button
       type="button"
-      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm"
+      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm"
       :aria-label="`Expand ${column.title} column`"
       @click.stop="emit('toggle-collapse', column.id)"
     >
@@ -133,7 +133,7 @@
         >
           <UTooltip text="Edit column sort">
             <UButton
-              icon="i-lucide-arrow-up-down"
+              icon="i-tabler-arrows-up-down"
               size="xs"
               variant="ghost"
               color="primary"
@@ -148,7 +148,7 @@
           text="Clear selection"
         >
           <UButton
-            icon="i-lucide-check-check"
+            icon="i-tabler-checks"
             size="xs"
             variant="ghost"
             color="primary"
@@ -160,7 +160,7 @@
         <!-- Primary right-edge controls: always visible at quiet opacity, flush to the edge. -->
         <IconButton
           label="Add card"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -175,7 +175,7 @@
         >
           <UTooltip text="Column actions">
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -243,7 +243,7 @@
     <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
-      class="flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
+      class="fx-well flex flex-col min-h-0 flex-1 rounded-lg overflow-hidden transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/35 ring-1 ring-primary/40'
@@ -468,22 +468,22 @@ const sort = computed(() => kanban.columnSortFor(props.column.id))
 const sortActive = computed(() => kanban.isColumnSorted(props.column.id))
 
 const SORT_OPTIONS: { key: KanbanColumnSortKey; label: string; icon: string }[] = [
-  { key: 'order', label: 'Manual', icon: 'i-lucide-grip-vertical' },
-  { key: 'created', label: 'Date created', icon: 'i-lucide-calendar' },
-  { key: 'title', label: 'Name', icon: 'i-lucide-case-sensitive' },
-  { key: 'priority', label: 'Priority', icon: 'i-lucide-flag' }
+  { key: 'order', label: 'Manual', icon: 'i-tabler-grip-vertical' },
+  { key: 'created', label: 'Date created', icon: 'i-tabler-calendar' },
+  { key: 'title', label: 'Name', icon: 'i-tabler-letter-case' },
+  { key: 'priority', label: 'Priority', icon: 'i-tabler-flag' }
 ]
 
 const sortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const s = sort.value
   const keyItems: DropdownMenuItem[] = SORT_OPTIONS.map((o) => ({
     label: o.label,
-    icon: o.key === s.key ? 'i-lucide-check' : o.icon,
+    icon: o.key === s.key ? 'i-tabler-check' : o.icon,
     onSelect: () => kanban.setColumnSort(props.column.id, { key: o.key, dir: s.dir })
   }))
   const dirItem: DropdownMenuItem = {
     label: s.dir === 'asc' ? 'Ascending' : 'Descending',
-    icon: s.dir === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow',
+    icon: s.dir === 'asc' ? 'i-tabler-sort-ascending' : 'i-tabler-sort-descending',
     disabled: s.key === 'order',
     onSelect: () =>
       kanban.setColumnSort(props.column.id, { key: s.key, dir: s.dir === 'asc' ? 'desc' : 'asc' })
@@ -501,26 +501,26 @@ const columnMenuItems = computed<DropdownMenuItem[][]>(() => {
   const primary: DropdownMenuItem[] = [
     {
       label: sortActive.value ? 'Sort by (active)' : 'Sort by',
-      icon: 'i-lucide-arrow-up-down',
+      icon: 'i-tabler-arrows-up-down',
       children: sortMenuItems.value
     }
   ]
   if (columnCards.value.length > 0) {
     primary.push({
       label: allSelected.value ? 'Clear selection' : 'Select all',
-      icon: 'i-lucide-check-check',
+      icon: 'i-tabler-checks',
       onSelect: () => kanban.selectAllInColumn(props.column.id)
     })
   }
   const layout: DropdownMenuItem[] = [
     {
       label: 'Collapse column',
-      icon: 'i-lucide-panel-left-close',
+      icon: 'i-tabler-layout-sidebar-left-collapse',
       onSelect: () => emit('toggle-collapse', props.column.id)
     },
     {
       label: 'Hide column',
-      icon: 'i-lucide-eye-off',
+      icon: 'i-tabler-eye-off',
       onSelect: () => emit('hide', props.column.id)
     }
   ]

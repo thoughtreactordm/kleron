@@ -21,7 +21,7 @@
       :items="menu"
     >
       <UButton
-        icon="i-lucide-ellipsis"
+        icon="i-tabler-dots"
         color="neutral"
         variant="ghost"
         :aria-label="`${entry.name} menu`"
@@ -117,7 +117,7 @@ const menu = computed((): DropdownMenuItem[][] => {
     groups.push([
       {
         label: 'Open thread',
-        icon: 'i-lucide-message-circle',
+        icon: 'i-tabler-message-circle',
         disabled: !squadOn.value,
         onSelect: () => {
           // The thread shows behind Settings: get it out of the way. openThread reports its own failures.
@@ -132,7 +132,7 @@ const menu = computed((): DropdownMenuItem[][] => {
       ? [
           {
             label: 'Reset to built-in',
-            icon: 'i-lucide-rotate-ccw',
+            icon: 'i-tabler-rotate',
             onSelect: () =>
               confirm({
                 title: `Reset ${e.name} to built-in?`,
@@ -145,7 +145,7 @@ const menu = computed((): DropdownMenuItem[][] => {
       : []),
     {
       label: 'Remove',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error' as const,
       onSelect: () =>
         confirm({

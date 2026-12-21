@@ -35,14 +35,14 @@ export const EXPERIENCE_MODE_COPY: Record<
 > = {
   lite: {
     label: 'Lite',
-    icon: 'i-lucide-feather',
+    icon: 'i-tabler-feather',
     description:
       'Chat-first. One conversation at a time, agents work in isolated worktrees, and the power tools stay out of the way.',
     includes: ['Chat', 'Explorer', 'Markdown & Wiki', 'Kanban', 'Artifacts & Media', 'Wellbeing']
   },
   nimble: {
     label: 'Nimble',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     description:
       'The full workspace — editor, terminal, git and preview — without the orchestration extras.',
     includes: [
@@ -56,7 +56,7 @@ export const EXPERIENCE_MODE_COPY: Record<
   },
   advanced: {
     label: 'Advanced',
-    icon: 'i-lucide-rocket',
+    icon: 'i-tabler-rocket',
     description:
       'Everything Kleron has, including multi-folder workspaces, widgets and agent preview control.',
     includes: [

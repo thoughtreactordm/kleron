@@ -69,7 +69,7 @@
         :class="result.pick ? 'bg-elevated/60' : 'bg-error/10'"
       >
         <UIcon
-          :name="result.pick ? 'i-lucide-corner-down-right' : 'i-lucide-circle-x'"
+          :name="result.pick ? 'i-tabler-corner-down-right' : 'i-tabler-circle-x'"
           class="size-4"
           :class="result.pick ? 'text-primary' : 'text-error'"
         />
@@ -146,16 +146,16 @@ const unsure = ref(false)
 
 /** Icon and chip tint per step: the starting policy is neutral, rules that move the route are primary. */
 const STEP_LOOK: Record<RouteStepKind, { icon: string; chip: string }> = {
-  policy: { icon: 'i-lucide-table-2', chip: 'bg-elevated text-muted' },
-  skip: { icon: 'i-lucide-circle-slash', chip: 'bg-elevated/60 text-dimmed' },
-  ceiling: { icon: 'i-lucide-arrow-down-to-line', chip: 'bg-primary/10 text-primary' },
-  floor: { icon: 'i-lucide-arrow-up-from-line', chip: 'bg-primary/10 text-primary' },
-  bump: { icon: 'i-lucide-gauge', chip: 'bg-primary/10 text-primary' },
-  clamp: { icon: 'i-lucide-fold-vertical', chip: 'bg-primary/10 text-primary' },
-  local: { icon: 'i-lucide-hard-drive', chip: 'bg-primary/10 text-primary' },
-  climb: { icon: 'i-lucide-chevrons-up', chip: 'bg-primary/10 text-primary' },
-  pick: { icon: 'i-lucide-check', chip: 'bg-primary/10 text-primary' },
-  none: { icon: 'i-lucide-circle-x', chip: 'bg-error/10 text-error' }
+  policy: { icon: 'i-tabler-table', chip: 'bg-elevated text-muted' },
+  skip: { icon: 'i-tabler-ban', chip: 'bg-elevated/60 text-dimmed' },
+  ceiling: { icon: 'i-tabler-arrow-bar-to-down', chip: 'bg-primary/10 text-primary' },
+  floor: { icon: 'i-tabler-arrow-bar-up', chip: 'bg-primary/10 text-primary' },
+  bump: { icon: 'i-tabler-gauge', chip: 'bg-primary/10 text-primary' },
+  clamp: { icon: 'i-tabler-fold', chip: 'bg-primary/10 text-primary' },
+  local: { icon: 'i-tabler-disc', chip: 'bg-primary/10 text-primary' },
+  climb: { icon: 'i-tabler-chevrons-up', chip: 'bg-primary/10 text-primary' },
+  pick: { icon: 'i-tabler-check', chip: 'bg-primary/10 text-primary' },
+  none: { icon: 'i-tabler-circle-x', chip: 'bg-error/10 text-error' }
 }
 
 interface TryResult {

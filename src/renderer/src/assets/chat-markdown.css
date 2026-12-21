@@ -127,8 +127,8 @@
 }
 
 .chat-markdown a:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
+  outline: 1px solid var(--ui-primary);
+  outline-offset: 1px;
   border-radius: 2px;
 }
 
@@ -178,17 +178,17 @@
   font-size: inherit;
 }
 
-.chat-markdown pre[data-lang="markdown"],
-.chat-markdown pre[data-lang="md"] {
+.chat-markdown pre[data-lang='markdown'],
+.chat-markdown pre[data-lang='md'] {
   white-space: pre-wrap;
   overflow-wrap: break-word;
   overflow-x: hidden;
 }
 
-.chat-markdown pre[data-lang="markdown"] code,
-.chat-markdown pre[data-lang="md"] code,
-.chat-markdown pre[data-lang="markdown"] .line,
-.chat-markdown pre[data-lang="md"] .line {
+.chat-markdown pre[data-lang='markdown'] code,
+.chat-markdown pre[data-lang='md'] code,
+.chat-markdown pre[data-lang='markdown'] .line,
+.chat-markdown pre[data-lang='md'] .line {
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
@@ -527,7 +527,8 @@
   margin: 0;
 }
 
-.chat-markdown .code-copy-btn {
+.chat-markdown .code-copy-btn,
+.chat-markdown .code-spin-off-btn {
   position: absolute;
   top: 0.4rem;
   right: 0.4rem;
@@ -550,11 +551,24 @@
 }
 
 .chat-markdown .code-block-wrapper:hover .code-copy-btn,
-.chat-markdown .code-copy-btn:focus-visible {
+.chat-markdown .code-copy-btn:focus-visible,
+.chat-markdown .code-block-wrapper:hover .code-spin-off-btn,
+.chat-markdown .code-spin-off-btn:focus-visible {
   opacity: 1;
 }
 
-.chat-markdown .code-copy-btn:hover {
+/* Spin-off sits left of copy, and only where the container wires it (WS65-3) */
+.chat-markdown .code-spin-off-btn {
+  right: 2.35rem;
+  display: none;
+}
+
+.chat-markdown--spin-off .code-spin-off-btn {
+  display: flex;
+}
+
+.chat-markdown .code-copy-btn:hover,
+.chat-markdown .code-spin-off-btn:hover {
   background: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
   border-color: var(--ui-border-muted);
@@ -613,8 +627,8 @@
 }
 
 .chat-markdown .chat-file-ref:not(.familiar-ref):focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -1px;
 }
 
 /* ─── Chat message entrance/exit animations ─────────────────────────────── */

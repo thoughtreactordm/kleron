@@ -23,7 +23,7 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            icon="i-lucide-undo-2"
+            icon="i-tabler-arrow-back-up"
             :aria-label="revertText"
             @click="emit('revert')"
           />

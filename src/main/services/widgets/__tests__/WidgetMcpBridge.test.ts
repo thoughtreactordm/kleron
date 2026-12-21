@@ -97,7 +97,7 @@ function makeMcpManifest(
     name: `Widget ${id}`,
     author: 'kleron-test',
     type: 'rich',
-    icon: 'i-lucide-cpu',
+    icon: 'i-tabler-cpu',
     trigger: {},
     backend,
     permissions: grantPermission ? { 'backend.process': true } : {}

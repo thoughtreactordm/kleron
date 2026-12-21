@@ -10,10 +10,34 @@ import type { WikiMode } from '@renderer/types/wiki'
  * Routes `.kleron/` markdown into the browser-style WikiPanel, reusing a tab
  * already showing the path (see `useWikiStore.openTab`).
  */
+export interface WikiOpenOptions {
+  mode?: WikiMode
+  /** A new tab in the target panel, never reusing one (Ctrl+click on a wikilink). */
+  newTab?: boolean
+  /** A new Wiki panel beside the current one (Shift+middle-click, Q5). */
+  newPanel?: boolean
+}
+
+/**
+ * Open `filePath` in a new Wiki panel beside the current one (Shift+middle-
+ * click, Q5). False when no panel could be added (Dockview not ready, Wiki off).
+ */
+export function openWikiInNewPanel(
+  filePath: string,
+  opts?: { title?: string; mode?: WikiMode }
+): boolean {
+  const wikiStore = useWikiStore()
+  const instanceId = useLayoutStore().addInstancePanel('wiki')
+  if (!instanceId) return false
+  const tabId = wikiStore.openInNewTab({ path: filePath, ...opts }, instanceId)
+  wikiStore.setActive(tabId, instanceId)
+  return true
+}
+
 export function useWikiPanel(): {
-  openWiki: (filePath: string, opts?: { mode?: WikiMode; newTab?: boolean }) => void
+  openWiki: (filePath: string, opts?: WikiOpenOptions) => void
   ensureVisible: () => void
-  openDoc: (name: string) => void
+  openDoc: (name: string, opts?: WikiOpenOptions) => void
 } {
   const wikiStore = useWikiStore()
   const layout = useLayoutStore()
@@ -24,14 +48,16 @@ export function useWikiPanel(): {
     layout.ensureInstancePanel(wikiStore.activeInstanceId)
   }
 
-  function openWiki(filePath: string, opts?: { mode?: WikiMode; newTab?: boolean }): void {
+  function openWiki(filePath: string, opts?: WikiOpenOptions): void {
     // Wiki turned off (WS24-2): the doc is still markdown, so show it there.
     if (!layout.isPanelAvailable('wiki')) {
       openProse(filePath).catch((error) =>
-        notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-lucide-file-x' })
+        notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-tabler-file-x' })
       )
       return
     }
+    // The added panel is already placed and focused.
+    if (opts?.newPanel && openWikiInNewPanel(filePath, { mode: opts.mode })) return
     if (opts?.newTab) {
       wikiStore.openInNewTab({ path: filePath, mode: opts.mode })
     } else {
@@ -41,8 +67,8 @@ export function useWikiPanel(): {
   }
 
   /** Open a vault doc by its vault-relative name, even before the index lists it. */
-  function openDoc(name: string): void {
-    openWiki(wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' }))
+  function openDoc(name: string, opts?: WikiOpenOptions): void {
+    openWiki(wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' }), opts)
   }
 
   return { openWiki, ensureVisible, openDoc }

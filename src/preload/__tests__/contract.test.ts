@@ -38,7 +38,9 @@ vi.mock('electron', () => ({
     },
     sendSync: (channel: string, ...args: unknown[]) => {
       h.calls.push({ kind: 'sendSync', channel, args })
-      return channel === 'platform:windowsBuild' ? 0 : false
+      if (channel === 'platform:windowsBuild') return 0
+      if (channel === 'window:glassBacking') return { seeThrough: false, support: 'unsupported' }
+      return false
     },
     on: (channel: string, listener: Listener) => {
       h.calls.push({ kind: 'on', channel, args: [] })

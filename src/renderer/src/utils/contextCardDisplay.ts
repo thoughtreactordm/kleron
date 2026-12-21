@@ -3,18 +3,19 @@ import type { ChatMessagePart } from '../types/chat'
 import { downscaleImageDataUrl } from './imageScale'
 
 export const CONTEXT_CARD_ICONS: Record<ContextCardType, string> = {
-  file: 'i-lucide-file',
-  'code-selection': 'i-lucide-code',
-  'terminal-output': 'i-lucide-terminal',
-  'element-selection': 'i-lucide-mouse-pointer',
-  insight: 'i-lucide-lightbulb',
-  'git-diff': 'i-lucide-git-branch',
-  'kanban-card': 'i-lucide-kanban',
-  'widget-output': 'i-lucide-layout-grid',
-  image: 'i-lucide-image',
-  'pasted-text': 'i-lucide-clipboard-paste',
-  entity: 'i-lucide-table-properties',
-  'bug-report': 'i-lucide-bug'
+  file: 'i-tabler-file',
+  'code-selection': 'i-tabler-code',
+  'terminal-output': 'i-tabler-terminal-2',
+  'element-selection': 'i-tabler-pointer',
+  insight: 'i-tabler-bulb',
+  'git-diff': 'i-tabler-git-branch',
+  'kanban-card': 'i-tabler-layout-kanban',
+  'widget-output': 'i-tabler-layout-grid',
+  image: 'i-tabler-photo',
+  'pasted-text': 'i-tabler-clipboard-text',
+  'chat-excerpt': 'i-tabler-message-2',
+  entity: 'i-tabler-table-options',
+  'bug-report': 'i-tabler-bug'
 }
 
 export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
@@ -28,6 +29,7 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'widget-output': 'Widget',
   image: 'Image',
   'pasted-text': 'Pasted Text',
+  'chat-excerpt': 'Chat Excerpt',
   entity: 'Record',
   'bug-report': 'Bug Report'
 }

@@ -11,7 +11,7 @@
     <template v-if="preview">
       <div class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
         <UButton
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="Library"
           color="neutral"
           variant="ghost"
@@ -39,7 +39,7 @@
         <div class="flex shrink-0 items-center gap-1">
           <UTooltip :text="`Ask ${familiar.name} to update`">
             <UButton
-              icon="i-lucide-message-square-plus"
+              icon="i-tabler-message-2-plus"
               :aria-label="`Ask ${familiar.name} to update`"
               color="neutral"
               variant="ghost"
@@ -56,7 +56,7 @@
             "
           >
             <UButton
-              icon="i-lucide-folder-symlink"
+              icon="i-tabler-folder-symlink"
               label="Copy to space"
               color="neutral"
               variant="soft"
@@ -75,7 +75,7 @@
         class="flex flex-1 items-center justify-center p-6 text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-5 animate-spin motion-reduce:animate-none"
         />
       </div>
@@ -86,7 +86,7 @@
         data-library-preview-missing
       >
         <UIcon
-          name="i-lucide-triangle-alert"
+          name="i-tabler-alert-triangle"
           class="size-8 text-warning"
         />
         <div class="space-y-1">
@@ -97,7 +97,7 @@
         </div>
         <UButton
           label="Clean up entry"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           color="warning"
           variant="soft"
           size="xs"
@@ -159,7 +159,7 @@
       <div class="flex shrink-0 flex-col gap-2 border-b border-default px-3 py-2.5">
         <UInput
           v-model="query"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Search library…"
           size="sm"
           aria-label="Search library"
@@ -170,7 +170,7 @@
             #trailing
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Clear search"
               color="neutral"
               variant="link"
@@ -204,7 +204,7 @@
         class="flex flex-1 items-center justify-center p-6 text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-5 animate-spin motion-reduce:animate-none"
         />
       </div>
@@ -215,7 +215,7 @@
         data-library-empty
       >
         <UIcon
-          name="i-lucide-book-marked"
+          name="i-tabler-bookmark"
           class="size-8 text-dimmed"
         />
         <p class="type-item-title text-highlighted">
@@ -268,7 +268,7 @@
                 @click="openItem(item)"
               >
                 <UIcon
-                  :name="item.kind === 'wiki' ? 'i-lucide-file-text' : 'i-lucide-sparkles'"
+                  :name="item.kind === 'wiki' ? 'i-tabler-file-text' : 'i-tabler-sparkles'"
                   class="mt-0.5 size-4 shrink-0"
                   :class="item.missing ? 'text-warning' : 'text-muted'"
                 />
@@ -276,7 +276,7 @@
                   <div class="flex min-w-0 items-center gap-1.5">
                     <UIcon
                       v-if="item.pinned"
-                      name="i-lucide-pin"
+                      name="i-tabler-pin"
                       class="size-3 shrink-0 text-primary"
                       aria-label="Pinned"
                       data-library-pinned
@@ -312,7 +312,7 @@
                     <UBadge
                       v-if="item.missing"
                       label="Missing on disk"
-                      icon="i-lucide-triangle-alert"
+                      icon="i-tabler-alert-triangle"
                       color="warning"
                       variant="soft"
                       size="xs"
@@ -337,7 +337,7 @@
                 <UButton
                   v-if="item.missing"
                   label="Clean up"
-                  icon="i-lucide-trash-2"
+                  icon="i-tabler-trash"
                   color="warning"
                   variant="soft"
                   size="xs"
@@ -350,7 +350,7 @@
                   :modal="false"
                 >
                   <UButton
-                    icon="i-lucide-ellipsis-vertical"
+                    icon="i-tabler-dots-vertical"
                     :aria-label="`Actions for ${item.title}`"
                     color="neutral"
                     variant="ghost"
@@ -495,7 +495,7 @@ async function openItem(item: FamiliarLibraryItem): Promise<void> {
       title: 'File missing on disk',
       description: 'Use Clean up to remove this stale library entry.',
       color: 'warning',
-      icon: 'i-lucide-triangle-alert'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }
@@ -600,7 +600,7 @@ async function copyToSpace(item: FamiliarLibraryItem): Promise<void> {
       title: `Copied to ${activeSpaceName.value}`,
       description: `"${promoted.title}" is now tracked in the space's .kleron/ folder.`,
       color: 'success',
-      icon: 'i-lucide-check'
+      icon: 'i-tabler-check'
     })
     await refresh()
   } catch (error) {
@@ -627,18 +627,18 @@ function menuItems(item: FamiliarLibraryItem): ContextMenuItem[][] {
   const primary: ContextMenuItem[] = [
     {
       label: 'Open',
-      icon: 'i-lucide-external-link',
+      icon: 'i-tabler-external-link',
       disabled: !!item.missing,
       onSelect: () => void openItem(item)
     },
     {
       label: item.pinned ? 'Unpin' : 'Pin',
-      icon: item.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+      icon: item.pinned ? 'i-tabler-pin-off' : 'i-tabler-pin',
       onSelect: () => void togglePin(item)
     },
     {
       label: `Ask ${props.familiar.name} to update`,
-      icon: 'i-lucide-message-square-plus',
+      icon: 'i-tabler-message-2-plus',
       onSelect: () => void askToUpdate(item)
     }
   ]
@@ -646,7 +646,7 @@ function menuItems(item: FamiliarLibraryItem): ContextMenuItem[][] {
   if (item.scope === 'personal') {
     primary.push({
       label: 'Copy to space',
-      icon: 'i-lucide-folder-symlink',
+      icon: 'i-tabler-folder-symlink',
       disabled: !activeSpaceId.value || !!item.missing,
       onSelect: () => void copyToSpace(item)
     })
@@ -657,7 +657,7 @@ function menuItems(item: FamiliarLibraryItem): ContextMenuItem[][] {
     [
       {
         label: 'Remove from library',
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'error',
         onSelect: () => void removeItem(item)
       }

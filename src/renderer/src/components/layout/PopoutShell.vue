@@ -25,7 +25,7 @@
             >
               <IconButton
                 label="Dock back into the main window"
-                icon="i-lucide-arrow-left-to-line"
+                icon="i-tabler-arrow-bar-to-left"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -34,7 +34,7 @@
               />
               <IconButton
                 label="Close window"
-                icon="i-lucide-x"
+                icon="i-tabler-x"
                 size="xs"
                 variant="ghost"
                 color="neutral"

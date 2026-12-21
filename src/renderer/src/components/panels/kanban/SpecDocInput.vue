@@ -6,7 +6,7 @@
     :filter-fields="['label', 'value']"
     :clear="!!modelValue"
     :size="size"
-    icon="i-lucide-book-open"
+    icon="i-tabler-book"
     :placeholder="placeholder"
     open-on-click
     class="w-full"

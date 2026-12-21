@@ -7,7 +7,7 @@
     <div class="flex items-center justify-between gap-2 border-b border-muted bg-default px-3 py-2">
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <UIcon
-          name="i-lucide-file-code"
+          name="i-tabler-file-code"
           class="size-4 shrink-0 text-primary opacity-80"
         />
         <UTooltip :text="filePath">
@@ -21,7 +21,7 @@
       </div>
       <div class="flex shrink-0 items-center gap-0.5">
         <!--
-          `i-lucide-code` is the Editor panel's own icon (see shared/panels.ts).
+          `i-tabler-code` is the Editor panel's own icon (see shared/panels.ts).
           The external-link glyph this used to carry read as "opens outside the
           app", which is the one thing this button does not do.
         -->
@@ -30,7 +30,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-code"
+          icon="i-tabler-code"
           :disabled="!!loadError"
           @click="handleOpen"
         />
@@ -39,7 +39,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           @click="emit('close')"
         />
       </div>
@@ -52,7 +52,7 @@
         class="flex items-center gap-1.5 px-4 py-3 text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-3.5 animate-spin opacity-60"
         />
         <span>Loading…</span>
@@ -62,7 +62,7 @@
         class="flex items-center gap-1.5 px-4 py-3 text-xs text-error"
       >
         <UIcon
-          name="i-lucide-alert-triangle"
+          name="i-tabler-alert-triangle"
           class="size-3.5 opacity-80"
         />
         <span>{{ loadError }}</span>

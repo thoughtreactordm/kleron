@@ -51,7 +51,7 @@
         <UButton
           v-if="outcome.steered"
           label="Open job chat"
-          icon="i-lucide-arrow-up-right"
+          icon="i-tabler-arrow-up-right"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -59,7 +59,7 @@
         />
         <UButton
           label="Open thread"
-          icon="i-lucide-arrow-up-right"
+          icon="i-tabler-arrow-up-right"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -85,7 +85,7 @@
       >
         <UIcon
           v-if="replying"
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-3.5 animate-spin"
         />
         {{ replying ? 'Answering in its thread…' : 'Sent to its thread.' }}

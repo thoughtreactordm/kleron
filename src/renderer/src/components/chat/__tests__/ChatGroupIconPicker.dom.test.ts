@@ -16,11 +16,11 @@ afterEach(() => {
 })
 
 describe('ChatGroupIconPicker', () => {
-  it('opens the popover, filters Lucide icons, and emits select on icon click', async () => {
+  it('opens the popover, filters Tabler icons, and emits select on icon click', async () => {
     ;({ wrapper } = mountInApp(ChatGroupIconPicker, {
       props: {
-        iconKind: 'lucide',
-        iconValue: 'i-lucide-folder',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-folder',
         color: 'emerald'
       }
     }))
@@ -37,7 +37,7 @@ describe('ChatGroupIconPicker', () => {
     const listbox = popover!.querySelector('[role="listbox"][aria-label="Icons"]')
     expect(listbox).not.toBeNull()
 
-    const selectedFolder = popover!.querySelector('[data-chat-group-icon-option="i-lucide-folder"]')
+    const selectedFolder = popover!.querySelector('[data-chat-group-icon-option="i-tabler-folder"]')
     expect(selectedFolder?.getAttribute('aria-selected')).toBe('true')
 
     const searchInput = popover!.querySelector<HTMLInputElement>(
@@ -52,7 +52,7 @@ describe('ChatGroupIconPicker', () => {
     expect(visibleOptions.length).toBe(1)
 
     const rocketBtn = popover!.querySelector<HTMLButtonElement>(
-      '[data-chat-group-icon-option="i-lucide-rocket"]'
+      '[data-chat-group-icon-option="i-tabler-rocket"]'
     )
     expect(rocketBtn).not.toBeNull()
     rocketBtn!.click()
@@ -60,15 +60,15 @@ describe('ChatGroupIconPicker', () => {
 
     const picker = wrapper.findComponent(ChatGroupIconPicker)
     expect(picker.emitted('select')?.[0]).toEqual([
-      { iconKind: 'lucide', iconValue: 'i-lucide-rocket', color: 'emerald' }
+      { iconKind: 'tabler', iconValue: 'i-tabler-rocket', color: 'emerald' }
     ])
   })
 
   it('switches to Emoji tab, selects curated emoji, and supports free-input emoji', async () => {
     ;({ wrapper } = mountInApp(ChatGroupIconPicker, {
       props: {
-        iconKind: 'lucide',
-        iconValue: 'i-lucide-folder',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-folder',
         color: null,
         open: true
       }
@@ -115,8 +115,8 @@ describe('ChatGroupIconPicker', () => {
   it('exposes accessible radiogroup for semantic color swatches and emits selected color', async () => {
     ;({ wrapper } = mountInApp(ChatGroupIconPicker, {
       props: {
-        iconKind: 'lucide',
-        iconValue: 'i-lucide-bug',
+        iconKind: 'tabler',
+        iconValue: 'i-tabler-bug',
         color: 'rose',
         open: true
       }
@@ -144,8 +144,8 @@ describe('ChatGroupIconPicker', () => {
 
     const emitted = wrapper.findComponent(ChatGroupIconPicker).emitted('select')
     expect(emitted).toEqual([
-      [{ iconKind: 'lucide', iconValue: 'i-lucide-bug', color: 'sky' }],
-      [{ iconKind: 'lucide', iconValue: 'i-lucide-bug', color: null }]
+      [{ iconKind: 'tabler', iconValue: 'i-tabler-bug', color: 'sky' }],
+      [{ iconKind: 'tabler', iconValue: 'i-tabler-bug', color: null }]
     ])
   })
 })

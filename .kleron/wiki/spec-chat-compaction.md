@@ -80,7 +80,9 @@ export interface HandoffLinkPart {
 }
 ```
 
-### 3.3 SQLite Migration (`src/main/services/migrations/sql/026_chat_compaction.sql` — or next available)
+### 3.3 SQLite Migration (`src/main/services/migrations/sql/027_chat_compaction.sql` — or next available)
+
+`conversations.handoff_from_id` (self-FK, `ON DELETE SET NULL`, indexed) already exists: WS65-1's `026_chat_spin_off_provenance.sql` adds it for element spin-offs, and `Conversation.handoffFromId` / `CreateConversationInput.handoffFromId` carry it. CC7 handoffs reuse that column and must not add it again.
 
 ```sql
 CREATE TABLE IF NOT EXISTS chat_compaction_checkpoints (
@@ -99,7 +101,6 @@ CREATE TABLE IF NOT EXISTS chat_compaction_checkpoints (
 CREATE INDEX IF NOT EXISTS idx_compaction_checkpoints_conv
   ON chat_compaction_checkpoints(conversation_id, created_at DESC);
 
-ALTER TABLE conversations ADD COLUMN handoff_from_id TEXT REFERENCES conversations(id) ON DELETE SET NULL;
 ALTER TABLE conversations ADD COLUMN compaction_count INTEGER NOT NULL DEFAULT 0;
 ```
 
@@ -204,7 +205,7 @@ Lives in a focused module `src/main/adapters/http-agentic/compaction.ts`, called
 
 | Wave | Card | Branch | Scope |
 | --- | --- | --- | --- |
-| **Wave 1 — Relay & Visibility** | **WS62-1** | `ws62/compaction-foundation` | Verify live Claude CLI wire capture; add `agent:compaction` to `streamEvents.ts`; `CompactionDividerPart` & `HandoffLinkPart` in `chat.ts`; SQLite migration (`chat_compaction_checkpoints`, `handoff_from_id`, `compaction_count`); Claude `system/status` + `compact_boundary` parser; `compaction` diagnostics tag. |
+| **Wave 1 — Relay & Visibility** | **WS62-1** | `ws62/compaction-foundation` | Verify live Claude CLI wire capture; add `agent:compaction` to `streamEvents.ts`; `CompactionDividerPart` & `HandoffLinkPart` in `chat.ts`; SQLite migration 027 (`chat_compaction_checkpoints`, `compaction_count`; `handoff_from_id` already exists from WS65-1); Claude `system/status` + `compact_boundary` parser; `compaction` diagnostics tag. |
 | **Wave 1 — Relay & Visibility** | **WS62-2** *(after WS62-1)* | `ws62/compaction-ui` | `useUsageStore` compaction state + usage-drop fallback (CC9); `compaction-divider` persistence & rendering + live compacting pill in `ChatMessageItem.vue`; HUD badge, popover details & drift nudge in `ChatUsageHUD.vue`; `chat.compaction.driftWarningCount` setting. |
 | **Wave 2 — User Control** | **WS62-3** *(after WS62-1, WS62-2)* | `ws62/manual-compact` | `chat:compact` IPC + preload bridge; `/compact [focus]` forwarding for Claude, Codex, Antigravity; composer `/compact` interception, HUD trigger, and palette entry. |
 | **Wave 2 — User Control** | **WS62-4** *(after WS62-1, WS62-2, parallel with 3/5)* | `ws62/chat-handoff` | `groupId` on `chat:createConversation`; `chat:prepareHandoff` (`hostCompletion` + Ollama/plainDigest fallback) & `chat:createHandoff`; `ChatHandoffModal.vue`; `handoff-link` rows; HUD, context menu & palette triggers. |

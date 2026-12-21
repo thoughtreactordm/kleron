@@ -32,13 +32,13 @@
         @click="emit('toggle')"
       >
         <UIcon
-          :name="isCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+          :name="isCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
           class="size-3.5"
           aria-hidden="true"
         />
       </UButton>
 
-      <!-- Lucide / Emoji badge (also anchors the Icon & color picker) -->
+      <!-- Tabler / Emoji badge (also anchors the Icon & color picker) -->
       <ChatGroupIconPicker
         v-model:open="iconPickerOpen"
         size="2xs"
@@ -54,7 +54,7 @@
         type="button"
         :aria-expanded="!isCollapsed"
         :aria-label="toggleAriaLabel"
-        class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
         data-chat-group-label
         @click="emit('toggle')"
       >
@@ -129,7 +129,7 @@
         :content="{ align: 'end' }"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -234,32 +234,32 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Open all',
-      icon: 'i-lucide-panels-top-left',
+      icon: 'i-tabler-layout-2',
       disabled: !props.canOpenAll || props.chatCount === 0,
       onSelect: () => emit('open-all')
     },
     {
       label: 'New chat in group',
-      icon: 'i-lucide-plus',
+      icon: 'i-tabler-plus',
       onSelect: () => emit('new-chat')
     }
   ],
   [
     {
       label: 'Rename',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       onSelect: () => emit('rename')
     },
     {
       label: 'Icon & color',
-      icon: 'i-lucide-palette',
+      icon: 'i-tabler-palette',
       onSelect: handleEditIcon
     }
   ],
   [
     {
       label: 'Delete group',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       onSelect: () => emit('delete')
     }

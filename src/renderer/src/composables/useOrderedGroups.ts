@@ -106,13 +106,13 @@ export function useOrderedGroups<G extends string>(
     const moves: DropdownMenuItem[] = [
       {
         label: 'Move up',
-        icon: 'i-lucide-arrow-up',
+        icon: 'i-tabler-arrow-up',
         disabled: index === 0,
         onSelect: () => moveTo(id, group, index - 1)
       },
       {
         label: 'Move down',
-        icon: 'i-lucide-arrow-down',
+        icon: 'i-tabler-arrow-down',
         disabled: index === list.length - 1,
         // Before the item two down, read against the list before the move.
         onSelect: () => moveTo(id, group, index + 2)
@@ -121,7 +121,7 @@ export function useOrderedGroups<G extends string>(
     if (others.length) {
       moves.push({
         label: opts.moveToLabel ?? 'Move to',
-        icon: 'i-lucide-arrow-right-left',
+        icon: 'i-tabler-arrows-left-right',
         children: others.map((g) => ({
           label: opts.groupLabel(g),
           disabled: !accepts(id, g),
@@ -131,7 +131,7 @@ export function useOrderedGroups<G extends string>(
     }
     return [
       moves,
-      [{ label: 'Remove', icon: 'i-lucide-x', color: 'error', onSelect: () => remove(id) }]
+      [{ label: 'Remove', icon: 'i-tabler-x', color: 'error', onSelect: () => remove(id) }]
     ]
   }
 

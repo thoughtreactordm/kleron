@@ -29,6 +29,28 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     destroyStdoutParser()
   })
 
+  it('corrects an interleaved segment before persisting one answer', async () => {
+    chat.currentConversationId = 'codex'
+    const term = streamTerminal('codex')
+    const id = chat.startAgentMessage(term, 'Codex')
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'draft', segmentId: 'm' }))
+    h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'plan', segmentId: 'r' }))
+    await flushFrame()
+    h.emitParserEvent(
+      streamEvent('agent:reasoning', term, {
+        content: 'answer',
+        segmentId: 'm',
+        replaceSegment: true
+      })
+    )
+    h.emitParserEvent(streamEvent('turn:end', term))
+    expect(chat.messages.find((m) => m.id === id)?.parts).toMatchObject([
+      { type: 'text', text: 'answer' },
+      { type: 'thinking', text: 'plan' }
+    ])
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalledOnce())
+  })
+
   it('registers exactly one parser listener and tears it down on destroy', () => {
     expect(h.parserListenerCount()).toBe(1)
     destroyStdoutParser()
@@ -76,6 +98,34 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     // The completed message is persisted to the owning conversation.
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
     expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+  })
+
+  it('restores scoped progress onto the original card and persists one result', async () => {
+    const id = 'activity'
+    const term = streamTerminal(id)
+    chat.currentConversationId = id
+    chat.markPersistentStream(id)
+    chat.startAgentMessage(term, 'Codex')
+    const callId = JSON.stringify([id, 'thread', 'turn', 'item'])
+    const replay = [
+      streamEvent('agent:tool-use', term, {
+        toolName: 'command_execution',
+        callId,
+        toolInput: { command: 'build' }
+      }),
+      streamEvent('agent:tool-progress', term, { callId, content: 'building' })
+    ]
+    for (const event of JSON.parse(JSON.stringify(replay))) h.emitParserEvent(event)
+    await flushFrame()
+    h.emitParserEvent(streamEvent('agent:tool-progress', term, { callId, content: 'built' }))
+    h.emitParserEvent(streamEvent('agent:tool-result', term, { callId, content: 'done' }))
+    h.emitParserEvent(streamEvent('turn:end', term))
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
+    const saved = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0]![1]
+    expect(JSON.parse(JSON.stringify(saved.parts))).toMatchObject([
+      { type: 'tool-use', callId, toolInput: { command: 'build', progress: 'built' } },
+      { type: 'tool-result', callId, content: 'done' }
+    ])
   })
 
   it('turn:end finalizes the message but leaves a persistent session idle, not closed', () => {

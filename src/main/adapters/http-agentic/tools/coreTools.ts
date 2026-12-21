@@ -16,6 +16,8 @@ import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
 import { join, relative, resolve, sep } from 'path'
 import { isReadableWithinRoot, isRealPathWithinRoot } from '../../../util/pathConfinement'
+import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'
+import { formatMemoryLimit } from '../../../../shared/agentMemory'
 
 export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
@@ -380,13 +382,24 @@ const bash: CoreTool = {
         reject(new Error('aborted'))
         return
       }
-      const child = spawn(command, {
-        cwd: ctx.cwd,
-        shell: true,
-        ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
-        signal: ctx.signal,
-        timeout: timeoutMs
-      })
+      const wrapped =
+        process.platform === 'linux'
+          ? wrapAgentSpawn({ command: '/bin/sh', args: ['-c', command] }, { role: 'http-tool' })
+          : null
+      const child = wrapped?.scope
+        ? spawn(wrapped.command, wrapped.args, {
+            cwd: ctx.cwd,
+            ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
+            signal: ctx.signal,
+            timeout: timeoutMs
+          })
+        : spawn(command, {
+            cwd: ctx.cwd,
+            shell: true,
+            ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
+            signal: ctx.signal,
+            timeout: timeoutMs
+          })
       let output = ''
       const collect = (chunk: Buffer): void => {
         if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString('utf8')
@@ -400,9 +413,35 @@ const bash: CoreTool = {
         resolvePromise(truncate(`${output}\n[command ${reason}]`.trim(), MAX_OUTPUT_BYTES))
       })
       child.on('close', (code, sig) => {
-        const status = sig ? `signal ${sig}` : `exit code ${code ?? 0}`
         const body = output.trim() || '(no output)'
-        resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+        const finish = (status: string): void => {
+          resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+        }
+        if (wrapped?.scope && (sig || (code ?? 0) !== 0)) {
+          void wrapped.scope
+            .inspectExit({ code, signal: sig })
+            .then((oom) => {
+              if (oom.oomKilled) {
+                recordAgentOom({
+                  role: 'http-tool',
+                  unitName: oom.unitName,
+                  memoryLimitBytes: oom.memoryLimitBytes,
+                  memoryPeakBytes: oom.memoryPeakBytes
+                })
+                finish(
+                  `oom-kill: exceeded Kleron's ${formatMemoryLimit(oom.memoryLimitBytes)} agent memory limit`
+                )
+                return
+              }
+              finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+            })
+            .catch(() => {
+              // scope inspection failed: report raw signal/exit code
+              finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+            })
+          return
+        }
+        finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
       })
     })
   }

@@ -42,7 +42,7 @@
         aria-modal="true"
         aria-label="Conversations"
         data-chat-sidebar-drawer
-        class="absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
+        class="fx-overlay absolute inset-y-0 start-0 z-30 w-72 max-w-[85%] bg-default/95 backdrop-blur-md border-e border-default shadow-xl"
         @keydown="onSidebarDrawerKeydown"
       >
         <ChatSidebar
@@ -76,7 +76,7 @@
         />
         <div class="relative flex flex-col items-center gap-2">
           <UIcon
-            name="i-lucide-file-plus"
+            name="i-tabler-file-plus"
             class="size-8 text-primary"
           />
           <span class="type-item-title text-primary select-none">Drop files to add context</span>
@@ -99,7 +99,7 @@
           }"
         >
           <IconButton
-            icon="i-lucide-messages-square"
+            icon="i-tabler-messages"
             :label="sidebarTriggerLabel"
             :variant="integrated ? 'ghost' : 'outline'"
             color="neutral"
@@ -159,6 +159,11 @@
             :conversation-id="effectiveConvId"
             :repo="bugReportHeader.repo"
             :streaming="convIsStreaming"
+          />
+          <!-- A spin-off links back to the chat it came from (WS65-3). -->
+          <ChatSpinOffHeader
+            v-else-if="spinOffParent"
+            :parent="spinOffParent"
           />
         </div>
       </div>
@@ -224,7 +229,7 @@
                 <UButton
                   :loading="convLoadingOlder"
                   :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
-                  icon="i-lucide-chevron-up"
+                  icon="i-tabler-chevron-up"
                   color="neutral"
                   variant="soft"
                   size="sm"
@@ -262,7 +267,7 @@
                       class="flex items-start gap-2 pb-2"
                     >
                       <UIcon
-                        :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
+                        :name="hydratingSummary.agentIcon || 'i-tabler-robot'"
                         class="size-4 shrink-0 mt-0.5 text-muted"
                       />
                       <div class="min-w-0 flex-1">
@@ -314,7 +319,7 @@
                     class="flex flex-1 flex-col items-center justify-center py-16 text-center"
                   >
                     <UIcon
-                      name="i-lucide-message-square"
+                      name="i-tabler-message"
                       class="mx-auto mb-3 size-10 text-muted"
                     />
                     <p class="text-sm text-muted">
@@ -353,7 +358,7 @@
                 class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
               >
                 <UIcon
-                  name="i-lucide-loader-circle"
+                  name="i-tabler-loader-2"
                   class="size-4 animate-spin"
                 />
                 <span>Reconstructing conversation history...</span>
@@ -391,7 +396,7 @@
 
           <UButton
             v-if="showJumpToLatest"
-            icon="i-lucide-arrow-down"
+            icon="i-tabler-arrow-down"
             color="neutral"
             variant="outline"
             aria-label="Jump to latest"
@@ -421,7 +426,7 @@
               class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
             >
               <UIcon
-                name="i-lucide-clock"
+                name="i-tabler-clock"
                 class="size-3.5 shrink-0"
               />
               <span
@@ -440,7 +445,7 @@
             >
               <div
                 v-if="slashMenu.isOpen.value"
-                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+                class="fx-overlay absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
               >
                 <div class="py-1">
                   <button
@@ -499,7 +504,7 @@
             >
               <div
                 v-if="mentionMenu.isOpen.value"
-                class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+                class="fx-overlay absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
               >
                 <div class="py-1">
                   <button
@@ -538,7 +543,7 @@
                     </template>
                     <template v-else>
                       <UIcon
-                        name="i-lucide-file"
+                        name="i-tabler-file"
                         class="size-4 shrink-0 text-muted"
                       />
                       <div class="min-w-0 flex-1">
@@ -605,7 +610,7 @@
               v-if="convReadOnly"
               color="warning"
               variant="subtle"
-              icon="i-lucide-lock"
+              icon="i-tabler-lock"
               title="This chat is read-only"
               description="Its project is no longer open in this window. Reopen that project to continue here, or start a new chat."
               class="mb-2"
@@ -615,7 +620,7 @@
               v-if="projectGit.isolationBlocked"
               color="warning"
               variant="subtle"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               title="Chat needs git in this project"
               description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
               :actions="[
@@ -631,6 +636,7 @@
             />
 
             <UChatPrompt
+              ref="promptRef"
               v-model="input"
               :maxrows="COMPOSER_MAX_ROWS"
               :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
@@ -665,13 +671,13 @@
                       <UButton
                         :icon="
                           dictation.state.status === 'recording'
-                            ? 'i-lucide-mic'
+                            ? 'i-tabler-microphone'
                             : dictation.state.status === 'transcribing' ||
                                 dictation.state.status === 'installing'
-                              ? 'i-lucide-loader-circle'
+                              ? 'i-tabler-loader-2'
                               : dictation.state.status === 'error'
-                                ? 'i-lucide-mic-off'
-                                : 'i-lucide-mic'
+                                ? 'i-tabler-microphone-off'
+                                : 'i-tabler-microphone'
                         "
                         :color="
                           dictation.state.status === 'recording'
@@ -703,7 +709,7 @@
                       text="Stop generation"
                     >
                       <UButton
-                        icon="i-lucide-square"
+                        icon="i-tabler-square"
                         color="error"
                         variant="ghost"
                         size="sm"
@@ -720,7 +726,7 @@
                     <UTooltip :text="submitTooltip">
                       <UChatPromptSubmit
                         type="button"
-                        :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                        :icon="convIsStreaming ? 'i-tabler-playlist-add' : undefined"
                         :color="convIsStreaming ? 'neutral' : 'primary'"
                         :variant="convIsStreaming ? 'soft' : 'solid'"
                         :aria-label="submitTooltip"
@@ -762,8 +768,14 @@ import { scrollEdgeFadeMask } from '@renderer/composables/useScrollFade'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig, usesStreamSession } from '@renderer/composables/useAgentConfig'
-import { useChatSend } from '@renderer/composables/useChatSend'
+import {
+  adapterOf,
+  useAgentConfig,
+  usesStreamSession,
+  supportsInlineImages
+} from '@renderer/composables/useAgentConfig'
+import { EFFORT_ORDER } from '@renderer/composables/useComposerTuning'
+import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
 import {
@@ -779,6 +791,8 @@ import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibrary
 import SquadJobHeader from '@renderer/components/chat/squad/SquadJobHeader.vue'
 import SquadJobStuck from '@renderer/components/chat/squad/SquadJobStuck.vue'
 import BugReportDiagnosisBar from '@renderer/components/chat/bugReport/BugReportDiagnosisBar.vue'
+import ChatSpinOffHeader from '@renderer/components/chat/ChatSpinOffHeader.vue'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
@@ -823,7 +837,7 @@ import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
 import type { ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
-import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
+import { inlineImageBlocks, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
@@ -911,7 +925,6 @@ const composerKey = computed<string | null>(() => effectiveConvId.value)
 const composerAgent = computed(() => chatStore.agentConfigFor(composerKey.value))
 const composerEffort = computed(() => chatStore.effortFor(composerKey.value))
 const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
-const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
@@ -1015,7 +1028,7 @@ const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null)
 const { agents } = useAgentConfig()
-const { sendMessage, drainQueue } = useChatSend()
+const { sendMessage, drainQueue, compactConversation } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
@@ -1056,8 +1069,23 @@ const hasTintedHeader = computed(
   () => !!bugDiagnosisOrigin.value || !!(bugReportHeader.value && effectiveConvId.value)
 )
 const hasSquadThreadHeader = computed(() => !!(threadFamiliar.value && !popover))
+const { parentOf } = useChatSpinOff()
+const spinOffParent = computed(() => parentOf(hydratingSummary.value ?? undefined))
 const hasCustomHeader = computed(
-  () => hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value
+  () =>
+    hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value || !!spinOffParent.value
+)
+
+// A spin-off (or anything else) can ask this panel's composer for focus.
+// Immediate: a freshly opened panel takes the request made as it opened.
+const promptRef = ref<{ textareaRef?: HTMLTextAreaElement | null } | null>(null)
+watch(
+  () => chatStore.composerFocusRequest,
+  (req) => {
+    if (!req.nonce || req.key !== effectiveConvId.value) return
+    void nextTick(() => promptRef.value?.textareaRef?.focus())
+  },
+  { immediate: true }
 )
 
 const sidebarScopedConvIds = computed(() => {
@@ -1276,6 +1304,14 @@ const mentionFamiliars = computed(() => {
   return hub ? squadThreads.roster.value.filter((f) => f.on) : []
 })
 
+const composerEffortOptions = computed(() => {
+  const agent = composerAgent.value
+  if (!agent || agent.brand === 'ollama' || !agent.supportsEffort) return []
+  if (settingsStore.get('chat.showEffortPicker') === false) return []
+  const offered = chatStore.effortOptionsFor(agent)
+  return EFFORT_ORDER.filter((o) => offered.includes(o.value))
+})
+
 const {
   slashMenu,
   mentionMenu,
@@ -1288,14 +1324,70 @@ const {
   input,
   projectFiles,
   familiars: mentionFamiliars,
-  agentCommands: computed(() =>
-    chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
+  brand: computed(() => composerAgent.value?.brand),
+  agentCommands: computed(() => {
+    const advertised = chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
       name: command.name,
-      description: command.description,
+      description: command.description.replace(/\s+/g, ' ').trim(),
       ...(command.hint ? { argumentHint: command.hint } : {}),
-      source: 'agent'
+      source: command.kind === 'skill' ? 'agent-skill' : 'agent'
     }))
-  )
+    const agent = composerAgent.value
+    if (agent && adapterOf(agent)?.capabilities.nativeReview) {
+      advertised.push({
+        name: 'review',
+        description: 'Review uncommitted changes, a branch, or custom target',
+        argumentHint: '[--base <branch> | --commit <sha> | instructions]',
+        source: 'agent'
+      })
+    }
+    return advertised
+  }),
+  // Handled in onSubmit. Kleron owns controls that would otherwise clash with
+  // agent CLIs (`/clear`, `/compact`, `/model`, `/effort`, `/rename`).
+  builtinCommands: computed(() => [
+    {
+      name: 'clear',
+      description: 'Start a fresh chat here; this one stays in the sidebar',
+      source: 'kleron'
+    },
+    ...(effectiveConvId.value &&
+    !compactUnsupportedReason(chatStore.agentConfigFor(effectiveConvId.value))
+      ? [
+          {
+            name: 'compact',
+            description: "Summarize older turns to free up the agent's context",
+            argumentHint: '[focus]',
+            source: 'kleron'
+          }
+        ]
+      : []),
+    {
+      name: 'model',
+      description: 'Open the model picker for this chat',
+      source: 'kleron'
+    },
+    ...(composerEffortOptions.value.length > 0
+      ? [
+          {
+            name: 'effort',
+            description: 'Set or cycle the reasoning effort level',
+            argumentHint: composerEffortOptions.value.map((o) => o.value ?? 'default').join(' | '),
+            source: 'kleron'
+          }
+        ]
+      : []),
+    ...(effectiveConvId.value
+      ? [
+          {
+            name: 'rename',
+            description: 'Rename this chat',
+            argumentHint: '<title>',
+            source: 'kleron'
+          }
+        ]
+      : [])
+  ])
 })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
@@ -1421,7 +1513,7 @@ watch(
         : sig.dir === 1
           ? 'Already at the last mark'
           : 'Already at the first mark',
-      icon: 'i-lucide-info'
+      icon: 'i-tabler-info-circle'
     })
   }
 )
@@ -1771,16 +1863,13 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
 
-  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
+  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude and Codex
   // stream sessions take them as inline content blocks; every other transport
   // gets a persisted temp-file path baked into the prompt text and Reads it.
   const agent = composerAgent.value
   const imageCards = convPinnedCards.value.filter((c) => c.type === 'image')
   const useNativeImages =
-    !!agent &&
-    usesStreamSession(agent, settingsStore) &&
-    agent.brand === 'claude' &&
-    !!agent.supportsVision
+    !!agent && usesStreamSession(agent, settingsStore) && supportsInlineImages(agent)
 
   // Snapshot the pinned images as inline message parts — these render in the
   // transcript and persist with the message regardless of how they reach the
@@ -1810,9 +1899,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
   if (imageCards.length > 0 && useNativeImages) {
-    imageBlocks = imageCards
-      .map((c) => dataUriToImageBlock(c.content))
-      .filter((b): b is AgentImageBlock => b !== null)
+    imageBlocks = inlineImageBlocks(imageCards.map((c) => c.content))
     serializeOpts = { imageMode: 'native' }
   } else if (imageCards.length > 0) {
     serializeOpts = {
@@ -1867,57 +1954,12 @@ function retryReported(): void {
 }
 
 /**
- * Send a message typed in this composer right now. Fresh Mode lives here
- * because it is a composer concern: on the welcome chat it starts a new chat,
- * and in a bound panel it forks a new conversation and swaps the panel onto it.
- * A queued message never comes through here — it belongs to the thread it was
- * typed in (see `useChatSend().drainQueue`).
+ * Send a message typed in this composer right now, into this panel's current
+ * conversation. A queued message never comes through here — it belongs to the
+ * thread it was typed in (see `useChatSend().drainQueue`).
  */
 async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
-  if (composerFresh.value && !props.conversationId && chatStore.currentConversationId) {
-    const agent = composerAgent.value
-    const effort = composerEffort.value
-    const fafo = composerFafo.value
-    chatStore.startNewChat()
-    if (agent) chatStore.setComposerAgent(null, agent)
-    chatStore.setComposerEffort(null, effort)
-    chatStore.setFafoFor(null, fafo)
-    chatStore.setFreshFor(null, true)
-  }
-
-  let target: string | null = effectiveConvId.value
-  let forkFrom: string | null = null
-  if (
-    composerFresh.value &&
-    props.conversationId &&
-    chatStore.getMessagesFor(props.conversationId).length > 0
-  ) {
-    let newId: string
-    try {
-      newId = await chatStore.createConversation()
-    } catch (err) {
-      // Nothing was sent: put the typed text back so the user can send it again.
-      if (!input.value.trim()) input.value = queued.text
-      notifyError({ title: "Couldn't start a new chat for your message", error: err })
-      return
-    }
-    const agent = composerAgent.value
-    if (agent) chatStore.setComposerAgent(newId, agent)
-    chatStore.setComposerEffort(newId, composerEffort.value)
-    chatStore.setFafoFor(newId, composerFafo.value)
-    chatStore.setFreshFor(newId, true)
-    forkFrom = props.conversationId
-    target = newId
-  }
-
-  await sendMessage(target, queued, {
-    onRetry: retryReported,
-    onConversation: async (convId) => {
-      if (!forkFrom) return
-      chatStore.setCurrentConversation(convId)
-      await layoutStore.swapConversationPanel(forkFrom, convId)
-    }
-  })
+  await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
 }
 
 // One click on Submit calls `onSubmit` twice: `UChatPromptSubmit` renders
@@ -1936,6 +1978,85 @@ async function onSubmit(): Promise<void> {
   if (text === '/clear') {
     void clearChatThread()
     input.value = ''
+    return
+  }
+
+  // `/compact [focus]` compacts the agent's context instead of sending a turn
+  // (spec-chat-compaction CC4). The welcome draft has no session to compact.
+  const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
+  if (compact && effectiveConvId.value) {
+    input.value = ''
+    compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
+      notifyError({ title: "Couldn't compact context", error: err })
+    )
+    return
+  }
+
+  // `/model` opens Kleron's model picker so the composer and CLI never disagree.
+  if (/^\/model(?:\s+[\s\S]*)?$/.test(text)) {
+    input.value = ''
+    chatStore.requestAgentPicker(composerKey.value)
+    return
+  }
+
+  // `/effort [level]` sets or cycles the composer's reasoning effort.
+  const effortMatch = /^\/effort(?:\s+([\s\S]*))?$/.exec(text)
+  if (effortMatch) {
+    input.value = ''
+    const options = composerEffortOptions.value
+    if (options.length === 0) {
+      notifyError({
+        title: 'Effort not available',
+        description: 'The current model does not expose adjustable reasoning effort.'
+      })
+      return
+    }
+    const rawArg = (effortMatch[1] ?? '').trim().toLowerCase()
+    if (!rawArg) {
+      const current = chatStore.effectiveEffortFor(composerKey.value)
+      const idx = options.findIndex((o) => o.value === current)
+      const next = options[(idx + 1) % options.length]
+      chatStore.setComposerEffort(composerKey.value, next.value)
+      toast.add({ title: `Effort set to ${next.label}`, color: 'neutral' })
+      return
+    }
+    const matched = options.find(
+      (o) => (o.value ?? 'default') === rawArg || o.label.toLowerCase() === rawArg
+    )
+    if (!matched) {
+      const valid = options.map((o) => o.value ?? 'default').join(', ')
+      notifyError({
+        title: `Unknown effort "${effortMatch[1]!.trim()}"`,
+        description: `Choose one of: ${valid}.`
+      })
+      return
+    }
+    chatStore.setComposerEffort(composerKey.value, matched.value)
+    toast.add({ title: `Effort set to ${matched.label}`, color: 'neutral' })
+    return
+  }
+
+  // `/rename <title>` renames the active conversation in Kleron's store.
+  const renameMatch = /^\/rename(?:\s+([\s\S]*))?$/.exec(text)
+  if (renameMatch) {
+    const title = (renameMatch[1] ?? '').trim()
+    if (!effectiveConvId.value) {
+      notifyError({
+        title: 'Nothing to rename yet',
+        description: 'Send a message first to create the conversation.'
+      })
+      return
+    }
+    if (!title) {
+      toast.add({
+        title: 'Include a name after /rename',
+        description: 'Example: /rename Fix login redirect',
+        color: 'neutral'
+      })
+      return
+    }
+    input.value = ''
+    void chatStore.renameConversation(effectiveConvId.value, title)
     return
   }
 

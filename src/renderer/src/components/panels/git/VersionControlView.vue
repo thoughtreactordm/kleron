@@ -9,7 +9,7 @@
     >
       <div class="text-center text-muted">
         <UIcon
-          name="i-lucide-git-branch-plus"
+          name="i-tabler-git-branch"
           class="mx-auto mb-3 size-10 text-muted"
         />
         <p class="text-sm">Not a git repository</p>
@@ -23,7 +23,7 @@
       class="p-3"
     >
       <UAlert
-        icon="i-lucide-git-branch"
+        icon="i-tabler-git-branch"
         role="alert"
         color="error"
         variant="subtle"
@@ -84,7 +84,7 @@
             <span class="flex-1 break-words">{{ errors[key] }}</span>
             <IconButton
               :label="`Dismiss ${key} error`"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="2xs"
               variant="ghost"
               color="neutral"
@@ -197,7 +197,7 @@ const failureActions = computed((): AlertProps['actions'] => {
       ? [
           {
             label: 'Copy command',
-            icon: 'i-lucide-copy',
+            icon: 'i-tabler-copy',
             color: 'neutral' as const,
             variant: 'subtle' as const,
             onClick: () => void copyToClipboard(fix)
@@ -206,7 +206,7 @@ const failureActions = computed((): AlertProps['actions'] => {
       : []),
     {
       label: 'Retry',
-      icon: 'i-lucide-refresh-cw',
+      icon: 'i-tabler-refresh',
       color: 'neutral' as const,
       variant: 'subtle' as const,
       loading: refreshing.value,

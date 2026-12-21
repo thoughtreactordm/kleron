@@ -237,14 +237,17 @@ export interface RawResponse<T = unknown> {
 // -----------------------------------------------------------------------------
 
 export interface PickerHoverEvent {
+  sessionId?: string
   backendNodeId: number
   boundingBox: { x: number; y: number; width: number; height: number }
 }
 export interface PickerPickEvent {
+  sessionId?: string
   backendNodeId: number
 }
 export interface SessionNavigatedEvent {
   sessionId: string
+  tabId?: string
   url: string
   canGoBack: boolean
   canGoForward: boolean

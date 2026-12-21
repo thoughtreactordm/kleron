@@ -6,8 +6,8 @@
   >
     <UButton
       label="Properties"
-      icon="i-lucide-info"
-      trailing-icon="i-lucide-chevron-down"
+      icon="i-tabler-info-circle"
+      trailing-icon="i-tabler-chevron-down"
       size="xs"
       color="neutral"
       variant="ghost"
@@ -20,7 +20,7 @@
         v-if="block.readOnlyReason"
         color="neutral"
         variant="subtle"
-        icon="i-lucide-lock"
+        icon="i-tabler-lock"
         orientation="horizontal"
         :description="`${block.readOnlyReason}, so it's read-only here to keep them intact.`"
         :actions="[editInSourceAction]"
@@ -126,7 +126,7 @@
 
           <UButton
             v-if="editable"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -143,7 +143,7 @@
       >
         <UButton
           label="Add property"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -167,11 +167,11 @@ import type { ProseTab } from '@renderer/types'
 
 const PROPERTY_TYPES: { kind: Exclude<FrontmatterKind, 'complex'>; label: string; icon: string }[] =
   [
-    { kind: 'text', label: 'Text', icon: 'i-lucide-text' },
-    { kind: 'list', label: 'List / tags', icon: 'i-lucide-tags' },
-    { kind: 'number', label: 'Number', icon: 'i-lucide-hash' },
-    { kind: 'boolean', label: 'Checkbox', icon: 'i-lucide-square-check' },
-    { kind: 'date', label: 'Date', icon: 'i-lucide-calendar' }
+    { kind: 'text', label: 'Text', icon: 'i-tabler-typography' },
+    { kind: 'list', label: 'List / tags', icon: 'i-tabler-tags' },
+    { kind: 'number', label: 'Number', icon: 'i-tabler-hash' },
+    { kind: 'boolean', label: 'Checkbox', icon: 'i-tabler-square-check' },
+    { kind: 'date', label: 'Date', icon: 'i-tabler-calendar' }
   ]
 
 /** "Add property" menu for `tab`: appends a typed property, creating the block if needed. */

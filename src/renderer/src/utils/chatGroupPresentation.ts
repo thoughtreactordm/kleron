@@ -1,7 +1,7 @@
 import type { ChatGroupColor } from '@shared/chatDb'
 
 export interface ChatGroupIconOption {
-  /** Nuxt UI / Iconify icon class name (e.g. `i-lucide-folder`). */
+  /** Nuxt UI / Iconify icon class name (e.g. `i-tabler-folder`). */
   name: string
   /** Human-readable label shown in tooltips and `aria-label`. */
   label: string
@@ -37,108 +37,144 @@ export interface ChatGroupColorOption {
   headerMetaClass: string
 }
 
-export const DEFAULT_CHAT_GROUP_ICON = 'i-lucide-folder'
+export const DEFAULT_CHAT_GROUP_ICON = 'i-tabler-folder'
 
 /**
- * Curated 80-icon Lucide grid for `ChatGroupIconPicker` (spec-agents-panel-3 §6.1, AP3).
- * Every icon is verified against the bundled `@iconify-json/lucide` set.
+ * Curated 80-icon Tabler grid for `ChatGroupIconPicker` (spec-agents-panel-3 §6.1, AP3).
+ * Every icon is verified against the bundled `@iconify-json/tabler` set.
  */
 export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   // Organization & workspace
-  { name: 'i-lucide-folder', label: 'Folder', keywords: ['group', 'directory', 'default'] },
-  { name: 'i-lucide-folder-open', label: 'Open folder', keywords: ['group', 'active'] },
-  { name: 'i-lucide-folder-git-2', label: 'Git folder', keywords: ['repo', 'project', 'git'] },
-  { name: 'i-lucide-briefcase', label: 'Work', keywords: ['job', 'project', 'business'] },
-  { name: 'i-lucide-inbox', label: 'Inbox', keywords: ['backlog', 'incoming', 'queue'] },
-  { name: 'i-lucide-archive', label: 'Archive', keywords: ['old', 'done', 'storage'] },
-  { name: 'i-lucide-bookmark', label: 'Bookmark', keywords: ['saved', 'later', 'pin'] },
-  { name: 'i-lucide-tag', label: 'Tag', keywords: ['label', 'category', 'topic'] },
-  { name: 'i-lucide-hash', label: 'Channel', keywords: ['topic', 'tag', 'number'] },
-  { name: 'i-lucide-pin', label: 'Pin', keywords: ['sticky', 'important', 'top'] },
+  { name: 'i-tabler-folder', label: 'Folder', keywords: ['group', 'directory', 'default'] },
+  { name: 'i-tabler-folder-open', label: 'Open folder', keywords: ['group', 'active'] },
+  {
+    name: 'i-tabler-folder-root',
+    label: 'Git folder',
+    keywords: ['repo', 'project', 'git']
+  },
+  { name: 'i-tabler-briefcase', label: 'Work', keywords: ['job', 'project', 'business'] },
+  { name: 'i-tabler-inbox', label: 'Inbox', keywords: ['backlog', 'incoming', 'queue'] },
+  { name: 'i-tabler-archive', label: 'Archive', keywords: ['old', 'done', 'storage'] },
+  { name: 'i-tabler-bookmark', label: 'Bookmark', keywords: ['saved', 'later', 'pin'] },
+  { name: 'i-tabler-tag', label: 'Tag', keywords: ['label', 'category', 'topic'] },
+  { name: 'i-tabler-hash', label: 'Channel', keywords: ['topic', 'tag', 'number'] },
+  { name: 'i-tabler-pin', label: 'Pin', keywords: ['sticky', 'important', 'top'] },
 
   // Engineering & code
-  { name: 'i-lucide-code-xml', label: 'Code', keywords: ['dev', 'programming', 'engineering'] },
-  { name: 'i-lucide-terminal', label: 'Terminal', keywords: ['cli', 'shell', 'ops'] },
-  { name: 'i-lucide-braces', label: 'JSON / Code', keywords: ['syntax', 'schema', 'dev'] },
-  { name: 'i-lucide-bug', label: 'Bug', keywords: ['debug', 'fix', 'issue'] },
-  { name: 'i-lucide-wrench', label: 'Wrench', keywords: ['tools', 'maintenance', 'refactor'] },
-  { name: 'i-lucide-hammer', label: 'Build', keywords: ['compile', 'construct', 'craft'] },
-  { name: 'i-lucide-git-branch', label: 'Git branch', keywords: ['git', 'pr', 'branch'] },
-  { name: 'i-lucide-git-pull-request', label: 'Pull request', keywords: ['pr', 'review', 'merge'] },
-  { name: 'i-lucide-git-merge', label: 'Merge', keywords: ['git', 'ship', 'integrate'] },
-  { name: 'i-lucide-git-commit-horizontal', label: 'Commit', keywords: ['git', 'change', 'log'] },
+  { name: 'i-tabler-code', label: 'Code', keywords: ['dev', 'programming', 'engineering'] },
+  { name: 'i-tabler-terminal-2', label: 'Terminal', keywords: ['cli', 'shell', 'ops'] },
+  { name: 'i-tabler-braces', label: 'JSON / Code', keywords: ['syntax', 'schema', 'dev'] },
+  { name: 'i-tabler-bug', label: 'Bug', keywords: ['debug', 'fix', 'issue'] },
+  { name: 'i-tabler-tool', label: 'Wrench', keywords: ['tools', 'maintenance', 'refactor'] },
+  { name: 'i-tabler-hammer', label: 'Build', keywords: ['compile', 'construct', 'craft'] },
+  { name: 'i-tabler-git-branch', label: 'Git branch', keywords: ['git', 'pr', 'branch'] },
+  { name: 'i-tabler-git-pull-request', label: 'Pull request', keywords: ['pr', 'review', 'merge'] },
+  { name: 'i-tabler-git-merge', label: 'Merge', keywords: ['git', 'ship', 'integrate'] },
+  { name: 'i-tabler-git-commit', label: 'Commit', keywords: ['git', 'change', 'log'] },
 
   // Systems, infra & data
-  { name: 'i-lucide-database', label: 'Database', keywords: ['sql', 'schema', 'data'] },
-  { name: 'i-lucide-server', label: 'Server', keywords: ['backend', 'infra', 'host'] },
-  { name: 'i-lucide-cloud', label: 'Cloud', keywords: ['deploy', 'aws', 'sync'] },
-  { name: 'i-lucide-globe', label: 'Globe', keywords: ['web', 'network', 'api'] },
-  { name: 'i-lucide-cpu', label: 'CPU', keywords: ['perf', 'system', 'compute'] },
-  { name: 'i-lucide-hard-drive', label: 'Storage', keywords: ['disk', 'cache', 'local'] },
-  { name: 'i-lucide-network', label: 'Network', keywords: ['graph', 'mesh', 'api'] },
-  { name: 'i-lucide-webhook', label: 'Webhook', keywords: ['event', 'hook', 'integration'] },
-  { name: 'i-lucide-plug', label: 'Plugin', keywords: ['mcp', 'extension', 'connect'] },
-  { name: 'i-lucide-container', label: 'Container', keywords: ['docker', 'sandbox', 'deploy'] },
+  { name: 'i-tabler-database', label: 'Database', keywords: ['sql', 'schema', 'data'] },
+  { name: 'i-tabler-server', label: 'Server', keywords: ['backend', 'infra', 'host'] },
+  { name: 'i-tabler-cloud', label: 'Cloud', keywords: ['deploy', 'aws', 'sync'] },
+  { name: 'i-tabler-world', label: 'Globe', keywords: ['web', 'network', 'api'] },
+  { name: 'i-tabler-cpu', label: 'CPU', keywords: ['perf', 'system', 'compute'] },
+  { name: 'i-tabler-disc', label: 'Storage', keywords: ['disk', 'cache', 'local'] },
+  { name: 'i-tabler-network', label: 'Network', keywords: ['graph', 'mesh', 'api'] },
+  { name: 'i-tabler-webhook', label: 'Webhook', keywords: ['event', 'hook', 'integration'] },
+  { name: 'i-tabler-plug', label: 'Plugin', keywords: ['mcp', 'extension', 'connect'] },
+  {
+    name: 'i-tabler-container',
+    label: 'Container',
+    keywords: ['docker', 'sandbox', 'deploy']
+  },
 
   // Security & quality
-  { name: 'i-lucide-shield', label: 'Shield', keywords: ['security', 'auth', 'guard'] },
-  { name: 'i-lucide-lock', label: 'Lock', keywords: ['private', 'auth', 'secret'] },
-  { name: 'i-lucide-key-round', label: 'Key', keywords: ['token', 'credentials', 'auth'] },
-  { name: 'i-lucide-flask-conical', label: 'Lab', keywords: ['test', 'experiment', 'qa'] },
-  { name: 'i-lucide-microscope', label: 'Inspect', keywords: ['audit', 'analyze', 'qa'] },
-  { name: 'i-lucide-circle-check', label: 'Verified', keywords: ['done', 'pass', 'qa'] },
-  { name: 'i-lucide-triangle-alert', label: 'Warning', keywords: ['alert', 'incident', 'triage'] },
-  { name: 'i-lucide-activity', label: 'Activity', keywords: ['metrics', 'health', 'monitor'] },
-  { name: 'i-lucide-gauge', label: 'Performance', keywords: ['speed', 'benchmark', 'perf'] },
-  { name: 'i-lucide-radar', label: 'Monitor', keywords: ['scan', 'watch', 'telemetry'] },
+  { name: 'i-tabler-shield', label: 'Shield', keywords: ['security', 'auth', 'guard'] },
+  { name: 'i-tabler-lock', label: 'Lock', keywords: ['private', 'auth', 'secret'] },
+  { name: 'i-tabler-key', label: 'Key', keywords: ['token', 'credentials', 'auth'] },
+  { name: 'i-tabler-flask', label: 'Lab', keywords: ['test', 'experiment', 'qa'] },
+  { name: 'i-tabler-microscope', label: 'Inspect', keywords: ['audit', 'analyze', 'qa'] },
+  { name: 'i-tabler-circle-check', label: 'Verified', keywords: ['done', 'pass', 'qa'] },
+  {
+    name: 'i-tabler-alert-triangle',
+    label: 'Warning',
+    keywords: ['alert', 'incident', 'triage']
+  },
+  { name: 'i-tabler-activity', label: 'Activity', keywords: ['metrics', 'health', 'monitor'] },
+  { name: 'i-tabler-gauge', label: 'Performance', keywords: ['speed', 'benchmark', 'perf'] },
+  { name: 'i-tabler-radar', label: 'Monitor', keywords: ['scan', 'watch', 'telemetry'] },
 
   // AI, agents & automation
-  { name: 'i-lucide-bot', label: 'Bot', keywords: ['agent', 'automation', 'llm'] },
-  { name: 'i-lucide-brain', label: 'Brain', keywords: ['ai', 'reasoning', 'think'] },
-  { name: 'i-lucide-sparkles', label: 'Sparkles', keywords: ['ai', 'feature', 'magic'] },
-  { name: 'i-lucide-wand-sparkles', label: 'Magic', keywords: ['generate', 'assist', 'polish'] },
-  { name: 'i-lucide-workflow', label: 'Workflow', keywords: ['pipeline', 'automation', 'flow'] },
-  { name: 'i-lucide-zap', label: 'Zap', keywords: ['fast', 'quick', 'power'] },
-  { name: 'i-lucide-flame', label: 'Flame', keywords: ['hot', 'urgent', 'priority'] },
-  { name: 'i-lucide-rocket', label: 'Rocket', keywords: ['launch', 'ship', 'release'] },
-  { name: 'i-lucide-package', label: 'Package', keywords: ['build', 'deps', 'bundle'] },
-  { name: 'i-lucide-box', label: 'Box', keywords: ['module', 'component', 'artifact'] },
+  { name: 'i-tabler-robot', label: 'Bot', keywords: ['agent', 'automation', 'llm'] },
+  { name: 'i-tabler-brain', label: 'Brain', keywords: ['ai', 'reasoning', 'think'] },
+  { name: 'i-tabler-sparkles', label: 'Sparkles', keywords: ['ai', 'feature', 'magic'] },
+  { name: 'i-tabler-wand', label: 'Magic', keywords: ['generate', 'assist', 'polish'] },
+  {
+    name: 'i-tabler-sitemap',
+    label: 'Workflow',
+    keywords: ['pipeline', 'automation', 'flow']
+  },
+  { name: 'i-tabler-bolt', label: 'Zap', keywords: ['fast', 'quick', 'power'] },
+  { name: 'i-tabler-flame', label: 'Flame', keywords: ['hot', 'urgent', 'priority'] },
+  { name: 'i-tabler-rocket', label: 'Rocket', keywords: ['launch', 'ship', 'release'] },
+  { name: 'i-tabler-package', label: 'Package', keywords: ['build', 'deps', 'bundle'] },
+  { name: 'i-tabler-box', label: 'Box', keywords: ['module', 'component', 'artifact'] },
 
   // Design, UI & media
-  { name: 'i-lucide-palette', label: 'Palette', keywords: ['design', 'theme', 'style'] },
-  { name: 'i-lucide-layers', label: 'Layers', keywords: ['architecture', 'stack', 'ui'] },
-  { name: 'i-lucide-layout-grid', label: 'Grid', keywords: ['layout', 'panels', 'dashboard'] },
-  { name: 'i-lucide-paintbrush', label: 'Brush', keywords: ['art', 'css', 'visual'] },
-  { name: 'i-lucide-pen-tool', label: 'Vector', keywords: ['design', 'svg', 'draw'] },
-  { name: 'i-lucide-component', label: 'Component', keywords: ['ui', 'vue', 'widget'] },
-  { name: 'i-lucide-smartphone', label: 'Mobile', keywords: ['app', 'responsive', 'device'] },
-  { name: 'i-lucide-monitor', label: 'Desktop', keywords: ['screen', 'electron', 'app'] },
-  { name: 'i-lucide-image', label: 'Image', keywords: ['media', 'asset', 'photo'] },
-  { name: 'i-lucide-eye', label: 'Preview', keywords: ['view', 'review', 'visual'] },
+  { name: 'i-tabler-palette', label: 'Palette', keywords: ['design', 'theme', 'style'] },
+  { name: 'i-tabler-stack-2', label: 'Layers', keywords: ['architecture', 'stack', 'ui'] },
+  {
+    name: 'i-tabler-layout-grid',
+    label: 'Grid',
+    keywords: ['layout', 'panels', 'dashboard']
+  },
+  { name: 'i-tabler-paint', label: 'Brush', keywords: ['art', 'css', 'visual'] },
+  { name: 'i-tabler-ballpen', label: 'Vector', keywords: ['design', 'svg', 'draw'] },
+  { name: 'i-tabler-components', label: 'Component', keywords: ['ui', 'vue', 'widget'] },
+  {
+    name: 'i-tabler-device-mobile',
+    label: 'Mobile',
+    keywords: ['app', 'responsive', 'device']
+  },
+  {
+    name: 'i-tabler-device-desktop',
+    label: 'Desktop',
+    keywords: ['screen', 'electron', 'app']
+  },
+  { name: 'i-tabler-photo', label: 'Image', keywords: ['media', 'asset', 'photo'] },
+  { name: 'i-tabler-eye', label: 'Preview', keywords: ['view', 'review', 'visual'] },
 
   // Docs, planning & communication
-  { name: 'i-lucide-book-open', label: 'Book', keywords: ['docs', 'wiki', 'research'] },
-  { name: 'i-lucide-file-text', label: 'Document', keywords: ['spec', 'notes', 'writing'] },
-  { name: 'i-lucide-notebook-pen', label: 'Notes', keywords: ['journal', 'scratch', 'draft'] },
-  { name: 'i-lucide-kanban', label: 'Kanban', keywords: ['board', 'tasks', 'sprint'] },
-  { name: 'i-lucide-list-checks', label: 'Checklist', keywords: ['todo', 'tasks', 'qa'] },
-  { name: 'i-lucide-clipboard-list', label: 'Plan', keywords: ['spec', 'requirements', 'tasks'] },
-  { name: 'i-lucide-message-square', label: 'Chat', keywords: ['discussion', 'talk', 'thread'] },
-  { name: 'i-lucide-messages-square', label: 'Threads', keywords: ['chat', 'forum', 'group'] },
-  { name: 'i-lucide-search', label: 'Search', keywords: ['find', 'audit', 'investigate'] },
-  { name: 'i-lucide-lightbulb', label: 'Idea', keywords: ['brainstorm', 'concept', 'plan'] },
+  { name: 'i-tabler-book', label: 'Book', keywords: ['docs', 'wiki', 'research'] },
+  { name: 'i-tabler-file-text', label: 'Document', keywords: ['spec', 'notes', 'writing'] },
+  { name: 'i-tabler-notebook', label: 'Notes', keywords: ['journal', 'scratch', 'draft'] },
+  {
+    name: 'i-tabler-layout-kanban',
+    label: 'Kanban',
+    keywords: ['board', 'tasks', 'sprint']
+  },
+  { name: 'i-tabler-list-check', label: 'Checklist', keywords: ['todo', 'tasks', 'qa'] },
+  {
+    name: 'i-tabler-clipboard-list',
+    label: 'Plan',
+    keywords: ['spec', 'requirements', 'tasks']
+  },
+  { name: 'i-tabler-message', label: 'Chat', keywords: ['discussion', 'talk', 'thread'] },
+  { name: 'i-tabler-messages', label: 'Threads', keywords: ['chat', 'forum', 'group'] },
+  { name: 'i-tabler-search', label: 'Search', keywords: ['find', 'audit', 'investigate'] },
+  { name: 'i-tabler-bulb', label: 'Idea', keywords: ['brainstorm', 'concept', 'plan'] },
 
   // Goals, time & favorites
-  { name: 'i-lucide-target', label: 'Target', keywords: ['goal', 'focus', 'okr'] },
-  { name: 'i-lucide-flag', label: 'Flag', keywords: ['milestone', 'review', 'triage'] },
-  { name: 'i-lucide-compass', label: 'Compass', keywords: ['explore', 'plan', 'roadmap'] },
-  { name: 'i-lucide-map', label: 'Roadmap', keywords: ['strategy', 'architecture', 'plan'] },
-  { name: 'i-lucide-clock', label: 'Clock', keywords: ['schedule', 'cron', 'history'] },
-  { name: 'i-lucide-calendar', label: 'Calendar', keywords: ['sprint', 'release', 'date'] },
-  { name: 'i-lucide-star', label: 'Star', keywords: ['favorite', 'important', 'featured'] },
-  { name: 'i-lucide-heart', label: 'Heart', keywords: ['love', 'health', 'care'] },
-  { name: 'i-lucide-trophy', label: 'Trophy', keywords: ['win', 'milestone', 'ship'] },
-  { name: 'i-lucide-coffee', label: 'Coffee', keywords: ['break', 'casual', 'scratch'] }
+  { name: 'i-tabler-target', label: 'Target', keywords: ['goal', 'focus', 'okr'] },
+  { name: 'i-tabler-flag', label: 'Flag', keywords: ['milestone', 'review', 'triage'] },
+  { name: 'i-tabler-compass', label: 'Compass', keywords: ['explore', 'plan', 'roadmap'] },
+  { name: 'i-tabler-map', label: 'Roadmap', keywords: ['strategy', 'architecture', 'plan'] },
+  { name: 'i-tabler-clock', label: 'Clock', keywords: ['schedule', 'cron', 'history'] },
+  { name: 'i-tabler-calendar', label: 'Calendar', keywords: ['sprint', 'release', 'date'] },
+  { name: 'i-tabler-star', label: 'Star', keywords: ['favorite', 'important', 'featured'] },
+  { name: 'i-tabler-heart', label: 'Heart', keywords: ['love', 'health', 'care'] },
+  { name: 'i-tabler-trophy', label: 'Trophy', keywords: ['win', 'milestone', 'ship'] },
+  { name: 'i-tabler-mug', label: 'Coffee', keywords: ['break', 'casual', 'scratch'] }
 ]
 
 /**
@@ -451,7 +487,7 @@ export function chatGroupColorMeta(color?: string | null): ChatGroupColorOption 
   return COLOR_BY_VALUE.get(color) ?? null
 }
 
-/** Filter curated Lucide icons by label, icon name, or keywords. */
+/** Filter curated Tabler icons by label, icon name, or keywords. */
 export function filterChatGroupIcons(query: string): readonly ChatGroupIconOption[] {
   const q = query.trim().toLowerCase()
   if (!q) return CHAT_GROUP_ICONS

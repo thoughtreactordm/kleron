@@ -24,7 +24,7 @@
         <div class="flex shrink-0 items-center gap-1.5">
           <UBadge
             :label="`${liveCount} live`"
-            icon="i-lucide-circle-play"
+            icon="i-tabler-circle-play"
             color="neutral"
             variant="subtle"
             size="sm"
@@ -32,7 +32,7 @@
           <UBadge
             v-if="needsYou.length"
             :label="`${needsYou.length} need you`"
-            icon="i-lucide-circle-alert"
+            icon="i-tabler-alert-circle"
             color="warning"
             variant="subtle"
             size="sm"
@@ -46,22 +46,23 @@
         v-if="settingsStore.mode === 'unset'"
         title="Choose your experience mode"
         description="Pick Lite, Nimble or Advanced to open projects and Settings. Not sure? Ask the chat below."
-        icon="i-lucide-sparkles"
+        icon="i-tabler-sparkles"
         color="primary"
         variant="subtle"
         :actions="[
           {
             label: 'Choose mode',
-            trailingIcon: 'i-lucide-arrow-right',
+            trailingIcon: 'i-tabler-arrow-right',
             onClick: onboarding.requireMode
           }
         ]"
       />
 
       <!-- Same material as a spaced panel card, so the Hub and a space read as
-           one surface family across the switch. -->
+           one surface family across the switch. `fx-panel` gives it a panel's
+           polish too (theme/polish.css). -->
       <div
-        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
+        class="fx-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
       >
         <DockviewProviders>
           <Chat show-sidebar />

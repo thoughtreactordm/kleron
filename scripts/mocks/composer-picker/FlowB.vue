@@ -67,7 +67,7 @@
               Effort
               <UIcon
                 v-if="state.streaming"
-                name="i-lucide-lock"
+                name="i-tabler-lock"
                 class="size-3.5 text-warning"
               />
             </h4>

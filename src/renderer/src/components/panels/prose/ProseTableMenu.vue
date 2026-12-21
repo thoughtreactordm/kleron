@@ -38,21 +38,21 @@ const align = (value: TableAlign | null, label: string, icon: string): EditorToo
 
 const items: EditorToolbarItem[][] = [
   [
-    item('Row above', 'i-lucide-arrow-up-to-line', (c) => c.addRowBefore()),
-    item('Row below', 'i-lucide-arrow-down-to-line', (c) => c.addRowAfter()),
-    item('Column left', 'i-lucide-arrow-left-to-line', (c) => c.addColumnBefore()),
-    item('Column right', 'i-lucide-arrow-right-to-line', (c) => c.addColumnAfter())
+    item('Row above', 'i-tabler-arrow-bar-to-up', (c) => c.addRowBefore()),
+    item('Row below', 'i-tabler-arrow-bar-to-down', (c) => c.addRowAfter()),
+    item('Column left', 'i-tabler-arrow-bar-to-left', (c) => c.addColumnBefore()),
+    item('Column right', 'i-tabler-arrow-bar-to-right', (c) => c.addColumnAfter())
   ],
   [
-    align('left', 'Align left', 'i-lucide-align-left'),
-    align('center', 'Align center', 'i-lucide-align-center'),
-    align('right', 'Align right', 'i-lucide-align-right'),
-    align(null, 'Default alignment', 'i-lucide-remove-formatting')
+    align('left', 'Align left', 'i-tabler-align-left'),
+    align('center', 'Align center', 'i-tabler-align-center'),
+    align('right', 'Align right', 'i-tabler-align-right'),
+    align(null, 'Default alignment', 'i-tabler-clear-formatting')
   ],
   [
-    item('Delete row', 'i-lucide-between-horizontal-start', (c) => c.deleteRow()),
-    item('Delete column', 'i-lucide-between-vertical-start', (c) => c.deleteColumn()),
-    item('Delete table', 'i-lucide-trash', (c) => c.deleteTable())
+    item('Delete row', 'i-tabler-row-insert-top', (c) => c.deleteRow()),
+    item('Delete column', 'i-tabler-column-insert-left', (c) => c.deleteColumn()),
+    item('Delete table', 'i-tabler-trash', (c) => c.deleteTable())
   ]
 ]
 

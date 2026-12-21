@@ -9,7 +9,7 @@
     <template #body>
       <UEmpty
         v-if="roots.length === 0"
-        icon="i-lucide-pin"
+        icon="i-tabler-pin"
         title="No pinned folders"
         description="Pin a folder of docs to save into it."
         variant="naked"
@@ -17,7 +17,7 @@
         :actions="[
           {
             label: 'Pin a folder',
-            icon: 'i-lucide-pin',
+            icon: 'i-tabler-pin',
             size: 'xs',
             color: 'neutral',
             variant: 'subtle',
@@ -64,7 +64,7 @@
         />
         <UButton
           label="Save"
-          icon="i-lucide-save"
+          icon="i-tabler-device-floppy"
           :disabled="!canSave"
           :loading="saving"
           @click="save"
@@ -137,7 +137,7 @@ function subfolders(absDir: string, folder: ProseRef): FolderItem[] {
       key: e.path,
       label: e.name,
       ref,
-      ...(children.length ? { children } : { icon: 'i-lucide-folder' })
+      ...(children.length ? { children } : { icon: 'i-tabler-folder' })
     }
   })
 }
@@ -153,7 +153,7 @@ const roots = computed<FolderItem[]>(() =>
         key: path,
         label: pinLabel(pin),
         ref,
-        ...(children.length ? { children } : { icon: 'i-lucide-pin' })
+        ...(children.length ? { children } : { icon: 'i-tabler-pin' })
       }
     ]
   })
@@ -193,7 +193,7 @@ async function save(): Promise<void> {
   try {
     if (await saveDocTo(target.id, folder.ref, name.value.trim())) {
       proseStore.saveToTabId = null
-      toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
+      toast.add({ title: 'Saved', color: 'success', icon: 'i-tabler-check' })
     }
   } finally {
     saving.value = false

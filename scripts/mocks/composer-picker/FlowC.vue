@@ -17,7 +17,7 @@
         <span class="ms-auto flex items-center gap-1 text-xs text-muted">
           {{ item.current }}
           <UIcon
-            :name="state.streaming && item.lockable ? 'i-lucide-lock' : 'i-lucide-chevron-right'"
+            :name="state.streaming && item.lockable ? 'i-tabler-lock' : 'i-tabler-chevron-right'"
             class="size-4 shrink-0 text-dimmed"
           />
         </span>
@@ -35,7 +35,7 @@
       <div class="flex h-[min(25rem,var(--reka-popover-content-available-height,25rem))] flex-col">
         <div class="flex shrink-0 items-center gap-1 border-b border-default px-1 py-1">
           <UButton
-            icon="i-lucide-arrow-left"
+            icon="i-tabler-arrow-left"
             variant="ghost"
             color="neutral"
             size="xs"
@@ -101,7 +101,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
   if (m.effort) {
     tune.push({
       label: 'Effort',
-      icon: 'i-lucide-brain',
+      icon: 'i-tabler-brain',
       slot: 'current' as const,
       current: EFFORT_LABEL[effort.value],
       lockable: true,
@@ -118,7 +118,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
   if (m.ctx) {
     tune.push({
       label: 'Context',
-      icon: 'i-lucide-brain-cog',
+      icon: 'i-tabler-brain-circuit',
       slot: 'current' as const,
       current: ctxLabel(CTX_STEPS[state.ctx]),
       lockable: true,

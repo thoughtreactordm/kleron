@@ -163,7 +163,7 @@ export async function sendTestNotification(): Promise<void> {
         title: "The OS didn't show a desktop notification",
         description: 'Kleron falls back to in-app toasts like this one.',
         color: 'warning',
-        icon: 'i-lucide-bell-off'
+        icon: 'i-tabler-bell-off'
       }),
     { key: 'test', onClick: () => showMainWindow() }
   )

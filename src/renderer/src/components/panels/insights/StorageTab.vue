@@ -19,7 +19,7 @@
       <template #actions>
         <UTooltip text="Refresh">
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -30,7 +30,7 @@
         </UTooltip>
         <UTooltip text="Add entry">
           <UButton
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             size="xs"
             :variant="showAddForm ? 'soft' : 'ghost'"
             :color="showAddForm ? 'primary' : 'neutral'"
@@ -43,7 +43,7 @@
           :text="confirmClear ? `Click again to clear ${storageType}` : `Clear ${storageType}`"
         >
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             :label="confirmClear ? 'Clear?' : undefined"
             :variant="confirmClear ? 'soft' : 'ghost'"
@@ -60,9 +60,9 @@
       v-if="error"
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       title="Could not read storage"
-      description="The preview session may have ended."
+      description="The Browser session may have ended."
       :actions="[{ label: 'Retry', color: 'error', variant: 'soft', onClick: () => loadEntries() }]"
       class="m-2 w-auto shrink-0"
     />
@@ -111,7 +111,7 @@
          panel, so PanelEmpty couldn't centre itself in one. -->
     <PanelEmpty
       v-if="filteredEntries.length === 0 && !loading"
-      icon="i-lucide-database"
+      icon="i-tabler-database"
       :title="entries.length ? 'No matching keys' : `No entries in ${storageType}`"
       :description="entries.length ? 'Try another filter.' : undefined"
     >
@@ -121,7 +121,7 @@
       >
         <UButton
           label="Add entry"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="sm"
           variant="soft"
           color="neutral"
@@ -152,7 +152,7 @@
           <span class="tabular-nums text-muted">{{ formatBytes(row.original.size) }}</span>
           <UTooltip text="Delete entry">
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="2xs"
               variant="ghost"
               color="neutral"
@@ -179,7 +179,7 @@
         <UButton
           size="xs"
           label="Save"
-          icon="i-lucide-save"
+          icon="i-tabler-device-floppy"
           variant="soft"
           @click="saveEdit"
         />
@@ -199,6 +199,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
+import { useInsightsFeedStore, type StorageType } from '@renderer/stores/insightsFeed'
 import type { TableColumn, TableRow } from '@nuxt/ui'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -215,9 +216,10 @@ interface StorageEntry {
 
 const props = defineProps<{
   activeSessionId: string | null
+  activeTabId?: string | null
 }>()
 
-type StorageType = 'localStorage' | 'sessionStorage'
+const feedStore = useInsightsFeedStore()
 
 const STORAGE_ITEMS: { label: string; value: StorageType }[] = [
   { label: 'Local', value: 'localStorage' },
@@ -230,11 +232,18 @@ const columns: TableColumn<StorageEntry>[] = [
   { id: 'size', header: 'Size', meta: { class: { th: 'w-20 text-end', td: 'w-20' } } }
 ]
 
-const storageType = ref<StorageType>('localStorage')
+const storageType = computed<StorageType>({
+  get: () => feedStore.storageType,
+  set: (v) => feedStore.setStorageType(v)
+})
 const entries = ref<StorageEntry[]>([])
 const loading = ref(false)
 const error = ref(false)
-const search = ref('')
+let loadSeq = 0
+const search = computed({
+  get: () => feedStore.storageSearch,
+  set: (v: string) => feedStore.setStorageSearch(v)
+})
 const selectedKey = ref<string | null>(null)
 const editValue = ref('')
 
@@ -264,7 +273,7 @@ function reportFailure(title: string, err: unknown): void {
   notifyError({
     title,
     error: err,
-    description: 'The preview session may have ended. Reload the preview and try again.'
+    description: 'The Browser session may have ended. Reload the Browser and try again.'
   })
 }
 
@@ -284,6 +293,7 @@ async function loadEntries(): Promise<void> {
   const api = window.kleron?.preview
   if (!api) return
 
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
 
@@ -291,6 +301,7 @@ async function loadEntries(): Promise<void> {
     const result = await api.evaluate<string>(sessionId, {
       expression: `JSON.stringify(Object.entries(${storageType.value}))`
     })
+    if (seq !== loadSeq) return
     const pairs: [string, string][] = JSON.parse(result.result)
     entries.value = pairs.map(([key, value]) => ({
       key,
@@ -298,10 +309,11 @@ async function loadEntries(): Promise<void> {
       size: new Blob([value]).size
     }))
   } catch {
+    if (seq !== loadSeq) return
     error.value = true
     entries.value = []
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -414,14 +426,11 @@ watch(storageType, () => {
   loadEntries()
 })
 
-watch(
-  () => props.activeSessionId,
-  () => {
-    selectedKey.value = null
-    entries.value = []
-    loadEntries()
-  }
-)
+watch([() => props.activeSessionId, () => props.activeTabId], () => {
+  selectedKey.value = null
+  entries.value = []
+  loadEntries()
+})
 
 onMounted(() => {
   loadEntries()
@@ -434,7 +443,8 @@ onScopeDispose(() => {
 // Auto-refresh on navigation
 const api = window.kleron?.preview
 if (api) {
-  const unsub = api.onSessionNavigated(() => {
+  const unsub = api.onSessionNavigated((event) => {
+    if (event.sessionId !== props.activeSessionId) return
     loadEntries()
   })
   onScopeDispose(() => unsub())

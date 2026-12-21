@@ -27,7 +27,7 @@
           :aria-label="label"
           color="neutral"
           variant="ghost"
-          class="size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
+          class="fx-raised size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
           :class="[
             tabClass,
             asleep && !sheetOpen && 'opacity-50',

@@ -55,7 +55,7 @@ export function antigravityVendorIcon(vendor: AntigravityModelVendor | undefined
     case 'OpenAI':
       return 'simple-icons:openai'
     case 'Other':
-      return 'i-lucide-bot'
+      return 'i-tabler-robot'
     default:
       return 'simple-icons:google'
   }

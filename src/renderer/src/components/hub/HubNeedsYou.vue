@@ -5,11 +5,11 @@
        (spec-familiar-squad U2). -->
   <section
     v-if="items.length"
-    class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
+    class="fx-card flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
   >
     <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
       <UIcon
-        name="i-lucide-circle-alert"
+        name="i-tabler-alert-circle"
         class="size-4 text-warning"
       />
       <h2 class="flex-1 type-panel-title text-highlighted">Needs you</h2>
@@ -26,7 +26,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           class="group w-full gap-2 px-1.5"
           :ui="{ trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180' }"
         >
@@ -74,14 +74,14 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             class="group w-full gap-2 px-1"
             :ui="{
               trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180'
             }"
           >
             <UIcon
-              name="i-lucide-split"
+              name="i-tabler-layout-board-split"
               class="size-3.5 shrink-0 text-warning"
             />
             <span class="truncate text-sm text-default">
@@ -152,7 +152,7 @@
         >
           <UButton
             v-if="item.actions.includes('allow')"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow"
             size="xs"
             color="primary"
@@ -162,7 +162,7 @@
           />
           <UButton
             v-if="item.actions.includes('deny')"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Deny"
             size="xs"
             color="neutral"
@@ -297,7 +297,7 @@ async function decide(item: NeedsYouItem, allow: boolean): Promise<void> {
   if (target.kind !== 'conversation') return
   const open = {
     label: 'Open chat',
-    icon: 'i-lucide-message-square',
+    icon: 'i-tabler-message',
     onClick: () => openItem(item)
   }
   deciding.add(item.id)
@@ -310,7 +310,7 @@ async function decide(item: NeedsYouItem, allow: boolean): Promise<void> {
       notifyError({
         title: 'The agent had stopped waiting',
         description: `Its ${target.toolName} call timed out before your answer. The chat's composer holds a note telling it; open the chat to send it.`,
-        icon: 'i-lucide-clock-alert',
+        icon: 'i-tabler-clock-exclamation',
         actions: [open]
       })
     } else if (delivery === 'lost') {

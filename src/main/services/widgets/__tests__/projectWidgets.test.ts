@@ -63,7 +63,7 @@ function writeWidget(dir: string, id: string, permissions: Record<string, unknow
       version: '1.0.0',
       author: 'repo',
       type: 'rich',
-      icon: 'i-lucide-box',
+      icon: 'i-tabler-box',
       trigger: {},
       permissions
     })
@@ -220,7 +220,7 @@ describe('project-local widgets', () => {
         name: 'Board',
         author: 'repo',
         type: 'rich',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         backend: { entry: 'backend/server.js', runtime: 'node' },
         permissions: { 'backend.process': true }

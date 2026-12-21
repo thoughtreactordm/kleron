@@ -4,7 +4,7 @@
     :content="{ align: 'end' }"
   >
     <UButton
-      icon="i-lucide-ellipsis"
+      icon="i-tabler-dots"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -45,7 +45,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-messages-square"
+              icon="i-tabler-messages"
               label="Open chat"
               @click="focusChat"
             />
@@ -55,7 +55,7 @@
             class="flex items-center gap-1.5 text-xs text-muted min-w-0"
           >
             <UIcon
-              name="i-lucide-git-branch"
+              name="i-tabler-git-branch"
               class="size-3.5 shrink-0"
             />
             <span class="truncate font-mono">{{ cw.worktree.value.branch }}</span>
@@ -69,7 +69,7 @@
           size="xs"
           variant="soft"
           color="neutral"
-          icon="i-lucide-user-round-x"
+          icon="i-tabler-user-x"
           label="Unassign from chat"
           @click="onUnassign"
         />
@@ -84,7 +84,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-play"
+              icon="i-tabler-player-play"
               label="Preview"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
               @click="onPreview"
@@ -93,7 +93,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-git-merge"
+              icon="i-tabler-git-merge"
               label="Merge"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
               @click="onMerge"
@@ -102,7 +102,7 @@
               size="xs"
               variant="soft"
               color="error"
-              icon="i-lucide-trash-2"
+              icon="i-tabler-trash"
               label="Delete"
               :loading="cw.worktree.value?.status === 'discarding'"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
@@ -114,7 +114,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-rotate-cw"
+            icon="i-tabler-rotate-clockwise"
             label="Re-run in a new worktree"
             :loading="kicking"
             @click="onKickoff(false)"
@@ -130,7 +130,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             label="Edit"
             class="justify-start"
             @click="onEdit"
@@ -140,7 +140,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-book-open-text"
+            icon="i-tabler-book-2"
             label="Open in Wiki"
             class="justify-start"
             @click="onOpenInWiki"
@@ -150,7 +150,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             label="Pin to Chat"
             class="justify-start"
             @click="onPin"
@@ -161,7 +161,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-user-round-check"
+            icon="i-tabler-user-check"
             label="Assign to this chat"
             class="justify-start"
             @click="onAssignToChat"
@@ -177,9 +177,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-columns-3"
+              icon="i-tabler-columns-3"
               label="Move to…"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -194,9 +194,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-flag"
+              icon="i-tabler-flag"
               label="Set priority"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -211,9 +211,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               label="Git"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -223,7 +223,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-bot"
+            icon="i-tabler-robot"
             label="Set agent…"
             class="justify-start"
             @click="
@@ -240,7 +240,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-layers"
+            icon="i-tabler-stack-2"
             label="Set workstream…"
             class="justify-start"
             @click="
@@ -256,7 +256,7 @@
             size="sm"
             variant="ghost"
             color="error"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             label="Delete"
             class="justify-start"
             @click="onDelete"
@@ -284,9 +284,9 @@
                   :content="{ align: 'end' }"
                 >
                   <UButton
-                    icon="i-lucide-brain"
+                    icon="i-tabler-brain"
                     :label="effortLabel"
-                    trailing-icon="i-lucide-chevron-down"
+                    trailing-icon="i-tabler-chevron-down"
                     variant="ghost"
                     color="neutral"
                     size="xs"
@@ -296,7 +296,7 @@
             </div>
             <UButton
               block
-              icon="i-lucide-rocket"
+              icon="i-tabler-rocket"
               label="Kick off"
               color="primary"
               size="sm"

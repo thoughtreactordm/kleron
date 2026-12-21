@@ -25,7 +25,7 @@
       class="mx-1 mb-2 flex h-8 items-center justify-center gap-1.5 rounded"
     >
       <UIcon
-        name="i-lucide-paperclip"
+        name="i-tabler-paperclip"
         class="size-3.5 text-primary"
       />
       <span class="text-xs font-medium text-primary select-none">Drop to pin</span>
@@ -42,7 +42,7 @@
         size="xs"
         color="primary"
         variant="subtle"
-        icon="i-lucide-paperclip"
+        icon="i-tabler-paperclip"
         class="shrink-0"
       />
 
@@ -62,7 +62,7 @@
       <!-- Auto-dismiss toggle -->
       <UTooltip :text="autoDismiss ? 'Auto-dismiss on send (on)' : 'Auto-dismiss on send (off)'">
         <UButton
-          :icon="autoDismiss ? 'i-lucide-timer-reset' : 'i-lucide-pin'"
+          :icon="autoDismiss ? 'i-tabler-rotate' : 'i-tabler-pin'"
           :variant="autoDismiss ? 'ghost' : 'soft'"
           :color="autoDismiss ? 'neutral' : 'primary'"
           size="2xs"
@@ -75,7 +75,7 @@
       <!-- Clear all button -->
       <UButton
         v-if="convCardCount > 1"
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         variant="ghost"
         color="neutral"
         size="2xs"

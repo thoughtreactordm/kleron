@@ -168,11 +168,14 @@ const {
 )
 
 // The shadow falls away from the tab, on whichever side the sheet landed.
+// `fx-sheet-*` pairs with main.css (flat directional `--tw-shadow`) and
+// theme/polish.css (Depth directional `--fx-drop` / `--fx-float`) before
+// `TabJoinSeam`'s `.fx-join` measurement lands.
 const SHEET_SHADOW = {
-  right: 'shadow-sheet-end!',
-  left: 'shadow-sheet-start!',
-  top: 'shadow-sheet-top!',
-  bottom: 'shadow-sheet-end!'
+  right: 'fx-sheet-end',
+  left: 'fx-sheet-start',
+  top: 'fx-sheet-top',
+  bottom: ''
 } as const
 const sheetClass = computed(
   () =>

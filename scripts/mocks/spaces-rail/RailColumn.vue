@@ -95,7 +95,7 @@
         <!-- Right-side compact mode/settings chrome hint -->
         <div class="ms-auto flex shrink-0 items-center gap-0.5 text-muted">
           <UIcon
-            name="i-lucide-settings"
+            name="i-tabler-settings"
             class="size-3.5"
           />
         </div>
@@ -301,7 +301,7 @@
           >
             <div class="flex items-center gap-2 border-b border-default px-3 py-2">
               <UIcon
-                name="i-lucide-message-square"
+                name="i-tabler-message"
                 class="size-3.5 text-muted"
               />
               <span class="type-micro truncate font-medium text-highlighted">Workspace · Chat</span>
