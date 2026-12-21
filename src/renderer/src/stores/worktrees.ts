@@ -73,6 +73,10 @@ function toPersisted(w: WorktreeInfo): PersistedWorktreeRecord {
   }
 }
 
+function isWorktreeMissingError(err: unknown): boolean {
+  return /no longer exists/i.test(errorMessage(err))
+}
+
 const reportedPersistFailures = new Set<string>()
 
 /** Report a persistence failure to diagnostics at most once per cause per session. */
@@ -254,13 +258,23 @@ export const useWorktreesStore = defineStore('worktrees', {
     /**
      * Reload a chat worktree's changes. Returns them, or the last-known list
      * when git can't be read (the caller decides whether that matters).
+     * When git reports the worktree no longer exists, prunes the stale record
+     * so callers (like the leave-chat gate) never prompt on a deleted worktree.
      */
     async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
       try {
-        const { files } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
+        const { files, missing } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
+        if (missing) {
+          this.forgetStaleWorktree(wt)
+          return []
+        }
         this.changes[wt.id] = files
         return files
       } catch (err) {
+        if (isWorktreeMissingError(err)) {
+          this.forgetStaleWorktree(wt)
+          return []
+        }
         console.error('[worktrees] changes refresh failed:', err)
         return this.changes[wt.id] ?? []
       }
@@ -298,8 +312,21 @@ export const useWorktreesStore = defineStore('worktrees', {
     async discardForConversation(convId: string): Promise<void> {
       const wt = this.forConversation(convId)
       if (!wt) return
-      await window.api.worktreeDiscardChanges(wt.id, worktreeOwnerFolder(wt))
+      try {
+        await window.api.worktreeDiscardChanges(wt.id, worktreeOwnerFolder(wt))
+      } catch (err) {
+        if (!isWorktreeMissingError(err)) throw err
+      }
       this.forgetConversationWorktree(convId, wt.id)
+    },
+
+    forgetStaleWorktree(wt: WorktreeInfo): void {
+      if (wt.conversationId) {
+        this.forgetConversationWorktree(wt.conversationId, wt.id)
+      } else {
+        delete this.changes[wt.id]
+        this.remove(wt.id)
+      }
     },
 
     forgetConversationWorktree(convId: string, worktreeId: string): void {
@@ -537,7 +564,7 @@ function folderPathList(): string[] {
 }
 
 /** The workspace folder a worktree was cut from, for the main-side lookups. */
-export function worktreeOwnerFolder(wt: WorktreeInfo): string | undefined {
+export function worktreeOwnerFolder(wt: Pick<WorktreeInfo, 'path'>): string | undefined {
   return ownerFolder(wt.path, folderPathList())
 }
 

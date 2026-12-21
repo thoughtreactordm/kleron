@@ -211,6 +211,46 @@ describe('worktrees store — chat changes', () => {
     expect(chat.api.worktreeDiscardChanges).toHaveBeenCalledWith('wt-a', '/proj')
     expect(store.byId('wt-a')).toBeUndefined()
   })
+
+  it('prunes a missing worktree and drops cached changes on refresh', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    // Seed cached changes so we verify stale cache is cleared rather than returned.
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([])
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(store.changesForConversation('conv-1')).toEqual([])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
+  it('prunes a missing worktree when worktreeChanges throws no longer exists', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+
+    chat.api.worktreeChanges = vi.fn(async () => {
+      throw new Error('Worktree wt-a no longer exists.')
+    })
+
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([])
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
+  it('Discard forgets the worktree cleanly when main reports it no longer exists', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    chat.api.worktreeDiscardChanges = vi.fn(async () => {
+      throw new Error('Worktree wt-a no longer exists.')
+    })
+
+    await expect(store.discardForConversation('conv-1')).resolves.toBe(undefined)
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
 })
 
 // ---------------------------------------------------------------------------

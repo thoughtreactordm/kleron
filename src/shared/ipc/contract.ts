@@ -481,6 +481,8 @@ export interface IpcInvokeMap {
   }) => WorktreeApplyResult
   'worktree:changes': (payload: { worktreeId: string; folderPath: string | undefined }) => {
     files: WorktreeFileChange[]
+    /** True when the worktree no longer exists in git so the renderer can prune it. */
+    missing?: boolean
   }
   'worktree:churn': (payload: {
     worktreeId: string

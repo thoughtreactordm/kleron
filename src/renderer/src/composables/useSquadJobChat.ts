@@ -28,7 +28,7 @@ import { swallowTransient } from '@shared/errorStrategy'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useWorktreesStore, worktreeOwnerFolder } from '@renderer/stores/worktrees'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import type { ChatMessage } from '@renderer/types'
@@ -174,36 +174,68 @@ function followJob(
   // record tying it to the chat, and the next message would cut a fresh one
   // beside it (U14). Adopt it for the chat whenever the record is missing: at
   // boot the worktrees store's hydrate from git can replace a record made
-  // before it, so this re-adopts rather than binding once.
+  // before it, so this re-adopts rather than binding once. Confirm with git
+  // before adopting an unhydrated path so a deleted/discarded worktree is
+  // never resurrected as a phantom record.
+  const missingWorktrees = new Set<string>()
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+  })
+
+  function adoptJobWorktree(id: string, j: Job, worktree: string, wtId: string): void {
+    const agent = chat.agentConfigFor(id)
+    worktrees.adoptForConversation(
+      {
+        id: wtId,
+        branch: j.branch,
+        path: worktree,
+        status: 'running',
+        agentLabel: agent?.label ?? name.value,
+        terminalId: `stream:${id}`,
+        createdAt: new Date(j.startedAt ?? j.createdAt).toISOString()
+      },
+      id
+    )
+    // The next message's kickoff reads this binding first, then the record.
+    if (!chat.getChatSessionFor(id).worktreePath) {
+      chat.bindChatWorktree(wtId, worktree, agent?.id ?? '', id)
+    }
+  }
+
+  let verifySeq = 0
   watch(
     () => {
       const id = convId.value
       const j = job.value
       if (!id || !j?.worktree || !(current.value || takenOver.value)) return null
       const adopted = worktrees.byConversationId(id).some((w) => w.path === j.worktree)
-      return adopted ? null : { id, job: j, worktree: j.worktree }
+      if (adopted) return null
+      const attemptKey = `${j.worktree}@${j.startedAt ?? j.createdAt}`
+      if (missingWorktrees.has(attemptKey)) return null
+      return { id, job: j, worktree: j.worktree, attemptKey }
     },
     (need) => {
       if (!need) return
-      const { id, job: j, worktree } = need
+      const { id, job: j, worktree, attemptKey } = need
       const wtId = worktree.split(/[\\/]/).pop()!
-      const agent = chat.agentConfigFor(id)
-      worktrees.adoptForConversation(
-        {
-          id: wtId,
-          branch: j.branch,
-          path: worktree,
-          status: 'running',
-          agentLabel: agent?.label ?? name.value,
-          terminalId: `stream:${id}`,
-          createdAt: new Date(j.startedAt ?? j.createdAt).toISOString()
-        },
-        id
-      )
-      // The next message's kickoff reads this binding first, then the record.
-      if (!chat.getChatSessionFor(id).worktreePath) {
-        chat.bindChatWorktree(wtId, worktree, agent?.id ?? '', id)
+      if (worktrees.byId(wtId)) {
+        adoptJobWorktree(id, j, worktree, wtId)
+        return
       }
+      const seq = ++verifySeq
+      const folderPath = worktreeOwnerFolder({ path: worktree })
+      void window.api
+        .worktreeList(folderPath)
+        .then((live) => {
+          if (disposed || seq !== verifySeq || convId.value !== id || !live) return
+          if (!live.some((w) => w.id === wtId || w.path === worktree)) {
+            missingWorktrees.add(attemptKey)
+            return
+          }
+          adoptJobWorktree(id, j, worktree, wtId)
+        })
+        .catch(swallowTransient(undefined, 'job chat: verify worktree'))
     },
     { immediate: true }
   )

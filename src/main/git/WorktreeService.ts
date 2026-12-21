@@ -479,18 +479,28 @@ async function dirtyPaths(cwd: string): Promise<Set<string>> {
   return paths
 }
 
-/** A worktree by id, plus the main checkout it was cut from. */
-async function resolveWorktree(
+/** A worktree by id plus its owning checkout, or null when it no longer exists in git. */
+async function findWorktree(
   worktreeId: string,
   folderPath?: string
-): Promise<{ wt: WorktreeInfo; checkout: string }> {
+): Promise<{ wt: WorktreeInfo; checkout: string } | null> {
   const wt = (await listWorktrees(folderPath)).find((w) => w.id === worktreeId)
-  if (!wt) throw new Error(`Worktree ${worktreeId} no longer exists.`)
+  if (!wt) return null
   // `git worktree list` always names the main worktree first.
   const list = await gitOk(wt.path, ['worktree', 'list', '--porcelain'])
   const checkout = /^worktree (.+)$/m.exec(list)?.[1]
   if (!checkout) throw new Error(`Could not find the checkout that owns ${wt.path}.`)
   return { wt, checkout }
+}
+
+/** A worktree by id, plus the main checkout it was cut from. */
+async function resolveWorktree(
+  worktreeId: string,
+  folderPath?: string
+): Promise<{ wt: WorktreeInfo; checkout: string }> {
+  const found = await findWorktree(worktreeId, folderPath)
+  if (!found) throw new Error(`Worktree ${worktreeId} no longer exists.`)
+  return found
 }
 
 /** Per-file status and line counts for `git diff <range>`. */
@@ -659,7 +669,10 @@ export async function discardWorktreeChanges(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
 ): Promise<void> {
-  const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
+  const found = await findWorktree(worktreeId, opts.folderPath)
+  // Already removed from git — discarding it is a no-op so the renderer can forget it cleanly.
+  if (!found) return
+  const { wt, checkout } = found
   await opts.beforeRemove?.(wt)
   await removeWorktree(wt.path, wt.branch, checkout)
 }
@@ -672,12 +685,15 @@ const MAX_PATCH_CHARS = 100_000
  * checkout: commits, uncommitted edits and untracked files together, which is
  * exactly what an Apply would stage (WS24-13). Built in a throwaway index, so
  * the worktree's own index and files are never touched while an agent works.
+ * Returns `{ files: [], missing: true }` when the worktree no longer exists.
  */
 export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string
-): Promise<{ files: WorktreeFileChange[] }> {
-  return withWorktreeIndex(worktreeId, folderPath, async (wt, range, env) => {
+): Promise<{ files: WorktreeFileChange[]; missing?: boolean }> {
+  const found = await findWorktree(worktreeId, folderPath)
+  if (!found) return { files: [], missing: true }
+  return withResolvedWorktreeIndex(found, async (wt, range, env) => {
     const files = await appliedFiles(wt.path, range, env)
     if (files.length === 0) return { files: [] }
     const patch = await gitOk(
@@ -737,7 +753,14 @@ async function withWorktreeIndex<T>(
   folderPath: string | undefined,
   fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
 ): Promise<T> {
-  const { wt, checkout } = await resolveWorktree(worktreeId, folderPath)
+  return withResolvedWorktreeIndex(await resolveWorktree(worktreeId, folderPath), fn)
+}
+
+async function withResolvedWorktreeIndex<T>(
+  resolved: { wt: WorktreeInfo; checkout: string },
+  fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
+): Promise<T> {
+  const { wt, checkout } = resolved
   const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-changes-'))
   try {
