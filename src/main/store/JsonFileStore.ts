@@ -1,23 +1,14 @@
+// Synchronous single-file JSON store with zod-validated keys and temp-file-plus-rename writes.
 import fs from 'fs'
 import path from 'path'
 import type { z } from 'zod'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 
-/** Per-key zod schemas for the keys a store knows about. */
+const invalidKeyDrops = createRepeatCollapser(60_000)
+
 export type FieldSchemas<T> = { [K in keyof T]: z.ZodType<T[K]> }
 
-/**
- * A synchronous JSON file store: one flat object on disk, read once on
- * construct, written whole on every mutation (temp file + rename, so a crash
- * mid-write never leaves a truncated file). Replaces electron-store with the
- * same on-disk shape — tab-indented JSON, flat keys (no dot-notation paths).
- *
- * Known keys are validated with their zod schema: on load an invalid value
- * falls back to its default, on `set` it throws. Unknown keys pass through
- * untouched, because callers persist free-form prefixed keys (timeline_*, …).
- *
- * Writes stay synchronous on purpose: `store:setSync` relies on the value
- * being on disk before the renderer's beforeunload returns.
- */
 export class JsonFileStore<T extends object> {
   private data: Record<string, unknown>
 
@@ -32,7 +23,6 @@ export class JsonFileStore<T extends object> {
   get<K extends keyof T>(key: K): T[K]
   get(key: string): unknown
   get(key: string): unknown {
-    // Callers spread and mutate what they get back; never hand out live state.
     return clone(this.data[key])
   }
 
@@ -74,7 +64,12 @@ export class JsonFileStore<T extends object> {
       raw = fs.readFileSync(this.filePath, 'utf-8')
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.warn(`[JsonFileStore] could not read ${this.filePath}:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'store:recover',
+          msg: 'could not read the store file; using defaults',
+          data: { path: this.filePath, error: serializeError(err) }
+        })
       }
       return data
     }
@@ -83,17 +78,25 @@ export class JsonFileStore<T extends object> {
     try {
       parsed = JSON.parse(raw)
     } catch {
-      // invalid JSON: handled just below (file moved aside and warned, defaults used)
       parsed = undefined
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      // Keep the unreadable file for inspection rather than overwriting it.
       const aside = `${this.filePath}.corrupt-${Date.now()}`
       try {
         fs.renameSync(this.filePath, aside)
-        console.warn(`[JsonFileStore] ${this.filePath} is not a JSON object; moved to ${aside}`)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'store:recover',
+          msg: 'store file is not a JSON object; moved aside and using defaults',
+          data: { path: this.filePath, aside }
+        })
       } catch (err) {
-        console.warn(`[JsonFileStore] ${this.filePath} is not a JSON object:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'store:recover',
+          msg: 'store file is not a JSON object and could not be moved aside; using defaults',
+          data: { path: this.filePath, error: serializeError(err) }
+        })
       }
       return data
     }
@@ -101,9 +104,15 @@ export class JsonFileStore<T extends object> {
     for (const [key, value] of Object.entries(parsed)) {
       const schema = this.schemaFor(key)
       if (schema && !schema.safeParse(value).success) {
-        console.warn(
-          `[JsonFileStore] dropping invalid "${key}" from ${this.filePath}; using default`
-        )
+        const { report, repeats } = invalidKeyDrops(`${this.filePath}\u0000${key}`, Date.now())
+        if (report) {
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'store:recover',
+            msg: 'dropped an invalid store value; using its default',
+            data: { path: this.filePath, key, ...(repeats ? { repeats } : {}) }
+          })
+        }
         continue
       }
       data[key] = value

@@ -1,12 +1,9 @@
-// ---------------------------------------------------------------------------
-// CursorStreamParser — the Cursor `agent` CLI's stream-json
-// ---------------------------------------------------------------------------
-// Cursor's stream-json is Claude's (system/init, assistant, user, result) plus
-// its own top-level `tool_call`, `thinking`, `tool_use` and `tool_result`
-// events, so this parser is `ClaudeStreamParser` with those handlers added.
-// Cursor flags only. Electron-free.
-
+// ClaudeStreamParser extension for the Cursor agent CLI's tool_call/thinking/tool_use events.
+import { createRepeatCollapser } from '@shared/diagnostics'
 import type { StreamEvent } from '../../shared/streamEvents'
+import { recordDiagnostic } from '../diagnostics/record'
+
+const cursorDrops = createRepeatCollapser(60_000)
 import { clipToolResult } from '../../shared/streamEvents'
 import { ClaudeStreamParser } from './ClaudeStreamParser'
 import {
@@ -16,7 +13,6 @@ import {
   toolEventType
 } from './streamParser/toolMessages'
 
-/** Map from Cursor's camelCase `fooToolCall` key to a canonical tool name. */
 const CURSOR_TOOL_MAP: Record<string, string> = {
   readToolCall: 'Read',
   editToolCall: 'Edit',
@@ -30,20 +26,18 @@ const CURSOR_TOOL_MAP: Record<string, string> = {
   mcpToolCall: 'mcp_tool'
 }
 
-/** Extract a canonical tool name from the Cursor `tool_call` wrapper. */
 function cursorToolName(tc: Record<string, unknown>): string {
   for (const key of Object.keys(tc)) {
     if (key === 'toolCallId' || key === 'startedAtMs' || key === 'completedAtMs') continue
     if (key === 'hookAdditionalContexts') continue
     const mapped = CURSOR_TOOL_MAP[key]
     if (mapped) return mapped
-    // Unknown tool — strip trailing "ToolCall" and capitalise
+
     return key.replace(/ToolCall$/, '') || key
   }
   return 'unknown'
 }
 
-/** Extract args from the Cursor `tool_call` wrapper (the inner `args` object). */
 function cursorToolArgs(tc: Record<string, unknown>): Record<string, unknown> | undefined {
   for (const key of Object.keys(tc)) {
     const inner = tc[key]
@@ -54,14 +48,6 @@ function cursorToolArgs(tc: Record<string, unknown>): Record<string, unknown> | 
   return undefined
 }
 
-/**
- * Build a `buildEditSliceDiff`-consumable toolInput from a completed Cursor
- * edit `tool_call`. Cursor's `result.success` carries `afterFullFileContent`
- * and (for updates) `beforeFullFileContent`; mapping those onto
- * `content` + `before_content` reuses the existing snapshot-diff path so the
- * edit renders as a real inline diff slice. Returns a bare `{ file_path }`
- * chip payload when the snapshot is absent, or null when there's no path.
- */
 function cursorEditPayload(tc: Record<string, unknown>): Record<string, unknown> | null {
   for (const key of Object.keys(tc)) {
     const inner = tc[key]
@@ -78,9 +64,7 @@ function cursorEditPayload(tc: Record<string, unknown>): Record<string, unknown>
     const after = success?.afterFullFileContent
     if (typeof after === 'string') {
       const before = success?.beforeFullFileContent
-      // Always set the before_content key (null → new file) so
-      // buildEditSliceDiff takes the snapshot branch rather than the
-      // write-tool heuristic.
+
       return {
         file_path: filePath,
         content: after,
@@ -92,10 +76,6 @@ function cursorEditPayload(tc: Record<string, unknown>): Record<string, unknown>
   return null
 }
 
-/**
- * A completed Cursor tool that never ran or failed: a hook's deny comes back
- * as `rejected` (shell) or `permissionDenied` (MCP), a failure as `error`.
- */
 function cursorToolFailed(tc: Record<string, unknown>): boolean {
   for (const key of Object.keys(tc)) {
     const result = (tc[key] as Record<string, unknown> | undefined)?.result
@@ -105,17 +85,16 @@ function cursorToolFailed(tc: Record<string, unknown>): boolean {
   return false
 }
 
-/** Extract the result content from a completed Cursor `tool_call`. */
 function cursorToolResult(tc: Record<string, unknown>): unknown {
   for (const key of Object.keys(tc)) {
     const inner = tc[key] as Record<string, unknown> | undefined
     if (!inner || typeof inner !== 'object') continue
     const result = inner.result as Record<string, unknown> | undefined
     if (!result) continue
-    // Success path: { result: { success: { content: "..." } } }
+
     const success = result.success as Record<string, unknown> | undefined
     if (success) return success.content ?? success
-    // Error path
+
     const error = result.error as Record<string, unknown> | undefined
     if (error) return error.message ?? error
     return result
@@ -124,7 +103,6 @@ function cursorToolResult(tc: Record<string, unknown>): unknown {
 }
 
 export class CursorStreamParser extends ClaudeStreamParser {
-  /** Accumulates thinking deltas until `thinking/completed`. */
   private thinkingBuffer = ''
 
   constructor(...args: ConstructorParameters<typeof ClaudeStreamParser>) {
@@ -135,22 +113,28 @@ export class CursorStreamParser extends ClaudeStreamParser {
     this.handlers.set('tool_result', (o) => this.onToolResult(o))
   }
 
-  /**
-   * Cursor `agent` CLI stream-json tool events: the tool name is a key inside
-   * the `tool_call` object (e.g. `readToolCall`, `editToolCall`).
-   */
   private onToolCall(obj: Record<string, unknown>): StreamEvent[] {
     const callId = obj.call_id as string | undefined
     const tc = obj.tool_call as Record<string, unknown> | undefined
-    if (!tc) return []
+    if (!tc) {
+      const { report, repeats } = cursorDrops('tool-call-missing', Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'debug',
+          tag: 'stream:parse',
+          msg: 'cursor tool_call event without a tool_call payload dropped',
+          data: {
+            callId: callId ?? null,
+            subtype: obj.subtype ?? null,
+            ...(repeats ? { repeats } : {})
+          }
+        })
+      }
+      return []
+    }
     const name = cursorToolName(tc)
 
     if (obj.subtype === 'started') {
-      // File-edit tools carry no before/after in the `started` frame — only
-      // `{ path, streamContent }`, which `buildEditSliceDiff` can't consume.
-      // Defer them to the `completed` frame, whose result carries the
-      // before/after snapshots, so the edit renders as a real inline diff
-      // slice instead of a bare chip.
       if (FILE_EDIT_TOOLS.has(name)) return []
       const args = cursorToolArgs(tc)
       return [
@@ -163,9 +147,6 @@ export class CursorStreamParser extends ClaudeStreamParser {
     }
 
     if (obj.subtype === 'completed') {
-      // Promote a completed file edit into a diff-slice-capable file-edit
-      // event using Cursor's before/after snapshots. Emitted here (not on
-      // `started`) because only the completed frame carries them.
       if (FILE_EDIT_TOOLS.has(name)) {
         const payload = cursorEditPayload(tc)
         if (payload) {
@@ -196,7 +177,6 @@ export class CursorStreamParser extends ClaudeStreamParser {
     return []
   }
 
-  /** Cursor `agent` CLI streaming thinking deltas, shown whole at `completed`. */
   private onThinking(obj: Record<string, unknown>): StreamEvent[] {
     if (obj.subtype === 'delta') {
       const text = obj.text as string | undefined
@@ -218,7 +198,6 @@ export class CursorStreamParser extends ClaudeStreamParser {
     return []
   }
 
-  /** Top-level tool_use (Cursor format). */
   private onToolUse(obj: Record<string, unknown>): StreamEvent[] {
     const name = (obj.tool as string) ?? (obj.name as string) ?? 'unknown tool'
     const evType = toolEventType(name)
@@ -231,7 +210,6 @@ export class CursorStreamParser extends ClaudeStreamParser {
     ]
   }
 
-  /** Top-level tool_result (Cursor format; Claude wraps its results in `user` lines). */
   private onToolResult(obj: Record<string, unknown>): StreamEvent[] {
     const content = extractTextContent(obj.content)
     const isError = (obj.is_error as boolean) ?? false

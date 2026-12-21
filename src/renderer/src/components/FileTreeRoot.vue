@@ -170,6 +170,7 @@
 </template>
 
 <script setup lang="ts">
+// FileTreeRoot — one workspace folder's file tree: listing, filter, drag/drop, and row actions.
 import { ref, computed, watch, watchEffect, nextTick, onBeforeUnmount } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -238,10 +239,6 @@ const toast = useToast()
 const rootEl = ref<HTMLElement | null>(null)
 const rootPath = computed(() => toPosixDir(props.folder.path))
 
-// Collapse only exists as a header affordance (multi-root). If a root loses its
-// header — the workspace drops back to a single folder — a stale `collapsed:true`
-// would hide the tree with no chevron left to expand it, blanking the Explorer.
-// Reset it so single-folder always renders its tree flat.
 const collapsed = ref(false)
 watch(
   () => props.showHeader,
@@ -250,9 +247,6 @@ watch(
   }
 )
 
-// The active repo's branch, shown in its root header. Git is pinned to one active
-// repo (the primary-root bet), so only that root shows a branch — the matching
-// folder, or the synthetic worktree root when a worktree is active (WS19-13).
 const branch = computed(() => {
   const ar = workspaceStore.activeRepo
   if (!ar) return null
@@ -260,12 +254,8 @@ const branch = computed(() => {
   return ar.path === props.folder.path ? gitStore.branch : null
 })
 
-// The PM root owns .kleron/ + chat.db and can't be removed (main refuses it), so
-// it shows no remove affordance.
 const isPmRoot = computed(() => workspaceStore.pmRootId === props.folder.id)
 
-// The active worktree renders as a synthetic root (WS19-13) — it isn't a folder,
-// so it offers no "remove from workspace"; deselect it from the Picker instead.
 const isWorktreeRoot = computed(() => props.folder.id.startsWith('worktree:'))
 
 const removable = computed(() => !isPmRoot.value && !isWorktreeRoot.value && workspacesEnabled())
@@ -291,12 +281,7 @@ async function removeFolder(): Promise<void> {
   }
 }
 
-// ── Tree ────────────────────────────────────────────────────────────────────
-// Per-root listings and expansion (WS19-11): one root's state never touches another's.
-
 function gitStatusOf(path: string, isFile: boolean): GitFileStatusValue | null {
-  // The git store resolves each path's owning root itself (WS19-12), so a node in
-  // any workspace root — not just the active repo — gets coloured and dimmed.
   return isFile ? gitStore.getFileStatus(path) : gitStore.getDirStatus(path)
 }
 
@@ -363,11 +348,6 @@ function setExpanded(keys: string[]): void {
   else expanded.value = keys
 }
 
-// ── Name filter (WS29-12) ───────────────────────────────────────────────────
-// Matches the root's whole file list, not just loaded folders, and shows the
-// hits under their folders, all expanded. The ordinary expansion is untouched,
-// so clearing the filter puts the tree back as it was.
-
 const FILTER_LIMIT = 200
 
 const filterQuery = computed(() => explorerFilterQuery.value.trim().toLowerCase())
@@ -400,7 +380,6 @@ watch(
   { immediate: true }
 )
 
-// Files created or removed while filtering show up without retyping.
 let filterReload: ReturnType<typeof setTimeout> | null = null
 useIpcListener(window.api.onFsChanged, ({ dirs }) => {
   if (!filesFor || !dirs.some((dir) => isUnderRoot(toPosixDir(dir), rootPath.value))) return
@@ -470,26 +449,23 @@ const filtered = computed(() => {
   if (hits >= FILTER_LIMIT) {
     items.push(placeholder(rootPath.value, `Showing the first ${FILTER_LIMIT} matches`))
   }
-  // Mark the longest term: it's the one most likely to sit in a name.
+
   const highlight = [...tokens].sort((a, b) => b.length - a.length)[0]
   return { items, dirKeys, highlight }
 })
 
-// Every folder on the way to a hit opens; collapsing one sticks until the hits change.
 const filterExpanded = ref<string[]>([])
 watch(
   () => filtered.value?.dirKeys,
   (keys) => (filterExpanded.value = keys ?? [])
 )
 
-// Fetch the root listing and every expanded folder's.
 watchEffect(() => {
   if (!props.folder.available) return
   dirs.ensure(rootPath.value)
   for (const key of expanded.value) dirs.ensure(key)
 })
 
-/** Expand the folders between the root and `dir` (inclusive). */
 function expandTo(dir: string): void {
   const next = new Set(expanded.value)
   const before = next.size
@@ -497,15 +473,11 @@ function expandTo(dir: string): void {
   if (next.size !== before) expanded.value = [...next]
 }
 
-/** Keep expanded folders expanded through a rename. */
 function rebaseExpanded(from: string, to: string): void {
   expanded.value = expanded.value.map((k) =>
     k === from || k.startsWith(`${from}/`) ? to + k.slice(from.length) : k
   )
 }
-
-// ── Selection and keys (WS29-7) ────────────────────────────────────────────
-// One selection across every root; FileExplorer keeps it on the active file.
 
 const tree = ref<{ focusedKey: () => string | null } | null>(null)
 
@@ -522,15 +494,12 @@ function findItem(list: FileNavItem[], key: string): FileNavItem | undefined {
   return undefined
 }
 
-/** The selection when it holds `key` (or no key is given), else just `key`. */
 function targetsFor(key?: string | null): string[] {
   const selected = explorerSelection.value
   if (!key) return selected
   return selected.includes(key) ? selected : [key]
 }
 
-// Panel-scoped: the bindings only act while focus is in this tree, so F2 and
-// Delete keep their meaning in the editor and chat.
 function onTreeKeydown(e: KeyboardEvent): void {
   const target = e.target as HTMLElement
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
@@ -553,7 +522,7 @@ function onTreeKeydown(e: KeyboardEvent): void {
     requestDelete(paths)
     return
   }
-  // The file clipboard (WS29-10): Ctrl/Cmd+X, C, V, as in every file manager.
+
   if (!isPrimaryModifier(e) || (isMac() ? e.ctrlKey : e.metaKey) || e.shiftKey || e.altKey) return
   const key = e.key.toLowerCase()
   if (key === 'x' || key === 'c') {
@@ -569,9 +538,6 @@ function onTreeKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Move, paste, drop (WS29-8, WS29-10, WS29-11) ───────────────────────────
-
-/** The root as a drop target, for its header and the space under the rows. */
 const rootItem = computed<FileNavItem>(() => ({
   key: rootPath.value,
   label: props.folder.name,
@@ -579,12 +545,10 @@ const rootItem = computed<FileNavItem>(() => ({
   path: rootPath.value
 }))
 
-/** The folder a drop or paste onto `item` lands in: a folder itself, or a file's parent. */
 function folderOf(item: FileNavItem): string {
   return item.kind === 'file' ? dirOf(item.path!) : item.path!
 }
 
-/** Show the results of a move, copy or paste: listings, expansion, selection. */
 function settle(done: { from: string; to: string }[], targetDir: string, moved: boolean): void {
   for (const { from, to } of done) {
     if (moved) rebaseExpanded(toPosixDir(from), toPosixDir(to))
@@ -606,7 +570,6 @@ async function paste(targetDir: string): Promise<void> {
   if (done?.length) settle(done, targetDir, moved)
 }
 
-// Cross-root moves are refused while dragging (D8): no-drop cursor, then a toast.
 function canDrop(source: FileNavItem): boolean {
   return !!source.path && isUnderRoot(source.path, rootPath.value)
 }
@@ -625,7 +588,6 @@ function onMove({ source, target }: FileNavMove<FileNavItem>): void {
   void moveInto(targetsFor(source.key), folderOf(target))
 }
 
-/** Copy files dropped from the OS into `targetDir`, with a progress toast for slow ones. */
 async function copyIn(files: File[], targetDir: string): Promise<void> {
   const paths = files.map((f) => window.api.pathForFile(f)).filter(Boolean)
   if (paths.length === 0) {
@@ -657,7 +619,6 @@ function onDropFiles({ files, target }: FileNavFileDrop<FileNavItem>): void {
   if (target.path) void copyIn(files, folderOf(target))
 }
 
-// The root header takes drops too: rows move to the root, OS files copy in.
 const headerDrop = ref(false)
 let headerExpandTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -694,9 +655,6 @@ function onHeaderDrop(e: DragEvent): void {
   }
 }
 
-// ── Root tools (WS29-6) ────────────────────────────────────────────────────
-
-/** Re-read the root and every expanded folder now, ahead of the watcher. */
 function refreshAll(): void {
   dirs.refresh(rootPath.value)
   for (const key of expanded.value) dirs.refresh(key)
@@ -709,8 +667,6 @@ const rootTools = [
   { label: 'Collapse All', icon: 'i-lucide-chevrons-down-up', run: () => (expanded.value = []) }
 ]
 
-// Commands from outside the tree. Root commands name their root; rename and
-// delete go to the root holding the first selected row, so exactly one acts.
 watch(
   () => explorerRequest.value?.nonce,
   () => {
@@ -754,17 +710,14 @@ function decorate(item: FileNavItem): string | undefined {
   if (!item.path || (item.kind !== 'file' && item.kind !== 'dir')) return undefined
   const status = gitStatusOf(item.path, item.kind === 'file')
   const classes = [status ? GIT_COLORS[status] : undefined]
-  // Ignored entries read as inert rather than merely faint: the whole row
-  // dims, so the icon fades with the name.
+
   if (status === 'ignored') classes.push('opacity-40 italic')
   if (item.key === revealedKey.value) classes.push('ring-1 ring-inset ring-primary')
-  // A cut row waits for its paste (WS29-10).
+
   if (isCut(item.path)) classes.push('opacity-50')
   return classes.filter(Boolean).join(' ') || undefined
 }
 
-// Reveal in Explorer (WS27-6): open the root and each folder on the way to the
-// target, then scroll its row into view and outline it briefly.
 watch(
   explorerRevealTarget,
   async (target) => {
@@ -772,7 +725,7 @@ watch(
     if (!target.path.startsWith(`${rootPath.value}/`)) return
     collapsed.value = false
     expandTo(dirOf(target.path))
-    // The row shows once its folder's listing lands.
+
     for (let i = 0; i < 20; i++) {
       await nextTick()
       const row = rootEl.value?.querySelector<HTMLElement>(
@@ -791,16 +744,13 @@ watch(
   { immediate: true }
 )
 
-// ── Open ────────────────────────────────────────────────────────────────────
-// Single click previews; a second click within 200 ms opens the file pinned.
-
 let clickTimer: ReturnType<typeof setTimeout> | null = null
 let clickKey: string | null = null
 
 function onOpen(item: FileNavItem, via: FileNavOpenVia): void {
   if (item.kind !== 'file' || !item.path) return
   const path = item.path
-  // Enter opens pinned, Space previews (WS29-7).
+
   if (via !== 'pointer') {
     void openFile(path, { preview: via === 'space' })
     return
@@ -824,8 +774,6 @@ onBeforeUnmount(() => {
   if (revealTimer !== null) clearTimeout(revealTimer)
 })
 
-// ── Drag to chat ────────────────────────────────────────────────────────────
-
 function contextCard(item: FileNavItem): ContextCard | null {
   if (!item.path) return null
   return pathContextCard({
@@ -837,8 +785,6 @@ function contextCard(item: FileNavItem): ContextCard | null {
 }
 
 const chatDrag: FileNavChatDrag = { card: contextCard }
-
-// ── Create, rename ──────────────────────────────────────────────────────────
 
 function startCreate(kind: 'new-file' | 'new-folder', dirPath: string = rootPath.value): void {
   if (dirPath !== rootPath.value) expandTo(dirPath)
@@ -859,7 +805,6 @@ function startRename(item: FileNavItem): void {
   }
 }
 
-/** Select a file's name without its extension, so typing replaces just the name. */
 function selectStem(e: FocusEvent): void {
   const input = e.target as HTMLInputElement
   if (editing.value?.kind !== 'rename') return
@@ -873,7 +818,7 @@ async function commitEdit(): Promise<void> {
   editing.value = null
   const draft = editDraft.value.trim()
   if (!draft) return
-  // A failure reopens the input with what was typed, so it can be fixed.
+
   const retry = (): void => {
     editDraft.value = draft
     editing.value = edit
@@ -910,8 +855,6 @@ async function commitEdit(): Promise<void> {
   }
 }
 
-// ── Other row actions ───────────────────────────────────────────────────────
-
 async function duplicate(item: FileNavItem): Promise<void> {
   if (!item.path) return
   try {
@@ -931,7 +874,6 @@ async function openExternal(item: FileNavItem): Promise<void> {
   }
 }
 
-/** A multi-selection's rows as the cards pinning builds. */
 function pathCards(paths: string[]): ContextCard[] {
   return paths.flatMap(
     (path) =>
@@ -943,8 +885,6 @@ function pinToChat(item: FileNavItem): void {
   const card = contextCard(item)
   if (card) contextCardsStore.add(card)
 }
-
-// ── Delete ──────────────────────────────────────────────────────────────────
 
 const pendingDelete = ref<string[] | null>(null)
 const dontAskAgain = ref(false)
@@ -974,12 +914,14 @@ async function confirmDelete(): Promise<void> {
   const paths = pendingDelete.value
   pendingDelete.value = null
   if (!paths) return
-  if (dontAskAgain.value) await settingsStore.set('general.skipDeleteConfirm', true)
-  await remove(paths)
+  try {
+    if (dontAskAgain.value) await settingsStore.set('general.skipDeleteConfirm', true)
+    await remove(paths)
+  } catch (err) {
+    notifyError({ title: "Couldn't delete", error: err })
+  }
 }
 
-// Staged delete (WS29-9): the items wait in a holding folder behind an Undo
-// toast, then go to the OS trash. Their editor tabs close (D12).
 async function remove(paths: string[]): Promise<void> {
   const seconds = Number(settingsStore.get('explorer.deleteUndoSeconds')) || 8
   if (!(await stagedDelete(paths, seconds))) return
@@ -989,14 +931,6 @@ async function remove(paths: string[]): Promise<void> {
   expanded.value = expanded.value.filter((k) => !gone(k))
 }
 
-// ── Context menus ───────────────────────────────────────────────────────────
-
-/**
- * Artifact affordances (WS14-10). An artifact is a directory of opaque `vN`
- * files, so clicking one is ambiguous by default: the directory only expands,
- * and the version files are agent-authored markup nobody wants raw. These two
- * entries make both intents explicit — render it, or read the source.
- */
 function artifactItems(item: FileNavItem): ContextMenuItem[] {
   const target = item.path ? parseArtifactPath(item.path) : null
   if (!target) return []
@@ -1017,7 +951,6 @@ function artifactItems(item: FileNavItem): ContextMenuItem[] {
   return entries
 }
 
-/** Only what applies to every row of a multi-selection. */
 function selectionItems(paths: string[]): ContextMenuItem[][] {
   const n = paths.length
   return [
@@ -1149,7 +1082,6 @@ function pasteItem(targetDir: string): ContextMenuItem {
   }
 }
 
-// Right-click on the empty space below the rows: create or paste at the root.
 const rootContextItems = computed<ContextMenuItem[][]>(() => [
   [
     { label: 'New File', icon: 'i-lucide-file-plus', onSelect: () => startCreate('new-file') },

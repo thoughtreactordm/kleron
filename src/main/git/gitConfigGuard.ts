@@ -13,7 +13,7 @@
 // nothing written for a legitimate reason is lost. A config file the turn
 // deleted outright comes back whole. Electron-free.
 
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'

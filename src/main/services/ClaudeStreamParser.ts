@@ -1,11 +1,4 @@
-// ---------------------------------------------------------------------------
-// ClaudeStreamParser — per-terminal parser for Claude Code's stream-json
-// ---------------------------------------------------------------------------
-// Turns the CLI's NDJSON (pipe) or brace-framed (PTY) output into
-// StreamEvents. Each top-level event `type` has its own handler in `handlers`;
-// `CursorStreamParser` adds the Cursor `agent` CLI's extensions on top.
-// Electron-free: the service in `StreamParserService.ts` does the broadcasting.
-
+// Per-terminal parser turning Claude CLI stream-json output into StreamEvents.
 import { stripAnsi } from '../../shared/stripAnsi'
 import type {
   StreamEvent,
@@ -17,6 +10,8 @@ import type {
   UsageSource
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import { parseJsonLine } from '../util/ndjson'
 import { BackgroundTaskTracker } from './streamParser/BackgroundTaskTracker'
 import {
@@ -34,15 +29,10 @@ import {
 } from './streamParser/toolMessages'
 
 const MAX_RING_BUFFER = 1000
-/** Events that end a stream-session turn. */
+const streamParseDrops = createRepeatCollapser(60_000)
+
 const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
-/**
- * Events of an interrupted turn that never reach the chat (see
- * `markTurnInterrupted`): its start and content. `agent:error` is here too: the
- * chat ends the whole session on it. Session facts pass: `agent:started`
- * (carries the CLI session id), usage and cost, task events (a background task
- * outlives its turn) and permission requests (the CLI waits on an answer).
- */
+
 const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'turn:start',
   'agent:error',
@@ -55,24 +45,12 @@ const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'agent:tool-result',
   'agent:raw'
 ])
-/**
- * An interrupted turn's closing events. They pass while nothing newer was sent:
- * the chat has no bubble for them to close, and the Agents panel and the
- * background-wait chip still need them. Once a newer message is sent they are
- * dropped too, because the chat has opened that message's bubble and they would
- * close it (see `supersedeInterruptedTurn`).
- */
+
 const INTERRUPTED_TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:handoff'])
-// Safety cap on a single stream event. Real events get big: one Read of a
-// ~250 KB PNG is a ~1 MB `user` line, because the CLI carries the base64 twice
-// (the tool_result block and `tool_use_result.file`). The old 512 KB cap reset
-// the parser mid-object and desynced it for the rest of the process's life.
+
 const MAX_EVENT_CHARS = 64 * 1024 * 1024
 const MAX_STDERR_BUFFER = 4096
 
-// Per-event logging is a synchronous (blocking) pipe write on Windows and sits
-// directly in the parse hot path. Off by default; set KLERON_STREAM_DEBUG=1
-// to re-enable when diagnosing the stream.
 export const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 
 interface TurnAccumulator {
@@ -97,38 +75,30 @@ function emptyTurn(): TurnAccumulator {
 
 type StreamedKind = 'text' | 'thinking'
 
-/** One content block being streamed as deltas (`--include-partial-messages`). */
 interface StreamedBlock {
   kind: StreamedKind
-  /**
-   * Decided once, when the block is first seen, from the `streamReplies` setting.
-   * A block that is not live emits no deltas and renders from its whole-block line.
-   */
+
   live: boolean
-  /** Set when the block's first delta is emitted; its whole-block line is then skipped. */
+
   emitted: boolean
-  /** Text emitted so far (text blocks: trimmed at the start, and at the end until more follows). */
+
   sent: string
-  /** Trailing whitespace of a text block, held back until more text follows. */
+
   heldSpace: string
-  /** The block's single ring-buffer event, updated in place as deltas arrive. */
+
   ringEvent?: StreamEvent
 }
 
-/** Streaming bookkeeping for one API message, keyed by its id. */
 interface StreamedMessage {
-  /** Lookup by content-block index. */
   blocks: Map<number, StreamedBlock>
-  /** Blocks per kind, in the order the whole-block lines will carry them. */
+
   byKind: Record<StreamedKind, StreamedBlock[]>
-  /** Blocks the whole-block `assistant` lines have carried so far, per kind. */
+
   wholeSeen: Record<StreamedKind, number>
 }
 
-/** Characters of a block the chat-facing `message` previews. */
 const PREVIEW_CHARS: Record<StreamedKind, number> = { text: 300, thinking: 150 }
 
-/** The `message` of a whole text or thinking block's event. */
 function blockPreview(kind: StreamedKind, text: string): string {
   const preview = text.slice(0, PREVIEW_CHARS[kind])
   return kind === 'text'
@@ -136,7 +106,6 @@ function blockPreview(kind: StreamedKind, text: string): string {
     : `Thinking: ${preview}${text.length > PREVIEW_CHARS[kind] ? '…' : ''}`
 }
 
-/** The input usage on an `assistant` line (`output_tokens` is a placeholder until `result`). */
 interface AssistantUsage {
   input_tokens?: number
   output_tokens?: number
@@ -145,7 +114,6 @@ interface AssistantUsage {
   cache_miss_reason?: string
 }
 
-/** The `message` of an `assistant` line. */
 interface AssistantMessage {
   id?: string
   model?: string
@@ -153,90 +121,68 @@ interface AssistantMessage {
   usage?: AssistantUsage
 }
 
-/** Handles one top-level stream-json event. */
 export type StreamHandler = (obj: Record<string, unknown>) => StreamEvent[]
 
-/** Event types with no stream value. */
-const IGNORED_EVENTS = [
-  'control_response', // ack of a host→CLI control_request (set_permission_mode, etc.)
-  'direct', // CLI direct output (non-agent text)
-  'text', // Raw text content block
-  'message' // Anthropic API message wrapper
-]
+const IGNORED_EVENTS = ['control_response', 'direct', 'text', 'message']
 
 export class ClaudeStreamParser {
   private jsonBuffer = ''
   private braceDepth = 0
   private inString = false
   private escapeNext = false
-  /** Partial NDJSON line carried across chunks (stream-session pipes only). */
+
   private lineBuffer = ''
-  /** A stream-session turn started and hasn't ended, for `completeStaleTurn`. */
+
   private turnOpen = false
-  /**
-   * `stopped` by `markTurnInterrupted`, `superseded` by `supersedeInterruptedTurn`;
-   * back to `null` at the turn's `result` or at exit.
-   */
+
   private interruptedTurn: 'stopped' | 'superseded' | null = null
-  /** An over-cap line is being dropped up to its terminating newline. */
+
   private discardingLine = false
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
   private turn: TurnAccumulator = emptyTurn()
-  /**
-   * Usage already contributed by message ID within the current turn.
-   * Claude stream-json emits repeated assistant frames for each content block
-   * of the same message with identical usage. Tracking per-message usage
-   * ensures multi-block assistant responses are counted exactly once.
-   */
+
   private messageUsage = new Map<
     string,
     { inTok: number; cacheCreate: number; cacheRead: number }
   >()
-  /** True if we received a `result` event with authoritative totals. */
+
   private gotResultEvent = false
-  /**
-   * Messages whose text or thinking was streamed as deltas, by API message id.
-   * The whole-block `assistant` line still follows every block, so this lets the
-   * `assistant` case skip what was already emitted. Cleared per turn on init.
-   */
+
   private streamedMessages = new Map<string, StreamedMessage>()
-  /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
+
   private apiErrorShown = false
-  /** Most recent model name (from system/init or assistant messages). */
+
   private model: string | undefined
-  /**
-   * Configured model id from `--model` (retains the `[1m]` marker the stream
-   * strips). Seeds the fallback context limit before the `result` event.
-   */
+
   private configuredModel: string | undefined
-  /** Authoritative model context window — overridden by `result.modelUsage`. */
+
   private contextLimit: number | undefined
-  /** Tokens occupying context on the most recent assistant turn. */
+
   private contextUsedTokens: number | undefined
-  /** 5h rate-limit reset (unix seconds) — from `rate_limit_event`. */
+
   private fiveHourResetsAt: number | undefined
-  /** Actual 5h window usage percentage (0–100) from the API. */
+
   private fiveHourPercentUsed: number | undefined
-  /** 7-day rate-limit reset (unix seconds) — from `rate_limit_event` with `rateLimitType: 'seven_day'`. */
+
   private sevenDayResetsAt: number | undefined
-  /** Actual 7-day window usage percentage (0–100) from the API. */
+
   private sevenDayPercentUsed: number | undefined
   private isUsingOverage = false
   private transportMode: TransportMode
-  /** Number of system/init events received — distinguishes first turn from subsequent. */
+
   private initCount = 0
-  /** Ring buffer index marking the start of the current turn (stream-session only). */
+
   private turnStartIndex = 0
-  /** Timestamp (ms) of the first system/init event — session start time. */
+
   private sessionStartedAt: number | undefined
-  /** Most recent rate-limit status string from rate_limit_event. */
+
   private rateLimitStatus: string | undefined
-  /** Most recent cache miss reason (e.g. "tools_changed"). */
+
   private cacheMissReason: string | undefined
-  /** Rolling buffer of recent stderr output — consumed by finalize on error exit. */
+
   private stderrBuffer = ''
-  /** Background tasks and subagents (`system/task_*`). */
+
   private readonly tasks: BackgroundTaskTracker
   private usageSource: UsageSource
 
@@ -249,15 +195,12 @@ export class ClaudeStreamParser {
     transportMode: TransportMode = 'one-shot',
     configuredModel?: string,
     usageSource: UsageSource = 'claude',
-    /** Asked once per content block; false shows that block whole. Omitted: stream. */
+
     private streamReplies?: () => boolean
   ) {
     this.transportMode = transportMode
     this.usageSource = usageSource
-    // Seed the context limit from the configured model id so the HUD
-    // percentage is correct from the first usage event, not just after the
-    // end-of-turn `result` event. `result.modelUsage` still overrides this
-    // with the authoritative window when it arrives.
+
     if (configuredModel) {
       this.configuredModel = configuredModel
       this.contextLimit = fallbackContextLimit(configuredModel)
@@ -283,43 +226,18 @@ export class ClaudeStreamParser {
     }
   }
 
-  /**
-   * True while background tasks are in flight for this terminal. A parked
-   * session waiting on a long `run_in_background` Bash / sub-agent produces no
-   * stdout, so the idle reaper would otherwise kill it before the CLI can
-   * auto-resume — the session layer consults this to defer the reap.
-   */
   hasPendingBackgroundTasks(): boolean {
     return this.tasks.hasPending()
   }
 
-  /**
-   * True between `turn:start` and the turn's closing event. The CLI also starts
-   * turns by itself (a finished background task), so this is the only signal
-   * that a turn is running which Kleron did not send.
-   */
   hasOpenTurn(): boolean {
     return this.turnOpen
   }
 
-  /**
-   * The current turn was interrupted, and the chat has already closed it. Drop
-   * its remaining start and content (`INTERRUPTED_TURN_EVENTS`) up to and
-   * including its `result`: the CLI can start a turn stopped before it began,
-   * and a late `turn:start` would open a phantom bubble. Its closing events
-   * still pass, unless `supersedeInterruptedTurn` follows. The parser's own
-   * state still follows every event.
-   * Only call this when a `result` is coming, or the next real turn is lost.
-   */
   markTurnInterrupted(): void {
     this.interruptedTurn = 'stopped'
   }
 
-  /**
-   * A newer message was sent before the interrupted turn's `result`. The chat
-   * has opened that message's bubble, so drop the interrupted turn's closing
-   * events (`INTERRUPTED_TURN_CLOSERS`) too. No-op unless a turn is marked.
-   */
   supersedeInterruptedTurn(): void {
     if (this.interruptedTurn) this.interruptedTurn = 'superseded'
   }
@@ -331,29 +249,16 @@ export class ClaudeStreamParser {
     return tail.slice(0, 500) || 'Agent process exited with an error'
   }
 
-  /**
-   * Called when the process exits. Behavior varies by transport mode:
-   *
-   * - **one-shot**: If no `result` event was received (e.g. Cursor agents),
-   *   emit a final cost/complete/handoff based on accumulated usage.
-   * - **stream-session**: Emit `agent:complete` — this is the true
-   *   session-end event. Per-turn completions are handled by `turn:end`. A
-   *   session that died mid-turn (`diedMidTurn`) or exited non-zero with
-   *   stderr emits `agent:error` instead, so the turn reads as failed.
-   */
   finalize(exitCode?: number, diedMidTurn?: string): void {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
 
     if (this.transportMode === 'stream-session') {
-      // A final event the CLI wrote without its trailing newline.
       if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
       this.lineBuffer = ''
-      // The session end is not part of an interrupted turn: always report it.
+
       this.interruptedTurn = null
-      // The session is over and no snapshot will arrive. The renderer's
-      // backgroundTasks store only reacts to agent:task-* events (nothing there
-      // drops a terminal's running rows on agent:complete), so close them here.
+
       this.emitEvents(this.tasks.closeUnregisteredRows())
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
@@ -374,11 +279,8 @@ export class ClaudeStreamParser {
       return
     }
 
-    // One-shot: if we already got a result event (which may have emitted its
-    // own agent:error or agent:complete), nothing more to do.
     if (this.gotResultEvent) return
 
-    // Non-zero exit with stderr content — surface the real error
     if (isErrorExit && hasStderr) {
       this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError())])
       return
@@ -412,11 +314,6 @@ export class ClaudeStreamParser {
     ])
   }
 
-  /**
-   * A per-turn CLI's process exited (Cursor `agent --resume`). Emit the final
-   * line if it lacked its newline, then a `turn:end` if the turn never got its
-   * `result`: an interrupt kills the process before it writes one.
-   */
   completeStaleTurn(): void {
     if (this.transportMode !== 'stream-session') return
     if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
@@ -429,10 +326,6 @@ export class ClaudeStreamParser {
   }
 
   feed(chunk: string): void {
-    // Stream sessions read the CLI's stdout over a pipe, which is exact NDJSON:
-    // one event per line, no ANSI or wrapping noise. Frame on newlines so one
-    // event can never bleed into the next. The brace counter below stays for
-    // PTY output, which may be wrapped or escape-laden.
     if (this.transportMode === 'stream-session') {
       this.feedLines(chunk)
       return
@@ -441,12 +334,8 @@ export class ClaudeStreamParser {
     const clean = stripAnsi(chunk)
 
     for (const ch of clean) {
-      // Skip all control characters (charCode < 0x20) — these are PTY artifacts
-      // from line wrapping, cursor movement, etc. Valid JSON never contains raw
-      // control chars; they're always escaped (\\n, \\t, \\uXXXX).
       if (ch.charCodeAt(0) < 0x20) continue
 
-      // Track JSON string boundaries so braces inside strings are ignored
       if (this.escapeNext) {
         this.escapeNext = false
         if (this.braceDepth > 0) this.jsonBuffer += ch
@@ -468,7 +357,6 @@ export class ClaudeStreamParser {
       if (!this.inString) {
         if (ch === '{') {
           if (this.braceDepth === 0) {
-            // Start of a new top-level JSON object
             this.jsonBuffer = '{'
           } else {
             this.jsonBuffer += ch
@@ -478,13 +366,10 @@ export class ClaudeStreamParser {
         }
 
         if (ch === '}') {
-          // A stray `}` outside any object is noise. Counting it would drive the
-          // depth negative, and from there no later object ever closes at 0.
           if (this.braceDepth === 0) continue
           this.braceDepth--
           this.jsonBuffer += ch
           if (this.braceDepth === 0) {
-            // Complete JSON object — parse it
             this.emitParsedObject(this.jsonBuffer)
             this.jsonBuffer = ''
             this.inString = false
@@ -496,7 +381,7 @@ export class ClaudeStreamParser {
 
       if (this.braceDepth > 0) {
         this.jsonBuffer += ch
-        // Safety: if buffer grows beyond limit, the JSON is malformed — reset
+
         if (this.jsonBuffer.length > MAX_EVENT_CHARS) {
           this.emitStreamWarning(this.jsonBuffer.length)
           this.jsonBuffer = ''
@@ -505,11 +390,9 @@ export class ClaudeStreamParser {
           this.escapeNext = false
         }
       }
-      // Characters outside a JSON object are ignored (PTY wrapping noise, etc.)
     }
   }
 
-  /** NDJSON framing for pipe transports — see `feed`. */
   private feedLines(chunk: string): void {
     let start = 0
     let nl = chunk.indexOf('\n')
@@ -535,14 +418,10 @@ export class ClaudeStreamParser {
 
   private emitLine(line: string): void {
     const trimmed = line.trim()
-    // The CLI writes only JSON to stdout; anything else is stray noise.
+
     if (trimmed.startsWith('{')) this.emitParsedObject(trimmed)
   }
 
-  /**
-   * Tell the chat an agent event was dropped instead of going silent. The
-   * agent itself is unaffected; only Kleron's copy of that event is missing.
-   */
   private emitStreamWarning(chars: number): void {
     const size =
       chars >= 1024 * 1024
@@ -559,31 +438,60 @@ export class ClaudeStreamParser {
   private emitParsedObject(json: string): void {
     const parsed = parseJsonLine<Record<string, unknown>>(json)
     if (parsed === undefined) {
-      console.warn(`[StreamParser] JSON parse failed (${json.length} chars):`, json.slice(0, 200))
-      // A pipe line is a whole event, so a parse failure lost a real one. PTY
-      // output is noisier: emit it as raw, as before.
+      const { report, repeats } = streamParseDrops(`parse\u0000${this.transportMode}`, Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'stream:parse',
+          msg: 'JSON parse failed; the event was dropped or emitted raw',
+          data: {
+            chars: json.length,
+            transportMode: this.transportMode,
+            ...(repeats ? { repeats } : {})
+          }
+        })
+      }
+
       if (this.transportMode === 'stream-session') this.emitStreamWarning(json.length)
       else this.emitEvents(this.parseLine(json))
       return
     }
     const eventType = parsed.type as string | undefined
     if (STREAM_DEBUG) {
-      console.log(
-        `[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`
-      )
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'stream:parse',
+        msg: 'parsed event',
+        data: { eventType: eventType ?? null, subtype: parsed.subtype ?? null }
+      })
     }
-    // An unexpected shape must cost one event, not the stdout handler.
+
     try {
       this.emitEvents(this.processStreamObject(parsed))
     } catch (err) {
-      console.warn(`[StreamParser] failed to process ${eventType ?? 'unknown'} event:`, err)
+      const { report, repeats } = streamParseDrops(
+        `process\u0000${eventType ?? 'unknown'}`,
+        Date.now()
+      )
+      if (report) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'stream:parse',
+          msg: 'failed to process a parsed event',
+          data: {
+            eventType: eventType ?? null,
+            chars: json.length,
+            ...(repeats ? { repeats } : {}),
+            error: serializeError(err)
+          }
+        })
+      }
       this.emitStreamWarning(json.length)
     }
-    // A `result` ends the interrupted turn; whatever follows is the next turn.
+
     if (eventType === 'result') this.interruptedTurn = null
   }
 
-  /** Whether an event of the interrupted turn is kept from the chat (see `markTurnInterrupted`). */
   private dropsInterrupted(type: string): boolean {
     if (!this.interruptedTurn) return false
     if (INTERRUPTED_TURN_EVENTS.has(type)) return true
@@ -605,16 +513,9 @@ export class ClaudeStreamParser {
     if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
   }
 
-  /**
-   * Streamed text and thinking: the `stream_event` lines `--include-partial-messages`
-   * adds. Deltas go out one by one as plain `agent:reasoning` / `agent:thinking`
-   * events (house pattern, as the other brands); the ring buffer keeps ONE event
-   * per block, shaped like the whole-block event, so handoff extraction is unchanged.
-   */
   private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
     if (!messageId) return
-    // Deltas bypass `emitEvents`, so an interrupted turn's are dropped here; its
-    // whole-block lines then go through `emitEvents` and are dropped there.
+
     if (this.interruptedTurn) return
     const index = inner.index
     if (typeof index !== 'number') return
@@ -624,7 +525,7 @@ export class ClaudeStreamParser {
       return
     }
     if (inner.type !== 'content_block_delta') return
-    // input_json_delta / signature_delta are ignored: tool calls come from the whole line.
+
     const delta = inner.delta as { type?: string; text?: string; thinking?: string } | undefined
     const kind: StreamedKind | null =
       delta?.type === 'text_delta' ? 'text' : delta?.type === 'thinking_delta' ? 'thinking' : null
@@ -662,8 +563,6 @@ export class ClaudeStreamParser {
   private emitDelta(block: StreamedBlock, chunk: string): void {
     let body = chunk
     if (block.kind === 'text') {
-      // Whole-block text is trimmed: drop leading whitespace, hold trailing whitespace
-      // until more text follows, and emit nothing for a block that is only whitespace.
       let text = block.heldSpace + chunk
       if (!block.sent) text = text.trimStart()
       body = text.trimEnd()
@@ -676,7 +575,7 @@ export class ClaudeStreamParser {
     block.sent += body
     if (block.ringEvent) {
       block.ringEvent.content = block.sent
-      // Slicing flattens the accumulated string, so only do it while the preview can still change.
+
       if (before <= PREVIEW_CHARS[block.kind]) {
         block.ringEvent.message = blockPreview(block.kind, block.sent)
       }
@@ -689,7 +588,6 @@ export class ClaudeStreamParser {
     this.emitFn(this.makeEvent(type, '', { content: body }))
   }
 
-  /** True when the next whole-block text/thinking line of `messageId` was already streamed. */
   private wasStreamed(messageId: string | undefined, kind: StreamedKind): boolean {
     const message = messageId ? this.streamedMessages.get(messageId) : undefined
     if (!message) return false
@@ -697,11 +595,9 @@ export class ClaudeStreamParser {
   }
 
   private parseLine(line: string): StreamEvent[] {
-    // Fallback for malformed content — emit as raw
     return [this.makeEvent('agent:raw', line.slice(0, 200), { line: line.slice(0, 500) })]
   }
 
-  /** Handlers by top-level event `type`. A dialect subclass adds its own. */
   protected readonly handlers = new Map<string, StreamHandler>([
     ['system', (o) => this.onSystem(o)],
     ['assistant', (o) => this.onAssistant(o)],
@@ -716,11 +612,10 @@ export class ClaudeStreamParser {
   private processStreamObject(obj: Record<string, unknown>): StreamEvent[] {
     const eventType = obj.type as string | undefined
 
-    // Unwrap stream_event envelope from Claude CLI
     if (eventType === 'stream_event') {
       const inner = obj.event as Record<string, unknown> | undefined
       if (!inner) return []
-      // A subagent's stream (non-null parent) is routed from its whole lines, not streamed.
+
       if (!obj.parent_tool_use_id) this.handleStreamEvent(inner, obj.api_message_id as string)
       return []
     }
@@ -728,14 +623,17 @@ export class ClaudeStreamParser {
     const handler = eventType ? this.handlers.get(eventType) : undefined
     if (handler) return handler(obj)
     if (eventType && STREAM_DEBUG) {
-      console.warn(`[StreamParser] Unhandled event type: ${eventType}`)
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'stream:parse',
+        msg: 'unhandled event type',
+        data: { eventType }
+      })
     }
     return []
   }
 
   private onSystem(obj: Record<string, unknown>): StreamEvent[] {
-    // Background-task lifecycle (a `run_in_background` Bash, or a
-    // `Task`/sub-agent): see `BackgroundTaskTracker`.
     switch (obj.subtype) {
       case 'init':
         return this.onInit(obj)
@@ -752,12 +650,10 @@ export class ClaudeStreamParser {
     }
   }
 
-  /** `system/init`: a new turn (and, the first time, the session) starts. */
   private onInit(obj: Record<string, unknown>): StreamEvent[] {
     const model = (obj.model as string) ?? 'unknown'
     const sessionId = obj.session_id as string | undefined
-    // Where the CLI's credentials came from: `none` on a subscription login,
-    // `ANTHROPIC_API_KEY` on the env key an API-billed Familiar run sets.
+
     const auth = typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
     this.model = model
     this.turn = emptyTurn()
@@ -810,16 +706,9 @@ export class ClaudeStreamParser {
     const msg = obj.message as AssistantMessage | undefined
     if (!msg) return []
 
-    // Messages produced INSIDE a subagent carry a non-null
-    // `parent_tool_use_id` (the spawning `Agent`/`Task` tool_use id), plus
-    // `subagent_type` / `task_description`. They must not contribute to
-    // the parent's reasoning/tool-use/usage — instead each content block
-    // becomes a `subagentStep` on the spawning background task. See
-    // `routeSubagentStep` for the task-lookup/synthesis rule.
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
     if (parentToolUseId) return this.routeSubagentMessage(obj, msg, parentToolUseId)
 
-    // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
     if (msg.model && msg.model !== SYNTHETIC_MODEL) {
       this.model = msg.model
       if (this.contextLimit == null)
@@ -840,7 +729,6 @@ export class ClaudeStreamParser {
         id?: string
       }
 
-      // Text and thinking already streamed as deltas are not emitted again.
       if (
         typeof obj.error !== 'string' &&
         (b.type === 'text' || b.type === 'thinking') &&
@@ -858,7 +746,6 @@ export class ClaudeStreamParser {
       } else if (b.type === 'text' && b.text?.trim()) {
         const full = b.text.trim()
         if (typeof obj.error === 'string') {
-          // API failure: the text is the CLI's error message, not Claude's reply.
           this.apiErrorShown = true
           results.push(this.makeEvent('agent:warning', full))
         } else {
@@ -880,7 +767,6 @@ export class ClaudeStreamParser {
     return results
   }
 
-  /** Each text / tool_use block of a subagent's message, as a step on its task. */
   private routeSubagentMessage(
     obj: Record<string, unknown>,
     msg: AssistantMessage,
@@ -925,17 +811,10 @@ export class ClaudeStreamParser {
           )
         )
       }
-      // `thinking` blocks have no SubagentStep representation — dropped,
-      // same as they would be if the model chose not to think aloud.
     }
     return events
   }
 
-  /**
-   * Add an assistant message's input usage to the turn and the session. Claude
-   * repeats the same usage on every content block's line of one message, so
-   * only the growth since the message's last line counts.
-   */
   private countUsage(messageId: string | undefined, usage: AssistantUsage): StreamEvent[] {
     const inTok = usage.input_tokens ?? 0
     const cacheCreate = usage.cache_creation_input_tokens ?? 0
@@ -970,10 +849,6 @@ export class ClaudeStreamParser {
       this.cacheMissReason = usage.cache_miss_reason
     }
 
-    // Context occupancy is as of the last request input (fresh input plus
-    // both cache buckets). assistant.usage.output_tokens is a placeholder
-    // (authoritative output arrives on the result event), so output
-    // tokens are excluded from totals and context occupancy mid-turn.
     const used = inTok + cacheCreate + cacheRead
     if (used > 0) {
       this.contextUsedTokens = used
@@ -982,23 +857,6 @@ export class ClaudeStreamParser {
     return []
   }
 
-  /**
-   * Top-level `user` messages: Cursor echoes the user's own prompt back
-   * this way (nothing to do with it), and Claude wraps every tool_result
-   * — including its own top-level tool calls' — in one of these (mirrors
-   * the Anthropic Messages API, where a tool_result is sent back as a
-   * `user`-role turn). Claude never emits a top-level `tool_result`, so
-   * this is the ONLY path its results arrive on; dropping the whole case
-   * meant no Claude tool call ever produced an `agent:tool-result` at all
-   * (tool cards showed no output, and GeneratingIndicator's "Editing
-   * files… x/N done" — which counts results by callId — was pinned at 0).
-   * Split by `parent_tool_use_id`: absent/null is the agent's own tool
-   * call, which takes the same route as Cursor's top-level `tool_result`;
-   * present means a subagent's tool_result, which nothing else reads, so
-   * those route onto the spawning task as steps instead.
-   * An echoed user prompt carries no `tool_result` block and so yields
-   * nothing either way.
-   */
   private onUser(obj: Record<string, unknown>): StreamEvent[] {
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
     const msg = obj.message as { content?: unknown[] } | undefined
@@ -1040,19 +898,12 @@ export class ClaudeStreamParser {
   }
 
   private onResult(obj: Record<string, unknown>): StreamEvent[] {
-    // Nothing is held while the session idles between turns.
     this.streamedMessages.clear()
     const cost = obj.total_cost_usd as number | undefined
     const duration = obj.duration_ms as number | undefined
     const usage = this.extractUsage(obj)
     const modelUsage = obj.modelUsage as Record<string, ModelUsageEntry> | undefined
 
-    // Result event carries authoritative turn totals for tokens (excluding
-    // subagent tokens), while total_cost_usd is cumulative across the CLI
-    // session (including subagents, matching modelUsage.costUSD).
-    // Correct session running totals by the delta between authoritative and
-    // accumulated turn values so multi-turn sessions do not overwrite
-    // earlier turns' contributions.
     if (usage?.inputTokens != null) {
       this.cost.inputTokens += usage.inputTokens - this.turn.inputTokens
       this.turn.inputTokens = usage.inputTokens
@@ -1078,32 +929,21 @@ export class ClaudeStreamParser {
     }
     this.gotResultEvent = true
 
-    // Authoritative context window from modelUsage. Use the parent model's
-    // window (subagents appear in modelUsage too), and remember every window
-    // under the reported id and canonicalModel, plus the parent's under the
-    // configured id, so later sessions seed their fallback from turn 1.
     if (modelUsage) {
       const parentLimit = learnContextWindows(modelUsage, this.model, this.configuredModel)
       if (parentLimit) this.contextLimit = parentLimit
     }
 
     const events: StreamEvent[] = []
-    // Emit a fresh usage snapshot now that contextLimit may have been upgraded.
+
     if (this.contextUsedTokens != null) events.push(this.makeUsageEvent())
 
-    // Emit cost update with both session and per-turn values
     const costPayload = this.buildCostPayload()
     events.push(
       this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
     )
     this.emitCostFn(this.buildCostData())
 
-    // Claude Code marks a failed turn with `is_error` (subtype stays `success`,
-    // `error_max_turns` or `error_during_execution`). Warn rather than error:
-    // `agent:error` would end a session whose process is still healthy. A user
-    // interrupt (`aborted_streaming`) is not a failure.
-    // A preceding API-error line already showed this failure, and the existing
-    // `subtype === 'error'` branch below reports its own `agent:error`.
     const alreadyShown = this.apiErrorShown
     this.apiErrorShown = false
     if (
@@ -1124,10 +964,6 @@ export class ClaudeStreamParser {
       const errMsg = (obj.error as string) ?? 'Agent error'
       events.push(this.makeEvent('agent:error', errMsg))
     } else if (this.transportMode === 'stream-session') {
-      // A turn can end while background tasks are still running. The CLI
-      // keeps the session alive and auto-resumes when they complete, so this
-      // is *parked*, not finished \u2014 emit `turn:waiting` so the UI shows a
-      // waiting affordance instead of a completed turn.
       const pendingTasks = this.tasks.pending()
       if (pendingTasks.length > 0) {
         const label =
@@ -1159,7 +995,6 @@ export class ClaudeStreamParser {
       if (cost != null) parts.push(`$${cost.toFixed(4)}`)
       events.push(this.makeEvent('agent:complete', parts.join(' \u2014 '), costPayload))
 
-      // Emit structured handoff on successful completion
       const handoff = this.extractHandoff()
       this.emitHandoffFn(handoff)
       events.push(
@@ -1181,7 +1016,14 @@ export class ClaudeStreamParser {
         }
       | undefined
     if (!info) return []
-    if (STREAM_DEBUG) console.log('[StreamParser] rate_limit_info:', JSON.stringify(info))
+    if (STREAM_DEBUG) {
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'stream:parse',
+        msg: 'rate limit info',
+        data: { info }
+      })
+    }
     if (info.unifiedWindows && typeof info.unifiedWindows === 'object') {
       const fiveHour = info.unifiedWindows.five_hour
       if (fiveHour) {
@@ -1197,7 +1039,7 @@ export class ClaudeStreamParser {
           this.sevenDayPercentUsed = Math.round(sevenDay.utilization * 100)
         }
       }
-      // Fall back to top-level resetsAt if the matching window omitted it
+
       if (typeof info.resetsAt === 'number') {
         if (info.rateLimitType === 'seven_day' && this.sevenDayResetsAt == null) {
           this.sevenDayResetsAt = info.resetsAt
@@ -1208,9 +1050,7 @@ export class ClaudeStreamParser {
           this.fiveHourResetsAt = info.resetsAt
         }
       }
-      // Model-scoped extra keys (e.g. seven_day_opus) require new StreamEvent fields; skipped for now.
     } else {
-      // Fallback for older CLIs emitting percentUsed on the single window event
       const isSevenDay = info.rateLimitType === 'seven_day'
       const isFiveHour = info.rateLimitType === 'five_hour' || info.rateLimitType == null
       if (isFiveHour) {
@@ -1246,10 +1086,6 @@ export class ClaudeStreamParser {
   }
 
   private onControlRequest(obj: Record<string, unknown>): StreamEvent[] {
-    // The CLI asks the host to authorize a tool when launched with
-    // `--permission-prompt-tool stdio`. We surface `can_use_tool` to the
-    // renderer as a permission card; the renderer replies via
-    // `claudeStream:respondToPermission`, which writes the control_response.
     const req = obj.request as
       | {
           subtype?: string
@@ -1352,7 +1188,6 @@ export class ClaudeStreamParser {
     }
   }
 
-  /** Snapshot the current context window + 5h rate-limit state for the chat HUD. */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {
       usageSource: this.usageSource,
@@ -1379,8 +1214,6 @@ export class ClaudeStreamParser {
     })
   }
 
-  /** Extract structured handoff data from the ring buffer on agent completion.
-   *  In stream-session mode, scopes to the current turn only. */
   private extractHandoff(): HandoffData {
     const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
     const decisions: string[] = []
@@ -1391,20 +1224,17 @@ export class ClaudeStreamParser {
         ? this.ringBuffer.slice(this.turnStartIndex)
         : this.ringBuffer
     for (const event of events) {
-      // Extract file changes from file-edit tool-use events
       if (event.type === 'agent:file-edit' && event.toolName && event.toolInput) {
         const input = event.toolInput as Record<string, unknown>
         const filePath =
           (input.file_path as string) ?? (input.path as string) ?? (input.filePath as string) ?? ''
         if (filePath) {
-          // Write = created (or modified if already seen), Edit = modified
           const action =
             event.toolName === 'Write' && !filesChanged.has(filePath) ? 'created' : 'modified'
           filesChanged.set(filePath, action)
         }
       }
 
-      // Best-effort decision extraction from reasoning events
       if (event.type === 'agent:reasoning' && event.message) {
         const msg = event.message.toLowerCase()
         if (
@@ -1416,7 +1246,7 @@ export class ClaudeStreamParser {
         ) {
           decisions.push(event.message.slice(0, 200))
         }
-        // Best-effort warning extraction
+
         if (
           msg.includes('warning') ||
           msg.includes('caution') ||
@@ -1428,7 +1258,6 @@ export class ClaudeStreamParser {
         }
       }
 
-      // Extract warnings from error tool results
       if (event.type === 'agent:tool-result' && event.isError && event.content) {
         warnings.push(event.content.slice(0, 200))
       }

@@ -7,6 +7,7 @@ import { useAppStore } from './app'
 import { useLayoutStore } from './layout'
 import { useWorkspaceStore } from './workspace'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 export const useBugReportStore = defineStore('bugReport', () => {
   const isOpen = ref(false)
@@ -43,7 +44,7 @@ export const useBugReportStore = defineStore('bugReport', () => {
       const captured = await window.api.diagCaptureBugReport({
         activePanel: resolveActivePanel(),
         workspacePaths: collectWorkspacePaths(),
-        error
+        error: toPlain(error)
       })
       if (nonce !== captureNonce) return
       bundle.value = captured

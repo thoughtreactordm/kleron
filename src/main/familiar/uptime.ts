@@ -1,8 +1,6 @@
 // familiar/uptime.ts — keeps Kleron up while Familiar is on (spec-familiar D10,
-// §5.9): close to tray, a hidden start at login, the squad's tray items, the
-// login item and its Settings read. Electron-bound; index.ts installs it once,
-// after settings load and before the window is created.
-
+import { recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { app, dialog, type MenuItemConstructorOptions } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
 import { SQUAD_CHANGED_CHANNEL, type Familiar } from '../../shared/familiar/squad'
@@ -28,17 +26,13 @@ import { handleIpc } from '../ipc/typedIpc'
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
 
-/** Closing the window hides it, and closing every window doesn't quit. */
 export function familiarKeepsAppRunning(): boolean {
   return settingsService.get('familiar.enabled') && settingsService.get('familiar.closeToTray')
 }
 
-/** A login start, or a launch with --hidden, comes up without a window while Familiar is on. */
 export function shouldStartHidden(): boolean {
   return settingsService.get('familiar.enabled') && startedAtLogin()
 }
-
-// ── Login item ───────────────────────────────────────────────────────────────
 
 let appliedLogin: boolean | null = null
 let loginError: string | null = null
@@ -46,19 +40,18 @@ let loginError: string | null = null
 const wantLoginItem = (): boolean =>
   settingsService.get('familiar.enabled') && settingsService.get('familiar.startAtLogin')
 
-/** Make the OS login item match the settings. Turning Familiar off removes it. */
 function syncLoginItem(): void {
   const want = wantLoginItem()
   if (want === appliedLogin) return
   appliedLogin = want
-  // Dev and packaged builds share settings; only the packaged app owns the login item.
+
   if (!app.isPackaged) {
     loginError = want ? DEV_LOGIN_NOTE : null
     return
   }
   try {
     const current = getStartAtLogin()
-    // A stale entry still launches a replaced AppImage, so rewrite it to this one.
+
     const state = current.enabled === want && !current.stale ? current : setStartAtLogin(want)
     loginError =
       state.enabled === want
@@ -68,30 +61,25 @@ function syncLoginItem(): void {
           : "Kleron's login item is still registered."
   } catch (err) {
     loginError = errorMessage(err)
-    console.warn('[familiar] login item change failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'familiar',
+      msg: 'login item change failed',
+      data: { error: serializeError(err) }
+    })
   }
 }
 
-/** The login item as the OS has it, for Settings. */
 export function familiarLoginItem(): FamiliarLoginItem {
   if (!app.isPackaged) return { enabled: false, hint: null, error: loginError }
   try {
     const state = getStartAtLogin()
     return { enabled: state.enabled, hint: state.hint ?? null, error: loginError }
   } catch (err) {
-    // surfaced: returned to Settings as `error`
     return { enabled: false, hint: null, error: errorMessage(err) }
   }
 }
 
-// ── Tray ─────────────────────────────────────────────────────────────────────
-
-/**
- * A tray click has no window to toast in, so failures raise an OS notification,
- * or a parentless error box when the OS won't show one (unsigned macOS builds).
- * A failed action always reports (spec-notifications N6), so this skips the
- * gate and the type switches.
- */
 function trayAction(what: string, run: (host: SquadHost) => unknown): void {
   try {
     const host = getSquadHost()
@@ -99,18 +87,21 @@ function trayAction(what: string, run: (host: SquadHost) => unknown): void {
     run(host)
     refreshTray()
   } catch (err) {
-    console.error(`[squad] tray: couldn't ${what}:`, err)
+    recordDiagnostic({
+      level: 'error',
+      tag: 'squad',
+      msg: "tray: couldn't {what}",
+      data: { what: what, error: serializeError(err) }
+    })
     const title = `Couldn't ${what}`
     const body = errorMessage(err)
     showOsNotification({ title, body }, () => dialog.showErrorBox(title, body))
   }
 }
 
-/** Bring the window up on the Hub's squad item, as a notification click does. */
 const openInHub = (target: NotificationTarget): void =>
   showAndSend(NOTIFICATIONS_IPC.activate, target)
 
-/** Menu labels show `&` as a mnemonic on Windows and Linux; long titles get cut. */
 function menuText(text: string, max = 48): string {
   const one = text.replace(/\s+/g, ' ').trim()
   const cut = one.length > max ? `${one.slice(0, max - 1)}…` : one
@@ -132,7 +123,6 @@ function stateText(s: SquadFamiliarStatus): string {
   }
 }
 
-/** One switched-on Familiar: what it's doing, and its thread, asks and pause. */
 function familiarItem(
   f: Familiar,
   s: SquadFamiliarStatus | undefined,
@@ -186,7 +176,6 @@ function familiarItem(
   return { label: menuText(`${f.name}: ${doing}`, 56), submenu }
 }
 
-/** The squad's tray items while it runs (spec-familiar-squad §7), else null. */
 function trayItems(): MenuItemConstructorOptions[] | null {
   const host = getSquadHost()
   const roster = getSquadRoster()
@@ -260,7 +249,6 @@ function trayItems(): MenuItemConstructorOptions[] | null {
   return items
 }
 
-/** The waiting count on the tray and app badge: the squad's open asks (Needs you). */
 function syncBadge(): void {
   const host = getSquadHost()
   const roster = getSquadRoster()
@@ -268,7 +256,6 @@ function syncBadge(): void {
   setTrayBadge(host ? host.askViews(familiars).length : 0)
 }
 
-// Jobs report progress often; one rebuild per burst is plenty.
 let trayTimer: ReturnType<typeof setTimeout> | null = null
 function refreshTraySoon(): void {
   if (trayTimer) return
@@ -278,11 +265,8 @@ function refreshTraySoon(): void {
   }, 250)
 }
 
-// ── Install ──────────────────────────────────────────────────────────────────
-
 let installed = false
 
-/** Call once, after settings load and before the window is created. */
 export function installFamiliarUptime(): void {
   if (installed) return
   installed = true
@@ -296,13 +280,10 @@ export function installFamiliarUptime(): void {
   })
   settingsService.onChange(() => {
     syncLoginItem()
-    // Switching Familiar on or off starts or stops the squad.
+
     refreshTraySoon()
   })
-  // At startup only an item that should exist is checked: reading it on Windows
-  // runs schtasks, which every boot with Familiar off would pay for. Turning
-  // Familiar off while Kleron runs still removes it. On Linux this check also
-  // points a stale autostart entry at the AppImage that's running now.
+
   if (wantLoginItem()) syncLoginItem()
   else appliedLogin = false
 }

@@ -11,6 +11,14 @@ import { SETTINGS_DEFAULTS, SETTINGS_METADATA } from '../../../shared/settings/s
 import type { SettingsSchema } from '../../../shared/settings/types'
 import { SecretsService, type SecretCrypto, type SecretSettingsStore } from '../SecretsService'
 
+const diag = vi.hoisted(() => ({ records: [] as Array<{ tag: string; data?: unknown }> }))
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: { tag: string; data?: unknown }) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 function memorySettings(
   initial: Partial<SettingsSchema> = {}
 ): SecretSettingsStore & { data: Partial<SettingsSchema> } {
@@ -85,10 +93,31 @@ describe('SecretsService', () => {
     const settings = memorySettings({ 'typesafe.apiKey': encrypted('old-key') })
     const secrets = await service(settings)
     settings.data['typesafe.apiKey'] = encrypted('new-key')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    diag.records.length = 0
     expect(secrets.get('typesafe.apiKey')).toBe('')
+    expect(secrets.get('typesafe.apiKey')).toBe('')
+    // One record per key per minute, key name only.
+    expect(diag.records.filter((r) => r.tag === 'secrets:stale-read')).toEqual([
+      expect.objectContaining({ data: { key: 'typesafe.apiKey' } })
+    ])
     await secrets.refresh()
     expect(secrets.get('typesafe.apiKey')).toBe('new-key')
+  })
+
+  it('records keyring state and store events with key names, never values', async () => {
+    diag.records.length = 0
+    const settings = memorySettings({ 'secrets.allowPlaintextFallback': true })
+    const secrets = await service(settings, mockCrypto(false))
+    await secrets.set('openrouter.apiKey', 'sk-super-secret')
+    secrets.clear('openrouter.apiKey')
+    expect(diag.records.map((r) => r.tag)).toEqual([
+      'secrets:keyring',
+      'secrets:store',
+      'secrets:store'
+    ])
+    expect(JSON.stringify(diag.records)).not.toContain('sk-super-secret')
+    await secrets.refresh()
+    expect(diag.records.filter((r) => r.tag === 'secrets:keyring')).toHaveLength(1)
   })
 
   it('re-encrypts when the OS key rotated', async () => {

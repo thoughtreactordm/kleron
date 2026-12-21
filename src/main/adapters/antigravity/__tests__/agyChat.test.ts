@@ -354,7 +354,10 @@ describe('AgyAcpChat on the probe transcripts', () => {
     await h.chat.start({ conversationId: 'c', cwd: cwdOf(tools) })
     const auth = h.spawned[0].fake.received.find((r) => r.method === 'authenticate')
     expect(auth?.params).toEqual({ methodId: 'oauth-personal' })
-    expect(h.spawned[0].opts.env).toEqual({ GEMINI_API_KEY: undefined })
+    expect(h.spawned[0].opts.env).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      GEMINI_API_KEY: undefined
+    })
     expect(h.tiers).toEqual([
       {
         signIn: 'google',
@@ -392,7 +395,10 @@ describe('AgyAcpChat on the probe transcripts', () => {
     }))
     await h.chat.start({ conversationId: 'c', cwd: cwdOf(basic) })
     const { opts, fake } = h.spawned[0]
-    expect(opts.env).toEqual({ GEMINI_API_KEY: 'AIza-test-key-0001' })
+    expect(opts.env).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      GEMINI_API_KEY: 'AIza-test-key-0001'
+    })
     expect(opts.secrets).toEqual(['AIza-test-key-0001'])
     const auth = fake.received.find((r) => r.method === 'authenticate')
     expect(auth?.params).toEqual({ methodId: 'gemini-api-key' })

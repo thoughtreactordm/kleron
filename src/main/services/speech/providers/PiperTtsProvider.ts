@@ -6,7 +6,7 @@
 // over stdout — Windows binary-stdout is a footgun), reads the bytes back, and
 // deletes the temp file. Each call is tracked by `id` so it can be aborted.
 
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../../../platform/process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

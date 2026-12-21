@@ -6,6 +6,7 @@ import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
 import {
   KanbanService,
+  recordBoardRecovery,
   registerDefaultBoardStorageResolver,
   registerReviewCheckoutRelease,
   releaseCheckoutOnReview
@@ -21,6 +22,16 @@ import {
   type KanbanCard
 } from '../../shared/kanban'
 import { CHECKS_FILE } from '../../shared/checks'
+
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{ level: string; tag: string; data?: Record<string, unknown> }>
+}))
+vi.mock('../diagnostics/record', () => ({
+  recordDiagnostic: (r: { level: string; tag: string; data?: Record<string, unknown> }) => {
+    diag.records.push(r)
+    return true
+  }
+}))
 
 describe('KanbanService', () => {
   let tmp: string
@@ -48,7 +59,7 @@ describe('KanbanService', () => {
   describe('concurrent writes', () => {
     it('keeps both of two edits sent together to one card', async () => {
       const card = await svc.createCard({ title: 'Both edits' })
-      // A second instance on the same root shares the write queue.
+
       const other = new KanbanService(() => tmp)
       await Promise.all([
         svc.updateCard(card.taskId, { labels: ['a'] }),
@@ -83,7 +94,6 @@ describe('KanbanService', () => {
         'done'
       ])
 
-      // Idempotent: a second init does not throw or change the columns.
       const again = await svc.init()
       expect(again.columns).toHaveLength(6)
     })
@@ -91,6 +101,23 @@ describe('KanbanService', () => {
     it('throws when no project is open', async () => {
       const orphan = new KanbanService(() => null)
       await expect(orphan.init()).rejects.toThrow(/No project is open/)
+    })
+
+    it('recovers board.json from cards and records the unparseable ones once', async () => {
+      const good = await svc.createCard({ title: 'Survivor' })
+      fs.rmSync(boardJson())
+      fs.writeFileSync(cardPath('BAD-1', 'broken'), '---\ntitle: [unclosed\n---\nbody\n')
+      diag.records.length = 0
+      await svc.init()
+      expect(fs.existsSync(boardJson())).toBe(true)
+      const recovery = diag.records.filter((r) => r.tag === 'kanban:recovery')
+      expect(recovery).toHaveLength(1)
+      expect(recovery[0]).toMatchObject({
+        level: 'warn',
+        data: { pmRoot: tmp, persist: true, cardCount: 2, unparseableCount: 1 }
+      })
+      expect(recovery[0].data?.files).toEqual(['BAD-1-broken.md'])
+      expect(JSON.stringify(recovery)).not.toContain(good.title)
     })
   })
 
@@ -314,7 +341,6 @@ describe('KanbanService', () => {
       expect(await svc.getCard('01PLAN')).toMatchObject({ status: 'backlog' })
       expect(await svc.getCard('01VERIFY')).toMatchObject({ status: 'in-review' })
 
-      // Once: a second read leaves the file alone.
       const before = fs.readFileSync(boardJson(), 'utf8')
       await svc.readBoard()
       expect(fs.readFileSync(boardJson(), 'utf8')).toBe(before)
@@ -338,10 +364,6 @@ describe('KanbanService', () => {
     })
 
     it('parses a v1 spec card without rewriting its content while the board migrates', async () => {
-      // Self-contained fixture (shape drawn from a real v1 spec card): a v1 board
-      // plus a card whose frontmatter predates the v2 fields. Migrating the board
-      // must not rewrite the card file. Kept inline rather than reading a live
-      // `.kleron/board/*.md`, which gets renamed/archived as PM work moves on.
       writeBoard({
         version: 1,
         columns: [
@@ -449,10 +471,10 @@ describe('KanbanService', () => {
       const archDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, '.arch')
 
       expect(await svc.deleteCard(card.taskId, { archive: true })).toBe(true)
-      // Gone from the board listing…
+
       expect(cardFiles()).toHaveLength(0)
       expect(await svc.getCard(card.taskId)).toBeNull()
-      // …but preserved under .arch/.
+
       expect(fs.readdirSync(archDir)).toEqual([`${card.taskId}-keeper.md`])
     })
 
@@ -461,7 +483,6 @@ describe('KanbanService', () => {
       const archDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, '.arch')
       expect(await svc.deleteCard(first.taskId, { archive: true })).toBe(true)
 
-      // Re-create a card that archives to the same base filename, then archive it.
       fs.writeFileSync(
         cardPath(first.taskId, 'dup'),
         stringifyFrontmatter('', { taskId: first.taskId })
@@ -480,14 +501,12 @@ describe('KanbanService', () => {
       const card = await svc.createCard({ title: 'Obsidian card' })
       const file = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, `${card.taskId}-obsidian-card.md`)
 
-      // Simulate an external (Obsidian) edit that adds foreign keys.
       const raw = fs.readFileSync(file, 'utf8')
       const parsed = parseFrontmatter(raw)
       parsed.data.aliases = ['my-alias']
       parsed.data.cssclass = 'kanban'
       fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
 
-      // A Kleron update must not clobber the foreign keys.
       await svc.updateCard(card.taskId, { priority: 'low' })
       const after = parseFrontmatter(fs.readFileSync(file, 'utf8')).data
       expect(after.aliases).toEqual(['my-alias'])
@@ -616,7 +635,6 @@ describe('KanbanService', () => {
       parsed.data.customOwner = 'alice'
       fs.writeFileSync(file, stringifyFrontmatter(parsed.content, parsed.data))
 
-      // Update a subset without disturbing untouched fields or extra.
       const patched = await svc.updateCard(card.taskId, {
         wave: 'Wave 2',
         branch: 'feat/new'
@@ -630,7 +648,6 @@ describe('KanbanService', () => {
         extra: { customOwner: 'alice' }
       })
 
-      // Clear all 5 fields with empty strings; foreign key stays intact.
       const cleared = await svc.updateCard(card.taskId, {
         wave: '',
         repo: '',
@@ -700,8 +717,6 @@ describe('KanbanService', () => {
   })
 
   describe('workstream frontmatter', () => {
-    // Wire the kanban service to a real WorkstreamService over the same tmp dir
-    // so static-id allocation round-trips through `.kleron/workstreams.json`.
     let wsSvc: WorkstreamService
     let kanban: KanbanService
 
@@ -765,7 +780,6 @@ describe('KanbanService', () => {
       expect(moved.workstream).toBe('W2')
       expect(moved.workstreamId).toBe('W2-1')
 
-      // The next W1 assignment skips the retired 1/2 — no reuse.
       const c = await kanban.createCard({ title: 'C', workstream: 'W1' })
       expect(c.workstreamId).toBe('W1-3')
     })
@@ -877,5 +891,43 @@ describe('KanbanService local board storage on init', () => {
     } finally {
       fs.rmSync(plainDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('recordBoardRecovery', () => {
+  const base = {
+    persist: false,
+    cardCount: 3,
+    unparseable: [] as string[],
+    cardsDirError: null as string | null,
+    workstreamsError: null as string | null
+  }
+
+  beforeEach(() => {
+    diag.records.length = 0
+  })
+
+  it('picks the level by what was lost and folds repeats per root and cause', () => {
+    const t = 1_000_000
+    recordBoardRecovery({ ...base, root: '/r1' }, t)
+    recordBoardRecovery({ ...base, root: '/r1' }, t + 1)
+    recordBoardRecovery({ ...base, root: '/r2', cardsDirError: 'ENOENT' }, t)
+    recordBoardRecovery({ ...base, root: '/r3', cardsDirError: 'EACCES' }, t)
+    recordBoardRecovery({ ...base, root: '/r4', workstreamsError: 'boom' }, t)
+    expect(diag.records.map((r) => [r.data?.pmRoot, r.level])).toEqual([
+      ['/r1', 'debug'],
+      ['/r2', 'info'],
+      ['/r3', 'warn'],
+      ['/r4', 'warn']
+    ])
+    recordBoardRecovery({ ...base, root: '/r1' }, t + 11 * 60_000)
+    expect(diag.records.at(-1)?.data).toMatchObject({ pmRoot: '/r1', repeats: 1 })
+  })
+
+  it('caps the listed file names but keeps the full count', () => {
+    const unparseable = Array.from({ length: 30 }, (_, i) => `c${i}.md`)
+    recordBoardRecovery({ ...base, root: '/many', unparseable }, 5)
+    expect(diag.records[0].data).toMatchObject({ unparseableCount: 30 })
+    expect(diag.records[0].data?.files).toHaveLength(20)
   })
 })

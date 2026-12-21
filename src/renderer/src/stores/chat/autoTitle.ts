@@ -1,14 +1,13 @@
 // Auto-titling from the first prompt and agent-supplied titles (WS47-6).
-
 import { clampTitle, DEFAULT_CHAT_TITLE, DRAFT_KEY, TITLE_MAX } from './shared'
 import type { AutoTitleContext } from './context'
 import { DEFAULT_HELPER_MODEL, OllamaCallError, useOllama } from '@renderer/composables/useOllama'
 import { copyCommandAction, notifyError } from '@renderer/utils/notifyError'
+import { diagEvent } from '@renderer/diagnostics/install'
+import { serializeError } from '@shared/diagnostics'
 
-/** The header `contextCards.serialize` puts before pinned context. */
 const CONTEXT_HEADER = /^\[Context: \d+ items? pinned\]\s*/
 
-/** A title from an agent reply: the first sentence of its first prose line outside code fences. */
 export function titleFromReplyText(reply: string): string {
   let inFence = false
   for (const raw of reply.split('\n')) {
@@ -30,22 +29,12 @@ export function titleFromReplyText(reply: string): string {
 export function createAutoTitle(c: AutoTitleContext) {
   const { closedSpaceConvIds, convStates, ownerKeyOf, runConvWrite, settingsStore, summaryOf } = c
 
-  // ── Auto-titling via Ollama ─────────────────────────────────────────────
   const titledConversations = new Set<string>()
 
-  /**
-   * Image-only chats whose first reply may still name them, each with its
-   * model attempt: true once a model has titled the chat.
-   */
   const replyNames = new Map<string, Promise<boolean>>()
 
-  /** Set once the no-usable-model notice has shown, so it appears once per session. */
   let reportedNoModel = false
 
-  /**
-   * Say once, with the fix, when Ollama is installed but has no model that can
-   * name chats. An Ollama that is absent or not running is not reported.
-   */
   function reportNoTitleModel(err: unknown): void {
     if (reportedNoModel || !(err instanceof OllamaCallError) || err.type !== 'MODEL_NOT_FOUND')
       return
@@ -58,15 +47,6 @@ export function createAutoTitle(c: AutoTitleContext) {
     })
   }
 
-  /**
-   * Title the chat from its first message, as soon as that message is saved
-   * rather than after the first reply. A chat opened from a new tab still
-   * reads "New conversation" then, so it takes the message text at once, and
-   * a model's title replaces that when it comes back: Ollama's, else (when the
-   * user wrote nothing and only pinned context) the chat's own provider's.
-   * @param label is the send path's own name for the message (typed text, else an edited card intent, else the card titles); it beats the raw prompt for the first-pass title.
-   * @param brand is the chat's agent brand; a caller without it leaves it to the chat's session.
-   */
   async function maybeAutoTitle(
     conversationId: string,
     label?: string,
@@ -78,8 +58,7 @@ export function createAutoTitle(c: AutoTitleContext) {
     if (conv?.titleManuallySet) return
 
     const state = convStates.get(conversationId)
-    // Only a chat whose loaded messages start at its very first one: a
-    // tail-only window (WS20-9) can hold a single user message of a long chat.
+
     if (!state || state.windowBaseSortOrder !== 0) return
     const userMessages = state.messages.filter((m) => m.role === 'user')
     if (userMessages.length !== 1) return
@@ -93,11 +72,10 @@ export function createAutoTitle(c: AutoTitleContext) {
     const images = parts.flatMap((p) =>
       p.type === 'image' ? [p.dataUri.replace(/^data:[^,]*,/, '')] : []
     )
-    // What the message is, not a guess at how good its first-pass title reads:
-    // a pin-only send shows no text of the user's own under its previews.
+
     const wroteNothing = !first.displayContent?.trim() && parts.length > 0
     const imageOnly = wroteNothing && images.length === parts.length
-    // None is a Claude agent, as everywhere else in the send path.
+
     const titleBrand = brand ?? state.chatSession.brand ?? 'claude'
 
     const prompt = `Generate a short, descriptive title (max ${TITLE_MAX - 10} characters) for a conversation that starts with this message. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${source}${images.length ? '\n\n(The message includes the attached image.)' : ''}`
@@ -114,7 +92,7 @@ export function createAutoTitle(c: AutoTitleContext) {
         reportNoTitleModel(err)
         console.debug('[auto-title] Ollama unavailable:', err)
       }
-      // The provider call is text-only, so it cannot describe an image.
+
       if (
         !title &&
         wroteNothing &&
@@ -123,31 +101,34 @@ export function createAutoTitle(c: AutoTitleContext) {
       ) {
         title = await window.api
           .chatTitleFromModel({ brand: titleBrand, text: source })
-          .catch(() => null)
+          .catch((err) => {
+            diagEvent(
+              'chat:auto-title',
+              'auto-title model call failed',
+              { conversationId, error: serializeError(err) },
+              'warn'
+            )
+            return null
+          })
       }
       if (!title) return false
       await setAutoTitle(conversationId, clampTitle(title), 'Updating chat title')
       return true
     })()
-    // Only the agent, which saw the image, can describe it when no model here did.
+
     if (imageOnly) replyNames.set(conversationId, named)
     await named
   }
 
-  /**
-   * Name an image-only chat from its first agent reply's opening line, once
-   * its model attempt has finished without a title.
-   */
   async function titleFromReply(conversationId: string, reply: string): Promise<void> {
     const named = replyNames.get(conversationId)
     if (!named) return
     const modelNamedIt = await named
-    // Gone meanwhile: the agent titled the chat itself, or an earlier reply did.
+
     if (!replyNames.delete(conversationId) || modelNamedIt) return
     await setAutoTitle(conversationId, clampTitle(titleFromReplyText(reply)), 'Naming chat')
   }
 
-  /** Write a generated title, unless the user renamed the chat meanwhile. */
   async function setAutoTitle(conversationId: string, title: string, what: string): Promise<void> {
     if (!title || closedSpaceConvIds.has(conversationId)) return
     const entry = summaryOf(conversationId)
@@ -160,11 +141,6 @@ export function createAutoTitle(c: AutoTitleContext) {
     if (current && !current.titleManuallySet) current.title = title
   }
 
-  /**
-   * A title the agent generated itself (ACP `session_info_update`). Same rules
-   * as the auto-title: a user rename wins, and once the agent has titled the
-   * chat the Ollama pass stands down.
-   */
   async function applyAgentTitle(terminalId: string, rawTitle: string): Promise<void> {
     const conversationId = ownerKeyOf(terminalId)
     if (!conversationId || conversationId === DRAFT_KEY) return

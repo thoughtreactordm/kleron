@@ -1,12 +1,4 @@
 // =============================================================================
-// Space lifecycle (WS35-9, spec-hub P2) — open / show / hide / suspend / close
-// a live space, and bring the last live set back at boot (H26).
-// Owns the side-effects of opening and ending live spaces: claims, the file and
-// PM watchers, chat-db close, dev-server and language-server teardown, and the
-// persisted live set. Their bookkeeping lives in services/projectState; the
-// space:* channels in projectHandlers.ts and the Hub dispatch call in here.
-// =============================================================================
-
 import fs from 'fs'
 import path from 'path'
 import {
@@ -35,6 +27,7 @@ import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import type { DiagLevel } from '../../shared/diagnostics'
 import { hasLocalPath } from '@shared/platform'
 import { errorMessage } from '../../shared/errorStrategy'
+import { serializeError } from '../../shared/diagnostics'
 import {
   localPath,
   type ClaimHolder,
@@ -71,34 +64,22 @@ import type { FileWatcherService } from '../services/FileWatcherService'
 
 let fileWatcher: FileWatcherService | null = null
 
-/** The window's file watcher, which follows every live space's folders. Set once at registration. */
 export function attachSpaceFileWatcher(service: FileWatcherService): void {
   fileWatcher = service
 }
 
-/** The spaces boot couldn't restore, once: the renderer's one notice (H26) takes them. */
 export function takeRestoreFailures(): SpaceRestoreFailure[] {
   const taken = restoreFailures
   restoreFailures = []
   return taken
 }
 
-/**
- * The live space the project's user language servers serve. They follow the
- * visible space (H23). Hiding leaves them on the hidden space, since hide
- * tears nothing down (H2). The servers themselves follow it through
- * `languageServerManager.setVisibleSpace` (WS35-14): a hidden space keeps them
- * for a grace period, then gives them up.
- */
 let lspSpaceId: SpaceId | null = null
 
-/** Set while boot restores the last live set, so the half-restored set isn't saved over it. */
 let restoring = false
 
-/** Spaces the boot restore couldn't bring back, until the renderer takes them for its notice. */
 let restoreFailures: SpaceRestoreFailure[] = []
 
-/** Save the live set for the next launch (H26). Every lifecycle change ends here. */
 function persistLiveSpaces(): void {
   if (restoring) return
   const spaces = listLiveSpaces()
@@ -109,7 +90,9 @@ function persistLiveSpaces(): void {
   try {
     saveLiveSpaces(persisted)
   } catch (err) {
-    console.error('[spaces] saving the live spaces for the next launch failed:', err)
+    recordSpace('error', 'space:persist-failed', 'saving live spaces failed', null, {
+      error: serializeError(err)
+    })
   }
 }
 
@@ -118,7 +101,6 @@ function broadcastLiveSpaces(): void {
   broadcast('space:live-changed', listLiveSpaces())
 }
 
-/** Throws when `p` can't be a project folder. */
 function validateProjectPath(p: string): void {
   let resolved: string
   try {
@@ -139,11 +121,6 @@ function validateProjectPath(p: string): void {
   }
 }
 
-/**
- * Watch every live space's folders and PM roots, visible or not (WS35-10, H2).
- * The PM watchers run only on PM roots this window owns (WS19-10). A root that
- * starts watching gets its board and vault auto-initialized.
- */
 export function syncWatchers(): void {
   fileWatcher?.start(getLiveRoots())
   for (const root of syncPmWatchers(getLivePmRoots())) {
@@ -152,23 +129,17 @@ export function syncWatchers(): void {
   }
 }
 
-/** Point the user language servers at the visible space, or stop them when none is. */
 function pointLspAtVisible(): void {
   const id = getVisibleSpaceId()
   syncUserServerProjectRoot(id ? getPmRoot() : null)
   lspSpaceId = id
 }
 
-/** A space's folder on this machine, for its diagnostics lines. */
 function spaceRoot(id: SpaceId | null | undefined): string | null {
   const entry = id ? getSpaceEntry(id) : undefined
   return entry ? localPath(entry) : null
 }
 
-/**
- * One `diagnostics.jsonl` line for a space lifecycle step (WS26-6), so QA can
- * follow opens, switches and closes from the log alone.
- */
 function recordSpace(
   level: DiagLevel,
   tag: string,
@@ -186,7 +157,6 @@ function recordSpace(
   })
 }
 
-/** Record a show / hide / suspend / close outcome. */
 function recordLifecycle(
   tag: string,
   id: SpaceId | null | undefined,
@@ -198,18 +168,10 @@ function recordLifecycle(
   return result
 }
 
-/** Release a claim unless another live space still holds that folder. */
 export function releaseUnlessLive(root: string): void {
   if (!hasLocalPath(getLiveRoots(), root)) releaseProject(root)
 }
 
-/**
- * Open a space in main: claim its folders (H28), build its workspace and add
- * its context, without making it visible. A space that is already live is
- * returned as is. A project folder restores its persisted multi-folder
- * workspace when one exists (WS19-16). Throws for a path that can't be a
- * project folder.
- */
 export function openSpaceInMain(input: SpaceOpenInput): SpaceOpenResult {
   const data = { kind: input.kind }
   let result: SpaceOpenResult
@@ -239,7 +201,7 @@ function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
   let restored = false
   if (input.kind === 'project') {
     validateProjectPath(input.path)
-    // Claim the PM root before building, so a refusal leaves nothing behind.
+
     if (!claimProject(input.path)) {
       const holder = claimHolder(input.path) ?? undefined
       return { ok: false, reason: 'claimed', unavailable: [input.path], holder }
@@ -252,7 +214,7 @@ function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
     if (!built.workspace) releaseUnlessLive(input.path)
   } else {
     if (!workspacesEnabled()) return { ok: false, reason: 'unavailable', unavailable: [] }
-    // Contested folders come back `available: false` and the workspace still opens.
+
     built = loadWorkspaceFile(input.path, claimProject)
   }
   const workspace = built.workspace
@@ -265,36 +227,31 @@ function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
   })
   openSpace(entry.id, input.kind, workspace)
   const pm = workspace.folders.find((f) => f.id === workspace.pmRootId)
-  // Prune folders that went missing or contested since the snapshot, and keep
-  // an opened workspace file across a reboot too (WS19-16).
+
   if (restored || (input.kind === 'workspace' && pm?.available)) persistCurrentWorkspace(workspace)
-  // Drop bindings whose worktree no longer exists in the opened project.
+
   if (input.kind === 'project') void pruneStaleBindings(input.path)
   syncWatchers()
   broadcastLiveSpaces()
   return { ok: true, spaceId: entry.id, unavailable: built.unavailable }
 }
 
-/** Make a live space the visible one. Nothing else of any space changes (H2). */
 export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
   return recordLifecycle('space:show', id, spaceRoot(id), showSpaceUnlogged(id))
 }
 
 function showSpaceUnlogged(id: SpaceId): SpaceLifecycleResult {
   if (!showSpace(id)) return { ok: false, reason: 'unknown' }
-  // The registry is rescoped first, so a released space reattaches against its
-  // own project's lsp.json.
+
   if (lspSpaceId !== id) pointLspAtVisible()
   languageServerManager.setVisibleSpace(id)
-  // Its roots' git poll paused while it was hidden (WS48-5).
+
   fileWatcher?.catchUpGitPoll()
   broadcastLiveSpaces()
   return { ok: true }
 }
 
-/** Leave the visible space for the Hub. Tears nothing down and keeps every claim (H2, H28). */
 export function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
-  // No id hides the visible space, so name it before it stops being visible.
   const hidden = id ?? getVisibleSpaceId()
   const root = spaceRoot(hidden)
   if (id !== undefined && !isSpaceLive(id)) {
@@ -302,35 +259,31 @@ export function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
   }
   hideSpace(id)
   recordLifecycle('space:hide', hidden, root, { ok: true })
-  // Starts the hidden space's grace period. A Hub peek shorter than it keeps tsserver.
+
   languageServerManager.setVisibleSpace(getVisibleSpaceId())
   broadcastLiveSpaces()
   return { ok: true }
 }
 
-/**
- * End a live space (H24): release its claims (H28), end its chats' agent
- * sessions and their delegates, close its chat DBs, and stop its dev servers
- * and the language servers only it used. Its watchers stop with the resync.
- * The renderer kills its terminals and drops its state (WS35-15).
- */
 async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   const released = closeSpace(id, releaseProject)
   if (!released) return { ok: false, reason: 'unknown' }
-  // A chat whose db no live space owns any more was this space's (a chat in a
-  // folder another live space shares keeps its db, so it keeps running). Before
-  // the dbs close, though the router drops a late write either way.
+
   agentSessionService.stopWhere((conv) => chatDbRouter.projectFor(conv) === null)
   languageServerManager.closeSpace(id)
   widgetBackendManager.stopForSpace(id).catch((err) => {
-    console.warn('[space:close] could not stop widget backends', { spaceId: id }, err)
+    recordSpace('warn', 'space:close', 'could not stop widget backends', id, {
+      error: serializeError(err)
+    })
   })
-  // A conversation pinned to any of its roots may have opened that chat.db.
+
   for (const root of released) closeChatDatabase(root)
   await getPreviewSessionManager()
     .stopDevServersOutside(getLiveRoots())
     .catch((err) => {
-      console.warn('[space:close] could not stop dev servers', { spaceId: id }, err)
+      recordSpace('warn', 'space:close', 'could not stop dev servers', id, {
+        error: serializeError(err)
+      })
     })
   syncWatchers()
   if (lspSpaceId === id) pointLspAtVisible()
@@ -338,12 +291,6 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   return { ok: true }
 }
 
-/**
- * Suspend or Close a space (H24). Both end it the same way in main. Suspend
- * then parks its registry entry, which keeps its tile in the strip, and Close
- * clears that, which drops it to Inactive. Closing a parked space that is no
- * longer live just clears it.
- */
 export async function endSpaceInMain(id: SpaceId, suspend: boolean): Promise<SpaceLifecycleResult> {
   const tag = suspend ? 'space:suspend' : 'space:close'
   const root = spaceRoot(id)
@@ -370,14 +317,10 @@ interface RestoreTarget {
   kind: SpaceKind
   path: string
   name: string
-  /** The saved registry id; absent for the legacy `activeProject` target. */
+
   id?: SpaceId
 }
 
-/**
- * The spaces to bring back and the index of the visible one (-1 for none): the
- * saved live set, or, before any build saved one, the legacy `activeProject`.
- */
 function restoreTargets(
   saved: PersistedLiveSpaces | null,
   activeProject: string | null
@@ -394,7 +337,6 @@ function restoreTargets(
   const targets: RestoreTarget[] = []
   let visible = -1
   for (const id of saved.ids) {
-    // A space removed from the registry, or one not on this machine, has no folder to reopen.
     const entry = getSpaceEntry(id)
     const at = entry ? localPath(entry) : null
     if (!entry || !at) continue
@@ -404,14 +346,6 @@ function restoreTargets(
   return { targets, visible }
 }
 
-/**
- * Bring back the spaces that were live at the last quit (H26), each with its
- * context, watchers, chat DB routing and claim, and show the one that was
- * visible. Language servers start for that one only; the renderer mounts its
- * grid alone, and the others mount on first visit. A space that can't come
- * back drops to Inactive and is kept for the renderer's one notice. With
- * `reopen` off nothing comes back, and the empty live set is saved.
- */
 export function restoreLiveSpacesInMain(reopen: boolean): void {
   const { saved, activeProject } = savedLiveSpaces()
   const { targets, visible } = reopen
@@ -441,7 +375,16 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
         const restored = { name: target.name, visible: i === visible }
         recordSpace('info', 'space:restore', 'restored', opened.spaceId, restored, target.path)
       } catch (err) {
-        console.error('[spaces] reopening a space at launch failed:', target.path, err)
+        recordSpace(
+          'error',
+          'space:restore',
+          'reopening a space at launch failed',
+          target.id,
+          {
+            error: serializeError(err)
+          },
+          target.path
+        )
         fail('unavailable', undefined, errorMessage(err))
       }
     })

@@ -1,5 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+
+const diag = vi.hoisted(() => ({
+  events: [] as Array<{
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+    level?: string
+  }>
+}))
+vi.mock('@renderer/diagnostics/install', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@renderer/diagnostics/install')>()
+  return {
+    ...actual,
+    diagEvent: (tag: string, msg: string, data?: Record<string, unknown>, level?: string) => {
+      diag.events.push({ tag, msg, data, level })
+    }
+  }
+})
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'
@@ -352,7 +370,6 @@ describe('layout — one open chat (WS24-3)', () => {
     await nextTick()
     expect(ids(api)).toEqual([chatPanelId('conv-a'), chatPanelId('conv-c'), 'explorer'])
 
-    // The live turn ends → its panel closes too.
     chat.ensureConvState('conv-c').streamingTurnTerminalId = null
     await nextTick()
     await nextTick()
@@ -370,8 +387,7 @@ describe('layout — one open chat (WS24-3)', () => {
       fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' })
     ])
     dockviewApi.value = api
-    // The zone was pinned before the prose tab joined it. Unpinned, the search
-    // would prefer conv-b's chat-only group (the flipped-layout repair).
+
     pinChatZone(api, zone.id)
 
     settings._data['chat.allowMultipleChats'] = false
@@ -457,6 +473,7 @@ describe('layout — restore fallback & generation guard', () => {
 
   it('builds default preset and logs error when api.fromJSON throws', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    diag.events.length = 0
     const { api } = fakeApi([])
     dockviewApi.value = api
     layout.savedState = {} as unknown as SerializedDockview
@@ -466,9 +483,12 @@ describe('layout — restore fallback & generation guard', () => {
 
     await layout.restoreLiveLayout()
 
-    expect(errorSpy).toHaveBeenCalledWith(
-      '[layout] snapshot restore failed, seeding default layout',
-      expect.any(Error)
+    expect(diag.events).toContainEqual(
+      expect.objectContaining({
+        tag: 'layout',
+        msg: 'snapshot restore failed; seeding the default layout',
+        level: 'error'
+      })
     )
     expect(api.panels.length).toBeGreaterThan(0)
     errorSpy.mockRestore()
@@ -481,8 +501,7 @@ describe('layout — restore fallback & generation guard', () => {
       summary('conv-b')
     ])
     await chat.loadConversations()
-    // Neither group holds only chat and the right group's chat is listed
-    // first, so a search would pick g-right.
+
     const right = fakeGroup('g-right')
     const center = fakeGroup('g-center')
     const { api } = fakeApi([
@@ -514,24 +533,19 @@ describe('layout — restore fallback & generation guard', () => {
     const api1 = fakeApi([])
     dockviewApi.value = api1.api
 
-    // Start first restore — seeds layout, enters finishRestore -> repairChatPanels -> awaits loadConversations
     const restorePromise1 = layout.restoreLiveLayout()
 
     const addedCount = api1.added.length
     const removedCount = api1.removed.length
 
-    // Simulate second mount / burst while the first is awaiting:
-    // Switch to api2 and start second restore (increments generation)
     const api2 = fakeApi([])
     dockviewApi.value = api2.api
     const restorePromise2 = layout.restoreLiveLayout()
 
-    // Resolve deferred loadConversations promise
     resolveSummaries([summary('conv-1', 'One')])
 
     await Promise.all([restorePromise1, restorePromise2])
 
-    // Assert that api1 received no further mutations after the second restore superseded it
     expect(api1.added.length).toBe(addedCount)
     expect(api1.removed.length).toBe(removedCount)
   })
@@ -566,7 +580,7 @@ describe('layout — chat zone tab strip and conversation sync', () => {
 
   it('lockChatZone keeps the strip when another tab shares the zone', () => {
     const zone = fakeGroup('g-zone')
-    // Hidden while the chat was alone; a prose tab then joined the group.
+
     zone.header.hidden = true
     fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
     fakePanel('prose', undefined, zone)
@@ -803,7 +817,6 @@ describe('layout — pinned chat zone', () => {
     chat.setCurrentConversation('conv-closed')
     await lifecycle.emitClose('space:/projects/a')
 
-    // Incoming project has its own conversation; stale dock still holds closed panel
     openSpace('/projects/b')
     ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockImplementation(
       async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-new')])

@@ -1,29 +1,6 @@
-// delegate/shellGate.ts — the one place a delegate's shell command is decided,
-// whatever brand asked.
-//
-// Every brand's pre-execution check reduces to a `ShellGateRequest` (the
-// command, plus the directory it would run in) and gets a
-// `DelegateCommandDecision` back from `gateShellCommand`. What differs is only
-// the transport, declared per brand as `adapter.shellGate` (see
-// `ShellGateRecipe` in `shared/adapters/types.ts`):
-//
-// - `in-process` brands call `gateShellCommand` directly — `makeRunTool` for
-//   the HTTP-agentic runner, `agyPermissionVerdict` for Antigravity.
-// - hook brands (Claude, Codex, Cursor) run `shellHookScriptSource()` as their
-//   pre-shell hook. The script forwards the hook's stdin to the gate route on
-//   the Kleron MCP server, where `SHELL_HOOK_CODECS[wire]` parses it, this
-//   module decides, and the codec formats the answer in that CLI's dialect.
-//
-// A Familiar run reuses the same transport with wider matchers (spec-familiar
-// §14.1): its hooks cover every tool, `TOOL_HOOK_CODECS` map each payload
-// into a `ToolGateCall`, and the run's `ToolGate` decides. agy (`agy acp`)
-// has only this tool-scope wire: its delegate shell stays in-process.
-//
-// Deciding in main (not in the hook process) keeps one allowlist read, one
-// `[delegate-policy]` log line per decision, and one set of tests.
-//
-// Electron-free, like `./commandPolicy`, so it stays unit-testable.
-
+// Delegate shell/tool gate decisions and the hook script source brands run.
+import { serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import type { AgentBrand, GateHookWire, ShellGateWire } from '../../../shared/adapters/types'
 import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
@@ -38,68 +15,48 @@ import {
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import type { DelegateBrand } from './delegateId'
 
-/** The adapter a delegate brand runs on (`codex` → `openai`), or undefined if none. */
 export function adapterBrandOf(brand: DelegateBrand): AgentBrand | undefined {
-  // Gemini delegates use the Antigravity adapter's in-process gate, but the
-  // brand stays out of DELEGATE_BRAND_OF_AGENT: they never run as that chat agent.
   if (brand === 'antigravity') return 'antigravity'
   return (Object.keys(DELEGATE_BRAND_OF_AGENT) as AgentBrand[]).find(
     (agent) => DELEGATE_BRAND_OF_AGENT[agent] === brand
   )
 }
 
-/** What every brand's pre-execution check reduces to. */
 export interface ShellGateRequest {
   command: string
-  /** Directory the command would run in, when the brand reports one. */
+
   cwd?: string
 }
 
-/** The run a gate decision is made for. */
 export interface ShellGateContext {
   brand: DelegateBrand
-  /** Project root the delegate is confined to. */
+
   root: string
   allowlist: readonly string[]
 }
 
-/**
- * Decide one shell command for a delegate: a working directory outside the
- * project root is refused first, then the command itself goes through
- * `enforceDelegateCommand`. Both paths log a `[delegate-policy]` line tagged
- * with the brand.
- */
 export function gateShellCommand(
   req: ShellGateRequest,
   ctx: ShellGateContext
 ): DelegateCommandDecision {
-  // Real paths: a symlinked directory inside the root must not carry the
-  // shell out of it.
   if (req.cwd && !isRealPathWithinRoot(ctx.root, req.cwd)) {
     const reason = `Refused: working directory ${JSON.stringify(req.cwd)} is outside the project root.`
-    // Not a command decision, so it bypasses `enforceDelegateCommand` — but the
-    // review tooling greps `[delegate-policy]` lines, so match that shape.
+
     logPolicyDecision(ctx.brand, 'refuse', req.command, reason)
     return { allow: false, reason }
   }
   return enforceDelegateCommand(req.command, { brand: ctx.brand }, ctx.allowlist)
 }
 
-/** Hook wires — every `ShellGateWire` except `in-process`. */
 export type ShellHookWire = Exclude<ShellGateWire, 'in-process'>
 
-/**
- * What a hook payload turned out to be: a shell command to decide, a call the
- * gate has no opinion on (a non-shell tool), or unreadable (fails closed).
- */
 export type ShellHookInput = { kind: 'shell'; request: ShellGateRequest } | { kind: 'pass' } | null
 
-/** Translates one CLI's hook dialect to and from the gate's request/decision. */
 export interface ShellHookCodec {
   parse(payload: unknown): ShellHookInput
-  /** Hook stdout for a decision; `''` means "no opinion, carry on". */
+
   format(decision: DelegateCommandDecision): string
-  /** Hook stdout for an event the gate has no opinion on. */
+
   pass: string
 }
 
@@ -111,14 +68,6 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-/**
- * Claude's `PreToolUse` wire, which Codex also speaks. Shell calls arrive as
- * `tool_name: "Bash"` (or Claude's Windows `"PowerShell"` tool) with
- * `tool_input.command`; anything else passes (Codex's `apply_patch` also
- * carries a `tool_input.command`, so the name is what counts). An allow is
- * silence, not `permissionDecision: "allow"` — an explicit allow would skip the
- * CLI's own permission checks, including the user's deny rules.
- */
 const SHELL_TOOL_NAMES = new Set(['Bash', 'PowerShell'])
 
 const PRETOOLUSE_CODEC: ShellHookCodec = {
@@ -141,10 +90,6 @@ const PRETOOLUSE_CODEC: ShellHookCodec = {
   pass: ''
 }
 
-/**
- * Cursor's `beforeShellExecution` wire. Only shell commands reach it. `cwd`
- * arrives empty in `-p` mode, so the first workspace root stands in.
- */
 const BEFORE_SHELL_CODEC: ShellHookCodec = {
   parse(payload) {
     const command = nonEmptyString(field(payload, 'command'))
@@ -170,10 +115,6 @@ export const SHELL_HOOK_CODECS: Readonly<Record<ShellHookWire, ShellHookCodec>> 
   'before-shell-hook': BEFORE_SHELL_CODEC
 }
 
-/**
- * Answer one hook payload: parse it in the wire's dialect, decide, and format
- * the hook's stdout. An unreadable shell payload is refused, not passed.
- */
 export function answerShellHook(
   wire: ShellHookWire,
   payload: unknown,
@@ -184,20 +125,19 @@ export function answerShellHook(
   if (input?.kind === 'pass') return codec.pass
   if (!input) {
     const reason = 'Refused: the command could not be read from the hook payload.'
-    console.warn(`[delegate-policy] refuse brand=${ctx.brand} (unreadable) — ${reason}`)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'gate:shell-refused',
+      msg: 'refused an unreadable shell hook payload',
+      data: { brand: ctx.brand }
+    })
     return codec.format({ allow: false, reason })
   }
   return codec.format(gateShellCommand(input.request, ctx))
 }
 
-/**
- * What a tool-scope hook payload turned out to be: a call to decide, one that
- * another hook of the same CLI decides (Cursor's `preToolUse` leaves MCP calls
- * to `beforeMCPExecution`, which names the server), or unreadable.
- */
 export type ToolHookInput = { kind: 'tool'; call: ToolGateCall } | { kind: 'pass' } | null
 
-/** Translates one CLI's hook dialect to and from a {@link ToolGate}. */
 export interface ToolHookCodec {
   parse(payload: unknown): ToolHookInput
   format(verdict: ToolGateVerdict): string
@@ -207,7 +147,6 @@ export interface ToolHookCodec {
 const verdictDecision = (v: ToolGateVerdict): DelegateCommandDecision =>
   v.allow ? { allow: true } : { allow: false, reason: v.reason }
 
-/** The first workspace root: Cursor's `cwd` arrives empty in `-p` mode. */
 function cursorCwd(payload: unknown, input?: unknown): string | undefined {
   const roots = field(payload, 'workspace_roots')
   return (
@@ -221,36 +160,14 @@ const MCP_TOOL_NAME = /^mcp__.+?__(.+)$/
 
 const CURSOR_FORMAT = (v: ToolGateVerdict): string => BEFORE_SHELL_CODEC.format(verdictDecision(v))
 
-/** agy's `PreToolUse` answers. Every other output, `{}` included, denies the call. */
 export type AgyHookDecision = 'allow' | 'deny' | 'ask' | 'force_ask'
 
-/**
- * agy hook stdout for one decision. `ask` is the only "no opinion": agy reads
- * `{}` (no decision) as a deny, so a pass-through hook must say `ask`.
- */
 export function agyHookAnswer(decision: AgyHookDecision, reason?: string): string {
   return JSON.stringify(reason ? { decision, reason } : { decision })
 }
 
-/** "No opinion": defer to agy's own policy for the session's mode. */
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
-/**
- * agy's `PreToolUse` wire (WS40-8). Stdin is camelCase: `toolCall {id, name,
- * args}`, `cwd`, and `conversationId`, which is the ACP `sessionId`. Args are
- * capitalised (`write_file {Path, Content}`, `edit_file {Path, Target,
- * Replacement}`, `run_command {CommandLine}`), and MCP tools are named
- * `mcp_<server>_<tool>`. A gate allow answers `ask`, not `allow`, for the same
- * reason Claude's is silence: an explicit allow would skip agy's own checks,
- * including the user's deny rules. A deny's reason reaches the model, and the
- * turn carries on.
- *
- * Calls reach the gate under the names agy's ACP permission requests get
- * (`acpGateCalls`): `fs_write {path}`, `read {path}`, `shell {command}` and
- * the MCP tool's own name (WS40-10). So the gate's policy reads them like any
- * brand's, and a request agy raises after the hook said `ask` (same call id)
- * gets the hook's verdict back from the ledger instead of a second decision.
- */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
     const toolCall = field(payload, 'toolCall')
@@ -271,13 +188,10 @@ const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   pass: AGY_HOOK_PASS
 }
 
-/** agy's file-writing tools: `write_file` creates a file, `edit_file` changes one. */
 const AGY_WRITE_TOOLS = new Set(['write_file', 'edit_file'])
 
-/** agy's file-reading tools. */
 const AGY_READ_TOOLS = new Set(['read_file', 'view_file'])
 
-/** agy's capitalised argument names → the ones every gate policy reads. */
 const AGY_ARG_KEYS: Record<string, string> = {
   Path: 'path',
   AbsolutePath: 'path',
@@ -286,7 +200,6 @@ const AGY_ARG_KEYS: Record<string, string> = {
   Cwd: 'cwd'
 }
 
-/** One agy tool call as the gate sees it (see {@link AGY_PRETOOLUSE_CODEC}). */
 function agyGateCall(
   tool: string,
   args: unknown,
@@ -305,7 +218,6 @@ function agyGateCall(
   const input: Record<string, unknown> = {}
   if (args && typeof args === 'object') {
     for (const [key, value] of Object.entries(args)) {
-      // agy's own one-line summary of the call: not part of what it does.
       if (key !== 'toolSummary') input[AGY_ARG_KEYS[key] ?? key] = value
     }
   }
@@ -319,26 +231,12 @@ function agyGateCall(
   return { tool, input, cwd }
 }
 
-/**
- * The Antigravity chat's hook answer (WS40-11). agy's `default` mode asks
- * before a write only in a trusted folder, so there the hook forces exactly
- * one `session/request_permission` per write, with its diff, trusted or not.
- * Everything else, and every call in another mode, defers to agy (`ask`):
- * `accept-edits` ignores `force_ask` on writes anyway, and `plan` already
- * asks. An unknown mode counts as `default`, the one a session opens in.
- */
 export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
   if (mode && mode !== 'default') return AGY_HOOK_PASS
   const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
   return tool && AGY_WRITE_TOOLS.has(tool) ? agyHookAnswer('force_ask') : AGY_HOOK_PASS
 }
 
-/**
- * Tool-scope codecs. Claude and Codex share the PreToolUse wire: every tool
- * arrives with `tool_name`, `tool_input` and `tool_use_id`, and Claude's MCP
- * calls also name their server in `mcp_server.name`. Cursor splits the same
- * information across three hooks that share one `tool_use_id`.
- */
 export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
   'pretooluse-hook': {
     parse(payload) {
@@ -401,14 +299,19 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
       const tool = nonEmptyString(field(payload, 'tool_name'))
       const server = nonEmptyString(field(payload, 'mcp_server_name'))
       if (!tool || !server) return null
-      // `tool_input` arrives as a JSON string; an unparseable one is unreadable.
+
       const raw = field(payload, 'tool_input')
       let input: unknown = raw ?? {}
       if (typeof raw === 'string') {
         try {
           input = raw ? JSON.parse(raw) : {}
-        } catch {
-          // surfaced: null makes the gate refuse the call as an unreadable payload
+        } catch (err) {
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'gate:shell-refused',
+            msg: 'tool_input JSON parse failed in shell gate',
+            data: { error: serializeError(err) }
+          })
           return null
         }
       }
@@ -417,7 +320,7 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
         call: {
           tool,
           input,
-          // Kleron's bridge arrives through its plugin, under the plugin's id.
+
           mcp: { server: server === CURSOR_KLERON_MCP_SERVER ? 'kleron' : server, tool },
           cwd: cursorCwd(payload),
           toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
@@ -430,16 +333,17 @@ export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
   'agy-pretooluse-hook': AGY_PRETOOLUSE_CODEC
 }
 
-/**
- * Answer one tool-scope hook payload for a gated run. An unreadable payload
- * and a gate that throws are both refusals, never an allow.
- */
 export function answerToolHook(wire: GateHookWire, payload: unknown, gate: ToolGate): string {
   const codec = TOOL_HOOK_CODECS[wire]
   const input = codec.parse(payload)
   if (input?.kind === 'pass') return codec.pass
   if (!input) {
-    console.warn(`[tool-gate] refuse wire=${wire} (unreadable payload)`)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'gate:tool-refused',
+      msg: 'refused an unreadable tool hook payload',
+      data: { wire }
+    })
     return codec.format({
       allow: false,
       reason: 'Refused: the tool call could not be read from the hook payload.'
@@ -449,42 +353,29 @@ export function answerToolHook(wire: GateHookWire, payload: unknown, gate: ToolG
     return codec.format(gate.decide(input.call))
   } catch (err) {
     const reason = `Refused: Kleron's policy gate failed (${err instanceof Error ? err.message : String(err)}).`
-    console.warn(`[tool-gate] refuse wire=${wire} tool=${input.call.tool} — ${reason}`)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'gate:tool-refused',
+      msg: 'policy gate failed; the tool call is refused',
+      data: { wire, tool: input.call.tool, error: serializeError(err) }
+    })
     return codec.format({ allow: false, reason })
   }
 }
 
-/** Env var the hook script reads its gate URL from (set on the CLI's spawn). */
 export const SHELL_GATE_URL_ENV = 'KLERON_SHELL_GATE_URL'
 
 const GATE_UNREACHABLE =
   "Refused: Kleron's policy gate could not be reached, so this call cannot be approved."
 
-/**
- * What the hook script prints when it cannot reach the gate. Also the expected
- * preflight output: run with no gate URL, a working hook prints exactly this.
- */
 export function shellHookRefusal(wire: GateHookWire): string {
   return TOOL_HOOK_CODECS[wire].format({ allow: false, reason: GATE_UNREACHABLE })
 }
 
-/** Header the hook script names its wire in, so one gate route serves every hook of a spawn. */
 export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
 
-/** Wall-clock deadline of the relay, well under every CLI's hook timeout. */
 const RELAY_DEADLINE_MS = 10_000
 
-/**
- * Source of the hook script every hook brand runs (CommonJS, executed by
- * Electron's own binary under `ELECTRON_RUN_AS_NODE`, so it needs no Node on
- * PATH). It relays stdin to the gate and prints the reply. It never decides
- * itself: any failure prints the wire's refusal, so the gate fails closed even
- * though every CLI treats a crashed or silent hook as an allow. That covers no
- * URL, a network error, a non-200, a reply past the 10 s deadline and any
- * uncaught error in the script itself. The wire comes in as argv[2]. The one
- * exception is a workspace wire (agy) run without the URL variable set at all,
- * which answers "no opinion": that is the user's own CLI, not a Kleron spawn.
- */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
     'pretooluse-hook',
@@ -508,13 +399,11 @@ function finish(body) {
   try {
     process.stdout.write(body, () => process.exit(0))
   } catch (e) {
-    // stdout already closed: nothing more can be written, so just exit
+    
     process.exit(0)
   }
 }
-// A workspace hook (agy's .agents/hooks.json) also fires for the user's own
-// sessions if one outlives its run. Without the gate URL variable at all,
-// this is not a Kleron spawn: answer "no opinion". An empty one still refuses.
+
 if (UNGUARDED[wire] && process.env.${SHELL_GATE_URL_ENV} === undefined) finish(UNGUARDED[wire])
 process.on('uncaughtException', () => finish(refusal))
 process.on('unhandledRejection', () => finish(refusal))
@@ -539,30 +428,16 @@ try {
     req.end(Buffer.concat(chunks))
   })
 } catch (e) {
-  // any relay setup failure answers with the refusal: the gate fails closed
+  
   finish(refusal)
 }
 `
 }
 
-/** Quote one argument for the hook command line (run by sh or cmd.exe). */
 function quoteArg(arg: string): string {
   return `"${arg.replace(/"/g, '\\"')}"`
 }
 
-/**
- * The command line a CLI runs as its pre-shell hook.
- *
- * On POSIX the line sets `ELECTRON_RUN_AS_NODE` itself, via `/usr/bin/env`,
- * instead of relying on the CLI to inherit it. Cursor's agent shell drops
- * that variable before every command — its zsh/bash state dump runs
- * `builtin unset ELECTRON_RUN_AS_NODE` — and then runs this line. Without
- * the variable, `process.execPath` is the packaged app binary: on macOS that
- * opens a new Kleron window per shell attempt, and the process stays alive
- * after the window closes. `/usr/bin/env` applies the variable to the exec
- * even when the parent shell has unset it, and a heredoc on this command
- * (how Cursor delivers the hook payload) is still the script's stdin.
- */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
   if (isWindows()) return invocation

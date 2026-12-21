@@ -1,3 +1,4 @@
+// Secrets IPC — status/set/clear for encrypted secret settings, waiting for boot decrypt.
 import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
 import { getSecretsService, notifySecretChanged, secretsReady } from '../services/secretsHost'
@@ -8,10 +9,9 @@ import { PROVIDER_SIGN_IN } from '../../shared/providerUsage'
 import type { AgentBrand } from '../../shared/adapters/types'
 import type { SecretSettingKey, SecretsStatus } from '../../shared/settings/secrets'
 import { handleIpc } from './typedIpc'
+import { recordIpcRefusal } from './ipcFailure'
 
 function pushStatus(key: SecretSettingKey): void {
-  // A new key deserves a fresh chance: don't leave its decision transport
-  // skipped by a breaker the old (bad) key tripped.
   getDecisionService().resetBreakers()
   const status: SecretsStatus = getSecretsService().status()
   broadcast('secrets:changed', status)
@@ -19,21 +19,18 @@ function pushStatus(key: SecretSettingKey): void {
   notifySecretChanged(key)
 }
 
-/**
- * The cached usage snapshot still holds the old key's verdict (often "No API
- * key set" → signed out), and Accounts reads it until something refetches.
- */
 function refetchAccount(key: SecretSettingKey): void {
   for (const [brand, signIn] of Object.entries(PROVIDER_SIGN_IN)) {
     if (signIn?.kind !== 'api-key' || signIn.secret !== key) continue
     void getProviderUsageService()
       .refetch(brand as AgentBrand)
-      .catch((err: unknown) => console.warn(`[secrets] ${brand} usage refetch failed:`, err))
+      .catch((err: unknown) =>
+        recordIpcRefusal('secrets', 'secrets:refetchAccount', err, { brand })
+      )
   }
 }
 
 export function registerSecretsHandlers(): void {
-  // Each waits for the boot decrypt: before it, encryption reads as unavailable.
   handleIpc('secrets:status', async () => {
     await secretsReady()
     return getSecretsService().status()
