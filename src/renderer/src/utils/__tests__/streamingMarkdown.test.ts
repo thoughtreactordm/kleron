@@ -100,6 +100,52 @@ describe('splitStreamingMarkdown', () => {
     ])
   })
 
+  it('holds an open <details> block (including inner code fences) as one chunk until </details>', () => {
+    const partial = [
+      'Diagnostics',
+      '',
+      '<details> <summary>Relevant log excerpts (scrubbed)</summary>',
+      '',
+      '```json',
+      '{"ok": false}',
+      '```',
+      ''
+    ].join('\n')
+
+    const during = splitStreamingMarkdown(partial, true)
+    expect(during.map((b) => [b.kind, b.closed])).toEqual([
+      ['prose', true],
+      ['details', false]
+    ])
+    expect(during[1].pending).toMatchObject({
+      kind: 'details',
+      label: 'Formatting Relevant log excerpts (scrubbed)…'
+    })
+
+    const finished = splitStreamingMarkdown(`${partial}</details>\nAfter`, true)
+    expect(finished.map((b) => [b.kind, b.closed])).toEqual([
+      ['prose', true],
+      ['details', true],
+      ['prose', false]
+    ])
+  })
+
+  it('ignores </details> inside a fenced code block within <details>', () => {
+    const partial = [
+      '<details>',
+      '<summary>Example</summary>',
+      '',
+      '```html',
+      '<details></details>',
+      '```',
+      ''
+    ].join('\n')
+
+    const during = splitStreamingMarkdown(partial, true)
+    expect(during).toHaveLength(1)
+    expect(during[0]).toMatchObject({ kind: 'details', closed: false })
+  })
+
   it('produces identical MarkdownIt output when all blocks are closed', () => {
     const md = new MarkdownIt({ html: false, linkify: true })
     const doc = [

@@ -335,4 +335,58 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 .wiki-prose .wiki-callout--note {
   border-left-color: var(--ui-success);
 }
+
+/* ── Safe HTML inline & disclosure elements ─────────────────────────────── */
+.wiki-prose details {
+  margin: 0.9rem 0;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--ui-border-muted, var(--ui-border));
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-elevated);
+}
+.wiki-prose details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  list-style: revert;
+}
+.wiki-prose details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.wiki-prose details > :last-child {
+  margin-bottom: 0;
+}
+.wiki-prose kbd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85em;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--ui-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+.wiki-prose mark {
+  background: var(--ui-primary);
+  color: var(--ui-bg);
+  padding: 0 0.2em;
+  border-radius: 2px;
+}
+.wiki-prose sub,
+.wiki-prose sup {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.wiki-prose sup {
+  top: -0.5em;
+}
+.wiki-prose sub {
+  bottom: -0.25em;
+}
+.wiki-prose abbr {
+  text-decoration: underline dotted;
+  cursor: help;
+}
 </style>

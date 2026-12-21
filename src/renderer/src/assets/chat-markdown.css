@@ -492,6 +492,10 @@
   margin-bottom: 0.5em;
 }
 
+.chat-markdown details > :last-child {
+  margin-bottom: 0;
+}
+
 /* ─── Footnotes (marked-footnote extension, when enabled) ────────────────── */
 .chat-markdown sup.footnote-ref a,
 .chat-markdown a.footnote-ref {

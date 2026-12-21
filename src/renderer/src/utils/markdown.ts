@@ -4,6 +4,7 @@ import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
 import { wikilinkPlugin, type WikilinkEnv, type WikilinkResolver } from './markdownWikilink'
 import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
+import { safeHtmlPlugin } from './markdownSafeHtml'
 import { getHighlighter, currentTheme, grammarEpoch, highlightLanguageNow } from './shiki'
 
 function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): MarkdownIt {
@@ -14,6 +15,7 @@ function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): Markdow
     breaks
   })
     .use(taskLists, { enabled: false, label: false })
+    .use(safeHtmlPlugin)
     .use(fileRefPlugin, fileRefs)
 }
 
@@ -60,6 +62,7 @@ const wikiMd = new MarkdownIt({
   breaks: false
 })
   .use(taskLists, { enabled: false, label: false })
+  .use(safeHtmlPlugin)
   .use(wikilinkPlugin)
 
 /** Every instance `syncMarkdownTheme` re-highlights: the one theme-sync path. */
