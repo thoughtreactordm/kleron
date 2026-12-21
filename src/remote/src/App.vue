@@ -75,6 +75,7 @@
 import { onMounted, ref, shallowRef } from 'vue'
 import { bootRemoteBridge } from './boot'
 import { followDesktopTheme } from './shim/theme'
+import { initStdoutParser } from '@renderer/utils/stdoutParser'
 import { browserCredentialStore } from './shim/credentials'
 import { RemoteUnpaired } from './shim/events'
 import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
@@ -126,6 +127,13 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
     if (booted.space && credentials.space !== booted.space) {
       await store.write({ ...credentials, space: booted.space })
     }
+    // Ingest the desktop's stream events. The renderer's own router is what
+    // turns a `parser:event` into a streaming bubble, a permission prompt, a
+    // tool card and a turn end; without it the phone could send a message and
+    // watch nothing come back (found while building R1-10 — the desktop calls
+    // this from `useAppBootstrap`, which the client does not run). No teardown:
+    // every way out of here reloads the page, as `signOut` explains.
+    initStdoutParser()
     // Wear what the desktop is wearing. Failing to read the theme is not worth
     // blocking the shell over — the client's own dark default is a readable
     // Kleron theme, so a phone that can't read it looks plain, not broken.

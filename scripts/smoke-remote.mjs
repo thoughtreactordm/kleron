@@ -587,6 +587,44 @@ try {
     )
   }
 
+  // R1-10: a streamed reply is one row, written by main and by whichever
+  // renderer is watching, under the id the turn itself names. Only the phone's
+  // half is visible from here — that the bubble takes `reply-<terminal>-<ts>`
+  // and that its write says `replace`, over a real `/rpc` round trip. What main
+  // writes is pinned in `turnReplyWriter.test.ts`; no stub can stand in for it.
+  {
+    const before = MESSAGES.length
+    const turn = (type, extra = {}) => ({
+      type,
+      agentId: 'stream:c1',
+      timestamp: 4242,
+      message: '',
+      ...extra
+    })
+    pushFrame?.({
+      seq: 2,
+      channel: 'parser:event',
+      args: [
+        [
+          turn('turn:start', { agentLabel: 'Sonnet 4.6', model: 'claude-sonnet-4-6' }),
+          turn('agent:reasoning', { content: 'A reply from the desk.' }),
+          turn('turn:end')
+        ]
+      ]
+    })
+    await page.waitForFunction(() => true)
+    for (let i = 0; i < 40 && MESSAGES.length === before; i++) await page.waitForTimeout(100)
+    const reply = MESSAGES.at(-1)
+    check(
+      "the phone writes a streamed reply as the turn's own row",
+      MESSAGES.length > before &&
+        reply?.role === 'agent' &&
+        reply?.id === 'reply-stream:c1-4242' &&
+        reply?.onConflict === 'replace',
+      JSON.stringify({ id: reply?.id, role: reply?.role, onConflict: reply?.onConflict })
+    )
+  }
+
   // Familiars: the half of the feature the spec says justifies it (D10). A
   // Needs you has to render, and answering it has to reach `squad:act-ask`.
   await page.getByRole('button', { name: 'Back to chats' }).click()
