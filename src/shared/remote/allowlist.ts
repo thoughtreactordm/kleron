@@ -103,6 +103,15 @@ export const REMOTE_READ_INVOKE = [
  * - `settings:set` and friends — "change settings" is explicitly out (D10).
  * - `squad:take-over`, `squad:cancel-job` — these hand a job to the desktop UI
  *   or bin it; both want the desk.
+ * - `chat:recordCompaction` (0.30.0) — it is `compaction_count + 1`, not a
+ *   recount, and both renderers ingest the same `parser:event`: allowing it
+ *   would double the badge every time a phone watched a desktop's compaction.
+ *   The phone's ingest already degrades through `reportPersistFailure`.
+ * - `chat:compact`, `chat:distillToWiki` (0.30.0) — a manual compaction
+ *   rewrites a thread's context and a distill writes the wiki; both are desk
+ *   work, and `wiki:` writes are denied anyway.
+ * - `chat:updateCompactionCheckpoint` (0.30.0) — edits a checkpoint summary
+ *   the phone has no editor for.
  */
 export const REMOTE_CONTROL_INVOKE = [
   // Send to a chat, and start one.
@@ -208,6 +217,11 @@ export const REMOTE_DENIED_PREFIXES = [
   'lsp:',
   'formatter:',
   'theme:',
+  // 0.30.0's custom theme files: a save, a delete, an import/export through a
+  // file dialog, and one that opens CSS in the desktop's editor. `themes:list`
+  // is a read a phone could use to wear a custom theme (R1-11) — until that
+  // card lands the whole family stays denied, so the tripwire covers it.
+  'themes:',
   'storage:',
   'bugReport:',
   'kleronMcp:',
