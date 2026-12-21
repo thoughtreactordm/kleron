@@ -59,6 +59,49 @@ window.__kleronDiag.health()             // run the dock probe now
 | `hmr:invalidate`, `hmr:ws`, `vite:error` | renderer (dev) | module invalidation, dev-server socket drops, compile errors |
 | `dock:health` | renderer | DOM probe \~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
 | `chat-zone` | renderer | Chat Mode chat-zone role (the chat with the history sidebar). `sync:*` entries fire only when the role moves; the rest record the actions that can move it: `openConversationPanel`, `replaceChatZoneConversation`, `safety-net:re-add`, `group:add` / `group:remove`, `deleteConversation`, `sidebar:*`, `history:gained` / `history:lost`. Every entry carries Dockview's group order in `msg` and `data.groups`. See below. |
+| `<family>:refused` (`workspace:refused`, `lsp:refused`, `chat-db:refused`, `secrets:refused`, `fs:refused`) | main | An IPC handler refused internally without the `{ ok: false, error }` shape the central recorder captures (bare `{ ok: false }`, `reason`/`errors` shapes, handler-side drops). Recorded once per cause (folded 60 s) under the channel family's tag, with `data.channel` and ids only. Chat-db drops are writes lost to a dead space. |
+| `background-tasks` | renderer | Subagent-run persistence and hydration failures (`convId`, `taskId`, error in `data`). Persist is automatic (never user-initiated), so failures record only, with no toast. |
+| `chat:persist` | renderer | A chained chat write found its predecessor had failed (debug; the predecessor's own failure already recorded and toasted). |
+| `checks`, `checks:probe` | main | Check-run listener/save/report failures (`checks`, warn) and best-effort report probes that fell back (`checks:probe`, debug, folded). |
+| `clipboard` | renderer | Clipboard fallback chain: intermediate tier failures at debug, total failure at error, final read failure at warn. |
+| `delegate` | main | Delegate settings reads that failed and fell back to defaults (debug, folded). |
+| `familiar`, `squad`, `squad:chat-say` | main | Familiar/squad engine failures (connector decrypt, roster reads, ping/sync/chat-app failures), ids in `data`, repeats folded. |
+| `gate:hook-failed`, `gate:hook-script`, `gate:policy`, `gate:shell-refused`, `gate:tool-refused`, `gate:uncovered` | main | Policy-gate telemetry: hook execution failure (error, then the refusal still throws), unreadable hook script (debug), delegate command allow/refuse decisions (`gate:policy`; command text is not recorded, only `subjectChars`), shell/tool refusals, and finished tools with no gate decision. |
+| `git:probe`, `worktree:probe` | main | Best-effort git/worktree probes that failed and used their fallback (debug, folded per file + function). |
+| `kanban:mirror`, `kanban:recovery` | main | Board mirror/backup recovery: unparseable cards and recovery-path fallbacks fold into one summary per recovery (`kanban:recovery`, filenames capped); mirror counting/snapshot best-efforts at debug. |
+| `kickoff:card`, `kickoff:mcp-injection`, `kickoff:wiki` | renderer | Kickoff leftovers after the task started: MCP injection/bind failures (error, plus a toast) and wikilink expansion failures. |
+| `layout` | renderer | Layout restore/prune/refusal failures and warnings; ids and errors in `data`. |
+| `lsp:lifecycle`, `lsp:log`, `lsp:probe`, `lsp:protocol`, `lsp:restart`, `lsp:transport` | main | Language-server surface: malformed messages dropped (char count only, never the payload), restart failures, lifecycle/log lines at debug, and folded probe drops. |
+| `markdown:render` | renderer | Markdown render failures falling back to plaintext (warn, budgeted 10/min; site and error in `data`). |
+| `mcp:interaction`, `mcp:library`, `mcp:session`, `mcp:session-bind` | main | MCP surfaces: interaction settings fallbacks (debug), library listing/parse failures, scaffold session events (from `slog`), and session bridge bind failures. |
+| `preview:drop`, `preview:insights`, `preview:lifecycle`, `preview:stop-all` | main | Preview best-effort steps that failed (debug, folded, `data.context`), CDP domain enable failures, lifecycle failures (CDP detach/listener, renderer gone, load failures, session-cap enforcement), and stop-all on window close. |
+| `repo-switcher` | renderer | Repo switcher background refresh failures (bindings warn, folder git labels debug). |
+| `search:probe` | main | Search binary resolution and child-teardown best-efforts (debug, folded). |
+| `secrets:backend`, `secrets:decode-failed`, `secrets:encrypt-failed`, `secrets:init-failed`, `secrets:keyring`, `secrets:listener-failed`, `secrets:read-before-init`, `secrets:stale-read`, `secrets:store` | main | Secret-store lifecycle: backend selection (names only), keyring probe and availability changes, read-before-init, stale reads, store/clear, encrypt/decode failures, host init and listener failures. Key names only — never values. |
+| `settings:load`, `settings:migrate` | main | Settings file load failures, owner-only tightening failures (folded), schema migration and legacy electron-store migration steps (key names only, never values). |
+| `space:claim` | main | Cross-instance project claim registry: unreadable registry (warn), stale lock breaks (warn with age), lock release/break retries (debug, folded). |
+| `startup:quit` | main | Best-effort teardown on quit that failed (debug). |
+| `store:recover` | main | A JsonFileStore file that could not be read, was not a JSON object (moved aside), or had invalid keys dropped; `data.path`/`data.key`, folded per key. |
+| `stream:parse` | main | Stream-json parse/process failures (warn, folded; char counts and event types only, never payload slices) and debug parse chatter. |
+| `terminal:probe`, `terminal:spawn` | main | Terminal spawn lifecycle (info/error with ids in `data`) and best-effort resize/interrupt/kill probes (debug, folded). |
+| `trackers` | main | Tracker broadcast/fetch/search/connection and ticket-snapshot failures (warn; transient paths fold). |
+| `turn:journal` | main | Turn journal drops: events before the first `turn:start` and overflow evictions (debug, folded per agent). |
+| `process:child-process-gone` | main | App-level child process exits (GPU/utility/network) via `child-process-gone`: name, type, reason, exitCode, serviceName in `data`. |
+| `kanban:update`, `kanban:delete` | main | Card rename stale-file removal failure (warn) and card delete failures (error), with `taskId`/`file` in `data`. |
+| `http-agentic:tool-call-parse` | main | Provider could not parse a tool call; the loop retries once with a correction (`provider`/`model` in `data`). |
+| `artifact:read-failed` | main | Artifact version reads that threw in a store (debug, folded per artifact + ref; `id`/`ref` in `data`). |
+| `squad:artifact-stores`, `squad:library-tags`, `squad:library-stores`, `squad:library-read`, `squad:skip-read`, `squad:pairing-visibility` | main | Familiar library silent fallbacks now recorded: personal artifact store resolution, unparseable tags (debug), store listing, stale-row returns on read failure, skip-state reads in sweep/pump (job runs), and channel-visibility checks that fail open. |
+| `git:history-load` | renderer | History panel load failures (inline error surface unchanged; `scope` and error in `data`). |
+| `space:persist-failed` | main | Saving the live-spaces set for next launch failed (error). |
+| `lsp:forward-failed` | main | tsserver command forwards that failed (`command`, `serverId` in `data`). |
+| `chat:auto-title`, `chat:hydration`, `preview:config` | renderer | Auto-title model call failures (old title kept), stream-liveness check failures in hydration (treated as dead, warn), and preview config load failures that reset config. |
+| `delegate:manifest` | main | Wiki doc reads that failed while building a delegate manifest (debug; byte count understated). |
+| `usage`, `usage:probe` | main | Provider usage polling through the service logger (`usage`, info strings from the legacy logger seam) and fetcher probe fallbacks (debug, folded). |
+| `agyacpchat`, `kiroacpsession`, `museacpsession` (per-profile `logTag`) | main | ACP session lifecycle through the default session logger; failure-named events record at warn, the rest at info, with `conversationId` in `data`. |
+| `widget-backend`, `widgets`, `widgets:dev-log`, `widgets:dev-sdk` | main | Widget backend lifecycle, quota denials and companion failures; dev-server log/SDK best-efforts at debug. The in-widget SDK (`widgetSdk.ts`) still logs to the widget's own console by design. |
+| `window`, `window:probe` | main | Window load failures and best-effort teardown probes (debug, folded). |
+| `workspace:load`, `workspace:refused` | main | Workspace file load failures (missing file is silent; unreadable warns) and workspace IPC refusals. |
+| `worktree`, `worktree:automation`, `worktree:prune` | main | Card-worktree automations (merge-to-done, discard unbind, in-review release) and stale-binding prune failures; ids in `data`. |
 
 ### Reading startup timings
 

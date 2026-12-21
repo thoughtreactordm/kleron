@@ -1,3 +1,6 @@
+// WorktreeApplyResult,
+import { recordDiagnostic } from '../diagnostics/record'
+import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
@@ -13,27 +16,40 @@ import type {
 import { worktreeDirFor } from '../../shared/familiar/squad'
 import { sanitizeGitBranchName } from '../../shared/kanbanGit'
 
+const worktreeDrops = createRepeatCollapser(60_000)
+function worktreeDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = worktreeDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'worktree:probe',
+    msg: 'a best-effort probe failed; using the fallback',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
+
 export interface WorktreeInfo {
-  id: string // e.g. 'wt-1711234567890-a1b2c3'
-  branch: string // e.g. 'wt/1711234567890-a1b2c3'
-  path: string // absolute filesystem path
+  id: string
+  branch: string
+  path: string
   status: 'running' | 'done' | 'error'
   agentLabel: string
   terminalId: string
-  createdAt: string // ISO 8601
+  createdAt: string
 }
 
-/**
- * Ensure `.claude/worktrees/` is listed in the project's .gitignore.
- * Creates the file if it doesn't exist. Appends the entry if absent.
- */
 export async function ensureGitignore(projectPath: string): Promise<void> {
   const gitignorePath = path.join(projectPath, '.gitignore')
   let content = ''
   try {
     content = await readFile(gitignorePath, 'utf-8')
-  } catch {
-    // File doesn't exist — will be created by appendFile below
+  } catch (err) {
+    worktreeDrop('WorktreeService.ts:readFile', err)
   }
 
   const lines = content.split('\n')
@@ -46,17 +62,15 @@ export async function ensureGitignore(projectPath: string): Promise<void> {
   }
 }
 
-/** Whether `dir` sits inside a git working tree, which is all worktree isolation needs. */
 export async function isGitWorkTree(dir: string): Promise<boolean> {
   try {
     return (await createGit(dir).revparse(['--is-inside-work-tree'])).trim() === 'true'
-  } catch {
-    // revparse throws outside a work tree (or when git is missing): answer is "no"
+  } catch (err) {
+    worktreeDrop('WorktreeService.ts:trim', err)
     return false
   }
 }
 
-/** Written only when the folder has no .gitignore, so the first commit skips common junk. */
 const DEFAULT_GITIGNORE = [
   '# Dependencies and build output',
   'node_modules/',
@@ -76,19 +90,12 @@ const DEFAULT_GITIGNORE = [
   ''
 ].join('\n')
 
-/**
- * Make a plain folder usable for worktree isolation (WS24-12): `git init`, a
- * .gitignore (an existing one is kept as-is), and an initial commit of the
- * current contents, because worktrees need a HEAD. The commit uses the user's
- * git identity, or a Kleron one when none is configured.
- */
 export async function initProjectRepo(dir: string): Promise<void> {
   const git = createGit(dir)
   await git.init()
   try {
     await readFile(path.join(dir, '.gitignore'), 'utf-8')
   } catch {
-    // no .gitignore yet is the case this branch handles: write the default one
     await appendFile(path.join(dir, '.gitignore'), DEFAULT_GITIGNORE, 'utf-8')
   }
   await ensureGitignore(dir)
@@ -106,18 +113,8 @@ export async function initProjectRepo(dir: string): Promise<void> {
   ])
 }
 
-/** Max deduplication suffix (`-2`, `-3`, …) when a requested card branch already exists. */
 const MAX_BRANCH_SUFFIX = 50
 
-/**
- * Create a new git worktree with an isolated branch for an agent run.
- *
- * When `branchName` is supplied (e.g. from a Kanban card), the worktree uses
- * that name (deduplicated with `-2`, `-3`, … if already taken) and stores it at
- * `.claude/worktrees/<worktreeDirFor(branch)>` so `listWorktrees` recognizes it.
- * When `folderPath` is supplied, git commands and the worktree directory target
- * that folder instead of the active repo (multi-repo workspaces, V10).
- */
 export async function createWorktree(opts: {
   projectPath: string
   agentLabel: string
@@ -133,16 +130,14 @@ export async function createWorktree(opts: {
   try {
     shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
   } catch {
-    // No commits yet — create an initial empty commit so worktrees work
     await git.raw(['commit', '--allow-empty', '-m', 'chore: initial commit'])
     shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
   }
 
   await ensureGitignore(targetRoot)
 
-  // Prune stale worktree refs before creating (handles leftover state from crashed sessions)
-  await git.raw(['worktree', 'prune']).catch(() => {
-    // prune only tidies stale refs; if it fails, `worktree add` below reports the real problem
+  await git.raw(['worktree', 'prune']).catch((err) => {
+    worktreeDrop('WorktreeService.ts:raw', err)
   })
 
   const requested = opts.branchName ? sanitizeGitBranchName(opts.branchName) : ''
@@ -160,9 +155,11 @@ export async function createWorktree(opts: {
       const existing = (
         await git
           .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`])
-          .catch(() => '')
-      ) // missing branch resolves empty: candidate is free
-        .trim()
+          .catch((err) => {
+            worktreeDrop('WorktreeService.ts:raw', err)
+            return ''
+          })
+      ).trim()
       if (existing) continue
       chosen = { id: candidateId, branch: candidate, wtPath: candidatePath }
       break
@@ -194,22 +191,12 @@ export async function createWorktree(opts: {
   }
 }
 
-/**
- * List all git-managed worktrees whose branch starts with `wt/`.
- * Returns only git-level info; status/agentLabel/terminalId are managed
- * by the renderer worktrees store.
- *
- * `folderPath` scopes the listing to one workspace folder's repo (WS19-13) —
- * worktrees are keyed by their owning folder, so a multi-folder workspace lists
- * each folder's worktrees against that folder. Omitting it falls back to the
- * active repo, which preserves the single-folder behaviour.
- */
 export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]> {
   const git = folderPath ? createGit(folderPath) : getGit()
   const raw = await git.raw(['worktree', 'list', '--porcelain'])
 
   const results: WorktreeInfo[] = []
-  // Split into blocks separated by blank lines
+
   const blocks = raw.trim().split(/\n\n+/)
 
   for (const block of blocks) {
@@ -225,24 +212,21 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
       }
     }
 
-    // branchRef is like "refs/heads/wt/1711234567890-a1b2c3"
     const branchName = branchRef.replace(/^refs\/heads\//, '')
-    // A squad job's worktree is named for its branch: `pip/ws9-4-x` in
-    // `.claude/worktrees/pip-ws9-4-x` (spec-familiar-squad R17).
+
     const named =
       !!branchName &&
       path.basename(path.dirname(wtPath)) === 'worktrees' &&
       path.basename(wtPath) === worktreeDirFor(branchName)
     if (!branchName.startsWith('wt/') && !named) continue
 
-    // Derive id from branch name: "wt/1711234567890-a1b2c3" → "wt-1711234567890-a1b2c3"
     const id = named ? path.basename(wtPath) : branchName.replace('/', '-')
 
     results.push({
       id,
       branch: branchName,
       path: wtPath,
-      status: 'running', // renderer store owns the real status
+      status: 'running',
       agentLabel: '',
       terminalId: '',
       createdAt: new Date().toISOString()
@@ -252,12 +236,6 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
   return results
 }
 
-/**
- * Merge a worktree branch into the current branch.
- * If the branch has no commits ahead, auto-commits uncommitted worktree changes first.
- * Detects conflicts, aborts automatically, and returns a structured result.
- * `commitMessage` names that auto-commit; callers derive it from the bound card.
- */
 export async function mergeWorktree(
   branchName: string,
   worktreePath?: string,
@@ -267,15 +245,12 @@ export async function mergeWorktree(
   const status = await git.status()
   const currentBranch = status.current ?? 'HEAD'
 
-  // Check if branch has commits ahead of current branch
   const log = await git.raw(['log', `${currentBranch}..${branchName}`, '--oneline'])
   const hasCommits = log.trim().length > 0
 
   if (!hasCommits && worktreePath) {
-    // Check for uncommitted changes in worktree and auto-commit them
     const wtStatus = await git.raw(['-C', worktreePath, 'status', '--porcelain'])
     if (wtStatus.trim().length > 0) {
-      // Stage all and commit in the worktree
       await git.raw(['-C', worktreePath, 'add', '-A'])
       await git.raw(['-C', worktreePath, 'commit', '-m', commitMessage])
     } else {
@@ -287,7 +262,6 @@ export async function mergeWorktree(
     }
   }
 
-  // Now merge
   try {
     const result = await git.merge([branchName])
     const alreadyUpToDate = result.result?.includes('Already up to date') ?? false
@@ -299,8 +273,8 @@ export async function mergeWorktree(
     if (isConflict) {
       try {
         await git.merge(['--abort'])
-      } catch {
-        // abort failed — the repo may already be in a clean state
+      } catch (err) {
+        worktreeDrop('WorktreeService.ts:merge', err)
       }
       return {
         success: false,
@@ -313,11 +287,6 @@ export async function mergeWorktree(
   }
 }
 
-/**
- * Remove a worktree directory and delete its branch.
- * Uses --force to handle Windows file locking; errors are logged but not thrown.
- * `repoPath` targets the owning repo; it defaults to the active one.
- */
 export async function removeWorktree(
   wtPath: string,
   branchName: string,
@@ -328,22 +297,26 @@ export async function removeWorktree(
   try {
     await git.raw(['worktree', 'remove', '--force', wtPath])
   } catch (err) {
-    console.error('[WorktreeService] worktree remove failed (continuing):', err)
+    recordDiagnostic({
+      level: 'error',
+      tag: 'worktree',
+      msg: 'worktree remove failed (continuing)',
+      data: { error: serializeError(err) }
+    })
   }
 
   try {
     await git.branch(['-D', branchName])
   } catch (err) {
-    console.error('[WorktreeService] branch delete failed:', err)
+    recordDiagnostic({
+      level: 'error',
+      tag: 'worktree',
+      msg: 'branch delete failed',
+      data: { error: serializeError(err) }
+    })
   }
 }
 
-/**
- * Get the diff between the current branch and a worktree branch.
- * Strategy 1: Check committed branch differences (agent committed their changes).
- * Strategy 2: If no committed diffs and worktreePath provided, check for uncommitted
- *             changes in the worktree directory (unstaged, staged, untracked).
- */
 export async function getWorktreeDiff(
   branchName: string,
   worktreePath?: string
@@ -352,33 +325,28 @@ export async function getWorktreeDiff(
   const status = await git.status()
   const currentBranch = status.current ?? 'HEAD'
 
-  // Strategy 1: committed branch differences
   const range = `${currentBranch}...${branchName}`
   const namesRaw = await git.raw(['diff', '--name-only', range])
   let files = namesRaw.trim().split('\n').filter(Boolean)
 
   if (files.length > 0) {
-    // Agent committed changes — use branch diff
     const patches: Record<string, string> = {}
     for (const file of files) {
       try {
         patches[file] = await git.raw(['diff', range, '--', file])
       } catch {
-        // per-file diff is optional in the preview: show an empty patch (per-file loop, no log)
         patches[file] = ''
       }
     }
     return { files, patches }
   }
 
-  // Strategy 2: uncommitted changes in worktree directory
   if (!worktreePath) return { files: [], patches: {} }
 
-  // Unstaged changes
   const unstaged = await git.raw(['-C', worktreePath, 'diff', '--name-only', 'HEAD'])
-  // Staged changes
+
   const staged = await git.raw(['-C', worktreePath, 'diff', '--name-only', '--cached', 'HEAD'])
-  // Untracked files
+
   const untracked = await git.raw([
     '-C',
     worktreePath,
@@ -402,14 +370,11 @@ export async function getWorktreeDiff(
   const patches: Record<string, string> = {}
   for (const file of files) {
     try {
-      // Try getting a diff against HEAD (works for tracked modified files)
       patches[file] = await git.raw(['-C', worktreePath, 'diff', 'HEAD', '--', file])
       if (!patches[file]) {
-        // Untracked file — generate a simple new-file indicator
         patches[file] = `new file: ${file}`
       }
     } catch {
-      // per-file diff is optional in the preview: show an empty patch (per-file loop, no log)
       patches[file] = ''
     }
   }
@@ -417,22 +382,12 @@ export async function getWorktreeDiff(
   return { files, patches }
 }
 
-// ── Apply to index (WS24-11) ────────────────────────────────────────────────
-//
-// A chat worktree lands in the checkout as staged, uncommitted changes, so the
-// user reviews and commits them. `git merge --squash` is not used: on a
-// non-fast-forward merge it refuses whenever the index holds *any* staged change,
-// even on unrelated paths. Instead we compute the merge result without touching
-// the checkout, then `git apply --index` the difference, which is atomic and
-// leaves no MERGE_HEAD or moved HEAD behind.
-
 interface GitRun {
   code: number
   stdout: string
   stderr: string
 }
 
-/** Run git, reporting the exit code instead of throwing on a non-zero one. */
 function runGit(cwd: string, args: string[], env?: Record<string, string>): Promise<GitRun> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -445,8 +400,6 @@ function runGit(cwd: string, args: string[], env?: Record<string, string>): Prom
         env: env ? { ...process.env, ...env } : undefined
       },
       (err, stdout, stderr) => {
-        // A numeric code is git's exit status; anything else (ENOENT, maxBuffer)
-        // means git never produced a usable result.
         if (err && typeof err.code !== 'number') return reject(err)
         resolve({ code: err ? (err.code as number) : 0, stdout, stderr })
       }
@@ -466,34 +419,31 @@ function splitZ(out: string): string[] {
   return out.split('\0').filter(Boolean)
 }
 
-/** Every path `git status` reports as changed, including untracked and both sides of a rename. */
 async function dirtyPaths(cwd: string): Promise<Set<string>> {
   const tokens = splitZ(await gitOk(cwd, ['status', '--porcelain', '-z', '--untracked-files=all']))
   const paths = new Set<string>()
   for (let i = 0; i < tokens.length; i++) {
     const entry = tokens[i]
     paths.add(entry.slice(3))
-    // Renames and copies carry their original path as the next token.
+
     if (/[RC]/.test(entry.slice(0, 2))) paths.add(tokens[++i])
   }
   return paths
 }
 
-/** A worktree by id, plus the main checkout it was cut from. */
 async function resolveWorktree(
   worktreeId: string,
   folderPath?: string
 ): Promise<{ wt: WorktreeInfo; checkout: string }> {
   const wt = (await listWorktrees(folderPath)).find((w) => w.id === worktreeId)
   if (!wt) throw new Error(`Worktree ${worktreeId} no longer exists.`)
-  // `git worktree list` always names the main worktree first.
+
   const list = await gitOk(wt.path, ['worktree', 'list', '--porcelain'])
   const checkout = /^worktree (.+)$/m.exec(list)?.[1]
   if (!checkout) throw new Error(`Could not find the checkout that owns ${wt.path}.`)
   return { wt, checkout }
 }
 
-/** Per-file status and line counts for `git diff <range>`. */
 async function appliedFiles(
   cwd: string,
   range: string[],
@@ -504,7 +454,7 @@ async function appliedFiles(
   const counts = new Map<string, { additions: number; deletions: number }>()
   for (const line of splitZ(await gitOk(cwd, ['diff', '--numstat', '-z', ...args], env))) {
     const [add, del, file] = line.split('\t')
-    // Binary files report `-` for both counts.
+
     counts.set(file, { additions: Number(add) || 0, deletions: Number(del) || 0 })
   }
   const files: AppliedFile[] = []
@@ -519,18 +469,6 @@ async function appliedFiles(
   return files
 }
 
-/**
- * Stage a chat worktree's changes in its checkout, then remove the worktree.
- *
- * 1. Commits uncommitted worktree changes on the throwaway branch. That commit
- *    only feeds the squash and never lands as-is.
- * 2. Refuses, touching nothing, if the checkout has uncommitted changes to a path
- *    the worktree changes, or if the merge would conflict.
- * 3. Applies the merge result to the checkout's index and working tree.
- * 4. Removes the worktree and branch only after that succeeds.
- *
- * `beforeRemove` runs just before removal (the IPC layer stops previews there).
- */
 export async function applyWorktreeToIndex(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
@@ -575,7 +513,6 @@ export async function applyWorktreeToIndex(
     }
   }
 
-  // Pre-flight on the object database only. `--write-tree` needs git 2.38+.
   let from = 'HEAD'
   let to: string
   const tree = await runGit(checkout, [
@@ -598,8 +535,6 @@ export async function applyWorktreeToIndex(
     }
     to = treeId
   } else {
-    // Older git: treat any file both sides changed since the merge base as a
-    // conflict. This is conservative, but it never touches the checkout.
     const headFiles = new Set(
       splitZ(
         await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD'])
@@ -620,15 +555,12 @@ export async function applyWorktreeToIndex(
 
   const files = await appliedFiles(checkout, [from, to])
   if (files.length === 0) {
-    // The checkout already contains these changes.
     await remove()
     return { ok: true, files: [] }
   }
 
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-apply-'))
   try {
-    // git writes the patch itself so non-UTF-8 content survives byte for byte.
-    // The flags pin a plain patch regardless of the user's diff config.
     const patchFile = path.join(tmp, 'changes.patch')
     await gitOk(checkout, [
       'diff',
@@ -654,7 +586,6 @@ export async function applyWorktreeToIndex(
   return { ok: true, files }
 }
 
-/** Throw away a chat worktree's changes: remove the worktree and its branch. */
 export async function discardWorktreeChanges(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
@@ -664,15 +595,8 @@ export async function discardWorktreeChanges(
   await removeWorktree(wt.path, wt.branch, checkout)
 }
 
-/** Longest patch the Changes card is sent per file; the rest is elided. */
 const MAX_PATCH_CHARS = 100_000
 
-/**
- * Everything a chat worktree changed relative to where it branched from the
- * checkout: commits, uncommitted edits and untracked files together, which is
- * exactly what an Apply would stage (WS24-13). Built in a throwaway index, so
- * the worktree's own index and files are never touched while an agent works.
- */
 export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string
@@ -685,8 +609,7 @@ export async function getWorktreeChanges(
       ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', ...range],
       env
     )
-    // git emits one `diff --git` section per file, in the same order as the
-    // name-status listing above.
+
     const sections = patch.split(/^(?=diff --git )/m).filter((p) => p.startsWith('diff --git '))
     return {
       files: files.map((file, i) => {
@@ -703,11 +626,6 @@ export async function getWorktreeChanges(
   })
 }
 
-/**
- * Line and file totals of everything a worktree changed since it branched,
- * counted exactly like {@link getWorktreeChanges} (commits, uncommitted edits
- * and untracked files) but without building patches (WS9-28).
- */
 export async function getWorktreeChurn(
   worktreeId: string,
   folderPath?: string
@@ -719,7 +637,7 @@ export async function getWorktreeChurn(
     )) {
       const [add, del] = line.split('\t')
       churn.files += 1
-      // Binary files report `-` for both counts.
+
       churn.additions += Number(add) || 0
       churn.deletions += Number(del) || 0
     }
@@ -727,11 +645,6 @@ export async function getWorktreeChurn(
   })
 }
 
-/**
- * Run `fn` against a throwaway index holding the worktree's full working tree,
- * with `range` diffing that index against the merge base with its checkout. The
- * worktree's own index and files are never touched while an agent works.
- */
 async function withWorktreeIndex<T>(
   worktreeId: string,
   folderPath: string | undefined,

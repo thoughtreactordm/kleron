@@ -1,17 +1,6 @@
 // familiar/squad/squadThreads.ts — a Familiar's Hub thread on the main side
-// (spec-familiar-squad §7: R12, R25, U15).
-//
-// The thread is a Hub chat with `origin: { kind: 'squad', familiar }`; the
-// renderer owns its messages (`stores/squadThreads.ts`). Main gives its turns
-// their Familiar: the steer (who it is, its playbook, its recent jobs) and a
-// read-only tool gate, so anything that changes code becomes a job
-// (`kleron_squad_start_job`) and is never done inline. A plain Hub chat gets a
-// short steer naming the squad, so a message meant for it goes through
-// `kleron_squad_message`.
-//
-// The squad lives behind `setSquadThreadsBackend`, wired by `squadMain.ts`, so
-// the gate input and the session steers stay electron-free. Electron-free.
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import {
   TOOL_GATE_BRANDS,
@@ -50,13 +39,11 @@ import { formatAboutYouForPrompt } from './aboutYou'
 import { isReader } from './hardLines'
 import { CONVERSATIONAL_VOICE_GUIDANCE, libraryIndexSection } from './jobBrief'
 
-/** The squad's side of the threads, while it runs. */
 export interface SquadThreadsBackend {
-  /** The Familiar whose thread a conversation is, or null for any other chat. */
   familiarOf(conversationId: string): Familiar | null
-  /** The Familiar whose Hub job a conversation is (the brief, U34), or null. */
+
   hubJobOf?(conversationId: string): Familiar | null
-  /** A Hub chat's squad steer: the thread's Familiar, or the squad for a plain Hub chat. */
+
   steer(conversationId: string): string | null
 }
 
@@ -66,42 +53,51 @@ export function setSquadThreadsBackend(next: SquadThreadsBackend | null): void {
   backend = next
 }
 
-/** The Familiar whose thread `conversationId` is, while the squad runs. */
 export function squadThreadOf(conversationId: string | undefined): Familiar | null {
   if (!conversationId || !backend) return null
   try {
     return backend.familiarOf(conversationId)
   } catch (err) {
-    console.warn('[squad] reading a thread failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'reading a thread failed',
+      data: { error: serializeError(err) }
+    })
     return null
   }
 }
 
-/** The Familiar whose Hub job `conversationId` is (U34), while the squad runs. */
 export function squadHubJobOf(conversationId: string | undefined): Familiar | null {
   if (!conversationId || !backend?.hubJobOf) return null
   try {
     return backend.hubJobOf(conversationId)
   } catch (err) {
-    console.warn('[squad] reading a Hub job failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'reading a Hub job failed',
+      data: { error: serializeError(err) }
+    })
     return null
   }
 }
 
-/** The squad's system-prompt steer for a session, or null. Never throws. */
 export function squadSessionSteer(conversationId: string | undefined): string | null {
   if (!conversationId || !backend) return null
   try {
     return backend.steer(conversationId)
   } catch (err) {
-    console.warn('[squad] building a thread steer failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'building a thread steer failed',
+      data: { error: serializeError(err) }
+    })
     return null
   }
 }
 
-// ── The steers ───────────────────────────────────────────────────────────────
-
-/** How much of a job's title the steer's recent work shows. */
 const RECENT_TITLE_CHARS = 80
 
 function recentLine(job: Job): string {
@@ -111,10 +107,6 @@ function recentLine(job: Job): string {
   return `- ${title} · ${job.state}${pr}`
 }
 
-/**
- * Shared owner context (`you.md`) and concise edit-proposal guidance for a
- * Familiar's Hub thread (spec-familiar-polish-2 §7.1, FP5).
- */
 function threadAboutYouLines(aboutYou: string): string[] {
   const body = formatAboutYouForPrompt(aboutYou)
   return [
@@ -127,7 +119,6 @@ function threadAboutYouLines(aboutYou: string): string[] {
   ]
 }
 
-/** Who a thread's Familiar is and how its thread works (R25, U15, FP4, FP5). */
 export function threadSteer(
   familiar: Familiar,
   recent: readonly Job[],
@@ -164,7 +155,6 @@ export function threadSteer(
   return lines.join('\n')
 }
 
-/** A plain Hub chat's steer, naming the squad so a message meant for it is passed on (R12). */
 export function hubSquadSteer(familiars: readonly Familiar[]): string | null {
   if (!familiars.length) return null
   return [
@@ -178,8 +168,6 @@ export function hubSquadSteer(familiars: readonly Familiar[]): string | null {
   ].join('\n')
 }
 
-// ── The thread's gate ────────────────────────────────────────────────────────
-
 const ALLOW: ToolGateVerdict = { allow: true, reason: '' }
 
 function refuse(name: string, what: string): ToolGateVerdict {
@@ -192,27 +180,16 @@ function refuse(name: string, what: string): ToolGateVerdict {
   }
 }
 
-/**
- * Kleron tools a thread never calls, and why: a Familiar never modifies itself
- * (R3), and code changes go through jobs, not a chat dispatched to a space.
- */
 const REFUSED_KLERON: Record<string, string> = {
   kleron_change_settings: "kleron_change_settings changes Kleron's settings",
   kleron_space_dispatch: 'kleron_space_dispatch starts a chat that can change code'
 }
 
-/** A delegate that may author files (`needs: ['write']`). */
 function writingDelegate(input: unknown): boolean {
   const needs = (input as { needs?: unknown } | null)?.needs
   return Array.isArray(needs) && needs.includes('write')
 }
 
-/**
- * Decide one call of a session that only reads: reads pass, writes are
- * refused with `refuse(what)`. The Kleron tools pass (the board and wiki are
- * not code), but for settings, dispatching to a space, and delegates that
- * write files. A thread runs under it, and so does a `code: false` job.
- */
 export function readOnlyVerdict(
   call: ToolGateCall,
   refuse: (what: string) => ToolGateVerdict
@@ -234,12 +211,10 @@ export function readOnlyVerdict(
   return shellReadVerdict(command, refuse)
 }
 
-/** Decide one call of a thread session: {@link readOnlyVerdict}, refused as the thread's. */
 export function threadVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
   return readOnlyVerdict(call, (what) => refuse(name, what))
 }
 
-/** A shell command passes only when every part of it just reads. */
 function shellReadVerdict(
   command: string,
   refuse: (what: string) => ToolGateVerdict
@@ -261,7 +236,6 @@ function shellReadVerdict(
   return ALLOW
 }
 
-/** Decide one call of a Hub job's session (U34): it reads across spaces, and writes nothing. */
 export function hubJobVerdict(call: ToolGateCall, name: string): ToolGateVerdict {
   return readOnlyVerdict(call, (what) => ({
     allow: false,
@@ -273,11 +247,6 @@ export function hubJobVerdict(call: ToolGateCall, name: string): ToolGateVerdict
   }))
 }
 
-/**
- * The gate for a session of a Familiar's thread or Hub job, or undefined for
- * any other chat. Both only read. Throws for a brand whose tool calls can't be
- * gated, so neither runs where it could change code inline.
- */
 export function squadThreadGateFor(
   conversationId: string,
   brand: AgentBrand
@@ -296,15 +265,8 @@ export function squadThreadGateFor(
   return createToolGate((call) => verdict(call, familiar.name), ledgerFor(brand), brand)
 }
 
-// ── Lines ────────────────────────────────────────────────────────────────────
-
 export { askNote }
 
-/**
- * The conversational note attached to a thread job line (spec-familiar-polish-2 FP1).
- * `in-review` and `done` lead with the Familiar's final prose (`checkpoint.summary`, or
- * the full Hub brief body for Hub jobs) instead of falling back to robotic status banners.
- */
 export function jobLineNote(
   job: Pick<Job, 'spaceId' | 'waitReason' | 'checkpoint' | 'landedOn'>,
   event: SquadJobLineEvent,
@@ -313,7 +275,6 @@ export function jobLineNote(
   if (event === 'stuck' || event === 'checks-failed') return job.waitReason
   if (event === 'in-review') return job.checkpoint?.summary?.trim() || undefined
   if (event === 'done') {
-    // The brief, whole: the checkpoint is cut short (U36).
     if (isHubJob(job)) return briefBody?.trim() || job.checkpoint?.summary?.trim() || undefined
     return (
       job.checkpoint?.summary?.trim() || (job.landedOn ? `Landed on ${job.landedOn}` : undefined)
@@ -322,14 +283,8 @@ export function jobLineNote(
   return undefined
 }
 
-/** How long rapid `asked` lines from the same `(jobId, kind)` coalesce before posting (SH8). */
 export const ASK_LINE_COALESCE_MS = 5_000
 
-/**
- * Coalesce rapid `asked` job lines from the same `(jobId, kind)` into one
- * summary line so a burst (e.g. 23 stale branches) doesn't spam a Familiar's
- * Hub thread with 23 separate system rows (spec-squad-hardening §4.2, SH8).
- */
 export class AskLineCoalescer {
   private readonly pending = new Map<
     string,
@@ -363,7 +318,6 @@ export class AskLineCoalescer {
     this.pending.set(key, { job, kind: rec.ask.kind, recs: [rec], timer })
   }
 
-  /** Emit any pending `asked` lines for `jobId` immediately (e.g. before a `done` line). */
   flushJob(jobId: string): void {
     if (this.closed) return
     for (const key of [...this.pending.keys()]) {

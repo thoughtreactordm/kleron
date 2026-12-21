@@ -1,7 +1,4 @@
 // ---------------------------------------------------------------------------
-// CodexParserService — main-process JSONL parser for OpenAI Codex CLI output
-// ---------------------------------------------------------------------------
-
 import type {
   StreamEvent,
   StreamEventType,
@@ -11,6 +8,22 @@ import type {
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
+import { createRepeatCollapser } from '../../shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
+
+const unhandledFold = createRepeatCollapser(60_000)
+
+function recordUnhandled(msg: string, data: Record<string, unknown>): void {
+  const key = `${msg}\u0000${String(data.eventType ?? data.itemType ?? '')}\u0000${String(data.phase ?? '')}`
+  const { report, repeats } = unhandledFold(key, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'warn',
+    tag: 'stream:parse',
+    msg,
+    data: { ...data, ...(repeats ? { repeats } : {}) }
+  })
+}
 
 const MAX_RING_BUFFER = 1000
 
@@ -70,19 +83,15 @@ export class CodexParser {
   private turnCount = 0
   private sessionStartedAt: number | undefined
   private failed = false
-  /** Codex thread id (captured from thread.started) — the resume anchor. */
+
   private threadId: string | undefined
-  /** True once `agent:started` has been emitted (first turn only). */
+
   private startedEmitted = false
-  /** Ring-buffer index marking the start of the current turn (stream-session). */
+
   private turnStartIndex = 0
-  /** True once turn:end has been emitted for the current turn. Reset on turn.started. */
+
   private turnEndEmitted = false
-  /**
-   * Snapshot of the most recent native `todo_list` items, diffed into
-   * TaskCreate/TaskUpdate events so the live checklist tracks Codex's plan
-   * without any MCP round-trip. Positional: index i ↔ checklist task id `i+1`.
-   */
+
   private todoItems: { text: string; completed: boolean }[] = []
 
   constructor(
@@ -110,7 +119,6 @@ export class CodexParser {
 
       const parsed = parseJsonLine<CodexEvent>(trimmed)
       if (parsed === undefined) {
-        // non-JSON stdout line (banner, warning): surfaced as an agent:raw event
         this.emit(
           this.makeEvent('agent:raw', trimmed.slice(0, 200), { line: trimmed.slice(0, 500) })
         )
@@ -123,15 +131,9 @@ export class CodexParser {
     }
   }
 
-  /**
-   * Flush any incomplete JSONL line from the buffer (e.g. a line missing its
-   * trailing newline), then emit a synthetic turn:end if the real one was
-   * never received. Called from the session on per-turn process exit.
-   */
   completeStaleTurn(): void {
     if (this.transportMode !== 'stream-session') return
 
-    // Flush a trailing line that lacked \n
     const tail = this.lines.flush()
     if (tail.trim()) this.feed(tail + '\n')
 
@@ -178,17 +180,13 @@ export class CodexParser {
   }
 
   private processEvent(event: CodexEvent): StreamEvent[] {
-    // thread_id rides on thread.started (and may re-appear on resume) — capture
-    // it wherever it shows up so CodexExecSession can anchor the next `resume`.
     if (event.thread_id) this.threadId = event.thread_id
 
     switch (event.type) {
       case 'thread.started': {
         if (this.sessionStartedAt == null) this.sessionStartedAt = Date.now()
         const events: StreamEvent[] = []
-        // `agent:started` is the once-per-session marker (drives sessionId
-        // capture + the cost HUD). Resume turns re-emit thread.started with the
-        // same id; don't fire a second session-start.
+
         if (!this.startedEmitted) {
           this.startedEmitted = true
           events.push(
@@ -207,8 +205,6 @@ export class CodexParser {
       }
 
       case 'turn.started':
-        // In a persistent stream-session each turn is its own bubble — open one
-        // with turn:start. One-shot runs use a single agent:started/complete pair.
         if (this.transportMode === 'stream-session') {
           this.turnStartIndex = this.ringBuffer.length
           this.turnEndEmitted = false
@@ -233,9 +229,7 @@ export class CodexParser {
           this.emitCostFn({ ...this.cost })
         }
         results.push(this.makeUsageEvent())
-        // Stream-session: end THIS turn's bubble (the process stays alive for
-        // the next `resume`). One-shot: the session's single completion is
-        // emitted by finalize() on process exit — don't double-complete here.
+
         if (this.transportMode === 'stream-session') {
           this.turnEndEmitted = true
           results.push(this.makeEvent('turn:end', 'Turn finished', {}))
@@ -262,10 +256,7 @@ export class CodexParser {
           return [this.makeUsageEvent()]
         }
         if (event.type) {
-          console.warn(
-            `[CodexParser] Unhandled event type: ${event.type}`,
-            JSON.stringify(event).slice(0, 300)
-          )
+          recordUnhandled('unhandled event type', { eventType: event.type })
         }
         return []
     }
@@ -354,7 +345,7 @@ export class CodexParser {
             )
           ]
         }
-        // Emit per-file events for chat stream display and handoff extraction
+
         if (filePaths.length > 0) {
           return filePaths.map((fp) =>
             this.makeEvent('agent:file-edit', `Edit: ${fp}`, {
@@ -411,25 +402,19 @@ export class CodexParser {
       default: {
         const text = this.extractItemText(item)
         if (text.trim()) {
-          console.warn(
-            `[CodexParser] Unhandled item type "${item.type}" (phase=${phase}) — extracting text`,
-            text.slice(0, 200)
-          )
+          recordUnhandled('unhandled item type; extracting text', {
+            itemType: item.type,
+            phase,
+            textChars: text.length
+          })
           return [this.makeEvent('agent:reasoning', text.slice(0, 300), { content: text })]
         }
-        console.warn(
-          `[CodexParser] Unhandled item type "${item.type}" (phase=${phase})`,
-          JSON.stringify(item).slice(0, 300)
-        )
+        recordUnhandled('unhandled item type', { itemType: item.type, phase })
         return []
       }
     }
   }
 
-  /**
-   * Extract text from a Codex item, trying `text` first, then falling back to
-   * a `content` array (Responses API `output_text` blocks).
-   */
   private extractItemText(item: CodexItem): string {
     if (typeof item.text === 'string') return item.text
     if (Array.isArray(item.content)) {
@@ -442,16 +427,6 @@ export class CodexParser {
     return ''
   }
 
-  /**
-   * Diff a native `todo_list` payload into synthetic TaskCreate/TaskUpdate
-   * events so the live checklist mirrors Codex's plan — the same checklist
-   * Claude drives with its native Task tools, free of any MCP round-trip.
-   *
-   * Mapping is positional: the renderer assigns the Nth TaskCreate id "N", so
-   * item index i ↔ task id `i+1`. Codex re-emits the full list each tick with
-   * toggled `completed` flags; we create on first sight and update on change.
-   * Reordering/removal isn't represented (best-effort parity, v1).
-   */
   private diffTodoList(items: { text?: string; completed?: boolean }[]): StreamEvent[] {
     const events: StreamEvent[] = []
     for (let i = 0; i < items.length; i++) {
@@ -492,7 +467,6 @@ export class CodexParser {
     return events
   }
 
-  /** Extract file paths from a Codex changes array, trying multiple property names. */
   private extractFilePaths(changes: CodexChange[]): string[] {
     const paths: string[] = []
     for (const change of changes) {
@@ -502,13 +476,11 @@ export class CodexParser {
     return paths
   }
 
-  /** Extract structured handoff data from the ring buffer on agent completion. */
   private extractHandoff(): HandoffData {
     const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
     const decisions: string[] = []
     const warnings: string[] = []
 
-    // Stream-session handoff is per-turn; one-shot is whole-run.
     const events =
       this.transportMode === 'stream-session'
         ? this.ringBuffer.slice(this.turnStartIndex)
@@ -561,11 +533,6 @@ export class CodexParser {
     }
   }
 
-  /**
-   * Session usage snapshot. Every counter is sent, zero included: the renderer
-   * keeps a field's previous value when an event omits it, so a skipped zero
-   * would carry a finished process's cost and cache totals into the next one.
-   */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {
       usageSource: 'codex',

@@ -1,12 +1,5 @@
 // familiar/squad/squadModelRouting.ts — task- and schedule-aware Smart Model
-// Routing for Squad jobs (WS52-4, spec-squad-hardening §3.1, §3.3, SH5).
-//
-// Translates a Squad job + Familiar into `RouteHints` (`taskClass`, `maxTier`)
-// and a concise prompt excerpt, calls Smart Routing (`resolveDelegateModel`),
-// maps the winning delegate id into a runnable full-chat `AgentConfig.id`, and
-// maps the routed tier to a default reasoning effort. Electron-free: settings
-// and `resolveDelegateModel` come in through `SquadModelRouterDeps`.
-
+import { recordDiagnostic } from '../../diagnostics/record'
 import { delegateIdToAgentId, type AgentCatalogEntry } from '../../../shared/delegate/agentId'
 import type { RouteHints, TaskClass, Tier } from '../../../shared/delegate/route'
 import { isHubJob, type Familiar, type Job } from '../../../shared/familiar/squad'
@@ -14,24 +7,14 @@ import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type { DelegateResolution } from '../../services/delegate/router/resolveDelegate'
 import type { SquadRoutedModel } from './squadHostTypes'
 
-/** Cap prompt excerpts sent to the router so profiling stays fast and focused. */
 const ROUTE_EXCERPT_MAX = 1_500
 
-/**
- * Map a Smart Routing tier to the default reasoning effort when the card did
- * not specify one (WS52-4, spec-squad-hardening §3.1):
- *   local / cheap → low
- *   standard      → medium
- *   strong        → high
- * Callers (`resolveJobModel`) clamp this to the winning agent's brand.
- */
 export function effortForTier(tier: Tier): ReasoningEffort {
   if (tier === 'local' || tier === 'cheap') return 'low'
   if (tier === 'standard') return 'medium'
   return 'high'
 }
 
-/** Derive the routing `TaskClass` for a Familiar's card/message work. */
 export function taskClassForFamiliar(
   familiar: Pick<Familiar, 'id' | 'outcome' | 'code'>
 ): TaskClass {
@@ -50,7 +33,6 @@ export function taskClassForFamiliar(
   return 'codegen'
 }
 
-/** Extract the body of one `## …` section from a job brief, excluding sibling sections. */
 function extractBriefSection(brief: string, heading: RegExp): string | null {
   const m = heading.exec(brief)
   if (!m) return null
@@ -66,16 +48,6 @@ function excerpt(text: string, max = ROUTE_EXCERPT_MAX): string {
   return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed
 }
 
-/**
- * Build the `prompt` excerpt and `RouteHints` passed into `resolveDelegateModel`
- * for a Squad job:
- * - Scheduled passes & Hub briefs cap at `maxTier: 'standard'` with a routine
- *   `taskClass` (`'review'` for Design pass, `'writing'` for Docs/Professor
- *   passes, `'read-digest'` for Morning pass / Monday hygiene / others).
- * - Card jobs pass card title + body excerpt with domain-derived `taskClass`
- *   and no `maxTier` cap so complexity profiling picks `cheap` / `standard` / `strong`.
- * - Thread messages derive `taskClass` from the Familiar domain and route normally.
- */
 export function squadRouteInputs(
   job: Pick<Job, 'title' | 'brief' | 'trigger' | 'spaceId' | 'cardId'>,
   familiar: Pick<Familiar, 'id' | 'outcome' | 'code'>
@@ -120,7 +92,6 @@ export function squadRouteInputs(
 }
 
 export interface SquadModelRouterDeps {
-  /** True only when both `familiar.squad.smartRouting` and `agents.delegator.router.enabled` are on. */
   enabled(): boolean
   resolveDelegate(opts: {
     prompt: string
@@ -128,22 +99,12 @@ export interface SquadModelRouterDeps {
     cwd?: string
     projectRoot?: string
   }): Promise<DelegateResolution | null>
-  /** Optional space root for sizing preloads / project context. */
+
   spaceRoot?(spaceId: string): string | undefined
-  /** Optional explicit agent catalog for tests or filtered environments. */
+
   availableAgents?: readonly AgentCatalogEntry[]
 }
 
-/**
- * Route a Squad job through Smart Routing (Level 2 of the SH5 4-tier hierarchy).
- *
- * Returns `null` (causing `resolveJobModel` to fall through to Level 3 Familiar
- * Default → Level 4 Squad Default) whenever:
- * - Smart Routing for Squad is disabled (or the delegator router is off),
- * - `resolveDelegateModel` throws, returns `null`, or falls back to
- *   `source !== 'router'` (Squad never borrows `agents.delegator.defaultDelegate`),
- * - the routed delegate id has no runnable full-chat `AgentConfig.id`.
- */
 export async function routeSquadJobModel(
   job: Pick<Job, 'title' | 'brief' | 'trigger' | 'spaceId' | 'cardId'>,
   familiar: Pick<Familiar, 'id' | 'outcome' | 'code'>,
@@ -157,14 +118,16 @@ export async function routeSquadJobModel(
     hints,
     ...(root ? { cwd: root, projectRoot: root } : {})
   })
-  // Only honor an actual Smart Routing pick — never hijack Squad with `defaultDelegate`.
+
   if (!resolution || resolution.source !== 'router' || !resolution.route) return null
 
   const agentId = delegateIdToAgentId(resolution.id, deps.availableAgents)
   if (!agentId) {
-    console.warn('[squad] smart routing picked unmappable delegate; falling back to defaults:', {
-      delegateId: resolution.id,
-      tier: resolution.route.tier
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'smart routing picked unmappable delegate; falling back to defaults',
+      data: { delegateId: resolution.id, tier: resolution.route.tier }
     })
     return null
   }

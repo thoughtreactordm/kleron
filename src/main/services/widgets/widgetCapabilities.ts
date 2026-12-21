@@ -1,37 +1,6 @@
-// =============================================================================
 // widgetCapabilities — the main-process capability dispatcher (widgets:call).
-// =============================================================================
-// Deny-by-default. The renderer only forwards `{ widgetId, name, args }`; main
-// authorizes against the widget's grants (WidgetRegistryService.grantsFor) and
-// executes. The iframe never gets Node, the app preload, or `window.kleron`.
-// See panel-widgets-api-design Q5.
-//
-// v1 capabilities:
-//   fs.read / fs.write / fs.list  — confined to ~/.kleron/widgets/<id>/data/
-//   settings.get                  — read-only, allowlisted non-sensitive keys
-//   shell.openExternal            — http(s) only
-//
-// v2 capabilities (apiVersion 2, spec-widget-sdk-inspectors §4.4):
-//   model.types / query / get / subscribe / unsubscribe — read-only, and only
-//     the built-in types (`kleron.card`, `kleron.doc`) the manifest lists in
-//     `model.read` (W2). The renderer tracks subscriptions and forwards changes.
-//   select — reads a granted record for the renderer to pin as an `entity` card
-//   space  — `{ id, name }` of the widget's space, never a path
-//
-// v3 capabilities (apiVersion 3, spec-widget-sdk-v3 §3):
-//   usage.get / usage.getAll — host-owned provider usage snapshots (no secrets)
-//   chat.draft               — validates prompt + optional context cards for
-//                              interactive composer handoff in the renderer
-//   delegate.run / await / status / cancel — bounded, strictly read-only
-//                              delegate jobs scoped to the widget's space and
-//                              attributed to `widget:<id>`
-//   backend.call / status    — host-relayed stdio JSON-RPC bridge to an approved
-//                              companion process (WidgetBackendManager)
-//
-// Explicitly out: MCP pass-through, fs.project, settings write, layout /
-// addPanel, terminal/pty.
-// =============================================================================
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -79,24 +48,18 @@ import { handleIpc } from '../../ipc/typedIpc'
 
 const deny: WidgetCallResult = { ok: false, error: 'denied' }
 
-// Per-file cap for fs.widget. The data jail is for a widget's own state, and
-// every byte crosses two IPC hops; a widget that needs more is misusing it.
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const tooLarge: WidgetCallResult = { ok: false, error: 'too large' }
 
-/** Authorize and execute one capability call. Exported for tests. */
 export async function handleWidgetCall(req: WidgetCallRequest): Promise<WidgetCallResult> {
   const { widgetId, name } = req
   const args = req.args ?? {}
-  // verify: a project widget whose folder changed since it was trusted is
-  // revoked here and granted nothing (W4).
+
   if (!isValidWidgetId(widgetId) || !widgetRegistry.verify(widgetId)) return deny
 
   const grants = widgetRegistry.grantsFor(widgetId)
   if (!grants.has(name as WidgetCapability)) return deny
 
-  // A project widget belongs to its own space: its calls are scoped there,
-  // whichever space the renderer shows.
   const spaceId = widgetRegistry.projectOf(widgetId)?.spaceId ?? req.spaceId
 
   switch (name as WidgetCapability) {
@@ -150,7 +113,6 @@ function fsRead(id: string, rel: unknown): WidgetCallResult {
     if (fs.statSync(abs).size > MAX_FILE_BYTES) return tooLarge
     return { ok: true, data: fs.readFileSync(abs, 'utf-8') }
   } catch {
-    // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
   }
 }
@@ -165,13 +127,10 @@ function fsWrite(id: string, rel: unknown, textValue: unknown): WidgetCallResult
     fs.writeFileSync(abs, textValue, 'utf-8')
     return { ok: true }
   } catch {
-    // surfaced: returned to the widget as ok:false 'write failed'
     return { ok: false, error: 'write failed' }
   }
 }
 
-// Entries fs.list returns at most. Past it the result is cut short and flagged
-// `truncated`; the directory is read only as far as the cap.
 export const MAX_LIST_ENTRIES = 1000
 
 function fsList(id: string, rel: unknown): WidgetCallResult {
@@ -183,7 +142,6 @@ function fsList(id: string, rel: unknown): WidgetCallResult {
   try {
     dir = fs.opendirSync(abs)
   } catch {
-    // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
   }
   try {
@@ -195,7 +153,6 @@ function fsList(id: string, rel: unknown): WidgetCallResult {
     }
     return { ok: true, data }
   } catch {
-    // surfaced: returned to the widget as ok:false 'not found'
     return { ok: false, error: 'not found' }
   } finally {
     dir.closeSync()
@@ -209,19 +166,21 @@ function settingsGet(key: unknown): WidgetCallResult {
 
 function openExternal(url: unknown): WidgetCallResult {
   if (!isAllowedExternalUrl(url)) return deny
-  shell.openExternal(url).catch((err) => console.warn('[widgets] openExternal failed:', err))
+  shell.openExternal(url).catch((err) =>
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'widgets',
+      msg: 'openExternal failed',
+      data: { error: serializeError(err) }
+    })
+  )
   return { ok: true }
 }
-
-// =============================================================================
-// Project model (v2)
-// =============================================================================
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** A `{ typeId, recordId }` from the widget. Its space is never the widget's to pick. */
 function readRef(value: unknown): { typeId: string; recordId: string } | null {
   if (!isRecord(value)) return null
   const { typeId, recordId } = value
@@ -229,7 +188,6 @@ function readRef(value: unknown): { typeId: string; recordId: string } | null {
   return { typeId, recordId }
 }
 
-/** The query fields a widget may set; anything else is dropped. */
 function readQuery(value: unknown): ModelQuery | null {
   if (!isRecord(value) || typeof value.typeId !== 'string') return null
   const q: ModelQuery = { typeId: value.typeId }
@@ -252,12 +210,11 @@ async function modelCall(
   spaceId: SpaceId | undefined
 ): Promise<WidgetCallResult> {
   const read = widgetRegistry.modelGrantsFor(widgetId)
-  // Throws when no open space serves a model: reported to the widget below.
+
   let model: ReturnType<typeof projectModelFor>
   try {
     model = projectModelFor(spaceId)
   } catch (err) {
-    // surfaced: returned to the widget as ok:false with the reason
     return { ok: false, error: (err as Error).message }
   }
   const { service } = model
@@ -281,8 +238,7 @@ async function modelCall(
       if (!ref || !read.has(ref.typeId)) return deny
       return { ok: true, data: await service.get(stamp(ref)) }
     }
-    // Changes reach every window; the renderer forwards them to the frames
-    // that subscribed. Main only checks the grant.
+
     case 'model.subscribe':
     case 'model.unsubscribe': {
       const typeId = args.typeId
@@ -305,10 +261,6 @@ async function modelCall(
   }
 }
 
-/**
- * `kleron.space`: the space's id and the name the user knows it by (its
- * registry entry; the workspace name for a space not registered), never its path.
- */
 function spaceInfo(spaceId: SpaceId | undefined): WidgetCallResult {
   const id = spaceId || getVisibleSpaceId()
   const workspace = id ? getSpaceWorkspace(id) : null
@@ -316,10 +268,6 @@ function spaceInfo(spaceId: SpaceId | undefined): WidgetCallResult {
   const name = listSpaceEntries().find((e) => e.id === id)?.name ?? workspace.name
   return { ok: true, data: { id, name } }
 }
-
-// =============================================================================
-// Host agent capabilities (v3, WS55-2)
-// =============================================================================
 
 const MAX_CHAT_DRAFT_CHARS = 100_000
 const MAX_CHAT_DRAFT_CARDS = 20
@@ -367,10 +315,6 @@ function chatDraft(args: Record<string, unknown>, spaceId: SpaceId | undefined):
   }
 }
 
-// =============================================================================
-// Bounded read-only delegate capability (v3, WS55-3)
-// =============================================================================
-
 const MAX_DELEGATE_PROMPT_CHARS = 100_000
 export const DEFAULT_WIDGET_DELEGATE_TIMEOUT_SECONDS = 60
 export const MAX_WIDGET_DELEGATE_TIMEOUT_SECONDS = 120
@@ -380,12 +324,10 @@ export const WIDGET_DELEGATE_RATE_WINDOW_MS = 60_000
 
 const DELEGATE_TASK_CLASS_SET = new Set<string>(WIDGET_DELEGATE_TASK_CLASSES)
 
-/** Sliding-window start timestamps per widget id for rate limiting. */
 const delegateRateTimestamps = new Map<string, number[]>()
-/** In-flight `resolveDelegateModel` calls per widget id, counted toward concurrency. */
+
 const delegateStarting = new Map<string, number>()
 
-/** Reset per-widget delegate quota counters (exported for tests). */
 export function resetWidgetDelegateQuotas(): void {
   delegateRateTimestamps.clear()
   delegateStarting.clear()
@@ -456,11 +398,11 @@ async function delegateRun(
   const owner = widgetTaskOwner(widgetId)
   const active = activeWidgetJobCount(owner) + (delegateStarting.get(widgetId) ?? 0)
   if (active >= WIDGET_DELEGATE_MAX_CONCURRENT) {
-    console.warn('[widgets] delegate job denied by quota', {
-      widgetId,
-      reason: 'concurrency_limit',
-      active,
-      limit: WIDGET_DELEGATE_MAX_CONCURRENT
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'widgets',
+      msg: 'delegate job denied by quota',
+      data: { widgetId, reason: 'concurrency_limit', active, limit: WIDGET_DELEGATE_MAX_CONCURRENT }
     })
     return { ok: false, error: 'concurrency_limit' }
   }
@@ -471,12 +413,17 @@ async function delegateRun(
   )
   if (recent.length >= WIDGET_DELEGATE_RATE_LIMIT) {
     delegateRateTimestamps.set(widgetId, recent)
-    console.warn('[widgets] delegate job denied by quota', {
-      widgetId,
-      reason: 'rate_limited',
-      count: recent.length,
-      limit: WIDGET_DELEGATE_RATE_LIMIT,
-      windowMs: WIDGET_DELEGATE_RATE_WINDOW_MS
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'widgets',
+      msg: 'delegate job denied by quota',
+      data: {
+        widgetId,
+        reason: 'rate_limited',
+        count: recent.length,
+        limit: WIDGET_DELEGATE_RATE_LIMIT,
+        windowMs: WIDGET_DELEGATE_RATE_WINDOW_MS
+      }
     })
     return { ok: false, error: 'rate_limited' }
   }
@@ -501,18 +448,20 @@ async function delegateRun(
         ...roots
       })
     } catch (err) {
-      // surfaced: returned to the widget as ok:false with the reason
-      console.warn('[widgets] delegate model resolution failed', { widgetId, maxTier }, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'widgets',
+        msg: 'delegate model resolution failed',
+        data: { widgetId, maxTier, error: serializeError(err) }
+      })
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
     if (!resolved) {
       return { ok: false, error: 'no delegate model configured' }
     }
 
-    // Re-check trust and enabled state after async model resolution.
     if (!widgetRegistry.verify(widgetId) || isWidgetDisabled(widgetId)) return deny
 
-    // Defense-in-depth: never escalate past the clamped maxTier.
     const escalation =
       resolved.escalation && tierWithinCap(resolved.escalation.tier, maxTier)
         ? resolved.escalation
@@ -534,12 +483,11 @@ async function delegateRun(
       ...(resolved.route && { route: resolved.route }),
       ...(escalation && { escalation })
     })
-    console.info('[widgets] delegate job started', {
-      widgetId,
-      jobId,
-      model: resolved.id,
-      maxTier,
-      spaceId: resolvedSpaceId ?? null
+    recordDiagnostic({
+      level: 'info',
+      tag: 'widgets',
+      msg: 'delegate job started',
+      data: { widgetId, jobId, model: resolved.id, maxTier, spaceId: resolvedSpaceId ?? null }
     })
     return { ok: true, data: { jobId } }
   } finally {
@@ -612,13 +560,14 @@ function delegateCancel(widgetId: string, args: Record<string, unknown>): Widget
   }
   const cancelled = delegateJobService.cancel(widgetTaskOwner(widgetId), args.jobId)
   if (!cancelled) return { ok: false, error: 'not found' }
-  console.info('[widgets] delegate job cancelled', { widgetId, jobId: args.jobId })
+  recordDiagnostic({
+    level: 'info',
+    tag: 'widgets',
+    msg: 'delegate job cancelled',
+    data: { widgetId, jobId: args.jobId }
+  })
   return { ok: true }
 }
-
-// =============================================================================
-// Companion backend JSON-RPC bridge (v3, WS55-6)
-// =============================================================================
 
 async function backendCall(
   widgetId: string,
@@ -651,7 +600,6 @@ async function backendCall(
     )
     return { ok: true, data }
   } catch (err) {
-    // surfaced: returned to the widget as ok:false with the reason
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -661,26 +609,22 @@ function backendStatus(widgetId: string): WidgetCallResult {
   return { ok: true, data: widgetBackendManager.status(widgetId) }
 }
 
-/**
- * Cancel all active delegate jobs owned by `widget:<widgetId>` immediately when
- * the widget is disabled, unloaded, or revoked.
- */
 export function cancelWidgetDelegateJobs(
   widgetId: string,
   reason: 'revoked' | 'disabled' | 'unloaded'
 ): DelegateCancelOutcome {
   const outcome = delegateJobService.cancelAll(widgetTaskOwner(widgetId), 'all')
   if (outcome.cancelled.length > 0) {
-    console.info('[widgets] cancelled widget delegate jobs', {
-      widgetId,
-      reason,
-      jobIds: outcome.cancelled
+    recordDiagnostic({
+      level: 'info',
+      tag: 'widgets',
+      msg: 'cancelled widget delegate jobs',
+      data: { widgetId, reason, jobIds: outcome.cancelled }
     })
   }
   return outcome
 }
 
-// Cancel active delegate jobs whenever a widget is revoked or unloaded.
 widgetRegistry.addRevokedListener((id) => cancelWidgetDelegateJobs(id, 'revoked'))
 widgetRegistry.addUnloadedListener((id) => cancelWidgetDelegateJobs(id, 'unloaded'))
 
@@ -713,18 +657,18 @@ function installWidgetDisableWatcher(): void {
   })
 }
 
-/** Register the `widgets:call` IPC dispatcher. */
 export function registerWidgetCapabilityHandlers(): void {
   installWidgetDisableWatcher()
   handleIpc('widgets:call', async (_e, req: WidgetCallRequest): Promise<WidgetCallResult> => {
     try {
       return await handleWidgetCall(req)
     } catch (err) {
-      console.warn(
-        '[widgets:call] capability handler threw',
-        { widgetId: req?.widgetId, name: req?.name },
-        err
-      )
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'widgets:call',
+        msg: 'capability handler threw',
+        data: { widgetId: req?.widgetId, name: req?.name, error: serializeError(err) }
+      })
       return { ok: false, error: 'error' }
     }
   })

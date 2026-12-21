@@ -1,15 +1,27 @@
 // The policy exists because `coreTools.bash` spawns with `shell: true`, so the
-// tests that matter are the bypass attempts: every one of them starts with an
-// allowlisted phrase and would pass a naive prefix match.
-
 import { describe, expect, it, vi } from 'vitest'
+
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{
+    level: string
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+  }>
+}))
+vi.mock('../../../diagnostics/record', () => ({
+  recordDiagnostic: (r: (typeof diag.records)[number]) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 import {
   decideDelegateCommand,
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
   enforceDelegateCommand
 } from '../commandPolicy'
 
-/** Assert a refusal and hand back the reason for message assertions. */
 function refusalFor(command: string): string {
   const decision = decideDelegateCommand(command)
   expect(decision.allow, `expected '${command}' to be refused`).toBe(false)
@@ -31,7 +43,6 @@ describe('decideDelegateCommand — allowed commands', () => {
     expect(decideDelegateCommand(command)).toEqual({ allow: true })
   })
 
-  // Whole-project checks run for minutes in the project root: off unless the user adds them.
   it.each(['npm run lint', 'npm run typecheck', 'npm run typecheck:node', 'npm run typecheck:web'])(
     'refuses %s by default and allows it once the user lists it',
     (command) => {
@@ -54,8 +65,6 @@ describe('decideDelegateCommand — allowed commands', () => {
 })
 
 describe('decideDelegateCommand — shell metacharacter bypasses', () => {
-  // Each of these begins with an allowlisted phrase. A prefix match would let
-  // every one of them through to a shell.
   it.each([
     ['chaining with &&', 'npm run format && rm -rf src'],
     ['chaining with ;', 'npx vitest run x; git push --force'],
@@ -129,7 +138,6 @@ describe('decideDelegateCommand — hard denials', () => {
   })
 
   it('refuses inline-eval flags even on an otherwise allowlisted executable', () => {
-    // Parenthesis-free on purpose: this has to reach tier 2, not stop at tier 1.
     expect(refusalFor('npx vitest run -e payload.js')).toMatch(/evaluates arbitrary code/)
     expect(refusalFor('npx tsc --noEmit --eval payload.js')).toMatch(/evaluates arbitrary code/)
   })
@@ -139,7 +147,6 @@ describe('decideDelegateCommand — hard denials', () => {
   })
 
   it('cannot be re-enabled by a permissive allowlist', () => {
-    // The hard tier holds even when the caller allowlists the command outright.
     const decision = decideDelegateCommand('git push --force', ['git', 'git push'])
     expect(decision).toEqual({
       allow: false,
@@ -162,8 +169,6 @@ describe('decideDelegateCommand — hard denials', () => {
 })
 
 describe('decideDelegateCommand — path confinement', () => {
-  // Tier 1 permits `.` and `/` so commands can name files; without this tier an
-  // allowlisted command still reaches outside the project root.
   it.each([
     ['parent traversal', 'npx prettier --write ../../../'],
     ['traversal mid-path', 'npx vitest run src/../../other'],
@@ -171,7 +176,7 @@ describe('decideDelegateCommand — path confinement', () => {
     ['windows drive', 'npx prettier --write C:/Users/steph/Documents'],
     ['posix absolute', 'npx vitest run /etc/passwd'],
     ['npm --prefix escape', 'npm run format --prefix ../..'],
-    // `--flag=value` carries the path after `=`, where a token-start check misses it.
+
     ['--flag=.. escape', 'npm run format --prefix=..'],
     ['--flag=/abs escape', 'npx vitest run --root=/etc'],
     ['--flag=drive escape', 'npx prettier --write --config=C:/Users/x/p.mjs'],
@@ -217,34 +222,30 @@ describe('decideDelegateCommand — deny by default', () => {
 })
 
 describe('enforceDelegateCommand', () => {
-  it('logs an allowed command via console.info with the brand tag', () => {
-    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const decision = enforceDelegateCommand('npm run format', { brand: 'ollama' })
-      expect(decision).toEqual(decideDelegateCommand('npm run format'))
-      expect(infoSpy).toHaveBeenCalledWith('[delegate-policy] allow brand=ollama "npm run format"')
-      expect(warnSpy).not.toHaveBeenCalled()
-    } finally {
-      infoSpy.mockRestore()
-      warnSpy.mockRestore()
-    }
+  it('records an allowed command at info level with the brand in data', () => {
+    diag.records.length = 0
+    const decision = enforceDelegateCommand('npm run format', { brand: 'ollama' })
+    expect(decision).toEqual(decideDelegateCommand('npm run format'))
+    expect(diag.records).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        tag: 'gate:policy',
+        data: expect.objectContaining({ brand: 'ollama' })
+      })
+    ])
   })
 
-  it('logs a refused command via console.warn with the brand tag and reason', () => {
-    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const decision = enforceDelegateCommand('git status', { brand: 'cursor' })
-      expect(decision).toEqual(decideDelegateCommand('git status'))
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      const line = warnSpy.mock.calls[0][0] as string
-      expect(line.startsWith('[delegate-policy] refuse brand=cursor "git status"')).toBe(true)
-      expect(line).toContain(' — ')
-      expect(infoSpy).not.toHaveBeenCalled()
-    } finally {
-      infoSpy.mockRestore()
-      warnSpy.mockRestore()
-    }
+  it('records a refused command at warn level with the brand and reason', () => {
+    diag.records.length = 0
+    const decision = enforceDelegateCommand('git status', { brand: 'cursor' })
+    expect(decision).toEqual(decideDelegateCommand('git status'))
+    expect(diag.records).toHaveLength(1)
+    expect(diag.records[0]).toEqual(
+      expect.objectContaining({
+        level: 'warn',
+        tag: 'gate:policy',
+        data: expect.objectContaining({ brand: 'cursor', reason: expect.any(String) })
+      })
+    )
   })
 })

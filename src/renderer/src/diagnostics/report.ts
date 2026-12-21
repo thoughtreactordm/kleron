@@ -1,17 +1,9 @@
 // =============================================================================
-// diagnostics/report — pure builders for the renderer's structured reports.
-// =============================================================================
-// No DOM, no Vue, no IPC: every function here takes plain values and returns a
-// DiagReport, so the shape of what lands in the log is unit-tested without a
-// browser. `install.ts` is the thin layer that wires these to real events.
-// =============================================================================
-
 import { serializeError, truncateText, type DiagReport } from '@shared/diagnostics'
 
 export interface DiagContext {
-  /** Fresh random id per document load. */
   epoch: string
-  /** Vite updates absorbed by this document so far. */
+
   hmr: number
 }
 
@@ -85,19 +77,9 @@ export function rejectionReport(reason: unknown, ctx: DiagContext): DiagReport {
   }
 }
 
-// ── Error toasts (WS26-1) ───────────────────────────────────────────────────
-// Uncaught errors are also shown to the user. These decide which ones and with
-// what copy; the logging above is unaffected.
-
-/** Browser noise that says nothing went wrong for the user. */
 const BENIGN_MESSAGE =
   /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/
 
-/**
- * True for failures that should not toast: aborted or cancelled fetches
- * (`AbortError`) and the ResizeObserver loop notices. A window `error` event for
- * the latter carries no Error, only `message`, so that is checked too.
- */
 export function isBenignError(err: unknown, message?: string): boolean {
   const error = serializeError(err)
   if (error.name === 'AbortError') return true
@@ -115,7 +97,6 @@ function clip(text: string): string {
   return text.length > TOAST_DESCRIPTION_MAX ? `${text.slice(0, TOAST_DESCRIPTION_MAX)}…` : text
 }
 
-/** `TypeError: x is undefined`, or just the message for a plain `Error`. */
 function errorSummary(err: unknown, fallback?: string): string {
   if ((err === undefined || err === null) && fallback) return fallback
   const { name, message } = serializeError(err)
@@ -123,15 +104,10 @@ function errorSummary(err: unknown, fallback?: string): string {
   return name === 'Error' || name === 'string' ? message : `${name}: ${message}`
 }
 
-/** An uncaught script error or unhandled rejection; `fallback` is the event's message. */
 export function uncaughtErrorToast(err: unknown, fallback?: string): ErrorToastCopy {
   return { title: 'Unexpected error', description: clip(errorSummary(err, fallback)) }
 }
 
-/**
- * A Vue component error. Production builds pass `info` as an error-reference
- * URL rather than the hook name, which tells the user nothing, so it is dropped.
- */
 export function vueErrorToast(
   err: unknown,
   info: string,
@@ -149,7 +125,6 @@ export interface HmrUpdateLike {
   updates?: Array<{ type?: string; path?: string; acceptedPath?: string }>
 }
 
-/** Max distinct module paths kept per update entry; a store edit touches ~80 files. */
 export const HMR_PATHS_KEPT = 25
 
 export function hmrUpdateReport(payload: HmrUpdateLike, ctx: DiagContext): DiagReport {
@@ -209,19 +184,18 @@ export function viteErrorReport(payload: ViteErrorLike, ctx: DiagContext): DiagR
 }
 
 export interface DockHealthCounts {
-  /** `.panel-host` elements — 1 when the workspace is mounted, 0 on Welcome. */
   panelHost: number
-  /** `.dv-dockview` inside the panel host. */
+
   docks: number
-  /** Dockview panel content containers inside the host. */
+
   contentContainers: number
-  /** Content containers with no child element — a mounted panel that rendered nothing. */
+
   emptyContentContainers: number
-  /** Direct children of `#app`. 0 means the Vue root is gone. */
+
   appChildren: number
-  /** Rough "is anything painted" signal. */
+
   bodyTextChars: number
-  /** Results of probes registered via `window.__kleronDiag.registerProbe`. */
+
   probes?: Record<string, unknown>
 }
 
@@ -230,11 +204,6 @@ export interface DockHealthAssessment {
   reasons: string[]
 }
 
-/**
- * Decide whether the dock survived. `before` is the sample taken when the HMR
- * update began; a workspace that had no dock before (Welcome screen) is not
- * expected to have one after, so absence is only a failure when it is a loss.
- */
 export function assessDockHealth(
   before: DockHealthCounts | null,
   after: DockHealthCounts
@@ -258,19 +227,10 @@ export function assessDockHealth(
 
 export interface AutoReloadDecision {
   reload: boolean
-  /** Next value to persist for the cap — 0 resets it. */
+
   nextCount: number
 }
 
-/**
- * Pure decision for the dock-health auto-reload guard, extracted so it is
- * testable without `document`/`sessionStorage`/`location.reload` (install.ts
- * owns those side effects — see its `maybeAutoReload`). Only an HMR-update
- * probe (not the post-mount baseline) can trigger a reload: a broken *mount*
- * means the code itself is broken, and reloading into the same broken code
- * would just loop. Capped at `maxReloads` in a row so a genuinely broken edit
- * can't reload-loop forever — the count resets the moment a probe is healthy.
- */
 export function decideAutoReload(
   reason: string,
   level: DiagReport['level'],
@@ -284,21 +244,14 @@ export function decideAutoReload(
 }
 
 export interface LongTaskSample {
-  /** `performance.now()` offset of the task start. */
   startTime: number
   duration: number
-  /** What the entry was about, e.g. `keydown on TEXTAREA` for slow input. */
+
   label?: string
 }
 
-/** A burst this long in any one task is worth a warning, not just a note. */
 export const LONG_TASK_WARN_MS = 200
 
-/**
- * One report for a burst of timing samples. `context` is sampled once at
- * flush time: what was focused, which panel was active, and whatever the
- * registered probes say (e.g. streaming count).
- */
 function burstReport(
   tag: string,
   noun: string,
@@ -309,6 +262,11 @@ function burstReport(
   const durations = samples.map((s) => Math.round(s.duration))
   const maxMs = Math.max(0, ...durations)
   const totalMs = durations.reduce((a, b) => a + b, 0)
+  const sorted = [...durations].sort((a, b) => a - b)
+  const pct = (p: number): number =>
+    sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]
+  const p50Ms = pct(0.5)
+  const p95Ms = pct(0.95)
   const top = [...samples]
     .sort((a, b) => b.duration - a.duration)
     .slice(0, 3)
@@ -324,6 +282,8 @@ function burstReport(
     data: {
       count: samples.length,
       maxMs,
+      p50Ms,
+      p95Ms,
       totalMs,
       firstAtMs: Math.round(samples[0]?.startTime ?? 0),
       top,
@@ -333,7 +293,6 @@ function burstReport(
   }
 }
 
-/** A burst of long tasks (the browser's ≥50 ms threshold). */
 export function longTaskReport(
   samples: readonly LongTaskSample[],
   context: Record<string, unknown>,
@@ -342,7 +301,6 @@ export function longTaskReport(
   return burstReport('perf:longtask', 'long task', samples, context, ctx)
 }
 
-/** A burst of keystrokes that took too long to reach the screen (Event Timing). */
 export function slowInputReport(
   samples: readonly LongTaskSample[],
   context: Record<string, unknown>,
@@ -351,11 +309,6 @@ export function slowInputReport(
   return burstReport('perf:input', 'slow keystroke', samples, context, ctx)
 }
 
-/**
- * A burst of slow Vue component renders and patches (dev `app.config.performance`
- * measures). Adds per-component totals, since per-keystroke lag is usually
- * one component re-rendering many times rather than one slow render.
- */
 export function slowRenderReport(
   samples: readonly LongTaskSample[],
   context: Record<string, unknown>,
@@ -380,26 +333,18 @@ export function slowRenderReport(
   return report
 }
 
-/** Where one long animation frame spent its time (Long Animation Frames API). */
 export interface LongFrameParts {
-  /** Script run by all attributed callbacks in the frame. */
   scriptMs: number
-  /** Style and layout forced synchronously by those scripts (e.g. reading `scrollHeight`). */
+
   forcedLayoutMs: number
-  /** Rendering at the end of the frame: rAF callbacks, style, layout, paint prep. */
+
   renderMs: number
-  /** Style and layout alone within `renderMs`. */
+
   styleLayoutMs: number
-  /** Attributed scripts, e.g. `event-listener TEXTAREA.oninput → onInput (Chat.vue)`. */
+
   scripts: Array<{ what: string; ms: number }>
 }
 
-/**
- * A burst of long animation frames (≥50 ms from input or task start to paint).
- * Unlike long tasks, these include the rendering work at the end of the frame,
- * and split script time from style and layout, so lag that Vue render timing
- * can't see (layout of a large page, a forced reflow) is attributed.
- */
 export function longFrameReport(
   samples: ReadonlyArray<LongTaskSample & { parts: LongFrameParts }>,
   context: Record<string, unknown>,
