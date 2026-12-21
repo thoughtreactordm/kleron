@@ -49,6 +49,8 @@ import { forgetShown, type SpaceGrid } from '@renderer/composables/spaceGrids'
 import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
 import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
+import { startStartupSpan } from '@renderer/diagnostics/install'
+import { perfSpan } from '@renderer/utils/perfMarks'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   hasV3Snapshot,
@@ -1419,60 +1421,81 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const generation = ++restoreGeneration
     const isCurrent = (): boolean => generation === restoreGeneration && dockviewApi.value === api
+    const endRestorePerf = perfSpan('layout:restore')
+    const endRestoreStartup = startStartupSpan('layout.restore')
+    let restoredFromSnapshot = false
 
     try {
-      let restoredFromSnapshot = false
-      if (savedState.value) {
-        try {
-          const snapshot = savedState.value
-          runDockRebuild(() => api.fromJSON(snapshot))
-          reattachActivePanels(api)
-          if (workspaceMode.value === 'chat') {
-            pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
-          }
-          dropUnavailablePanels(api)
-          // A snapshot that restores to an empty grid is a broken workspace, not a
-          // valid layout — fall through to the default preset rather than present a
-          // blank, un-interactable dock. (See the persistLayout floor below: an
-          // empty grid should never have been saved, but restore defends anyway.)
-          if (api.panels.length === 0) throw new Error('restored layout has no panels')
-          restoredFromSnapshot = true
-        } catch (err) {
-          console.error('[layout] snapshot restore failed, seeding default layout', err)
-          if (pendingLegacyCleanup) {
-            toastLayoutWarning(
-              'Layout could not be restored',
-              'Using the default Chat Mode layout. Your previous layout was left untouched.'
-            )
-            pendingLegacyCleanup = null
+      try {
+        if (savedState.value) {
+          try {
+            const snapshot = savedState.value
+            const endFromJsonPerf = perfSpan('layout:fromJSON')
+            const endFromJsonStartup = startStartupSpan('layout.fromJSON')
+            try {
+              runDockRebuild(() => api.fromJSON(snapshot))
+            } finally {
+              endFromJsonPerf()
+              endFromJsonStartup({ panels: api.panels.length })
+            }
+            reattachActivePanels(api)
+            if (workspaceMode.value === 'chat') {
+              pinChatZone(api, (snapshot as LayoutSnapshot).chatZoneGroupId)
+            }
+            dropUnavailablePanels(api)
+            // A snapshot that restores to an empty grid is a broken workspace, not a
+            // valid layout — fall through to the default preset rather than present a
+            // blank, un-interactable dock. (See the persistLayout floor below: an
+            // empty grid should never have been saved, but restore defends anyway.)
+            if (api.panels.length === 0) throw new Error('restored layout has no panels')
+            restoredFromSnapshot = true
+          } catch (err) {
+            console.error('[layout] snapshot restore failed, seeding default layout', err)
+            if (pendingLegacyCleanup) {
+              toastLayoutWarning(
+                'Layout could not be restored',
+                'Using the default Chat Mode layout. Your previous layout was left untouched.'
+              )
+              pendingLegacyCleanup = null
+            }
           }
         }
-      }
-      if (!restoredFromSnapshot) await seedIncomingLayout(api)
-      await finishRestore(
-        api,
-        { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
-        isCurrent
-      )
-    } catch (err) {
-      console.error('[layout] restore failed', err)
-    }
-
-    // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
-    // a snapshot that restored to nothing. Built-in preset only (a custom preset
-    // may be what just failed), and NOT via applyPreset: that calls
-    // rememberActivePreset and would overwrite the user's chosen preset on a
-    // transient failure.
-    if (isCurrent() && api.panels.length === 0) {
-      console.error('[layout] dock empty after restore, building default preset')
-      try {
-        buildPreset(api, defaultPresetForMode())
-        cleanupEmptyEdgeGroups(api)
-        await finishRestore(api, { migratedLegacy: false }, isCurrent)
+        if (!restoredFromSnapshot) await seedIncomingLayout(api)
+        await finishRestore(
+          api,
+          { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
+          isCurrent
+        )
       } catch (err) {
-        console.error('[layout] default preset failed too', err)
-        toastLayoutWarning('Layout could not be restored', 'Choose a layout from the preset menu.')
+        console.error('[layout] restore failed', err)
       }
+
+      // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
+      // a snapshot that restored to nothing. Built-in preset only (a custom preset
+      // may be what just failed), and NOT via applyPreset: that calls
+      // rememberActivePreset and would overwrite the user's chosen preset on a
+      // transient failure.
+      if (isCurrent() && api.panels.length === 0) {
+        console.error('[layout] dock empty after restore, building default preset')
+        try {
+          buildPreset(api, defaultPresetForMode())
+          cleanupEmptyEdgeGroups(api)
+          await finishRestore(api, { migratedLegacy: false }, isCurrent)
+        } catch (err) {
+          console.error('[layout] default preset failed too', err)
+          toastLayoutWarning(
+            'Layout could not be restored',
+            'Choose a layout from the preset menu.'
+          )
+        }
+      }
+    } finally {
+      endRestorePerf()
+      endRestoreStartup({
+        panels: api.panels.length,
+        fromSnapshot: restoredFromSnapshot,
+        mode: workspaceMode.value
+      })
     }
   }
 

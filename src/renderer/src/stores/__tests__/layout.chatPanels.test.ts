@@ -4,6 +4,7 @@ import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
+import { startupSpans } from '@renderer/diagnostics/install'
 import {
   useLayoutStore,
   chatZoneGroup,
@@ -472,6 +473,21 @@ describe('layout — restore fallback & generation guard', () => {
     )
     expect(api.panels.length).toBeGreaterThan(0)
     errorSpy.mockRestore()
+  })
+
+  it('records layout.fromJSON and layout.restore startup spans during restoreLiveLayout', async () => {
+    const beforeCount = startupSpans().length
+    const center = fakeGroup('g-center')
+    const { api } = fakeApi([fakePanel('wiki', undefined, center)])
+    dockviewApi.value = api
+    layout.savedState = { chatZoneGroupId: 'g-center' } as unknown as SerializedDockview
+
+    await layout.restoreLiveLayout()
+
+    const added = startupSpans().slice(beforeCount)
+    expect(added.map((s) => s.label)).toEqual(
+      expect.arrayContaining(['layout.fromJSON', 'layout.restore'])
+    )
   })
 
   it('restores the pinned zone from the snapshot instead of searching', async () => {
