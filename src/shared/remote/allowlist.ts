@@ -105,12 +105,15 @@ export const REMOTE_READ_INVOKE = [
  *   or bin it; both want the desk.
  * - `chat:recordCompaction` (0.30.0) — it is `compaction_count + 1`, not a
  *   recount, so a phone that watched a desktop compact would double the badge.
- *   A phone never reaches it in any case: the divider is `role: 'system'`, the
- *   `chat:addMessage` guard refuses that, and `appendCompactionDivider` returns
- *   on the failed write before it counts anything. R1-10 moved the *reply*'s
- *   write into main, so a phone's turn is recorded with no desktop renderer
- *   listening; the divider and its count stay the renderer's, because losing a
- *   divider loses no transcript content.
+ *   The client answers it locally with `null`, which `appendCompactionDivider`
+ *   reads through `if (count != null)`; a refusal here would be a toast per
+ *   compaction (R1-10, round 25). ~~A phone never reaches it in any case: the
+ *   divider is `role: 'system'` and the `chat:addMessage` guard refuses that.~~
+ *   It reaches it now: R1-10 moved the *reply*'s write into main and the client
+ *   answers its own `system` row rather than having it refused, so the divider
+ *   write no longer fails and no longer stops the count. The divider itself,
+ *   and the count, stay the renderer's — losing a divider loses no transcript
+ *   content.
  * - `chat:compact`, `chat:distillToWiki` (0.30.0) — a manual compaction
  *   rewrites a thread's context and a distill writes the wiki; both are desk
  *   work, and `wiki:` writes are denied anyway.

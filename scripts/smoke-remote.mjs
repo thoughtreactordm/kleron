@@ -13,6 +13,11 @@
  * It stubs the gateway rather than running one: the gateway needs Electron,
  * and its own behaviour is covered by `src/main/remote/__tests__`.
  */
+// The real decision, not a hand-kept copy: a stub that is more permissive than
+// the gateway turns a forbidden call into a passing check, which it did twice
+// (rounds 24 and 25 — the phone's `role: 'agent'` row, then its compaction
+// count). Node strips the types.
+import { remoteInvokeAllowed, remoteSendAllowed } from '../src/shared/remote/allowlist.ts'
 import { createServer } from 'http'
 import { readFile } from 'fs/promises'
 import { createRequire } from 'module'
@@ -44,6 +49,8 @@ const sent = []
 let pushFrame = null
 /** Roles a device tried to write that `argGuards` refuses. Must stay empty. */
 const forbiddenWrites = []
+/** Channels the real allowlist refused. Every one is a call the client should not make. */
+const refusedByAllowlist = []
 
 /** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
 const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
@@ -298,7 +305,36 @@ function reply(channel, args) {
  * already expects (each of these is caught at its call site) rather than only
  * working against a stub that answers everything.
  */
+/**
+ * Channels this run checks a refusal of by name. The stub refuses far more than
+ * these — it asks the real allowlist (below) — but these are the ones a check
+ * asserts something about.
+ */
 const REFUSED = new Set(['squad:avatar-renders', 'space:get', 'fs:readFile'])
+
+/**
+ * Calls the client makes that the allowlist refuses on purpose, because the
+ * thing behind them is the desk's: a worktree, the desk's usage history, the
+ * desk's notification centre. Each one degrades quietly at its call site, so a
+ * refusal costs the phone a diff card or a ping, never a toast or a dead
+ * thread. Checked once below, with the swallowing call site named, so that a
+ * caller which later starts reporting one of these has to be re-examined here.
+ */
+const SWALLOWED_REFUSALS = new Set([
+  // `useChatSend.ts` `.catch(() => undefined)`, `useKickoff.ts` `.catch(() => {})`,
+  // and `chatPostProcess.ts` `injectDiffCard`, whose body is wrapped in a
+  // `try`/`catch` that only warns. Costs the phone the diff card on a reply.
+  'invoke:git:headSha',
+  'invoke:git:diffNames',
+  // `stores/usage.ts` `.catch(...)`, warn only. The ping counts a turn against
+  // the desk's own usage window; the phone's turns are the desk's turns, which
+  // the desk has already counted.
+  'invoke:usage:activity',
+  // A send, so fire-and-forget by construction (`permissions.ts`,
+  // `wellbeing.ts`). An OS notification belongs to the machine the agent runs
+  // on; a phone that is holding the chat open does not need one.
+  'send:notifications:notify'
+])
 
 /**
  * The same origin rule `RemoteGateway.applyCors` applies, deliberately no
@@ -400,7 +436,12 @@ const gateway = createServer(async (req, res) => {
         })
       )
     }
-    if (REFUSED.has(body.channel)) {
+    const allowed =
+      body.kind === 'send'
+        ? remoteSendAllowed(SCOPE, body.channel)
+        : remoteInvokeAllowed(SCOPE, body.channel)
+    if (REFUSED.has(body.channel) || !allowed) {
+      if (!allowed) refusedByAllowlist.push(`${body.kind}:${body.channel}`)
       res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
       return res.end(
         JSON.stringify({
@@ -792,6 +833,26 @@ try {
     globalThis.localStorage.getItem('kleron.remote.credentials')
   )
   check('a revoked device clears its token and asks to pair again', token === null, token ?? 'none')
+
+  // Every call the real allowlist refused, minus the ones a check above is
+  // deliberately about. A new name here is a call the client should not be
+  // making — the shape of both the round-24 and round-25 findings.
+  const unexpected = refusedByAllowlist.filter(
+    (c) => !SWALLOWED_REFUSALS.has(c) && !REFUSED.has(c.split(':').slice(1).join(':'))
+  )
+  check(
+    'the client made no call the gateway would refuse',
+    unexpected.length === 0,
+    [...new Set(unexpected)].join(', ') || 'none'
+  )
+  // The other half of the same guard: a name that stops being called at all is
+  // a line of justification above that no longer earns its place.
+  const unused = [...SWALLOWED_REFUSALS].filter((c) => !refusedByAllowlist.includes(c))
+  check(
+    'every refusal the client swallows is still one it makes',
+    unused.length === 0,
+    unused.join(', ') || 'none'
+  )
 
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join('; '))
 } finally {

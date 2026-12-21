@@ -211,6 +211,13 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
         const own = deskOwnedRow(args)
         if (own) return Promise.resolve(own)
       }
+      // The divider's own count. `appendCompactionDivider` writes the `system`
+      // row first and returns if that write fails, so before the line above it
+      // never got here; now it does. `chat:recordCompaction` is denied — it is
+      // `compaction_count + 1` rather than a recount, so a phone that watched
+      // the desk compact would double the badge — and it is read through
+      // `if (count != null)`, which is exactly what a device has to say.
+      if (channel === 'chat:recordCompaction') return Promise.resolve(null)
       // A late part update — a background tool result landing after turn end —
       // targets a row main wrote and whose text main already holds.
       // `chat:updateMessage` is not on the allowlist at all, so this would be a

@@ -202,7 +202,19 @@ describe('the rows the desktop owns', () => {
     expect(sent).toEqual([])
   })
 
-  it('never answers locally with null, which the store reads as a dropped write', async () => {
+  it("answers the divider's own count with null, which is how a device says it did not count", async () => {
+    // `appendCompactionDivider` writes the `system` row and returns if that
+    // fails, so before the row above was answered locally it never reached
+    // this; now it does. `chat:recordCompaction` is denied — it is
+    // `compaction_count + 1`, so a phone would double the badge — and a
+    // refusal here is a toast per compaction.
+    const ipc = makeIpc()
+
+    await expect(ipc.invoke('chat:recordCompaction', 'c1')).resolves.toBeNull()
+    expect(sent).toEqual([])
+  })
+
+  it('never answers a transcript row locally with null, which reads as a dropped write', async () => {
     const ipc = makeIpc()
     const [channel, payload] = addMessage('agent')
 
