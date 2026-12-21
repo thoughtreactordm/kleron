@@ -100,6 +100,14 @@ export interface SerializedError {
   errors?: Array<{ name: string; message: string }>
 }
 
+const JSON_SOURCE_RE = /, (?:\.\.\.)?".*?"(?:\.\.\.)? is not valid JSON/gs
+
+function redactJsonSource(text: string): string {
+  return text.includes('is not valid JSON')
+    ? text.replace(JSON_SOURCE_RE, ', <source omitted> is not valid JSON')
+    : text
+}
+
 function serializeErrorDepth(err: unknown, depth: number): SerializedError {
   const pick = (o: Record<string, unknown>, key: string): string | number | undefined => {
     const v = o[key]
@@ -133,8 +141,8 @@ function serializeErrorDepth(err: unknown, depth: number): SerializedError {
   if (err instanceof Error) {
     return {
       name: err.name,
-      message: err.message,
-      ...(err.stack ? { stack: err.stack } : {}),
+      message: redactJsonSource(err.message),
+      ...(err.stack ? { stack: redactJsonSource(err.stack) } : {}),
       ...extra(err as unknown as Record<string, unknown>)
     }
   }

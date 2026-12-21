@@ -194,7 +194,7 @@ export class LanguageServerSession {
           level: 'warn',
           tag: 'lsp:protocol',
           msg: 'malformed LSP message dropped',
-          data: { id: this.config.id, chars: body.length, message: err.message }
+          data: { id: this.config.id, chars: body.length, error: serializeError(err) }
         })
       }
     })

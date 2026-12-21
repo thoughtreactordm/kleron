@@ -205,7 +205,7 @@ export function installMainDiagnostics(): void {
       src: 'main',
       level: 'error',
       tag: 'process:child-process-gone',
-      msg: `child process ended: ${details.name} (${details.type}): ${details.reason}`,
+      msg: 'child process ended',
       data: {
         name: details.name,
         type: details.type,
@@ -457,7 +457,7 @@ export function createIpcFailureRecorder(
       tag: string
       channel: string
       message: string
-      args: readonly unknown[]
+      args: ReturnType<typeof summarizeIpcArgs>
       err: unknown
       extra?: IpcFailureExtra
     }
@@ -466,7 +466,7 @@ export function createIpcFailureRecorder(
     level: DiagLevel,
     tag: string,
     channel: string,
-    args: readonly unknown[],
+    args: ReturnType<typeof summarizeIpcArgs>,
     err: unknown,
     repeats: number,
     extra?: IpcFailureExtra,
@@ -480,7 +480,7 @@ export function createIpcFailureRecorder(
       msg: `${channel}: ${text}`,
       data: {
         channel,
-        args: summarizeIpcArgs(args),
+        args,
         ...(typeof extra?.wc === 'number' ? { wc: extra.wc } : {}),
         ...(typeof extra?.syncMs === 'number'
           ? { syncMs: Math.round(extra.syncMs * 10) / 10 }
@@ -500,10 +500,13 @@ export function createIpcFailureRecorder(
   ): void => {
     const message = truncateText(failureText(err), 300)
     const key = `${tag}\u0000${channel}\u0000${message}`
-    lastByKey.set(key, { level, tag, channel, message, args, err, extra })
+    const summary = summarizeIpcArgs(args)
+    if (!lastByKey.has(key) && lastByKey.size >= 256)
+      lastByKey.delete(lastByKey.keys().next().value as string)
+    lastByKey.set(key, { level, tag, channel, message, args: summary, err, extra })
     const { report: first, repeats } = collapse(key, now())
     if (!first) return
-    emit(level, tag, channel, args, err, repeats, extra, message)
+    emit(level, tag, channel, summary, err, repeats, extra, message)
   }
   return {
     failed: (channel, args, err, extra) =>
@@ -514,6 +517,7 @@ export function createIpcFailureRecorder(
       for (const { key, repeats } of collapse.flush()) {
         const last = lastByKey.get(key)
         if (!last) continue
+        lastByKey.delete(key)
         emit(
           last.level,
           last.tag,

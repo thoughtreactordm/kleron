@@ -1,6 +1,6 @@
 // familiar/scheduler.ts — the wall-clock scheduler (spec-familiar §5.4, D10,
 import { recordDiagnostic } from '../diagnostics/record'
-import { serializeError } from '@shared/diagnostics'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { errorMessage } from '../../shared/errorStrategy'
 import type {
   FamiliarNextRun,
@@ -9,6 +9,15 @@ import type {
   FamiliarScheduleOwner,
   FamiliarTopic
 } from '../../shared/familiar/squad'
+
+const scheduleFailures = createRepeatCollapser(10 * 60_000)
+
+function recordScheduleFailure(r: Parameters<typeof recordDiagnostic>[0]): void {
+  const key = `${r.msg}\u0000${String(r.data?.sourceId ?? '')}`
+  const { report, repeats } = scheduleFailures(key, Date.now())
+  if (!report) return
+  recordDiagnostic(repeats ? { ...r, data: { ...r.data, repeats } } : r)
+}
 
 export interface ScheduleState {
   sourceId: string
@@ -205,7 +214,7 @@ export class Scheduler {
         active = source.active?.() ?? true
         nextAt = this.due(source, now)
       } catch (err) {
-        recordDiagnostic({
+        recordScheduleFailure({
           level: 'error',
           tag: 'familiar',
           msg: 'schedule source {sourceId} failed its listing',
@@ -279,7 +288,7 @@ export class Scheduler {
           fires.push(this.fire(source, check.slot, check.catchUp))
         }
       } catch (err) {
-        recordDiagnostic({
+        recordScheduleFailure({
           level: 'error',
           tag: 'familiar',
           msg: 'schedule source {sourceId} failed its check',
@@ -354,7 +363,7 @@ export class Scheduler {
       await source.fire(new Date(slot), { catchUp })
     } catch (err) {
       failed = err
-      recordDiagnostic({
+      recordScheduleFailure({
         level: 'error',
         tag: 'familiar',
         msg: 'schedule source {sourceId} failed to fire',
@@ -386,7 +395,7 @@ export class Scheduler {
         const at = this.due(source, now)
         if (at !== null) list.push({ sourceId: source.id, at, label: source.label })
       } catch (err) {
-        recordDiagnostic({
+        recordScheduleFailure({
           level: 'error',
           tag: 'familiar',
           msg: 'schedule source {sourceId} failed nextDue',
@@ -413,7 +422,7 @@ export class Scheduler {
           k.activeRuns() > 0 ||
           (this.upcoming[0] !== undefined && this.upcoming[0].at - now <= DUE_SOON_MS))
     } catch (err) {
-      recordDiagnostic({
+      recordScheduleFailure({
         level: 'error',
         tag: 'familiar',
         msg: 'keep-awake check failed',

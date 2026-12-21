@@ -157,14 +157,14 @@ export function globalFoldKey(tag: string, err: unknown): string {
 }
 
 function sendFoldedError(report: DiagReport, err: unknown): void {
+  const { report: first, repeats } = globalErrorFold(globalFoldKey(report.tag, err), Date.now())
+  if (!first) return
   const withProbes: DiagReport =
     report.tag === 'vue:error' ||
     report.tag === 'window:error' ||
     report.tag === 'window:unhandledrejection'
       ? { ...report, data: { ...(report.data ?? {}), probes: runProbes() } }
       : report
-  const { report: first, repeats } = globalErrorFold(globalFoldKey(report.tag, err), Date.now())
-  if (!first) return
   send(repeats ? { ...withProbes, data: { ...(withProbes.data ?? {}), repeats } } : withProbes)
 }
 

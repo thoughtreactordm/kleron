@@ -192,15 +192,11 @@ export function selectBundleEntries(
   }
   if (lastBad < 0) return ring.slice(-limited)
   const half = Math.ceil(limited / 2)
-  const start = Math.max(0, Math.min(lastBad, ring.length - half))
+  const start = Math.max(0, Math.min(lastBad - Math.floor((half - 1) / 2), ring.length - half))
   const picked = new Set<number>()
   for (let i = start; i < Math.min(ring.length, start + half); i++) picked.add(i)
-  for (let i = Math.max(0, ring.length - (limited - picked.size)); i < ring.length; i++)
-    picked.add(i)
-  return [...picked]
-    .sort((a, b) => a - b)
-    .slice(-limited)
-    .map((i) => ring[i])
+  for (let i = ring.length - 1; i >= 0 && picked.size < limited; i--) picked.add(i)
+  return [...picked].sort((a, b) => a - b).map((i) => ring[i])
 }
 
 export function buildBugReportBundle(opts: BuildBugReportBundleOptions): BugReportBundle {
