@@ -1,30 +1,22 @@
 // connectors/discord/gateway.ts — Discord's Gateway over the global WebSocket
-// (spec-familiar-connectors C5, §3.4, locked by the WS32-1 probe). Identify,
-// a jittered heartbeat with missed-ack detection, resume on
-// `resume_gateway_url`, a fresh identify after an invalid session, and a
-// capped, jittered backoff between reconnects. Reconnecting is quiet
-// (transient) until it has failed for 5 minutes; a bad token or a missing
-// intent stops it with the reason.
-
+import { recordDiagnostic } from '../../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { errorMessage } from '../../../../shared/errorStrategy'
 import type { ConnectorStatus } from '../types'
 import { isHttpError } from './rest'
 
-/** GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT. */
 export const GATEWAY_INTENTS = (1 << 0) | (1 << 9) | (1 << 15)
 
 const RECONNECT_BASE_MS = 1_000
 const RECONNECT_CAP_MS = 60_000
-/** How long reconnecting stays quiet before status() reports an error. */
+
 export const RECONNECT_QUIET_MS = 5 * 60_000
 
-/** Our own close for a drop we want to resume from: not 1000/1001, which end the session. */
 const RESUME_CLOSE = 4000
 
 const BAD_TOKEN =
   'Discord refused the bot token. Paste a fresh one in Settings → Familiar → Chat app.'
 
-/** Close codes that end the session for good: reconnecting can't help. */
 const FATAL_CLOSES: Record<number, string> = {
   4004: BAD_TOKEN,
   4010: 'Discord rejected the shard settings.',
@@ -34,10 +26,8 @@ const FATAL_CLOSES: Record<number, string> = {
   4014: 'Turn on the Message Content intent for the bot in the Discord Developer Portal (Bot → Privileged Gateway Intents).'
 }
 
-/** Close codes after which the session can't be resumed, only identified afresh. */
 const NO_RESUME = new Set([4007, 4009])
 
-/** The slice of the WebSocket API the gateway uses (the global WebSocket has it). */
 export interface GatewaySocket {
   send(data: string): void
   close(code?: number, reason?: string): void
@@ -50,9 +40,9 @@ export type SocketFactory = (url: string) => GatewaySocket
 
 export interface GatewayDeps {
   token: string
-  /** `GET /gateway/bot`'s url. */
+
   gatewayUrl: () => Promise<string>
-  /** Every dispatch (`op 0`), READY and RESUMED included. */
+
   onDispatch: (type: string, data: unknown) => void
   socket?: SocketFactory
   random?: () => number
@@ -79,7 +69,7 @@ export class DiscordGateway {
   private beatInterval: ReturnType<typeof setInterval> | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private attempts = 0
-  /** When the current run of failed reconnects began; null while connected. */
+
   private failingSince: number | null = null
   private state: 'idle' | 'connecting' | 'connected' | 'error' | 'stopped' = 'idle'
   private fatal: string | null = null
@@ -95,11 +85,6 @@ export class DiscordGateway {
     this.now = deps.now ?? Date.now
   }
 
-  /**
-   * Connect. Resolves on the first READY, or on the first failure that will
-   * be retried (status() says `connecting` meanwhile); rejects when the
-   * session can't start at all (a bad token, a missing intent).
-   */
   connect(): Promise<void> {
     if (this.state !== 'idle') return Promise.resolve()
     this.state = 'connecting'
@@ -108,7 +93,6 @@ export class DiscordGateway {
     return settled
   }
 
-  /** Close for good. */
   stop(): void {
     this.state = 'stopped'
     this.clearTimers()
@@ -143,11 +127,10 @@ export class DiscordGateway {
     try {
       base = mode === 'resume' && this.resumeUrl ? this.resumeUrl : await this.gatewayUrl()
     } catch (err) {
-      // surfaced: a bad token fails the session; anything else retries and shows as the connector's last failure
       if (isHttpError(err, 401)) return this.fail(BAD_TOKEN)
       return this.retry('identify', errorMessage(err))
     }
-    // Stopped while the URL was being fetched.
+
     if (this.ended()) return
     const ws = this.socket(`${base.replace(/\/+$/, '')}/?v=10&encoding=json`)
     this.ws = ws
@@ -157,7 +140,6 @@ export class DiscordGateway {
       try {
         payload = JSON.parse(String(ev.data)) as Payload
       } catch {
-        // a gateway frame that isn't JSON; per-message, so ignored rather than logged
         return
       }
       this.handle(payload, mode)
@@ -172,9 +154,7 @@ export class DiscordGateway {
       if (NO_RESUME.has(ev.code)) this.sessionId = null
       this.retry(this.sessionId ? 'resume' : 'identify', `closed ${ev.code}`)
     }
-    ws.onerror = () => {
-      // A close event follows; that's where reconnecting is decided.
-    }
+    ws.onerror = () => {}
   }
 
   private async gatewayUrl(): Promise<string> {
@@ -193,7 +173,6 @@ export class DiscordGateway {
       case 1:
         return this.send(1, this.seq)
       case 7:
-        // Discord asks us to reconnect: drop the socket and resume.
         return this.ws?.close(RESUME_CLOSE)
       case 9:
         return this.invalidSession(p.d === true)
@@ -231,7 +210,6 @@ export class DiscordGateway {
 
   private beat(): void {
     if (!this.acked) {
-      // No ack since the last beat: a zombie connection. Drop it and resume.
       this.lastFailure = 'heartbeat not acknowledged'
       this.ws?.close(RESUME_CLOSE)
       return
@@ -240,7 +218,6 @@ export class DiscordGateway {
     this.send(1, this.seq)
   }
 
-  /** op 9. Discord asks for a 1–5 s wait before trying again. */
   private invalidSession(resumable: boolean): void {
     if (!resumable) {
       this.sessionId = null
@@ -264,7 +241,6 @@ export class DiscordGateway {
     this.settle()
   }
 
-  /** A failure reconnecting can fix: back off and try again. */
   private retry(mode: Mode, why: string): void {
     if (this.ended()) return
     this.state = 'connecting'
@@ -278,12 +254,16 @@ export class DiscordGateway {
     this.settle()
   }
 
-  /** A failure reconnecting can't fix: stop with the reason. */
   private fail(message: string): void {
     this.state = 'error'
     this.fatal = message
     this.clearTimers()
-    console.warn('[familiar] discord gateway stopped:', message)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'familiar',
+      msg: 'discord gateway stopped',
+      data: { error: serializeError(message) }
+    })
     const first = this.first
     this.first = null
     first?.reject(new Error(message))

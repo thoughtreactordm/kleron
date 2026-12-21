@@ -33,7 +33,10 @@ import {
   resolveDiagnosticsConfig,
   type ResolvedDiagnosticsConfig
 } from './DiagnosticsLog'
+import { recordDiagnostic, setDiagnosticsSink } from './record'
 import { settingsService } from '../services/SettingsService'
+
+export { recordDiagnostic }
 
 /**
  * The console as it was before the tee. Everything this module echoes to the
@@ -75,8 +78,36 @@ export function getDiagnosticsLog(): DiagnosticsLog {
 }
 
 let installed = false
-/** Set once `instrumentIpcMain` records handler failures (see the console tee). */
 let ipcFailuresRecorded = false
+let ipcFailureFlush: (() => void) | null = null
+
+export function getResolvedDiagnosticsConfig(): ResolvedDiagnosticsConfig {
+  return diagConfig
+}
+const processStartCpu = process.cpuUsage()
+const rejectionFold = createRepeatCollapser(60_000)
+
+export function flushIpcFailureRepeats(): void {
+  try {
+    ipcFailureFlush?.()
+  } catch {
+    // quit-time drain must never block exit
+  }
+}
+
+export function topFrameOf(stack: string | undefined): string {
+  if (!stack) return ''
+  for (const line of stack.split('\n')) {
+    const m = line.match(/\(?([^\s()]+:\d+:\d+)\)?/)
+    if (m) return m[1]
+  }
+  return ''
+}
+
+export function foldKeyFor(tag: string, err: unknown): string {
+  const s = serializeError(err)
+  return `${tag}\u0000${s.name}\u0000${s.message}\u0000${topFrameOf(s.stack)}`
+}
 
 export function installMainDiagnostics(): void {
   if (installed) return
@@ -114,7 +145,16 @@ export function installMainDiagnostics(): void {
   }
 
   const diag = getDiagnosticsLog()
+  diag.setRotationHeader(() => ({
+    pid: process.pid,
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    electron: process.versions.electron,
+    platform: process.platform
+  }))
   if (diagConfig.consoleTee) teeConsole(diag)
+  // Config is resolved: structured records (and any buffered before now) may land.
+  setDiagnosticsSink((input) => diag.record(input))
 
   // The renderer can't read `app.isPackaged`; hand it the resolved flag over a
   // synchronous channel at preload init — same pattern as the pre-existing
@@ -144,14 +184,36 @@ export function installMainDiagnostics(): void {
   })
 
   process.on('unhandledRejection', (reason) => {
+    const { report, repeats } = rejectionFold(
+      foldKeyFor('process:unhandledRejection', reason),
+      Date.now()
+    )
+    if (report) {
+      diag.record({
+        src: 'main',
+        level: 'error',
+        tag: 'process:unhandledRejection',
+        msg: reason instanceof Error ? `${reason.name}: ${reason.message}` : truncateText(reason),
+        data: { reason: serializeError(reason), ...(repeats ? { repeats } : {}) }
+      })
+    }
+    rawConsole.error(`${DIAG_CONSOLE_PREFIX} main unhandledRejection:`, reason)
+  })
+
+  app.on?.('child-process-gone', (_event, details) => {
     diag.record({
       src: 'main',
       level: 'error',
-      tag: 'process:unhandledRejection',
-      msg: reason instanceof Error ? `${reason.name}: ${reason.message}` : truncateText(reason),
-      data: { reason: serializeError(reason) }
+      tag: 'process:child-process-gone',
+      msg: `child process ended: ${details.name} (${details.type}): ${details.reason}`,
+      data: {
+        name: details.name,
+        type: details.type,
+        reason: details.reason,
+        exitCode: details.exitCode,
+        serviceName: details.serviceName
+      }
     })
-    rawConsole.error(`${DIAG_CONSOLE_PREFIX} main unhandledRejection:`, reason)
   })
 
   if (!diagConfig.enabled) return
@@ -223,8 +285,8 @@ export interface IpcActivitySummary {
 }
 
 export interface IpcActivityTracker {
-  /** Call on handler entry; the returned function ends the synchronous part. */
-  begin(channel: string): () => void
+  /** Call on handler entry; the returned function ends the synchronous part, returning its ms. */
+  begin(channel: string): () => number
   /**
    * Mark an async handler as pending until `settled` resolves or rejects.
    * `rejectionIsHandled`: true for `handle` (Electron consumes the promise);
@@ -274,6 +336,7 @@ export function createIpcActivityTracker(
         } else {
           byChannel.set(channel, { channel, calls: 1, syncMs: ms, maxSyncMs: ms })
         }
+        return ms
       }
     },
     trackPending(channel, settled, rejectionIsHandled) {
@@ -366,11 +429,17 @@ function failureText(err: unknown): string {
   return typeof message === 'string' ? message : truncateText(err, 300)
 }
 
+export interface IpcFailureExtra {
+  wc?: number
+  syncMs?: number
+}
+
 export interface IpcFailureRecorder {
   /** The handler threw or its promise rejected. */
-  failed(channel: string, args: readonly unknown[], err: unknown): void
+  failed(channel: string, args: readonly unknown[], err: unknown, extra?: IpcFailureExtra): void
   /** The handler resolved `{ ok: false, error }`. */
-  refused(channel: string, args: readonly unknown[], error: unknown): void
+  refused(channel: string, args: readonly unknown[], error: unknown, extra?: IpcFailureExtra): void
+  flush(): void
 }
 
 /** Repeats of one channel + message inside this window fold into a count. */
@@ -381,32 +450,82 @@ export function createIpcFailureRecorder(
   now: () => number = () => Date.now()
 ): IpcFailureRecorder {
   const collapse = createRepeatCollapser(IPC_FAILURE_REPEAT_WINDOW_MS)
-  const report = (
+  const lastByKey = new Map<
+    string,
+    {
+      level: DiagLevel
+      tag: string
+      channel: string
+      message: string
+      args: readonly unknown[]
+      err: unknown
+      extra?: IpcFailureExtra
+    }
+  >()
+  const emit = (
     level: DiagLevel,
     tag: string,
     channel: string,
     args: readonly unknown[],
-    err: unknown
+    err: unknown,
+    repeats: number,
+    extra?: IpcFailureExtra,
+    message?: string
   ): void => {
-    const message = truncateText(failureText(err), 300)
-    const { report: first, repeats } = collapse(`${tag}\u0000${channel}\u0000${message}`, now())
-    if (!first) return
+    const text = message ?? truncateText(failureText(err), 300)
     diag.record({
       src: 'main',
       level,
       tag,
-      msg: `${channel}: ${message}`,
+      msg: `${channel}: ${text}`,
       data: {
         channel,
         args: summarizeIpcArgs(args),
+        ...(typeof extra?.wc === 'number' ? { wc: extra.wc } : {}),
+        ...(typeof extra?.syncMs === 'number'
+          ? { syncMs: Math.round(extra.syncMs * 10) / 10 }
+          : {}),
         ...(repeats ? { repeats } : {}),
         ...(err instanceof Error ? { error: serializeError(err) } : {})
       }
     })
   }
+  const report = (
+    level: DiagLevel,
+    tag: string,
+    channel: string,
+    args: readonly unknown[],
+    err: unknown,
+    extra?: IpcFailureExtra
+  ): void => {
+    const message = truncateText(failureText(err), 300)
+    const key = `${tag}\u0000${channel}\u0000${message}`
+    lastByKey.set(key, { level, tag, channel, message, args, err, extra })
+    const { report: first, repeats } = collapse(key, now())
+    if (!first) return
+    emit(level, tag, channel, args, err, repeats, extra, message)
+  }
   return {
-    failed: (channel, args, err) => report('error', 'ipc:handler-failed', channel, args, err),
-    refused: (channel, args, error) => report('warn', 'ipc:handler-error', channel, args, error)
+    failed: (channel, args, err, extra) =>
+      report('error', 'ipc:handler-failed', channel, args, err, extra),
+    refused: (channel, args, error, extra) =>
+      report('warn', 'ipc:handler-error', channel, args, error, extra),
+    flush: () => {
+      for (const { key, repeats } of collapse.flush()) {
+        const last = lastByKey.get(key)
+        if (!last) continue
+        emit(
+          last.level,
+          last.tag,
+          last.channel,
+          last.args,
+          last.err,
+          repeats,
+          last.extra,
+          last.message
+        )
+      }
+    }
   }
 }
 
@@ -422,31 +541,36 @@ function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureReco
     function (this: unknown, ...args: unknown[]) {
       // args[0] is the IpcMainInvokeEvent; only the renderer's args are summarised.
       const callArgs = args.slice(1)
+      const senderId = (args[0] as { sender?: { id?: unknown } } | undefined)?.sender?.id
+      const extraFor = (syncMs: number): IpcFailureExtra => ({
+        ...(typeof senderId === 'number' ? { wc: senderId } : {}),
+        syncMs
+      })
       const end = tracker.begin(channel)
+      let syncMs = 0
       let result: unknown
       try {
         result = fn.apply(this, args)
       } catch (err) {
-        if (isHandle) failures.failed(channel, callArgs, err)
+        syncMs = end()
+        if (isHandle) failures.failed(channel, callArgs, err, extraFor(syncMs))
         throw err
-      } finally {
-        end()
       }
+      syncMs = end()
       if (isPromiseLike(result)) {
         tracker.trackPending(channel, result, isHandle)
         if (isHandle) {
-          // Observes only; Electron still awaits `result` and replies with it.
           result.then(
             (value) => {
               const error = refusedError(value)
-              if (error !== null) failures.refused(channel, callArgs, error)
+              if (error !== null) failures.refused(channel, callArgs, error, extraFor(syncMs))
             },
-            (err) => failures.failed(channel, callArgs, err)
+            (err) => failures.failed(channel, callArgs, err, extraFor(syncMs))
           )
         }
       } else if (isHandle) {
         const error = refusedError(result)
-        if (error !== null) failures.refused(channel, callArgs, error)
+        if (error !== null) failures.refused(channel, callArgs, error, extraFor(syncMs))
       }
       return result
     }
@@ -481,7 +605,9 @@ function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureReco
 function installLoopStallProbe(diag: DiagnosticsLog): void {
   const budget = createReportBudget(12, 60_000)
   const ipcActivity = createIpcActivityTracker()
-  instrumentIpcMain(ipcActivity, createIpcFailureRecorder(diag))
+  const failures = createIpcFailureRecorder(diag)
+  ipcFailureFlush = () => failures.flush()
+  instrumentIpcMain(ipcActivity, failures)
   ipcFailuresRecorded = true
   let expectedAt = Date.now() + LOOP_PROBE_INTERVAL_MS
   const timer = setInterval(() => {
@@ -494,13 +620,21 @@ function installLoopStallProbe(diag: DiagnosticsLog): void {
       return
     }
     const ipc = ipcActivity.take()
-    // record() directly, not console: the console tee would log it twice.
+    const mem = process.memoryUsage()
+    const cpu = process.cpuUsage(processStartCpu)
     diag.record({
       src: 'main',
       level: 'warn',
       tag: 'main:stall',
       msg: `main process blocked for ~${stalled} ms`,
-      data: ipc ? { ms: stalled, ipc } : { ms: stalled }
+      data: {
+        ms: stalled,
+        ...(ipc ? { ipc } : {}),
+        rss: mem.rss,
+        heapUsed: mem.heapUsed,
+        cpuUserMs: Math.round(cpu.user / 1000),
+        cpuSystemMs: Math.round(cpu.system / 1000)
+      }
     })
   }, LOOP_PROBE_INTERVAL_MS)
   timer.unref()

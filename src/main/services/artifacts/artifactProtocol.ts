@@ -1,18 +1,4 @@
 // =============================================================================
-// artifactProtocol — the privileged `kleron-artifact://` scheme.
-// =============================================================================
-// Serves artifact bytes to sandboxed views without ever handing them a
-// `file://` origin:
-//
-//   kleron-artifact://<id>/v2       a specific version
-//   kleron-artifact://<id>/latest   the newest version (also the bare `/` form)
-//
-// The id is the URL *host*, which Chromium lowercases for standard schemes —
-// artifact ids are minted lowercase for exactly that reason (see
-// shared/artifacts.ts). Everything the handler resolves goes through
-// ArtifactStoreService, which confines reads to the artifacts root.
-// =============================================================================
-
 import { protocol, type Session } from 'electron'
 import { ARTIFACT_ID_PATTERN, ARTIFACT_SCHEME } from '../../../shared/artifacts'
 import {
@@ -20,8 +6,25 @@ import {
   parseVersionRef,
   type ArtifactStoreService
 } from './ArtifactStoreService'
+import { createRepeatCollapser, serializeError } from '../../../shared/diagnostics'
+import { recordDiagnostic } from '../../diagnostics/record'
 
-/** Additional artifact stores consulted when the primary store misses (e.g. Familiar personal libraries). */
+const artifactReadFold = createRepeatCollapser(60_000)
+
+function recordArtifactReadFailure(id: string, ref: string, err: unknown): void {
+  const { report: first, repeats } = artifactReadFold(
+    `artifact:read-failed\u0000${id}\u0000${ref}`,
+    Date.now()
+  )
+  if (!first) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'artifact:read-failed',
+    msg: 'artifact read failed',
+    data: { id, ref, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+  })
+}
+
 let extraStoresProvider: (() => ArtifactStoreService[]) | null = null
 
 export function setExtraArtifactStoresProvider(
@@ -35,25 +38,23 @@ export function getExtraArtifactStores(): ArtifactStoreService[] {
   try {
     return extraStoresProvider()
   } catch (err) {
-    console.warn('[squad] resolving personal artifact stores failed:', err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad:artifact-stores',
+      msg: 'resolving personal artifact stores failed',
+      data: { error: serializeError(err) }
+    })
     return []
   }
 }
 
-/**
- * Declare the scheme as privileged. MUST run before `app.whenReady()` —
- * Chromium locks its scheme registry at startup.
- */
 export function registerArtifactScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: ARTIFACT_SCHEME,
       privileges: {
-        // `standard` gives artifacts a real origin (so each id is its own
-        // security origin) and makes `<id>` parse as the host.
         standard: true,
-        // Treated as a secure context, so artifacts may use fetch, modules and
-        // the APIs Chromium gates behind HTTPS.
+
         secure: true,
         supportFetchAPI: true,
         corsEnabled: true,
@@ -63,11 +64,6 @@ export function registerArtifactScheme(): void {
   ])
 }
 
-/**
- * Install the handler. Called once for the default session after app-ready;
- * WS14-5 calls it again per `artifact:<id>` partition, since a partitioned
- * session does not inherit the default session's protocol handlers.
- */
 export function registerArtifactProtocolHandler(
   session?: Session,
   store: ArtifactStoreService = artifactStoreService
@@ -77,7 +73,6 @@ export function registerArtifactProtocolHandler(
   target.handle(ARTIFACT_SCHEME, (request) => serveArtifactRequest(request.url, store))
 }
 
-/** Resolve an artifact URL to a Response. Exported for tests. */
 export function serveArtifactRequest(
   url: string,
   store: ArtifactStoreService = artifactStoreService
@@ -86,7 +81,6 @@ export function serveArtifactRequest(
   try {
     parsed = new URL(url)
   } catch {
-    // surfaced: answered to the requesting view as an HTTP 400
     return text(400, 'Malformed artifact URL')
   }
 
@@ -102,16 +96,16 @@ export function serveArtifactRequest(
   let found: ReturnType<ArtifactStoreService['readVersionBytes']> = null
   try {
     found = store.readVersionBytes(id, ref)
-  } catch {
-    // No project open in the primary store: fall through to extra stores (e.g. personal library).
+  } catch (err) {
+    recordArtifactReadFailure(id, segments[0] ?? '', err)
   }
   if (!found) {
     for (const extra of getExtraArtifactStores()) {
       try {
         found = extra.readVersionBytes(id, ref)
         if (found) break
-      } catch {
-        // Unreadable extra store: keep checking remaining candidates.
+      } catch (err) {
+        recordArtifactReadFailure(id, segments[0] ?? '', err)
       }
     }
   }
@@ -121,8 +115,7 @@ export function serveArtifactRequest(
     status: 200,
     headers: {
       'content-type': found.mime,
-      // `latest` is mutable and versions are re-ingestable during authoring —
-      // never let a sandboxed view hold a stale copy.
+
       'cache-control': 'no-store',
       'x-artifact-version': String(found.version.version)
     }

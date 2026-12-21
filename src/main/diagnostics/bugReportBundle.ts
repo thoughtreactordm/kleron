@@ -166,6 +166,7 @@ export interface BuildBugReportBundleOptions {
   homeDir?: string
   error?: BugReportErrorContext
   tailLines?: number
+  diagnosticsConfig?: { mode: string; enabled: boolean; consoleTee: boolean }
   /** Deterministic overrides for tests. */
   id?: string
   capturedAt?: string
@@ -175,10 +176,48 @@ export interface BuildBugReportBundleOptions {
  * Capture the tail of `DiagnosticsLog.dump()` and scrub all sensitive paths,
  * tokens, emails, and local IPs before returning a `BugReportBundle`.
  */
+export function selectBundleEntries(
+  ring: readonly import('@shared/diagnostics').DiagEntry[],
+  cap: number,
+  hasError: boolean
+): typeof ring {
+  const limited = Math.max(1, Math.min(cap, 500))
+  if (!hasError || ring.length <= limited) return ring.slice(-limited)
+  let lastBad = -1
+  for (let i = ring.length - 1; i >= 0; i--) {
+    if (ring[i].level === 'warn' || ring[i].level === 'error') {
+      lastBad = i
+      break
+    }
+  }
+  if (lastBad < 0) return ring.slice(-limited)
+  const half = Math.ceil(limited / 2)
+  const start = Math.max(0, Math.min(lastBad, ring.length - half))
+  const picked = new Set<number>()
+  for (let i = start; i < Math.min(ring.length, start + half); i++) picked.add(i)
+  for (let i = Math.max(0, ring.length - (limited - picked.size)); i < ring.length; i++)
+    picked.add(i)
+  return [...picked]
+    .sort((a, b) => a - b)
+    .slice(-limited)
+    .map((i) => ring[i])
+}
+
 export function buildBugReportBundle(opts: BuildBugReportBundleOptions): BugReportBundle {
   const tailLines = Math.max(1, Math.min(opts.tailLines ?? DEFAULT_BUG_REPORT_TAIL_LINES, 500))
-  const dump = opts.log.dump(tailLines)
-  const rawTail = dump.entries.map((entry) => JSON.stringify(entry)).join('\n')
+  const dump = opts.log.dump()
+  const selected = selectBundleEntries(dump.entries, tailLines, !!opts.error)
+  const rawTail = selected.map((entry) => JSON.stringify(entry)).join('\n')
+  const byLevel: Record<string, number> = {}
+  const tagCounts = new Map<string, number>()
+  for (const e of dump.entries) {
+    byLevel[e.level] = (byLevel[e.level] ?? 0) + 1
+    tagCounts.set(e.tag, (tagCounts.get(e.tag) ?? 0) + 1)
+  }
+  const topTags = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([tag, count]) => ({ tag, count }))
 
   const scrubOpts: ScrubOptions = {
     homeDir: opts.homeDir,
@@ -226,6 +265,16 @@ export function buildBugReportBundle(opts: BuildBugReportBundleOptions): BugRepo
     ...(opts.activePanel ? { activePanel: opts.activePanel } : {}),
     ...(scrubbedError ? { error: scrubbedError } : {}),
     diagnosticsTail: scrubbedTail.text,
-    redactionCount: totalRedactions
+    redactionCount: totalRedactions,
+    diagnosticsMeta: {
+      ringDropped: dump.dropped,
+      sinkDropped: dump.sinkDropped ?? 0,
+      logWritable: dump.writable ?? false,
+      logBytes: dump.bytes ?? 0,
+      osRelease: os.release(),
+      byLevel,
+      topTags,
+      ...(opts.diagnosticsConfig ? { diagnosticsConfig: opts.diagnosticsConfig } : {})
+    }
   }
 }

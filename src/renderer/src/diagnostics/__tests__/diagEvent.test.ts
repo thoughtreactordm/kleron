@@ -50,6 +50,16 @@ describe('diagEvent', () => {
     diagEvent('git:checkout-confirm', 'shown')
     expect(diagReport).not.toHaveBeenCalled()
   })
+
+  it('still sends warn and error when diagnostics is off (C13)', () => {
+    win.api = { ...savedApi, diagnosticsEnabled: false, diagReport }
+    diagEvent('background-tasks', 'persist failed', { convId: 'c1' }, 'warn')
+    diagEvent('background-tasks', 'hydrate failed', { convId: 'c1' }, 'error')
+    diagEvent('background-tasks', 'quiet', {}, 'debug')
+    expect(diagReport).toHaveBeenCalledTimes(2)
+    expect(diagReport.mock.calls[0][0].level).toBe('warn')
+    expect(diagReport.mock.calls[1][0].level).toBe('error')
+  })
 })
 
 describe('startup spans (WS31-10)', () => {

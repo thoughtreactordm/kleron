@@ -1,12 +1,6 @@
 // connectors/discord/index.ts — the Discord ChatConnector (spec-familiar-connectors
-// §3.3, §3.4). Gateway in, REST out. A `threadKey` maps to one thread per
-// request through the hub's thread map. Interactions are acked inside
-// Discord's 3 s window: a deferred ack goes out at 2 s if the hub hasn't
-// answered, and the answer edits it after. On every fresh session it catches
-// up on messages typed in the paired channel and its active threads while
-// Kleron was away.
-
-import { errorMessage } from '../../../../shared/errorStrategy'
+import { recordDiagnostic } from '../../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import type {
   ChatConnector,
   ConnectorAction,
@@ -30,17 +24,15 @@ import {
   webhookAvatarUrl
 } from './rest'
 
-/** When an unanswered interaction gets its deferred ack: well inside Discord's 3 s. */
 export const DEFER_AFTER_MS = 2_000
 
 const MESSAGE_LIMIT = 2000
 const THREAD_NAME_LIMIT = 100
 const BUTTON_LABEL_LIMIT = 80
 const CATCH_UP_PAGE = 100
-/** Pages per channel on one catch-up: 500 messages is far past a day away from Familiar. */
+
 const CATCH_UP_PAGES = 5
 
-/** Interaction callback types. */
 const CALLBACK = {
   message: 4,
   deferredMessage: 5,
@@ -49,23 +41,17 @@ const CALLBACK = {
   autocomplete: 8
 } as const
 
-/** Interaction types: a slash command, a button click, an option being typed. */
 const INTERACTION = { command: 2, component: 3, autocomplete: 4 } as const
 
-/** Discord shows at most 25 autocomplete choices, each name and value 100 chars. */
 const MAX_CHOICES = 25
 const MAX_CHOICE_CHARS = 100
 
-/** Discord's "Missing Permissions": the bot lacks Manage Webhooks in the channel. */
 const MISSING_PERMISSIONS = 50013
 
-/** After a refusal, webhooks are tried again this much later: you may have granted the permission. */
 export const WEBHOOK_RETRY_MS = 10 * 60_000
 
-/** Webhook names are 1 to 80 characters. */
 const WEBHOOK_NAME_LIMIT = 80
 
-/** Ephemeral: only the person who ran the command sees the answer. */
 const EPHEMERAL = 1 << 6
 
 const BUTTON_STYLE: Record<ConnectorAction['style'], number> = {
@@ -77,7 +63,6 @@ const BUTTON_STYLE: Record<ConnectorAction['style'], number> = {
 const COMMAND_NAMES = ['tell', 'status', 'pause', 'resume', 'pair'] as const
 type CommandName = (typeof COMMAND_NAMES)[number]
 
-/** The guild commands (§3.3), registered on the paired guild. */
 export const DISCORD_COMMANDS: DiscordCommand[] = [
   {
     name: 'tell',
@@ -143,23 +128,23 @@ export class DiscordConnector implements ChatConnector {
   private onInbound: ((e: InboundEvent) => void) | null = null
   private botUserId: string | null = null
   private appId: string | null = null
-  /** Channel → its parent when it's a thread, null when it isn't. */
+
   private readonly parents = new Map<string, string | null>()
-  /** Threads started this session, before the hub's thread map has them. */
+
   private readonly threads = new Map<string, string>()
-  /** Newest message seen per channel, mirrored from the store to compare cheaply. */
+
   private readonly seen = new Map<string, string>()
-  /** Inbound handling, one event at a time, so catch-up and live messages keep their order. */
+
   private inbound: Promise<void> = Promise.resolve()
   private readonly deferTimers = new Set<ReturnType<typeof setTimeout>>()
-  /** Why sending fails (lost access, channel gone); cleared by the next send that works. */
+
   private sendError: string | null = null
   private stopped = false
-  /** When the channel last refused a webhook (no Manage Webhooks): bot posts until WEBHOOK_RETRY_MS on. */
+
   private webhooksRefusedAt: number | null = null
-  /** The fallback was explained in the channel; it's said once a session (U30). */
+
   private toldWhy = false
-  /** One create or avatar upload per Familiar at a time, so two posts don't make two webhooks. */
+
   private readonly preparing = new Map<string, Promise<ConnectorWebhook | null>>()
 
   constructor(private readonly deps: DiscordConnectorDeps) {
@@ -223,7 +208,6 @@ export class DiscordConnector implements ChatConnector {
         try {
           return ref((await this.rest.createMessage(thread, payload)).id, thread)
         } catch (err) {
-          // The thread was deleted: start a new one below.
           if (!isHttpError(err, 404)) throw err
         }
       }
@@ -238,8 +222,12 @@ export class DiscordConnector implements ChatConnector {
         this.parents.set(created.id, binding.channelId)
         return ref(starter.id, created.id)
       } catch (err) {
-        // The message is out; a later send for the same request tries the thread again.
-        console.warn('[familiar] discord thread start failed:', errorMessage(err))
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord thread start failed',
+          data: { error: serializeError(err) }
+        })
         return ref(starter.id)
       }
     })
@@ -247,7 +235,7 @@ export class DiscordConnector implements ChatConnector {
 
   async edit(ref: MessageRef, msg: OutboundMessage): Promise<void> {
     const binding = this.binding()
-    // A thread's starter lives in the channel (its id is the thread's); replies live in the thread.
+
     const channel = ref.threadId && ref.threadId !== ref.messageId ? ref.threadId : ref.channelId
     await this.reporting(() =>
       this.rest.editMessage(
@@ -267,12 +255,6 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
-  // ── Familiars' identity (spec-familiar-squad U30) ───────────────────────────
-
-  /**
-   * Post through the Familiar's webhook. Null when it can't be used (no
-   * Manage Webhooks, or the store keeps none), so the bot posts it instead.
-   */
   private async sendAs(
     binding: ConnectorBinding,
     speaker: ConnectorSpeaker,
@@ -287,7 +269,6 @@ export class DiscordConnector implements ChatConnector {
         )
         return { provider: 'discord', channelId: binding.channelId, messageId: sent.id }
       } catch (err) {
-        // Someone deleted the webhook in Discord: make a new one, once.
         if (!isHttpError(err, 404) && !isHttpError(err, 401)) throw err
         this.deps.ctx.dropWebhook?.(binding.channelId, speaker.id)
       }
@@ -295,7 +276,6 @@ export class DiscordConnector implements ChatConnector {
     return null
   }
 
-  /** The Familiar's webhook, made or brought up to date first. Never rejects. */
   private webhookFor(
     binding: ConnectorBinding,
     speaker: ConnectorSpeaker
@@ -304,8 +284,12 @@ export class DiscordConnector implements ChatConnector {
     if (running) return running
     const work = this.prepareWebhook(binding, speaker)
       .catch((err) => {
-        // logged: warned here; the caller falls back to posting without a webhook
-        console.warn(`[familiar] discord webhook for ${speaker.name} failed:`, errorMessage(err))
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord webhook for {speakerName} failed',
+          data: { speakerName: speaker.name, error: serializeError(err) }
+        })
         return null
       })
       .finally(() => this.preparing.delete(speaker.id))
@@ -326,8 +310,7 @@ export class DiscordConnector implements ChatConnector {
     if (this.webhooksRefusedAt !== null && now - this.webhooksRefusedAt < WEBHOOK_RETRY_MS) {
       return known
     }
-    // No keyring and no plaintext fallback: make no webhook whose token we'd
-    // have to drop or keep in the clear (WS38-1). The bot posts instead.
+
     if (ctx.canSaveWebhook && !ctx.canSaveWebhook()) return known
     const picture = avatar ? `data:image/png;base64,${avatar.png}` : null
     const name = clip(speaker.name, WEBHOOK_NAME_LIMIT)
@@ -350,7 +333,6 @@ export class DiscordConnector implements ChatConnector {
       return hook
     } catch (err) {
       if (known && isHttpError(err, 404)) {
-        // Deleted in Discord: start over with a new one next time.
         ctx.dropWebhook?.(binding.channelId, speaker.id)
         return null
       }
@@ -363,7 +345,6 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
-  /** Once a session: why Familiars post through the bot (U30). */
   private async tellWhy(binding: ConnectorBinding): Promise<void> {
     if (this.toldWhy || this.stopped) return
     this.toldWhy = true
@@ -373,11 +354,15 @@ export class DiscordConnector implements ChatConnector {
         allowed_mentions: { parse: [] }
       })
     } catch (err) {
-      console.warn('[familiar] discord webhook notice failed:', errorMessage(err))
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'familiar',
+        msg: 'discord webhook notice failed',
+        data: { error: serializeError(err) }
+      })
     }
   }
 
-  /** The Familiar's avatar, as Discord serves it for its webhook, for an embed author. */
   private authorIcon(
     binding: ConnectorBinding | null,
     speaker: ConnectorSpeaker | undefined
@@ -385,8 +370,6 @@ export class DiscordConnector implements ChatConnector {
     if (!binding || !speaker) return null
     return this.deps.ctx.webhook?.(binding.channelId, speaker.id)?.avatarUrl ?? null
   }
-
-  // ── Inbound ─────────────────────────────────────────────────────────────────
 
   private dispatch(type: string, data: unknown): void {
     switch (type) {
@@ -416,19 +399,21 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
-  /** A fresh session: register the commands and catch up. A resumed one replays what it missed itself. */
   private ready(d: ReadyEvent): void {
     this.botUserId = d.user.id
     this.appId = d.application?.id ?? d.user.id
     const binding = this.deps.ctx.binding()
-    // Unpaired, register everywhere the bot is, so /pair can reach Kleron.
+
     const guilds = binding?.guildId ? [binding.guildId] : d.guilds.map((g) => g.id)
     for (const guildId of guilds) {
-      this.rest
-        .putGuildCommands(this.appId, guildId, DISCORD_COMMANDS)
-        .catch((err) =>
-          console.warn('[familiar] discord command registration failed:', errorMessage(err))
-        )
+      this.rest.putGuildCommands(this.appId, guildId, DISCORD_COMMANDS).catch((err) =>
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord command registration failed',
+          data: { error: serializeError(err) }
+        })
+      )
     }
     if (binding) {
       this.queue(async () => {
@@ -440,12 +425,11 @@ export class DiscordConnector implements ChatConnector {
 
   private async message(m: DiscordMessage): Promise<void> {
     if (m.author.bot || m.webhook_id) {
-      // Our own posts (and other bots') never come back in as requests, but they move the floor.
       if (m.author.id === this.botUserId) await this.advance(m.channel_id, m.id)
       return
     }
     const parent = await this.parentOf(m.channel_id)
-    // Catch-up may already have delivered a message that also came in live.
+
     if ((await this.advance(m.channel_id, m.id, parent)) === 'old') return
     this.emit({
       kind: 'text',
@@ -461,7 +445,6 @@ export class DiscordConnector implements ChatConnector {
     const userId = d.member?.user?.id ?? d.user?.id
     if (!userId || !d.channel_id) return
     if (d.type === INTERACTION.autocomplete && d.data?.name === 'tell') {
-      // No deferral exists for these: an unanswered one just shows no choices.
       const focused = d.data.options?.find((o) => o.focused)
       if (!focused) return
       const channel = d.channel_id
@@ -538,10 +521,6 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
-  /**
-   * The interaction's one answer. Unanswered after DEFER_AFTER_MS it gets the
-   * deferred ack; an answer after that edits the original response.
-   */
   private answerer(
     d: DiscordInteraction,
     type: number,
@@ -554,8 +533,12 @@ export class DiscordConnector implements ChatConnector {
       if (state !== 'open' || this.stopped) return
       state = 'deferred'
       deferral = this.rest.interactionCallback(d.id, d.token, deferred).catch((err) => {
-        // logged: warned here; the answer is still attempted later
-        console.warn('[familiar] discord interaction ack failed:', errorMessage(err))
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord interaction ack failed',
+          data: { error: serializeError(err) }
+        })
       })
     }, DEFER_AFTER_MS)
     this.deferTimers.add(timer)
@@ -570,18 +553,13 @@ export class DiscordConnector implements ChatConnector {
       }
       state = 'answered'
       await deferral
-      // The deferred ack already set ephemeral; an edit takes no such flag.
+
       const { flags: _flags, ...edit } = payload as { flags?: number }
       void _flags
       await this.rest.editOriginal(d.application_id, d.token, edit)
     }
   }
 
-  /**
-   * Messages typed in the paired channel and its active threads since the
-   * floor. With no floor yet, it only sets one: history from before pairing
-   * isn't replayed.
-   */
   private async catchUp(binding: ConnectorBinding): Promise<void> {
     const channels = [binding.channelId]
     if (binding.guildId) {
@@ -592,7 +570,12 @@ export class DiscordConnector implements ChatConnector {
           if (t.parent_id === binding.channelId) channels.push(t.id)
         }
       } catch (err) {
-        console.warn('[familiar] discord catch-up could not list threads:', errorMessage(err))
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord catch-up could not list threads',
+          data: { error: serializeError(err) }
+        })
       }
     }
     for (const channel of channels) {
@@ -600,7 +583,12 @@ export class DiscordConnector implements ChatConnector {
       try {
         await this.catchUpChannel(channel)
       } catch (err) {
-        console.warn('[familiar] discord catch-up failed:', errorMessage(err))
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'familiar',
+          msg: 'discord catch-up failed',
+          data: { error: serializeError(err) }
+        })
       }
     }
   }
@@ -621,19 +609,21 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
-  // ── Helpers ─────────────────────────────────────────────────────────────────
-
   private emit(event: InboundEvent): void {
     if (!this.stopped) this.onInbound?.(event)
   }
 
   private queue(step: () => Promise<void>): void {
-    this.inbound = this.inbound
-      .then(step)
-      .catch((err) => console.warn('[familiar] discord inbound failed:', errorMessage(err)))
+    this.inbound = this.inbound.then(step).catch((err) => {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'familiar',
+        msg: 'discord inbound failed',
+        data: { error: serializeError(err) }
+      })
+    })
   }
 
-  /** The parent channel of a thread, or null; looked up once and cached. */
   private async parentOf(channelId: string): Promise<string | null> {
     if (this.parents.has(channelId)) return this.parents.get(channelId) ?? null
     try {
@@ -642,7 +632,6 @@ export class DiscordConnector implements ChatConnector {
       this.parents.set(channelId, parent)
       return parent
     } catch {
-      // the channel lookup failed (deleted, no access, offline): no parent, and not cached so it's retried
       return null
     }
   }
@@ -653,10 +642,6 @@ export class DiscordConnector implements ChatConnector {
     return known
   }
 
-  /**
-   * Move the floor forward, for the paired channel and its threads only.
-   * `old` when the message is at or below the floor: it was already seen.
-   */
   private async advance(
     channelId: string,
     messageId: string,
@@ -679,7 +664,6 @@ export class DiscordConnector implements ChatConnector {
     return binding
   }
 
-  /** Run a send or edit, keeping status() honest about lost access. */
   private async reporting<T>(work: () => Promise<T>): Promise<T> {
     try {
       const out = await work()
@@ -693,14 +677,12 @@ export class DiscordConnector implements ChatConnector {
   }
 }
 
-/** Public, private and announcement threads. */
 const THREAD_TYPES = new Set([10, 11, 12])
 
 function isCommand(name: string | undefined): name is CommandName {
   return (COMMAND_NAMES as readonly string[]).includes(name ?? '')
 }
 
-/** Snowflakes are 64-bit: compare as BigInt, never as text. */
 function compareIds(a: string, b: string): number {
   const x = BigInt(a)
   const y = BigInt(b)
@@ -711,13 +693,6 @@ function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`
 }
 
-/**
- * An OutboundMessage as a Discord message. Lines arrive escaped by the hub;
- * prose arrives formatted and becomes embeds (4096 characters each, not 2000).
- * Only the owner can be mentioned, and only when asked; `@everyone` in the
- * text pings nobody (§2.1). An edit always sends `components`, so a decided
- * approval loses its buttons.
- */
 export function render(
   msg: OutboundMessage,
   binding: ConnectorBinding | null,
@@ -728,7 +703,7 @@ export function render(
   const body = bodyOf(msg)
   const actions = (msg.actions ?? []).slice(0, 5)
   const prose = msg.prose ?? []
-  // A Familiar's message from the bot: the Familiar is the embed's author (U30).
+
   const speaker = msg.speaker
     ? [
         {
@@ -742,7 +717,7 @@ export function render(
   return {
     content: clip(owner && !msg.speaker ? `<@${owner}> ${content}` : content, MESSAGE_LIMIT),
     allowed_mentions: { parse: [], users: owner ? [owner] : [] },
-    // Prose arrives fitted by the hub; embeds render markdown and never ping.
+
     ...((embeds.length > 0 || editing) && { embeds }),
     ...((actions.length || editing) && {
       components: actions.length
@@ -762,7 +737,6 @@ export function render(
   }
 }
 
-/** A Familiar's message through its own webhook: its name, the webhook's avatar, no buttons. */
 export function renderAs(msg: OutboundMessage, speaker: ConnectorSpeaker): Record<string, unknown> {
   const prose = msg.prose ?? []
   return {
@@ -773,7 +747,6 @@ export function renderAs(msg: OutboundMessage, speaker: ConnectorSpeaker): Recor
   }
 }
 
-/** The title in bold over the lines; a message with no title is just its lines. */
 function bodyOf(msg: OutboundMessage): string {
   return [...(msg.title ? [`**${msg.title}**`] : []), ...msg.lines].join('\n')
 }
@@ -783,7 +756,6 @@ const EMBED_LIMIT = 4096
 const WEBHOOK_REFUSED =
   "**Familiars can't post as themselves here yet.** The bot needs **Manage Webhooks** in this channel: grant it in the channel's permissions, or invite the bot again from Kleron's Settings → Squad → Chat app. Until then each Familiar posts through the bot, with its name on the message."
 
-/** A send failure that status() should show until a send works again, or null. */
 function sendFailure(err: unknown): string | null {
   if (isHttpError(err, 401)) {
     return 'Discord refused the bot token. Paste a fresh one in Settings → Familiar → Chat app.'

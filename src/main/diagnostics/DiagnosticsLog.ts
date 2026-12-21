@@ -103,7 +103,51 @@ export class DiagnosticsLog {
     return this.enabled && this.writeFailures < MAX_CONSECUTIVE_WRITE_FAILURES
   }
 
+  private bucketTokens = 500
+  private bucketLastMs = 0
+  private sinkDroppedCount = 0
+  private headerProvider: (() => Record<string, unknown>) | null = null
+  private inHeader = false
+
+  setRotationHeader(provider: (() => Record<string, unknown>) | null): void {
+    this.headerProvider = provider
+  }
+
+  get sinkDropped(): number {
+    return this.sinkDroppedCount
+  }
+
+  get sizeBytes(): number {
+    return this.bytes
+  }
+
+  private bucketPass(level: string): boolean {
+    if (level === 'warn' || level === 'error') return true
+    const now = Date.now()
+    if (this.bucketLastMs === 0) this.bucketLastMs = now
+    const elapsed = now - this.bucketLastMs
+    if (elapsed > 0) {
+      this.bucketTokens = Math.min(500, this.bucketTokens + (elapsed / 1000) * 10)
+      this.bucketLastMs = now
+    }
+    if (this.bucketTokens >= 1) {
+      this.bucketTokens -= 1
+      return true
+    }
+    this.sinkDroppedCount++
+    return false
+  }
+
   record(input: DiagRecordInput): DiagEntry {
+    if (!this.bucketPass(input.level)) {
+      return {
+        ts: input.ts ?? new Date().toISOString(),
+        src: input.src,
+        level: input.level,
+        tag: input.tag,
+        msg: truncateText(input.msg)
+      }
+    }
     const entry: DiagEntry = {
       ts: input.ts ?? new Date().toISOString(),
       src: input.src,
@@ -128,7 +172,43 @@ export class DiagnosticsLog {
   dump(limit?: number): DiagDump {
     const entries =
       typeof limit === 'number' && limit >= 0 ? this.ring.slice(-limit) : [...this.ring]
-    return { entries, dropped: this.dropped, filePath: this.filePath }
+    return {
+      entries,
+      dropped: this.dropped,
+      filePath: this.filePath,
+      sinkDropped: this.sinkDroppedCount,
+      bytes: this.bytes,
+      writable: this.writable
+    }
+  }
+
+  private writeRotationHeader(): void {
+    if (!this.headerProvider || this.inHeader || !this.writable) return
+    this.inHeader = true
+    try {
+      const header: DiagEntry = {
+        ts: new Date().toISOString(),
+        src: 'main',
+        level: 'info',
+        tag: 'startup',
+        msg: 'diagnostics log rotated',
+        data: compactData(this.headerProvider())
+      }
+      const line = `${JSON.stringify(header)}\n`
+      this.fd ??= fs.openSync(this.filePath, 'a')
+      fs.writeSync(this.fd, line)
+      this.bytes += Buffer.byteLength(line)
+      this.ring.push(header)
+      if (this.ring.length > this.ringSize) {
+        const over = this.ring.length - this.ringSize
+        this.dropped += over
+        this.ring.splice(0, over)
+      }
+    } catch {
+      // header is best-effort; the token entry append proceeds without it
+    } finally {
+      this.inHeader = false
+    }
   }
 
   private append(entry: DiagEntry): void {
@@ -154,6 +234,7 @@ export class DiagnosticsLog {
           this.truncateAfterFailedRotate()
           if (!this.writable) return
         }
+        this.writeRotationHeader()
       }
       // One descriptor held open across writes: appendFileSync opened and
       // closed the file per line (~100 µs vs ~3 µs on Windows).

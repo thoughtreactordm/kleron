@@ -1,16 +1,11 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// A conversation writes to the chat.db it was created in, not whichever PM root
-// is visible at call time. Writing to the visible one put messages in a db
-// without the conversation row, where the FK check silently skipped them. With
-// live spaces (WS35-9) that holds for every live space, visible or hidden.
-
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   current: null as string | null,
   roots: [] as string[],
-  /** Live root → its space's PM root, for roots that aren't a PM root themselves. */
+
   pmOf: {} as Record<string, string>,
   writes: [] as Array<{ op: string; project: string; id: string }>
 }))
@@ -18,6 +13,21 @@ const h = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
+  }
+}))
+
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{
+    level: string
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+  }>
+}))
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: (typeof diag.records)[number]) => {
+    diag.records.push(r)
+    return true
   }
 }))
 vi.mock('../../services/ChatDatabase', () => {
@@ -65,7 +75,6 @@ function invoke(channel: string, ...args: unknown[]): unknown {
   return fn({}, ...args)
 }
 
-/** `project` visible; `roots` every root a live space owns (the visible one's by default). */
 function open(project: string | null, roots: string[] = project ? [project] : []): void {
   h.current = project
   h.roots = roots
@@ -127,11 +136,14 @@ describe('chat db routing', () => {
     invoke('chat:createConversation', { id: 'c1' })
     open(B)
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     invoke('chat:deleteMessage', { conversationId: 'c1', messageId: 'm1' })
     expect(h.writes.filter((w) => w.op === 'deleteMessage')).toEqual([])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('deleteMessage dropped'))
-    warn.mockRestore()
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        tag: 'chat-db:refused',
+        data: expect.objectContaining({ channel: 'deleteMessage', conversationId: 'c1' })
+      })
+    )
   })
 
   it('drops a late write whose project is no longer open instead of writing into the new one', () => {
@@ -139,11 +151,14 @@ describe('chat db routing', () => {
     invoke('chat:createConversation', { id: 'c1' })
     open(B) // a real switch: A was released
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(addMessage('c1')).toBeNull()
     expect(h.writes.filter((w) => w.op === 'addMessage')).toEqual([])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('addMessage dropped'))
-    warn.mockRestore()
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        tag: 'chat-db:refused',
+        data: expect.objectContaining({ channel: 'addMessage', conversationId: 'c1' })
+      })
+    )
   })
 
   it('returns null and warns across all seven write handlers when the pinned project is closed', () => {
@@ -151,7 +166,6 @@ describe('chat db routing', () => {
     invoke('chat:createConversation', { id: 'c1' })
     open(B)
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(invoke('chat:updateConversation', { id: 'c1', input: { title: 't' } })).toBeNull()
     expect(invoke('chat:deleteConversation', 'c1')).toBeNull()
     expect(addMessage('c1')).toBeNull()
@@ -170,9 +184,10 @@ describe('chat db routing', () => {
       'deleteAgentRun',
       'upsertSubagentRun'
     ]) {
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${op} dropped`))
+      expect(diag.records.some((r) => r.tag === 'chat-db:refused' && r.data?.channel === op)).toBe(
+        true
+      )
     }
-    warn.mockRestore()
   })
 
   it('resumes routing writes to the pinned db once its project is open again', () => {
