@@ -6,6 +6,7 @@ import FileCollisionModal from '@renderer/components/files/FileCollisionModal.vu
 import { useCodeStore } from '@renderer/stores/code'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { notifyError } from '@renderer/utils/notifyError'
 import { fileManagerName, revealInFileManager } from '@renderer/utils/revealInFileManager'
 
@@ -179,7 +180,9 @@ export async function transfer(
   if (sources.length === 0) return []
 
   const moving = op === 'move'
-  const pending = moving ? sources.filter((src) => dirname(src) !== toPosix(targetDir)) : sources
+  const pending = moving
+    ? sources.filter((src) => dirname(src) !== toPosix(targetDir))
+    : toPlain(sources)
   if (pending.length === 0) return []
 
   if (moving) {
@@ -319,10 +322,11 @@ async function undoMove(done: MovedPair[]): Promise<void> {
  * stage in the holding folder and shows the toast again so it can be retried.
  */
 export async function stagedDelete(paths: string[], undoSeconds: number): Promise<boolean> {
-  const label = countLabel(paths)
+  const plainPaths = toPlain(paths)
+  const label = countLabel(plainPaths)
   let stage: StagedDelete
   try {
-    stage = await window.api.fsStageDelete(paths)
+    stage = await window.api.fsStageDelete(plainPaths)
   } catch (err) {
     notifyError({
       title: `Couldn't delete ${label}`,
@@ -332,14 +336,14 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
         {
           label: 'Retry',
           icon: 'i-lucide-rotate-ccw',
-          onClick: () => void stagedDelete(paths, undoSeconds)
+          onClick: () => void stagedDelete(plainPaths, undoSeconds)
         }
       ]
     })
     return false
   }
 
-  closeTabsUnder(paths)
+  closeTabsUnder(plainPaths)
 
   const toast = useToast()
   let finished = false
