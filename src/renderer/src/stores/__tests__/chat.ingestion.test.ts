@@ -14,6 +14,15 @@ import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 // and its guards land as new tests in that card.
 // ---------------------------------------------------------------------------
 
+/**
+ * The streaming bubble's id, read after `turn:start`: the bubble takes the
+ * turn's own reply id there (R1-10), so the one `startAgentMessage` returned
+ * before the turn opened is stale.
+ */
+function agentBubbleId(messages: { id: string; role: string }[]): string {
+  return messages.filter((m) => m.role === 'agent').at(-1)!.id
+}
+
 describe('stdoutParser → chat ingestion (single foreground stream)', () => {
   let h: ApiMock
   let chat: ReturnType<typeof useChatStore>
@@ -64,7 +73,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
     // Chat.vue kicks off a turn by creating the streaming agent message.
-    const msgId = chat.startAgentMessage(term, 'Claude', 'simple-icons:claude')
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude')
     expect(chat.streamingTurnTerminalId).toBe(term)
     expect(chat.isStreaming).toBe(true)
 
@@ -84,7 +93,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     )
 
     await flushFrame()
-    const msg = chat.messages.find((m) => m.id === msgId)!
+    const msg = chat.messages.filter((m) => m.role === 'agent').at(-1)!
     expect(msg.parts?.map((p) => p.type)).toEqual(['text', 'thinking', 'tool-use', 'tool-result'])
     expect((msg.parts![0] as { text: string }).text).toBe('Hello world')
 
@@ -234,13 +243,13 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     chat.stopCurrentTurn(convId)
     expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(convId, { endCommands: true })
 
-    const msgId = chat.startAgentMessage(term, 'Gemini')
+    chat.startAgentMessage(term, 'Gemini')
     h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'cascade-1' }))
     h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'second reply' }))
     await flushFrame()
     h.emitParserEvent(streamEvent('turn:end', term))
 
-    const msg = chat.messages.find((m) => m.id === msgId)!
+    const msg = chat.messages.filter((m) => m.role === 'agent').at(-1)!
     expect(msg.parts?.map((p) => (p.type === 'text' ? p.text : p.type))).toEqual(['second reply'])
     expect(msg.content).toBe('second reply')
   })
@@ -573,9 +582,12 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     const convId = 'conv-A'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    const msgId = chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
+    chat.startAgentMessage(term, 'Muse', 'simple-icons:muse')
 
     h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'sess-1' }))
+    // The bubble takes the turn's own reply id on `turn:start` (R1-10), so read
+    // it after the turn has opened rather than from startAgentMessage.
+    const msgId = agentBubbleId(chat.messages)
     h.emitParserEvent(
       streamEvent('agent:tool-use', term, {
         toolName: 'workflow',
@@ -643,8 +655,9 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     // Setup conversation A
     chat.currentConversationId = convA
-    const msgIdA = chat.startAgentMessage(termA, 'Muse', 'simple-icons:muse')
+    chat.startAgentMessage(termA, 'Muse', 'simple-icons:muse')
     h.emitParserEvent(streamEvent('turn:start', termA, { sessionId: 'sess-A' }))
+    const msgIdA = agentBubbleId(chat.getMessagesFor(convA))
     h.emitParserEvent(
       streamEvent('agent:tool-use', termA, {
         toolName: 'workflow',
@@ -658,8 +671,9 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     // Setup conversation B with same callId
     chat.currentConversationId = convB
-    const msgIdB = chat.startAgentMessage(termB, 'Muse', 'simple-icons:muse')
+    chat.startAgentMessage(termB, 'Muse', 'simple-icons:muse')
     h.emitParserEvent(streamEvent('turn:start', termB, { sessionId: 'sess-B' }))
+    const msgIdB = agentBubbleId(chat.getMessagesFor(convB))
     h.emitParserEvent(
       streamEvent('agent:tool-use', termB, {
         toolName: 'workflow',

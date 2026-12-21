@@ -120,6 +120,15 @@ export interface CreateMessageInput {
   agentIcon?: string
   sortOrder: number
   parts?: ChatMessagePart[]
+  /**
+   * What to do when a row with this id already exists. Omitted, the insert
+   * throws, which is what every ordinary write wants — a collision there is a
+   * bug worth reporting. A streamed reply is written twice on purpose, by main
+   * and by a renderer that is watching (spec-kleron-remote R1-10), so those two
+   * name their order: `ignore` keeps what is there, `replace` overwrites the
+   * content and parts and keeps the row's `sortOrder` and message count.
+   */
+  onConflict?: 'ignore' | 'replace'
 }
 
 export interface ConversationSummary {

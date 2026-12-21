@@ -131,51 +131,33 @@ describe('chat bubble labels follow the model that replied', () => {
     const convId = 'conv-same-model'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    const id = chat.startAgentMessage(
-      term,
-      'Sonnet 5.5',
-      'simple-icons:claude',
-      'claude-sonnet-5-5',
-      'claude'
-    )
+    chat.startAgentMessage(term, 'Sonnet 5.5', 'simple-icons:claude', 'claude-sonnet-5-5', 'claude')
 
     h.emitParserEvent(streamEvent('turn:start', term, { model: 'claude-sonnet-5-5' }))
 
-    expect(chat.messages.find((m) => m.id === id)!.agentLabel).toBe('Sonnet 5.5')
+    expect(chat.messages.filter((m) => m.role === 'agent').at(-1)!.agentLabel).toBe('Sonnet 5.5')
   })
 
   it('relabels a user-sent bubble when the stream reports a different known model', () => {
     const convId = 'conv-other-model'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    const id = chat.startAgentMessage(
-      term,
-      'Sonnet 5.5',
-      'simple-icons:claude',
-      'claude-sonnet-5-5',
-      'claude'
-    )
+    chat.startAgentMessage(term, 'Sonnet 5.5', 'simple-icons:claude', 'claude-sonnet-5-5', 'claude')
 
     h.emitParserEvent(streamEvent('turn:start', term, { model: 'claude-opus-5-5' }))
 
-    expect(chat.messages.find((m) => m.id === id)!.agentLabel).toBe('Opus 5.5')
+    expect(chat.messages.filter((m) => m.role === 'agent').at(-1)!.agentLabel).toBe('Opus 5.5')
   })
 
   it('leaves the label alone when the reported model is unknown', () => {
     const convId = 'conv-unknown-model'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    const id = chat.startAgentMessage(
-      term,
-      'Sonnet 5.5',
-      'simple-icons:claude',
-      'claude-sonnet-5-5',
-      'claude'
-    )
+    chat.startAgentMessage(term, 'Sonnet 5.5', 'simple-icons:claude', 'claude-sonnet-5-5', 'claude')
 
     h.emitParserEvent(streamEvent('turn:start', term, { model: 'unknown' }))
 
-    expect(chat.messages.find((m) => m.id === id)!.agentLabel).toBe('Sonnet 5.5')
+    expect(chat.messages.filter((m) => m.role === 'agent').at(-1)!.agentLabel).toBe('Sonnet 5.5')
   })
 
   it('keeps the brand on the bubble that continues after a permission decision', () => {

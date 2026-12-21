@@ -37,6 +37,7 @@ import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
+import { turnReplyWriter } from './turnReplyWriter'
 import { TurnJournal } from './TurnJournal'
 import { delegateJobService } from './delegate'
 import { settingsService } from './SettingsService'
@@ -125,10 +126,22 @@ export class AgentSessionService {
     this.tapped = true
     // Same tap shape as executors/registryHost.ts — every brand's parser:event
     // passes through broadcast(), including StreamParserService batches.
+    // Main writes a streamed turn's reply row itself (R1-10), off the journal
+    // rather than a second tap: it is already the one thing here that knows
+    // where a turn starts and stops, for every brand.
+    this.journal.setOnComplete((events) => turnReplyWriter.onTurnComplete(events))
     onBroadcast((channel, args) => {
       if (channel !== 'parser:event') return
       const batch = args[0]
-      if (Array.isArray(batch)) this.journal.record(batch as StreamEvent[])
+      if (!Array.isArray(batch)) return
+      const events = batch as StreamEvent[]
+      this.journal.record(events)
+      // A background completion opens no turn, so the journal never carries it.
+      for (const event of events) {
+        if (event.type === 'agent:background-complete') {
+          turnReplyWriter.onBackgroundCompletion(event)
+        }
+      }
     })
   }
 

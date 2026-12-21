@@ -35,6 +35,17 @@ interface JournalEntry {
  */
 export class TurnJournal {
   private entries = new Map<string, JournalEntry>()
+  private onComplete?: (events: StreamEvent[]) => void
+
+  /**
+   * Called with a turn's whole event list the moment it ends, before the entry
+   * is dropped. The reply writer (R1-10) hangs off this rather than tapping
+   * `parser:event` a second time: the journal is already the one thing in main
+   * that knows where a turn starts and stops, for every brand.
+   */
+  setOnComplete(fn: (events: StreamEvent[]) => void): void {
+    this.onComplete = fn
+  }
 
   record(events: StreamEvent[]): void {
     for (const event of events) {
@@ -70,7 +81,11 @@ export class TurnJournal {
           entry.events.shift()
         }
       }
-      if (TURN_TERMINAL.has(event.type)) this.entries.delete(event.agentId)
+      if (TURN_TERMINAL.has(event.type)) {
+        const finished = entry.events
+        this.entries.delete(event.agentId)
+        this.onComplete?.(finished)
+      }
     }
   }
 

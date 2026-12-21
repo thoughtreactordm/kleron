@@ -151,8 +151,18 @@ export function createHydration(c: HydrationContext) {
     ).then(() => undefined)
   )
 
-  function persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
-    return trackPersist(msg.id, writeMessage(conversationId, msg))
+  /**
+   * `onConflict` names what happens when the row is already there. A streamed
+   * reply is written by main as well, under the turn's own id (R1-10), so those
+   * pass `'replace'`: this is the desk's richer version of the same row. Every
+   * other write leaves it unset, where a collision still throws and is reported.
+   */
+  function persistMessage(
+    conversationId: string,
+    msg: ChatMessage,
+    onConflict?: CreateMessageInput['onConflict']
+  ): Promise<boolean> {
+    return trackPersist(msg.id, writeMessage(conversationId, msg, onConflict))
   }
 
   /**
@@ -183,7 +193,11 @@ export function createHydration(c: HydrationContext) {
     return trackPersist(msg.id, run())
   }
 
-  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
+  async function writeMessage(
+    conversationId: string,
+    msg: ChatMessage,
+    onConflict?: CreateMessageInput['onConflict']
+  ): Promise<boolean> {
     // Synthetic executor session keys are not conversations rows — skip SQLite.
     if (isExecutorSessionId(conversationId)) return true
     const rawMsg = toRaw(msg)
@@ -198,7 +212,8 @@ export function createHydration(c: HydrationContext) {
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
       sortOrder: resolveMessageIndex(conversationId, msg),
-      parts: rawParts
+      parts: rawParts,
+      ...(onConflict && { onConflict })
     }
     const res = await runConvWrite(conversationId, 'Saving message', () =>
       window.api.chatAddMessage(conversationId, input)
