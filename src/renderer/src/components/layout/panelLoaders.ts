@@ -1,5 +1,9 @@
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
 import type { SerializedDockview } from 'dockview-core'
+import {
+  usePanelFirstShown,
+  type PanelVisibilityApi
+} from '@renderer/composables/usePanelFirstShown'
 
 type AsyncModuleLoader = () => Promise<{ default: Component } | Component>
 
@@ -59,16 +63,33 @@ function loadPanel(name: AsyncPanelComponentName): Promise<Component> {
   return pending
 }
 
+export interface CachedAsyncPanelOptions {
+  /**
+   * Defer loading and mounting the async panel until Dockview first shows it
+   * (WS25-22). Keeps hidden tabs from fetching their chunk or mounting their
+   * Vue tree at boot; once shown, the panel stays mounted across tab switches.
+   */
+  deferUntilShown?: boolean
+}
+
 /**
  * Returns a component that renders the panel synchronously once pre-warmed (zero
  * blank async tick) and falls back to `defineAsyncComponent` when opened on demand.
  */
-export function cachedAsyncPanel(name: AsyncPanelComponentName): Component {
+export function cachedAsyncPanel(
+  name: AsyncPanelComponentName,
+  options?: CachedAsyncPanelOptions
+): Component {
   const asyncComp = defineAsyncComponent(() => loadPanel(name))
   return defineComponent({
     name: `CachedAsync_${name}`,
     inheritAttrs: false,
     setup(_props, { attrs, slots }) {
+      if (options?.deferUntilShown) {
+        const panelParams = attrs.params as { api?: PanelVisibilityApi } | undefined
+        const shown = usePanelFirstShown(panelParams?.api)
+        return () => (shown.value ? h(loadedPanels.get(name) ?? asyncComp, attrs, slots) : null)
+      }
       return () => h(loadedPanels.get(name) ?? asyncComp, attrs, slots)
     }
   })

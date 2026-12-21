@@ -46,8 +46,8 @@ const InsightsPanel = cachedAsyncPanel('insightsPanel')
 const WellbeingPanel = cachedAsyncPanel('wellbeingPanel')
 const SettingsPanel = cachedAsyncPanel('settingsPanel')
 const DynamicTimerPanel = cachedAsyncPanel('dynamicTimerPanel')
-const KanbanPanel = cachedAsyncPanel('kanbanPanel')
-const KanbanCardPanel = cachedAsyncPanel('kanbanCardPanel')
+const KanbanPanel = cachedAsyncPanel('kanbanPanel', { deferUntilShown: true })
+const KanbanCardPanel = cachedAsyncPanel('kanbanCardPanel', { deferUntilShown: true })
 const WidgetPanel = cachedAsyncPanel('widgetPanel')
 
 export default {
