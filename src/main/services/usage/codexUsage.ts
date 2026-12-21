@@ -1,4 +1,5 @@
-// ---------------------------------------------------------------------------
+// OpenAI Codex usage. Kleron never reads Codex's login or calls OpenAI itself: sign-in comes
+// from `codex login status`, and the figures from its local session files.
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -11,25 +12,9 @@ import {
 } from '@shared/providerUsage'
 import { cliRunner, type CliCommandRunner } from './cliCommand'
 import { toEpochMs, type ProviderUsageFetcher, type UsageFetchContext } from './types'
-import { recordDiagnostic } from '../../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder } from '../../diagnostics/record'
 
-const usageDrops = createRepeatCollapser(60_000)
-function usageDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = usageDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'usage:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const usageDrop = createDropRecorder('usage:probe')
 
 export const CODEX_LOGIN_STATUS_ARGV = ['login', 'status']
 const CODEX_COMMAND_TIMEOUT_MS = 20_000
@@ -185,6 +170,10 @@ export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRate
   return { planName, windows, credits }
 }
 
+/**
+ * Session files are append-only, so older events keep stale percentages after a reset. Drop any
+ * window whose `resets_at` has passed.
+ */
 export function filterRateLimitsByExpiry(
   rateLimits: CodexRateLimits,
   nowSeconds: number
@@ -327,6 +316,7 @@ async function scanCodexSessions(
       content = await readFileFn(filePath)
     } catch (err) {
       usageDrop('codexUsage.ts:readFileFn', err)
+      // rollout file rotated or removed since listing: try the next one
       continue
     }
 

@@ -1,6 +1,7 @@
-// =============================================================================
-import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
+// Runs a stage's checks as child processes, one run per directory: a new request cancels the one
+// in flight. A timeout or cancel kills the whole process tree.
+import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -19,22 +20,7 @@ import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
 import type { CheckRunStore } from './runStore'
 
-const checkDrops = createRepeatCollapser(60_000)
-function checkDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = checkDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'checks:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const checkDrop = createDropRecorder('checks:probe')
 
 const RAW_LINES = 10
 
@@ -91,6 +77,8 @@ export function composeRunLog(run: CheckRun, output: (name: string) => string | 
 
     if (ran) text += output(r.name) ?? ''
 
+    // A check's status settles before its duration is stamped (a failure is summarised in between):
+    // its closing line waits for both.
     if (ran && r.finishedAt === undefined) continue
     if (!text.endsWith('\n')) text += '\n'
     text += `${outcomeLine(r)}\n`
@@ -176,6 +164,11 @@ class TailBuffer {
   }
 }
 
+/**
+ * The text of a check's `report`: the file, or the report files in the directory, written since
+ * the check started. Stale reports from an earlier run (Gradle and Maven leave them behind)
+ * don't count.
+ */
 function readReports(target: string, since: number): string[] {
   const fresh = (file: string): boolean => {
     try {

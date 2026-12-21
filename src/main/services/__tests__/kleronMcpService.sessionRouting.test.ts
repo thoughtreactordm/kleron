@@ -33,7 +33,8 @@ vi.mock('../../diagnostics/record', () => ({
   recordDiagnostic: (r: { tag: string; msg: string; data?: Record<string, unknown> }) => {
     diag.records.push(r)
     return true
-  }
+  },
+  createDropRecorder: () => () => {}
 }))
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn(), onBroadcast: () => () => {} }))
 

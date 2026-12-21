@@ -1,4 +1,5 @@
-// familiar/squad/SquadHost.ts — the squad's small core (spec-familiar-squad §4,
+// The squad's core: starts jobs under the caps, watches them to their outcome, and parks and
+// resumes them. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import path from 'path'
@@ -180,6 +181,10 @@ export class SquadHost {
     return out
   }
 
+  /**
+   * `verifyTries` is kept while a GitHub Actions failure awaits a green run on a new SHA, so
+   * CI-only failures stay bounded by `maxTries`.
+   */
   verifyPassed(id: string): void {
     const job = this.deps.store.getJob(id)
     if (!job) return
@@ -230,6 +235,11 @@ export class SquadHost {
     )
   }
 
+  /**
+   * Stop (the job chat's header, or its composer's stop): the turn stops and the job ends stuck,
+   * so its card isn't sent to review half done. The ways out are the stuck ones: a hint and retry,
+   * Take over, or To Do.
+   */
   stopJob(id: string): Job {
     const job = this.deps.store.getJob(id)
     if (!job) throw new Error(`No squad job "${id}".`)
@@ -238,6 +248,7 @@ export class SquadHost {
     }
     const chat = job.chatId && job.state === 'running' ? this.deps.readChat(job.chatId) : null
 
+    // Stuck first, so the stopped turn's outcome isn't read as the job's.
     this.stick(job, 'You stopped it', `You stopped "${job.title}".`, {
       ...(chat ? jobProgress(job, chat, this.now()) : {}),
       parkedBy: null
@@ -296,6 +307,10 @@ export class SquadHost {
     return out
   }
 
+  /**
+   * Begin pumping. A job still `running` was cut off by a crash: it parks like a quit, so it
+   * resumes with the rest.
+   */
   start(): void {
     this.pumper.start()
   }
@@ -448,6 +463,10 @@ export class SquadHost {
     )
   }
 
+  /**
+   * Drop a job that never started: its card left Agent To Do while it waited. A job that ever ran
+   * is kept, so false.
+   */
   withdrawJob(id: string): boolean {
     const job = this.deps.store.getJob(id)
     if (!job || job.startedAt !== undefined || job.state === 'running') return false

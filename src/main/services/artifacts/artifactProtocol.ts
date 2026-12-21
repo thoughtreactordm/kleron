@@ -1,4 +1,5 @@
-// =============================================================================
+// The privileged `kleron-artifact://` scheme. The id is the URL host, which Chromium lowercases,
+// so artifact ids must be lowercase.
 import { protocol, type Session } from 'electron'
 import { ARTIFACT_ID_PATTERN, ARTIFACT_SCHEME } from '../../../shared/artifacts'
 import {
@@ -48,6 +49,10 @@ export function getExtraArtifactStores(): ArtifactStoreService[] {
   }
 }
 
+/**
+ * Declare the scheme as privileged. MUST run before `app.whenReady()` — Chromium locks its
+ * scheme registry at startup.
+ */
 export function registerArtifactScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
@@ -64,6 +69,10 @@ export function registerArtifactScheme(): void {
   ])
 }
 
+/**
+ * Called again per `artifact:<id>` partition: a partitioned session doesn't inherit the default
+ * session's protocol handlers.
+ */
 export function registerArtifactProtocolHandler(
   session?: Session,
   store: ArtifactStoreService = artifactStoreService
@@ -116,6 +125,8 @@ export function serveArtifactRequest(
     headers: {
       'content-type': found.mime,
 
+      // `latest` is mutable and versions are re-ingestable during authoring — never let a sandboxed
+      // view hold a stale copy.
       'cache-control': 'no-store',
       'x-artifact-version': String(found.version.version)
     }

@@ -1,4 +1,5 @@
-// familiar/squad/squadMain.ts — runs the squad while `familiar.enabled`, the
+// Runs the squad while `familiar.enabled` is on. Turning it on for the first time is when the
+// built-ins appear.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { app, powerMonitor } from 'electron'
@@ -153,6 +154,7 @@ let running: Running | null = null
 let unsubscribe: (() => void) | null = null
 let installed = false
 
+/** Quit came first: the squad must not start after {@link disposeSquad}. */
 let disposed = false
 
 let allowance: number | null = null
@@ -198,6 +200,7 @@ function openSquadDb(): Database.Database {
 function startSquad(): Running {
   const roster = new SquadRoster(familiarsDir())
 
+  // Routing waits for the first load: an empty squad would leave every card unrouted.
   let rosterReady = false
   roster
     .start()
@@ -215,6 +218,7 @@ function startSquad(): Running {
       changed()
       sweep([...liveSpaceIds(), ...routing.openSpaces()])
 
+      // Spaces reopen at launch before this, so a slot missed while quit has where to run.
       syncSchedules()
       void carryBriefSchedule(roster)
     })
@@ -355,6 +359,7 @@ function startSquad(): Running {
     fileCard: async (spaceId, input) => {
       const card = await fileBoardCard(spaceId, input)
 
+      // Route it now, after the host records the hand-off, not on the board watcher's beat.
       setTimeout(() => sweep([spaceId]), 0)
       return card
     },
@@ -441,6 +446,8 @@ function startSquad(): Running {
     )
   }
 
+  // Schedule triggers. They wait for the roster: an empty squad would drop every source, and a
+  // slot missed while quit would never catch up.
   const schedules = new SquadSchedules({
     store: store.schedules,
     squad: () => roster.squad,
@@ -504,6 +511,8 @@ function startSquad(): Running {
 
   host.start()
 
+  // Webhook tokens decrypt (and plaintext ones encrypt) before the chat app reads one; a token not
+  // decrypted yet would make a new webhook.
   void store.connector
     .loadConnectorWebhooks()
     .then((moved) => {
@@ -659,6 +668,8 @@ export function installSquad(): void {
     if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
   })
 
+  // The squad starts once secrets are decrypted (the chat app reads its token at start); boot
+  // doesn't wait for that. The IPC below answers "off" until then.
   void secretsReady().then(() => {
     if (disposed) return
     unsubscribe = settingsService.onChange(apply)
@@ -812,6 +823,10 @@ function installChatAppIpc(): void {
   handleIpc(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
 }
 
+/**
+ * The window's avatar renders: Discord can't draw the kit's SVG, so the window rasterizes each
+ * Familiar's look and main uploads it to its webhook.
+ */
 function setAvatarRenders(renders: { familiar: FamiliarId; png: string }[]): void {
   let changedAny = false
   for (const { familiar, png } of renders) {

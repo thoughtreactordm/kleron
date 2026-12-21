@@ -1,4 +1,3 @@
-// const renderFallbackBudget = createReportBudget(10, 60_000)
 import { createReportBudget, serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 import MarkdownIt from 'markdown-it'
@@ -38,6 +37,10 @@ function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): Markdow
 
 const md = createRenderer(false)
 
+/**
+ * `breaks: true` because generated docs emit one line per paragraph (Godot's do); the markdown
+ * default would run them all together.
+ */
 const mdDocs = createRenderer(true)
 
 const mdFamiliar: MarkdownIt = createRenderer(true, {
@@ -90,6 +93,9 @@ function applyHighlighting(
   for (const renderer of renderers) {
     renderer.use(fromHighlighter(highlighter, { theme }))
 
+    // A fence whose grammar isn't loaded renders plain and starts the load; `trackGrammars`
+    // re-renders it later. It must never throw mid-render, which would dump the whole document as
+    // plaintext.
     const highlight = renderer.options.highlight!
     renderer.options.highlight = (code, lang, attrs) =>
       highlight(code, highlightLanguageNow(lang), attrs)
@@ -139,6 +145,11 @@ function injectCodeCopyButtons(html: string): string {
     .replace(/<\/pre>/g, '</pre></div>')
 }
 
+/**
+ * Wrap rendered GFM tables in an overflow-x scroll container so wide tables scroll horizontally
+ * instead of crushing columns, and rounded borders clip cleanly (CSS `border-collapse: collapse`
+ * ignores `border-radius`).
+ */
 function wrapTables(html: string): string {
   return html
     .replace(/<table\b([^>]*)>/g, '<div class="chat-table-wrapper"><table$1>')
@@ -165,17 +176,25 @@ export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): st
   }
 }
 
+/**
+ * `opts.chunk` renders one piece of a longer message as-is: a piece that is a single fenced
+ * block must stay a code block, not be unwrapped as the whole message's markdown.
+ */
 export function renderMarkdown(text: string, opts?: { chunk?: boolean }): string {
   trackGrammars()
   try {
     return wrapTables(injectCodeCopyButtons(md.render(opts?.chunk ? text : unwrapWholeFence(text))))
   } catch (err) {
+    // Vue aborts a render that throws, which would leave the message bubble empty even though its
+    // content is there. Fall back to escaped plaintext.
     renderFallback('renderMarkdown', err)
     const escaped = md.utils.escapeHtml(text)
     return `<p style="white-space: pre-wrap">${escaped}</p>`
   }
 }
 
+// markdown-it joins a callout's title line and the body lines after it into one paragraph, so
+// peel the marker and title off the first line and keep the rest inside the callout.
 const CALLOUT_RE = /<blockquote>\s*<p>\[!([a-zA-Z-]+)\]([+-]?)[ \t]*([\s\S]*?)<\/p>/
 
 function transformCallouts(html: string): string {
@@ -193,6 +212,8 @@ function transformCallouts(html: string): string {
       return `<div class="wiki-callout wiki-callout--${type}" data-callout="${type}">${heading}<div class="wiki-callout__body">${lead}`
     })
 
+    // Close the nearest blockquote that followed an opened callout div. Because callouts don't nest
+    // in practice, a single forward replacement is enough.
     out = out.replace('</blockquote>', '</div></div>')
   }
   return out

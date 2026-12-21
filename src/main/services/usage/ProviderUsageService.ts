@@ -106,8 +106,11 @@ export class ProviderUsageService {
       .then((snapshot) => {
         state.inflight = null
         if (brand === 'openai' && state.snapshot && state.snapshot !== before) return state.snapshot
+        // Reading was turned off mid-fetch: its answer must not replace the off state.
         if (this.readingOff(brand)) return this.publishReadingOff(brand, state)
 
+        // Keep the last good windows visible through a transient failure, but not through a sign-out or
+        // a not-started account: those are real states the HUD has to show, not blips to paper over.
         const transient = snapshot.error && !snapshot.signedOut && !snapshot.notStarted
         const merged =
           transient && !snapshot.available && state.snapshot?.available
@@ -120,6 +123,11 @@ export class ProviderUsageService {
     return state.inflight
   }
 
+  /**
+   * Fetch again because the brand's inputs changed (its API key was set or cleared). Unlike
+   * `refresh`, an in-flight fetch made with the old key is not reused: its answer would put the
+   * stale sign-in state straight back.
+   */
   refetch(brand: AgentBrand): Promise<ProviderUsageSnapshot> {
     const inflight = this.states.get(brand)?.inflight
     if (!inflight) return this.refresh(brand)
@@ -149,6 +157,11 @@ export class ProviderUsageService {
     )
   }
 
+  /**
+   * Fetches at once unless one ran within the last minute. Activity inside that gap schedules one
+   * trailing fetch, so a turn that finishes 20 s after it started still gets figures that include
+   * it.
+   */
   recordActivity(brand: AgentBrand): void {
     const fetcher = this.fetchers.get(brand)
     if (!fetcher) return
@@ -180,6 +193,9 @@ export class ProviderUsageService {
       state.trailing = null
       if (this.readingOff(brand)) return
       if (state.lastFetchAt !== fetchedAt) {
+        // A fetch since then (the poll, a manual refresh) already has figures that include the earlier
+        // activity, and another now would break the gap. Activity after that fetch still needs one, a
+        // gap after it.
         if (state.lastActivityAt > state.lastFetchAt) {
           this.scheduleTrailing(brand, state, minGap, minGap - (this.now() - state.lastFetchAt))
         }

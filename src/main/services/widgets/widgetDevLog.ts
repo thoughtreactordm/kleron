@@ -1,4 +1,4 @@
-// widgetDevLog — widget dev mode's console capture and frame reload (WS3-21).
+// widgetDevLog: widget dev mode's console capture and frame reload.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
@@ -24,6 +24,7 @@ export interface WidgetLogEntry {
 
 export const WIDGET_LOG_CAP = 300
 
+/** One message longer than this is cut, so a dumped blob can't fill the buffer. */
 export const WIDGET_LOG_MESSAGE_MAX = 4000
 
 const logs = new Map<string, WidgetLogEntry[]>()
@@ -98,6 +99,11 @@ export function widgetLogCursor(): number {
   return seq
 }
 
+/**
+ * `kleron-widget://<id>/app.js` → `/app.js`, keeping the line. A line the SDK printed names no
+ * source: in dev mode the SDK's console wrapper makes the call, so Chromium would name the
+ * wrapper, not the widget code that logged.
+ */
 export function sourceOf(sourceId: string, line: number): string | undefined {
   if (!sourceId) return undefined
   let path = sourceId
@@ -114,6 +120,7 @@ export function sourceOf(sourceId: string, line: number): string | undefined {
         data: { sourceId, ...(repeats ? { repeats } : {}), error: serializeError(err) }
       })
     }
+    // not a URL (an inline script's empty id was handled above): keep it as is
   }
   if (path === '/__kleron.js') return undefined
   return line > 0 ? `${path}:${line}` : path
@@ -125,6 +132,7 @@ function attach(contents: WebContents): void {
     try {
       origin = event.frame?.origin
     } catch {
+      // the frame was torn down before the message was handled: nothing to attribute it to
       return
     }
     const id = widgetIdOfOrigin(origin)

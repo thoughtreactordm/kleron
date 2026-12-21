@@ -1,4 +1,5 @@
-// familiar/scheduler.ts — the wall-clock scheduler (spec-familiar §5.4, D10,
+// The wall-clock scheduler. Due times are compared with the stored state, never elapsed timer
+// time: JS timers stop while the machine sleeps.
 import { recordDiagnostic } from '../diagnostics/record'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { errorMessage } from '../../shared/errorStrategy'
@@ -73,6 +74,7 @@ export interface ScheduleSource {
 export interface SchedulerKeepAwake {
   enabled(): boolean
 
+  /** Read on the tick: `on-ac` / `on-battery` are macOS and Windows only. */
   onBattery(): boolean
   activeRuns(): number
 
@@ -87,10 +89,15 @@ export interface SchedulerDeps {
   onChange?: (topic: Extract<FamiliarTopic, 'status' | 'inbox' | 'schedules'>) => void
 }
 
+/**
+ * A slot first seen this late fires as a catch-up even if it's the only one missed: a sleep the
+ * OS didn't report with `resume`, or a late startup.
+ */
 const LATE_MS = 2 * 60_000
 
 export const DUE_SOON_MS = 5 * 60_000
 
+/** Linux sends `resume` twice; wakes this close together count once. */
 const WAKE_DEDUPE_MS = 10_000
 
 const MAX_MISSED = 10_000
@@ -266,6 +273,11 @@ export class Scheduler {
     this.deps.onChange?.('schedules')
   }
 
+  /**
+   * Stop: release the hold and drop every source. `off` (Familiar turned off) marks each source so
+   * slots missed until it's back on are skipped; a quit leaves them to catch up at the next
+   * startup.
+   */
   dispose(reason: 'off' | 'quit'): void {
     if (this.disposed) return
     this.disposed = true
@@ -307,6 +319,7 @@ export class Scheduler {
     const label = source.label
     const state = store.getScheduleState(source.id)
     if (state?.lastSlotAt == null) {
+      // A new source starts from now: nothing before it registered is missed.
       store.saveScheduleState(source.id, { label, lastSlotAt: now, lastResult: 'registered' })
       return null
     }

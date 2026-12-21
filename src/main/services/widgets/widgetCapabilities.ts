@@ -55,6 +55,8 @@ export async function handleWidgetCall(req: WidgetCallRequest): Promise<WidgetCa
   const { widgetId, name } = req
   const args = req.args ?? {}
 
+  // verify: a project widget whose folder changed since it was trusted is revoked here and granted
+  // nothing.
   if (!isValidWidgetId(widgetId) || !widgetRegistry.verify(widgetId)) return deny
 
   const grants = widgetRegistry.grantsFor(widgetId)
@@ -460,6 +462,7 @@ async function delegateRun(
       return { ok: false, error: 'no delegate model configured' }
     }
 
+    // Re-check trust and enabled state after async model resolution.
     if (!widgetRegistry.verify(widgetId) || isWidgetDisabled(widgetId)) return deny
 
     const escalation =

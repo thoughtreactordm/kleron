@@ -1,4 +1,5 @@
-// =============================================================================
+// Space lifecycle: opens, shows, hides, suspends and closes a live space, and brings the last
+// live set back at boot.
 import fs from 'fs'
 import path from 'path'
 import {
@@ -202,6 +203,7 @@ function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
   if (input.kind === 'project') {
     validateProjectPath(input.path)
 
+    // Claim the PM root before building, so a refusal leaves nothing behind.
     if (!claimProject(input.path)) {
       const holder = claimHolder(input.path) ?? undefined
       return { ok: false, reason: 'claimed', unavailable: [input.path], holder }

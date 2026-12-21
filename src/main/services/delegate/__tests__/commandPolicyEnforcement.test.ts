@@ -1,4 +1,5 @@
-// `commandPolicy.test.ts` proves the decision function is right. This proves it
+// Proves the policy is wired: `makeRunTool` must consult it before a refused command can reach
+// `dispatchToolCall`.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const dispatchToolCall = vi.fn(async () => ({ content: 'dispatched', isError: false }))

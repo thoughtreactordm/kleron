@@ -119,6 +119,8 @@ function isV3(manifest: WidgetManifest): boolean {
   return (manifest.apiVersion ?? 0) >= 3
 }
 
+// `postMessage` uses structured clone, which throws DataCloneError on Vue reactive Proxies (e.g.
+// `backendStatuses.value[id]` or reactive panel params).
 function stripProxies<T>(value: T): T {
   const raw = toRaw(value)
   if (Array.isArray(raw)) return raw.map(stripProxies) as unknown as T
@@ -235,6 +237,9 @@ function forwardModelChange(event: ModelChangedEvent): void {
   }
 }
 
+// An external widget keeps one iframe in a hidden mount, so it can update its badge before
+// anyone opens it. A panel or flyout claims it and hands it back; the newest claim wins.
+// Moves use `moveBefore`, because `appendChild` reloads the iframe.
 const HIDDEN_STYLE = 'position:fixed;width:0;height:0;border:none;opacity:0;pointer-events:none'
 const SHOWN_STYLE = 'display:block;width:100%;height:100%;border:none'
 
@@ -262,12 +267,16 @@ function placeIframe(widgetId: string): void {
   const parent = host ?? document.body
   iframe.style.cssText = host ? SHOWN_STYLE : HIDDEN_STYLE
 
+  // Parked offscreen, the iframe is invisible: keep it out of the tab order and the accessibility
+  // tree until a panel claims it.
   if (host) iframe.removeAttribute('aria-hidden')
   else iframe.setAttribute('aria-hidden', 'true')
   iframe.tabIndex = host ? 0 : -1
   if (iframe.parentElement !== parent) moveInto(parent, iframe)
 }
 
+// The renderer only relays; it never does privileged work. The reply's targetOrigin is the
+// widget's own origin, never '*'.
 async function dispatchWidgetCall(
   frame: Frame,
   msg: { requestId?: unknown; name?: unknown; args?: unknown }
@@ -372,8 +381,12 @@ async function afterCall(
   return result
 }
 
+// `setData` feeds trigger bindings (labels, badges, tooltips): a few small values. Anything near
+// this size is a widget bug, not a badge.
 const MAX_SET_DATA_CHARS = 64 * 1024
 
+// Merge a widget's `setData` payload. Only a plain object, never `__proto__` (structured clone
+// keeps it as an own key, and assigning it would swap the prototype of the store's data object).
 function mergeWidgetData(target: Record<string, unknown>, data: unknown, widgetId: string): void {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return
   let size: number
@@ -426,6 +439,8 @@ function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void 
   if (card) useContextCardsStore().add(card)
 }
 
+// App-scoped: no reset on project close. The registry isn't project data, and tearing it down
+// would destroy the running widget iframes.
 export const useWidgetStore = defineStore('widgets', () => {
   const settings = useSettingsStore()
   const widgets = ref<Record<string, WidgetInstance>>({})
@@ -508,6 +523,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       manifest,
       data: {},
 
+      // markRaw: a Vue component must never be made reactive (perf warning + needless proxying) when
+      // stored in this reactive registry.
       flyoutComponent: flyoutComponent ? markRaw(flyoutComponent) : undefined,
       status: 'suspended',
       source: 'builtin'
@@ -590,6 +607,8 @@ export const useWidgetStore = defineStore('widgets', () => {
       onReady?: () => void
     }
   ): () => void {
+    // Each widget loads from its own `kleron-widget://<id>` origin, never `srcdoc`, so
+    // `allow-same-origin` gives it its own storage while it stays cross-origin to the shell.
     const id = manifest.id
     const origin = widgetFrameOrigin(id, opts.devLink)
 
@@ -597,6 +616,8 @@ export const useWidgetStore = defineStore('widgets', () => {
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
 
+    // Allow JS `submit` handlers (Vue @submit.prevent, React onSubmit, Enter-to-submit); CSP
+    // `form-action 'none'` still blocks real network/navigation form submissions.
     iframe.sandbox.add('allow-forms')
     iframe.src = `${origin}/`
     iframe.title = `${manifest.name} widget`
@@ -792,6 +813,10 @@ export const useWidgetStore = defineStore('widgets', () => {
     postToFrame(frame, { type: 'host:command', command, id: command })
   }
 
+  /**
+   * Re-run placement. A claimant that was off the page when it claimed (Dockview attaches panel
+   * content after mounting it) is skipped until this runs.
+   */
   function refreshIframe(widgetId: string): void {
     placeIframe(widgetId)
   }
@@ -906,6 +931,7 @@ export const useWidgetStore = defineStore('widgets', () => {
   }
 
   async function reloadExternalWidgets(): Promise<void> {
+    // Scan first: if it fails, the widgets already running keep running.
     let results: WidgetDiscoveryResult[]
     try {
       results = await window.api.widgetsReload()
@@ -938,6 +964,8 @@ export const useWidgetStore = defineStore('widgets', () => {
     if (!after || after.source !== 'external') return
     const nextKey = discoveryKey(after.manifest, after.approval, after.project, after.devLink)
 
+    // If syncExternalWidgets already restarted the widget due to a manifest change, don't
+    // double-reload.
     if (prevKey !== nextKey) return
 
     const instances: Array<{ panelId: string; params: WidgetPanelParams }> = []
@@ -984,6 +1012,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   async function approveWidget(widgetId: string, permissions: string[]): Promise<boolean> {
     let results: WidgetDiscoveryResult[]
     try {
+      // Copy: a reactive array can't cross IPC (structured clone refuses proxies). A project widget's
+      // trust pins the folder hash its prompt showed.
       results = await window.api.widgetsApprove(
         widgetId,
         [...permissions],

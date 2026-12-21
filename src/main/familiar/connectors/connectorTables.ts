@@ -1,4 +1,5 @@
-// familiar/connectors/connectorTables.ts — the chat app's rows: the pairing
+// The chat app's rows: the pairing, the thread map, catch-up floors and each Familiar's channel
+// webhook.
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../../diagnostics/record'
 import { SECRET_ENC_PREFIX, plainSecretValue } from '../../../shared/settings/secrets'
@@ -189,6 +190,7 @@ export function connectorTables(db: Db): ConnectorTables {
       return r ? String(r.last_seen_id) : null
     },
 
+    /** Drop a provider's floors, with its pairing: a new pairing doesn't replay what came before it. */
     clearConnectorCursors(provider: ConnectorProvider): void {
       db.prepare('DELETE FROM connector_cursors WHERE provider = ?').run(provider)
     },

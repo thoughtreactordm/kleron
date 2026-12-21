@@ -627,6 +627,8 @@ const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 
+// macOS puts the window lights after the logo, so the left slot pads after them. The Hub is
+// floating cards in both modes, so it never takes the hairline.
 const headerRootClass = computed(
   () =>
     `titlebar-drag ${isMac() ? '' : 'titlebar-inset'} bg-canvas backdrop-blur-none ${inSpace.value ? 'spaced:border-b-0' : 'border-b-0'}`
@@ -733,10 +735,13 @@ function isSettingsOpen(): boolean {
 const menuTarget = shallowRef<EditTarget | null>(null)
 
 function captureMenuTarget(): void {
+  // Switching menus while one is open would capture the open menu's own item.
   if (document.activeElement?.closest('[role="menu"]')) return
   menuTarget.value = captureEditTarget()
 }
 
+// Reka hands focus back to the menu button on close. Return it to where the user was instead,
+// unless the chosen action already moved it somewhere.
 function onCloseAutoFocus(event: Event): void {
   event.preventDefault()
   const target = menuTarget.value
@@ -773,6 +778,8 @@ const menuContent = computed(() => ({
   sideOffset: TAB_JOIN_GAP,
   onCloseAutoFocus,
 
+  // The root sheet only; sub-menus take `ui.content`. `relative` places the seam, and the flare
+  // sits outside the sheet, so it must not clip.
   class: `relative overflow-visible ${menuCornerClass.value}`
 }))
 
@@ -865,6 +872,9 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   }
 }
 
+// Palette entries seeded from the schema run the same handlers. Editor ids are skipped:
+// useEditorCommands registers frame-deferred versions so the palette's close doesn't steal the
+// focus those commands take.
 for (const [id, handler] of Object.entries(actionHandlers)) {
   if (!(id in EDITOR_NAV_COMMANDS) && !(id in EDITOR_EDIT_COMMANDS)) registerAction(id, handler)
 }

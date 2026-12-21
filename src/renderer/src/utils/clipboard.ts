@@ -89,5 +89,6 @@ export async function readFromClipboard(): Promise<string> {
     diagEvent('clipboard', 'web clipboard read failed', { error: serializeError(err) }, 'warn')
   }
 
+  // There is no execCommand('paste') equivalent — Chromium removed it.
   return ''
 }

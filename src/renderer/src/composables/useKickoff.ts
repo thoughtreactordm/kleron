@@ -204,6 +204,10 @@ export type RefineWorkstreamResult =
   | { status: 'no-agent' }
   | { status: 'error'; message: string }
 
+/**
+ * Only genuine prior turns: the current message is appended separately as `currentPrompt`, and a
+ * fresh chat would otherwise frame its own first message as a resumed session.
+ */
 function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[]): string {
   const history = priorMessages.filter(
     (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
@@ -308,6 +312,8 @@ function buildCommandParts(
 
   if (prompt) {
     if (mode === 'auto') {
+      // Codex always uses stdin (`-`) to avoid shell escaping. Other agents use it for non-resume
+      // turns, whose history can contain markdown and code that breaks PowerShell.
       const useStdin = agent.brand === 'openai' || !resumeSessionId
       if (useStdin) {
         const stdinMarker = agent.brand === 'openai' ? ' -' : ''
@@ -326,6 +332,10 @@ function buildCommandParts(
   return undefined
 }
 
+/**
+ * Why a send stopped when isolation is required (FAFO disallowed) but no worktree could be made.
+ * Never silently fall back to the project root.
+ */
 function isolationFailedMessage(reason: string): string {
   return `${reason}. This chat must run in an isolated worktree, so it wasn't sent. Fix the repository (it needs git), then retry.`
 }
@@ -349,9 +359,13 @@ export function useKickoff() {
     terminalId: string
     fafo: boolean
   }): Promise<string> {
+    // The chat's own space's project: a hidden space's chat (a Hub dispatch, a queued send) isn't
+    // the shown one's.
     const home = chatStore.spaceOfConversation(opts.conversationId)
     const project = (home && appStore.projectFor(home)) || appStore.currentProject
 
+    // Bug-diagnosis sessions already run inside their own isolated worktree or fork clone prepared
+    // by DiagnosisWorkspaceService — never nest a second worktree.
     if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
       return chatStore.cwdFor(opts.conversationId) ?? ''
     }
@@ -367,6 +381,8 @@ export function useKickoff() {
     const session = chatStore.getChatSessionFor(opts.conversationId)
     if (session.worktreeId && session.worktreePath) return session.worktreePath
 
+    // The binding is in memory only, but the worktree record persists with its conversation. After a
+    // restart, pick the kept worktree back up rather than cutting a second one beside it.
     const kept = worktreesStore.byConversationId(opts.conversationId)[0]
     if (kept) {
       chatStore.bindChatWorktree(kept.id, kept.path, opts.agent.id, opts.conversationId)
@@ -421,6 +437,9 @@ export function useKickoff() {
 
     const cwd = chatStore.cwdFor(chatStore.currentConversationId) ?? ''
 
+    // `hasNoCliTransport` brands (Antigravity, Kiro) must never fall through to the terminal spawn
+    // below, which would run a `cliCommand` that doesn't exist. They have no one-shot mode, so
+    // `mode` and the flag don't apply.
     if (
       hasNoCliTransport(agent.brand) ||
       (mode === 'auto' && agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput'))
@@ -456,6 +475,8 @@ export function useKickoff() {
           agentLabel: agent.label
         })
 
+        // Capture the brand that started this stream, so its session id lands in the right `sessionIds`
+        // slot even if the composer moves to another brand before the stream ends.
         session.agentId = agent.id
         session.brand = agent.brand
 
@@ -479,6 +500,8 @@ export function useKickoff() {
       return terminalId
     }
 
+    // Capture git baseline BEFORE spawn so the review bridge can correctly attribute agent changes
+    // vs pre-existing state.
     const [baselineSha, untrackedBaseline] = await Promise.all([
       window.api.gitHeadSha().catch(() => {
         return null
@@ -488,6 +511,8 @@ export function useKickoff() {
       })
     ])
 
+    // Resume needs a captured session id, an agent that supports --resume, and the same agent.id the
+    // session was opened with (a different model is a different session).
     const session = chatStore.chatSession
     const canResumeChat =
       mode === 'auto' &&
@@ -495,11 +520,15 @@ export function useKickoff() {
       !!session.claudeSessionId &&
       session.agentId === agent.id
 
+    // When resuming, the CLI carries its own conversation state, so don't re-inject the XML history
+    // blob — just send the bare new user turn.
     const effectivePrompt =
       prompt && !canResumeChat
         ? buildMultiTurnPrompt(prompt, historyBeforeCurrentTurn(chatStore.messages))
         : prompt
 
+    // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode runs only). Best-effort: bridge
+    // failures must never block the kickoff.
     let mcpEndpoint: Awaited<ReturnType<typeof window.api.kleronMcpIssueSession>> | null = null
     let mcpEnv: Record<string, string> | undefined
     let mcpFlags: string | undefined
@@ -558,6 +587,8 @@ export function useKickoff() {
       mcpFlags
     )
 
+    // Assemble the final shell command. In auto mode the exit suffix forces the shell to terminate —
+    // ConPTY on Windows doesn't always propagate child exit to the PTY cleanly.
     let command: string | undefined
     if (parts) {
       const base = parts.agent
@@ -723,6 +754,7 @@ export function useKickoff() {
       return { status: 'no-project' }
     }
 
+    // Orphan guard — re-kicking a bound card would strand its current worktree.
     const existing = taskBindingsStore.bindingForTask(card.taskId)
     if (existing && !force) {
       return { status: 'orphan-confirm-needed', existing }
@@ -733,6 +765,8 @@ export function useKickoff() {
     const matchedFolder = resolveWorkspaceFolder(card.repo, workspaceStore.folders)
     const targetFolderPath = matchedFolder?.available !== false ? matchedFolder?.path : undefined
 
+    // A card kickoff always starts a brand-new conversation (never reuses the focused one) so its
+    // thread, worktree, and binding stay one-to-one.
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(card.title)
     chatStore.setComposerAgent(conversationId, agent, { sticky: false })
@@ -771,6 +805,8 @@ export function useKickoff() {
       hasChecks
     })
 
+    // hasNoCliTransport brands (Antigravity) must never fall through to the one-shot terminal branch
+    // below — matches kickoff()'s own gate above.
     const useStream =
       hasNoCliTransport(agent.brand) ||
       (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean))

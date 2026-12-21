@@ -19,10 +19,21 @@ export function ledgerFor(brand: AgentBrand): ToolGateLedger {
   return 'none'
 }
 
+/**
+ * Tools a brand runs without firing any hook, which are not counted against the 'count' ledger.
+ * Cursor's `getMcpTools` only returns an MCP tool's schema before the model calls it (checked
+ * live on 2026.10.22).
+ */
 const HOOKLESS_TOOLS: Partial<Record<AgentBrand, ReadonlySet<string>>> = {
   cursor: new Set(['getMcpTools'])
 }
 
+/**
+ * A throw is a deny. A repeated `toolUseId` for the same tool gets the first verdict, so paired
+ * hooks never spend a grant twice.
+ * Another tool under that id is decided on its own: Cursor's edit hooks fire as `Read`, then
+ * `Write`, with one id.
+ */
 export function createToolGate(
   decide: (call: ToolGateCall) => ToolGateVerdict,
   ledger: ToolGateLedger,
@@ -110,6 +121,10 @@ export function createToolGate(
   }
 }
 
+/**
+ * The hook already decided the same `tool_use_id`, so this returns that verdict. A request the
+ * hook never saw is decided here, never silently allowed.
+ */
 export function toolGatePermissionHandler(gate: ToolGate, cwd: string): PermissionHandler {
   return async ({ request }) => {
     const verdict = gate.decide({
@@ -124,6 +139,10 @@ export function toolGatePermissionHandler(gate: ToolGate, cwd: string): Permissi
   }
 }
 
+/**
+ * Kiro's ACP reply carries no reason, so its model only sees "The user rejected this tool call."
+ * Every other brand shows the model the gate's own reason.
+ */
 export function gatedRunPromptNote(brand: AgentBrand): string | undefined {
   if (brand !== 'kiro') return undefined
   return (

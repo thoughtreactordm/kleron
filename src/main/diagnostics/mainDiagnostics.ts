@@ -564,6 +564,7 @@ function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureReco
       if (isPromiseLike(result)) {
         tracker.trackPending(channel, result, isHandle)
         if (isHandle) {
+          // Observes only; Electron still awaits `result` and replies with it.
           result.then(
             (value) => {
               const error = refusedError(value)
@@ -626,6 +627,7 @@ function installLoopStallProbe(diag: DiagnosticsLog): void {
     const ipc = ipcActivity.take()
     const mem = process.memoryUsage()
     const cpu = process.cpuUsage(processStartCpu)
+    // record() directly, not console: the console tee would log it twice.
     diag.record({
       src: 'main',
       level: 'warn',

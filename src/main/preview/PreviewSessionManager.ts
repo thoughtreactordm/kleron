@@ -1,6 +1,6 @@
-// Phase X — Preview Mode — PreviewSessionManager
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+// PreviewSessionManager: the single authority for preview sessions. The start/stop/sleep state
+// machine is PreviewServerLifecycle.
+import { createDropRecorder } from '../diagnostics/record'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
@@ -46,22 +46,7 @@ import {
   type PreviewViewportOverride
 } from './previewSessionRecord'
 
-const previewDrops = createRepeatCollapser(60_000)
-function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = previewDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'preview:drop',
-    msg: 'preview best-effort step failed',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 export type {
   DebuggerAttachedEvent,
@@ -723,6 +708,10 @@ export class PreviewSessionManager extends EventEmitter {
     return this.records.get(sessionId)?.lastFailure ?? null
   }
 
+  /**
+   * True when the view exists and the renderer last reported it visible with a non-zero rectangle,
+   * i.e. Chromium can paint it. A view nobody laid out sits at 0×0 and its screenshots hang.
+   */
   hasSurface(sessionId: string): boolean {
     const record = this.records.get(sessionId)
     if (!record?.view || record.view.webContents.isDestroyed()) return false
@@ -774,6 +763,8 @@ export class PreviewSessionManager extends EventEmitter {
           }
         }
         case 'fail': {
+          // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page failed — only fail on the
+          // main frame.
           const onFail = (
             _event: unknown,
             _errorCode: number,
@@ -852,7 +843,9 @@ export class PreviewSessionManager extends EventEmitter {
     const outcome = await settleOn(
       this.settleSource(wc, opts?.busy),
       () => {
-        void wc.loadURL(url).catch(() => {})
+        void wc.loadURL(url).catch(() => {
+          // redirects/aborts reject here; the settle listeners decide the outcome
+        })
       },
       {
         timeoutMs: opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS,
@@ -1023,6 +1016,9 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record.view.webContents.debugger.isAttached()) return null
     if (record.session.status !== 'ready') return null
 
+    // A hidden or zero-sized view has no live compositor surface: sending `Page.captureScreenshot`
+    // to it can stall Chromium's compositor on rapid warm-space toggles. Return the last visible
+    // retention frame instead.
     if (!record.lastVisible || !record.lastBounds?.width || !record.lastBounds.height) {
       return record.retainedScreenshotDataUri
     }
@@ -1155,6 +1151,8 @@ export class PreviewSessionManager extends EventEmitter {
     if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
     const enabling = view.webContents.debugger.sendCommand(`${domain}.enable`)
 
+    // Collected so an in-progress mount can wait for it before loading the page. The enable's own
+    // rejection still reaches the caller through `await enabling` below.
     record.pendingEnables?.push(
       enabling.catch((err) => {
         previewDrop('PreviewSessionManager.ts:push', err)
@@ -1164,6 +1162,11 @@ export class PreviewSessionManager extends EventEmitter {
     await enabling
   }
 
+  /**
+   * Release `owner`'s claim on a CDP domain. The domain is only disabled when no other consumer
+   * still holds it, so closing the Insights panel can't blind the agent's readback. Best-effort:
+   * never throws.
+   */
   async disableDomain(sessionId: string, domain: string, owner: string): Promise<void> {
     const record = this.records.get(sessionId)
     if (!record || !record.domainRefs.release(domain, owner)) return
@@ -1212,10 +1215,16 @@ export class PreviewSessionManager extends EventEmitter {
     record.lastVisible = visible
     if (!unchanged) this.emit('session:surface', { sessionId })
 
+    // Skip redundant toggles: hiding a WebContentsView releases its compositor surface, and
+    // re-showing it can leave the view blank until something forces a repaint.
     if (unchanged) return
     this.view.applyVisible(record, visible)
   }
 
+  /**
+   * Re-applied after every navigation, because Chromium restores its per-origin zoom on commit.
+   * That leaks between sessions on the same host and overrides what the user picked.
+   */
   setZoom(sessionId: string, factor: number): void {
     const record = this.records.get(sessionId)
     if (!record) return

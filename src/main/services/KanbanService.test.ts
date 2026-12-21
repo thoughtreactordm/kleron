@@ -364,6 +364,8 @@ describe('KanbanService', () => {
     })
 
     it('parses a v1 spec card without rewriting its content while the board migrates', async () => {
+      // Inline rather than read from a live `.kleron/board/*.md`, which gets renamed or archived as
+      // work moves on.
       writeBoard({
         version: 1,
         columns: [

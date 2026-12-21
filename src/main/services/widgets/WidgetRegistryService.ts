@@ -48,6 +48,8 @@ export interface ProjectWidgetEntry {
   trustedHash: string
 }
 
+// Not widgetPaths.isValidWidgetId: widgetPaths reads this registry, so the registry can't import
+// it back.
 function isValidId(id: unknown): id is string {
   return typeof id === 'string' && WIDGET_ID_PATTERN.test(id)
 }
@@ -153,6 +155,10 @@ class WidgetRegistryService {
     return true
   }
 
+  /**
+   * Keeps only valid ids at the current apiVersion: the protocol must never serve, nor the
+   * dispatcher grant to, a widget the renderer skipped.
+   */
   setManifests(
     manifests: readonly WidgetManifest[],
     projects: readonly ProjectWidgetEntry[] = [],

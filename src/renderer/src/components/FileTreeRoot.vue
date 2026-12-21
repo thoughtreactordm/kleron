@@ -241,6 +241,8 @@ const toast = useToast()
 const rootEl = ref<HTMLElement | null>(null)
 const rootPath = computed(() => toPosixDir(props.folder.path))
 
+// Collapse exists only in the multi-root header. If a root loses its header, a stale `collapsed:
+// true` would hide the tree with no chevron left to expand it.
 const collapsed = ref(false)
 watch(
   () => props.showHeader,
@@ -256,8 +258,12 @@ const branch = computed(() => {
   return ar.path === props.folder.path ? gitStore.branch : null
 })
 
+// The PM root owns .kleron/ + chat.db and can't be removed (main refuses it), so it shows no
+// remove affordance.
 const isPmRoot = computed(() => workspaceStore.pmRootId === props.folder.id)
 
+// The active worktree renders as a synthetic root — it isn't a folder, so it offers no "remove
+// from workspace"; deselect it from the Picker instead.
 const isWorktreeRoot = computed(() => props.folder.id.startsWith('worktree:'))
 
 const removable = computed(() => !isPmRoot.value && !isWorktreeRoot.value && workspacesEnabled())

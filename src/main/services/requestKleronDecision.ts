@@ -1,4 +1,5 @@
-// requestKleronDecision — the one owner-side flow for a blocking permission /
+// The one flow for a blocking permission or interaction card: claim the slot, emit the request,
+// await the user, and drop the card if the wait fails.
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import type { PermissionRequest, StreamEvent } from '../../shared/streamEvents'
@@ -39,6 +40,10 @@ export function interactionTimeoutMinutes(): number {
   }
 }
 
+/**
+ * MCP SDK clients abandon a call after 60 s. This must stay under that, or the user's answer
+ * lands in a request nobody is reading.
+ */
 function interactionAckSeconds(): number {
   try {
     return settingsService.get('agents.mcp.interactionAckSeconds')
@@ -56,10 +61,19 @@ function interactionAckSeconds(): number {
   }
 }
 
+/**
+ * The run's policy gate already decided this call. A run has no window either, so a card would
+ * wait forever.
+ */
 export async function gatedRunDecision(): Promise<PermissionDecision> {
   return { requestId: 'gated-run', behavior: 'allow' }
 }
 
+/**
+ * `detachable` is for callers behind an MCP client's timeout: after the ack window this throws
+ * InteractionDetachedError but leaves the card up, and the answer is replayed as a user turn.
+ * In-process callers leave it off and block for the full timeout.
+ */
 export async function requestKleronDecision(opts: {
   conversationId: string
 
@@ -77,6 +91,8 @@ export async function requestKleronDecision(opts: {
     broadcast('kleronMcp:interaction-cancelled', { conversationId, requestId })
   }
 
+  // Claim the conversation slot BEFORE emitting the card. wait() throws InteractionBusyError
+  // synchronously on conflict — no UI, no cancel broadcast.
   const pending = kleronMcpInteractionBroker.wait({
     requestId,
     conversationId,
@@ -85,6 +101,8 @@ export async function requestKleronDecision(opts: {
     timeoutMinutes: interactionTimeoutMinutes(),
     ackSeconds: opts.detachable ? interactionAckSeconds() : undefined,
 
+    // Once detached, nothing is awaiting `pending` — the hard timeout would otherwise leave a card
+    // on screen with no interaction behind it.
     onDetachedExpiry: dropCard
   })
   const { message, ...card } = request

@@ -13,6 +13,12 @@ import { errorMessage } from '@shared/errorStrategy'
 import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
 
+/**
+ * Git can rebuild a worktree's id, branch and path, so only the renderer-owned fields are
+ * persisted.
+ * One store key per folder, because main caps a store value at 64 KB and full records for 257
+ * worktrees reach 82 KB.
+ */
 const WT_STORE_KEY_PREFIX = 'worktrees.records.'
 
 const LEGACY_WT_STORE_KEY = 'worktrees.records'
@@ -29,6 +35,8 @@ type PersistedRecords = Record<string, WorktreeInfo[]>
 export function worktreeStoreKey(folderPath: string): string {
   const spanned = folderPath.replace(/\\/g, '/').replace(/\/+$/, '')
 
+  // Windows paths are case-insensitive, so fold case there; POSIX paths are case-sensitive, so
+  // `/home/u/Proj` and `/home/u/proj` are different folders and must not share a store key.
   const windowsStyle =
     /^[a-zA-Z]:\//.test(spanned) || spanned.startsWith('//') || folderPath.includes('\\')
   const normalized = windowsStyle ? spanned.toLowerCase() : spanned
@@ -174,6 +182,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.worktrees = this.worktrees.filter((w) => w.id !== id)
       this.persist()
 
+      // If the removed worktree was the active repo, its directory is now gone — fall the active repo
+      // back to the owning folder so getGit(), the Git panel and the Explorer never dangle on a
+      // deleted path.
       if (removed) {
         const workspaceStore = useWorkspaceStore()
         if (workspaceStore.activeRepoPath === removed.path) {
@@ -198,6 +209,10 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.changes = {}
     },
 
+    /**
+     * Returns the last-known list when git can't be read. When the worktree is gone, prunes the
+     * record so the leave-chat gate never prompts about a deleted worktree.
+     */
     async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
       try {
         const { files, missing } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
@@ -289,6 +304,8 @@ export const useWorktreesStore = defineStore('worktrees', {
           continue
         }
 
+        // Git can't read this folder (main reported it once). Keep its records as they are rather than
+        // dropping them as gone.
         if (!live) continue
 
         const persisted = await this.readFolderRecords(folderPath)
@@ -356,15 +373,23 @@ export const useWorktreesStore = defineStore('worktrees', {
           return
         }
 
+        // Folders are independent: probe and split them concurrently rather than serializing two IPC
+        // round trips per folder at startup. Each folder settles independently so one failing folder
+        // cannot block or re-clobber the others on retry.
         const results = await Promise.allSettled(
           folders.map(async (folderPath) => {
             const probe = await window.api.fsExists(folderPath).catch(() => {
+              // Probe failure means we cannot judge existence; keep the legacy entry.
               return null
             })
 
+            // Prune only when main actually probed the disk and found it gone; an outside-workspace refusal
+            // means "cannot judge", not "dead".
             if (probe && !probe.exists && !probe.reason) return
             const records = await this.readFolderRecords(folderPath)
 
+            // Skip writing if folder already has non-empty per-folder records, to avoid overwriting newer
+            // data with stale legacy data.
             if (records.length > 0) return
 
             await window.api.storeSet(

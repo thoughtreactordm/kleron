@@ -1,4 +1,5 @@
-// familiar/squad/squadConnector.ts — the squad's side of the chat app
+// The squad's side of the chat app: posts each open ask once, and answers button presses through
+// the same calls as the Hub.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import {
@@ -194,14 +195,13 @@ export class SquadConnector {
   private unpostedAsks(binding: ConnectorBinding): SquadAskRecord[] {
     const { events } = this.deps.settings()
     const { connector } = this.deps.store
-    return this.deps.store
-      .listAsks(['open'])
-      .filter(
-        (rec) =>
-          askEventOn(rec.ask.kind, events) &&
-          rec.createdAt >= binding.pairedAt &&
-          !connector.latestConnectorRef(binding.provider, 'ask', rec.id)
-      )
+    return this.deps.store.listAsks(['open']).filter(
+      (rec) =>
+        askEventOn(rec.ask.kind, events) &&
+        // Pairing doesn't replay what was already waiting: Needs you has it.
+        rec.createdAt >= binding.pairedAt &&
+        !connector.latestConnectorRef(binding.provider, 'ask', rec.id)
+    )
   }
 
   private async syncNow(postNew: boolean): Promise<void> {
@@ -228,6 +228,7 @@ export class SquadConnector {
         const rec = this.deps.store.getAsk(ref.itemId)
         if (rec?.state === 'open') continue
 
+        // A message deleted in the chat app can't be edited; don't try it forever.
         if (rec) await this.deps.hub.editSent(ref, this.outcome(rec))
         connector.settleAskRefs(binding.provider, ref.itemId, this.now())
         continue
@@ -468,6 +469,7 @@ export class SquadConnector {
         lines: [escapeText(outcome.error)]
       })
     } else if ('steered' in outcome && outcome.steered) {
+      // A running job hears it instead of the thread: its reply is in the job chat.
       await this.say(familiar.id, `Passed to my running job, *${outcome.steered.title}*.`)
     }
   }
@@ -567,6 +569,7 @@ export class SquadConnector {
       lines,
       ...(buttons && { actions }),
 
+      // Only ping the owner on the initial batch post, never on edits/errors.
       mentionOwner:
         !note && resolvedCount === 0 && openRecs.some((r) => r.createdAt >= binding.pairedAt)
     })

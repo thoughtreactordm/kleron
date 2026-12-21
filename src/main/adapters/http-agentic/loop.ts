@@ -1,4 +1,5 @@
-// loop.ts — the provider-agnostic agentic turn loop (Q4).
+// The provider-agnostic agentic turn loop: one call runs until the model stops requesting tools
+// or the iteration cap trips.
 import { createStreamState, type TurnUsage } from './stream'
 import { isMalformedToolCall, isToolRejection, ProviderHttpError } from './providerErrors'
 import {
@@ -49,12 +50,21 @@ export interface RunLoopArgs {
 
   runMarkerDirective?(directive: MarkerDirective): Promise<ToolResult>
 
+  /**
+   * The model accepts images: tool-result `images` (screenshots) are fed back as a user turn after
+   * the tool replies. Otherwise they are dropped and the model sees the tool's text alone.
+   */
   visionInput?: boolean
 
   maxIterations?: number
 
   wrapUpAtLimit?: boolean
 
+  /**
+   * Checked before every provider call and once more when the model answers, so a steer lands
+   * between tool calls, and an answer that arrives first gets another round instead of ending the
+   * turn.
+   */
   takeSteer?(): string | undefined
 
   think?: OllamaThinkSetting
@@ -185,6 +195,8 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       continue
     }
 
+    // The assistant turn that requested tools must carry the `tool_calls` so the provider can
+    // correlate the `tool`-role replies we append next.
     uniqueCallIds(messages, toolCalls)
     messages.push({
       role: 'assistant',
@@ -214,6 +226,10 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   return finishAtLimit(args, maxIterations)
 }
 
+/**
+ * Ollama sends no ids and gets `call_<index>` per response, so ids repeat across rounds. The
+ * tool gate keys its verdicts by id: a repeat would hand a later call an earlier call's verdict.
+ */
 function uniqueCallIds(messages: ChatMessage[], calls: ToolCall[]): void {
   const used = new Set<string>()
   for (const m of messages) {
@@ -242,6 +258,10 @@ function requestMessages({ messages, replayView }: RunLoopArgs): ChatMessage[] {
   return replayView ? replayView(messages) : messages
 }
 
+/**
+ * Images go back as a user turn because most upstreams reject them in `tool`-role content.
+ * History is replayed every turn, so older tool images are replaced by a text note first.
+ */
 function pushToolImages(
   messages: ChatMessage[],
   sources: string[],
@@ -262,8 +282,15 @@ const MALFORMED_TOOL_CALL_CORRECTION =
   'Your last tool call could not be parsed: its arguments were not valid JSON. ' +
   'Send the tool call again with complete, valid JSON arguments, every string quoted and escaped.'
 
+/**
+ * Safe to re-issue after a `tools[]` rejection: a 4xx arrives before any text streams. If the
+ * provider can't steer around it, the rejection propagates and the session drops to the marker
+ * grammar.
+ */
 async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
   const { provider, model, tools, temperature, numCtx, signal, emit } = args
+  // Set once the server has refused a tool call it could not parse: the retry carries a
+  // correction, which is never written into the session history.
   let corrected = false
   for (let attempt = 0; ; attempt++) {
     const messages = requestMessages(args)
@@ -354,6 +381,8 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
 
     messages.push({ role: 'assistant', content: text })
     if (directives.length === 0) {
+      // Fallback: small models often emit OpenAI-style JSON tool calls instead of the bespoke
+      // ⟦KLERON:…⟧ grammar — scan for those before giving up.
       const jsonFallback = scanNativeJsonToolCalls(text)
       if (jsonFallback.directives.length === 0) {
         if (!pushSteer(args)) {

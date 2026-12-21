@@ -1,4 +1,5 @@
-// familiar/squad/squadHostIo.ts — what the running squad's host and routing
+// What the squad's host and routing read and write in the app: space boards, job chats, a job's
+// checkout and its GitHub PR.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { execFile } from '../../platform/process'
@@ -178,6 +179,7 @@ function readHubJobChat(chatId: string): JobChatState | null {
     limit: HUB_JOB_TAIL
   })
 
+  // The Hub is never closed: a chat with no reply yet is starting, not orphaned.
   const chat: DispatchedChat = { conversation, spaceId: HUB_JOB_SPACE, spaceName: null, messages }
   const turn = agentSessionService.getActiveTurn(chatId)
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent')
@@ -248,6 +250,10 @@ function git(args: string[], cwd: string): Promise<void> {
   })
 }
 
+/**
+ * Run `gh` best-effort: `gh pr checks` exits non-zero when checks fail even though stdout
+ * carries the check table, and log fetches may fail transiently.
+ */
 async function runGhBestEffort(args: string[], cwd: string, gh: RunGhFn): Promise<string> {
   try {
     return await gh(args, cwd)

@@ -1,4 +1,5 @@
-// =============================================================================
+// The live spaces and their workspaces: one context per live space, plus a pointer to the
+// visible one.
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import path from 'path'
@@ -87,6 +88,10 @@ export function getCurrentProjectPath(): string | null {
   return getPmRoot()
 }
 
+/**
+ * Opus ignores lone MCP tool descriptions and assumes a single root, so `kleron_workspace_info`
+ * alone never gets called. This names the folders up front and points at the tool.
+ */
 export function getWorkspaceSteer(): string | null {
   const ws = getWorkspace()
   if (!ws || ws.folders.length <= 1) return null
@@ -202,6 +207,8 @@ export function closeSpace(id: SpaceId, release: (root: string) => void): string
   if (visibleId === id) visibleId = null
   const held = getLiveRoots()
 
+  // Every folder, available or not: a folder this window couldn't claim isn't released by
+  // `release` (the registry only drops this process's own claim).
   const roots = [...ctx.workspace.folders.map((f) => f.path)]
   if (ctx.workspace.activeRepo.kind === 'worktree') roots.push(ctx.workspace.activeRepo.path)
   const released = uniqueLocalPaths(roots).filter((r) => !hasLocalPath(held, r))
@@ -320,6 +327,10 @@ export function renameWorkspace(name: string): boolean {
   return true
 }
 
+/**
+ * Folders outside every space that Kleron itself owns, whose files its editor opens and saves by
+ * absolute path: the squad's domain files. Only files inside them pass, never the folder itself.
+ */
 const appRoots = new Set<string>()
 
 export function allowAppRoot(dir: string): void {
@@ -339,6 +350,11 @@ function isRealPathStrictlyWithin(root: string, candidate: string): boolean {
   return isWithinProjectRoot(realRoot, realCandidate)
 }
 
+/**
+ * Covers every live space, so a hidden space's editors and agents can still save.
+ * Symlinks are resolved, so links pointing outside a root (dangling ones and loops too) are
+ * rejected, while new files inside a root pass.
+ */
 export function checkWithinWorkspace(filePath: string): WorkspaceBoundaryCheck {
   if (path.isAbsolute(filePath)) {
     const resolved = path.resolve(filePath)

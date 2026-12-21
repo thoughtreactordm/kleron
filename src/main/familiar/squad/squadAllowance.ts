@@ -1,4 +1,5 @@
-// familiar/squad/squadAllowance.ts — the SquadHost's allowance accounting and
+// The SquadHost's allowance accounting and caps: weekly spend, the subscription quota reserve,
+// and the first cap that holds a start. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
@@ -114,6 +115,7 @@ export class SquadAllowance {
     return null
   }
 
+  /** Wait while a subscription window is past the reserve. An unreadable meter doesn't hold work. */
   private async quotaBlock(brand: AgentBrand, reserve: number): Promise<string | null> {
     if (!this.deps.usage) return null
     let snapshot: ProviderUsageSnapshot | null

@@ -62,6 +62,11 @@ function mcpConfigDir(): string {
   return join(app.getPath('userData'), 'mcp')
 }
 
+/**
+ * Agent CLIs use the loopback address they were given and never send `Origin`. A browser always
+ * sends it on a POST, and a DNS-rebound page carries its own host name, so either one is
+ * refused.
+ */
 export function refuseRequest(headers: IncomingHttpHeaders, port: number): string | null {
   if (headers.origin !== undefined) return 'origin'
   const host = headers.host?.toLowerCase()
@@ -202,6 +207,10 @@ export class KleronMcpService {
 
   private sweep: Promise<void> | null = null
 
+  /**
+   * Sessions live only in memory, so any file found at startup is left over from a crash or a
+   * quick quit. `issueSession` awaits this before writing, so it never takes a live file.
+   */
   sweepStaleConfigFiles(): Promise<void> {
     this.sweep ??= (async (): Promise<void> => {
       const dir = mcpConfigDir()
@@ -214,12 +223,23 @@ export class KleronMcpService {
       const stale = names.filter(
         (n) => n.startsWith(CONFIG_FILE_PREFIX) && n.endsWith(CONFIG_FILE_SUFFIX)
       )
-      await Promise.all(stale.map((n) => rm(join(dir, n), { force: true }).catch(() => {})))
+      await Promise.all(
+        stale.map((n) =>
+          rm(join(dir, n), { force: true }).catch(() => {
+            // force:true tolerates a missing file; a stuck one is retried next launch
+          })
+        )
+      )
       if (stale.length) slog('config-files-swept', { count: stale.length })
     })()
     return this.sweep
   }
 
+  /**
+   * Open a token-scoped gate route answered by `handler` — how a CLI hook reaches a decision made
+   * in main (delegate shell policy). `close` revokes it; a POST to a closed gate gets a 401, which
+   * the hook treats as a refusal.
+   */
   async openGate(handler: GateHandler): Promise<{ url: string; close(): void }> {
     const port = await this.ensureServer()
     const token = randomUUID()
@@ -281,6 +301,8 @@ export class KleronMcpService {
       })
     }
 
+    // Claude always reads its server from a file: inline `--mcp-config` JSON would put the token on
+    // the world-readable argv.
     const claudeInjection = getAdapter(opts.brand).mcpInjection.kind === 'claude-mcp-config'
     if (opts.wantsConfigFile || claudeInjection) {
       await this.sweepStaleConfigFiles()
@@ -479,6 +501,10 @@ export class KleronMcpService {
     this.recentResults.set(conversationId, queue)
   }
 
+  /**
+   * An exact `(tool, args)` match first, so parallel calls to the same tool never swap results.
+   * Falls back to the tool name only when a single entry is pending for it.
+   */
   takeRecentToolResult(
     conversationId: string,
     tool: string,
@@ -671,6 +697,8 @@ export class KleronMcpService {
       if (err instanceof RequestBodyTooLargeError) {
         slog('request-too-large', { path: req.url?.split('/')[1], maxBytes: err.maxBytes })
         if (!res.headersSent) {
+          // Connection: close so Node drops the socket instead of draining the rest of an oversized upload
+          // to keep it alive.
           res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
           res.end(
             JSON.stringify({
@@ -692,6 +720,10 @@ export class KleronMcpService {
 
   private maxRequestBodyBytes = MAX_REQUEST_BODY_BYTES
 
+  /**
+   * Refuses up front on a declared Content-Length, else as soon as the byte count passes the cap.
+   * Later chunks are dropped, never buffered.
+   */
   private readJsonBody(req: IncomingMessage): Promise<unknown> {
     const maxBytes = this.maxRequestBodyBytes
     return new Promise((resolve, reject) => {
@@ -862,6 +894,8 @@ export class KleronMcpService {
         }
       }
 
+      // Claude, Kiro and Antigravity already prompted for this call natively. Codex, Cursor and
+      // delegate widget sessions must go through Kleron's approval gate here, never silently approved.
       const needsBridgeApproval =
         binding.widgetOnly === true || binding.brand === 'openai' || binding.brand === 'cursor'
 
@@ -896,6 +930,7 @@ export class KleronMcpService {
           return toCallToolResult(declined(`run ${attribution} tool "${toolName}"`, gate.message))
         }
 
+        // Re-check trust/enabled state after waiting on the user's decision.
         if (!widgetBackendManager.verifyMcpAccess(widgetId, binding.spaceId)) {
           return {
             content: [

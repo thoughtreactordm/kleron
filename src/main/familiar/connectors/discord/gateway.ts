@@ -1,4 +1,6 @@
-// connectors/discord/gateway.ts — Discord's Gateway over the global WebSocket
+// Discord's Gateway over the global WebSocket: identify, heartbeat, resume and backed-off
+// reconnects.
+// Reconnecting stays quiet until it has failed for 5 minutes.
 import { recordDiagnostic } from '../../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { errorMessage } from '../../../../shared/errorStrategy'
@@ -26,6 +28,7 @@ const FATAL_CLOSES: Record<number, string> = {
   4014: 'Turn on the Message Content intent for the bot in the Discord Developer Portal (Bot → Privileged Gateway Intents).'
 }
 
+/** Close codes after which the session can't be resumed, only identified afresh. */
 const NO_RESUME = new Set([4007, 4009])
 
 export interface GatewaySocket {
@@ -140,6 +143,7 @@ export class DiscordGateway {
       try {
         payload = JSON.parse(String(ev.data)) as Payload
       } catch {
+        // a gateway frame that isn't JSON; per-message, so ignored rather than logged
         return
       }
       this.handle(payload, mode)
@@ -210,6 +214,7 @@ export class DiscordGateway {
 
   private beat(): void {
     if (!this.acked) {
+      // No ack since the last beat: a zombie connection. Drop it and resume.
       this.lastFailure = 'heartbeat not acknowledged'
       this.ws?.close(RESUME_CLOSE)
       return
@@ -218,6 +223,7 @@ export class DiscordGateway {
     this.send(1, this.seq)
   }
 
+  /** op 9. Discord asks for a 1–5 s wait before trying again. */
   private invalidSession(resumable: boolean): void {
     if (!resumable) {
       this.sessionId = null
