@@ -1,6 +1,6 @@
 // =============================================================================
-import { recordDiagnostic } from '../diagnostics/record'
-import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier, isWindows } from '@shared/platform'
 import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
 import { getDefaultShortcut, shortcutToAccelerator } from '@shared/shortcuts'
@@ -36,22 +36,7 @@ import { devRendererUrl } from './rendererUrl'
 import { decideWindowNavigation } from './permissionPolicy'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 
-const windowDrops = createRepeatCollapser(60_000)
-function windowDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = windowDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'window:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const windowDrop = createDropRecorder('window:probe')
 
 const resourcesDir = app.isPackaged
   ? process.resourcesPath

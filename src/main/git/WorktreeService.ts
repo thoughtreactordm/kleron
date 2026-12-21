@@ -1,6 +1,6 @@
 // WorktreeApplyResult,
-import { recordDiagnostic } from '../diagnostics/record'
-import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
@@ -16,22 +16,7 @@ import type {
 import { worktreeDirFor } from '../../shared/familiar/squad'
 import { sanitizeGitBranchName } from '../../shared/kanbanGit'
 
-const worktreeDrops = createRepeatCollapser(60_000)
-function worktreeDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = worktreeDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'worktree:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const worktreeDrop = createDropRecorder('worktree:probe')
 
 export interface WorktreeInfo {
   id: string

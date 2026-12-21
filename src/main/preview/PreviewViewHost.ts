@@ -10,8 +10,8 @@
 
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
@@ -30,22 +30,7 @@ import {
   type PreviewSessionEvents
 } from './previewSessionRecord'
 
-const previewDrops = createRepeatCollapser(60_000)
-function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = previewDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'preview:drop',
-    msg: 'preview best-effort step failed',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 type Bounds = { x: number; y: number; width: number; height: number }
 

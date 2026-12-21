@@ -11,25 +11,9 @@ import { getWorkspace } from '../projectState'
 import { settingsService } from '../SettingsService'
 import type { SearchDoneEvent, SearchMatch, SearchStartOptions } from '../../../shared/search'
 import { buildRipgrepArgs, RipgrepJsonParser } from './ripgrepArgs'
-import { recordDiagnostic } from '../../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder } from '../../diagnostics/record'
 
-const searchDrops = createRepeatCollapser(60_000)
-function searchDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = searchDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'search:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const searchDrop = createDropRecorder('search:probe')
 
 const nodeRequire = createRequire(__filename)
 

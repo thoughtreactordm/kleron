@@ -32,25 +32,10 @@ import {
   type TransportCloseEvent
 } from './lsp/transport'
 import { isRecord, readCapabilities } from './lsp/lspNormalizers'
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 
-const lspDrops = createRepeatCollapser(60_000)
-function lspDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = lspDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'lsp:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const lspDrop = createDropRecorder('lsp:probe')
 
 const MAX_RESTARTS = 5
 

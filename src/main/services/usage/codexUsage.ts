@@ -11,25 +11,9 @@ import {
 } from '@shared/providerUsage'
 import { cliRunner, type CliCommandRunner } from './cliCommand'
 import { toEpochMs, type ProviderUsageFetcher, type UsageFetchContext } from './types'
-import { recordDiagnostic } from '../../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder } from '../../diagnostics/record'
 
-const usageDrops = createRepeatCollapser(60_000)
-function usageDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = usageDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'usage:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const usageDrop = createDropRecorder('usage:probe')
 
 export const CODEX_LOGIN_STATUS_ARGV = ['login', 'status']
 const CODEX_COMMAND_TIMEOUT_MS = 20_000

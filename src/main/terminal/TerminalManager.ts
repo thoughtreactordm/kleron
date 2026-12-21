@@ -1,5 +1,5 @@
 // =============================================================================
-import { recordDiagnostic } from '../diagnostics/record'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
@@ -13,24 +13,8 @@ import { ptySpawnHelperStatus, spawnPty } from '../platform/ptyHelper'
 import { getCurrentProjectPath } from '../services/projectState'
 import { broadcast, flushQueuedBroadcasts, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
-const terminalDrops = createRepeatCollapser(60_000)
-function terminalDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = terminalDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'terminal:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const terminalDrop = createDropRecorder('terminal:probe')
 
 function isReadableDirectory(dirPath: string): boolean {
   try {

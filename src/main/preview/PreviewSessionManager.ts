@@ -1,6 +1,5 @@
 // Phase X — Preview Mode — PreviewSessionManager
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder } from '../diagnostics/record'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
@@ -46,22 +45,7 @@ import {
   type PreviewViewportOverride
 } from './previewSessionRecord'
 
-const previewDrops = createRepeatCollapser(60_000)
-function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = previewDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'preview:drop',
-    msg: 'preview best-effort step failed',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 export type {
   DebuggerAttachedEvent,

@@ -1,4 +1,3 @@
-// const gitDrops = createRepeatCollapser(60_000)
 import path from 'path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectState'
@@ -9,25 +8,9 @@ import type { GitStatusResult } from '../../shared/gitHealth'
 import type { DiffPatchResult } from '../../shared/diffCard'
 import { noteGitFailure, noteRepoHealth } from './repoHealth'
 import { captureDiffFiles } from './diffCapture'
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { createDropRecorder } from '../diagnostics/record'
 
-const gitDrops = createRepeatCollapser(60_000)
-function gitDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = gitDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'git:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const gitDrop = createDropRecorder('git:probe')
 
 const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 

@@ -1,6 +1,6 @@
 // =============================================================================
-import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -19,22 +19,7 @@ import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
 import type { CheckRunStore } from './runStore'
 
-const checkDrops = createRepeatCollapser(60_000)
-function checkDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = checkDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'checks:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const checkDrop = createDropRecorder('checks:probe')
 
 const RAW_LINES = 10
 
