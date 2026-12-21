@@ -850,8 +850,10 @@ try {
   // deliberately about. A new name here is a call the client should not be
   // making — the shape of both the round-24 and round-25 findings.
   const reaches = (when) => when === 'any' || when === SCOPE
+  // `reaches(undefined)` is false, so this catches both a name that is not
+  // listed at all and one listed for the other run.
   const unexpected = refusedByAllowlist.filter(
-    (c) => !SWALLOWED_REFUSALS.has(c) && !REFUSED.has(c.split(':').slice(1).join(':'))
+    (c) => !reaches(SWALLOWED_REFUSALS.get(c)) && !REFUSED.has(c.split(':').slice(1).join(':'))
   )
   check(
     'the client made no call the gateway would refuse',
