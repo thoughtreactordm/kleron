@@ -51,4 +51,29 @@ describe('toPlain', () => {
     expect(out).not.toBe(input)
     expect(out.paths).not.toBe(input.paths)
   })
+
+  it('unwraps reactive Map/Set containers to their raw targets', () => {
+    const map = reactive(new Map([['k', 1]]))
+    const out = toPlain(map)
+    expect(isReactive(out)).toBe(false)
+    expect(out).toBeInstanceOf(Map)
+    expect(() => structuredClone(out)).not.toThrow()
+  })
+
+  it('preserves array holes', () => {
+    const input: number[] = new Array(3)
+    input[0] = 1
+    input[2] = 3
+    const out = toPlain(input)
+    expect(out.length).toBe(3)
+    expect(1 in out).toBe(false)
+  })
+
+  it('keeps a __proto__ key as data instead of mutating the prototype', () => {
+    const input = JSON.parse('{"__proto__":{"x":1}}') as Record<string, unknown>
+    const out = toPlain(input)
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+    expect(Object.prototype.hasOwnProperty.call(out, '__proto__')).toBe(true)
+    expect(() => structuredClone(out)).not.toThrow()
+  })
 })

@@ -3,6 +3,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref, isReactive } from 'vue'
 import { stagedDelete, transfer, copyFiles, pasteInto, fileClipboard } from '../useExplorerFileOps'
+import { notifyError } from '@renderer/utils/notifyError'
+
+vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 
 const fsStageDelete = vi.fn()
 const fsCopy = vi.fn()
@@ -54,6 +57,20 @@ describe('useExplorerFileOps — IPC arguments are plain data', () => {
     expect(arg).toEqual(['/proj/a.txt'])
     expect(isReactive(arg)).toBe(false)
     expect(() => structuredClone(arg)).not.toThrow()
+  })
+
+  it('copy retry replays the attempted paths, not the live selection', async () => {
+    fsCopy.mockRejectedValueOnce(new Error('boom'))
+    const selection = ref(['/proj/a.txt'])
+    const done = await transfer('copy', selection.value, '/dest')
+    expect(done).toBeNull()
+    selection.value = ['/proj/a.txt', '/proj/b.txt']
+    const opts = vi.mocked(notifyError).mock.calls[0][0] as unknown as {
+      actions: { onClick: () => void }[]
+    }
+    opts.actions[0].onClick()
+    await vi.waitFor(() => expect(fsCopy).toHaveBeenCalledTimes(2))
+    expect(fsCopy.mock.calls[1][0]).toEqual(['/proj/a.txt'])
   })
 
   it('pasteInto copy sends a non-proxy array from the clipboard ref', async () => {

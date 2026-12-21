@@ -95,7 +95,7 @@ export function useProseContext(): {
     }
     let listing: ProseDocListing
     try {
-      listing = await window.api.proseListDocs(target.ref)
+      listing = await window.api.proseListDocs({ ...target.ref })
     } catch (err) {
       notifyError({
         title: `Couldn't add ${target.label} to chat context`,
@@ -118,7 +118,7 @@ export function useProseContext(): {
   function prefetch(target: ProseContextTarget): void {
     if (target.kind !== 'dir') return
     window.api
-      .proseListDocs(target.ref)
+      .proseListDocs({ ...target.ref })
       .then((listing) => prefetched.set(target.path, listing))
       // A drag that starts anyway falls back to a card naming the folder.
       .catch(() => prefetched.delete(target.path))
