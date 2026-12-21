@@ -11,6 +11,8 @@
  */
 export const VERCEL_GATEWAY_FEATURED_MODELS: readonly string[] = [
   // Anthropic
+  'anthropic/claude-opus-5.6',
+  'anthropic/claude-sonnet-5.6',
   'anthropic/claude-opus-5.5',
   'anthropic/claude-sonnet-5.5',
   // OpenAI

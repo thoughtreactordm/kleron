@@ -72,6 +72,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
+    id: 'claude-opus-5.6',
+    label: 'Opus 5.6',
+    model: 'claude-opus-5-6'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-opus-5.5',
     label: 'Opus 5.5',
     model: 'claude-opus-5-5'
@@ -105,6 +111,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'claude-opus-4.6',
     label: 'Opus 4.6',
     model: 'claude-opus-4-6'
+  },
+  {
+    ...CLAUDE_BASE,
+    id: 'claude-sonnet-5.6',
+    label: 'Sonnet 5.6',
+    model: 'claude-sonnet-5-6'
   },
   {
     ...CLAUDE_BASE,
@@ -300,6 +312,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — Claude models --
   {
     ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus-5.6',
+    label: 'Opus 5.6',
+    model: 'claude-opus-5-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
     id: 'cursor-opus-5.5',
     label: 'Opus 5.5',
     model: 'claude-opus-5-5'
@@ -327,6 +345,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-opus-4.6',
     label: 'Opus 4.6',
     model: 'claude-opus-4-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-sonnet-5.6',
+    label: 'Sonnet 5.6',
+    model: 'claude-sonnet-5-6'
   },
   {
     ...CURSOR_AGENT_BASE,
