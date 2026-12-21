@@ -180,26 +180,7 @@ export async function transfer(
   if (sources.length === 0) return []
 
   const moving = op === 'move'
-  const pending = moving
-    ? sources.filter((src) => dirname(src) !== toPosix(targetDir))
-    : toPlain(sources)
-  if (pending.length === 0) return []
-
-  if (moving) {
-    const trapped = pending.find((src) => isInside(targetDir, src))
-    if (trapped) {
-      notifyError({
-        title: `Can't move ${basename(trapped)} into itself`,
-        description: 'Pick a folder that is not inside it.'
-      })
-      return null
-    }
-    if (!sameRoot(pending, targetDir)) {
-      notifyCrossRoot()
-      return null
-    }
-  }
-
+  let pending = sources
   const run = (onCollision: 'fail' | CollisionChoice): Promise<FileTransferResult> =>
     op === 'move'
       ? window.api.fsMove(pending, targetDir, { onCollision })
@@ -207,6 +188,26 @@ export async function transfer(
 
   let result: FileTransferResult
   try {
+    pending = moving
+      ? sources.filter((src) => dirname(src) !== toPosix(targetDir))
+      : toPlain(sources)
+    if (pending.length === 0) return []
+
+    if (moving) {
+      const trapped = pending.find((src) => isInside(targetDir, src))
+      if (trapped) {
+        notifyError({
+          title: `Can't move ${basename(trapped)} into itself`,
+          description: 'Pick a folder that is not inside it.'
+        })
+        return null
+      }
+      if (!sameRoot(pending, targetDir)) {
+        notifyCrossRoot()
+        return null
+      }
+    }
+
     result = await run('fail')
   } catch (err) {
     notifyError({
@@ -217,7 +218,7 @@ export async function transfer(
         {
           label: 'Retry',
           icon: 'i-lucide-rotate-ccw',
-          onClick: () => void transfer(op, sources, targetDir, options)
+          onClick: () => void transfer(op, pending, targetDir, options)
         }
       ]
     })
@@ -322,10 +323,11 @@ async function undoMove(done: MovedPair[]): Promise<void> {
  * stage in the holding folder and shows the toast again so it can be retried.
  */
 export async function stagedDelete(paths: string[], undoSeconds: number): Promise<boolean> {
-  const plainPaths = toPlain(paths)
-  const label = countLabel(plainPaths)
+  const label = countLabel(paths)
+  let plainPaths = paths
   let stage: StagedDelete
   try {
+    plainPaths = toPlain(paths)
     stage = await window.api.fsStageDelete(plainPaths)
   } catch (err) {
     notifyError({

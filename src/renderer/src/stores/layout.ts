@@ -52,6 +52,7 @@ import { freezeVueRoots } from '@renderer/utils/freezeVueRoots'
 import type { SpaceId } from '@shared/spaces'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 import {
   hasV3Snapshot,
   parseSnapshot,
@@ -2260,7 +2261,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
     let result: unknown
     try {
-      result = await window.api.popoutCreate(panelId, bounds, panelParams)
+      result = await window.api.popoutCreate(panelId, bounds, toPlain(panelParams))
     } catch (error) {
       dockBackPanel(panelId, panelParams)
       notifyError({ title: "Couldn't pop out the panel", error })
