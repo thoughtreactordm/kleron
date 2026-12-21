@@ -22,10 +22,15 @@ export interface UseChatTypeaheadsOptions {
   agentCommands?: ComputedRef<SlashCommand[]>
   /**
    * Commands Kleron runs itself instead of sending them to the agent
-   * (`/compact`). Listed first, so an agent's command of the same name doesn't
-   * replace the row.
+   * (`/clear`, `/compact`, `/model`, `/effort`, `/rename`). Listed first, so an
+   * agent's command of the same name doesn't replace the row.
    */
   builtinCommands?: ComputedRef<SlashCommand[]>
+  /**
+   * Active conversation's agent brand (`'claude'`, `'cursor'`, `'openai'`, …).
+   * File-scanned commands carrying a `brand` only appear when this matches.
+   */
+  brand?: ComputedRef<string | undefined>
 }
 
 export interface UseChatTypeaheadsReturn {
@@ -58,13 +63,20 @@ export interface UseChatTypeaheadsReturn {
  * behavior — filtering, selection text rewrite, Escape handling — is identical.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
-  const { input, projectFiles, familiars, agentCommands, builtinCommands } = options
+  const { input, projectFiles, familiars, agentCommands, builtinCommands, brand } = options
   const chatStore = useChatStore()
+
+  const brandFileCommands = computed(() => {
+    const activeBrand = brand?.value
+    return chatStore.slashCommands.filter(
+      (cmd) => !cmd.brand || !activeBrand || cmd.brand === activeBrand
+    )
+  })
 
   function resolveDisplayContent(text: string): string | undefined {
     const match = text.match(/^\/(\S+)/)
     if (!match) return undefined
-    const cmd = chatStore.slashCommands.find((c: SlashCommand) => c.name === match[1])
+    const cmd = brandFileCommands.value.find((c: SlashCommand) => c.name === match[1])
     return cmd?.displayText
   }
 
@@ -72,18 +84,53 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     input,
     trigger: '/',
     items: computed(() => {
-      const allCommands = [
-        ...(builtinCommands?.value ?? []),
-        ...chatStore.slashCommands,
-        ...(agentCommands?.value ?? [])
-      ]
-      const seenNames = new Set<string>()
-      return allCommands.filter((cmd) => {
-        const lowerName = cmd.name.toLowerCase()
-        if (seenNames.has(lowerName)) return false
-        seenNames.add(lowerName)
-        return true
-      })
+      const merged: SlashCommand[] = []
+      const builtinNames = new Set<string>()
+      const fileIndexByName = new Map<string, number>()
+
+      // 1. Kleron built-ins always lead and never yield to file or agent entries.
+      for (const cmd of builtinCommands?.value ?? []) {
+        const key = cmd.name.toLowerCase()
+        if (builtinNames.has(key)) continue
+        builtinNames.add(key)
+        merged.push(cmd)
+      }
+
+      // 2. Brand-matching file-scanned commands/skills keep their frontmatter
+      //    descriptions, argument hints, displayText, and skill icons.
+      for (const cmd of brandFileCommands.value) {
+        const key = cmd.name.toLowerCase()
+        if (builtinNames.has(key) || fileIndexByName.has(key)) continue
+        fileIndexByName.set(key, merged.length)
+        merged.push(cmd)
+      }
+
+      // 3. Per-conversation agent commands (Claude init/commands_changed, ACP,
+      //    Codex native review). Builtins always win; when matching a file entry,
+      //    enrich only missing description/argumentHint without overwriting it.
+      const seenAgent = new Set<string>()
+      for (const cmd of agentCommands?.value ?? []) {
+        const key = cmd.name.toLowerCase()
+        if (builtinNames.has(key) || seenAgent.has(key)) continue
+        seenAgent.add(key)
+        const existingIdx = fileIndexByName.get(key)
+        if (existingIdx !== undefined) {
+          const existing = merged[existingIdx]
+          const nextDesc = existing.description || cmd.description
+          const nextHint = existing.argumentHint || cmd.argumentHint
+          if (nextDesc !== existing.description || nextHint !== existing.argumentHint) {
+            merged[existingIdx] = {
+              ...existing,
+              description: nextDesc,
+              ...(nextHint ? { argumentHint: nextHint } : {})
+            }
+          }
+          continue
+        }
+        merged.push(cmd)
+      }
+
+      return merged
     }),
     filter: (cmd, q) => {
       const needle = q.toLowerCase()

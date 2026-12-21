@@ -116,14 +116,18 @@ describe('Chat', () => {
       )
 
     await type(composer, '/re')
-    // The built-in /clear matches too ("f-re-sh"), and built-ins come first.
+    // Built-ins come first: /clear ("f-re-sh"), /effort ("re-asoning"), and /rename match alongside /review and /release.
     expect(items().map((b) => b.querySelector('.font-medium')?.textContent)).toEqual([
       '/clear',
+      '/effort',
+      '/rename',
       '/review',
       '/release'
     ])
 
     // Arrow keys move the highlight; Enter picks it into the composer.
+    press('ArrowDown', {}, composer)
+    press('ArrowDown', {}, composer)
     press('ArrowDown', {}, composer)
     press('ArrowDown', {}, composer)
     press('Enter', {}, composer)
@@ -161,5 +165,43 @@ describe('Chat', () => {
     await settle()
     expect(document.body.textContent).not.toContain('/review')
     expect(document.activeElement).toBe(composer)
+  })
+
+  it('handles Kleron built-ins /model, /effort, and /rename in the composer', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    chat.setComposerAgent(CONV, {
+      id: 'claude-sonnet',
+      brand: 'claude',
+      label: 'Claude Sonnet',
+      model: 'claude-sonnet-5-5',
+      supportsEffort: true
+    } as never)
+    await settle()
+
+    // `/model` opens Kleron's agent picker for this conversation (first Enter picks from menu, second submits).
+    const beforeNonce = chat.agentPickerRequest.nonce
+    await type(composer, '/model ')
+    const send = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
+    send().click()
+    await settle()
+    expect(chat.agentPickerRequest).toEqual({ key: CONV, nonce: beforeNonce + 1 })
+    expect(composer.value).toBe('')
+
+    // `/effort high` updates composer effort directly.
+    await type(composer, '/effort high')
+    send().click()
+    await settle()
+    expect(chat.effortFor(CONV)).toBe('high')
+    expect(composer.value).toBe('')
+
+    // `/rename` calls renameConversation with the new title.
+    const renameSpy = vi.spyOn(chat, 'renameConversation').mockResolvedValue()
+    await type(composer, '/rename Fix slash menu')
+    send().click()
+    await settle()
+    expect(renameSpy).toHaveBeenCalledWith(CONV, 'Fix slash menu')
+    expect(composer.value).toBe('')
   })
 })

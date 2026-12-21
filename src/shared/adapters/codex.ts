@@ -36,8 +36,11 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
     sessionResume: true,
     liveSteer: true,
-    // `codex exec` has no compact command; App Server has `thread/compact/start`.
-    ...(codexTransport() === 'app-server' && { manualCompact: 'native' as const })
+    // `codex exec` has no compact or review RPC; App Server has `thread/compact/start` and `review/start`.
+    ...(codexTransport() === 'app-server' && {
+      manualCompact: 'native' as const,
+      nativeReview: true
+    })
   },
   mcpInjection: {
     kind: 'codex-config-overrides',

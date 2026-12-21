@@ -769,10 +769,12 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import {
+  adapterOf,
   useAgentConfig,
   usesStreamSession,
   supportsInlineImages
 } from '@renderer/composables/useAgentConfig'
+import { EFFORT_ORDER } from '@renderer/composables/useComposerTuning'
 import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
@@ -1302,6 +1304,14 @@ const mentionFamiliars = computed(() => {
   return hub ? squadThreads.roster.value.filter((f) => f.on) : []
 })
 
+const composerEffortOptions = computed(() => {
+  const agent = composerAgent.value
+  if (!agent || agent.brand === 'ollama' || !agent.supportsEffort) return []
+  if (settingsStore.get('chat.showEffortPicker') === false) return []
+  const offered = chatStore.effortOptionsFor(agent)
+  return EFFORT_ORDER.filter((o) => offered.includes(o.value))
+})
+
 const {
   slashMenu,
   mentionMenu,
@@ -1314,15 +1324,27 @@ const {
   input,
   projectFiles,
   familiars: mentionFamiliars,
-  agentCommands: computed(() =>
-    chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
+  brand: computed(() => composerAgent.value?.brand),
+  agentCommands: computed(() => {
+    const advertised = chatStore.agentCommandsFor(effectiveConvId.value).map((command) => ({
       name: command.name,
-      description: command.description,
+      description: command.description.replace(/\s+/g, ' ').trim(),
       ...(command.hint ? { argumentHint: command.hint } : {}),
-      source: 'agent'
+      source: command.kind === 'skill' ? 'agent-skill' : 'agent'
     }))
-  ),
-  // Handled in onSubmit. `/compact` only where this chat's agent can compact on request.
+    const agent = composerAgent.value
+    if (agent && adapterOf(agent)?.capabilities.nativeReview) {
+      advertised.push({
+        name: 'review',
+        description: 'Review uncommitted changes, a branch, or custom target',
+        argumentHint: '[--base <branch> | --commit <sha> | instructions]',
+        source: 'agent'
+      })
+    }
+    return advertised
+  }),
+  // Handled in onSubmit. Kleron owns controls that would otherwise clash with
+  // agent CLIs (`/clear`, `/compact`, `/model`, `/effort`, `/rename`).
   builtinCommands: computed(() => [
     {
       name: 'clear',
@@ -1336,6 +1358,31 @@ const {
             name: 'compact',
             description: "Summarize older turns to free up the agent's context",
             argumentHint: '[focus]',
+            source: 'kleron'
+          }
+        ]
+      : []),
+    {
+      name: 'model',
+      description: 'Open the model picker for this chat',
+      source: 'kleron'
+    },
+    ...(composerEffortOptions.value.length > 0
+      ? [
+          {
+            name: 'effort',
+            description: 'Set or cycle the reasoning effort level',
+            argumentHint: composerEffortOptions.value.map((o) => o.value ?? 'default').join(' | '),
+            source: 'kleron'
+          }
+        ]
+      : []),
+    ...(effectiveConvId.value
+      ? [
+          {
+            name: 'rename',
+            description: 'Rename this chat',
+            argumentHint: '<title>',
             source: 'kleron'
           }
         ]
@@ -1942,6 +1989,74 @@ async function onSubmit(): Promise<void> {
     compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
       notifyError({ title: "Couldn't compact context", error: err })
     )
+    return
+  }
+
+  // `/model` opens Kleron's model picker so the composer and CLI never disagree.
+  if (/^\/model(?:\s+[\s\S]*)?$/.test(text)) {
+    input.value = ''
+    chatStore.requestAgentPicker(composerKey.value)
+    return
+  }
+
+  // `/effort [level]` sets or cycles the composer's reasoning effort.
+  const effortMatch = /^\/effort(?:\s+([\s\S]*))?$/.exec(text)
+  if (effortMatch) {
+    input.value = ''
+    const options = composerEffortOptions.value
+    if (options.length === 0) {
+      notifyError({
+        title: 'Effort not available',
+        description: 'The current model does not expose adjustable reasoning effort.'
+      })
+      return
+    }
+    const rawArg = (effortMatch[1] ?? '').trim().toLowerCase()
+    if (!rawArg) {
+      const current = chatStore.effectiveEffortFor(composerKey.value)
+      const idx = options.findIndex((o) => o.value === current)
+      const next = options[(idx + 1) % options.length]
+      chatStore.setComposerEffort(composerKey.value, next.value)
+      toast.add({ title: `Effort set to ${next.label}`, color: 'neutral' })
+      return
+    }
+    const matched = options.find(
+      (o) => (o.value ?? 'default') === rawArg || o.label.toLowerCase() === rawArg
+    )
+    if (!matched) {
+      const valid = options.map((o) => o.value ?? 'default').join(', ')
+      notifyError({
+        title: `Unknown effort "${effortMatch[1]!.trim()}"`,
+        description: `Choose one of: ${valid}.`
+      })
+      return
+    }
+    chatStore.setComposerEffort(composerKey.value, matched.value)
+    toast.add({ title: `Effort set to ${matched.label}`, color: 'neutral' })
+    return
+  }
+
+  // `/rename <title>` renames the active conversation in Kleron's store.
+  const renameMatch = /^\/rename(?:\s+([\s\S]*))?$/.exec(text)
+  if (renameMatch) {
+    const title = (renameMatch[1] ?? '').trim()
+    if (!effectiveConvId.value) {
+      notifyError({
+        title: 'Nothing to rename yet',
+        description: 'Send a message first to create the conversation.'
+      })
+      return
+    }
+    if (!title) {
+      toast.add({
+        title: 'Include a name after /rename',
+        description: 'Example: /rename Fix login redirect',
+        color: 'neutral'
+      })
+      return
+    }
+    input.value = ''
+    void chatStore.renameConversation(effectiveConvId.value, title)
     return
   }
 

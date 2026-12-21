@@ -18,7 +18,7 @@ export interface PermissionModeInfo {
 }
 
 /** Leanest to richest, so the effort pills read as a scale. */
-const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
+export const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
   { value: null, label: 'Default' },
   { value: 'none', label: 'None' },
   { value: 'low', label: 'Low' },

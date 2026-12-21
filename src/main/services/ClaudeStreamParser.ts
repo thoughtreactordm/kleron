@@ -32,6 +32,12 @@ import {
   toolEventType,
   type ImageToolUseResult
 } from './streamParser/toolMessages'
+import {
+  buildClaudeAgentCommands,
+  extractLocalCommandOutput,
+  parseClaudeCommandsChanged,
+  type ClaudeRichCommand
+} from './streamParser/claudeCommands'
 
 const MAX_RING_BUFFER = 1000
 /** Events that end a stream-session turn. */
@@ -203,6 +209,18 @@ export class ClaudeStreamParser {
   private streamedMessages = new Map<string, StreamedMessage>()
   /** An API-error `assistant` line was already shown this turn, so its `result` adds no second warning. */
   private apiErrorShown = false
+  /** Whether this turn has already emitted visible text or a warning (guards result-only local-command fallback). */
+  private emittedTextThisTurn = false
+  /** Slash command names from the most recent `system/init`. */
+  private initSlashCommands: string[] = []
+  /** Structured command list from `system/commands_changed` (richer descriptions & hints). */
+  private richCommands: ClaudeRichCommand[] = []
+  /** Skill names (lowercased) reported by `system/init.skills`. */
+  private skillNames = new Set<string>()
+  /** Terminal-only command names (lowercased) reported by `system/init.terminal_slash_commands`. */
+  private terminalCommands = new Set<string>()
+  /** Fingerprint of the last emitted `agent:commands` list to avoid redundant re-broadcasts on every turn. */
+  private lastCommandsKey = ''
   /** Most recent model name (from system/init or assistant messages). */
   private model: string | undefined
   /**
@@ -773,6 +791,8 @@ export class ClaudeStreamParser {
     switch (obj.subtype) {
       case 'init':
         return this.onInit(obj)
+      case 'commands_changed':
+        return this.onCommandsChanged(obj)
       case 'background_tasks_changed':
         return this.tasks.onTasksChanged(obj)
       case 'task_started':
@@ -841,6 +861,7 @@ export class ClaudeStreamParser {
     this.model = model
     this.turn = emptyTurn()
     this.apiErrorShown = false
+    this.emittedTextThisTurn = false
     this.messageUsage.clear()
     this.streamedMessages.clear()
     this.cacheMissReason = undefined
@@ -848,6 +869,8 @@ export class ClaudeStreamParser {
       this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
     this.initCount++
     if (this.initCount === 1) this.sessionStartedAt = Date.now()
+
+    const commandEvent = this.ingestInitCommands(obj)
 
     if (this.transportMode === 'stream-session') {
       this.turnStartIndex = this.ringBuffer.length
@@ -862,6 +885,7 @@ export class ClaudeStreamParser {
         )
         events.push(this.makeUsageEvent())
       }
+      if (commandEvent) events.push(commandEvent)
       events.push(
         this.makeEvent('turn:start', `Turn started (${model})`, {
           model,
@@ -882,7 +906,57 @@ export class ClaudeStreamParser {
     if (this.initCount === 1) {
       events.push(this.makeUsageEvent())
     }
+    if (commandEvent) events.push(commandEvent)
     return events
+  }
+
+  /** Record `slash_commands`, `skills`, and `terminal_slash_commands` from `system/init`. */
+  private ingestInitCommands(obj: Record<string, unknown>): StreamEvent | null {
+    if (Array.isArray(obj.terminal_slash_commands)) {
+      this.terminalCommands = new Set(
+        obj.terminal_slash_commands
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    }
+    if (Array.isArray(obj.skills)) {
+      this.skillNames = new Set(
+        obj.skills
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    }
+    if (Array.isArray(obj.slash_commands)) {
+      this.initSlashCommands = obj.slash_commands.filter(
+        (s): s is string => typeof s === 'string' && s.trim().length > 0
+      )
+    }
+    if (this.initSlashCommands.length === 0 && this.richCommands.length === 0) return null
+    return this.buildCommandsEventIfChanged()
+  }
+
+  /** `system/commands_changed`: full slash-command catalog with descriptions and hints. */
+  private onCommandsChanged(obj: Record<string, unknown>): StreamEvent[] {
+    const parsed = parseClaudeCommandsChanged(obj.commands)
+    if (parsed.length === 0) return []
+    this.richCommands = parsed
+    const event = this.buildCommandsEventIfChanged()
+    return event ? [event] : []
+  }
+
+  private buildCommandsEventIfChanged(): StreamEvent | null {
+    const commands = buildClaudeAgentCommands({
+      initNames: this.initSlashCommands,
+      richCommands: this.richCommands,
+      skillNames: this.skillNames,
+      terminalCommands: this.terminalCommands
+    })
+    const key = JSON.stringify(commands)
+    if (key === this.lastCommandsKey) return null
+    this.lastCommandsKey = key
+    return this.makeEvent('agent:commands', '', { commands })
   }
 
   private onAssistant(obj: Record<string, unknown>): StreamEvent[] {
@@ -935,7 +1009,11 @@ export class ClaudeStreamParser {
           })
         )
       } else if (b.type === 'text' && b.text?.trim()) {
-        const full = b.text.trim()
+        const isLocal =
+          msg.model === SYNTHETIC_MODEL || typeof obj.local_command_source === 'string'
+        const full = (isLocal ? stripAnsi(b.text) : b.text).trim()
+        if (!full) continue
+        this.emittedTextThisTurn = true
         if (typeof obj.error === 'string') {
           // API failure: the text is the CLI's error message, not Claude's reply.
           this.apiErrorShown = true
@@ -1080,7 +1158,34 @@ export class ClaudeStreamParser {
    */
   private onUser(obj: Record<string, unknown>): StreamEvent[] {
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
-    const msg = obj.message as { content?: unknown[] } | undefined
+    const msg = obj.message as { content?: unknown } | undefined
+
+    // Local commands run by Claude CLI without the model (e.g. `/context`,
+    // `/usage` on older CLI builds or replayed frames) return string content
+    // wrapped in `<local-command-stdout>` / `<local-command-stderr>`. Skip
+    // `/compact`: `system/compact_boundary` already renders its divider.
+    if (typeof msg?.content === 'string') {
+      if (parentToolUseId) return []
+      const localRun = obj.local_command_run as { command?: unknown } | undefined
+      if (localRun?.command === 'compact') return []
+      const output = extractLocalCommandOutput(msg.content)
+      if (!output) return []
+      const events: StreamEvent[] = []
+      if (output.stdout) {
+        this.emittedTextThisTurn = true
+        events.push(
+          this.makeEvent('agent:reasoning', blockPreview('text', output.stdout), {
+            content: output.stdout
+          })
+        )
+      }
+      if (output.stderr) {
+        this.emittedTextThisTurn = true
+        events.push(this.makeEvent('agent:warning', output.stderr))
+      }
+      return events
+    }
+
     if (!Array.isArray(msg?.content)) return []
     const events: StreamEvent[] = []
     for (const block of msg.content) {
@@ -1184,7 +1289,25 @@ export class ClaudeStreamParser {
     // A preceding API-error line already showed this failure, and the existing
     // `subtype === 'error'` branch below reports its own `agent:error`.
     const alreadyShown = this.apiErrorShown
+    const hadText = this.emittedTextThisTurn
     this.apiErrorShown = false
+    this.emittedTextThisTurn = false
+
+    // Fallback for local-command turns whose output arrived only on `result`.
+    if (
+      !hadText &&
+      obj.is_error !== true &&
+      typeof obj.local_command === 'string' &&
+      obj.local_command !== 'compact' &&
+      typeof obj.result === 'string'
+    ) {
+      const text = stripAnsi(obj.result).trim()
+      if (text) {
+        events.push(
+          this.makeEvent('agent:reasoning', blockPreview('text', text), { content: text })
+        )
+      }
+    }
     if (
       obj.is_error === true &&
       obj.terminal_reason !== 'aborted_streaming' &&

@@ -8,7 +8,7 @@ import type { ChildProcessWithoutNullStreams } from 'child_process'
 import { expect, it, vi } from 'vitest'
 import { AppServerRpc } from '../appServerRpc'
 import { inlineImageBlocks } from '@shared/agentImages'
-import { CodexAppServerSession } from '../appServerSession'
+import { CodexAppServerSession, parseCodexReviewTarget } from '../appServerSession'
 
 vi.mock('../account', () => ({ watchAccount: () => () => {} }))
 vi.mock('../telemetry', async (importOriginal) => ({
@@ -662,5 +662,60 @@ it('runs a manual compaction as a server-started turn and frees the session afte
   )
   child.stdout.push(notify('turn/completed', { turn: { id: 'c2', status: 'completed' } }))
   await vi.waitFor(() => expect(session.compact('compact')).toBe(true))
+  session.stopAll()
+})
+
+it('routes /review to Codex App Server review/start and renders exitedReviewMode output', async () => {
+  expect(parseCodexReviewTarget('hello')).toBeNull()
+  expect(parseCodexReviewTarget('/review')).toEqual({ type: 'uncommittedChanges' })
+  expect(parseCodexReviewTarget('/review --base main')).toEqual({
+    type: 'baseBranch',
+    branch: 'main'
+  })
+  expect(parseCodexReviewTarget('/review --commit abc123 Fix auth')).toEqual({
+    type: 'commit',
+    sha: 'abc123',
+    title: 'Fix auth'
+  })
+  expect(parseCodexReviewTarget('/review check edge cases')).toEqual({
+    type: 'custom',
+    instructions: 'check edge cases'
+  })
+
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const events: import('@shared/streamEvents').StreamEvent[] = []
+  vi.mocked(broadcast).mockImplementation((channel, ...args) => {
+    if (channel === 'parser:event') events.push(...(args[0] as typeof events))
+  })
+  const push = (frame: unknown): boolean => child.stdout.push(JSON.stringify(frame) + '\n')
+  const notify = (method: string, params: object): boolean =>
+    push({ method, params: { threadId: 't', turnId: 'r1', ...params } })
+
+  const started = session.start({ conversationId: 'rev', cwd: '/workspace' })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  push({ id: 1, result: { userAgent: 'fake' } })
+  await vi.waitFor(() => expect(sent[2]?.method).toBe('thread/start'))
+  push({ id: 2, result: { thread: { id: 't' } } })
+  await started
+
+  expect(session.sendUser('rev', '/review --base main')).toBe(true)
+  await vi.waitFor(() => expect(sent[3]?.method).toBe('review/start'))
+  expect(sent[3]).toMatchObject({
+    method: 'review/start',
+    params: { threadId: 't', target: { type: 'baseBranch', branch: 'main' }, delivery: 'inline' }
+  })
+
+  push({ id: 3, result: { reviewThreadId: 't', turn: { id: 'r1', status: 'inProgress' } } })
+  notify('item/completed', {
+    item: { id: 'ex1', type: 'exitedReviewMode', review: 'Looks solid. One nit in foo.ts.' }
+  })
+  notify('turn/completed', { turn: { id: 'r1', status: 'completed' } })
+
+  await vi.waitFor(() => expect(events.some((e) => e.type === 'turn:end')).toBe(true))
+  expect(events.find((e) => e.type === 'agent:reasoning')?.content).toBe(
+    'Looks solid. One nit in foo.ts.'
+  )
   session.stopAll()
 })

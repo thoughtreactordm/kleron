@@ -405,12 +405,14 @@ export interface StreamEvent {
   compactionError?: string
 }
 
-/** One agent-advertised slash command (ACP `available_commands_update` entry). */
+/** One agent-advertised slash command (ACP `available_commands_update`, Claude `init`/`commands_changed`). */
 export interface AgentCommand {
   name: string
   description: string
-  /** The agent's `input.hint`, verbatim, when the command takes an argument. */
+  /** The agent's argument hint (ACP `input.hint`, Claude `argumentHint`), verbatim, when the command takes an argument. */
   hint?: string
+  /** Optional classification used by the slash menu for icons (e.g. sparkle for skills). */
+  kind?: 'skill' | 'builtin' | 'command'
 }
 
 /**

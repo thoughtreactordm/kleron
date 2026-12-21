@@ -125,6 +125,11 @@ export interface AdapterCapabilities {
    * (Cursor, Kiro, Muse).
    */
   manualCompact?: 'slash' | 'native' | 'kleron'
+  /**
+   * The session exposes a native review turn (Codex App Server `review/start`),
+   * surfaced in the composer's `/` menu as `/review`.
+   */
+  nativeReview?: boolean
 }
 
 /** One Kleron-managed widget companion MCP endpoint attached to a session (WS55-7). */

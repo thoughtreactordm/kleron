@@ -29,6 +29,8 @@ export interface SlashCommand {
   argumentHint?: string
   displayText?: string
   source: string
+  /** When set, restricts this command to chats using the matching agent brand (e.g. `'claude'`, `'cursor'`). */
+  brand?: string
 }
 
 /**

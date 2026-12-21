@@ -444,8 +444,12 @@ export function useChatSend() {
       // inject the instruction server-side via setPermissionMode → syncPlanInstruction,
       // so skip them here to avoid double-injection.
       const adapter = adapterOf(agent)
+      const isNativeReview =
+        adapter?.capabilities.nativeReview === true &&
+        /^\/review(?:\s|$)/.test(effectivePrompt.trim())
       if (
         !compact &&
+        !isNativeReview &&
         !isHttpAgenticBrand(agent.brand) &&
         adapter?.capabilities.planFlow === 'emulated' &&
         settingsStore.get('agents.planFlow.enabled') &&

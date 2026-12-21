@@ -29,6 +29,31 @@ import {
   type CodexSessionEntry
 } from './session'
 
+export type CodexReviewTarget =
+  | { type: 'uncommittedChanges' }
+  | { type: 'baseBranch'; branch: string }
+  | { type: 'commit'; sha: string; title?: string }
+  | { type: 'custom'; instructions: string }
+
+/**
+ * Parse a `/review [...]` composer command into a Codex App Server `ReviewTarget`.
+ * Returns null for any non-review prompt.
+ */
+export function parseCodexReviewTarget(text: string): CodexReviewTarget | null {
+  const match = /^\/review(?:\s+([\s\S]*))?$/.exec(text.trim())
+  if (!match) return null
+  const args = (match[1] ?? '').trim()
+  if (!args) return { type: 'uncommittedChanges' }
+  const baseMatch = /^--base\s+(\S+)$/.exec(args)
+  if (baseMatch) return { type: 'baseBranch', branch: baseMatch[1] }
+  const commitMatch = /^--commit\s+(\S+)(?:\s+([\s\S]+))?$/.exec(args)
+  if (commitMatch) {
+    const title = commitMatch[2]?.trim()
+    return { type: 'commit', sha: commitMatch[1], ...(title ? { title } : {}) }
+  }
+  return { type: 'custom', instructions: args }
+}
+
 type Turn = {
   /**
    * A context compaction in this turn (spec-chat-compaction CC2, §4): opened by
@@ -45,6 +70,7 @@ type Turn = {
   id?: string
   early: Array<[string, Record<string, unknown>, boolean?]>
   segments: Map<string, string>
+  hasAssistantText?: boolean
   completed: Set<string>
   stopping?: boolean
   steering?: Promise<void>
@@ -471,28 +497,35 @@ export class CodexAppServerSession extends CodexExecSession {
     try {
       await this.beforeSpawn(entry)
       if (entry.dead) return await this.afterTurn(entry)
-      const result = await entry.rpc!.request('turn/start', {
-        threadId: entry.resumeId,
-        approvalPolicy: turn.interactive ? 'on-request' : 'never',
-        // Per turn: Default mode is only truthful inside the sandbox (`wantsSandbox`).
-        sandboxPolicy: entry.sandboxed
-          ? {
-              type: 'workspaceWrite',
-              writableRoots: codexGitWritableRoots(entry.cwd),
-              networkAccess: false
-            }
-          : { type: 'dangerFullAccess' },
-        cwd: entry.cwd,
-        model: entry.model,
-        effort: entry.effort,
-        input: [
-          { type: 'text', text: this.withModeSteer(entry, text) },
-          ...images.map(({ source }) => ({
-            type: 'image',
-            url: `data:${source.media_type};base64,${source.data}`
-          }))
-        ]
-      })
+      const reviewTarget = images.length === 0 ? parseCodexReviewTarget(text) : null
+      const result = reviewTarget
+        ? await entry.rpc!.request('review/start', {
+            threadId: entry.resumeId,
+            target: reviewTarget,
+            delivery: 'inline'
+          })
+        : await entry.rpc!.request('turn/start', {
+            threadId: entry.resumeId,
+            approvalPolicy: turn.interactive ? 'on-request' : 'never',
+            // Per turn: Default mode is only truthful inside the sandbox (`wantsSandbox`).
+            sandboxPolicy: entry.sandboxed
+              ? {
+                  type: 'workspaceWrite',
+                  writableRoots: codexGitWritableRoots(entry.cwd),
+                  networkAccess: false
+                }
+              : { type: 'dangerFullAccess' },
+            cwd: entry.cwd,
+            model: entry.model,
+            effort: entry.effort,
+            input: [
+              { type: 'text', text: this.withModeSteer(entry, text) },
+              ...images.map(({ source }) => ({
+                type: 'image',
+                url: `data:${source.media_type};base64,${source.data}`
+              }))
+            ]
+          })
       if (entry.dead) return
       const { id, status } = record(record(result).turn)
       if (typeof id !== 'string' || !id.trim()) throw new Error('Missing turn ID')
@@ -808,6 +841,13 @@ export class CodexAppServerSession extends CodexExecSession {
       this.segment(entry, turn, id, 'Draft plan (advisory)\n\n' + item.text, true)
     else if (item.type === 'agentMessage' && typeof item.text === 'string')
       this.segment(entry, turn, id, item.text, true)
+    else if (
+      item.type === 'exitedReviewMode' &&
+      typeof item.review === 'string' &&
+      item.review.trim() &&
+      !turn.hasAssistantText
+    )
+      this.segment(entry, turn, id, item.review, true)
     else if (item.type === 'reasoning' && Array.isArray(item.summary)) {
       item.summary.forEach((text, index) => {
         if (typeof text === 'string') this.segment(entry, turn, id, text, true, index)
@@ -830,6 +870,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const content = snapshot && !replaceSegment ? text.slice(prior.length) : text
     if (!content && !replaceSegment) return
     turn.segments.set(segmentId, snapshot ? text : prior + text)
+    if (index === undefined) turn.hasAssistantText = true
     this.emit(entry, index === undefined ? 'agent:reasoning' : 'agent:thinking', content, {
       content,
       segmentId,

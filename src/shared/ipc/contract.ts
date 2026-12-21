@@ -821,9 +821,14 @@ export interface IpcInvokeMap {
   'tracker:refreshWorkstream': (tag: string, opts?: TrackerRefreshOptions) => TrackerRefreshResult
   'tracker:markDriftReviewed': (tag: string) => TicketSnapshotView | null
   // chat
-  'slashCommands:list': (
-    projectPath?: string
-  ) => Array<{ name: string; description: string; argumentHint?: string; source: string }>
+  'slashCommands:list': (projectPath?: string) => Array<{
+    name: string
+    description: string
+    argumentHint?: string
+    displayText?: string
+    source: string
+    brand?: string
+  }>
 
   'chat:createConversation': (
     input: CreateConversationInput,
