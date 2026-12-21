@@ -3,7 +3,7 @@
     <header class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-2">
       <UButton
         v-if="dismissable"
-        icon="i-lucide-chevron-left"
+        icon="i-tabler-chevron-left"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -18,7 +18,7 @@
         <p class="truncate text-xs text-muted">{{ subtitle }}</p>
       </div>
       <UButton
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -41,7 +41,7 @@
     <div class="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       <UAlert
         v-if="failure"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         color="warning"
         variant="subtle"
         size="sm"
@@ -67,7 +67,7 @@
             size="lg"
             block
             class="justify-start rounded-none px-4 py-3"
-            :leading-icon="space.id === current ? 'i-lucide-check' : 'i-lucide-layout-grid'"
+            :leading-icon="space.id === current ? 'i-tabler-check' : 'i-tabler-layout-grid'"
             :disabled="space.id === current || opening !== null"
             :ui="{ label: 'truncate' }"
             @click="$emit('switch', space.id)"
@@ -93,7 +93,7 @@
               size="lg"
               block
               class="justify-start rounded-none px-4 py-3"
-              leading-icon="i-lucide-folder"
+              leading-icon="i-tabler-folder"
               :disabled="!canAct || (opening !== null && opening !== entry.id)"
               :loading="opening === entry.id"
               :ui="{ label: 'truncate' }"

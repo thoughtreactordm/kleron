@@ -11,7 +11,7 @@
     >
       <div class="flex flex-col items-center gap-3">
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-6 animate-spin text-muted"
         />
         <p class="text-sm text-muted">
@@ -30,7 +30,7 @@
       class="flex flex-1 items-center justify-center p-6"
     >
       <UAlert
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         color="error"
         variant="subtle"
         title="Could not connect to the desktop"

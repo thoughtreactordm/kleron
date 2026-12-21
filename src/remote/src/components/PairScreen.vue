@@ -4,7 +4,7 @@
       <template #header>
         <div class="flex items-center gap-2">
           <UIcon
-            name="i-lucide-smartphone"
+            name="i-tabler-device-mobile"
             class="size-5 text-muted"
           />
           <h1 class="text-base font-semibold">Pair with your desktop</h1>
@@ -55,7 +55,7 @@
 
         <UAlert
           v-if="error"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           color="error"
           variant="subtle"
           size="sm"
@@ -65,7 +65,7 @@
         <UButton
           type="submit"
           block
-          icon="i-lucide-link"
+          icon="i-tabler-link"
           :loading="pairing"
           :disabled="!baseUrl.trim() || !code.trim()"
         >

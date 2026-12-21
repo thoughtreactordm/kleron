@@ -5,7 +5,7 @@
       class="flex flex-1 items-center justify-center"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-5 animate-spin text-muted"
       />
     </div>
@@ -20,7 +20,7 @@
           class="flex items-center gap-2 border-b border-default bg-elevated/50 px-4 py-2 text-xs font-semibold text-warning"
         >
           <UIcon
-            name="i-lucide-circle-alert"
+            name="i-tabler-alert-circle"
             class="size-4"
           />
           Needs you
@@ -98,7 +98,7 @@
         <UAlert
           v-if="squad.listError"
           class="m-4"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           color="error"
           variant="subtle"
           title="Could not load your Familiars"
@@ -126,7 +126,7 @@
           </div>
           <UButton
             v-if="entry.status?.job?.chatId"
-            icon="i-lucide-message-square"
+            icon="i-tabler-message"
             color="neutral"
             variant="ghost"
             size="xs"

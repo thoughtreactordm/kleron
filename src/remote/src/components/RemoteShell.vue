@@ -29,7 +29,7 @@
           color="neutral"
           variant="ghost"
           size="sm"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           class="-ml-2 max-w-[55vw]"
           aria-label="Switch space"
           :ui="{ label: 'truncate' }"
@@ -46,7 +46,7 @@
         <p class="truncate px-1 text-xs text-muted">{{ subtitle }}</p>
       </div>
       <UButton
-        icon="i-lucide-log-out"
+        icon="i-tabler-logout"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -86,7 +86,7 @@
         class="flex items-center justify-center py-12"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-5 animate-spin text-muted"
         />
       </div>
@@ -96,7 +96,7 @@
         class="p-4"
       >
         <UAlert
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           color="error"
           variant="subtle"
           title="Could not load chats"
@@ -181,8 +181,8 @@ const loading = ref(true)
 let stopWatching: (() => void) | null = null
 
 const TABS = [
-  { id: 'chats', label: 'Chats', icon: 'i-lucide-messages-square' },
-  { id: 'familiars', label: 'Familiars', icon: 'i-lucide-sparkles' }
+  { id: 'chats', label: 'Chats', icon: 'i-tabler-messages' },
+  { id: 'familiars', label: 'Familiars', icon: 'i-tabler-sparkles' }
 ] as const
 
 /** The space the header names: its own name while the bridge knows it. */

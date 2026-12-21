@@ -2,7 +2,7 @@
   <div class="flex h-full flex-col overflow-hidden">
     <header class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-2">
       <UButton
-        icon="i-lucide-chevron-left"
+        icon="i-tabler-chevron-left"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -20,7 +20,7 @@
       </div>
       <UButton
         v-if="streaming"
-        icon="i-lucide-square"
+        icon="i-tabler-square"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -38,7 +38,7 @@
         class="flex justify-center py-10"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-5 animate-spin text-muted"
         />
       </div>
@@ -72,7 +72,7 @@
       />
       <UButton
         type="submit"
-        icon="i-lucide-arrow-up"
+        icon="i-tabler-arrow-up"
         :loading="sending"
         :disabled="!draft.trim()"
         aria-label="Send"

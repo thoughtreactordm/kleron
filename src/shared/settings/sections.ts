@@ -89,7 +89,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'remote',
     label: 'Remote',
-    icon: 'i-lucide-smartphone',
+    icon: 'i-tabler-device-mobile',
     category: 'App',
     description:
       'Reach your chats and Familiars from a phone on your tailnet: the gateway, and the devices you have paired with it.',

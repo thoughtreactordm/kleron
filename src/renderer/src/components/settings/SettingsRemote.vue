@@ -15,7 +15,7 @@
 
         <UAlert
           v-if="remoteEnabled"
-          icon="i-lucide-shield-alert"
+          icon="i-tabler-shield-exclamation"
           color="warning"
           variant="subtle"
           title="A paired device can start agent turns"
@@ -80,7 +80,7 @@
             />
             <UButton
               size="sm"
-              icon="i-lucide-qr-code"
+              icon="i-tabler-qrcode"
               :loading="pairing"
               @click="startPairing"
             >
@@ -91,7 +91,7 @@
               size="sm"
               color="error"
               variant="ghost"
-              icon="i-lucide-unplug"
+              icon="i-tabler-plug-off"
               title="Stops the server, turns remote access off, and closes every open connection. Paired devices keep working when you turn it back on — use Revoke to remove one for good."
               @click="disconnectAll"
             >
@@ -103,7 +103,7 @@
 
       <UAlert
         v-if="status?.error"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         color="error"
         variant="subtle"
         :description="status.error"

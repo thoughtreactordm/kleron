@@ -10,7 +10,7 @@
       class="shrink-0 px-3 pt-2"
     >
       <UAlert
-        :icon="status.state === 'connecting' ? 'i-lucide-loader-circle' : 'i-lucide-cloud-off'"
+        :icon="status.state === 'connecting' ? 'i-tabler-loader-2' : 'i-tabler-cloud-off'"
         :color="status.state === 'connecting' ? 'neutral' : 'warning'"
         variant="subtle"
         size="sm"

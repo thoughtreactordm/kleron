@@ -193,7 +193,7 @@ describe('sendSync', () => {
     expect(sent).toEqual([])
   })
 
-  it('fails loudly on a fifth sendSync channel', () => {
+  it('fails loudly on an unanswered sendSync channel', () => {
     const ipc = makeIpc()
     // A channel added to IpcSendSyncMap without an answer here would otherwise
     // reach the renderer as undefined and break somewhere far away.
@@ -204,7 +204,14 @@ describe('sendSync', () => {
     // The mapped type makes this a compile error too; the test says why out
     // loud, and catches a `satisfies` loosened later.
     expect(Object.keys(REMOTE_SYNC_ANSWERS).sort()).toEqual(
-      ['diag:reportSync', 'diagnostics:enabled', 'platform:windowsBuild', 'store:setSync'].sort()
+      [
+        'diag:reportSync',
+        'diagnostics:enabled',
+        'platform:windowsBuild',
+        'preview:setVisibleSync',
+        'store:setSync',
+        'window:glassBacking'
+      ].sort()
     )
   })
 })

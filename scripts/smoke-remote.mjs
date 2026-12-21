@@ -539,6 +539,9 @@ try {
   await page.getByText('Hello from the desktop').click()
   await page.waitForSelector('text=What does the gateway do?', { timeout: 20_000 })
   check("the renderer's transcript renders a thread", true)
+  // 0.30.0's polish layers animate a thread in, so a screenshot taken the
+  // instant the text appears catches it mid-fade and reads as a contrast bug.
+  await page.waitForTimeout(500)
   check(
     'the thread hydrated over /rpc',
     calls.includes('invoke:chat:getMessages'),
