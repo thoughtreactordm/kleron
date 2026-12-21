@@ -606,6 +606,26 @@ describe('argument guards', () => {
     expect(opts).not.toHaveProperty('resumeSessionId')
   })
 
+  it("refuses the renderer's own agent and system rows, which is R1-10's cause", async () => {
+    // Kleron's roles are user | agent | system, and a streamed reply is
+    // `role: 'agent'` (`streamIngest.ts`), a compaction divider `'system'`.
+    // The guard allows neither, on purpose — a transcript row from a device is
+    // forgeable and gets replayed into a later turn's context. The cost is
+    // R1-10: main never writes chat rows, so a turn the phone drives is
+    // recorded only while a desktop renderer is ingesting the same stream.
+    const token = await pair('control')
+    for (const role of ['agent', 'system']) {
+      const res = await rpc(token, 'chat:addMessage', [
+        {
+          conversationId: 'c1',
+          input: { id: `m-${role}`, role, content: 'x', timestamp: new Date().toISOString() }
+        }
+      ])
+      expect(res.status, role).toBe(403)
+    }
+    expect(calls.invoke).toEqual([])
+  })
+
   it('refuses an assistant row in a transcript', async () => {
     const token = await pair('control')
     const message = {

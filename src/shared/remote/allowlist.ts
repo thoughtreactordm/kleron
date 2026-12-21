@@ -104,9 +104,11 @@ export const REMOTE_READ_INVOKE = [
  * - `squad:take-over`, `squad:cancel-job` — these hand a job to the desktop UI
  *   or bin it; both want the desk.
  * - `chat:recordCompaction` (0.30.0) — it is `compaction_count + 1`, not a
- *   recount, and both renderers ingest the same `parser:event`: allowing it
- *   would double the badge every time a phone watched a desktop's compaction.
- *   The phone's ingest already degrades through `reportPersistFailure`.
+ *   recount, so a phone that watched a desktop compact would double the badge.
+ *   A phone never reaches it in any case: the divider is `role: 'system'`, the
+ *   `chat:addMessage` guard refuses that, and `appendCompactionDivider` returns
+ *   on the failed write before it counts anything (R1-10 is about that guard's
+ *   other, larger cost).
  * - `chat:compact`, `chat:distillToWiki` (0.30.0) — a manual compaction
  *   rewrites a thread's context and a distill writes the wiki; both are desk
  *   work, and `wiki:` writes are denied anyway.
