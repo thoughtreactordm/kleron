@@ -22,13 +22,13 @@ vi.mock('child_process', () => ({
     command: string,
     _args: string[],
     _opts: unknown,
-    cb: (err: unknown, res?: { stdout: string; stderr: string }) => void
+    cb: (err: unknown, stdout?: string, stderr?: string) => void
   ) => {
-    if (command !== 'kiro-cli') return cb(null, { stdout: '1.0.0\n', stderr: '' })
+    if (command !== 'kiro-cli') return cb(null, '1.0.0\n', '')
     if (kiroExitCode !== 0) {
-      return cb(Object.assign(new Error('exit'), { code: kiroExitCode, stdout: kiroOutput }))
+      return cb(Object.assign(new Error('exit'), { code: kiroExitCode }), kiroOutput ?? '', '')
     }
-    cb(null, { stdout: kiroOutput ?? '', stderr: '' })
+    cb(null, kiroOutput ?? '', '')
   }
 }))
 

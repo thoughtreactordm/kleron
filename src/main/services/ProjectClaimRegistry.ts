@@ -1,22 +1,9 @@
 // =============================================================================
-// Project Claim Registry — cross-instance "who has this project open" lock.
-// =============================================================================
-// Kleron allows multiple app instances, but no two may open the SAME project
-// (two watchers, two SQLite handles and two writers on one `.kleron/` board is a
-// lost-update hazard). This module records `projectPath -> { pid, build, claimedAt }`
-// in a JSON file shared by every instance, guarded by an atomic mkdir lockfile.
-// `build` (packaged or dev) lets a refusal name the holder (H28, WS35-19).
-//
-// Stale-lock recovery is PID-liveness based: every read prunes entries whose
-// owning process is gone (`process.kill(pid, 0)` throws ESRCH), so a SIGKILL'd
-// instance never permanently blocks a project. The lockfile has an age breaker.
-//
-// Deliberately electron-free (the directory is injected via
-// `initProjectClaimRegistry`) so the logic is unit-testable without an Electron
-// stub — see stores/__tests__ conventions.
-// =============================================================================
-
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import { findLocalPathKey, isWindows } from '@shared/platform'
+
+const claimDrops = createRepeatCollapser(60_000)
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -24,7 +11,7 @@ import type { ClaimHolder } from '../../shared/spaces'
 
 interface ClaimEntry {
   pid: number
-  /** Absent in claims written before WS35-19. */
+
   build?: ClaimHolder['build']
   claimedAt: string
 }
@@ -32,21 +19,15 @@ type ClaimMap = Record<string, ClaimEntry>
 
 const REGISTRY_FILE = 'open-projects.json'
 const LOCK_DIR = 'open-projects.lock'
-/** A held lock older than this is assumed abandoned (holder crashed mid-write). */
+
 const LOCK_STALE_MS = 5_000
-/** Give up waiting for the lock after this and break it, rather than deadlock. */
+
 const LOCK_TIMEOUT_MS = 3_000
 
 let registryDir: string | null = null
 let onChange: (() => void) | null = null
 let thisBuild: ClaimHolder['build']
 
-/**
- * Point the registry at a directory (typically `app.getPath('userData')`) and
- * register an optional local-change callback (used to notify this instance's
- * renderer). `build` is recorded on this instance's claims so another
- * instance's refusal can name it. Call once at startup before any claim/release.
- */
 export function initProjectClaimRegistry(
   dir: string,
   onChangeCb?: () => void,
@@ -55,8 +36,7 @@ export function initProjectClaimRegistry(
   registryDir = dir
   onChange = onChangeCb ?? null
   thisBuild = build
-  // A dev build shares the packaged build's directory, which a machine that
-  // never ran the packaged app doesn't have yet.
+
   fs.mkdirSync(dir, { recursive: true })
 }
 
@@ -71,45 +51,26 @@ function lockPath(): string {
   return path.join(requireDir(), LOCK_DIR)
 }
 
-/** Synchronous sleep without a busy loop — parks the thread for `ms`. */
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-/**
- * Wall-clock time this OS session booted, taken once at startup. Recomputing
- * it per call from `os.uptime()` would let the value drift forward on
- * platforms whose uptime clock pauses during sleep or hibernation, and a
- * live claim written before the machine slept would then read as pre-boot.
- */
 const BOOT_TIME_MS = Date.now() - os.uptime() * 1000
 
-/**
- * Has this machine rebooted since the claim was recorded?
- * A claim created before the system's current boot time cannot belong to any
- * process running in the current OS session.
- */
 function isClaimPriorToCurrentBoot(claimedAt?: string): boolean {
   if (!claimedAt) return false
   const claimedTime = Date.parse(claimedAt)
   if (isNaN(claimedTime)) return false
-  // Allow a 5s margin for clock drift / time-resolution differences.
+
   return claimedTime < BOOT_TIME_MS - 5_000
 }
 
-/**
- * Is `pid` a live process?
- * On Windows, a non-elevated user process can signal/query any process running in the
- * same logon session. An EPERM error indicates an elevated or SYSTEM-owned process (e.g.
- * svchost.exe), which is never an instance of Kleron running as the desktop user.
- */
 export function isAlive(pid: number): boolean {
   if (pid === process.pid) return true
   try {
     process.kill(pid, 0)
     return true
   } catch (e) {
-    // ESRCH means the process is gone; EPERM means it exists but is not ours (handled below)
     if (isWindows()) return false
     return (e as NodeJS.ErrnoException).code === 'EPERM'
   }
@@ -119,13 +80,19 @@ function readMap(): ClaimMap {
   try {
     const parsed = JSON.parse(fs.readFileSync(registryPath(), 'utf8')) as ClaimMap
     return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    // no registry file yet, or it is corrupt: start from an empty claim map
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'space:claim',
+        msg: 'claim registry unreadable; starting from an empty map',
+        data: { path: registryPath(), error: serializeError(err) }
+      })
+    }
     return {}
   }
 }
 
-/** Return a copy with dead-PID and pre-reboot entries dropped, plus whether anything changed. */
 function pruned(map: ClaimMap): { map: ClaimMap; changed: boolean } {
   let changed = false
   const out: ClaimMap = {}
@@ -150,7 +117,6 @@ function writeMap(map: ClaimMap): void {
   fs.renameSync(tmp, registryPath())
 }
 
-/** Run `fn` while holding the cross-process lock (atomic mkdir + age breaker). */
 function withLock<T>(fn: () => T): T {
   const lp = lockPath()
   const start = Date.now()
@@ -164,14 +130,27 @@ function withLock<T>(fn: () => T): T {
       try {
         age = Date.now() - fs.statSync(lp).mtimeMs
       } catch {
-        // lock vanished between mkdir and stat: retry immediately
         continue
       }
       if (age > LOCK_STALE_MS || Date.now() - start > LOCK_TIMEOUT_MS) {
         try {
           fs.rmdirSync(lp)
-        } catch {
-          // Another instance broke it first — fine, retry the mkdir.
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'space:claim',
+            msg: 'broke a stale claim lock',
+            data: { lockPath: lp, ageMs: Math.round(age) }
+          })
+        } catch (err) {
+          const { report, repeats } = claimDrops('lock-break', Date.now())
+          if (report) {
+            recordDiagnostic({
+              level: 'debug',
+              tag: 'space:claim',
+              msg: 'breaking a stale claim lock failed; retrying',
+              data: { lockPath: lp, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+            })
+          }
         }
         continue
       }
@@ -183,13 +162,20 @@ function withLock<T>(fn: () => T): T {
   } finally {
     try {
       fs.rmdirSync(lp)
-    } catch {
-      // Already released (or broken by a stale-breaker) — nothing to do.
+    } catch (err) {
+      const { report, repeats } = claimDrops('lock-release', Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'debug',
+          tag: 'space:claim',
+          msg: 'releasing the claim lock failed',
+          data: { lockPath: lp, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+        })
+      }
     }
   }
 }
 
-/** Read → prune → mutate → write, all under the lock. */
 function mutate<T>(fn: (map: ClaimMap) => { result: T; changed: boolean }): T {
   return withLock(() => {
     const p = pruned(readMap())
@@ -199,11 +185,6 @@ function mutate<T>(fn: (map: ClaimMap) => { result: T; changed: boolean }): T {
   })
 }
 
-/**
- * Claim `projectPath` for this process. Returns `false` if a live OTHER instance
- * already holds it (its own claim, a dead instance's stale claim, or no claim all
- * succeed and (re)assign it to this process).
- */
 export function claimProject(projectPath: string): boolean {
   const ok = mutate((map) => {
     const key = findLocalPathKey(map, projectPath) ?? projectPath
@@ -218,7 +199,6 @@ export function claimProject(projectPath: string): boolean {
   return ok
 }
 
-/** Release this process's claim on `projectPath` (no-op if it holds none). */
 export function releaseProject(projectPath: string): void {
   const released = mutate((map) => {
     const key = findLocalPathKey(map, projectPath)
@@ -231,7 +211,6 @@ export function releaseProject(projectPath: string): void {
   if (released) onChange?.()
 }
 
-/** Release every claim owned by this process (call on quit). */
 export function releaseAllForThisProcess(): void {
   const released = mutate((map) => {
     let changed = false
@@ -246,7 +225,6 @@ export function releaseAllForThisProcess(): void {
   if (released) onChange?.()
 }
 
-/** Read-only: the live OTHER instance holding `projectPath`, or null. */
 export function claimHolder(projectPath: string): ClaimHolder | null {
   const { map } = pruned(readMap())
   const key = findLocalPathKey(map, projectPath)
@@ -255,12 +233,10 @@ export function claimHolder(projectPath: string): ClaimHolder | null {
   return entry.build ? { pid: entry.pid, build: entry.build } : { pid: entry.pid }
 }
 
-/** Read-only: is `projectPath` currently held by a live OTHER instance? */
 export function isClaimedByOther(projectPath: string): boolean {
   return claimHolder(projectPath) !== null
 }
 
-/** Read-only: all project paths currently held by live OTHER instances. */
 export function listClaimedByOthers(): string[] {
   return Object.entries(pruned(readMap()).map)
     .filter(([, e]) => e.pid !== process.pid)

@@ -1,4 +1,3 @@
-// =============================================================================
 // previewInput — agent-driven interaction with the live preview (WS18-4, WS18-13).
 // =============================================================================
 // The readback tools (WS18-3) let an agent *look*; these let it *reach* a state
@@ -28,6 +27,8 @@
 // =============================================================================
 
 import { matchViewportPreset, type ViewportSpec } from '@shared/preview/preview'
+import { recordDiagnostic } from '../diagnostics/record'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import { getPreviewReadback } from './previewReadback'
 import {
@@ -55,17 +56,33 @@ import {
   type WaitCondition
 } from './previewSettle'
 
-/** Every CDP round-trip is raced against this — a wedged debugger must not hang the turn. */
+const previewDrops = createRepeatCollapser(60_000)
+function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = previewDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'preview:drop',
+    msg: 'preview best-effort step failed',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
+
 const CDP_TIMEOUT_MS = 8000
-/** Settle cap for an action that may navigate (click / submit / a key press). */
+
 const SETTLE_NAV_MS = 1500
-/** Settle cap for an action that won't navigate (plain type, hover, scroll, viewport). */
+
 const SETTLE_QUIET_MS = 500
-/** How often wait_for re-checks its condition. */
+
 const WAIT_POLL_MS = 100
-/** networkIdle means no request in flight for this long. */
+
 const NETWORK_IDLE_MS = 500
-/** How long a wheel scroll may keep animating before we stop waiting for it. */
+
 const SCROLL_STILL_MAX_MS = 1000
 
 interface Point {
@@ -91,7 +108,7 @@ export interface PreviewTypeResult {
 
 export interface PreviewPressResult {
   pressed: string
-  /** The element holding focus afterwards, so Tab-through-a-form is legible without a screenshot. */
+
   focused: FocusedElement | null
   settledBy: SettledBy
 }
@@ -107,7 +124,7 @@ export interface PreviewScrollResult {
   scrolled: true
   selector?: string
   dy: number
-  /** Page scroll offset afterwards (CSS px). A nested scroller moves its own content instead. */
+
   scrollY: number
   pageMovedBy: number
   settledBy: SettledBy
@@ -136,7 +153,6 @@ interface FocusedElement {
   label?: string
 }
 
-/** Build a CdpSession the typed cdp-wrappers accept, with every call timeout-raced. */
 function cdpFor(sessionId: string): CdpSession {
   const manager = getPreviewSessionManager()
   const session = manager.get(sessionId)
@@ -148,11 +164,6 @@ function cdpFor(sessionId: string): CdpSession {
   }
 }
 
-/**
- * The shared settle with readback's in-flight requests folded in, so a page
- * still fetching a lazy route chunk is not called quiet. Never rejects on a
- * slow page; throws only if the live view is gone.
- */
 export function settlePreview(
   sessionId: string,
   timeoutMs: number,
@@ -165,12 +176,6 @@ export function settlePreview(
   })
 }
 
-/**
- * Click the element matched by `selector`. Fails loudly (dispatching nothing) if
- * the selector matches nothing, matches many, or is off-screen after a scroll
- * attempt. Focus + pointer behaviour is real — this opens modals, toggles menus,
- * and submits `<button type=submit>` exactly as a user click would.
- */
 export async function clickPreview(
   sessionId: string,
   opts: { selector: string }
@@ -188,14 +193,6 @@ export async function clickPreview(
   }
 }
 
-/**
- * Focus the element matched by `selector` (via a real click) and type `text`
- * into it. Plain text goes in with `Input.insertText` — one round-trip per run,
- * still firing `input` so a framework controlled field updates its state.
- * Newlines and tabs are real Enter / Tab presses. `perKey` dispatches every
- * character as a key event instead, for pages that listen on keydown/keyup.
- * `clear` empties the field first; `submit` presses Enter afterwards.
- */
 export async function typePreview(
   sessionId: string,
   opts: { selector: string; text: string; submit?: boolean; clear?: boolean; perKey?: boolean }
@@ -205,7 +202,6 @@ export async function typePreview(
 
   await pulse(cdp, backendNodeId)
   try {
-    // Click to focus the field first — typing goes to whatever holds focus.
     await mouseClick(cdp, point)
     if (opts.clear) await clearFocusedField(cdp, opts.selector)
     for (const segment of splitTypedText(opts.text)) {
@@ -218,7 +214,7 @@ export async function typePreview(
       }
     }
     if (opts.submit) await pressKey(cdp, parseKeyPress('Enter'))
-    // Submit can navigate; plain typing won't — cap the wait accordingly.
+
     const settled = await settlePreview(sessionId, opts.submit ? SETTLE_NAV_MS : SETTLE_QUIET_MS)
     return {
       typed: true,
@@ -233,10 +229,6 @@ export async function typePreview(
   }
 }
 
-/**
- * Press one key (or chord) on whatever holds focus: Tab / Shift+Tab through a
- * form, Escape to close a dialog, Enter to submit, arrows in a menu.
- */
 export async function pressPreview(
   sessionId: string,
   opts: { key: string; modifiers?: string[] }
@@ -248,10 +240,6 @@ export async function pressPreview(
   return { pressed: press.label, focused: await focusedElement(cdp), settledBy: settled.settledBy }
 }
 
-/**
- * Move the pointer over the element matched by `selector` and leave it there,
- * so hover-only UI (menus, tooltips, :hover styles) opens for a screenshot.
- */
 export async function hoverPreview(
   sessionId: string,
   opts: { selector: string }
@@ -268,11 +256,6 @@ export async function hoverPreview(
   }
 }
 
-/**
- * Scroll by `dy` CSS px with a real wheel event — at the centre of `selector`'s
- * element (to scroll a nested container) or of the viewport. Real wheel input
- * fires the scroll listeners that lazy lists and infinite feeds load on.
- */
 export async function scrollPreview(
   sessionId: string,
   opts: { selector?: string; dy: number }
@@ -313,11 +296,6 @@ export async function scrollPreview(
   }
 }
 
-/**
- * Wait until a selector is visible, text is on the page, and/or the network is
- * idle — the right moment to look, instead of a guessed sleep. Throws with
- * what was still missing when `timeoutMs` passes.
- */
 export async function waitForPreview(
   sessionId: string,
   opts: WaitCondition & { networkIdle?: boolean; timeoutMs: number }
@@ -388,10 +366,6 @@ function describeWaitTimeout(
   )
 }
 
-/**
- * Emulate a viewport (`Emulation.setDeviceMetricsOverride`) to check a
- * responsive layout, or `reset` to fill the Preview panel again.
- */
 export async function setPreviewViewport(
   sessionId: string,
   opts: {
@@ -427,17 +401,14 @@ export async function setPreviewViewport(
     CDP_TIMEOUT_MS,
     'Emulation.setDeviceMetricsOverride'
   )
-  // Media queries flip and the page re-renders; let that paint before a screenshot.
+
   const settled = await settlePreview(sessionId, SETTLE_QUIET_MS)
   const size = await viewportSize(cdpFor(sessionId))
   return { override, width: size.width, height: size.height, settledBy: settled.settledBy }
 }
 
-// ── selector resolution ──────────────────────────────────────────────────────
-
 type ActionVerb = 'clicked' | 'typed' | 'hovered' | 'scrolled'
 
-/** Resolve, scroll into view and measure the target of a pointer action. */
 async function locate(
   cdp: CdpSession,
   selector: string,
@@ -449,9 +420,11 @@ async function locate(
   return { point, backendNodeId }
 }
 
-/** Resolve a selector to exactly one DOM nodeId, or throw an actionable error. */
 async function resolveUnique(cdp: CdpSession, selector: string, verb: ActionVerb): Promise<number> {
-  await cdp.sendCommand('DOM.enable').catch(() => undefined) // already enabled; getDocument below reports real failures
+  await cdp.sendCommand('DOM.enable').catch((err) => {
+    previewDrop('previewInput.ts:sendCommand', err)
+    return undefined
+  })
   const { root } = await cdp.sendCommand<{ root: { nodeId: number } }>('DOM.getDocument', {
     depth: 0
   })
@@ -482,7 +455,6 @@ async function resolveUnique(cdp: CdpSession, selector: string, verb: ActionVerb
   return nodeIds[0]
 }
 
-/** Backend node id for the highlight pulse (highlight() resolves via backendNodeId). */
 async function backendIdFor(cdp: CdpSession, nodeId: number): Promise<number | null> {
   try {
     const { node } = await cdp.sendCommand<{ node: { backendNodeId: number } }>(
@@ -493,21 +465,20 @@ async function backendIdFor(cdp: CdpSession, nodeId: number): Promise<number | n
     )
     return node.backendNodeId ?? null
   } catch {
-    // the highlight pulse is cosmetic; no backend id just means no pulse
     return null
   }
 }
 
-/** Scroll the node into view, then return the centre of its content box (viewport CSS px). */
 async function centerPoint(
   cdp: CdpSession,
   nodeId: number,
   selector: string,
   verb: ActionVerb
 ): Promise<Point> {
-  // Bring off-screen targets into view before measuring — a click at stale
-  // coordinates hits nothing.
-  await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch(() => undefined) // already in view or not scrollable; getBoxModel below reports real failures
+  await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch((err) => {
+    previewDrop('previewInput.ts:sendCommand', err)
+    return undefined
+  })
 
   const box = await cdp.sendCommand<{ model?: { content: number[] } }>('DOM.getBoxModel', {
     nodeId
@@ -529,23 +500,14 @@ async function centerPoint(
   return point
 }
 
-// ── dispatch primitives ──────────────────────────────────────────────────────
-
-/** A full left click: move to the point (so hover-gated targets arm), then press and release. */
 async function mouseClick(cdp: CdpSession, point: Point): Promise<void> {
   const base = { x: point.x, y: point.y, button: 'left' as const, clickCount: 1 }
-  // Move first so pointerenter/hover fires — some controls only become
-  // clickable once hovered.
+
   await dispatchMouseEvent(cdp, { type: 'mouseMoved', x: point.x, y: point.y })
   await dispatchMouseEvent(cdp, { type: 'mousePressed', buttons: 1, ...base })
   await dispatchMouseEvent(cdp, { type: 'mouseReleased', buttons: 0, ...base })
 }
 
-/**
- * Dispatch a key press (down + up). A key that commits text sends `keyDown`
- * with the text; anything else (Tab, arrows, a Control chord) sends
- * `rawKeyDown`, which is what makes the browser run its default action.
- */
 async function pressKey(cdp: CdpSession, press: ParsedKeyPress): Promise<void> {
   const d = press.definition
   const base = {
@@ -564,16 +526,11 @@ async function pressKey(cdp: CdpSession, press: ParsedKeyPress): Promise<void> {
   await dispatchKeyEvent(cdp, { type: 'keyUp', ...base })
 }
 
-/** Type one character as a real key press (the `perKey` path). */
 async function typeChar(cdp: CdpSession, char: string): Promise<void> {
   const definition = resolveKey(char) ?? { key: char, code: '', keyCode: 0, text: char }
   await pressKey(cdp, { definition, modifiers: [], mask: 0, label: char })
 }
 
-/**
- * Select the focused field's contents and delete them with a real Backspace,
- * so the framework sees an input event rather than a silent value reset.
- */
 async function clearFocusedField(cdp: CdpSession, selector: string): Promise<void> {
   const { result: selected } = await evaluate<boolean>(cdp, {
     awaitPromise: false,
@@ -601,7 +558,6 @@ async function clearFocusedField(cdp: CdpSession, selector: string): Promise<voi
   await pressKey(cdp, parseKeyPress('Backspace'))
 }
 
-/** Describe the focused element (null for the page body). */
 async function focusedElement(cdp: CdpSession): Promise<FocusedElement | null> {
   try {
     const { result } = await evaluate<FocusedElement | null>(cdp, {
@@ -623,12 +579,10 @@ async function focusedElement(cdp: CdpSession): Promise<FocusedElement | null> {
     })
     return result ?? null
   } catch {
-    // page navigating or detached: the focused-element hint is optional
     return null
   }
 }
 
-/** Wait for a wheel's smooth scroll to finish, so the result reports where it landed. */
 async function waitForScrollToStop(cdp: CdpSession): Promise<void> {
   const deadline = Date.now() + SCROLL_STILL_MAX_MS
   let last = await pageScrollY(cdp)
@@ -640,18 +594,20 @@ async function waitForScrollToStop(cdp: CdpSession): Promise<void> {
   }
 }
 
-// ── highlight pulse (§10 feedback) ───────────────────────────────────────────
-
 async function pulse(cdp: CdpSession, backendNodeId: number | null): Promise<void> {
   if (backendNodeId === null) return
-  await highlight(cdp, backendNodeId).catch(() => undefined) // cosmetic pulse; the action already ran
+  await highlight(cdp, backendNodeId).catch((err) => {
+    previewDrop('previewInput.ts:highlight', err)
+    return undefined
+  })
 }
 
 async function clearPulse(cdp: CdpSession): Promise<void> {
-  await highlight(cdp, null).catch(() => undefined) // clearing a cosmetic pulse; page may have navigated
+  await highlight(cdp, null).catch((err) => {
+    previewDrop('previewInput.ts:highlight', err)
+    return undefined
+  })
 }
-
-// ── geometry / metrics / timeout helpers ─────────────────────────────────────
 
 interface Rect {
   x: number
@@ -660,7 +616,6 @@ interface Rect {
   height: number
 }
 
-/** Min-bounding rect of a CDP content quad (8 numbers: 4 corner x/y pairs). */
 function quadToRect(quad: number[]): Rect {
   if (quad.length < 8) return { x: 0, y: 0, width: 0, height: 0 }
   const xs = [quad[0], quad[2], quad[4], quad[6]]
@@ -677,14 +632,12 @@ interface LayoutMetrics {
   visualViewport?: { pageY: number }
 }
 
-/** CSS-pixel viewport size, matching the coordinate space of DOM.getBoxModel. */
 async function viewportSize(cdp: CdpSession): Promise<{ width: number; height: number }> {
   const m = await cdp.sendCommand<LayoutMetrics>('Page.getLayoutMetrics')
   const vp = m.cssLayoutViewport ?? m.layoutViewport
   return { width: vp?.clientWidth ?? 0, height: vp?.clientHeight ?? 0 }
 }
 
-/** The page's vertical scroll offset (CSS px). */
 async function pageScrollY(cdp: CdpSession): Promise<number> {
   const m = await cdp.sendCommand<LayoutMetrics>('Page.getLayoutMetrics')
   return Math.round((m.cssVisualViewport ?? m.visualViewport)?.pageY ?? 0)

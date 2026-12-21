@@ -13,7 +13,7 @@
 // result the model sees).
 
 import { promises as fs } from 'fs'
-import { spawn } from 'child_process'
+import { spawn } from '../../../platform/process'
 import { join, relative, resolve, sep } from 'path'
 import { isReadableWithinRoot, isRealPathWithinRoot } from '../../../util/pathConfinement'
 import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'

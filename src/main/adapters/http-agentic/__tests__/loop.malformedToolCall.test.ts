@@ -1,4 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const diag = vi.hoisted(() => ({ records: [] as Array<{ level: string; tag: string }> }))
+vi.mock('../../../diagnostics/record', () => ({
+  recordDiagnostic: (r: { level: string; tag: string }) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 import { runLoop, type LoopOutcome } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import { isMalformedToolCall, ProviderHttpError } from '../providerErrors'
@@ -43,7 +52,7 @@ function run(messages: ChatMessage[]): Promise<LoopOutcome> {
 
 describe('runLoop: malformed tool call', () => {
   beforeEach(() => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    diag.records.length = 0
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -61,7 +70,9 @@ describe('runLoop: malformed tool call', () => {
     expect(bodies[0]).not.toContain('could not be parsed')
     expect(bodies[1]).toContain('could not be parsed')
     expect(messages.map((m) => m.content).join(' ')).not.toContain('could not be parsed')
-    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(diag.records.filter((r) => r.tag === 'http-agentic:tool-call-parse')).toEqual([
+      expect.objectContaining({ level: 'warn' })
+    ])
   })
 
   it('stops with a readable message when the retry fails the same way', async () => {

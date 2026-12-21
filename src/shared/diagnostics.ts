@@ -69,6 +69,9 @@ export interface DiagDump {
   /** Entries evicted from the in-memory ring since startup (the file still has them). */
   dropped: number
   filePath: string
+  sinkDropped?: number
+  bytes?: number
+  writable?: boolean
 }
 
 /** Per-entry message budget. Stack traces live in `data`, which has its own cap. */
@@ -87,22 +90,86 @@ export interface SerializedError {
   name: string
   message: string
   stack?: string
+  code?: string | number
+  errno?: string | number
+  syscall?: string
+  path?: string
+  hostname?: string
+  port?: string | number
+  cause?: SerializedError
+  errors?: Array<{ name: string; message: string }>
 }
 
-/** `JSON.stringify(new Error())` is `{}` and structured clone drops the stack — serialize by hand. */
-export function serializeError(err: unknown): SerializedError {
+const JSON_SOURCE_RE = /, (?:\.\.\.)?".*?"(?:\.\.\.)? is not valid JSON/gs
+
+function redactJsonSource(text: string): string {
+  return text.includes('is not valid JSON')
+    ? text.replace(JSON_SOURCE_RE, ', <source omitted> is not valid JSON')
+    : text
+}
+
+function serializeErrorDepth(err: unknown, depth: number): SerializedError {
+  const pick = (o: Record<string, unknown>, key: string): string | number | undefined => {
+    const v = o[key]
+    return typeof v === 'string' || typeof v === 'number' ? v : undefined
+  }
+  const extra = (o: Record<string, unknown>): Partial<SerializedError> => {
+    const out: Partial<SerializedError> = {}
+    const code = pick(o, 'code')
+    if (code !== undefined) out.code = code
+    const errno = pick(o, 'errno')
+    if (errno !== undefined) out.errno = errno
+    const syscall = pick(o, 'syscall')
+    if (typeof syscall === 'string') out.syscall = syscall
+    const p = pick(o, 'path')
+    if (typeof p === 'string') out.path = p
+    const hostname = pick(o, 'hostname')
+    if (typeof hostname === 'string') out.hostname = hostname
+    const port = pick(o, 'port')
+    if (port !== undefined) out.port = port
+    if (depth < 2 && o.cause !== undefined && o.cause !== err) {
+      out.cause = serializeErrorDepth(o.cause, depth + 1)
+    }
+    if (Array.isArray(o.errors)) {
+      out.errors = o.errors.slice(0, 10).map((e) => {
+        const s = serializeErrorDepth(e, depth + 1)
+        return { name: s.name, message: s.message }
+      })
+    }
+    return out
+  }
   if (err instanceof Error) {
-    return { name: err.name, message: err.message, ...(err.stack ? { stack: err.stack } : {}) }
+    return {
+      name: err.name,
+      message: redactJsonSource(err.message),
+      ...(err.stack ? { stack: redactJsonSource(err.stack) } : {}),
+      ...extra(err as unknown as Record<string, unknown>)
+    }
   }
   if (err && typeof err === 'object') {
     const o = err as Record<string, unknown>
     return {
       name: typeof o.name === 'string' ? o.name : 'Object',
       message: typeof o.message === 'string' ? o.message : safeString(err),
-      ...(typeof o.stack === 'string' ? { stack: o.stack } : {})
+      ...(typeof o.stack === 'string' ? { stack: o.stack } : {}),
+      ...extra(o)
     }
   }
   return { name: typeof err, message: safeString(err) }
+}
+
+export function serializeError(err: unknown): SerializedError {
+  return serializeErrorDepth(err, 0)
+}
+
+export function truncateWithFlag(
+  value: unknown,
+  max: number
+): { text: string; truncated: boolean } {
+  const text = safeString(value)
+  return text.length > max
+    ? { text: text.slice(0, max), truncated: true }
+    : { text, truncated: false }
 }
 
 export function truncateText(value: unknown, max: number = DIAG_MAX_MSG_CHARS): string {
@@ -228,9 +295,11 @@ function redactValue(value: unknown): unknown {
  * single point every diagnostics entry passes through before it is written to
  * disk (DiagnosticsLog.record) or accepted from the renderer (sanitizeReport).
  */
+export const DIAG_MAX_DATA_KEYS = 50
+
 export function compactData(data: Record<string, unknown>, depth = 0): Record<string, unknown> {
   const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(data)) {
+  for (const [key, value] of Object.entries(data).slice(0, DIAG_MAX_DATA_KEYS)) {
     out[key] = SENSITIVE_KEY_PATTERN.test(key) ? redactValue(value) : compactValue(value, depth)
   }
   return out

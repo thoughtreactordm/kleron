@@ -121,6 +121,8 @@ import PanelHeader from './_shared/PanelHeader.vue'
 import HistoryGraph from '../git/HistoryGraph.vue'
 import HistoryRow from '../git/HistoryRow.vue'
 import { isShown } from '@renderer/composables/spaceScope'
+import { diagEvent } from '@renderer/diagnostics/install'
+import { serializeError } from '@shared/diagnostics'
 
 const ROW_HEIGHT = 26
 const LANE_WIDTH = 16
@@ -216,6 +218,12 @@ async function load(): Promise<void> {
         error.value = null
       } while (queued)
     } catch (e) {
+      diagEvent(
+        'git:history-load',
+        'history load failed',
+        { scope: scope.value, error: serializeError(e) },
+        'warn'
+      )
       commits.value = []
       error.value = e instanceof Error ? e.message : String(e)
     } finally {

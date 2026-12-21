@@ -1,4 +1,4 @@
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import { promisify } from 'util'
 
 import { resolveLoginShellPATH } from '../platform'

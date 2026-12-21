@@ -1,18 +1,9 @@
 // =============================================================================
-// TerminalManager — node-pty spawn (via platform/ptyHelper), headless
-// child_process mode, output batching, and the
-// input/resize/interrupt/kill operations behind the terminal:* IPC channels.
-// =============================================================================
-// Extracted from src/main/index.ts. This is a verbatim move — the spawn
-// fallback semantics, the per-terminal batching, and the headless vs PTY
-// branching are preserved EXACTLY. Only the closure captures (mainWindow,
-// currentProjectPath) were swapped for getMainWindow() / getCurrentProjectPath().
-// =============================================================================
-
+import { recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
 import os from 'os'
-import { spawn as cpSpawn } from 'child_process'
+import { spawn as cpSpawn } from '../platform/process'
 import type { IPty } from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { streamParserService } from '../services/StreamParserService'
@@ -22,12 +13,30 @@ import { ptySpawnHelperStatus, spawnPty } from '../platform/ptyHelper'
 import { getCurrentProjectPath } from '../services/projectState'
 import { broadcast, flushQueuedBroadcasts, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+
+const terminalDrops = createRepeatCollapser(60_000)
+function terminalDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = terminalDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'terminal:probe',
+    msg: 'a best-effort probe failed; using the fallback',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
 
 function isReadableDirectory(dirPath: string): boolean {
   try {
     return fs.statSync(dirPath).isDirectory()
-  } catch {
-    // missing or unreadable path: not a usable cwd, caller falls back
+  } catch (err) {
+    terminalDrop('TerminalManager.ts:isDirectory', err)
     return false
   }
 }
@@ -43,9 +52,6 @@ function resolveTerminalCwd(
     return { cwd: requestedCwd }
   }
 
-  // Agent/command terminals run exactly where told — an explicit-but-missing cwd is
-  // honored as-is rather than silently relocated. An EMPTY cwd, though, means "no
-  // project" (project-less welcome chat), so fall through to the home-dir fallback.
   if (!allowFallback && requestedCwd) {
     return { cwd: requestedCwd }
   }
@@ -96,10 +102,6 @@ function buildTerminalEnv(
   return env
 }
 
-// -----------------------------------------------------------------------
-// Public terminal operations (called by ipc/terminalHandlers.ts)
-// -----------------------------------------------------------------------
-
 export interface TerminalSpawnOptions {
   id: string
   shell?: string
@@ -123,12 +125,13 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const { cwd, warning: cwdWarning } = resolveTerminalCwd(opts.cwd, !opts.agentId && !opts.command)
   const env = buildTerminalEnv(shell, opts.env)
 
-  // Headless agent mode: bypass PTY entirely to avoid ConPTY character
-  // duplication on Windows. Use child_process.spawn for clean stdout.
   if (opts.headless && opts.agentId) {
-    console.log(
-      `[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`
-    )
+    recordDiagnostic({
+      level: 'info',
+      tag: 'terminal:spawn',
+      msg: 'Headless mode — using child_process for agentId="{optsAgentId}" tabId="{optsId}"',
+      data: { optsAgentId: opts.agentId, optsId: opts.id }
+    })
     streamParserService.attach(opts.id, opts.agentId, opts.agentBrand)
 
     const hasStdin = !!opts.stdinData
@@ -138,15 +141,12 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
       stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe']
     })
 
-    // Pipe prompt data to stdin — avoids shell escaping issues with
-    // multi-turn conversation history containing markdown and code
     if (hasStdin && proc.stdin) {
       proc.stdin.write(opts.stdinData!, 'utf-8', () => {
         proc.stdin!.end()
       })
     }
 
-    // Store a minimal interface compatible with ptyRegistry for kill/input
     const pseudoPty = {
       pid: proc.pid,
       kill: (): void => {
@@ -181,7 +181,6 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     return opts.id
   }
 
-  // Interactive / confirm-mode: use PTY for terminal emulation
   let term: IPty
   try {
     term = spawnPty(shell, spawnArgs, { cwd, env, retryWithoutArgs: !opts.command })
@@ -189,9 +188,12 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     const message = err instanceof Error ? err.message : String(err)
     const helperStatus = ptySpawnHelperStatus()
     const detailedMessage = helperStatus ? `${message}\n${helperStatus}` : message
-    console.error(
-      `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
-    )
+    recordDiagnostic({
+      level: 'error',
+      tag: 'terminal:spawn',
+      msg: 'Failed for tabId="{optsId}" shell="{shell}" cwd="{cwd}": {detailedMessage}',
+      data: { optsId: opts.id, shell: shell, cwd: cwd, detailedMessage: detailedMessage }
+    })
     queueBroadcastText(
       'terminal:data',
       opts.id,
@@ -213,18 +215,19 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     queueBroadcastText('terminal:data', opts.id, cwdWarning)
   }
 
-  // Attach stream parser for confirm-mode agent terminals (best-effort)
   if (opts.agentId) {
-    console.log(
-      `[terminal:spawn] PTY mode — attaching StreamParser for agentId="${opts.agentId}" tabId="${opts.id}"`
-    )
+    recordDiagnostic({
+      level: 'info',
+      tag: 'terminal:spawn',
+      msg: 'PTY mode — attaching StreamParser for agentId="{optsAgentId}" tabId="{optsId}"',
+      data: { optsAgentId: opts.agentId, optsId: opts.id }
+    })
     streamParserService.attach(opts.id, opts.agentId, opts.agentBrand)
   }
 
   term.onData((data) => {
     queueBroadcastText('terminal:data', opts.id, data)
 
-    // Detect Claude remote-control session URL
     const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)
     if (rcMatch) {
       broadcast('terminal:remote-control-url', { id: opts.id, url: rcMatch[0] })
@@ -237,20 +240,18 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
 
   const spawnedAt = Date.now()
   term.onExit(({ exitCode, signal }) => {
-    // Without this a shell that dies on launch leaves a blank pane: nothing
-    // printed, no error thrown. Say how it ended, and when it ended at once,
-    // add the spawn-helper state — the usual culprit on macOS, where the kernel
-    // kills a helper it will not run before the shell ever starts.
     const how = signal ? `signal ${signal}` : `code ${exitCode}`
     const immediate = Date.now() - spawnedAt < 2000 && (signal || exitCode !== 0)
     const helperStatus = immediate ? ptySpawnHelperStatus() : null
     if (immediate) {
-      console.error(
-        `[terminal:spawn] tabId="${opts.id}" shell="${shell}" exited on launch (${how})` +
-          (helperStatus ? `; ${helperStatus}` : '')
-      )
+      recordDiagnostic({
+        level: 'error',
+        tag: 'terminal:spawn',
+        msg: 'a terminal exited on launch',
+        data: { tabId: opts.id, shell, how, helperStatus: helperStatus ?? undefined }
+      })
     }
-    // Plain shells only: agent tabs' output feeds stdout parsers.
+
     if (!opts.agentId) {
       queueBroadcastText(
         'terminal:data',
@@ -284,8 +285,8 @@ export function resizeTerminal(payload: { id: string; cols: number; rows: number
   if (term) {
     try {
       term.resize(payload.cols, payload.rows)
-    } catch {
-      // Resize can throw if process already exited — safe to ignore
+    } catch (err) {
+      terminalDrop('TerminalManager.ts:resize', err)
     }
   }
 }
@@ -295,8 +296,8 @@ export function interruptTerminal(payload: { id: string }): void {
   if (!term || !term.pid) return
   try {
     process.kill(term.pid, 'SIGINT')
-  } catch {
-    // Process may have already exited
+  } catch (err) {
+    terminalDrop('TerminalManager.ts:kill', err)
   }
 }
 

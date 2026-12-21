@@ -30,6 +30,7 @@
 
 import type { App, ComponentPublicInstance } from 'vue'
 import {
+  createRepeatCollapser,
   createReportBudget,
   DIAG_CONSOLE_PREFIX,
   serializeError,
@@ -139,6 +140,34 @@ function send(report: DiagReport): void {
   }
 }
 
+const globalErrorFold = createRepeatCollapser(60_000)
+
+function topFrame(stack: string | undefined): string {
+  if (!stack) return ''
+  for (const line of stack.split('\n')) {
+    const m = line.match(/\(?([^\s()]+:\d+:\d+)\)?/)
+    if (m) return m[1]
+  }
+  return ''
+}
+
+export function globalFoldKey(tag: string, err: unknown): string {
+  const s = serializeError(err)
+  return `${tag}\u0000${s.name}\u0000${s.message}\u0000${topFrame(s.stack)}`
+}
+
+function sendFoldedError(report: DiagReport, err: unknown): void {
+  const { report: first, repeats } = globalErrorFold(globalFoldKey(report.tag, err), Date.now())
+  if (!first) return
+  const withProbes: DiagReport =
+    report.tag === 'vue:error' ||
+    report.tag === 'window:error' ||
+    report.tag === 'window:unhandledrejection'
+      ? { ...report, data: { ...(report.data ?? {}), probes: runProbes() } }
+      : report
+  send(repeats ? { ...withProbes, data: { ...(withProbes.data ?? {}), repeats } } : withProbes)
+}
+
 /** Only for the entry immediately before the document goes away. */
 function sendSync(report: DiagReport): void {
   remember(report)
@@ -213,6 +242,9 @@ function longTaskContext(): Record<string, unknown> {
   return {
     focus: el?.tagName ?? null,
     typing,
+    jsHeapUsed:
+      (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ??
+      null,
     hidden: document.visibilityState === 'hidden',
     // Page size: layout and style cost scale with it (sampled once per report).
     domElements: document.getElementsByTagName('*').length,
@@ -562,12 +594,12 @@ function installGlobals(kind: 'app' | 'popout'): void {
   state.globalsInstalled = true
 
   window.addEventListener('error', (ev) => {
-    send(windowErrorReport(ev, ctx()))
+    sendFoldedError(windowErrorReport(ev, ctx()), ev.error ?? ev.message)
     if (!isBenignError(ev.error, ev.message))
       toastError(uncaughtErrorToast(ev.error, ev.message), ev.error)
   })
   window.addEventListener('unhandledrejection', (ev) => {
-    send(rejectionReport(ev.reason, ctx()))
+    sendFoldedError(rejectionReport(ev.reason, ctx()), ev.reason)
     if (!isBenignError(ev.reason)) toastError(uncaughtErrorToast(ev.reason), ev.reason)
   })
   window.addEventListener('pagehide', () =>
@@ -653,7 +685,7 @@ export function diagEvent(
   data?: Record<string, unknown>,
   level: DiagLevel = 'info'
 ): void {
-  if (!diagnosticsEnabled()) return
+  if (!diagnosticsEnabled() && level !== 'warn' && level !== 'error') return
   send({ level, tag, msg, ...(data ? { data } : {}), ...ctx() })
 }
 
@@ -665,7 +697,7 @@ export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popo
     // Vue stops printing once a handler is set; keep DevTools useful. The
     // prefix tells the main-side console forwarder this is already reported.
     console.error(`${DIAG_CONSOLE_PREFIX} vue error in <${name ?? '?'}> during ${info}:`, err)
-    send(vueErrorReport(err, info, name, ctx()))
+    sendFoldedError(vueErrorReport(err, info, name, ctx()), err)
     if (!isBenignError(err)) toastError(vueErrorToast(err, info, name), err)
   }
 

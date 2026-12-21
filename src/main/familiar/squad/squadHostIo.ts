@@ -1,10 +1,7 @@
 // familiar/squad/squadHostIo.ts — what the running squad's host and routing
-// read and write in the app (spec-familiar-squad §4, §6.2, R27, R32): space
-// boards and their cards, job chats in a space or the Hub, a job's checkout,
-// its PR on GitHub, and the Send and Delete an ask runs as you. `squadMain.ts`
-// wires these into `SquadHostDeps` and `SquadRouting`.
-
-import { execFile } from 'child_process'
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
+import { execFile } from '../../platform/process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -57,9 +54,6 @@ export async function readCard(spaceId: string, cardId: string): Promise<SquadCa
   return { ...toSquadCard(card), ...workstreamOf(pmRoot, card.workstream) }
 }
 
-/**
- * The card's workstream integration branch, where its job lands. Unreadable reads as none.
- */
 function workstreamOf(
   pmRoot: string,
   tag: string | undefined
@@ -71,7 +65,12 @@ function workstreamOf(
       ...(ws?.integrationBranch ? { integrationBranch: ws.integrationBranch } : {})
     }
   } catch (err) {
-    console.warn(`[squad] reading workstream ${tag} failed:`, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: 'reading workstream {tag} failed',
+      data: { tag: tag, error: serializeError(err) }
+    })
     return {}
   }
 }
@@ -89,12 +88,11 @@ function toSquadCard(card: KanbanCard): SquadCard {
   }
 }
 
-/** A hand-off card into the space's Agent To Do (R32). */
 export async function fileBoardCard(spaceId: string, input: HandoffInput): Promise<SquadCard> {
   const entry = getSpaceEntry(spaceId)
   const pmRoot = entry ? spacePmRoot(entry) : null
   if (!pmRoot) throw new Error("The job's space can't be found, so there is no board to file on.")
-  // Creating the card sets the board up when it has none yet.
+
   const card = await kanbanServiceFor(pmRoot).createCard({
     title: input.title,
     body: input.body,
@@ -133,7 +131,6 @@ export function spaceRootOf(spaceId: string): string | null {
   return entry ? spacePmRoot(entry) : null
 }
 
-/** A finished job's card moved into Verify runs its checks (K42). */
 export async function moveBoardCard(
   spaceId: string,
   cardId: string,
@@ -145,11 +142,6 @@ export async function moveBoardCard(
   startVerifyOnEntry(await svc.moveCard(cardId, status), previousStatus, spaceRootOf(spaceId))
 }
 
-/**
- * Best-effort auto-capture of a Squad job's git metadata (`branch` / `prUrl`)
- * back onto its bound card (spec-kanban-v2 §4.2, V10). Skips no-op writes so
- * repeated transitions do not churn the board watcher.
- */
 export async function updateBoardCard(
   spaceId: string,
   cardId: string,
@@ -166,33 +158,26 @@ export async function updateBoardCard(
   await svc.updateCard(cardId, update)
 }
 
-/** Check a card out to a chat, as `kleron_kanban_assign_to_me` does (U14). */
 export function claimBoardCard(spaceId: string, cardId: string, chatId: string): void {
   const entry = getSpaceEntry(spaceId)
   const pmRoot = entry ? spacePmRoot(entry) : null
   if (!pmRoot) throw new Error("That space's board can't be read.")
   assignTaskToConversation(pmRoot, { taskId: cardId, conversationId: chatId, reassign: true })
-  // The card-bound task tools resolve it from this chat now.
+
   boundTaskIdCache.set(chatId, cardId)
 }
 
-/** Live spaces: where a card can enter Agent To Do. */
 export const liveSpaceIds = (): string[] => listLiveSpaces().map((s) => s.id)
 
-/** The messages a Hub job's read takes: the tail holds its prompt and its reply. */
 const HUB_JOB_TAIL = 24
 
-/**
- * A Hub job's chat (U34), from the Hub's own db. The Hub sends no status
- * report, so a turn the session journal holds open reads as running.
- */
 function readHubJobChat(chatId: string): JobChatState | null {
   const conversation = getConversation(SCRATCH_PROJECT_KEY, chatId)
   if (conversation?.origin?.kind !== 'squad-job') return null
   const { messages } = getMessagesByConversation(SCRATCH_PROJECT_KEY, chatId, {
     limit: HUB_JOB_TAIL
   })
-  // The Hub is never closed: a chat with no reply yet is starting, not orphaned.
+
   const chat: DispatchedChat = { conversation, spaceId: HUB_JOB_SPACE, spaceName: null, messages }
   const turn = agentSessionService.getActiveTurn(chatId)
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent')
@@ -209,7 +194,6 @@ function readHubJobChat(chatId: string): JobChatState | null {
   }
 }
 
-/** The live spaces' chats stopped on a prompt: the brief's Needs you (U35). Squad asks come from the host. */
 export function liveAttention(): BriefAttention[] {
   return listLiveSpaces().flatMap((s) =>
     (spaceStatusReport(s.id)?.attention ?? [])
@@ -230,16 +214,11 @@ export function readJobChat(chatId: string): JobChatState | null {
   }
 }
 
-/** The job's own checkout when it is still on disk, else its space's folder. */
 export function jobCheckout(job: Job): string {
   if (job.worktree && fs.existsSync(job.worktree)) return job.worktree
   return mainCheckout(job)
 }
 
-/**
- * The repo's main checkout. A branch delete runs there: the worktree's own
- * pre-push hook refuses deletes, and this one is yours.
- */
 function mainCheckout(job: Job): string {
   const wt = squadWorktreeOf(job.worktree ?? undefined)
   if (wt && path.basename(wt.commonDir) === '.git') return path.dirname(wt.commonDir)
@@ -269,10 +248,6 @@ function git(args: string[], cwd: string): Promise<void> {
   })
 }
 
-/**
- * Run `gh` best-effort: `gh pr checks` exits non-zero when checks fail even
- * though stdout carries the check table, and log fetches may fail transiently.
- */
 async function runGhBestEffort(args: string[], cwd: string, gh: RunGhFn): Promise<string> {
   try {
     return await gh(args, cwd)
@@ -283,7 +258,6 @@ async function runGhBestEffort(args: string[], cwd: string, gh: RunGhFn): Promis
   }
 }
 
-/** Where a job's PR and GitHub Actions checks stand, from `gh pr view` (R27, SH11). Throws when gh can't say. */
 export async function readPrState(job: Job, gh: RunGhFn = runGh): Promise<PrStateInfo | null> {
   if (!job.prUrl) return null
   const out = await gh(
@@ -293,11 +267,6 @@ export async function readPrState(job: Job, gh: RunGhFn = runGh): Promise<PrStat
   return parsePrViewOutput(out)
 }
 
-/**
- * Fetch a concise, capped CI failure digest for `job`'s open PR via
- * `gh pr checks` + `gh run view <runId> --log-failed` (SH11). Tolerates
- * log-fetch errors gracefully so polling never fails.
- */
 export async function readPrCiDigest(
   job: Job,
   failedChecks: readonly PrFailedCheck[],
@@ -308,7 +277,6 @@ export async function readPrCiDigest(
   try {
     cwd = jobCheckout(job)
   } catch {
-    // Space gone or unreadable: still return the rollup summary without failing the poll.
     return formatFailedChecksFallback(failedChecks)
   }
   const checksSummary = await runGhBestEffort(['pr', 'checks', job.prUrl], cwd, gh)
@@ -321,7 +289,6 @@ export async function readPrCiDigest(
   return formatCiDigest(failedChecks, checksSummary, logs)
 }
 
-/** What Send and Delete run, as you, from the host (§6.2). */
 export const askActions: SquadAskActions = {
   async post(job, target, draft) {
     const cmd = postCommand(target, draft)

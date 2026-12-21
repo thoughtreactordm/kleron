@@ -1,23 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — InsightsBridge (WS-E)
-// =============================================================================
-// Main-process module that enables the required CDP domains against an active
-// preview session, subscribes to Runtime and Network events, normalizes them
-// into the unified InsightEvent shape, and emits them over IPC to the renderer.
-//
-// Domain claims are idempotent and lifecycle-bound — when the strip is
-// collapsed the renderer calls `disable` and the bridge releases its claims.
-// The manager refcounts them, so a domain only turns off when no other
-// consumer (e.g. the agent readback) still needs it.
-//
-// Network events are merged by requestId at the bridge layer before the event
-// reaches the renderer. `requestWillBeSent` creates the event; later callbacks
-// (`responseReceived`, `loadingFinished`, `loadingFailed`) update it in place.
-//
-// Reference: WS-E — Insights Strip §Architecture (InsightsBridge),
-//            §Normalization rules.
-// =============================================================================
-
+// InsightsBridge — enables CDP domains and forwards inspector events for a preview session.
+import { serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import type { BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import {
@@ -38,37 +21,20 @@ import {
   type ErrorDetail
 } from '@shared/preview/insights'
 
-// -----------------------------------------------------------------------------
-// Constants
-// -----------------------------------------------------------------------------
-
-/** Maximum length for the one-line `summary` field before truncation. */
 const SUMMARY_MAX_LENGTH = 200
 
-/** Maximum total length for stringified console args. */
 const CONSOLE_ARGS_MAX_LENGTH = 2000
 
-/** Maximum length for a single console arg string. */
 const CONSOLE_ARG_MAX_LENGTH = 500
 
-/** Domain-claim owner name (see PreviewSessionManager.enableDomain). */
 const OWNER = 'insights'
 
-/** Domains the strip needs: console/exceptions and network. */
 const DOMAINS = ['Runtime', 'Network'] as const
 
-/**
- * How long events coalesce before one batched IPC send. Short enough that the
- * strip still reads as live, long enough to fold a burst into one message.
- */
 const INSIGHTS_FLUSH_WINDOW_MS = 50
 
-// -----------------------------------------------------------------------------
-// CDP event type shapes (narrow — only fields we read)
-// -----------------------------------------------------------------------------
-
 interface CdpConsoleApiCalled {
-  type: string // 'log' | 'info' | 'warn' | 'error' | 'debug' | ...
+  type: string
   args: Array<{
     type: string
     value?: unknown
@@ -94,12 +60,12 @@ interface CdpExceptionThrown {
 interface CdpRequestWillBeSent {
   requestId: string
   request: { url: string; method: string }
-  /** MonotonicTime, seconds — durations only. */
+
   timestamp: number
-  /** Epoch seconds — the request's absolute start. */
+
   wallTime?: number
   type?: string
-  /** Present when this request is a redirect hop of an earlier one with the same id. */
+
   redirectResponse?: { url: string; status: number; mimeType?: string }
 }
 
@@ -131,20 +97,13 @@ interface CdpRawStackTrace {
   }>
 }
 
-// -----------------------------------------------------------------------------
-// Per-session bridge state
-// -----------------------------------------------------------------------------
-
 interface SessionBridgeState {
   sessionId: string
-  /** Unsubscribe function returned by PreviewSessionManager.onCdpEvent. */
+
   unsubscribeCdp: (() => void) | null
-  /** Monotonic counter for event ids within this session. */
+
   eventCounter: number
-  /**
-   * In-flight network events keyed by CDP requestId, for lifecycle merging.
-   * `startMonotonic` is the request's MonotonicTime (seconds), for durations.
-   */
+
   pendingNetwork: Map<string, { eventId: string; startMonotonic: number }>
   /** Whether the strip wants this session's events (pushed via IPC batch). */
   uiEnabled: boolean
@@ -152,19 +111,6 @@ interface SessionBridgeState {
   observers: Set<(item: InsightBatchItem) => void>
 }
 
-// -----------------------------------------------------------------------------
-// InsightsBridge
-// -----------------------------------------------------------------------------
-
-/**
- * Per-session bridge that enables CDP domains and normalizes protocol events
- * into `InsightEvent` payloads pushed to the renderer via IPC.
- *
- * The bridge does NOT own a store — it is a stateless normalizer that emits
- * events. The renderer's `useInsightsFeedStore` owns retention, filtering, and
- * display. The only state held here is the pending-network map for lifecycle
- * merging and the event counter for monotonic ids.
- */
 export class InsightsBridge {
   private sessions = new Map<string, SessionBridgeState>()
   private getMainWindow: () => BrowserWindow | null
@@ -175,16 +121,6 @@ export class InsightsBridge {
     this.getMainWindow = getMainWindow
   }
 
-  // ---------------------------------------------------------------------------
-  // Public API
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Claim the Runtime and Network domains for a session and start listening.
-   * Idempotent. The subscription and claims live on the session, so they keep
-   * working across reloads and remounts; if the debugger isn't attached yet,
-   * the domains are enabled on attach, before the first page load.
-   */
   async enable(sessionId: string): Promise<void> {
     let state = this.sessions.get(sessionId)
     if (state?.uiEnabled) return
@@ -271,7 +207,12 @@ export class InsightsBridge {
     await Promise.all(
       DOMAINS.map((domain) =>
         manager.enableDomain(sessionId, domain, OWNER).catch((e) => {
-          console.warn(`[InsightsBridge] ${domain}.enable failed:`, e)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'preview:insights',
+            msg: 'enabling a CDP domain failed',
+            data: { sessionId, domain, error: serializeError(e) }
+          })
         })
       )
     )
@@ -289,12 +230,6 @@ export class InsightsBridge {
     await Promise.all(DOMAINS.map((domain) => manager.disableDomain(sessionId, domain, OWNER)))
   }
 
-  /**
-   * Drop per-document state when the session's view is torn down (stop,
-   * crash, fail, sleep — every path goes through disposeView). Requests still
-   * in flight will never finish. The subscription and claims are kept, so a
-   * restarted session keeps feeding an open strip.
-   */
   dropViewState(sessionId: string): void {
     this.sessions.get(sessionId)?.pendingNetwork.clear()
     this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
@@ -309,16 +244,9 @@ export class InsightsBridge {
     this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
   }
 
-  /**
-   * Check whether insights are currently enabled for a session.
-   */
   isEnabled(sessionId: string): boolean {
     return this.sessions.get(sessionId)?.uiEnabled ?? false
   }
-
-  // ---------------------------------------------------------------------------
-  // CDP event router
-  // ---------------------------------------------------------------------------
 
   private handleCdpEvent(sessionId: string, method: string, params: unknown): void {
     switch (method) {
@@ -343,10 +271,6 @@ export class InsightsBridge {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Console events → ConsoleDetail
-  // ---------------------------------------------------------------------------
-
   private handleConsoleApi(sessionId: string, params: CdpConsoleApiCalled): void {
     const level = mapConsoleLevel(params.type)
     const args = params.args.map((a) => stringifyArg(a)).slice(0, 10)
@@ -369,10 +293,6 @@ export class InsightsBridge {
       detail
     })
   }
-
-  // ---------------------------------------------------------------------------
-  // Error events → ErrorDetail
-  // ---------------------------------------------------------------------------
 
   private handleExceptionThrown(sessionId: string, params: CdpExceptionThrown): void {
     const ex = params.exceptionDetails
@@ -399,16 +319,10 @@ export class InsightsBridge {
     })
   }
 
-  // ---------------------------------------------------------------------------
-  // Network events → NetworkDetail (lifecycle-merged by requestId)
-  // ---------------------------------------------------------------------------
-
   private handleRequestWillBeSent(sessionId: string, params: CdpRequestWillBeSent): void {
     const state = this.sessions.get(sessionId)
     if (!state) return
 
-    // A redirect reuses the requestId: close the previous hop with the
-    // redirect status rather than orphaning it as a row that never finishes.
     const previous = params.redirectResponse
       ? state.pendingNetwork.get(params.requestId)
       : undefined
@@ -429,7 +343,7 @@ export class InsightsBridge {
     }
 
     const eventId = this.nextEventId(state)
-    // Wall clock, so network rows sort against console rows (Runtime epoch ms).
+
     const timestamp = networkWallTimeMs(params.wallTime, Date.now())
 
     state.pendingNetwork.set(params.requestId, {
@@ -462,7 +376,7 @@ export class InsightsBridge {
     if (!state) return
 
     const pending = state.pendingNetwork.get(params.requestId)
-    if (!pending) return // response for a request we didn't see (pre-enable)
+    if (!pending) return
 
     const severity: InsightSeverity = params.response.status >= 400 ? 'error' : 'info'
     const summary = `${params.response.status} ${truncate(params.response.url, SUMMARY_MAX_LENGTH - 4)}`
@@ -529,10 +443,6 @@ export class InsightsBridge {
     state.pendingNetwork.delete(params.requestId)
   }
 
-  // ---------------------------------------------------------------------------
-  // Event emission (main → renderer via IPC)
-  // ---------------------------------------------------------------------------
-
   private emit(sessionId: string, fields: Omit<InsightEvent, 'id' | 'sessionId'>): void {
     const state = this.sessions.get(sessionId)
     if (!state) return
@@ -567,7 +477,12 @@ export class InsightsBridge {
         try {
           observer(item)
         } catch (err) {
-          console.warn('[InsightsBridge] recording observer threw:', err)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'preview:insights',
+            msg: 'recording observer threw',
+            data: { sessionId, error: serializeError(err) }
+          })
         }
       }
     }
@@ -587,19 +502,11 @@ export class InsightsBridge {
     window.webContents.send(INSIGHTS_CHANNELS.BATCH, batch)
   }
 
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-
   private nextEventId(state: SessionBridgeState): string {
     state.eventCounter += 1
     return `insight-${state.sessionId.slice(0, 8)}-${state.eventCounter}`
   }
 }
-
-// =============================================================================
-// Pure utility functions
-// =============================================================================
 
 function truncate(s: string, max: number): string {
   if (s.length <= max) return s
@@ -636,7 +543,6 @@ function stringifyArg(arg: {
     try {
       return JSON.stringify(arg.value)
     } catch {
-      // circular or BigInt value: JSON.stringify throws, so show the plain string form
       return String(arg.value)
     }
   }
@@ -681,10 +587,6 @@ function normalizeStackTrace(raw: CdpRawStackTrace): CdpStackTrace {
     }))
   }
 }
-
-// =============================================================================
-// Singleton
-// =============================================================================
 
 let instance: InsightsBridge | null = null
 

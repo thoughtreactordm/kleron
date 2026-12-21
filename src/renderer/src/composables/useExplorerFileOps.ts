@@ -6,6 +6,7 @@ import FileCollisionModal from '@renderer/components/files/FileCollisionModal.vu
 import { useCodeStore } from '@renderer/stores/code'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { notifyError } from '@renderer/utils/notifyError'
 import { fileManagerName, revealInFileManager } from '@renderer/utils/revealInFileManager'
 
@@ -179,24 +180,7 @@ export async function transfer(
   if (sources.length === 0) return []
 
   const moving = op === 'move'
-  const pending = moving ? sources.filter((src) => dirname(src) !== toPosix(targetDir)) : sources
-  if (pending.length === 0) return []
-
-  if (moving) {
-    const trapped = pending.find((src) => isInside(targetDir, src))
-    if (trapped) {
-      notifyError({
-        title: `Can't move ${basename(trapped)} into itself`,
-        description: 'Pick a folder that is not inside it.'
-      })
-      return null
-    }
-    if (!sameRoot(pending, targetDir)) {
-      notifyCrossRoot()
-      return null
-    }
-  }
-
+  let pending = sources
   const run = (onCollision: 'fail' | CollisionChoice): Promise<FileTransferResult> =>
     op === 'move'
       ? window.api.fsMove(pending, targetDir, { onCollision })
@@ -204,6 +188,26 @@ export async function transfer(
 
   let result: FileTransferResult
   try {
+    pending = moving
+      ? sources.filter((src) => dirname(src) !== toPosix(targetDir))
+      : toPlain(sources)
+    if (pending.length === 0) return []
+
+    if (moving) {
+      const trapped = pending.find((src) => isInside(targetDir, src))
+      if (trapped) {
+        notifyError({
+          title: `Can't move ${basename(trapped)} into itself`,
+          description: 'Pick a folder that is not inside it.'
+        })
+        return null
+      }
+      if (!sameRoot(pending, targetDir)) {
+        notifyCrossRoot()
+        return null
+      }
+    }
+
     result = await run('fail')
   } catch (err) {
     notifyError({
@@ -214,7 +218,7 @@ export async function transfer(
         {
           label: 'Retry',
           icon: 'i-tabler-rotate',
-          onClick: () => void transfer(op, sources, targetDir, options)
+          onClick: () => void transfer(op, pending, targetDir, options)
         }
       ]
     })
@@ -320,9 +324,11 @@ async function undoMove(done: MovedPair[]): Promise<void> {
  */
 export async function stagedDelete(paths: string[], undoSeconds: number): Promise<boolean> {
   const label = countLabel(paths)
+  let plainPaths = paths
   let stage: StagedDelete
   try {
-    stage = await window.api.fsStageDelete(paths)
+    plainPaths = toPlain(paths)
+    stage = await window.api.fsStageDelete(plainPaths)
   } catch (err) {
     notifyError({
       title: `Couldn't delete ${label}`,
@@ -332,14 +338,14 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
         {
           label: 'Retry',
           icon: 'i-tabler-rotate',
-          onClick: () => void stagedDelete(paths, undoSeconds)
+          onClick: () => void stagedDelete(plainPaths, undoSeconds)
         }
       ]
     })
     return false
   }
 
-  closeTabsUnder(paths)
+  closeTabsUnder(plainPaths)
 
   const toast = useToast()
   let finished = false

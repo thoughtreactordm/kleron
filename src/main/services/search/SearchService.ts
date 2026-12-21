@@ -1,14 +1,6 @@
 // =============================================================================
-// Workspace search — one ripgrep process per open folder (WS29-4)
-// =============================================================================
-// The bundled `rg` ships in a per-platform optional package. A packaged app
-// keeps that binary under `app.asar.unpacked` because a child process cannot
-// exec a file that lives inside the archive. When the package isn't there,
-// `rg` on PATH is the fallback.
-// =============================================================================
-
 import { isWindows } from '@shared/platform'
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../../platform/process'
 import { randomUUID } from 'crypto'
 import { createRequire } from 'module'
 import path from 'path'
@@ -19,6 +11,25 @@ import { getWorkspace } from '../projectState'
 import { settingsService } from '../SettingsService'
 import type { SearchDoneEvent, SearchMatch, SearchStartOptions } from '../../../shared/search'
 import { buildRipgrepArgs, RipgrepJsonParser } from './ripgrepArgs'
+import { recordDiagnostic } from '../../diagnostics/record'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+
+const searchDrops = createRepeatCollapser(60_000)
+function searchDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
+  const { report, repeats } = searchDrops(context, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'debug',
+    tag: 'search:probe',
+    msg: 'a best-effort probe failed; using the fallback',
+    data: {
+      context,
+      ...data,
+      ...(repeats ? { repeats } : {}),
+      ...(err !== undefined ? { error: serializeError(err) } : {})
+    }
+  })
+}
 
 const nodeRequire = createRequire(__filename)
 
@@ -60,7 +71,7 @@ interface ActiveSearch {
   sender: WebContents
   onDestroyed: () => void
   children: ChildProcess[]
-  /** True while `start` is still spawning, so an early exit can't finish the run. */
+
   spawning: boolean
   remaining: number
   cancelled: boolean
@@ -76,23 +87,18 @@ interface ActiveSearch {
   started: number
 }
 
-/**
- * Bundled rg, rewritten out of `app.asar` when the path points into the
- * archive, then a system `rg`. Null when neither can be executed.
- */
 export function resolveRipgrepBinary(): string | null {
   const bin = isWindows() ? 'rg.exe' : 'rg'
   const spec = `@vscode/ripgrep-${process.platform}-${process.arch}/bin/${bin}`
   try {
     const unpacked = unpackedPath(nodeRequire.resolve(spec))
     if (isExecutableFile(unpacked)) return unpacked
-  } catch {
-    // Optional platform package isn't installed. PATH is the other place rg lives.
+  } catch (err) {
+    searchDrop('SearchService.ts:isExecutableFile', err)
   }
   return resolveExecutable('rg')
 }
 
-/** Available workspace folders — the same set Prose pins against. */
 export function workspaceSearchRoots(): WorkspaceRoot[] {
   const ws = getWorkspace()
   if (!ws) return []
@@ -136,10 +142,6 @@ export class SearchService {
     this.deps = { ...defaultDeps, ...deps }
   }
 
-  /**
-   * Start a search and return its id. A window has one live search: starting
-   * another cancels the previous one first.
-   */
   start(opts: SearchStartOptions, sender: WebContents): string {
     const previous = this.byWindow.get(sender.id)
     if (previous) this.cancel(previous)
@@ -174,7 +176,6 @@ export class SearchService {
         search.remaining += 1
         this.attach(search, child, root)
       } catch (err) {
-        // surfaced: stored on the search and reported to the renderer when it finishes
         search.error ??= err instanceof Error ? err.message : String(err)
       }
     }
@@ -183,7 +184,6 @@ export class SearchService {
     return id
   }
 
-  /** Kill the search and report it finished with `cancelled: true`. */
   cancel(searchId: string): void {
     const search = this.byId.get(searchId)
     if (!search || search.finished) return
@@ -192,7 +192,6 @@ export class SearchService {
     if (!search.finished) this.finish(search)
   }
 
-  /** Quit path: cancel every window's search. */
   disposeAll(): void {
     for (const id of [...this.byId.keys()]) this.cancel(id)
   }
@@ -309,7 +308,7 @@ export class SearchService {
 
   private onChildDone(search: ActiveSearch, code: number | null): void {
     if (search.finished) return
-    // Exit 1 is "no matches". A kill we asked for is not a failure either.
+
     if (!search.cancelled && !search.truncated && code !== 0 && code !== 1) {
       const detail = search.stderr.trim().split('\n')[0]?.slice(0, 300)
       search.error ??= detail || `ripgrep exited with code ${code ?? 'unknown'}`
@@ -323,8 +322,8 @@ export class SearchService {
       if (child.killed || child.exitCode !== null) continue
       try {
         child.kill()
-      } catch {
-        // Already gone.
+      } catch (err) {
+        searchDrop('SearchService.ts:kill', err)
       }
     }
   }

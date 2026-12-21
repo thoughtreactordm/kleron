@@ -1,7 +1,11 @@
 import { app } from 'electron'
 import { DIAG_CHANNELS, sanitizeReport, truncateText } from '@shared/diagnostics'
 import { buildBugReportBundle } from '../diagnostics/bugReportBundle'
-import { getDiagnosticsLog, rawConsole } from '../diagnostics/mainDiagnostics'
+import {
+  getDiagnosticsLog,
+  getResolvedDiagnosticsConfig,
+  rawConsole
+} from '../diagnostics/mainDiagnostics'
 import { settingsService } from '../services/SettingsService'
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
@@ -49,7 +53,12 @@ export function registerDiagnosticsHandlers(): void {
       activePanel: input?.activePanel,
       workspacePaths: input?.workspacePaths,
       error: input?.error,
-      tailLines: input?.tailLines
+      tailLines: input?.tailLines,
+      diagnosticsConfig: {
+        mode: settingsService.get('diagnostics.mode'),
+        enabled: getResolvedDiagnosticsConfig().enabled,
+        consoleTee: getResolvedDiagnosticsConfig().consoleTee
+      }
     })
   )
 }

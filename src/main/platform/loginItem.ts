@@ -3,7 +3,7 @@
  * Linux writes an XDG autostart entry. macOS uses a login item, which cannot
  * take arguments. Windows prefers the Run key and falls back to Task Scheduler.
  */
-import { execFileSync } from 'child_process'
+import { execFileSync } from './process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

@@ -1,8 +1,6 @@
 // familiar/squad/squadAllowance.ts — the SquadHost's allowance accounting and
-// caps (spec-familiar-squad §5, R7, R26, U18): the weekly allowance paid jobs
-// spend, the subscription quota reserve, and the first cap that holds a start.
-// Also the Hub Squad box's summary, which reads the same meters. Electron-free.
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
@@ -17,7 +15,6 @@ import { systemTimeZone } from '../../../shared/familiar/wallClock'
 import { squadSummary, subscriptionBrands } from './squadStatus'
 import { parseFamiliarAgent, type HostCore } from './squadHostTypes'
 
-/** Monday 00:00 local time of the week holding `now`: where the weekly allowance resets. */
 export function weekStart(now: number): number {
   const d = new Date(now)
   d.setHours(0, 0, 0, 0)
@@ -25,17 +22,14 @@ export function weekStart(now: number): number {
   return d.getTime()
 }
 
-/** Monday 00:00 local time of the week after `now`'s: where this week's allowance resets. */
 export function nextWeekStart(now: number): number {
   const d = new Date(weekStart(now))
   d.setDate(d.getDate() + 7)
   return d.getTime()
 }
 
-/** Why a job can't start now: it waits queued, or parks when paused. `spend`: the allowance holds it. */
 export type Block = { reason: string; park?: JobParkedBy; spend?: boolean }
 
-/** This week's spend over the allowance. */
 export type Overspend = { spent: number; cap: number }
 
 export class SquadAllowance {
@@ -45,7 +39,6 @@ export class SquadAllowance {
     return this.core.deps
   }
 
-  /** This week's allowance, when it is spent; null while some is left. */
   spent(): Overspend | null {
     const cap = this.deps.caps().allowanceUsdPerWeek
     const spent = this.deps.store.paidSpendSince(weekStart(this.core.now()))
@@ -56,17 +49,10 @@ export class SquadAllowance {
     return `This week's $${over.cap} allowance is spent ($${over.spent.toFixed(2)})`
   }
 
-  /** Whether `job` may make a paid call now: some allowance is left, or you allowed it once. */
   maySpend(job: Job): boolean {
     return !!job.spendAllowed || !this.spent()
   }
 
-  /**
-   * The brand a Familiar's next job runs on: the one its file names, else the
-   * Squad default (`familiar.squad.defaultAgent`), else `chat.defaultModel`,
-   * else the one its last job ran on. Always known before its first run when
-   * defaults are wired (SH5).
-   */
   brandFor(familiar: Familiar): string | null {
     const named = parseFamiliarAgent(familiar.agent).brand
     if (named) return named
@@ -87,7 +73,6 @@ export class SquadAllowance {
     return familiar ? this.brandFor(familiar) : null
   }
 
-  /** The first cap that holds `job`, or null when it may start (§5, R7, R26). */
   async blockFor(job: Job): Promise<Block | null> {
     const squad = this.deps.squad()
     const familiar = squad.familiars.find((f) => f.id === job.familiar)
@@ -120,7 +105,6 @@ export class SquadAllowance {
 
     const brand = parseFamiliarAgent(job.agent).brand ?? this.brandFor(familiar)
     if (brand && API_BILLED_BRANDS.has(brand as AgentBrand)) {
-      // Allow once lets this one job past it (U18).
       const over = job.spendAllowed ? null : this.spent()
       if (over) return { reason: this.spentReason(over), spend: true }
     } else if (brand) {
@@ -130,14 +114,18 @@ export class SquadAllowance {
     return null
   }
 
-  /** Wait while a subscription window is past the reserve. An unreadable meter doesn't hold work. */
   private async quotaBlock(brand: AgentBrand, reserve: number): Promise<string | null> {
     if (!this.deps.usage) return null
     let snapshot: ProviderUsageSnapshot | null
     try {
       snapshot = await this.deps.usage.get(brand)
     } catch (err) {
-      console.warn('[squad] quota reading failed; starting without the reserve check', err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'quota reading failed; starting without the reserve check',
+        data: { error: serializeError(err) }
+      })
       return null
     }
     const at = reserve * 100
@@ -151,11 +139,6 @@ export class SquadAllowance {
       : null
   }
 
-  /**
-   * The Hub's Squad box (U3, U18): the pause, this week's allowance, the
-   * busiest subscription window and the next schedule. An unreadable meter
-   * leaves the quota out, as it doesn't hold work either.
-   */
   async summary(familiars: readonly Familiar[]): Promise<SquadSummary> {
     const now = this.core.now()
     const caps = this.deps.caps()
@@ -166,7 +149,12 @@ export class SquadAllowance {
         try {
           usage.set(brand, (await this.deps.usage?.get(brand as AgentBrand)) ?? null)
         } catch (err) {
-          console.warn(`[squad] reading the ${brand} quota failed:`, err)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'squad',
+            msg: 'reading the {brand} quota failed',
+            data: { brand: brand, error: serializeError(err) }
+          })
         }
       })
     )

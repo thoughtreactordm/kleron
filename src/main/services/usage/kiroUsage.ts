@@ -15,7 +15,7 @@
 // directory so those stubs never surface in a project's resume list, and the
 // fetcher's activity gap keeps the count low.
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../platform/process'
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -1,4 +1,4 @@
-import type { ChildProcessWithoutNullStreams } from 'child_process'
+import type { ChildProcessWithoutNullStreams } from '../../platform/process'
 
 const limit = 4 * 1024 * 1024
 type Pending = {

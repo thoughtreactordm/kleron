@@ -1,9 +1,6 @@
 // familiar/squad/migrateBuiltIns.ts — idempotent startup migration for the
-// built-in Familiar rename and Checks-first playbook cleanup (spec-squad-hardening
-// SH1, SH2). Runs once before SquadRoster seeds/loads so existing installs
-// rename their domain files, `.seeded.json` entries, and memory folders cleanly
-// without losing user edits or creating duplicate built-ins.
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'
 import path from 'path'
 
@@ -38,11 +35,6 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
-/**
- * Rewrite an existing built-in domain file's frontmatter (`id` and untouched
- * `name`) and untouched built-in playbook cross-references / check lines.
- * Preserves custom user edits.
- */
 export function migrateBuiltInFileContent(oldId: string, raw: string): string {
   const rename = RENAME_BY_OLD_ID.get(oldId)
   if (!rename) return raw
@@ -54,20 +46,18 @@ export function migrateBuiltInFileContent(oldId: string, raw: string): string {
   let body = raw
   if (match) {
     ;[, open, frontmatter, close, body] = match
-    // Update `id: <oldId>` (unquoted or quoted).
+
     frontmatter = frontmatter.replace(
       new RegExp(`^(id:[ \\t]*)(?:['"]?)${rename.oldId}(?:['"]?)([ \\t]*)$`, 'm'),
       `$1${rename.newId}$2`
     )
-    // Update `name: <oldName>` only if it still matches the shipped built-in name.
+
     frontmatter = frontmatter.replace(
       new RegExp(`^(name:[ \\t]*)(?:['"]?)${rename.oldName}(?:['"]?)([ \\t]*)$`, 'm'),
       `$1${rename.newName}$2`
     )
   }
 
-  // Update untouched built-in playbook cross-references and strip the old
-  // manual check-running lines from Pip's playbook.
   if (oldId === 'vivi') {
     body = body
       .replace('Vivi looks after Development:', 'Pip looks after Development:')
@@ -98,7 +88,6 @@ export function migrateBuiltInFileContent(oldId: string, raw: string): string {
   return match ? `${open}${frontmatter}${close}${body}` : body
 }
 
-/** Update `scope: <oldId>` inside a moved memory note's frontmatter. */
 export function migrateMemoryFileScope(oldId: string, newId: string, raw: string): string {
   const match = FRONTMATTER_RE.exec(raw)
   if (!match) return raw
@@ -131,17 +120,17 @@ async function migrateMemoryFolder(memoryRoot: string, rename: BuiltInRename): P
       if (next !== raw) await fs.writeFile(file, next)
     } catch (err) {
       if (!isMissing(err)) {
-        console.warn(`[squad] couldn't update scope in memory file ${name}:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: "couldn't update scope in memory file {name}",
+          data: { name: name, error: serializeError(err) }
+        })
       }
     }
   }
 }
 
-/**
- * Migrate `~/.kleron/familiars/` from the old built-in Familiar IDs to the new
- * ones. Safe to call on every startup: returns immediately once `.seeded.json`
- * carries `builtInsRenamed: true`, and every individual step is idempotent.
- */
 export async function migrateBuiltInFamiliars(dir: string): Promise<void> {
   const seededPath = path.join(dir, SEEDED_FILE)
   let seededJson: Record<string, unknown> | null = null
@@ -152,13 +141,17 @@ export async function migrateBuiltInFamiliars(dir: string): Promise<void> {
     }
   } catch (err) {
     if (!isMissing(err)) {
-      console.warn(`[squad] ${SEEDED_FILE} is unreadable during migration:`, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: '{SEEDED_FILE} is unreadable during migration',
+        data: { SEEDED_FILE: SEEDED_FILE, error: serializeError(err) }
+      })
     }
   }
 
   if (seededJson?.builtInsRenamed === true) return
 
-  // 1. Domain files (`<oldId>.md` -> `<newId>.md`).
   for (const rename of BUILT_IN_RENAMES) {
     const oldFile = path.join(dir, `${rename.oldId}.md`)
     const newFile = path.join(dir, `${rename.newId}.md`)
@@ -169,28 +162,31 @@ export async function migrateBuiltInFamiliars(dir: string): Promise<void> {
       await fs.writeFile(newFile, next, { flag: 'wx' })
       await fs.unlink(oldFile)
     } catch (err) {
-      // EEXIST means another call raced and already created the destination.
       if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') {
-        console.warn(`[squad] couldn't migrate ${rename.oldId}.md -> ${rename.newId}.md:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: "couldn't migrate {renameOldId}.md -> {renameNewId}.md",
+          data: { renameOldId: rename.oldId, renameNewId: rename.newId, error: serializeError(err) }
+        })
       }
     }
   }
 
-  // 2. Memory folders (`memory/<oldId>/` -> `memory/<newId>/`).
   const memoryRoot = path.join(dir, 'memory')
   for (const rename of BUILT_IN_RENAMES) {
     try {
       await migrateMemoryFolder(memoryRoot, rename)
     } catch (err) {
-      console.warn(
-        `[squad] couldn't migrate memory/${rename.oldId} -> memory/${rename.newId}:`,
-        err
-      )
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: "couldn't migrate memory/{renameOldId} -> memory/{renameNewId}",
+        data: { renameOldId: rename.oldId, renameNewId: rename.newId, error: serializeError(err) }
+      })
     }
   }
 
-  // 3. `.seeded.json`: rewrite old IDs so removed built-ins stay clean and
-  // migrated built-ins aren't re-seeded as duplicates.
   if (seededJson) {
     const rawIds = Array.isArray(seededJson.seeded) ? seededJson.seeded : []
     const mapped: string[] = []

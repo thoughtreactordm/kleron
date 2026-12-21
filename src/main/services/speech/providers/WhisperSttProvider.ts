@@ -10,7 +10,7 @@
 //   `-otxt -of <base>`, reads <base>.txt, returns the text. Temp files are
 //   always cleaned up. Each call is tracked by `id` so it can be aborted.
 
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from '../../../platform/process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

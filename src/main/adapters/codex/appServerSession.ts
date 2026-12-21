@@ -8,7 +8,7 @@ import { CodexActivity, record } from './activity'
 import { clipToolResult, type BackgroundTask, type StreamEvent } from '@shared/streamEvents'
 import { broadcast } from '../../services/windowBroadcast'
 import { recordCompaction } from '../../services/StreamParserService'
-import { spawn } from 'child_process'
+import { spawn } from '../../platform/process'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { resolveSpawnTarget } from '../../platform/executable'
 import {

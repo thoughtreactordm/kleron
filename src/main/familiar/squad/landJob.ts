@@ -4,7 +4,7 @@
 // commits rebased onto it first; a rebase that conflicts is left for you.
 // Electron-free.
 
-import { execFile } from 'child_process'
+import { execFile } from '../../platform/process'
 import path from 'path'
 
 export type LandResult =

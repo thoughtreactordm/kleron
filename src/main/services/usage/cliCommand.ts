@@ -5,7 +5,7 @@
 // thing: spawn the CLI with a short argv from a dedicated temp directory,
 // under a timeout, and read what it prints. Kleron never sees a token.
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../platform/process'
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
