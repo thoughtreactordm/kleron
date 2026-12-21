@@ -315,25 +315,37 @@ const REFUSED = new Set(['squad:avatar-renders', 'space:get', 'fs:readFile'])
 /**
  * Calls the client makes that the allowlist refuses on purpose, because the
  * thing behind them is the desk's: a worktree, the desk's usage history, the
- * desk's notification centre. Each one degrades quietly at its call site, so a
- * refusal costs the phone a diff card or a ping, never a toast or a dead
- * thread. Checked once below, with the swallowing call site named, so that a
- * caller which later starts reporting one of these has to be re-examined here.
+ * desk's notification centre, a model running on the desk's own machine. Each
+ * one degrades quietly at its call site, so a refusal costs the phone a diff
+ * card, a ping or a generated title, never a toast or a dead thread.
+ *
+ * `when` is the run that reaches the call, because the two scopes do not reach
+ * the same ones: the send path is `control` only, and auto-titling is `read`
+ * only (a control run sends, which gives the thread a second user message and
+ * `maybeAutoTitle` returns on `userMessages.length !== 1`). Both halves of the
+ * check below read it, so a name that stops being called in the run that is
+ * supposed to call it fails just as loudly as a new name.
  */
-const SWALLOWED_REFUSALS = new Set([
+const SWALLOWED_REFUSALS = new Map([
   // `useChatSend.ts` `.catch(() => undefined)`, `useKickoff.ts` `.catch(() => {})`,
   // and `chatPostProcess.ts` `injectDiffCard`, whose body is wrapped in a
   // `try`/`catch` that only warns. Costs the phone the diff card on a reply.
-  'invoke:git:headSha',
-  'invoke:git:diffNames',
+  ['invoke:git:headSha', 'control'],
+  ['invoke:git:diffNames', 'control'],
   // `stores/usage.ts` `.catch(...)`, warn only. The ping counts a turn against
   // the desk's own usage window; the phone's turns are the desk's turns, which
   // the desk has already counted.
-  'invoke:usage:activity',
+  ['invoke:usage:activity', 'control'],
   // A send, so fire-and-forget by construction (`permissions.ts`,
   // `wellbeing.ts`). An OS notification belongs to the machine the agent runs
   // on; a phone that is holding the chat open does not need one.
-  'send:notifications:notify'
+  ['send:notifications:notify', 'any'],
+  // `autoTitle.ts` catches it and `reportNoTitleModel` only speaks for an
+  // `OllamaCallError` of type `MODEL_NOT_FOUND`; a refusal rejects the invoke
+  // instead, so the chat keeps the title the desk gave it. `ollama:listModels`
+  // is a read and stays allowed; generating is the desk's own model doing work,
+  // which is not a thing a paired phone gets to ask for.
+  ['invoke:ollama:generate', 'read']
 ])
 
 /**
@@ -837,6 +849,7 @@ try {
   // Every call the real allowlist refused, minus the ones a check above is
   // deliberately about. A new name here is a call the client should not be
   // making — the shape of both the round-24 and round-25 findings.
+  const reaches = (when) => when === 'any' || when === SCOPE
   const unexpected = refusedByAllowlist.filter(
     (c) => !SWALLOWED_REFUSALS.has(c) && !REFUSED.has(c.split(':').slice(1).join(':'))
   )
@@ -845,11 +858,14 @@ try {
     unexpected.length === 0,
     [...new Set(unexpected)].join(', ') || 'none'
   )
-  // The other half of the same guard: a name that stops being called at all is
-  // a line of justification above that no longer earns its place.
-  const unused = [...SWALLOWED_REFUSALS].filter((c) => !refusedByAllowlist.includes(c))
+  // The other half of the same guard: a name that stops being called in the run
+  // that is supposed to call it is a line of justification above that no longer
+  // earns its place.
+  const unused = [...SWALLOWED_REFUSALS]
+    .filter(([c, when]) => reaches(when) && !refusedByAllowlist.includes(c))
+    .map(([c]) => c)
   check(
-    'every refusal the client swallows is still one it makes',
+    `every refusal a ${SCOPE} run swallows is still one it makes`,
     unused.length === 0,
     unused.join(', ') || 'none'
   )
