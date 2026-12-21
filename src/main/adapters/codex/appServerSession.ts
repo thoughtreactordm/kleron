@@ -11,6 +11,13 @@ import { recordCompaction } from '../../services/StreamParserService'
 import { spawn } from 'child_process'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { resolveSpawnTarget } from '../../platform/executable'
+import {
+  recordAgentOom,
+  wrapAgentSpawn,
+  type AgentScopeExitHint,
+  type AgentScopeHandle
+} from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '@shared/agentMemory'
 import { settingsService } from '../../services/SettingsService'
 import { AppServerRpc } from './appServerRpc'
 import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
@@ -48,6 +55,9 @@ type Turn = {
 type Entry = CodexSessionEntry & {
   children?: Map<string, BackgroundTask>
   rpc?: AppServerRpc
+  scope?: AgentScopeHandle | null
+  lastExit?: AgentScopeExitHint
+  suppressDisconnectError?: boolean
   turn?: Turn
   ready?: boolean
   usage?: CodexUsage
@@ -131,23 +141,25 @@ export class CodexAppServerSession extends CodexExecSession {
         if (hook) {
           await verifyGateScript(gate.scriptPath)
           // A throwaway server reads the hook's hash; the session's own starts with it trusted.
-          const probe = this.connect(entry, args, () => {})
+          const probe = this.connect(entry, args, () => {}, { role: 'codex-probe', gated: true })
           try {
-            await probe.initialize()
+            await probe.rpc.initialize()
             const found = findKleronHook(
-              await probe.request('hooks/list', { cwds: [entry.cwd] }),
+              await probe.rpc.request('hooks/list', { cwds: [entry.cwd] }),
               hook.expected
             )
             if (!found) throw new Error("Codex did not load Kleron's policy hook")
             args = [...args, ...trustOverride(found)]
           } finally {
-            probe.close()
+            probe.rpc.close()
           }
           if (start.signal.aborted || entry.dead) throw new Error('Codex connection cancelled')
         }
-        entry.rpc = this.connect(entry, args, () => {
-          if (this.sessions.get(id) === entry) this.stop(id)
+        const conn = this.connect(entry, args, () => {
+          if (this.sessions.get(id) === entry) this.handleUnexpectedDisconnect(entry)
         })
+        entry.rpc = conn.rpc
+        entry.scope = conn.scope
         await entry.rpc.initialize()
         if (entry.dead) throw new Error('Codex disconnected during initialization')
         if (hook) {
@@ -266,9 +278,19 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   /** One App Server child for this session's cwd, credentials and gate. No listening port. */
-  private connect(entry: Entry, args: string[], disconnected: () => void): AppServerRpc {
+  private connect(
+    entry: Entry,
+    args: string[],
+    disconnected: () => void,
+    containment: { role?: string; gated?: boolean } = {}
+  ): { rpc: AppServerRpc; scope: AgentScopeHandle | null } {
     const target = resolveSpawnTarget(this.command, args)
-    const child = spawn(target.command, target.args, {
+    const wrapped = wrapAgentSpawn(target, {
+      role: containment.role ?? 'codex',
+      sessionKey: entry.conversationId,
+      gated: containment.gated ?? Boolean(entry.gateHook)
+    })
+    const child = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,
       env: {
         ...buildAgentSpawnEnv(),
@@ -278,7 +300,63 @@ export class CodexAppServerSession extends CodexExecSession {
       },
       stdio: 'pipe'
     })
-    return new AppServerRpc(child, disconnected)
+    child.once('exit', (code, signal) => {
+      entry.lastExit = { code, signal }
+    })
+    return { rpc: new AppServerRpc(child, disconnected), scope: wrapped.scope }
+  }
+
+  private handleUnexpectedDisconnect(entry: Entry): void {
+    const scope = entry.scope
+    if (!scope) {
+      this.stop(entry.conversationId)
+      return
+    }
+    const hadTurn = Boolean(entry.turn)
+    entry.suppressDisconnectError = true
+    this.stop(entry.conversationId)
+    void scope
+      .inspectExit(entry.lastExit)
+      .then((oom) => {
+        if (oom.oomKilled) {
+          recordAgentOom({
+            role: 'codex',
+            conversationId: entry.conversationId,
+            unitName: oom.unitName,
+            memoryLimitBytes: oom.memoryLimitBytes,
+            memoryPeakBytes: oom.memoryPeakBytes
+          })
+          this.slog('oom-kill', entry.conversationId)
+          this.emit(
+            entry,
+            'agent:error',
+            formatAgentOomMessage(entry.agentLabel, oom.memoryLimitBytes, oom.memoryPeakBytes),
+            {
+              errorCode: 'oom-kill',
+              oom: {
+                memoryLimitBytes: oom.memoryLimitBytes,
+                ...(oom.memoryPeakBytes !== undefined && { memoryPeakBytes: oom.memoryPeakBytes })
+              }
+            }
+          )
+        } else if (hadTurn) {
+          this.emit(
+            entry,
+            'agent:error',
+            'Codex disconnected. The outcome is uncertain. Check thread history before retrying.'
+          )
+        }
+      })
+      .catch(() => {
+        // scope inspection failed: surface the standard disconnect error if a turn was in flight
+        if (hadTurn) {
+          this.emit(
+            entry,
+            'agent:error',
+            'Codex disconnected. The outcome is uncertain. Check thread history before retrying.'
+          )
+        }
+      })
   }
 
   private emit(
@@ -305,11 +383,13 @@ export class CodexAppServerSession extends CodexExecSession {
     if (entry.turn) this.cancelApproval(entry, entry.turn, true)
     entry.rpc?.close()
     if (entry.turn) {
-      this.emit(
-        entry,
-        'agent:error',
-        'Codex disconnected. The outcome is uncertain. Check thread history before retrying.'
-      )
+      if (!entry.suppressDisconnectError) {
+        this.emit(
+          entry,
+          'agent:error',
+          'Codex disconnected. The outcome is uncertain. Check thread history before retrying.'
+        )
+      }
       if (!entry.turn.finishing) void this.afterTurn(entry)
     }
   }

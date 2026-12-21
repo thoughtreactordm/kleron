@@ -148,12 +148,28 @@ export class CodexParser {
     this.interrupted = true
   }
 
-  completeStaleTurn(reason = 'missing turn.completed'): void {
+  completeStaleTurn(
+    reason = 'missing turn.completed',
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
     if (this.transportMode !== 'stream-session') return
     const tail = this.lines.flush()
     if (tail.trim()) this.feed(tail + '\n')
     if (this.turnEndEmitted) return
     this.turnEndEmitted = true
+    if (errorOverride) {
+      this.emit(
+        this.makeEvent('agent:error', errorOverride.message, {
+          ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+          ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+        })
+      )
+      return
+    }
     this.emit(
       this.interrupted
         ? this.makeEvent('turn:end', 'Turn interrupted')

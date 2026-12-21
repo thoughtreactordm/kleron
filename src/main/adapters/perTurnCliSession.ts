@@ -16,13 +16,15 @@
 
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { spawn, type ChildProcess } from 'child_process'
-import { streamParserService } from '../services/StreamParserService'
+import { streamParserService, type StreamErrorOverride } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
 import { bindCliSessionMcp, releaseSessionMcp } from '../services/sessionMcp'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from './sessionLifecycle'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { resolveSpawnTarget } from '../platform/executable'
 import { buildAgentSpawnEnv } from '../platform/environment'
+import { recordAgentOom, wrapAgentSpawn } from '../platform/agentContainment'
+import { formatAgentOomMessage } from '../../shared/agentMemory'
 import { broadcast, queueBroadcastText } from '../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
 import { sessionSteer } from '../kleron-tools/modeSteer'
@@ -273,7 +275,12 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     })
 
     const target = resolveSpawnTarget(this.command, args)
-    const proc = spawn(target.command, target.args, {
+    const wrapped = wrapAgentSpawn(target, {
+      role: this.brand,
+      sessionKey: conversationId,
+      gated: Boolean(entry.gateHook)
+    })
+    const proc = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,
       env: { ...buildAgentSpawnEnv(), ...entry.mcpEnv, ...entry.gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
@@ -315,20 +322,60 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     proc.on('close', (code, signal) => {
       if (!entry.resumeId) this.captureResumeId(entry, [resumeLines.flush()])
       const reason = spawnError ?? signal ?? `exit code ${code}`
+      const inspectOom =
+        wrapped.scope && !entry.dead && (signal || (code ?? 0) !== 0)
+          ? wrapped.scope
+              .inspectExit({ code, signal })
+              .then((oom): StreamErrorOverride | undefined => {
+                if (!oom.oomKilled) return undefined
+                recordAgentOom({
+                  role: this.brand,
+                  conversationId,
+                  unitName: oom.unitName,
+                  memoryLimitBytes: oom.memoryLimitBytes,
+                  memoryPeakBytes: oom.memoryPeakBytes
+                })
+                this.slog('oom-kill', conversationId, {
+                  unitName: oom.unitName,
+                  memoryLimitBytes: oom.memoryLimitBytes,
+                  memoryPeakBytes: oom.memoryPeakBytes
+                })
+                return {
+                  message: formatAgentOomMessage(
+                    entry.agentLabel,
+                    oom.memoryLimitBytes,
+                    oom.memoryPeakBytes
+                  ),
+                  errorCode: 'oom-kill',
+                  oom: {
+                    memoryLimitBytes: oom.memoryLimitBytes,
+                    ...(oom.memoryPeakBytes !== undefined && {
+                      memoryPeakBytes: oom.memoryPeakBytes
+                    })
+                  }
+                }
+              })
+              .catch(() => {
+                // scope inspection failed: fall back to standard turn completion
+                return undefined
+              })
+          : null
       let after: void | Promise<void>
       try {
         after = this.afterTurn?.(entry)
       } catch (err) {
         after = Promise.reject(err)
       }
-      if (!after) return this.nextTurn(entry, reason)
+      if (!after && !inspectOom) return this.nextTurn(entry, reason)
       // `proc` still holds the closed process while this runs, so a prompt
       // sent meanwhile queues rather than spawning mid-cleanup.
-      after
-        .catch((err: unknown) => {
+      Promise.all([
+        Promise.resolve(after).catch((err: unknown) => {
           this.slog('after-turn-failed', conversationId, { error: String(err) })
-        })
-        .finally(() => this.nextTurn(entry, reason))
+        }),
+        inspectOom ?? Promise.resolve(undefined)
+      ])
+        .then(([, errorOverride]) => this.nextTurn(entry, reason, errorOverride))
         .catch((err: unknown) => {
           this.slog('next-turn-failed', conversationId, { error: String(err) })
         })
@@ -338,10 +385,10 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   /** Close out a finished turn, then spawn the next queued one. */
-  private nextTurn(entry: E, reason: string): void {
+  private nextTurn(entry: E, reason: string, errorOverride?: StreamErrorOverride): void {
     const { conversationId } = entry
     if (this.sessions.get(conversationId) !== entry) return
-    streamParserService.completeStaleTurn(entry.terminalId, reason)
+    streamParserService.completeStaleTurn(entry.terminalId, reason, errorOverride)
     entry.proc = null
     entry.idle.reset()
     if (entry.queued.length && !entry.dead) {

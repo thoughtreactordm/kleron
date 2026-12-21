@@ -28,7 +28,12 @@
         "
       />
 
-      <div v-show="anyVis('agents.planFlow.enabled', 'agents.showBackgroundTasks')">
+      <div
+        v-show="
+          anyVis('agents.planFlow.enabled', 'agents.showBackgroundTasks', 'agents.memoryLimit')
+        "
+        class="space-y-6"
+      >
         <UFormField
           v-show="vis('agents.planFlow.enabled')"
           :id="settingRowId('agents.planFlow.enabled')"
@@ -47,6 +52,17 @@
           :description="desc('agents.showBackgroundTasks')"
         >
           <USwitch v-model="showBackgroundTasks" />
+        </UFormField>
+        <UFormField
+          v-show="vis('agents.memoryLimit')"
+          :id="settingRowId('agents.memoryLimit')"
+          :label="label('agents.memoryLimit')"
+          :description="desc('agents.memoryLimit')"
+        >
+          <SettingControl
+            setting-key="agents.memoryLimit"
+            :items="AGENT_MEMORY_LIMIT_OPTIONS"
+          />
         </UFormField>
       </div>
 
@@ -397,8 +413,10 @@ import {
   type ProviderBrandDef
 } from '@renderer/utils/providerBrands'
 import SettingsDrill from './SettingsDrill.vue'
+import { AGENT_MEMORY_LIMIT_OPTIONS } from '@shared/agentMemory'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import ProviderBrandSettings from './ProviderBrandSettings.vue'
 

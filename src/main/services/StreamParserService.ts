@@ -19,12 +19,18 @@ import { ClaudeStreamParser } from './ClaudeStreamParser'
 import { CodexParser } from './CodexParserService'
 import { CursorStreamParser } from './CursorStreamParser'
 
+export interface StreamErrorOverride {
+  message: string
+  errorCode?: StreamEvent['errorCode']
+  oom?: StreamEvent['oom']
+}
+
 interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
-  finalize(exitCode?: number, diedMidTurn?: string): void
+  finalize(exitCode?: number, diedMidTurn?: string, errorOverride?: StreamErrorOverride): void
   beginTurn?(): void
-  completeStaleTurn?(reason?: string): void
+  completeStaleTurn?(reason?: string, errorOverride?: StreamErrorOverride): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
@@ -118,10 +124,15 @@ export class StreamParserService {
   }
 
   /** `diedMidTurn`: why the turn failed, when the process ended before its `result`. */
-  detach(tabId: string, exitCode?: number, diedMidTurn?: string): void {
+  detach(
+    tabId: string,
+    exitCode?: number,
+    diedMidTurn?: string,
+    errorOverride?: StreamErrorOverride
+  ): void {
     const parser = this.parsers.get(tabId)
     if (parser) {
-      parser.finalize(exitCode, diedMidTurn)
+      parser.finalize(exitCode, diedMidTurn, errorOverride)
       this.parsers.delete(tabId)
     }
   }
@@ -138,8 +149,8 @@ export class StreamParserService {
     this.parsers.get(tabId)?.beginTurn?.()
   }
 
-  completeStaleTurn(tabId: string, reason?: string): void {
-    this.parsers.get(tabId)?.completeStaleTurn?.(reason)
+  completeStaleTurn(tabId: string, reason?: string, errorOverride?: StreamErrorOverride): void {
+    this.parsers.get(tabId)?.completeStaleTurn?.(reason, errorOverride)
   }
 
   /** True if the terminal's agent has in-flight background tasks (Claude only). */

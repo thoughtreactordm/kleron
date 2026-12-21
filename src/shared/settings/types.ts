@@ -22,6 +22,7 @@ import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
+import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
@@ -608,6 +609,8 @@ export interface SettingsSchema {
   'agents.planFlow.enabled': boolean
   /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
   'agents.showBackgroundTasks': boolean
+  /** Per-agent memory cap on Linux (systemd user scope); 'auto' uses 25% of RAM, 'off' disables containment */
+  'agents.memoryLimit': AgentMemoryLimit
   /** Agents wide table: which row values get their own column when there's room (toolbar-managed, not edited here) */
   'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */

@@ -341,7 +341,15 @@ export class ClaudeStreamParser {
    *   session that died mid-turn (`diedMidTurn`) or exited non-zero with
    *   stderr emits `agent:error` instead, so the turn reads as failed.
    */
-  finalize(exitCode?: number, diedMidTurn?: string): void {
+  finalize(
+    exitCode?: number,
+    diedMidTurn?: string,
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
 
@@ -363,7 +371,15 @@ export class ClaudeStreamParser {
         ])
         this.emitCostFn(this.buildCostData())
       }
-      if (isErrorExit && hasStderr) {
+      if (errorOverride) {
+        this.emitEvents([
+          this.makeEvent('agent:error', errorOverride.message, {
+            ...costPayload,
+            ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+            ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+          })
+        ])
+      } else if (isErrorExit && hasStderr) {
         this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError(), costPayload)])
       } else if (diedMidTurn) {
         const why = hasStderr ? `${diedMidTurn} ${this.extractMeaningfulError()}` : diedMidTurn
@@ -417,10 +433,28 @@ export class ClaudeStreamParser {
    * line if it lacked its newline, then a `turn:end` if the turn never got its
    * `result`: an interrupt kills the process before it writes one.
    */
-  completeStaleTurn(): void {
+  completeStaleTurn(
+    _reason?: string,
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
     if (this.transportMode !== 'stream-session') return
     if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
     this.lineBuffer = ''
+    if (errorOverride) {
+      this.turnOpen = false
+      this.emitEvents([
+        this.makeEvent('agent:error', errorOverride.message, {
+          ...this.buildCostPayload(),
+          ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+          ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+        })
+      ])
+      return
+    }
     if (this.turnOpen) {
       this.emitEvents([
         this.makeEvent('turn:end', 'Turn finished (process exit)', this.buildCostPayload())

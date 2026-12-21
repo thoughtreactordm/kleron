@@ -18,8 +18,21 @@ import { KiroAcpSession } from './KiroAcpSession'
 const KIRO_ACP_ARGV = ['acp', '--agent-engine=v3', '--auth-method=cli']
 
 /** One `kiro-cli acp` child process and its NDJSON ACP stream. */
-function spawnKiroProcess(cwd: string, onStderrLine: (line: string) => void): AcpProcess {
-  return spawnAcpProcess({ command: 'kiro-cli', args: KIRO_ACP_ARGV, cwd, onStderrLine })
+function spawnKiroProcess(
+  cwd: string,
+  onStderrLine: (line: string) => void,
+  conversationId?: string
+): AcpProcess {
+  return spawnAcpProcess({
+    command: 'kiro-cli',
+    args: KIRO_ACP_ARGV,
+    cwd,
+    onStderrLine,
+    containment: {
+      role: 'acp-kiro',
+      ...(conversationId !== undefined && { sessionKey: conversationId })
+    }
+  })
 }
 
 function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(

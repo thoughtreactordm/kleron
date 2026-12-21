@@ -16,6 +16,7 @@
  */
 import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { wrapAgentSpawn } from '../../platform/agentContainment'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -148,15 +149,29 @@ export type KiroShellSpawn = (
  * Run one command string in the advertised shell. On POSIX the child leads its
  * own process group, so a kill reaches whatever the shell forked too.
  */
-const spawnShell: KiroShellSpawn = (command, cwd, env) =>
-  spawn(command, {
+const spawnShell: KiroShellSpawn = (command, cwd, env) => {
+  const shell = kiroShell().executable
+  if (process.platform === 'linux') {
+    const wrapped = wrapAgentSpawn({ command: shell, args: ['-c', command] }, { role: 'kiro-tool' })
+    if (wrapped.scope) {
+      return spawn(wrapped.command, wrapped.args, {
+        cwd,
+        env,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+    }
+  }
+  return spawn(command, {
     cwd,
     env,
-    shell: kiroShell().executable,
+    shell,
     detached: !isWindows(),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true
   })
+}
 
 export interface KiroClientToolsOptions {
   /** The allowed roots for this session, as `acpAllowedRoots` builds them. */

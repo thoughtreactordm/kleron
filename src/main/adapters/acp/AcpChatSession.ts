@@ -81,6 +81,8 @@ import {
   type AcpEventState
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
+import { recordAgentOom } from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import type {
   AcpPermissionMode,
@@ -1258,6 +1260,35 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     // The transport died without us asking. Make sure the child is gone too.
     void link.proc.terminate()
     const turn = entry.turn
+    const oom = exit?.oom?.oomKilled ? exit.oom : undefined
+    if (oom) {
+      recordAgentOom({
+        role: this.profile.logTag,
+        conversationId: entry.conversationId,
+        unitName: oom.unitName,
+        memoryLimitBytes: oom.memoryLimitBytes,
+        memoryPeakBytes: oom.memoryPeakBytes
+      })
+      this.log('oom-kill', entry.conversationId, {
+        unitName: oom.unitName,
+        memoryLimitBytes: oom.memoryLimitBytes,
+        memoryPeakBytes: oom.memoryPeakBytes
+      })
+      if (turn && !turn.settled) {
+        this.finishTurn(entry, turn)
+        entry.dead = true
+      }
+      this.emit(entry, {
+        type: 'agent:error',
+        message: formatAgentOomMessage(entry.agentLabel, oom.memoryLimitBytes, oom.memoryPeakBytes),
+        errorCode: 'oom-kill',
+        oom: {
+          memoryLimitBytes: oom.memoryLimitBytes,
+          ...(oom.memoryPeakBytes !== undefined && { memoryPeakBytes: oom.memoryPeakBytes })
+        }
+      })
+      return
+    }
     if (!turn || turn.settled) {
       // Idle when it died: the next send re-spawns and loads, like an idle reap.
       return

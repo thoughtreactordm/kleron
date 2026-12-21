@@ -2,6 +2,7 @@
 // Shared Settings Metadata — per-key metadata driving validation + UI generation
 // ---------------------------------------------------------------------------
 
+import { AGENT_MEMORY_LIMIT_VALUES } from '../agentMemory'
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
@@ -1992,6 +1993,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Show an agent's in-flight background tasks and sub-agents on its Agents panel run card.",
     group: 'providers',
     agentAccess: 'write-gated'
+  },
+  {
+    key: 'agents.memoryLimit',
+    label: 'Agent Memory Limit',
+    valueType: 'string',
+    default: 'auto',
+    enum: AGENT_MEMORY_LIMIT_VALUES,
+    description:
+      'Memory cap per agent CLI session on Linux (systemd scope). Auto uses 25% of RAM; Off disables containment.',
+    group: 'providers',
+    agentAccess: 'read',
+    tier: 'ungated' // safety containment on Linux; applies across all modes
   },
   {
     key: 'agents.tableColumns',

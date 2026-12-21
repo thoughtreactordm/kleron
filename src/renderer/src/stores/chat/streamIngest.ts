@@ -4,6 +4,9 @@ import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
 import type { CompactionDividerPart } from '@shared/chat'
 import { compactionLabel } from '@renderer/utils/compaction'
+import { notifyError } from '@renderer/utils/notifyError'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { formatMemoryLimit } from '@shared/agentMemory'
 import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { BackgroundTask, StreamEvent } from '@shared/streamEvents'
@@ -801,6 +804,22 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:error': {
         if (event.message) {
           appendPart(terminalId, { type: 'error', text: event.message })
+        }
+        if (event.errorCode === 'oom-kill') {
+          const who = event.agentLabel || 'Agent'
+          const cap = event.oom ? formatMemoryLimit(event.oom.memoryLimitBytes) : 'configured'
+          notifyError({
+            title: `${who} hit the memory limit`,
+            description: `Stopped at the ${cap} cap so Kleron and your other chats kept running. Raise the limit in Settings if this task needs more RAM.`,
+            reportable: false,
+            actions: [
+              {
+                label: 'Open settings',
+                icon: 'i-tabler-settings',
+                onClick: () => openSettingsAt({ section: 'providers', key: 'agents.memoryLimit' })
+              }
+            ]
+          })
         }
         const owner = ownerKeyOf(terminalId)
         if (owner) notifyChatEvent(owner, { type: 'turnError', message: event.message })

@@ -271,6 +271,13 @@ export interface StreamEvent {
   timestamp: number
   /** Human-readable one-line summary of the event. */
   message: string
+  /** Structured error classification for `agent:error` events with dedicated UI handling. */
+  errorCode?: 'oom-kill'
+  /** Present when `errorCode === 'oom-kill'`: scope cap and observed peak in bytes. */
+  oom?: {
+    memoryLimitBytes: number
+    memoryPeakBytes?: number
+  }
   /** Model name from system/init event. */
   model?: string
   /** Tool name for tool-use / tool-result events. */

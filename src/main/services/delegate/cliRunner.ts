@@ -5,6 +5,12 @@ import { spawn } from 'child_process'
 import { LineFramer } from '../../util/ndjson'
 import { resolveLoginShellPATH } from '../../platform'
 import { resolveSpawnTarget } from '../../platform/executable'
+import {
+  recordAgentOom,
+  wrapAgentSpawn,
+  type AgentScopeHandle
+} from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { DELEGATE_SHELL_ENV, governedShellSummary } from './commandPolicy'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import {
@@ -170,9 +176,15 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
+    let scope: AgentScopeHandle | null = null
     try {
       const target = resolveSpawnTarget(spec.command, spec.args)
-      proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
+      const wrapped = wrapAgentSpawn(target, {
+        role: `delegate-${spec.command}`,
+        gated: true
+      })
+      scope = wrapped.scope
+      proc = spawn(wrapped.command, wrapped.args, { env, cwd: spec.cwd })
     } catch (err) {
       // surfaced: resolved as the failed run's "Failed to launch" error
       deadline.dispose()
@@ -273,7 +285,7 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     proc.on('error', (err) => {
       done(fail(`${spec.command} failed: ${err.message}`))
     })
-    proc.on('close', (code) => {
+    proc.on('close', (code, signal) => {
       const tail = framer?.flush()
       if (tail) keep(tail)
       if (deadline.timedOut()) {
@@ -289,21 +301,48 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
         done(fail(`${spec.command} produced more than ${mb} MB of output and was stopped`))
         return
       }
-      const outcome = spec.parse(stdout, stderr, code)
-      if (!outcome.ok) {
-        done(fail(outcome.error))
+      const finishParse = (): void => {
+        const outcome = spec.parse(stdout, stderr, code)
+        if (!outcome.ok) {
+          done(fail(outcome.error))
+          return
+        }
+        done({
+          success: true,
+          text: outcome.text,
+          model: spec.model,
+          inputTokens: outcome.inputTokens,
+          outputTokens: outcome.outputTokens,
+          ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
+          ...(outcome.costUnknown && { costUnknown: true }),
+          durationMs: Date.now() - startedAt
+        })
+      }
+      if (scope && (signal || (code ?? 0) !== 0)) {
+        void scope
+          .inspectExit({ code, signal })
+          .then((oom) => {
+            if (oom.oomKilled) {
+              recordAgentOom({
+                role: `delegate-${spec.command}`,
+                unitName: oom.unitName,
+                memoryLimitBytes: oom.memoryLimitBytes,
+                memoryPeakBytes: oom.memoryPeakBytes
+              })
+              done(
+                fail(formatAgentOomMessage(spec.command, oom.memoryLimitBytes, oom.memoryPeakBytes))
+              )
+              return
+            }
+            finishParse()
+          })
+          .catch(() => {
+            // scope inspection failed: fall back to normal CLI output parsing
+            finishParse()
+          })
         return
       }
-      done({
-        success: true,
-        text: outcome.text,
-        model: spec.model,
-        inputTokens: outcome.inputTokens,
-        outputTokens: outcome.outputTokens,
-        ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
-        ...(outcome.costUnknown && { costUnknown: true }),
-        durationMs: Date.now() - startedAt
-      })
+      finishParse()
     })
 
     // A CLI that exits before draining stdin raises EPIPE here; `close` still
