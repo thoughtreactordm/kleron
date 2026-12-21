@@ -41,7 +41,8 @@
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && node scripts/stage-native-prebuilds.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
     "build:linux": "npm run build && node scripts/fetch-piper.cjs --platform linux --arch x64 && node scripts/fetch-whisper.cjs --platform linux --arch x64 && node scripts/stage-native-prebuilds.cjs --platform linux --arch x64 && electron-builder --linux && npm run smoke:lsp",
     "postinstall": "node node_modules/electron/install.js && node node_modules/@electron/rebuild/lib/cli.js --only better-sqlite3",
-    "palettes": "node scripts/make-palettes.mjs"
+    "palettes": "node scripts/make-palettes.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.9.0",

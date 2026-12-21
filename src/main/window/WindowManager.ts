@@ -418,8 +418,8 @@ function menuBarIcon(): NativeImage {
 
 /**
  * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's
- * Linux StatusNotifier export hard-crashes the main process (SIGILL) on the
- * 3757px source; trays draw at 16–32px, so 64px leaves HiDPI headroom.
+ * Linux StatusNotifier export can crash on oversized images; trays draw at
+ * 16–32px, so 64px leaves HiDPI headroom.
  */
 function trayIcon(): NativeImage {
   return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })

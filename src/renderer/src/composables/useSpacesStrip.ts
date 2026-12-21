@@ -151,10 +151,16 @@ export function svgMask(icon: string | undefined): string | null {
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
     const svg = doc.documentElement
     if (svg.nodeName === 'svg') {
-      const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
-      const plate = firstShape(svg)
-      const shapes = svg.querySelectorAll(SHAPES).length
-      if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      const explicitPlates = svg.querySelectorAll('[data-icon-plate]')
+      if (explicitPlates.length > 0) {
+        for (const el of explicitPlates) el.remove()
+        for (const el of svg.querySelectorAll('[filter]')) el.removeAttribute('filter')
+      } else {
+        const [, , vbW, vbH] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number)
+        const plate = firstShape(svg)
+        const shapes = svg.querySelectorAll(SHAPES).length
+        if (plate && shapes > 1 && isPlate(plate, vbW, vbH)) plate.remove()
+      }
       mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}")`
     }
   } catch {
