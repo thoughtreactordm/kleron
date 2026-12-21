@@ -482,14 +482,7 @@ export interface HandoffData {
  * with its own richer bubble under this id rather than inserting a second one.
  */
 export function replyIdForTurn(turnStart: Pick<StreamEvent, 'agentId' | 'timestamp'>): string {
-  return `${REPLY_ID_PREFIX}${turnStart.agentId}-${turnStart.timestamp}`
-}
-
-const REPLY_ID_PREFIX = 'reply-'
-
-/** Whether a message id is a turn reply's, i.e. already adopted from its turn. */
-export function isTurnReplyId(id: string): boolean {
-  return id.startsWith(REPLY_ID_PREFIX)
+  return `reply-${turnStart.agentId}-${turnStart.timestamp}`
 }
 
 /**

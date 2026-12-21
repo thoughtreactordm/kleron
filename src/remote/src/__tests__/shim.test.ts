@@ -143,6 +143,75 @@ describe('invoke', () => {
 
 // ── send ───────────────────────────────────────────────────────────────────
 
+describe('the rows the desktop owns', () => {
+  const addMessage = (role: string): [string, unknown] => [
+    'chat:addMessage',
+    {
+      conversationId: 'c1',
+      input: {
+        id: 'reply-stream:c1-42',
+        role,
+        content: 'an answer',
+        parts: [],
+        onConflict: 'replace'
+      }
+    }
+  ]
+
+  it('answers an agent row locally, because main wrote it and the gateway refuses it', async () => {
+    // `argGuards['chat:addMessage']` takes `role: 'user'` and nothing else, and
+    // since R1-10 main writes the streamed reply itself. The phone runs the
+    // desk's own store, so it asks anyway at every turn end; letting that
+    // refusal through was a "Failed to save chat" toast per reply.
+    const ipc = makeIpc()
+    const [channel, payload] = addMessage('agent')
+
+    await expect(ipc.invoke(channel, payload)).resolves.toMatchObject({
+      id: 'reply-stream:c1-42',
+      conversationId: 'c1',
+      role: 'agent',
+      content: 'an answer'
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('answers a system row the same way — a compaction divider is the desk\u2019s', async () => {
+    const ipc = makeIpc()
+    const [channel, payload] = addMessage('system')
+
+    await expect(ipc.invoke(channel, payload)).resolves.toBeTruthy()
+    expect(sent).toEqual([])
+  })
+
+  it("sends the person's own message, which is the one row a device may write", async () => {
+    const ipc = makeIpc()
+    const [channel, payload] = addMessage('user')
+
+    await ipc.invoke(channel, payload)
+
+    expect(sent).toHaveLength(1)
+    expect(JSON.parse(String(sent[0].init.body)).channel).toBe('chat:addMessage')
+  })
+
+  it('answers a late part update locally — `chat:updateMessage` is not allowed at all', async () => {
+    const ipc = makeIpc()
+
+    await expect(
+      ipc.invoke('chat:updateMessage', { conversationId: 'c1', id: 'm1', content: 'late' })
+    ).resolves.toBe(true)
+    expect(sent).toEqual([])
+  })
+
+  it('never answers locally with null, which the store reads as a dropped write', async () => {
+    const ipc = makeIpc()
+    const [channel, payload] = addMessage('agent')
+
+    // `runConvWrite` turns a null into "that space is gone" and marks the
+    // thread read-only, which would be worse than the toast this replaced.
+    await expect(ipc.invoke(channel, payload)).resolves.not.toBeNull()
+  })
+})
+
 describe('send', () => {
   it('posts without returning anything, as Electron does', async () => {
     const ipc = makeIpc()

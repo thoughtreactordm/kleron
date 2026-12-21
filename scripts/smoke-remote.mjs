@@ -42,6 +42,8 @@ const starts = []
 /** Every prompt the client handed the agent, history injection included. */
 const sent = []
 let pushFrame = null
+/** Roles a device tried to write that `argGuards` refuses. Must stay empty. */
+const forbiddenWrites = []
 
 /** The scope the stub pairs at. `SMOKE_SCOPE=read` checks the read-only shell. */
 const SCOPE = process.env.SMOKE_SCOPE === 'read' ? 'read' : 'control'
@@ -383,6 +385,21 @@ const gateway = createServer(async (req, res) => {
     calls.push(`${body.kind}:${body.channel}`)
     spacesNamed.add(req.headers['x-kleron-space'] ?? null)
     if (body.channel === 'claudeStream:start') starts.push(body.args[0] ?? {})
+    // `argGuards['chat:addMessage']` allows `role: 'user'` and nothing else from
+    // a device, so the stub refuses the rest the way the gateway does. Without
+    // this the stub accepted a write the real desktop would 403, and the smoke
+    // asserted the forbidden call instead of catching it (review round 24).
+    if (body.channel === 'chat:addMessage' && body.args?.[0]?.input?.role !== 'user') {
+      forbiddenWrites.push(body.args?.[0]?.input?.role ?? 'unknown')
+      res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
+      return res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'input.role must be one of: user',
+          code: 'forbidden'
+        })
+      )
+    }
     if (REFUSED.has(body.channel)) {
       res.writeHead(403, { 'Content-Type': 'application/json', ...cors })
       return res.end(
@@ -587,11 +604,12 @@ try {
     )
   }
 
-  // R1-10: a streamed reply is one row, written by main and by whichever
-  // renderer is watching, under the id the turn itself names. Only the phone's
-  // half is visible from here — that the bubble takes `reply-<terminal>-<ts>`
-  // and that its write says `replace`, over a real `/rpc` round trip. What main
-  // writes is pinned in `turnReplyWriter.test.ts`; no stub can stand in for it.
+  // R1-10: main writes a streamed turn's reply row, and the phone is not
+  // allowed to — `argGuards['chat:addMessage']` takes `role: 'user'` and
+  // nothing else from a device. So what the phone must do with a turn is
+  // *render* it, live, and send no row for it. This is also the check that
+  // says `initStdoutParser` is running at all: without it nothing below
+  // appears, because no `parser:event` reaches the store.
   {
     const before = MESSAGES.length
     const turn = (type, extra = {}) => ({
@@ -607,21 +625,24 @@ try {
       args: [
         [
           turn('turn:start', { agentLabel: 'Sonnet 4.6', model: 'claude-sonnet-4-6' }),
-          turn('agent:reasoning', { content: 'A reply from the desk.' }),
+          turn('agent:reasoning', { content: 'A reply streamed from the desk.' }),
           turn('turn:end')
         ]
       ]
     })
-    await page.waitForFunction(() => true)
-    for (let i = 0; i < 40 && MESSAGES.length === before; i++) await page.waitForTimeout(100)
-    const reply = MESSAGES.at(-1)
+    await page.waitForSelector('text=A reply streamed from the desk.', { timeout: 20_000 })
+    check('a streamed turn renders live on the phone', true)
+    // Long enough for the whole completion chain to have run and failed, had it
+    // gone to the wire: the toast is what the person would have seen per reply.
+    await page.waitForTimeout(1000)
     check(
-      "the phone writes a streamed reply as the turn's own row",
-      MESSAGES.length > before &&
-        reply?.role === 'agent' &&
-        reply?.id === 'reply-stream:c1-4242' &&
-        reply?.onConflict === 'replace',
-      JSON.stringify({ id: reply?.id, role: reply?.role, onConflict: reply?.onConflict })
+      'the phone sent no transcript row the desktop would refuse',
+      forbiddenWrites.length === 0 && MESSAGES.length === before,
+      `refused ${JSON.stringify(forbiddenWrites)}, ${MESSAGES.length - before} row(s) stored`
+    )
+    check(
+      'no "Failed to save chat" toast for a reply the desktop persisted',
+      (await page.getByText('Failed to save chat').count()) === 0
     )
   }
 

@@ -85,6 +85,23 @@ describe('a streamed reply is one row, written by main and by the desk', () => {
     ])
   })
 
+  it('a second turn on a live bubble renames it, as the journal renames its entry', async () => {
+    const convId = 'conv-restart'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude')
+
+    // Claude drops a stopped turn's closer when a newer message is sent before
+    // it ends, so a second `turn:start` can land on a bubble that never closed.
+    // `TurnJournal.record` starts a fresh entry on it; the bubble follows, or
+    // main would name the row from the second turn and this from the first.
+    h.emitParserEvent(streamEvent('turn:start', term, { timestamp: 10 }))
+    h.emitParserEvent(streamEvent('turn:start', term, { timestamp: 20 }))
+
+    expect(bubble(chat).id).toBe(`reply-${term}-20`)
+    expect(chat.messages.filter((m) => m.role === 'agent')).toHaveLength(1)
+  })
+
   it("the desk's write replaces main's row instead of inserting beside it", async () => {
     const convId = 'conv-replace'
     const term = streamTerminal(convId)

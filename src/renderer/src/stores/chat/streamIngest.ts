@@ -11,7 +11,6 @@ import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
 import {
   backgroundReplyId,
-  isTurnReplyId,
   replyIdForTurn,
   type BackgroundTask,
   type StreamEvent
@@ -604,13 +603,17 @@ export function createStreamIngest(c: StreamIngestContext) {
    * `turn:start` — and nothing has persisted it yet, so renaming it here is
    * safe; `commandBubbles` is the one place keyed by the old id.
    *
-   * Only the first `turn:start` of a reply adopts: a permission prompt ends the
-   * turn (`turn:waiting`) and the CLI opens a fresh one when the answer lands,
-   * while the bubble — and main's half-built reply — carry on as one.
+   * Every `turn:start` adopts, because `TurnJournal.record` starts a fresh
+   * entry on every one: a brand that opened a second turn without closing the
+   * first (Claude drops a stopped turn's closer when a newer message is sent
+   * before it ends) would otherwise leave main naming the row from the second
+   * and this bubble from the first, which is two rows for one reply. A
+   * permission prompt is not that case — `turn:waiting` closes the bubble as
+   * well as the turn, and the decision opens a fresh one below the echo.
    */
   function adoptReplyId(terminalId: string, replyId: string): void {
     const found = findStreamingMessage(terminalId)
-    if (!found || found.msg.id === replyId || isTurnReplyId(found.msg.id)) return
+    if (!found || found.msg.id === replyId) return
     if (commandBubbles.delete(found.msg.id)) commandBubbles.add(replyId)
     found.msg.id = replyId
   }

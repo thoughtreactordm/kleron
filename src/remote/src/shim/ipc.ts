@@ -19,6 +19,36 @@ import { RemoteEventStream, RemoteUnpaired } from './events'
 import type { RemoteSessionInfo } from '@shared/remote/types'
 import type { RemoteConnectionStatus } from './types'
 
+/**
+ * A transcript row the desktop owns, answered here instead of sent.
+ *
+ * Since R1-10 main writes a streamed turn's reply itself, from the turn journal
+ * it already keeps, and `chat:addMessage` refuses `role !== 'user'` from a
+ * device on purpose: an `agent` or `system` row from a phone is a forged
+ * transcript entry, and a transcript is replayed into a later turn's context.
+ * The phone runs the desk's own chat store, though, so it asks anyway at the
+ * end of every turn — and letting that refusal through would be a "Failed to
+ * save chat" toast per reply, about a row that *was* written, by main.
+ *
+ * So the ask is answered locally with the row the renderer handed over. Nothing
+ * is dropped: the desktop's copy is the one that persists, and it is the one
+ * the phone reads back on its next hydrate.
+ */
+function deskOwnedRow(args: unknown[]): unknown | undefined {
+  const payload = args[0] as { conversationId?: unknown; input?: Record<string, unknown> } | null
+  const input = payload?.input
+  if (!input || input.role === 'user') return undefined
+  return {
+    ...input,
+    conversationId: payload?.conversationId,
+    displayContent: input.displayContent ?? null,
+    terminalId: input.terminalId ?? null,
+    agentLabel: input.agentLabel ?? null,
+    agentIcon: input.agentIcon ?? null,
+    parts: input.parts ?? []
+  }
+}
+
 export interface RemoteIpcConfig {
   baseUrl: string
   token: string
@@ -174,6 +204,18 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       if (channel === 'claudeStream:setPermissionMode' && args[1] === 'default') {
         return Promise.resolve(undefined)
       }
+      // The streamed reply, a compaction divider, a permission echo: rows main
+      // writes and the gateway refuses from here (see `deskOwnedRow`). The
+      // person's own message is `role: 'user'` and still goes to the wire.
+      if (channel === 'chat:addMessage') {
+        const own = deskOwnedRow(args)
+        if (own) return Promise.resolve(own)
+      }
+      // A late part update — a background tool result landing after turn end —
+      // targets a row main wrote and whose text main already holds.
+      // `chat:updateMessage` is not on the allowlist at all, so this would be a
+      // refusal per late result; `true` is what the handler answers with.
+      if (channel === 'chat:updateMessage') return Promise.resolve(true)
       return rpc('invoke', channel, args)
     },
 
