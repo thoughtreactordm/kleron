@@ -31,7 +31,7 @@ const args = new Map(
 const buildDir = join(repo, 'node_modules', '.cache', 'kleron-diag', 'build')
 
 function build() {
-  console.log('[diagnostics-e2e] building into node_modules/.cache/kleron-diag â€¦')
+  console.log('[diagnostics-e2e] building into node_modules/.cache/kleron-diag ...')
   try {
     execFileSync(
       process.execPath,
@@ -186,7 +186,7 @@ function cleanupDir(root) {
 const results = []
 function check(name, ok, detail = '') {
   results.push({ name, ok })
-  console.log(`${ok ? 'âœ“' : 'âœ–'} ${name}${detail ? ` â€” ${detail}` : ''}`)
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` - ${detail}` : ''}`)
 }
 
 async function scenarioMainProfile(_electron) {

@@ -21,6 +21,18 @@ afterEach(() => {
 })
 
 describe('C1 serializeError enrichment', () => {
+  it('omits the source text V8 quotes in JSON.parse errors', () => {
+    let err: unknown
+    try {
+      JSON.parse('{"apiKey":sk-secret-value}')
+    } catch (e) {
+      err = e
+    }
+    const out = serializeError(err)
+    expect(JSON.stringify(out)).not.toContain('sk-secret-value')
+    expect(out.message).toContain('<source omitted> is not valid JSON')
+  })
+
   it('copies errno fields when present', () => {
     const err = Object.assign(new Error('nope'), {
       code: 'ENOENT',
@@ -74,9 +86,10 @@ describe('C7 sink safety valve', () => {
     const log = new DiagnosticsLog({ filePath: path.join(dir, 'd.jsonl'), enabled: false })
     for (let i = 0; i < 520; i++) log.record({ src: 'main', level: 'info', tag: 't', msg: `m${i}` })
     expect(log.sinkDropped).toBeGreaterThan(0)
-    const before = log.dump().entries.length
+    const dropped = log.sinkDropped
     log.record({ src: 'main', level: 'warn', tag: 't', msg: 'kept' })
-    expect(log.dump().entries.length).toBe(before + 1)
+    expect(log.dump().entries.at(-1)).toMatchObject({ level: 'warn', msg: 'kept' })
+    expect(log.sinkDropped).toBe(dropped)
     expect(log.dump().sinkDropped).toBe(log.sinkDropped)
   })
 })

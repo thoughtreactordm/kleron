@@ -546,7 +546,7 @@ export class PreviewViewHost {
               sessionId: record.session.id,
               errorCode,
               errorDescription,
-              url: validatedURL,
+              origin: safeOrigin(validatedURL),
               isMainFrame
             }
           })

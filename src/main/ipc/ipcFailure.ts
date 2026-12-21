@@ -27,12 +27,12 @@ export function recordIpcRefusal(
   recordDiagnostic({
     level,
     tag: `${family}:refused`,
-    msg: `${channel}: ${message}`,
+    msg: `${channel} refused`,
     data: {
       channel,
       ...(data ?? {}),
       ...(repeats ? { repeats } : {}),
-      ...(err instanceof Error ? { error: serializeError(err) } : {})
+      ...(err instanceof Error ? { error: serializeError(err) } : { reason: message })
     }
   })
 }
