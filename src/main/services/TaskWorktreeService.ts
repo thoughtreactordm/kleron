@@ -35,6 +35,11 @@ function storeFor(projectPath: string): BindingStore {
   return new SqliteBindingStore(getChatDatabase(projectPath))
 }
 
+/**
+ * Broadcast the current binding list (+ optional toast) to all windows. Only for the open PM
+ * root: the payload carries no path, so a bound session writing another project's bindings would
+ * replace the window's list with that one's.
+ */
 function emitChanged(projectPath: string, notice?: TaskBindingsChangedPayload['notice']): void {
   if (projectPath !== getCurrentProjectPath()) return
   const payload: TaskBindingsChangedPayload = {
@@ -109,6 +114,8 @@ export function assignTaskToConversation(
     return { ok: false, reason: 'held-by-other', heldBy: existing!.conversationId! }
   }
 
+  // Never downgrade an existing worktree binding for the *same* chat to a chat-only one: the card
+  // is already (more strongly) checked out. Idempotent.
   if (existing && !heldByOther && !isChatOnlyBinding(existing)) {
     return { ok: true, binding: existing }
   }
@@ -242,6 +249,11 @@ export function handleWorktreeDiscarded(
   }
 }
 
+/**
+ * All git work finishes before the store is built: a project switch mid-prune closes this
+ * project's chat.db, so an earlier store would hold a closed handle and a later one would reopen
+ * it.
+ */
 async function readGit<T>(repo: string, read: Promise<T[]>): Promise<T[] | null> {
   try {
     return await read
@@ -260,6 +272,8 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     )
     const familiar = await readGit(projectPath, familiarBranchIds(projectPath))
 
+    // A repo git refuses to read (reported once through repo health): prune nothing rather than drop
+    // the bindings of worktrees it can't see.
     if (listings.includes(null) || familiar === null) return
     const live = listings.flatMap((l) => l ?? [])
     if (!workspaceForPmRoot(projectPath)) return

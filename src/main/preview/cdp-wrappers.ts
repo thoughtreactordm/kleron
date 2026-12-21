@@ -1,4 +1,4 @@
-// Phase X — Preview Mode — CDP Wrappers (WS-C)
+// Typed wrappers over the Chrome DevTools Protocol. Any other CDP call must go through `raw()`.
 import { createDropRecorder } from '../diagnostics/record'
 import type { PreviewSession } from '@shared/preview/preview'
 import type {
@@ -91,6 +91,10 @@ interface RuntimeEvaluateResult {
   exceptionDetails?: RuntimeExceptionDetails
 }
 
+/**
+ * Electron puts the CDP `code` and `message` on the error itself or on a nested `data` field,
+ * depending on its version, so both are probed.
+ */
 interface MaybeCdpError {
   code?: number
   message?: string
@@ -109,6 +113,10 @@ function isPreviewTaggedError(e: unknown): e is PreviewTaggedError {
   )
 }
 
+/**
+ * An already tagged value is returned as is, so an outer catch that defaults to `'internal'`
+ * never clobbers the original classification.
+ */
 export function toPreviewError(
   e: unknown,
   fallbackCode: PreviewErrorCode = 'internal'
@@ -189,6 +197,10 @@ function attributesToMap(node: DomNode): Record<string, string> {
   return out
 }
 
+/**
+ * Cosmetic only, not a selector. Ancestors are not walked: that would double the CDP round-trips
+ * for no gain in accuracy.
+ */
 function buildDomPath(node: DomNode): string {
   const tag = (node.localName || node.nodeName || 'node').toLowerCase()
   const attrs = attributesToMap(node)
@@ -250,6 +262,8 @@ export async function inspect(
     const domPath = buildDomPath(node)
     const source = parseSourceBinding(attrs['data-kleron-source'])
 
+    // CDP rejects with "could not compute box model" for display:none or detached nodes. Fall back
+    // to a zero rect so the UI can still show the selection's styles.
     let boundingBox: Rect = { x: 0, y: 0, width: 0, height: 0 }
     try {
       const box = await send<DomGetBoxModelResult>(session, 'DOM.getBoxModel', {
@@ -260,6 +274,8 @@ export async function inspect(
       previewDrop('cdp-wrappers.ts:quadToRect', err)
     }
 
+    // The CSS domain must be enabled (after DOM) first. A cold session returns an empty map instead
+    // of failing; the user can pick again. This call needs the DOM nodeId, not the backend one.
     let computedStyles: Record<string, string> = {}
     try {
       const cs = await send<CssGetComputedStyleForNodeResult>(
@@ -344,6 +360,8 @@ export async function screenshot(
       })
       const rect = quadToRect(box.model.content)
 
+      // CDP rejects clips with zero width or height — fall through to a full-viewport capture rather
+      // than erroring out in that corner case.
       if (rect.width > 0 && rect.height > 0) {
         clip = { ...rect, scale: 1 }
       }
@@ -386,6 +404,10 @@ export async function evaluate<T = unknown>(
   }
 }
 
+/**
+ * Uses an injected stylesheet, not `Overlay.highlightNode`, whose box-model overlay obscures the
+ * page and breaks interaction.
+ */
 export async function highlight(session: CdpSession, backendNodeId: number | null): Promise<void> {
   assertLive(session)
   try {
@@ -465,6 +487,10 @@ export async function dispatchMouseEvent(
   }
 }
 
+/**
+ * A `keyDown` carrying `text` commits the character and fires keydown/keypress/input, so
+ * controlled inputs (React, Vue) update their state. Setting `element.value` would not.
+ */
 export async function dispatchKeyEvent(
   session: CdpSession,
   opts: DispatchKeyEventOpts
@@ -477,6 +503,10 @@ export async function dispatchKeyEvent(
   }
 }
 
+/**
+ * One round-trip and still fires `input`, but emits no keydown/keyup, so anything listening for
+ * those won't see it.
+ */
 export async function insertText(session: CdpSession, text: string): Promise<void> {
   assertLive(session)
   try {

@@ -68,6 +68,8 @@ export function createTurns(c: TurnsContext) {
     if (convKey !== DRAFT_KEY) {
       const agentId = state.chatSession.agentId
 
+      // Use the brand that started this stream, not the composer's current one, which can change
+      // mid-stream and would put the session id in the wrong slot. 'claude' covers legacy rows.
       const brand = state.chatSession.brand ?? 'claude'
       const prev = state.chatSession.sessionIds ?? {}
       const ids: Record<string, string> = { ...prev, [brand]: sessionId }
@@ -84,6 +86,8 @@ export function createTurns(c: TurnsContext) {
   function clearChat(convId?: string | null): void {
     const id = convId !== undefined ? convId : _currentConvId.value
     if (id) {
+      // Clear ends the CLI processes too; otherwise they keep running for hours. The session id is
+      // already in SQLite, so the thread can still be resumed.
       const state = convStates.get(id)
       endSession(id)
       if (state?.activeTerminalId) {
@@ -94,11 +98,18 @@ export function createTurns(c: TurnsContext) {
         if (key === id) terminalOwner.delete(term)
       }
 
+      // Drop the usage snapshot too, or its stale `sessionStartedAt` keeps the HUD "session lifetime"
+      // timer counting from this now-dead session.
       useUsageStore().clearForConversation(id)
 
+      // Reset the live state in place (rather than delete) so a bound panel that renders this
+      // conversation immediately shows an empty transcript instead of falling through to the shared
+      // draft state.
       resetViewState(id)
     }
 
+    // Only the focused draft panel returns to a blank draft; clearing a bound background
+    // conversation must not steal global focus from another panel.
     if (id === _currentConvId.value) {
       resetViewState(null)
       _currentConvId.value = null
@@ -130,6 +141,8 @@ export function createTurns(c: TurnsContext) {
     const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
 
+    // The marker goes with its turn: "stopped" sits right after the reply, "cancelled" right after
+    // the prompt. Left behind, it would badge an earlier message or show as a stray row.
     const markerAt = (i: number, kind: StopMarkKind): number =>
       i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
     const stoppedIdx = markerAt(agentIdx + 1, 'stopped')
@@ -140,6 +153,9 @@ export function createTurns(c: TurnsContext) {
     }
 
     if (convId !== null) {
+      // A row's own write may still be in flight (the prompt's send-time persist, the reply's
+      // completion chain, a marker queued behind either). The delete waits for it, or the row would
+      // land afterwards and survive.
       const deleteAfterWrite = (id: string, what: string): void => {
         const pending = inflightPersist.get(id)
         const remove = (): Promise<void | null> =>
@@ -192,10 +208,16 @@ export function createTurns(c: TurnsContext) {
     const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
     if (!stopTerminal) return ''
 
+    // All of this belongs to the conversation that owns the stopped terminal, not always the
+    // caller's `state`.
+    // Drain buffered parts before the soft stop below discards them: a part that arrived with the
+    // Stop still counts as output.
     applyBufferedParts(stopTerminal)
     const found = findStreamingMessage(stopTerminal)
     const owner = found?.state ?? state
 
+    // Capture the prompt before any completeAgentMessage call, which clears lastSubmittedPrompt for
+    // the focused conversation.
     const prompt = owner.lastSubmittedPrompt
 
     let mark: { kind: StopMarkKind; at: number; after: string; convKey: string } | null = null
@@ -241,6 +263,8 @@ export function createTurns(c: TurnsContext) {
       notifyScroll()
 
       if (mark.convKey !== DRAFT_KEY) {
+        // The marker takes the sortOrder right after its message, and its write waits for that message's
+        // own persist. The wait is tracked under the marker's id, so a Retry that deletes it waits too.
         const convKey = mark.convKey
         const marked = inflightPersist.get(mark.after)
         const write = trackPersist(

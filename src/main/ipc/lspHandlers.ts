@@ -67,6 +67,9 @@ function watchLspJson(filePath: string): fs.FSWatcher | null {
     const base = path.basename(filePath)
     if (!fs.existsSync(dir)) return null
 
+    // Windows also reports a read as a change when it updates a stale last-access time. Loading
+    // lsp.json on a space switch does that, and would rebuild the registry a second time. Only a
+    // write moves the stamp.
     let stamp = writeStamp(filePath)
     return fs.watch(dir, (_eventType, filename) => {
       if (filename !== base) return
@@ -110,6 +113,8 @@ export function syncUserServerProjectRoot(projectRoot: string | null): void {
 }
 
 export function registerLspHandlers(getWindow: () => BrowserWindow | null): void {
+  // `shutdownAll()` on quit emits a final status per session after the window is gone, and
+  // touching `.webContents` on a destroyed BrowserWindow throws.
   const push = (channel: string, payload: unknown): void => {
     const window = getWindow()
     if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return

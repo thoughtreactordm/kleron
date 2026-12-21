@@ -1,4 +1,5 @@
-// familiar/squad/squadPings.ts — the squad's off-desk pings (spec-familiar-squad
+// The squad's off-desk pings. New asks buffer for 4 s, so a burst sends one summary push instead
+// of one per ask.
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../../diagnostics/record'
 import {
@@ -50,6 +51,7 @@ interface PendingBuffer {
 }
 
 export class SquadPings {
+  /** Asks raised before the squad started wait in Needs you: they don't ping. */
   private readonly since: number
   private readonly pinged = new Set<string>()
   private readonly buffers = new Map<string, PendingBuffer>()
@@ -106,6 +108,7 @@ export class SquadPings {
       title: `${name}: ${what}${where}`,
       body: event === 'brief' ? undefined : job.title,
 
+      // N7: the push names the Familiar and the space, never the job's title.
       push: { title: `${name}${where}`, message: `${what}.`, tags: ['white_check_mark'] },
       target: { kind: 'familiar', familiar: job.familiar, open: 'thread' }
     })
@@ -138,6 +141,7 @@ export class SquadPings {
     clearTimeout(buf.timer)
     if (this.disposed) return
 
+    // Drop asks that were already resolved before the coalescing window elapsed.
     const openIds = new Set(this.deps.store.listAsks(['open']).map((r) => r.id))
     const active = buf.recs.filter((r) => openIds.has(r.id))
     if (!active.length) return
@@ -182,6 +186,7 @@ export class SquadPings {
       title: `${name}: ${count} items need you${where}`,
       body: `${count} items waiting in Needs you.`,
 
+      // N7: names only the Familiar, space, and count — never job or target titles.
       push: {
         title: `${name}${where}`,
         message: `${name}${where}: ${count} items waiting in Needs you.`,

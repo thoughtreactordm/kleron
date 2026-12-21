@@ -1,4 +1,5 @@
-// =============================================================================
+// LanguageServerManager: routes documents and requests to one supervised session per server
+// config and workspace root.
 import { EventEmitter } from 'events'
 import type {
   LspDiagnosticsPayload,
@@ -37,10 +38,19 @@ import { LanguageServerSession } from './LanguageServerSession'
 import { serializeError } from '../../shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 
+/**
+ * Long enough that a hop to another space and back doesn't restart tsserver, short enough that a
+ * space left behind stops costing its servers (836 MB for the TS and Vue pair on this repo).
+ */
 const HIDDEN_GRACE_MS = 2 * 60_000
 
 const TSSERVER_REQUEST_COMMAND = 'typescript.tsserverRequest'
 
+/**
+ * Forwarding budget. Longer than an editor request because the first one in a cold repository
+ * waits on tsserver loading the whole project, and answering late still beats answering `null` —
+ * which Volar would remember.
+ */
 const TSSERVER_FORWARD_TIMEOUT_MS = 30_000
 
 function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -49,6 +59,11 @@ function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
+/**
+ * What a config tells a server started at `root`, as one comparable string. The per-root fields
+ * are resolved first, because builtins build them as closures that are fresh objects on every
+ * recompose.
+ */
 function configFingerprint(config: LanguageServerConfig, root: string): string {
   return JSON.stringify({
     ...config,
@@ -62,6 +77,11 @@ interface OpenDocument {
 
   spaceIds: Set<string>
 
+  /**
+   * The root-marker fallback, fixed at first open. Root resolution otherwise falls back to the
+   * visible space's project, and a hidden space's files would resolve against another project when
+   * a rebuild or a show replays them.
+   */
   projectRoot: string | null
 }
 
@@ -89,8 +109,17 @@ export class LanguageServerManager extends EventEmitter {
   private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly hiddenGraceMs: number
 
+  /**
+   * Where a URI's sessions were found when it was opened. `didClose` carries a path so this is
+   * only a fast path, but a file deleted from disk between open and close would otherwise
+   * re-resolve to a different root and leak the entry.
+   */
   private readonly sessionsByUri = new Map<string, string[]>()
 
+  /**
+   * States with no session behind them (an unserved language, a missing binary). Held so a
+   * reloaded renderer is seeded with them, and keyed so a keystroke doesn't re-announce them.
+   */
   private readonly announced = new Map<string, LspServerStatus>()
 
   constructor(options: LanguageServerManagerOptions = {}) {
@@ -101,6 +130,11 @@ export class LanguageServerManager extends EventEmitter {
     this.hiddenGraceMs = options.hiddenGraceMs ?? HIDDEN_GRACE_MS
   }
 
+  /**
+   * Built on first use: the default registry stats the filesystem for servers, and this module is
+   * imported long before a window exists. The disabled filter applies per read, so a change takes
+   * effect at once.
+   */
   private get registry(): readonly LanguageServerConfig[] {
     return filterDisabledServers(this.baseRegistry, [...this.disabledServerIds])
   }
@@ -130,11 +164,19 @@ export class LanguageServerManager extends EventEmitter {
     }
     this.pruneSessionsByUri()
 
+    // A gap announced under the old set (a `none <lang>` for a language whose only server was off)
+    // must not outlive it — clear and let the replay below re-announce whatever still holds.
     this.announced.clear()
 
     this.reattach(this.liveDocuments(), 'reattach')
   }
 
+  /**
+   * A recompose that changes nothing for a session leaves it running, which lets a hop between
+   * spaces keep tsserver.
+   * `rescan` probes `PATH` again: a few hundred ms of synchronous `stat` calls on Windows, so the
+   * space switch leaves it off.
+   */
   rebuildRegistry(options: { rescan?: boolean } = {}): void {
     if (!this.injectedRegistry) rebuildLanguageServers(options)
 
@@ -223,6 +265,7 @@ export class LanguageServerManager extends EventEmitter {
           const session = this.sessions.get(key)
           if (!session) continue
 
+          // Deleted before dispose, so its final `stopped` doesn't go looking.
           this.sessions.delete(key)
           session.dispose()
           entry = { serverId: session.config.id, root: session.root, uris: [] }
@@ -258,6 +301,10 @@ export class LanguageServerManager extends EventEmitter {
     }
   }
 
+  /**
+   * Replay documents through the current registry. `ensureReady` is what spawns a freshly created
+   * session. Without it the config would sit inert and the reattached server never start.
+   */
   private reattach(documents: readonly OpenDocument[], action: string): void {
     for (const { document, projectRoot } of documents) {
       const sessions = this.acquireSessions(document.filePath, document.languageId, projectRoot)
@@ -330,6 +377,8 @@ export class LanguageServerManager extends EventEmitter {
 
     const document = notification.document
 
+    // Kept whether or not a server serves it now: a disabled server re-enabled later replays
+    // `didOpen` from here (`setDisabledServerIds`).
     const { projectRoot } = this.track(document)
     const sessions = this.acquireSessions(document.filePath, document.languageId, projectRoot)
     if (sessions.length === 0) return
@@ -337,16 +386,23 @@ export class LanguageServerManager extends EventEmitter {
     this.rememberSessions(document.uri, sessions)
 
     for (const session of sessions) {
+      // Recorded now, before the server is necessarily up: a `didOpen` that races the spawn is
+      // replayed by the post-initialize resync rather than lost.
       if (notification.kind === 'didSave') session.saveDocument(document)
       else session.syncDocument(document)
 
       void session.ensureReady().then(
         () => {
+          // The resync replays `didOpen` but not a save that arrived during startup, so re-issue that
+          // here, only if the file is still open. Doing it always would revive a closed document and pin
+          // the session open.
           if (notification.kind === 'didSave' && session.tracks(document.uri)) {
             session.saveDocument(document)
           }
         },
         (err: unknown) => {
+          // A tcp peer that is simply offline reports `waiting`, not a fault, and rejects `ensureReady` on
+          // every keystroke — logging it would be the flood the socket path is built to avoid.
           if (session.status.state !== 'waiting') {
             recordDiagnostic({
               level: 'warn',
@@ -360,6 +416,12 @@ export class LanguageServerManager extends EventEmitter {
     }
   }
 
+  /**
+   * Never rejects: an unserved language, a dead server and a timeout all mean "carry on without
+   * LSP".
+   * With two servers, one failing is not a failure: Volar timing out still leaves tsserver's
+   * types.
+   */
   async request<K extends LspRequestKind>(
     envelope: Extract<LspRequestEnvelope, { kind: K }>
   ): Promise<LspResult<LspRequestResult<K>>> {
@@ -543,6 +605,8 @@ export class LanguageServerManager extends EventEmitter {
     const sessions: LanguageServerSession[] = []
 
     for (const { config, root } of applicable) {
+      // `failed`, not `unavailable`: something should serve this language, and here is what to
+      // install. Optional companion servers stay quiet so they never mask a healthy primary.
       if (config.unavailableReason) {
         if (!config.optional) {
           this.announce(sessionKey(config.id, root), {
@@ -571,6 +635,8 @@ export class LanguageServerManager extends EventEmitter {
       session = new LanguageServerSession(config, root, {
         onDiagnostics: (payload) => this.emit('diagnostics', payload),
         onStatus: (status) => {
+          // An idle session disposes itself; drop it so the next document gets a fresh one rather than a
+          // permanently stopped handle.
           if (status.state === 'stopped' && this.sessions.get(key) === session) {
             this.sessions.delete(key)
           }

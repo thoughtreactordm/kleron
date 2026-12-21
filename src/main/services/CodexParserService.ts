@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+// Parses the OpenAI Codex CLI's JSONL output into StreamEvents.
 import type {
   StreamEvent,
   StreamEventType,
@@ -141,6 +141,7 @@ export class CodexParser {
     }
   }
 
+  // A process may fail before sending even its first JSONL record.
   beginTurn(): void {
     this.turnSerial++
     this.turnEndEmitted = false
@@ -230,6 +231,8 @@ export class CodexParser {
         if (this.sessionStartedAt == null) this.sessionStartedAt = Date.now()
         const events: StreamEvent[] = []
 
+        // `agent:started` is the once-per-session marker (drives sessionId capture + the cost HUD).
+        // Resume turns re-emit thread.started with the same id; don't fire a second session-start.
         if (!this.startedEmitted) {
           this.startedEmitted = true
           events.push(
@@ -273,6 +276,9 @@ export class CodexParser {
         }
         results.push(this.makeUsageEvent())
 
+        // Stream-session: end THIS turn's bubble (the process stays alive for the next `resume`).
+        // One-shot: the session's single completion is emitted by finalize() on process exit — don't
+        // double-complete here.
         if (this.transportMode === 'stream-session') {
           this.turnEndEmitted = true
           results.push(this.makeEvent('turn:end', 'Turn finished', {}))
@@ -519,6 +525,10 @@ export class CodexParser {
     return ''
   }
 
+  /**
+   * The mapping is positional: the renderer gives the Nth TaskCreate id "N", so item i is task
+   * `i+1`. Codex re-emits the full list each tick; reordering and removal aren't represented.
+   */
   private diffTodoList(items: { text?: string; completed?: boolean }[]): StreamEvent[] {
     const events: StreamEvent[] = []
     for (let i = 0; i < items.length; i++) {
@@ -659,6 +669,11 @@ export class CodexParser {
     }
   }
 
+  /**
+   * Session usage snapshot. Every counter is sent, zero included: the renderer keeps a field's
+   * previous value when an event omits it, so a skipped zero would carry a finished process's cost
+   * and cache totals into the next one.
+   */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {
       usageSource: 'codex',

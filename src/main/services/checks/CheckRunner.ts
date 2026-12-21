@@ -1,4 +1,5 @@
-// =============================================================================
+// Runs a stage's checks as child processes, one run per directory: a new request cancels the one
+// in flight. A timeout or cancel kills the whole process tree.
 import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
@@ -76,6 +77,8 @@ export function composeRunLog(run: CheckRun, output: (name: string) => string | 
 
     if (ran) text += output(r.name) ?? ''
 
+    // A check's status settles before its duration is stamped (a failure is summarised in between):
+    // its closing line waits for both.
     if (ran && r.finishedAt === undefined) continue
     if (!text.endsWith('\n')) text += '\n'
     text += `${outcomeLine(r)}\n`
@@ -161,6 +164,11 @@ class TailBuffer {
   }
 }
 
+/**
+ * The text of a check's `report`: the file, or the report files in the directory, written since
+ * the check started. Stale reports from an earlier run (Gradle and Maven leave them behind)
+ * don't count.
+ */
 function readReports(target: string, since: number): string[] {
   const fresh = (file: string): boolean => {
     try {

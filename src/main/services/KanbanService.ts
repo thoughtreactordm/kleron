@@ -1,4 +1,6 @@
-// =============================================================================
+// KanbanService: reads and writes the `.kleron/` board as frontmatter-markdown cards.
+// Paths resolve against the PM root, never an agent's cwd, so worktree agents don't write boards
+// into their worktrees.
 import fs from 'fs/promises'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
@@ -198,6 +200,10 @@ export class KanbanService {
     }
   }
 
+  /**
+   * A pure read unless `persist` is set, so background readers (`ProjectModelService`, watchers)
+   * never write.
+   */
   private async synthesizeBoardFromCards(opts?: { persist?: boolean }): Promise<KanbanBoard> {
     const columns: KanbanColumn[] = DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     const knownIds = new Set(columns.map((c) => c.id))
@@ -223,6 +229,7 @@ export class KanbanService {
         }
       } catch {
         unparseable.push(file)
+        // Ignore unparseable card files while recovering board.json.
       }
     }
     const board: KanbanBoard = { version: KANBAN_BOARD_VERSION, columns }
@@ -398,6 +405,7 @@ export class KanbanService {
     const parsed = await Promise.all(
       files.map((file) =>
         this.parseCardFile(path.join(dir, file)).catch(() => {
+          // Skip unparseable files rather than failing the whole listing.
           return null
         })
       )
@@ -509,6 +517,8 @@ export class KanbanService {
     if (Object.prototype.hasOwnProperty.call(patch, 'workstream')) {
       const next = patch.workstream?.trim() || undefined
       if (next !== card.workstream) {
+        // Reassign: retire the old id and mint a fresh one from the TARGET stream's counter (the source
+        // is never decremented — no reuse).
         card.workstream = next
         card.workstreamId = next ? this.workstreams.allocateCardId(next) : undefined
       }
@@ -557,11 +567,14 @@ export class KanbanService {
     const nextPath = this.cardFilePath(card)
     const renamed = path.resolve(nextPath) !== path.resolve(existingPath)
 
+    // If nothing material changed, keep `updated` and skip the write, so tracked card files don't
+    // show phantom diffs in git.
     if (!renamed && cardContentSignature(card) === beforeSignature) {
       return card
     }
     card.updated = new Date().toISOString()
 
+    // New file first, then drop the old one: a crash between leaves a duplicate, never a loss.
     const serialized = serializeCard(card)
     await atomicWrite(nextPath, serialized)
     if (renamed) {
@@ -654,6 +667,7 @@ export class KanbanService {
     try {
       files = await fs.readdir(dir)
     } catch {
+      // cards directory doesn't exist yet: no card file to find
       return null
     }
     const match = files.find((f) => f.startsWith(`${taskId}-`) && f.endsWith('.md'))
@@ -820,6 +834,10 @@ function insertColumnIfMissing(
 
 export const kanbanService = new KanbanService()
 
+/**
+ * The singleton when `root` is unset, else a fresh instance bound to `root`, workstream
+ * allocation included. Never re-point the singleton.
+ */
 export function kanbanServiceFor(root: string | undefined): KanbanService {
   return root ? new KanbanService(() => root, workstreamService.forRoot(root)) : kanbanService
 }
@@ -836,6 +854,10 @@ type ReviewCheckoutRelease = (projectPath: string, taskId: string) => void
 
 let reviewCheckoutRelease: ReviewCheckoutRelease | null = null
 
+/**
+ * Registered at wiring time in `src/main/index.ts` with `releaseChatAssignmentOnReview`.
+ * Injected rather than imported because TaskWorktreeService imports this module.
+ */
 export function registerReviewCheckoutRelease(fn: ReviewCheckoutRelease): void {
   reviewCheckoutRelease = fn
 }

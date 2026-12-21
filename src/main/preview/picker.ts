@@ -1,4 +1,5 @@
-// Phase X — Preview Mode — Element Picker (WS-C)
+// The element picker, on CDP's `Overlay.setInspectMode`. Chrome's own overlay paints all of the
+// hover and pick UI; don't draw picker visuals in Vue.
 import { createDropRecorder } from '../diagnostics/record'
 import type { PreviewSessionManager } from './PreviewSessionManager'
 import type { PreviewError } from '@shared/preview/types'
@@ -14,6 +15,8 @@ interface OverlayNodeHighlightRequestedParams {
   nodeId: number
 }
 
+// `Overlay.nodeHighlightRequested` carries a frontend nodeId, and consumers need the backend
+// one. Hover fires at ~30 Hz, so `DOM.describeNode` runs only when the hovered node changes.
 interface DomDescribeNodeResult {
   node: { backendNodeId: number }
 }
@@ -150,6 +153,8 @@ export class PickerController {
       throw wrapCdpError(err, 'internal', 'failed to enable DOM/Overlay domains')
     }
 
+    // Subscribe BEFORE toggling inspect mode so we don't miss the first hover/pick event that fires
+    // between setInspectMode resolving and the subscription landing.
     let unsubscribe: () => void
     try {
       unsubscribe = this.manager.onCdpEvent(sessionId, (method, params) => {
@@ -301,6 +306,8 @@ export class PickerController {
       if (this.states.get(sessionId) !== state) return
       this.sink.onHover({ sessionId, backendNodeId: described.node.backendNodeId })
     } catch {
+      // The cursor can leave the preview before the call resolves; skip this hover frame. Forget the
+      // node so its next highlight tries again.
       if (state.lastHoverNodeId === params.nodeId) state.lastHoverNodeId = null
     }
   }

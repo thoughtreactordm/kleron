@@ -389,6 +389,8 @@ describe('layout — one open chat (WS24-3)', () => {
     ])
     dockviewApi.value = api
 
+    // The zone was pinned before the prose tab joined it. Unpinned, the search would prefer conv-b's
+    // chat-only group (the flipped-layout repair).
     pinChatZone(api, zone.id)
 
     settings._data['chat.allowMultipleChats'] = false
@@ -518,6 +520,8 @@ describe('layout — restore fallback & generation guard', () => {
     ])
     await chat.loadConversations()
 
+    // Neither group holds only chat and the right group's chat is listed first, so a search would
+    // pick g-right.
     const right = fakeGroup('g-right')
     const center = fakeGroup('g-center')
     const { api } = fakeApi([

@@ -188,6 +188,8 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
       devResults.push(scanned.result)
       devIds.add(stored.id)
 
+      // Keep watching persisted folder links even during transient rebuilds (e.g. `vite build --watch`
+      // briefly emptying `dist/` before copying manifest.json).
       if (stored.mode === 'folder') {
         const realDir = realpathOrNull(stored.dir)
         if (realDir) watchTargets.push({ id: stored.id, dir: realDir })
@@ -994,6 +996,7 @@ async function createWidget(raw: unknown, shown: unknown): Promise<WidgetScaffol
   const vendored = await fetchVendorFiles(plan.vendor, allowed)
   const dir = writeWidgetFolder(root, draft.folder, { ...plan.files, ...vendored.files })
 
+  // Same tick as the rename: trust lands before the watcher's change is handled.
   if (draft.spaceName && space) {
     const hashed = hashWidgetFolder(dir)
     if (!hashed.ok) throw new Error(`The new widget can't load: ${hashed.error}`)

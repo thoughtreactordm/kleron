@@ -1,13 +1,5 @@
-// Preview Mode — PreviewViewHost
-// =============================================================================
-// Owns each preview session's embedded WebContentsViews (one per live tab):
-// mount into the parent window, listeners wired onto each view, window-open
-// interception, CDP debugger arm/disarm, scroll capture/restore, bounds /
-// visibility / zoom, and the strict detach → removeChildView → close teardown.
-// PreviewSessionManager holds one and routes surface + tab calls through it;
-// PreviewServerLifecycle mounts and disposes through it.
-// =============================================================================
-
+// PreviewViewHost: owns each preview session's embedded WebContentsViews. Teardown must detach,
+// removeChildView, then close.
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
@@ -77,12 +69,15 @@ function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
 const RENDER_CRASH_LIMIT = 3
 const RENDER_CRASH_WINDOW_MS = 30_000
 
+/** Chromium's net::ERR_CONNECTION_REFUSED: nothing is listening at the address. */
 const ERR_CONNECTION_REFUSED = -102
 
+/** Cap on each CDP domain enable while arming a debugger; the mount must not hang on one. */
 const ARM_ENABLE_TIMEOUT_MS = 3_000
 /** Cap on scrollY capture before hibernation or tab switch. */
 const SCROLL_CAPTURE_TIMEOUT_MS = 300
 
+/** Chromium's net::ERR_ABORTED: the load was replaced by another navigation. */
 const ERR_ABORTED = -3
 
 function isAbortedLoad(err: unknown): boolean {
@@ -173,6 +168,7 @@ export interface PreviewKeyInputLike {
   shift: boolean
 }
 
+/** Checks `input.code` so macOS Option dead keys (`Option+R` → `®`) still forward. */
 export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
   const key = input.key.toLowerCase()
   const code = input.code ?? ''
@@ -214,6 +210,10 @@ function safeRecordDiagnostic(
 }
 
 export class PreviewViewHost {
+  /**
+   * Null until index.ts creates the main window. Mounting before then fails loudly, so a preview
+   * is never silently lost.
+   */
   private parentWindow: BrowserWindow | null = null
   /** Views currently running `armTabDebugger`, to prevent concurrent attach races. */
   private readonly armingViews = new WeakSet<WebContentsView>()
@@ -240,6 +240,8 @@ export class PreviewViewHost {
       view.setBounds(this.toWindowBounds(bounds))
     } catch (err) {
       previewDrop('PreviewViewHost.ts:toWindowBounds', err)
+      // setBounds throws if the view has been removed mid-call. Safe to swallow — the next setBounds
+      // (or session teardown) will reconcile state.
     }
   }
 
@@ -873,6 +875,7 @@ export class PreviewViewHost {
           previewDrop('PreviewViewHost.ts:render-process-gone reload', err, {
             sessionId: record.session.id
           })
+          // If reload also fails, the screenshot loop surfaces it and user can restart.
         })
       }
     })
@@ -1147,6 +1150,7 @@ export class PreviewViewHost {
       if (dbg.isAttached()) dbg.detach()
     } catch (err) {
       previewDrop('PreviewViewHost.ts:detach', err)
+      // Detach failures are logged by Electron; do not halt teardown or switch.
     }
   }
 
@@ -1173,6 +1177,7 @@ export class PreviewViewHost {
       }
     } catch (err) {
       previewDrop('PreviewViewHost.ts:removeChildView', err)
+      // removeChildView throws if the view was never attached or parent is closing.
     }
 
     try {

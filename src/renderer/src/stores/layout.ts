@@ -1,4 +1,3 @@
-// AddPanelPositionOptions,
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { isLinux } from '@shared/platform'
@@ -81,8 +80,14 @@ export const workspaceMode = ref<WorkspaceMode>('chat')
 
 export const layoutFlipInProgress = ref(false)
 
+// `api.clear()` and `api.fromJSON()` fire `onDidRemovePanel` for every panel. A listener that
+// re-adds one mid-rebuild causes "panel … already exists" or "Invalid grid element" on every
+// later clear.
 let dockRebuildDepth = 0
 
+// The chat zone is pinned to one group so the role cannot follow Dockview's group order when
+// groups are created and dropped. Keyed to the api instance: a remounted dock (or a test's fake)
+// never inherits another dock's pin.
 let chatZonePin: { api: DockviewApi; groupId: string } | null = null
 
 export function isDockRebuilding(): boolean {
@@ -128,6 +133,11 @@ export function runDockRebuild<T>(fn: () => T): T {
   }
 }
 
+/**
+ * Dockview 6 renders an inactive `renderer: 'always'` panel by detaching what its group was
+ * showing, so a widget tab restored behind the active tab leaves the group blank. Re-opening the
+ * panel re-attaches it.
+ */
 function reattachActivePanels(api: DockviewApi): void {
   for (const group of api.groups) {
     const panel = group.activePanel
@@ -192,6 +202,12 @@ export function pinChatZone(api: DockviewApi, groupId: string | null | undefined
       : null
 }
 
+/**
+ * The zone stays pinned to one main-grid group, whatever order Dockview lists groups in. A chat
+ * in an edge rail or pop-out never carries it.
+ * Nothing is pinned during a dock rebuild, because the restore re-applies the saved pin. Always
+ * undefined in Editor Mode.
+ */
 export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
   if (workspaceMode.value !== 'chat') return undefined
   const pinned = pinnedChatZoneGroup(api)
@@ -230,6 +246,10 @@ export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCa
   )
 }
 
+/**
+ * A widget runs as one iframe in this window. A pop-out would need a second instance whose data
+ * drifts from the first, so widget panels stay docked.
+ */
 function withHostingLimits(caps: PanelCapabilities, panelId: string): PanelCapabilities {
   if (panelKind(panelId) === 'widget') caps.poppable = false
   return caps
@@ -242,6 +262,11 @@ export function touchMru(list: string[], id: string, cap = PANEL_MRU_CAP): strin
   return [id, ...list.filter((p) => p !== id)].slice(0, cap)
 }
 
+/**
+ * Hide the strip only while the zone holds nothing else: once another tab shares the group, the
+ * strip is the only way to reach it. This is the only place that hides a header, so restoring
+ * the others is safe.
+ */
 export function lockChatZone(api: DockviewApi): void {
   const zone = chatZoneGroup(api)
   for (const group of api.groups) {
@@ -267,6 +292,12 @@ export interface ResolvePositionOptions {
 
 export const OPEN_CHAT_GROUP_CONFIRM_THRESHOLD = 8
 
+/**
+ * Every programmatic open comes through here and only considers main-grid groups, so it never
+ * lands in an edge rail, floating window or pop-out.
+ * The last step must never be an unpositioned add: Dockview places that in the active group,
+ * which can be a rail.
+ */
 export function resolvePosition(
   api: DockviewApi,
   slot: PanelSlot,
@@ -330,18 +361,30 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
   }
 }
 
+/**
+ * `api.fromJSON()` restores collapsed rails but not the auto-hide set that drives
+ * hover-to-reveal, which would leave a collapsed rail nothing can expand.
+ * Auto-hide always means collapsed, so a restored collapsed rail is an auto-hidden one.
+ */
 export function restoreAutoHideEdges(api: DockviewApi): void {
   const next = new Set<EdgeGroupPosition>()
   for (const pos of EDGE_POSITIONS) {
     const edgeGroup = api.getEdgeGroup(pos)
     if (!edgeGroup?.isCollapsed()) continue
 
+    // An empty edge group (e.g. left over after api.clear() in buildPreset) also reports collapsed
+    // via the auto-collapse-on-empty listener; only a non-empty one is a genuinely auto-hidden
+    // pinned panel.
     const group = api.groups.find((g) => g.api.id === edgeGroup.id)
     if (group && group.panels.length > 0) next.add(pos)
   }
   autoHideEdges.value = next
 }
 
+/**
+ * `collapsed` comes from `autoHideEdges`, not the live state: a rail that happens to be
+ * hover-expanded at save time would otherwise restore as pinned open.
+ */
 export function serializeLayout(api: DockviewApi): SerializedDockview {
   const state = api.toJSON()
   const edges = state.edgeGroups
@@ -352,6 +395,7 @@ export function serializeLayout(api: DockviewApi): SerializedDockview {
     }
   }
 
+  // Only the pin for this dock; never search here (callers pass partial fakes).
   const pinned = chatZonePin?.api === api ? chatZonePin.groupId : undefined
   if (pinned) (state as LayoutSnapshot).chatZoneGroupId = pinned
   return state
@@ -544,6 +588,11 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   })
 }
 
+/**
+ * The 36px tab strip plus the 1px it shifts, with a pixel to spare. PanelHost passes it as
+ * `edgeGroupCollapsedSize` too, because `fromJSON` re-adds rails with only an id and the 35px
+ * default clips the tabs.
+ */
 export const EDGE_COLLAPSED_SIZE = 38
 
 function addEdgePlacement(
@@ -586,10 +635,15 @@ function railHomeFor(
   const edgeApi = api.getEdgeGroup(edge.position)
   const group = edgeApi && api.groups.find((g) => g.api.id === edgeApi.id)
   if (group) {
+    // A command that asks for the panel must show it: a rail collapsed by auto-hide or by emptying
+    // would otherwise swallow the reopen unseen. An agent-driven reveal (`inactive`) leaves the rail
+    // as it was.
     if (!inactive && edgeApi.isCollapsed()) edgeApi.expand()
     return { referenceGroup: group, direction: 'within' }
   }
 
+  // A collapsed rail must be recorded as auto-hidden, or hover could never collapse it again and a
+  // save would restore it pinned open.
   const collapsed = inactive && edge.collapsed === true
   addEdgePlacement(api, { position: edge.position, ids: [panelId], collapsed }, { inactive })
   if (collapsed) autoHideEdges.value.add(edge.position)
@@ -609,6 +663,8 @@ function expandRailOf(
 function buildTopology(api: DockviewApi, topology: PresetTopology, mode: WorkspaceMode): void {
   runDockRebuild(() => api.clear())
 
+  // `api.clear()` only empties edge groups, and `addEdgeGroup` throws if one already exists at a
+  // position. Drop the empty ones first or a leftover rail aborts the build.
   cleanupEmptyEdgeGroups(api)
 
   const [root, ...rest] = topology.groups
@@ -704,6 +760,9 @@ export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boole
     }
   }
 
+  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed: inside the zone group when
+  // it still exists, else through the ladder (a bare add goes to the active group, and a chat
+  // landing in a rail is never the zone).
   if (workspaceMode.value === 'chat') {
     const zone = chatZoneGroup(api)
     const id = chatPanelId(seedConvId)
@@ -756,6 +815,9 @@ export const useLayoutStore = defineStore('layout', () => {
       : null
   )
 
+  // Flips true once the startup `hydrate()` has run. Until then, project-open events belong to the
+  // initial launch (handled by hydrate + PanelHost's onReady restore), so the lifecycle hook must
+  // not also re-apply the layout.
   let hydrated = false
 
   let pendingLegacyCleanup: string[] | null = null
@@ -772,6 +834,12 @@ export const useLayoutStore = defineStore('layout', () => {
     return Object.keys(customs ?? {})
   })
 
+  /**
+   * Dockview resolves components by name at render time, so a retired panel type restores as a
+   * broken tile instead of throwing.
+   * The whole layout is dropped: pruning views from the serialized grid is far more likely to
+   * corrupt it.
+   */
   function referencesUnknownPanel(state: SerializedDockview): boolean {
     const ids = Object.keys(state?.panels ?? {})
     return ids.some((id) => !PANEL_METADATA[panelKind(id)])
@@ -786,6 +854,9 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  // Kept off notifyError on purpose: the app has already recovered each time (default layout
+  // seeded, mode switch cancelled with nothing lost), so these stay amber warnings rather than
+  // error toasts.
   function toastLayoutWarning(title: string, description: string): void {
     try {
       useToast().add({ title, description, color: 'warning', icon: 'i-tabler-layout-board' })
@@ -905,6 +976,8 @@ export const useLayoutStore = defineStore('layout', () => {
     const docked = api?.panels.filter((p) => panelKind(p.id) === 'chat') ?? []
     const zone = api ? chatZoneGroup(api) : undefined
     const keep =
+      // The zone's chat, even when a prose tab is in front of it; reading the active panel here
+      // resolved to no conversation and closed every chat.
       (zone ? chatZoneOccupant(zone) : undefined)?.id ??
       docked.find((p) => p.api.isActive)?.id ??
       docked[0]?.id ??
@@ -912,6 +985,10 @@ export const useLayoutStore = defineStore('layout', () => {
     return keep ? (parsePanelId(keep).conversationId ?? null) : null
   }
 
+  /**
+   * Skips any conversation already open in a panel or pop-out, so an open chat is never taken
+   * over. Null when all are open; the caller then creates one.
+   */
   function unmountedConversationId(): string | null {
     const api = dockviewApi.value
     const chat = useChatStore()
@@ -1227,6 +1304,9 @@ export const useLayoutStore = defineStore('layout', () => {
       return
     }
 
+    // A named custom preset restores from its snapshot; anything else (including a
+    // persisted-but-retired built-in name like the pre-rework 'Building') is stale and would
+    // otherwise build an empty grid — fall back to the default.
     const settings = useSettingsStore()
     const customs = settings.get(customLayoutsKey(workspaceMode.value)) as Record<string, unknown>
     if (customs?.[activePreset.value]) {
@@ -1327,6 +1407,9 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api) return
 
+    // Drop empty edge groups before snapshotting: dockview's fromJSON re-creates an edge group for
+    // every position present in `edgeGroups`, even a panel-less one, so a serialized empty edge
+    // group restores as an orphan container.
     cleanupEmptyEdgeGroups(api)
     const settings = useSettingsStore()
     const key = customLayoutsKey(workspaceMode.value)
@@ -1421,6 +1504,9 @@ export const useLayoutStore = defineStore('layout', () => {
       const referenceId = opts?.referenceId ?? baseId
       const reference = api.getPanel(referenceId)
 
+      // A reference panel sitting in an edge rail (or a floating/popped-out group) is not a valid
+      // split anchor for a programmatic open — fall back to the same main-grid ladder used when there
+      // is no reference at all.
       position =
         reference?.group && isMainGridGroup(reference.group)
           ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
@@ -1450,6 +1536,8 @@ export const useLayoutStore = defineStore('layout', () => {
       return
     }
 
+    // A prose tab going active in the zone must not null the zone conversation (that killed the
+    // history toggle on every chat panel).
     const occupant = chatZoneOccupant(zone)
     chatZoneConvId.value = occupant ? (parsePanelId(occupant.id).conversationId ?? null) : null
     const traceKey = `${zone?.api.id ?? ''}|${chatZoneConvId.value ?? ''}`
@@ -1542,6 +1630,10 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Guard against cross-space chat bleed: refuse to mount a Hub chat or a conversation belonging
+   * to another space inside the currently active space's Dockview grid.
+   */
   function isConversationAllowedInActiveSpace(
     conversationId: string,
     expectedSpaceId?: SpaceId
@@ -1660,6 +1752,8 @@ export const useLayoutStore = defineStore('layout', () => {
       ? { chatGroupId: effectiveGroupId }
       : undefined
 
+    // A panel in an edge rail, floating group or pop-out is not a valid split anchor, so it falls
+    // through to the main-grid branches below.
     const reference = opts?.referenceId ? api.getPanel(opts.referenceId) : undefined
     let position: Parameters<typeof api.addPanel>[0]['position']
 
@@ -1747,6 +1841,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
     const zone = chatZoneGroup(api)
 
+    // The chat being replaced, never a prose tab that happens to be in front.
     const previous = zone ? chatZoneOccupant(zone) : undefined
     const title = useChatStore().conversations.find((c) => c.id === conversationId)?.title ?? 'Chat'
 
@@ -1857,6 +1952,8 @@ export const useLayoutStore = defineStore('layout', () => {
     if (opts?.openInitialTab !== false) {
       const ts = useTerminalStore()
       ts.openTab({
+        // New terminals open in the active repo, staying pending until first use so their cwd is
+        // retargetable, then pin it.
         cwd: ts.resolveNewTerminalCwd(),
         groupId: id,
         pending: true
@@ -1865,6 +1962,11 @@ export const useLayoutStore = defineStore('layout', () => {
     return id
   }
 
+  /**
+   * Base kinds and stale numbered ids (`'wiki-2'`) match any mounted panel of that kind: active
+   * first, then most recently used. Entity ids (`chat:<conv>`, `widget:<id>`) never match another
+   * entity.
+   */
   function findMountedPanel(
     api: DockviewApi,
     panelId: string
@@ -1916,6 +2018,10 @@ export const useLayoutStore = defineStore('layout', () => {
     })
   }
 
+  /**
+   * Avoids Dockview's `moveToNext`/`moveToPrevious`, which throw a `parentElement` TypeError when
+   * the active group is an edge rail, floating or detached.
+   */
   function cycleGroup(step: 1 | -1): void {
     const api = dockviewApi.value
     if (!api) return
@@ -1961,6 +2067,11 @@ export const useLayoutStore = defineStore('layout', () => {
     return api.getPanel(panelId)
   }
 
+  /**
+   * Never substitutes another panel of the same kind, unlike {@link ensurePanel}: the instance's
+   * tabs live in its store under this id, so a sibling would leave the opened file in a tab
+   * nothing renders.
+   */
   function ensureInstancePanel(instanceId: string): void {
     const api = dockviewApi.value
     if (!api) return
@@ -2007,6 +2118,11 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Show a panel's tab in its group (adding the panel if needed) without activating the group or
+   * moving keyboard focus — for agent-driven reveals that must not pull the user out of chat. A
+   * popped-out panel is left where it is.
+   */
   function revealPanel(panelId: string): void {
     const api = dockviewApi.value
     if (!api || poppedOutPanels.value.has(panelId)) return
@@ -2154,6 +2270,8 @@ export const useLayoutStore = defineStore('layout', () => {
     if (panel) {
       panel.api.moveTo({ group: edgeGroupPanel })
     } else {
+      // Straight into the rail: a bare add would mount it in the active group first (possibly the chat
+      // zone) and fire add/remove events there.
       panel = api.addPanel({
         id: panelId,
         component: panelKind(panelId) + 'Panel',
@@ -2216,6 +2334,10 @@ export const useLayoutStore = defineStore('layout', () => {
     applyPanelConstraints(api, panelId)
   }
 
+  /**
+   * Never persist a panel-less grid. `api.clear()` empties the dock mid-rebuild and the debounced
+   * save can fire then; that snapshot would restore as a blank workspace every time.
+   */
   function persistLayout(): boolean {
     if (layoutFlipInProgress.value) return true
     return persistLayoutNow()
@@ -2390,6 +2512,7 @@ export const useLayoutStore = defineStore('layout', () => {
     try {
       result = await window.api.popoutCreate(panelId, bounds, toPlain(panelParams))
     } catch (error) {
+      // The panel already left the grid: put it back rather than lose it.
       dockBackPanel(panelId, panelParams)
       notifyError({ title: "Couldn't pop out the panel", error })
       return
@@ -2522,6 +2645,11 @@ export const useLayoutStore = defineStore('layout', () => {
     return !!slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api
   }
 
+  /**
+   * Resolves once `spaceId`'s grid is the shown one and its layout is restored. A cold return
+   * mounts the grid first, so this waits for it to attach too. Never rejects; the cold-return veil
+   * caps its own wait.
+   */
   function whenGridRestored(spaceId: SpaceId): Promise<void> {
     const slot = gridSlots.get(spaceId)
     if (slot && slot.restored && !slot.restoring && dockviewApi.value === slot.api) {
@@ -2559,6 +2687,10 @@ export const useLayoutStore = defineStore('layout', () => {
     setActivePanel(slot.api.activePanel?.id ?? null)
   }
 
+  /**
+   * PanelHost's Dockview is ready. The shown space's grid comes up now; one that mounted ahead of
+   * the store's show (the lifecycle runs its callbacks in turn) comes up from the show.
+   */
   function attachGrid(grid: SpaceGrid, api: DockviewApi, host: HTMLElement | null): void {
     const slot: GridSlot = { grid, api, host, restored: false, restoring: false, thaw: null }
     gridSlots.set(grid.spaceId, slot)
@@ -2618,6 +2750,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   onAppEvent('layout:open-panel', ({ panelId }) => ensurePanel(panelId))
 
+  // Deleting the chat zone's own conversation closes its panel, which is the one layout event that
+  // can hand the zone role (history sidebar) to another group — see chatZoneTrace.ts. Record the
+  // delete before anything moves.
   onAppEvent('chat:conversation-deleting', ({ convId, wasFocused }) => {
     traceChatZone({
       event: 'deleteConversation',
@@ -2633,6 +2768,8 @@ export const useLayoutStore = defineStore('layout', () => {
   onAppEvent('chat:conversation-deleted', ({ convId }) => releaseDeletedConversation(convId))
 
   async function releaseDeletedConversation(convId: string): Promise<void> {
+    // Put the replacement in first: closing the zone's only chat drops the group, and the zone role
+    // lands on another one. An open chat is never taken over.
     if (chatZoneConvId.value === convId) {
       const next = unmountedConversationId() ?? (await useChatStore().createConversation())
       await replaceChatZoneConversation(next)

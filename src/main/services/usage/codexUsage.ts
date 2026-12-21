@@ -1,4 +1,5 @@
-// ---------------------------------------------------------------------------
+// OpenAI Codex usage. Kleron never reads Codex's login or calls OpenAI itself: sign-in comes
+// from `codex login status`, and the figures from its local session files.
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -169,6 +170,10 @@ export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRate
   return { planName, windows, credits }
 }
 
+/**
+ * Session files are append-only, so older events keep stale percentages after a reset. Drop any
+ * window whose `resets_at` has passed.
+ */
 export function filterRateLimitsByExpiry(
   rateLimits: CodexRateLimits,
   nowSeconds: number
@@ -311,6 +316,7 @@ async function scanCodexSessions(
       content = await readFileFn(filePath)
     } catch (err) {
       usageDrop('codexUsage.ts:readFileFn', err)
+      // rollout file rotated or removed since listing: try the next one
       continue
     }
 

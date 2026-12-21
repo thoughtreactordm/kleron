@@ -1,4 +1,5 @@
-// =============================================================================
+// Language server transports: stdio for a child process we own, TCP for a server someone else is
+// running.
 import { spawn, type ChildProcessWithoutNullStreams } from '../../platform/process'
 import net from 'net'
 import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
@@ -14,6 +15,10 @@ export const DEFAULT_TCP_HOST = '127.0.0.1'
 export interface TransportCloseEvent {
   reason: string
 
+  /**
+   * The channel never came up. Kept apart from one that lived and then ended, because this leads
+   * to a non-retryable `failed` and the other to a restart.
+   */
   failedToStart: boolean
 }
 
@@ -68,6 +73,9 @@ export class StdioTransport implements LspTransport {
       if (!this.closed) this.onDataCb(chunk)
     })
 
+    // A server's stderr is its own log stream, not a fault: rust-analyzer narrates its file watcher,
+    // tsserver chatters, and none of it is a warning to raise here. So it goes to `debug`, the level
+    // of a `window/logMessage`.
     proc.stderr.setEncoding('utf-8')
     proc.stderr.on('data', (chunk: string) => {
       if (chunk.trim()) {
@@ -84,6 +92,8 @@ export class StdioTransport implements LspTransport {
       this.fireClose({ reason: err.message, failedToStart: false })
     })
     proc.on('error', (err) => {
+      // Spawn-time failure (ENOENT for a server that is not installed) arrives here rather than as a
+      // throw, and is not worth retrying.
       this.fireClose({ reason: err.message, failedToStart: true })
     })
     proc.on('exit', (code, signal) => {
@@ -113,6 +123,8 @@ export class StdioTransport implements LspTransport {
     const proc = this.proc
     if (proc.killed) return
 
+    // Ask politely, then insist. Closing stdin is the signal every LSP server treats as "we are
+    // done"; a server mid-index ignores SIGTERM for a while and would otherwise outlive the app.
     try {
       proc.stdin.end()
     } catch (err) {
@@ -142,6 +154,10 @@ export interface TcpTransportOptions {
   logTag: string
 }
 
+/**
+ * The peer isn't ours: a refused connection is not logged (an offline peer is normal, and every
+ * retry would log), and `close` hangs up our end only, so its other clients keep their server.
+ */
 export class TcpTransport implements LspTransport {
   readonly kind = 'tcp'
   private readonly socket: net.Socket

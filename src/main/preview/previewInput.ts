@@ -1,31 +1,4 @@
-// previewInput — agent-driven interaction with the live preview (WS18-4, WS18-13).
-// =============================================================================
-// The readback tools (WS18-3) let an agent *look*; these let it *reach* a state
-// that only exists after interaction — open a modal, fill a form, tab through
-// fields, open a hover menu, scroll a lazy list — and then verify the result via
-// the readback tools. `waitForPreview` and `setPreviewViewport` live here too:
-// they are observe tier, but share this file's CDP and settle plumbing.
-//
-// Everything here dispatches REAL input through the browser's pipeline
-// (Input.dispatchMouseEvent / dispatchKeyEvent / insertText, in cdp-wrappers),
-// never a synthetic `element.click()` / `element.value = …` via evaluate: those
-// skip the pointer/focus path and don't update framework-controlled state,
-// producing false passes on exactly the interactions worth testing.
-//
-// Selector → coordinates: resolve the selector to a single node, scroll it into
-// view, then take the centre of its content box (DOM.getBoxModel) as the target
-// point. Matching nothing / matching many / still-off-screen-after-scroll each
-// fail loudly — "clicked nothing successfully" is the worst possible outcome, so
-// nothing is dispatched in those cases.
-//
-// Post-action settle is the manager's shared settle (previewSettle): it returns
-// when the page loads or when its DOM goes quiet and paints, capped by the
-// budgets below, so an agent screenshotting immediately afterwards sees the
-// result frame rather than the pre-action one. Every CDP round-trip is
-// timeout-raced (WS18-3 hang-proofing lesson) so a wedged debugger can't hang
-// the agent's turn.
-// =============================================================================
-
+// Agent-driven interaction with the live preview: click, type, hover, scroll, wait and viewport.
 import { matchViewportPreset, type ViewportSpec } from '@shared/preview/preview'
 import { createDropRecorder } from '../diagnostics/record'
 import { getPreviewSessionManager } from './PreviewSessionManager'
@@ -55,6 +28,7 @@ import {
   type WaitCondition
 } from './previewSettle'
 
+/** Every CDP round-trip is raced against this — a wedged debugger must not hang the turn. */
 const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 const CDP_TIMEOUT_MS = 8000
@@ -386,6 +360,7 @@ export async function setPreviewViewport(
     'Emulation.setDeviceMetricsOverride'
   )
 
+  // Media queries flip and the page re-renders; let that paint before a screenshot.
   const settled = await settlePreview(sessionId, SETTLE_QUIET_MS)
   const size = await viewportSize(cdpFor(sessionId))
   return { override, width: size.width, height: size.height, settledBy: settled.settledBy }
@@ -459,6 +434,8 @@ async function centerPoint(
   selector: string,
   verb: ActionVerb
 ): Promise<Point> {
+  // Bring off-screen targets into view before measuring — a click at stale coordinates hits
+  // nothing.
   await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch((err) => {
     previewDrop('previewInput.ts:sendCommand', err)
     return undefined
@@ -515,6 +492,10 @@ async function typeChar(cdp: CdpSession, char: string): Promise<void> {
   await pressKey(cdp, { definition, modifiers: [], mask: 0, label: char })
 }
 
+/**
+ * Select the focused field's contents and delete them with a real Backspace, so the framework
+ * sees an input event rather than a silent value reset.
+ */
 async function clearFocusedField(cdp: CdpSession, selector: string): Promise<void> {
   const { result: selected } = await evaluate<boolean>(cdp, {
     awaitPromise: false,

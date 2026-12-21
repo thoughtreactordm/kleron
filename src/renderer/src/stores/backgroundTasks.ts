@@ -75,6 +75,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     const existing = map.get(task.id)
     if (!existing && !task.subagent && !event.subagentStep) return
 
+    // Mutate an existing entry in place: `map.set` would invalidate every reader that iterates the
+    // map (each subagent card in the conversation), and assigning an unchanged value to a reactive
+    // field triggers nothing.
     let entry = existing
     if (entry) {
       const { subagent, route, ...rest } = task
@@ -171,6 +174,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       .sort((a, b) => a.startedAt - b.startedAt)
   }
 
+  /**
+   * Includes finished subagents. `tasksFor` drops a task once it ends, which would make the
+   * drawer's tabs disappear.
+   */
   function subagentsFor(convId: string | null | undefined): BackgroundTask[] {
     if (!convId) return []
     const m = subagentsByConversation.get(convId)
@@ -274,6 +281,11 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     return load
   }
 
+  /**
+   * Load the counts of the space that just opened into the map, which keeps every other live
+   * space's. A panel mounted before the space opened may have loaded the scratch database's
+   * (empty) counts.
+   */
   function reloadPersistedCounts(): Promise<void> {
     persistedCountsLoad = null
     return loadPersistedCounts()
@@ -283,6 +295,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     return persistedCounts.get(convId)
   }
 
+  /**
+   * `task` and `steps` are Vue proxies, which the IPC bridge's structured clone rejects, so
+   * round-trip them through JSON first.
+   */
   function persistSubagentRun(
     convId: string,
     taskId: string,
@@ -317,6 +333,11 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
   }
 
+  /**
+   * Live state wins over what SQLite captured.
+   * A persisted `'running'` run means the app reloaded mid-task and its CLI is gone, so it loads
+   * as `'abandoned'` with no `finishedAt` or result: those would be made up.
+   */
   async function hydrateConversation(convId: string): Promise<boolean> {
     if (hydratedConvIds.has(convId)) return true
     hydratedConvIds.add(convId)
@@ -344,6 +365,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
         'warn'
       )
 
+      // Allow a later retry rather than permanently marking this conversation hydrated.
       hydratedConvIds.delete(convId)
       return false
     } finally {

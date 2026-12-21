@@ -230,6 +230,10 @@ export class InsightsBridge {
     await Promise.all(DOMAINS.map((domain) => manager.disableDomain(sessionId, domain, OWNER)))
   }
 
+  /**
+   * Requests still in flight will never finish once the view is gone. The subscription and claims
+   * are kept, so a restarted session keeps feeding an open strip.
+   */
   dropViewState(sessionId: string): void {
     this.sessions.get(sessionId)?.pendingNetwork.clear()
     this.pending = this.pending.filter((entry) => entry.sessionId !== sessionId)
@@ -323,6 +327,8 @@ export class InsightsBridge {
     const state = this.sessions.get(sessionId)
     if (!state) return
 
+    // A redirect reuses the requestId: close the previous hop with the redirect status rather than
+    // orphaning it as a row that never finishes.
     const previous = params.redirectResponse
       ? state.pendingNetwork.get(params.requestId)
       : undefined

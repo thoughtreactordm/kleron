@@ -1,4 +1,5 @@
-// familiar/squad/FamiliarLibraryService.ts — Hybrid Familiar Library
+// The Familiar library: wikis and artifacts a Familiar manages in a space, plus its personal
+// cross-space ones under userData.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import fs from 'fs'
@@ -87,6 +88,7 @@ function parseTags(raw: string): string[] {
       msg: 'unparseable familiar tags; treating as none',
       data: { error: serializeError(err) }
     })
+    // corrupt tags_json: treat as empty rather than failing the listing
     return []
   }
 }
@@ -166,6 +168,7 @@ export class FamiliarLibraryService {
         msg: 'could not list personal artifact stores',
         data: { error: serializeError(err) }
       })
+      // personal library folder doesn't exist until the first personal save
       return []
     }
     const stores: ArtifactStoreService[] = []

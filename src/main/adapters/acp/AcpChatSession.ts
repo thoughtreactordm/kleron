@@ -64,6 +64,7 @@ const CLIENT_SIDE_REQUESTS = new Set([
   'terminal/release'
 ])
 
+/** Transcript content. Seen while `session/load` is pending, it is replay even if unmarked. */
 const TRANSCRIPT_UPDATES = new Set([
   'user_message_chunk',
   'agent_message_chunk',
@@ -134,6 +135,10 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
 
   sessionId: string | undefined
 
+  /**
+   * One-shot: fork `sessionId` on the next open instead of loading it. Cleared once that open
+   * finishes, so a later re-spawn loads the new id.
+   */
   forkPending: boolean
   link: AcpLink<P> | null
 
@@ -319,6 +324,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return false
     }
 
+    // Agents reject a second in-flight prompt for one session; say so up front.
     if (entry.turn) {
       this.log('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
       return false
@@ -381,6 +387,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return true
   }
 
+  /**
+   * A live permission card is a broker interaction, answered before the facade is reached. What
+   * lands here is a dismissed policy card (the agent already has its `reject_once`) or a reply for
+   * a request already settled: both are no-ops.
+   */
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
     this.log('permission-stale', conversationId, {
       requestId: decision.requestId,
@@ -403,7 +414,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.dropTurnQuestion(entry)
     const link = entry.link
     if (link && turn && entry.sessionId) {
-      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+        // cancel is advisory; the agent transport may already be down
+      })
     }
     if (link) this.closeLink(entry, link, 'stop')
     if (entry.spawning) this.closeLink(entry, entry.spawning, 'stop')
@@ -664,6 +677,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * Kiro answers a load of an id it doesn't have with an empty session: nothing replayed means
+   * nothing restored, so no id comes back and `loadedEmpty` spares the lost-context warning.
+   */
   private async loadSession(
     entry: AcpEntry<P>,
     link: AcpLink<P>,
@@ -691,6 +708,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * Run an ACP request, but if the transport drops underneath it, reject only once the exit status
+   * is known, so the caller can describe the exit.
+   */
   private async request<T>(link: AcpLink<P>, send: () => Promise<T>): Promise<T> {
     try {
       return await send()
@@ -748,6 +769,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     mcp?.release()
   }
 
+  /**
+   * This brand never dials the MCP bridge it was sent, so say so in chat instead of letting the
+   * tools be silently absent.
+   */
   private noticeMcpDeclared(entry: AcpEntry<P>, link: AcpLink<P>): void {
     const notice = this.profile.mcpDeclaredNotice
     if (!notice || !link.mcp || entry.mcpWarned) return
@@ -857,6 +882,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return entry.configApplied
   }
 
+  /**
+   * Only sends values the agent advertised, because Kiro accepts unknown ones silently. The wanted
+   * config is recomputed after every set, since a model change re-advertises its effort values.
+   */
   private async syncConfig(entry: AcpEntry<P>, link: AcpLink<P>): Promise<void> {
     this.recoverStaleModel(entry)
     const handled = new Set<string>()
@@ -898,6 +927,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * A selected model this session doesn't advertise (retired, or another account's) would fail the
+   * first prompt. Fall back to the agent's default, keeping the brand, and say so once.
+   */
   private recoverStaleModel(entry: AcpEntry<P>): void {
     const models = this.profile.offeredModels(entry.config)
     if (!entry.model || !models?.length || models.includes(entry.model)) return
@@ -927,6 +960,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
         update.sessionUpdate === 'available_commands_update')
     ) {
+      // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
+      // load.
       link.replayDropped++
       return
     }
@@ -962,6 +997,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return
     }
 
+    // A preserved background call's late updates arrive with no turn active: admit them past the
+    // transcript gate so its progress and terminal merge instead of vanishing until the next prompt.
     const lateCallId =
       update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
         ? update.toolCallId
@@ -1156,6 +1193,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     this.armWatchdog(entry, turn, link)
 
+    // A mode the renderer pushed just before this send lands first. The watchdog is already armed,
+    // so an agent that never answers can't hang it.
     await entry.configApplied
     if (turn.settled) return
     if (turn.cancelRequested) {
@@ -1226,12 +1265,19 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]
   }
 
+  /**
+   * `session/cancel`, then wait for the prompt to settle. A child that ignores the cancel is
+   * wedged: settle locally and recycle it, so the next send gets a fresh process that loads the
+   * same session.
+   */
   private async cancelTurn(entry: AcpEntry<P>, turn: AcpTurn): Promise<void> {
     if (turn.settled || turn.cancelRequested) return turn.done
     turn.cancelRequested = true
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done
-    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+      // cancel is advisory; the agent transport may already be down
+    })
 
     entry.permissions.cancelAll('interrupted')
 
@@ -1278,6 +1324,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           consumed: link.inbound - turn.inboundSeen,
           remaining: 0,
 
+          // Kleron answering a request, an in-progress tool call, or a growing background task log is live
+          // work: never treat it as a stall.
           pendingStep
         },
         turn.stall,
@@ -1299,6 +1347,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private activeToolCount(entry: AcpEntry<P>): number {
     let count = 0
     for (const call of entry.events.tools.values()) {
+      // Preserved background calls live across turns and must not permanently disable the stall
+      // watchdog on subsequent turns.
       if (call.background) continue
       if (!call.settled && call.status !== 'completed' && call.status !== 'failed') {
         count++
@@ -1349,6 +1399,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     entry.idle.reset()
   }
 
+  /**
+   * agy reports some failures as reply text (`⚠ agent executor error:`). A reply that opens with
+   * it is a failed turn, so its text becomes the settle card. True when the chunk was taken.
+   */
   private catchFailure(turn: AcpTurn, update: SessionNotification['update']): boolean {
     if (!this.profile.turnFailure) return false
     if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') {

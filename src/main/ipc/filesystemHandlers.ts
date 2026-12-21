@@ -184,7 +184,11 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     const files = await listProjectFiles(resolved)
     const stamped: { path: string; modified: number }[] = []
 
+    // Sequential rather than a Promise.all over the whole repo — a large checkout is tens of
+    // thousands of paths, and flooding the thread pool stalls every other fs IPC behind it.
     for (const rel of files) {
+      // Never stat an asar archive: a stat under Electron's asar shim opens the archive and pins it
+      // for the process lifetime (see projectIgnore).
       if (hasAsarSegment(rel)) continue
       try {
         const stat = await fs.promises.stat(path.join(resolved, rel))

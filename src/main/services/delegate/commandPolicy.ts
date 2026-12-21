@@ -1,4 +1,5 @@
-// delegate/commandPolicy.ts — what a delegate's `bash` tool may actually run.
+// What a delegate's `bash` tool may run. It spawns with `shell: true`, so a prefix match alone
+// is worthless: `npm run lint && git push --force` starts with an allowed phrase.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import type { DelegateBrand } from './delegateId'
@@ -9,12 +10,22 @@ export type DelegateCommandDecision = { allow: true } | { allow: false; reason: 
 
 const ALLOWED_CHARS = /^[A-Za-z0-9 _./:@=,+*-]+$/
 
+/**
+ * Tier 1 permits `.` and `/`, so `npx prettier --write ../../../` or `npm run lint --prefix
+ * ../..` could reach outside the project.
+ * Applied to every `=`/`,`-separated part of a token, because `--prefix=..` and
+ * `--ignore=a,/etc` carry the path after the flag.
+ */
 const ESCAPING_PATH = /(^|\/)\.\.(\/|$)|^\/|^[A-Za-z]:/
 
 function escapesProject(token: string): boolean {
   return token.split(/[=,]/).some((part) => ESCAPING_PATH.test(part))
 }
 
+/**
+ * Denied even if an allowlist entry would permit them. `git` is here because delegates share the
+ * user's real checkout and could reset or push over work in progress.
+ */
 const DENIED_EXECUTABLES: ReadonlySet<string> = new Set([
   'git',
   'gh',
@@ -116,6 +127,11 @@ const DENIED_PHRASES: readonly string[] = [
   'bunx'
 ]
 
+/**
+ * Flags that make a program evaluate a string as code. Denied as whole tokens anywhere in the
+ * command, because `node -e "..."` is arbitrary execution even when the executable is
+ * allowlisted.
+ */
 const INLINE_CODE_FLAGS: ReadonlySet<string> = new Set([
   '-e',
   '-c',
@@ -129,6 +145,10 @@ const INLINE_CODE_FLAGS: ReadonlySet<string> = new Set([
   '-r'
 ])
 
+/**
+ * `npx` assumes `--yes` when stdin is not a TTY, so `npx tsc` in a repo without TypeScript would
+ * download and run the unrelated `tsc` package. With this it only runs binaries the project has.
+ */
 export const DELEGATE_SHELL_ENV: Readonly<Record<string, string>> = { npm_config_yes: 'false' }
 
 export function governedShellSummary(
@@ -146,6 +166,10 @@ export function governedShellSummary(
   )
 }
 
+/**
+ * Only spaces, not `\s+`: collapsing newlines would turn `npm run lint\ngit push` into an
+ * allowed prefix while `spawn` still runs both lines.
+ */
 function collapseSpaces(command: string): string {
   return command.replace(/ +/g, ' ')
 }
@@ -165,6 +189,9 @@ export function decideDelegateCommand(
   const trimmed = command.trim()
   if (!trimmed) return { allow: false, reason: 'Refused: empty command.' }
 
+  // Tier 1 — no character that could chain, substitute or redirect. Checked on the raw text,
+  // before any whitespace collapsing, so newlines and tabs are refused rather than normalized into
+  // an innocent-looking single line.
   if (!ALLOWED_CHARS.test(trimmed)) {
     return {
       allow: false,

@@ -35,6 +35,9 @@ function electronCrypto(): SecretCrypto {
         if (!(await safeStorage.isAsyncEncryptionAvailable())) return false
         if (!isLinux()) return true
 
+        // With no reachable keyring the async API still reports available but encrypts under Chromium's
+        // hardcoded Linux key (`v10`). Only `v11` is keyring-backed. getSelectedStorageBackend() can't
+        // tell: it reflects the sync backend.
         const probe = await safeStorage.encryptStringAsync('kleron-probe')
         return probe.subarray(0, 3).toString('latin1') === 'v11'
       } catch (err) {
@@ -60,6 +63,12 @@ interface CachedSecret {
   plaintext: string
 }
 
+/**
+ * `init()` decrypts every secret once at boot, because safeStorage is async-only from Electron
+ * 46 and reads must stay synchronous.
+ * Each entry remembers its ciphertext, so a hand edit to settings.json is a miss, never a stale
+ * key.
+ */
 export class SecretsService {
   private readonly crypto: SecretCrypto
   private readonly settings: SecretSettingsStore
@@ -208,6 +217,7 @@ export class SecretsService {
       try {
         const { plaintext, shouldReEncrypt } = await this.decodeSecret(stored)
 
+        // A set() that landed while we awaited wins; don't clobber it.
         if (this.stored(key) !== stored) continue
         this.cache.set(key, { stored, plaintext })
         if (shouldReEncrypt && this.available) await this.set(key, plaintext)

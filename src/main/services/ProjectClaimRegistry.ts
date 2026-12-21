@@ -1,4 +1,5 @@
-// =============================================================================
+// Project claim registry: stops two live Kleron instances opening the same project, where two
+// writers on one board would lose updates.
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import { findLocalPathKey, isWindows } from '@shared/platform'
@@ -22,6 +23,7 @@ const LOCK_DIR = 'open-projects.lock'
 
 const LOCK_STALE_MS = 5_000
 
+/** Give up waiting for the lock after this and break it, rather than deadlock. */
 const LOCK_TIMEOUT_MS = 3_000
 
 let registryDir: string | null = null
@@ -37,6 +39,8 @@ export function initProjectClaimRegistry(
   onChange = onChangeCb ?? null
   thisBuild = build
 
+  // A dev build shares the packaged build's directory, which a machine that never ran the packaged
+  // app doesn't have yet.
   fs.mkdirSync(dir, { recursive: true })
 }
 
@@ -55,6 +59,10 @@ function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+/**
+ * Taken once at startup. `os.uptime()` pauses during sleep on some platforms, so recomputing
+ * would drift forward and make a live claim written before the sleep read as pre-boot.
+ */
 const BOOT_TIME_MS = Date.now() - os.uptime() * 1000
 
 function isClaimPriorToCurrentBoot(claimedAt?: string): boolean {
@@ -65,6 +73,10 @@ function isClaimPriorToCurrentBoot(claimedAt?: string): boolean {
   return claimedTime < BOOT_TIME_MS - 5_000
 }
 
+/**
+ * On Windows, EPERM means an elevated or SYSTEM process, which is never a Kleron running as the
+ * desktop user.
+ */
 export function isAlive(pid: number): boolean {
   if (pid === process.pid) return true
   try {
@@ -172,6 +184,7 @@ function withLock<T>(fn: () => T): T {
           data: { lockPath: lp, ...(repeats ? { repeats } : {}), error: serializeError(err) }
         })
       }
+      // Already released (or broken by a stale-breaker) — nothing to do.
     }
   }
 }

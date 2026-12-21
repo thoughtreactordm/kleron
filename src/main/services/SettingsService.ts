@@ -25,6 +25,10 @@ import {
 } from '@shared/settings'
 import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets'
 
+/**
+ * Strip single-line (//) and block (/* *\/) comments from a JSON string, leaving string literals
+ * alone: a URL value's `//` is not a comment.
+ */
 function stripJsonComments(text: string): string {
   let out = ''
   let i = 0
@@ -86,6 +90,10 @@ const STORED_SECRET_LITERAL = new RegExp(
 
 const SETTINGS_FILE_MODE = 0o600
 
+/**
+ * Write in place rather than temp + rename, so the fs.watch on the file keeps its inode. `mode`
+ * only applies on create, so an older file is tightened before the new content lands in it.
+ */
 function writeSettingsFile(filePath: string, text: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
   tightenSettingsFile(filePath)
@@ -128,9 +136,15 @@ export class SettingsService extends EventEmitter {
   constructor() {
     super()
 
+    // 14 'changed' subscribers register once at startup, past Node's default of 10 and not a leak.
+    // Keep a finite cap so the warning still catches a real one.
     this.setMaxListeners(25)
   }
 
+  /**
+   * Resolved on each use, not in the constructor: the singleton below is built at import time,
+   * before the dev build re-paths userData to `<name>-dev`.
+   */
   private get filePath(): string {
     return path.join(app.getPath('userData'), 'settings.json')
   }
@@ -138,6 +152,8 @@ export class SettingsService extends EventEmitter {
   load(): void {
     const raw = readJsonFile(this.filePath)
 
+    // Read before the migration drops the old brief's keys; the squad moves it into Orin's file.
+    // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
     this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
     const migrated = migrateStoredSettings(raw)
     this.userOverrides = raw as Partial<SettingsSchema>
@@ -187,6 +203,11 @@ export class SettingsService extends EventEmitter {
     return Object.keys(this.userOverrides) as (keyof SettingsSchema)[]
   }
 
+  /**
+   * Validate, write to file, update in-memory overrides, and broadcast. Throws if validation
+   * fails. A value equal to the default is still stored: it is an explicit choice, and must
+   * outlive a mode switch.
+   */
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
     const error = validateSettingValue(key, value)
     if (error) throw new Error(error)
@@ -225,6 +246,8 @@ export class SettingsService extends EventEmitter {
         this.debounceTimer = null
         const raw = readJsonFile(this.filePath)
 
+        // Migrate in memory only — the user may be mid-edit in an editor tab, and writing back
+        // underneath them would fight the buffer.
         migrateStoredSettings(raw)
         this.userOverrides = raw as Partial<SettingsSchema>
         this.emit('changed', this.getAll())
@@ -259,6 +282,12 @@ export class SettingsService extends EventEmitter {
     }
   }
 
+  /**
+   * The editor saw secrets blanked, so a blank secret keeps the stored value, and an edit that
+   * changes one is refused.
+   * Content that doesn't parse is refused too: it would read back as `{}`, and the next save would
+   * wipe every setting and key.
+   */
   writeFileContent(content: string): void {
     let incoming: Record<string, unknown>
     try {

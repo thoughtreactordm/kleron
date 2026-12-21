@@ -1,4 +1,5 @@
-// familiar/connectors/pairing.ts — pairing a chat app (spec-familiar-connectors
+// Pairing a chat app: checks the token, mints the 6-digit code, and binds the owner and channel
+// that send it back.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { randomInt } from 'crypto'
@@ -10,8 +11,10 @@ import type { ConnectorProvider, InboundEvent, OutboundMessage } from './types'
 
 export const PAIR_CODE_TTL_MS = 10 * 60_000
 
+/** Wrong codes before the open one is burned, so it can't be guessed. */
 export const PAIR_ATTEMPTS = 5
 
+/** A failed token check is asked again after this; a working one is kept until the token changes. */
 const IDENTITY_RETRY_MS = 30_000
 
 export const DISCORD_INVITE_PERMISSIONS = '309774601216'

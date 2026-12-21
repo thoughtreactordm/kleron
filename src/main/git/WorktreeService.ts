@@ -1,4 +1,3 @@
-// WorktreeApplyResult,
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import path from 'path'
@@ -52,6 +51,7 @@ export async function isGitWorkTree(dir: string): Promise<boolean> {
     return (await createGit(dir).revparse(['--is-inside-work-tree'])).trim() === 'true'
   } catch (err) {
     worktreeDrop('WorktreeService.ts:trim', err)
+    // revparse throws outside a work tree (or when git is missing): answer is "no"
     return false
   }
 }
@@ -75,6 +75,10 @@ const DEFAULT_GITIGNORE = [
   ''
 ].join('\n')
 
+/**
+ * The initial commit is needed because worktrees need a HEAD. An existing .gitignore is kept as
+ * is, and Kleron's identity is used only when git has none configured.
+ */
 export async function initProjectRepo(dir: string): Promise<void> {
   const git = createGit(dir)
   await git.init()
@@ -123,6 +127,7 @@ export async function createWorktree(opts: {
 
   await git.raw(['worktree', 'prune']).catch((err) => {
     worktreeDrop('WorktreeService.ts:raw', err)
+    // prune only tidies stale refs; if it fails, `worktree add` below reports the real problem
   })
 
   const requested = opts.branchName ? sanitizeGitBranchName(opts.branchName) : ''
@@ -385,6 +390,8 @@ function runGit(cwd: string, args: string[], env?: Record<string, string>): Prom
         env: env ? { ...process.env, ...env } : undefined
       },
       (err, stdout, stderr) => {
+        // A numeric code is git's exit status; anything else (ENOENT, maxBuffer) means git never
+        // produced a usable result.
         if (err && typeof err.code !== 'number') return reject(err)
         resolve({ code: err ? (err.code as number) : 0, stdout, stderr })
       }
@@ -462,6 +469,11 @@ async function appliedFiles(
   return files
 }
 
+/**
+ * Refuses, touching nothing, if the checkout has uncommitted changes to a path the worktree
+ * changes, or if the merge would conflict.
+ * The worktree and branch are removed only after the merge result is applied to the checkout.
+ */
 export async function applyWorktreeToIndex(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
@@ -528,6 +540,8 @@ export async function applyWorktreeToIndex(
     }
     to = treeId
   } else {
+    // Older git: treat any file both sides changed since the merge base as a conflict. This is
+    // conservative, but it never touches the checkout.
     const headFiles = new Set(
       splitZ(
         await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD'])
@@ -593,6 +607,10 @@ export async function discardWorktreeChanges(
 
 const MAX_PATCH_CHARS = 100_000
 
+/**
+ * Built in a throwaway index, so the worktree's own index and files are never touched while an
+ * agent works.
+ */
 export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string

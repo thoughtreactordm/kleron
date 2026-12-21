@@ -1,4 +1,6 @@
-// =============================================================================
+// Workspace search: one ripgrep process per open folder.
+// The bundled `rg` must stay under `app.asar.unpacked`, because a child process can't exec a
+// file inside the archive.
 import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from '../../platform/process'
 import { randomUUID } from 'crypto'
@@ -56,6 +58,7 @@ interface ActiveSearch {
   onDestroyed: () => void
   children: ChildProcess[]
 
+  /** True while `start` is still spawning, so an early exit can't finish the run. */
   spawning: boolean
   remaining: number
   cancelled: boolean
@@ -79,6 +82,7 @@ export function resolveRipgrepBinary(): string | null {
     if (isExecutableFile(unpacked)) return unpacked
   } catch (err) {
     searchDrop('SearchService.ts:isExecutableFile', err)
+    // Optional platform package isn't installed. PATH is the other place rg lives.
   }
   return resolveExecutable('rg')
 }
@@ -293,6 +297,7 @@ export class SearchService {
   private onChildDone(search: ActiveSearch, code: number | null): void {
     if (search.finished) return
 
+    // Exit 1 is "no matches". A kill we asked for is not a failure either.
     if (!search.cancelled && !search.truncated && code !== 0 && code !== 1) {
       const detail = search.stderr.trim().split('\n')[0]?.slice(0, 300)
       search.error ??= detail || `ripgrep exited with code ${code ?? 'unknown'}`

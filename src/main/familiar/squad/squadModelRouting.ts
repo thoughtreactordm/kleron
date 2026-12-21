@@ -1,4 +1,5 @@
-// familiar/squad/squadModelRouting.ts — task- and schedule-aware Smart Model
+// Smart Routing for Squad jobs: turns a job and its Familiar into route hints, and the winning
+// delegate id into a runnable chat agent.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { delegateIdToAgentId, type AgentCatalogEntry } from '../../../shared/delegate/agentId'
 import type { RouteHints, TaskClass, Tier } from '../../../shared/delegate/route'
@@ -105,6 +106,10 @@ export interface SquadModelRouterDeps {
   availableAgents?: readonly AgentCatalogEntry[]
 }
 
+/**
+ * Null falls through to the Familiar's default, then the Squad's. The router's own fallback
+ * counts as null, because Squad never borrows `agents.delegator.defaultDelegate`.
+ */
 export async function routeSquadJobModel(
   job: Pick<Job, 'title' | 'brief' | 'trigger' | 'spaceId' | 'cardId'>,
   familiar: Pick<Familiar, 'id' | 'outcome' | 'code'>,
@@ -119,6 +124,7 @@ export async function routeSquadJobModel(
     ...(root ? { cwd: root, projectRoot: root } : {})
   })
 
+  // Only honor an actual Smart Routing pick — never hijack Squad with `defaultDelegate`.
   if (!resolution || resolution.source !== 'router' || !resolution.route) return null
 
   const agentId = delegateIdToAgentId(resolution.id, deps.availableAgents)

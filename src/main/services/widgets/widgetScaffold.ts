@@ -1,4 +1,4 @@
-// widgetScaffold — write a new widget from an HTML artifact (WS3-22).
+// widgetScaffold: writes a new widget from an HTML artifact.
 import { recordDiagnostic } from '../../diagnostics/record'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -70,6 +70,11 @@ function manifestJson(manifest: WidgetManifest): string {
 const MAX_VENDOR_BYTES = 5 * 1024 * 1024
 const VENDOR_TIMEOUT_MS = 20_000
 
+/**
+ * Download the plan's CDN files. `allowed` is checked again on the final URL, so a redirect
+ * can't pull in a host the artifact couldn't reach. A file that can't be fetched is reported,
+ * not fatal: the rest of the page may still work.
+ */
 export async function fetchVendorFiles(
   vendor: readonly VendorFile[],
   allowed: (url: string) => boolean
@@ -100,6 +105,11 @@ export async function fetchVendorFiles(
   return { files, warnings }
 }
 
+/**
+ * Write `files` as `<root>/<folder>/`. They go to a temporary folder beside `root` first and
+ * land with one rename, so a half-written widget is never discovered. Refuses a folder that
+ * already exists. Returns its path.
+ */
 export function writeWidgetFolder(
   root: string,
   folder: string,

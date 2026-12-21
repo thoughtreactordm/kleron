@@ -1,4 +1,3 @@
-// index
 import { isMac } from '@shared/platform'
 import { app, BrowserWindow, powerMonitor, shell } from 'electron'
 import fs from 'fs'
@@ -138,12 +137,20 @@ import { registerBugReportHandlers } from './ipc/bugReportHandlers'
 import { registerStorageHandlers } from './ipc/storageHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
+// The packaged build's userData, taken before the dev suffix below. The project claim registry
+// lives here for both builds: a claim only guards anything if the dev build and the packaged one
+// read the same file.
 const claimRegistryDir = app.getPath('userData')
 
+// Isolate dev builds into a separate userData directory so running electron-vite dev alongside a
+// packaged instance doesn't cause Chromium profile lock contention.
 if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
 
+// One Kleron per userData, so a login start and a manual start never both run.
+// Chromium strips switches such as --hidden from the argv `second-instance` receives, so the
+// flag rides in additionalData.
 if (!app.requestSingleInstanceLock({ hidden: process.argv.includes(HIDDEN_FLAG) })) {
   app.exit(0)
 }
@@ -154,6 +161,9 @@ app.on('second-instance', (_event, _argv, _cwd, data) => {
 
 installMainDiagnostics()
 
+// safeStorage's Linux backend is fixed at app-ready. Chromium only detects a keyring on
+// GNOME-family and KDE desktops, so point everything else at the Secret Service (see
+// linuxPasswordStore.ts). An explicit --password-store wins.
 const passwordStore = linuxPasswordStoreOverride(process.platform, process.env)
 const explicitPasswordStore = app.commandLine.hasSwitch('password-store')
 if (passwordStore && !explicitPasswordStore) {
@@ -174,6 +184,8 @@ if (process.platform === 'linux') {
   })
 }
 
+// Under Wayland Chromium floods stderr with "Frame latency is negative" on every animated frame,
+// so its native logs stay at FATAL there.
 const chromiumLogLevel = chromiumLogLevelOverride(process.platform, process.env)
 if (
   chromiumLogLevel &&
@@ -183,6 +195,8 @@ if (
   app.commandLine.appendSwitch('log-level', chromiumLogLevel)
 }
 
+// Chromium locks its scheme registry at startup, so the privileged `kleron-artifact://` scheme
+// must be declared here — before app-ready — even though its handler is installed further down.
 registerArtifactScheme()
 
 registerWidgetScheme()
@@ -255,6 +269,9 @@ app.whenReady().then(() => {
   registerThemeHandlers(() => getMainWindow())
   registerSecretsHandlers()
 
+  // safeStorage is async-only from Electron 46, and a Linux keyring can take seconds to answer, so
+  // boot doesn't wait: secret readers await secretsReady(). Keys saved as plaintext before a
+  // keyring was reachable then move to ciphertext.
   void initSecretsService().then(() => getSecretsService().encryptPlaintextSecrets())
   registerDecisionHandlers()
   registerDelegatorHandlers()
@@ -367,6 +384,9 @@ app.whenReady().then(() => {
     if (!hasVisibleWindows) showMainWindow()
   })
 
+  // Release project claims before the OS ends the process. powerMonitor's 'shutdown' only fires on
+  // Linux and macOS; on Windows the window's 'session-end' is the signal for shutdown, restart and
+  // log-off.
   powerMonitor.on('shutdown', () => {
     releaseAllForThisProcess()
   })
@@ -377,6 +397,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   flushIpcFailureRepeats()
+  // Release this instance's project claims first, so a crash later in teardown can't strand a lock
+  // (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
   disposeSquad()
   disposeProviderUsageService()
@@ -394,6 +416,8 @@ app.on('before-quit', () => {
       })
     })
 
+  // Before the databases close: kills running check trees (their own process groups would outlive
+  // the app) and stops run records being written.
   checkRunner.shutdown()
   closeAllChatDatabases()
   closeRouteLogDatabase()
@@ -439,6 +463,10 @@ app.on('before-quit', () => {
   }
 })
 
+// Stop agents at will-quit, not before-quit: there the user can still cancel the quit at the
+// unapplied-changes prompt and keep working.
+// The window-close handler normally does this first; this covers a quit whose window was already
+// destroyed.
 app.on('will-quit', () => {
   disposeAllMicroRecordings()
   agentSessionService.stopAll()

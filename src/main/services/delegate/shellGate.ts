@@ -39,9 +39,12 @@ export function gateShellCommand(
   req: ShellGateRequest,
   ctx: ShellGateContext
 ): DelegateCommandDecision {
+  // Real paths: a symlinked directory inside the root must not carry the shell out of it.
   if (req.cwd && !isRealPathWithinRoot(ctx.root, req.cwd)) {
     const reason = `Refused: working directory ${JSON.stringify(req.cwd)} is outside the project root.`
 
+    // Not a command decision, so it bypasses `enforceDelegateCommand` — but the review tooling greps
+    // `[delegate-policy]` lines, so match that shape.
     logPolicyDecision(ctx.brand, 'refuse', req.command, reason)
     return { allow: false, reason }
   }
@@ -68,6 +71,11 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+/**
+ * Matched on the tool name, because Codex's `apply_patch` also carries `tool_input.command`.
+ * An allow is silence: an explicit `permissionDecision: "allow"` would skip the CLI's own
+ * checks, including the user's deny rules.
+ */
 const SHELL_TOOL_NAMES = new Set(['Bash', 'PowerShell'])
 
 const PRETOOLUSE_CODEC: ShellHookCodec = {
@@ -162,12 +170,23 @@ const CURSOR_FORMAT = (v: ToolGateVerdict): string => BEFORE_SHELL_CODEC.format(
 
 export type AgyHookDecision = 'allow' | 'deny' | 'ask' | 'force_ask'
 
+/**
+ * agy hook stdout for one decision. `ask` is the only "no opinion": agy reads `{}` (no decision)
+ * as a deny, so a pass-through hook must say `ask`.
+ */
 export function agyHookAnswer(decision: AgyHookDecision, reason?: string): string {
   return JSON.stringify(reason ? { decision, reason } : { decision })
 }
 
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
+/**
+ * agy's hook wire is camelCase with capitalised args, and `conversationId` is the ACP
+ * `sessionId`.
+ * A gate allow answers `ask`, not `allow`, which would skip the user's deny rules.
+ * Calls use the names of agy's ACP permission requests, so a request raised after `ask` gets the
+ * hook's verdict from the ledger.
+ */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
     const toolCall = field(payload, 'toolCall')
@@ -231,6 +250,11 @@ function agyGateCall(
   return { tool, input, cwd }
 }
 
+/**
+ * agy's `default` mode asks before a write only in a trusted folder, so the hook forces one
+ * permission request per write there. Every other mode defers to agy. An unknown mode counts as
+ * `default`.
+ */
 export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
   if (mode && mode !== 'default') return AGY_HOOK_PASS
   const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
@@ -376,6 +400,12 @@ export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
 
 const RELAY_DEADLINE_MS = 10_000
 
+/**
+ * Runs on Electron's own binary, so it needs no Node on PATH. Any failure prints the wire's
+ * refusal, because every CLI treats a crashed or silent hook as an allow.
+ * The one exception is a workspace wire (agy) with no URL variable set: that is the user's own
+ * CLI, so it answers "no opinion".
+ */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
     'pretooluse-hook',
@@ -438,6 +468,12 @@ function quoteArg(arg: string): string {
   return `"${arg.replace(/"/g, '\\"')}"`
 }
 
+/**
+ * Cursor's agent shell unsets `ELECTRON_RUN_AS_NODE` before every command. Without it
+ * `process.execPath` is the packaged app, and on macOS each shell attempt opens a new Kleron
+ * window.
+ * `/usr/bin/env` sets it on the exec itself, and the payload on stdin still reaches the script.
+ */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
   if (isWindows()) return invocation

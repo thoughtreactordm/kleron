@@ -9,6 +9,12 @@ const invalidKeyDrops = createRepeatCollapser(60_000)
 
 export type FieldSchemas<T> = { [K in keyof T]: z.ZodType<T[K]> }
 
+/**
+ * Written whole through a temp file and rename, so a crash never leaves a truncated file.
+ * Synchronous on purpose: `store:setSync` relies on the value being on disk before the
+ * renderer's beforeunload returns.
+ * Unknown keys pass through, because callers persist free-form prefixed keys.
+ */
 export class JsonFileStore<T extends object> {
   private data: Record<string, unknown>
 
@@ -23,6 +29,7 @@ export class JsonFileStore<T extends object> {
   get<K extends keyof T>(key: K): T[K]
   get(key: string): unknown
   get(key: string): unknown {
+    // Callers spread and mutate what they get back; never hand out live state.
     return clone(this.data[key])
   }
 
@@ -81,6 +88,7 @@ export class JsonFileStore<T extends object> {
       parsed = undefined
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      // Keep the unreadable file for inspection rather than overwriting it.
       const aside = `${this.filePath}.corrupt-${Date.now()}`
       try {
         fs.renameSync(this.filePath, aside)

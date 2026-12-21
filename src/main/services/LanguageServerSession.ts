@@ -1,4 +1,5 @@
-// =============================================================================
+// LanguageServerSession: one supervised language server, with its JSON-RPC conversation, open
+// documents, crash restarts and idle shutdown.
 import path from 'path'
 import { pathToFileURL } from 'url'
 import type {
@@ -154,6 +155,9 @@ export class LanguageServerSession {
   }
 
   private async start(): Promise<void> {
+    // A tcp peer we are retrying stays `waiting` across attempts rather than flickering `starting` →
+    // `waiting` every few seconds; a cold start (and every stdio start) announces `starting` as
+    // before.
     if (this.state !== 'waiting') this.setState('starting')
 
     let transport: LspTransport
@@ -186,6 +190,8 @@ export class LanguageServerSession {
     this.stream = stream
 
     transport.onData((chunk) => {
+      // A late chunk from a transport we already replaced must not be decoded into the current
+      // session's conversation.
       if (this.transport !== transport || this.stream !== stream) return
       for (const message of stream.append(chunk)) this.handleMessage(message)
     })
@@ -199,6 +205,9 @@ export class LanguageServerSession {
       const result = await this.request(
         'initialize',
         {
+          // The LSP spec defines `processId` as the pid of the process that *started* the server, so a
+          // server we merely connected to gets `null`: claiming our pid would invite it to die when Kleron
+          // does.
           processId: this.ownsServer ? process.pid : null,
           rootUri,
           rootPath: this.root,
@@ -220,6 +229,9 @@ export class LanguageServerSession {
 
       this.resyncDocuments()
     } catch (err) {
+      // A TCP peer that accepted the socket but never answered `initialize` fires no `onClose`, so
+      // tear it down here and let the reconnect retry. If the peer closed it, `onClose` already ran;
+      // the guard avoids a double reconnect.
       if (!this.ownsServer && this.transport === transport && !this.disposed) {
         transport.close()
         this.transport = null
@@ -243,6 +255,8 @@ export class LanguageServerSession {
     }
 
     if (!this.ownsServer) {
+      // A tcp peer. Nothing open means nobody is waiting — stop and let the manager reap us; otherwise
+      // reconnect patiently, forever.
       if (this.documents.size === 0) this.setState('stopped', event.reason)
       else this.scheduleReconnect(event.reason)
       return
@@ -256,6 +270,11 @@ export class LanguageServerSession {
     this.scheduleRestart(event.reason)
   }
 
+  /**
+   * A process we owned crashed. Restart it on an exponential backoff, giving up after
+   * `MAX_RESTARTS` — a server that dies on startup would otherwise respawn in a tight loop for as
+   * long as the file stays open.
+   */
   private scheduleRestart(reason: string): void {
     if (this.documents.size === 0) {
       this.restarts = 0
@@ -290,6 +309,10 @@ export class LanguageServerSession {
     this.restartTimer.unref?.()
   }
 
+  /**
+   * A closed port is a server that isn't up yet, not a fault: retry at a fixed interval with no
+   * cap. Announce `waiting` once per outage, or every retry would flood the log.
+   */
   private scheduleReconnect(reason: string): void {
     const message = this.waitingMessage()
     const firstTime = this.state !== 'waiting'
@@ -354,6 +377,8 @@ export class LanguageServerSession {
         textDocument: {
           uri: document.uri,
 
+          // Kleron's `tsx` is LSP's `typescriptreact`, and a server that does not recognise the id it is
+          // given ignores the document entirely rather than complaining about it.
           languageId: serverLanguageId(this.config, document.languageId),
           version: document.version,
           text: document.text
@@ -365,6 +390,9 @@ export class LanguageServerSession {
 
     if (known && known.version === document.version && known.text === document.text) return
 
+    // Full-document sync. Incremental deltas would be cheaper on the wire, but the renderer sends
+    // whole snapshots precisely so a crash resync has something to replay — and every server
+    // advertises full sync support.
     this.notify('textDocument/didChange', {
       textDocument: { uri: document.uri, version: document.version },
       contentChanges: [{ text: document.text }]
@@ -388,10 +416,14 @@ export class LanguageServerSession {
     }
     this.serverOpen.delete(uri)
 
+    // The server will not publish an empty set for a file it no longer tracks, so the client's lint
+    // marks would otherwise outlive the tab.
     this.callbacks.onDiagnostics({ uri, serverId: this.config.id, diagnostics: [] })
 
     if (this.documents.size > 0) return
     if (this.transport) this.armIdleTimer()
+    // Nothing left to serve, so stop the retry loop. The `stopped` this emits drops the session, and
+    // a later document gets a fresh one that connects from scratch.
     else if (this.state === 'waiting') this.stopWaiting()
   }
 
@@ -542,6 +574,10 @@ export class LanguageServerSession {
   }
 }
 
+/**
+ * Claim only what the client renders: the completion source expands `${1:…}` placeholders, and
+ * the symbol picker walks `children`.
+ */
 const CLIENT_CAPABILITIES = {
   general: {
     positionEncodings: ['utf-16']
@@ -591,3 +627,9 @@ const CLIENT_CAPABILITIES = {
     didChangeConfiguration: { dynamicRegistration: false }
   }
 } as const
+/**
+ * `@vue/language-server` 3 has no standalone mode: it asks tsserver for project info through
+ * custom notifications the client must route (`forwardTsserverRequest`), and hangs on the first
+ * completion if nobody answers.
+ * So a `.vue` file opens against both Volar and typescript-language-server.
+ */

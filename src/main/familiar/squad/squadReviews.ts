@@ -1,4 +1,5 @@
-// familiar/squad/squadReviews.ts — the SquadHost's PR polling (spec-familiar-squad
+// The SquadHost's PR polling: checks each in-review job's pull request for merge, close and
+// failing CI. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type { Job, JobPrState } from '../../../shared/familiar/squad'
@@ -179,6 +180,8 @@ export class SquadReviews {
     if (!read) return Promise.resolve()
     if (this.reviewing) return this.reviewing
 
+    // Cleared in `.finally`, which always runs after the assignment: a pass with nothing due
+    // finishes synchronously.
     this.reviewing = this.check(read).finally(() => {
       this.reviewing = null
     })
@@ -228,6 +231,7 @@ export class SquadReviews {
         if (now.prState !== 'open') this.core.update(job.id, { prState: 'open' })
         const failed = pr.failedChecks ?? []
         if (!pr.pending && failed.length > 0 && pr.headSha && pr.headSha !== now.lastCiFailedSha) {
+          // Record the failing SHA immediately so we never bounce twice for the same commit.
           this.core.update(job.id, { lastCiFailedSha: pr.headSha })
           const digest = await this.ciDigest(now, failed)
           if (store.getJob(job.id)?.state !== 'in-review') continue
@@ -240,6 +244,7 @@ export class SquadReviews {
           now.lastCiFailedSha &&
           pr.headSha !== now.lastCiFailedSha
         ) {
+          // Remote CI passed on a new commit after a prior CI bounce: clear retry count.
           this.core.update(job.id, {
             verifyTries: 0,
             verifyFailure: null,

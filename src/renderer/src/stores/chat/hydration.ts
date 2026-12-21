@@ -77,6 +77,8 @@ export function createHydration(c: HydrationContext) {
       if (bound.has(key)) continue
       if (recent.has(key)) continue
 
+      // Never evict a conversation with a live or parked turn — its streaming bubble, queued backlog,
+      // or pending permission would be lost.
       if (state.activeTerminalId || state.streamingTurnTerminalId) continue
       if (persistentStreamConvIds.has(key)) continue
       if (state.backgroundWaitTasks.length > 0) continue
@@ -105,11 +107,17 @@ export function createHydration(c: HydrationContext) {
     if (state) {
       const idx = state.messages.indexOf(msg)
 
+      // `messages` may hold only the tail, so add the oldest loaded message's sortOrder. Without it a
+      // new message would get a sortOrder near 0 and sort before the older history on reload.
       if (idx !== -1) return state.windowBaseSortOrder + idx
     }
     return Date.now()
   }
 
+  /**
+   * A stop marker waits on its message's entry so its row is never written first, and Retry's
+   * deletes wait too, so a delete never precedes its insert.
+   */
   const inflightPersist = new Map<string, Promise<unknown>>()
   function trackPersist<T>(id: string, p: Promise<T>): Promise<T> {
     inflightPersist.set(id, p)
@@ -130,6 +138,7 @@ export function createHydration(c: HydrationContext) {
     return trackPersist(msg.id, writeMessage(conversationId, msg))
   }
 
+  /** Chains behind any in-flight insert for the same id, so the row exists before the UPDATE runs. */
   function persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean> {
     const prev = inflightPersist.get(msg.id)
     const run = async (): Promise<boolean> => {
@@ -197,6 +206,11 @@ export function createHydration(c: HydrationContext) {
     await Promise.allSettled(messages.flatMap((m) => inflightPersist.get(m.id) ?? []))
   }
 
+  /**
+   * Skips a conversation that is mid-turn or not loaded; the next hydrate reads the new rows.
+   * Writes in flight land first, or a message that left memory would lose its place in the sort
+   * order.
+   */
   async function reloadMessagesFor(conversationId: string): Promise<void> {
     const state = convStates.get(conversationId)
     if (!state?.hydrated || state.activeTerminalId || state.streamingTurnTerminalId) return
@@ -263,6 +277,8 @@ export function createHydration(c: HydrationContext) {
 
       if (state !== convStates.get(conversationId) || state.hydrated) return
 
+      // DB-loaded messages are already complete — keep them out of the reactive graph entirely rather
+      // than proxying full histories per thread.
       state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
 
       state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
@@ -271,10 +287,14 @@ export function createHydration(c: HydrationContext) {
       seedCompaction(conversationId, conv?.compactionCount ?? 0, state.messages)
       state.cwd = conv?.cwd ?? null
 
+      // Prefer the pinned composer selection's brand, then the legacy 'claude' key, so rows saved
+      // before `sessionIds` was keyed by brand still resume.
       const rawSessionIds = conv?.sessionIds ?? {}
       const composerAgentId = conv?.composerSelection?.agentId
       const hydrateBrand = composerAgentId ? getAgentById(composerAgentId)?.brand : undefined
 
+      // Must follow resolvedSessionId's fallback: attributing a legacy `claude` session id to another
+      // brand would write the next event to the wrong slot.
       const hasBrandSlot = Boolean(hydrateBrand && rawSessionIds[hydrateBrand])
       const resolvedSessionId =
         (hasBrandSlot && rawSessionIds[hydrateBrand!]) || rawSessionIds.claude
@@ -312,6 +332,8 @@ export function createHydration(c: HydrationContext) {
       state.fafoMode = false
       state.hydrated = true
 
+      // A subagent often finishes after its spawning message was saved, so its card is backfilled
+      // here. The store is called lazily to break the chat ↔ backgroundTasks import cycle.
       void useBackgroundTasksStore().hydrateConversation(conversationId)
       if (alive) await replayActiveTurn(conversationId)
     } finally {

@@ -52,6 +52,11 @@ import {
 
 type OpenFolderOptions = { title?: string; defaultPath?: string }
 
+/**
+ * Where folder/workspace pickers open when the caller gives no path. Electron 44+ defaults
+ * dialogs to Downloads, which is never where a project lives, so start from the last folder
+ * picked this session, then the PM root, then home.
+ */
 let lastPickedFolder: string | null = null
 function dialogDefaultPath(): string {
   return lastPickedFolder ?? getPmRoot() ?? app.getPath('home')
@@ -67,6 +72,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   handleIpc('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
 
+  // With no workspace roots (mid-switch, or every folder claimed elsewhere) the answer is unknown,
+  // not false: `false` would block sends and offer `git init` for a project that may well be a
+  // repo.
   handleIpc(
     'project:gitState',
     async (_event, dir: string): Promise<{ isRepo: boolean | null }> => {
@@ -238,6 +246,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (result.canceled || result.filePaths.length === 0) return null
     lastPickedFolder = result.filePaths[0]
 
+    // Return the picked path only. `space:open` does the actual open, so the claim gate can refuse
+    // an already-open project before any side effects run.
     return result.filePaths[0]
   })
 

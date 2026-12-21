@@ -45,6 +45,7 @@ export const DEFAULT_BACKEND_MAX_RESTARTS = 5
 export const DEFAULT_BACKEND_STABLE_UPTIME_MS = 30_000
 const MAX_STDOUT_BUFFER_BYTES = 4 * 1024 * 1024
 
+/** Keys Kleron owns in the companion environment; allowlists cannot override them. */
 const RESERVED_ENV_KEYS = new Set([
   'KLERON_WIDGET_ID',
   'KLERON_WIDGET_DATA_DIR',
@@ -145,6 +146,10 @@ export interface SanitizedBackendEnvInput {
   platformIsWindows?: boolean
 }
 
+/**
+ * Never inherits `process.env`, which can hold secrets: only minimal OS defaults, widget
+ * metadata and the variables named in `manifest.backend.env`.
+ */
 export function buildSanitizedBackendEnv(input: SanitizedBackendEnvInput): Record<string, string> {
   const source = input.sourceEnv ?? process.env
   const win = input.platformIsWindows ?? isWindows()
@@ -377,6 +382,7 @@ export class WidgetBackendManager {
     try {
       return settingsService.get('widgets.allowBackends') === true
     } catch {
+      // settings unreadable during early boot/tests: fail closed
       return false
     }
   }
@@ -660,6 +666,7 @@ export class WidgetBackendManager {
     if (!spec) throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} is unavailable`)
     const client = await this.ensureMcpClient(spec)
 
+    // Re-check after connect in case trust/settings changed mid-handshake.
     if (!this.verifyMcpAccess(widgetId, spaceId)) {
       await this.stopMcp(widgetId, 'revoked')
       throw new Error(`Widget MCP server ${widgetMcpAttribution(widgetId)} was withdrawn`)
@@ -790,6 +797,7 @@ export class WidgetBackendManager {
       await entry.spawnPromise
     }
 
+    // Re-check after awaiting spawn: trust or kill switch may have flipped.
     if (!this.allowBackends() || !widgetRegistry.verify(widgetId)) {
       if (this.entries.has(widgetId)) void this.stop(widgetId, 'revoked')
       throw new Error('denied')
@@ -1014,6 +1022,7 @@ export class WidgetBackendManager {
     try {
       fs.mkdirSync(dataDir, { recursive: true })
     } catch (err) {
+      // non-fatal: companion may still run read-only even if dataDir could not be pre-created
       this.warnDiagnostic(
         'could not pre-create widget data dir',
         { widgetId, error: err instanceof Error ? err.message : String(err) },
@@ -1390,6 +1399,7 @@ export class WidgetBackendManager {
         this.signalChild(child, 'SIGKILL')
       }, this.stopGraceMs)
 
+      // Never hang app quit or stop() indefinitely if the OS delays reaping.
       const forceResolveTimer = setTimeout(finish, this.stopGraceMs + 1000)
     })
   }
@@ -1504,6 +1514,7 @@ export class WidgetBackendManager {
         stderr: 'pipe'
       })
 
+      // Attach stderr listener before start() so early startup logs are never lost.
       transport.stderr?.on('data', (chunk: Buffer | string) => {
         const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
         this.handleMcpStderr(managed, text)

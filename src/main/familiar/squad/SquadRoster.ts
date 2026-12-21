@@ -1,4 +1,5 @@
-// familiar/squad/SquadRoster.ts — the loaded squad (spec-familiar-squad §2):
+// The loaded squad: every `<id>.md` in the familiars folder, kept live as you hand-edit them.
+// A file that doesn't parse is listed as broken; loading never throws.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'
@@ -69,6 +70,7 @@ export class SquadRoster {
       }
       this.watcher.on('add', onFile).on('change', onFile).on('unlink', onFile)
 
+      // Edits made before the initial scan finishes would go unseen.
       const watcher = this.watcher
       await new Promise<void>((resolve) => {
         watcher.once('ready', () => resolve())
@@ -159,6 +161,10 @@ export class SquadRoster {
     return this.reload()
   }
 
+  /**
+   * Put a built-in's shipped file back over your edits. It stays switched on or off as it was (off
+   * when its file didn't load), so a reset never takes the squad past the domain cap.
+   */
   async resetBuiltIn(id: FamiliarId): Promise<SquadSnapshot> {
     const shipped = builtInFile(id)
     if (!shipped) throw new Error(`'${id}' isn't a built-in Familiar`)
@@ -240,6 +246,7 @@ export class SquadRoster {
     }
   }
 
+  /** The domain file of `id`. Throws on an id that would leave the folder or collide with `you.md`. */
   fileFor(id: FamiliarId): string {
     if (id === 'you') throw new Error(`'${id}' is reserved for ${ABOUT_YOU_FILENAME}`)
     const file = path.join(this.dir, `${id}.md`)

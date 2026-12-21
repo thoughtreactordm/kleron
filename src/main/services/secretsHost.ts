@@ -1,4 +1,5 @@
-// =============================================================================
+// The production SecretsService singleton. SettingsService must be a static import: main is
+// bundled into one file, where a relative require() resolves to nothing.
 import { app } from 'electron'
 import { settingsService } from './SettingsService'
 import { SecretsService } from './SecretsService'
@@ -15,12 +16,18 @@ export function getSecretsService(): SecretsService {
   return singleton
 }
 
+/**
+ * Start decrypting every stored secret into SecretsService's cache (once), then keep it in step
+ * with settings.json edits. Boot does not await this: a slow Linux keyring must never hold up
+ * first paint.
+ */
 export function initSecretsService(): Promise<void> {
   ready ??= (async () => {
     const secrets = getSecretsService()
     try {
       await secrets.init()
     } catch (err) {
+      // Readers still go ahead: a key that won't decrypt reads as unset, which they report.
       recordDiagnostic({
         level: 'error',
         tag: 'secrets:init-failed',
@@ -35,6 +42,10 @@ export function initSecretsService(): Promise<void> {
   return ready
 }
 
+/**
+ * Resolves once stored secrets are decrypted. Every secret reader that can run before that (an
+ * IPC handler, a chat or delegate start, the squad) awaits it.
+ */
 export function secretsReady(): Promise<void> {
   return initSecretsService()
 }

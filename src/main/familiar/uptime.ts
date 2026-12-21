@@ -1,4 +1,6 @@
-// familiar/uptime.ts — keeps Kleron up while Familiar is on (spec-familiar D10,
+// Keeps Kleron up while Familiar is on: close to tray, hidden start at login, tray items and the
+// login item.
+// Install once, after settings load and before the window is created.
 import { recordDiagnostic } from '../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { app, dialog, type MenuItemConstructorOptions } from 'electron'
@@ -52,6 +54,7 @@ function syncLoginItem(): void {
   try {
     const current = getStartAtLogin()
 
+    // A stale entry still launches a replaced AppImage, so rewrite it to this one.
     const state = current.enabled === want && !current.stale ? current : setStartAtLogin(want)
     loginError =
       state.enabled === want
@@ -80,6 +83,11 @@ export function familiarLoginItem(): FamiliarLoginItem {
   }
 }
 
+/**
+ * A tray click has no window to toast in, so failures raise an OS notification, or an error box
+ * when the OS won't show one (unsigned macOS builds). It skips the notification gate: a failed
+ * action always reports.
+ */
 function trayAction(what: string, run: (host: SquadHost) => unknown): void {
   try {
     const host = getSquadHost()
@@ -102,6 +110,7 @@ function trayAction(what: string, run: (host: SquadHost) => unknown): void {
 const openInHub = (target: NotificationTarget): void =>
   showAndSend(NOTIFICATIONS_IPC.activate, target)
 
+/** Menu labels show `&` as a mnemonic on Windows and Linux; long titles get cut. */
 function menuText(text: string, max = 48): string {
   const one = text.replace(/\s+/g, ' ').trim()
   const cut = one.length > max ? `${one.slice(0, max - 1)}…` : one
@@ -284,6 +293,9 @@ export function installFamiliarUptime(): void {
     refreshTraySoon()
   })
 
+  // At startup only an item that should exist is checked: reading it on Windows runs schtasks,
+  // which every boot with Familiar off would pay for. On Linux this also repoints a stale
+  // autostart entry at the running AppImage.
   if (wantLoginItem()) syncLoginItem()
   else appliedLogin = false
 }

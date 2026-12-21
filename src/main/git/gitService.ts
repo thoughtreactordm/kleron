@@ -12,8 +12,16 @@ import { createDropRecorder } from '../diagnostics/record'
 
 const gitDrop = createDropRecorder('git:probe')
 
+// A machine-level `core.autocrlf=true` makes the whole tree look modified on Windows, so line
+// endings are left to .gitattributes.
+// `core.fsmonitor=false` because git runs that command on every status: a sandboxed agent that
+// can write `.git/config` could use it to run code outside the sandbox.
 const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 
+// `GIT_OPTIONAL_LOCKS=0` stops polled status/diff from taking `.git/index.lock`, which made the
+// user's own git commands fail with "File exists".
+// `.env()` replaces `process.env`, and simple-git throws on guarded keys (`EDITOR`, `PAGER`,
+// `GIT_*`) passed explicitly, so those are stripped first.
 const GUARDED_AMBIENT_ENV = new Set(['editor', 'visual', 'pager', 'prefix', 'ssh_askpass'])
 
 function buildGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -124,6 +132,11 @@ function parseGraphLog(raw: string): RawGraphCommit[] {
   return commits
 }
 
+/**
+ * `-z` ends each entry with NUL and prints paths as they are. Without it git quotes any path
+ * with a space, a quote or a non-ASCII character and escapes the bytes (`"caf\303\251.txt"`),
+ * and Windows adds a `\r` to every line.
+ */
 const FILE_STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--ignored=traditional']
 
 function parseFileStatuses(output: string): { filepath: string; status: string }[] {
@@ -344,6 +357,8 @@ export async function remoteUrl(): Promise<string | null> {
 
 export async function fileStatuses(): Promise<FileStatus[]> {
   try {
+    // Git emits `!!` lines only with `--ignored`. `traditional` mode collapses an ignored directory
+    // to one trailing-slash entry (`node_modules/`), which the tree relies on to dim the folder.
     const output = await getGit().raw(FILE_STATUS_ARGS)
     return parseFileStatuses(output)
   } catch (err) {
@@ -385,6 +400,8 @@ export async function branchesForRoots(
 }
 
 export async function listBranches(): Promise<GitBranchList> {
+  // for-each-ref, not `git branch -a`, whose `*` and `+` markers leak into the names. Most recent
+  // commit first, so pickers that trim the list keep live branches.
   const output = await getGit().raw([
     'for-each-ref',
     '--sort=-committerdate',
@@ -540,6 +557,8 @@ export async function discardFile(filepath: string): Promise<void> {
   const status = await git.status()
   const file = status.files.find((f) => f.path === filepath)
   if (file?.index === 'A' && file.working_dir === 'M') {
+    // Staged as new, then edited again. HEAD has no copy, so deleting the file would lose it for
+    // good. Restore the staged version instead; a second Discard unstages it below.
     await git.checkout(['--', filepath])
   } else if (file?.index === 'A') {
     await git.reset(['HEAD', '--', filepath])

@@ -1,4 +1,5 @@
-// =============================================================================
+// TerminalManager: spawns PTY and headless terminals, batches their output, and handles input,
+// resize, interrupt and kill.
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
@@ -21,6 +22,7 @@ function isReadableDirectory(dirPath: string): boolean {
     return fs.statSync(dirPath).isDirectory()
   } catch (err) {
     terminalDrop('TerminalManager.ts:isDirectory', err)
+    // missing or unreadable path: not a usable cwd, caller falls back
     return false
   }
 }
@@ -36,6 +38,8 @@ function resolveTerminalCwd(
     return { cwd: requestedCwd }
   }
 
+  // An explicit but missing cwd is honored, not silently relocated. An empty one means "no
+  // project", so it falls through to the home directory.
   if (!allowFallback && requestedCwd) {
     return { cwd: requestedCwd }
   }
@@ -109,6 +113,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const { cwd, warning: cwdWarning } = resolveTerminalCwd(opts.cwd, !opts.agentId && !opts.command)
   const env = buildTerminalEnv(shell, opts.env)
 
+  // Headless agent mode: bypass PTY entirely to avoid ConPTY character duplication on Windows. Use
+  // child_process.spawn for clean stdout.
   if (opts.headless && opts.agentId) {
     recordDiagnostic({
       level: 'info',
@@ -224,6 +230,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
 
   const spawnedAt = Date.now()
   term.onExit(({ exitCode, signal }) => {
+    // A shell that dies on launch otherwise leaves a blank pane. On macOS the usual cause is the
+    // kernel killing a spawn-helper it won't run, so add the helper's state.
     const how = signal ? `signal ${signal}` : `code ${exitCode}`
     const immediate = Date.now() - spawnedAt < 2000 && (signal || exitCode !== 0)
     const helperStatus = immediate ? ptySpawnHelperStatus() : null
@@ -271,6 +279,7 @@ export function resizeTerminal(payload: { id: string; cols: number; rows: number
       term.resize(payload.cols, payload.rows)
     } catch (err) {
       terminalDrop('TerminalManager.ts:resize', err)
+      // Resize can throw if process already exited — safe to ignore
     }
   }
 }

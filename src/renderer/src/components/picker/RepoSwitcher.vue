@@ -182,6 +182,7 @@ function focusInput(): void {
   rootRef.value?.querySelector('input')?.focus()
 }
 
+/** Guards every action so a double click can't race a switch in flight. */
 async function run(task: () => Promise<unknown>): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -251,6 +252,8 @@ function onKeydown(e: KeyboardEvent): void {
   cancelPrompt()
 }
 
+// A folder menu closing hands focus back to the palette input, not the kebab, so keyboard
+// navigation and any prompt it opened keep working.
 function onMenuCloseAutoFocus(e: Event): void {
   e.preventDefault()
   focusInput()
@@ -289,6 +292,7 @@ async function refreshFolderGit(): Promise<void> {
       },
       'debug'
     )
+    // Transient git failure — keep the last known labels rather than blanking.
   }
 }
 
@@ -392,6 +396,8 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
       {
         label: 'Set as PM Root',
         icon: 'i-tabler-folder-root',
+        // Never re-point the PM root at a folder another window holds — main would stand up the
+        // board/wiki/chat watchers on a contested root.
         disabled: isPmRoot || !folder.available,
         onSelect: () => void setPmRoot(folder)
       }
@@ -464,6 +470,10 @@ const branchItems = computed<SwitcherItem[]>(() => {
   })
 })
 
+/**
+ * Git refuses to check out a branch another worktree holds, so its row never starts a checkout.
+ * It opens that worktree when a workspace folder owns it, and is disabled otherwise.
+ */
 function heldBranchItem(name: string, path: string): SwitcherItem {
   const canOpen = !!workspaceStore.folderForPath(path)
   return {

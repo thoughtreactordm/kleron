@@ -1,4 +1,5 @@
-// gateHook.ts — attach a brand's gate hook (`adapter.shellGate`) to one CLI
+// Attaches a brand's gate hook to one CLI spawn. Every CLI fails open when a hook can't start,
+// crashes or times out, so the chain is proven before the spawn.
 import { app } from 'electron'
 import { spawn } from '../platform/process'
 import { promises as fs } from 'fs'
@@ -42,6 +43,10 @@ export interface OpenGateHookOptions {
 
   cwd?: string
 
+  /**
+   * Each run's gate URL travels in its process env, so runs in one folder can share the same
+   * workspace files. The script is replaced atomically, and only when this build's differs.
+   */
   sharedScript?: boolean
 }
 
@@ -67,12 +72,17 @@ function isGateHookWire(value: string | undefined): value is GateHookWire {
   return !!value && Object.hasOwn(TOOL_HOOK_CODECS, value)
 }
 
+/**
+ * A hook that cannot start exits non-zero, and the CLIs treat that as non-blocking, so the call
+ * would run ungated. Running it once first turns that into a refused run.
+ */
 function preflightGateHook(
   command: string,
   wire: GateHookWire,
   env: Record<string, string>
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
+    // No gate URL, even one inherited from a gated parent: the hook must refuse.
     const child = spawn(command, {
       shell: true,
       env: { ...process.env, ...env, [SHELL_GATE_URL_ENV]: '' },
@@ -107,6 +117,11 @@ export type GateRouteOpener = (handler: GateHandler) => Promise<{ url: string; c
 
 let openGateRoute: GateRouteOpener | null = null
 
+/**
+ * Registered at wiring time in `src/main/index.ts`. Injected rather than imported:
+ * KleronMcpService's tool graph (kleron-tools → delegate) imports this module, so a direct
+ * import would close a runtime cycle.
+ */
 export function registerGateRouteOpener(fn: GateRouteOpener): void {
   openGateRoute = fn
 }
@@ -163,11 +178,15 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
   )
   let removeWorkspaceFiles: (() => Promise<void>) | undefined
   const close = async (): Promise<void> => {
+    // Workspace hooks first: one left pointing at a deleted script would fail closed on the user's
+    // own CLI sessions in that folder.
     await removeWorkspaceFiles?.()
     gate.close()
     if (!opts.sharedScript) await fs.rm(hookDir, { recursive: true, force: true })
   }
   try {
+    // Per run, not shared: a concurrent run rewriting a shared script could let a hook read it
+    // half-written, and a crashed hook fails open.
     const scriptPath = join(hookDir, GATE_SCRIPT_NAME)
     await fs.mkdir(hookDir, { recursive: true, mode: 0o700 })
     if (opts.sharedScript) await writeIfChanged(scriptPath, shellHookScriptSource())
@@ -186,6 +205,9 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
       else await fs.writeFile(file, content, 'utf-8')
     }
 
+    // The hook command sets ELECTRON_RUN_AS_NODE itself because Cursor strips it. The spawn env
+    // still carries it for CLIs that inherit theirs, which is harmless while the allowlist admits no
+    // Electron launch.
     const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
     await preflightGateHook(command(primary), primary, runtimeEnv)
 
