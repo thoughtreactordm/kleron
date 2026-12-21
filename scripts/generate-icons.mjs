@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
 /**
  * Generates Kleron's OS app icons (B · Smoked Glass) from the canonical hex
  * logomark geometry in `src/renderer/src/components/layout/logoPaths.ts`.
