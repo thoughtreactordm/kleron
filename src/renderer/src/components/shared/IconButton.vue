@@ -44,7 +44,25 @@ import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 
 defineOptions({ inheritAttrs: false })
 
-interface IconButtonProps extends /* @vue-ignore */ Omit<ButtonProps, 'label'> {
+/**
+ * Strip index signatures (e.g. `PropertyKey` from `@nuxt/ui`'s `LinkProps` when
+ * `vue-router` isn't installed) so `IsKeyValues<IconButtonProps>` holds in
+ * Vue's `defineComponent` and `vue-tsc` 3.4+ doesn't fall back to only the
+ * `withDefaults` keys.
+ */
+type StripIndex<T> = {
+  [
+    K in keyof T as string extends K
+      ? never
+      : number extends K
+        ? never
+        : symbol extends K
+          ? never
+          : K
+  ]: T[K]
+}
+
+interface IconButtonProps extends /* @vue-ignore */ Omit<StripIndex<ButtonProps>, 'label'> {
   /** Accessible name and tooltip text. */
   label: string
   /** Extra tooltip options (`kbds`, `content`, `disabled`), or `false` for no tooltip (the name stays). */
