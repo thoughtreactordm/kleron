@@ -267,6 +267,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   /** Test overrides. */
   watchdogTickMs?: number
   cancelGraceMs?: number
+  questionSettleMs?: number
 }
 
 /** A live Kleron MCP endpoint, as the agent is told about it. */

@@ -294,17 +294,30 @@ describe('AgyAcpChat on the probe transcripts', () => {
   it("bridges agy's native ask_question into Kleron's question card, answered by the next prompt", async () => {
     const ask = fixture('login-ask-question')
     const raised: unknown[] = []
+    let turnEndsWhenRaised = -1
     let signal: AbortSignal | undefined
     const h = (current = harness([ask], {
       raiseTurnQuestion: (opts) => {
+        turnEndsWhenRaised = h.of('turn:end').length
         raised.push(opts.request)
         signal = opts.signal
+        opts.emit({
+          type: 'agent:permission-request',
+          message: opts.request.message,
+          permission: { requestId: 'q1', ...opts.request }
+        })
         return true
       }
     }))
     await h.chat.start({ conversationId: 'c', cwd: cwdOf(ask) })
     expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
-    await until(() => h.of('turn:end').length === 1)
+    await until(() => raised.length === 1)
+
+    // The card is raised strictly after turn:end so an instant answer never queues behind the turn.
+    expect(turnEndsWhenRaised).toBe(1)
+    expect(h.events.findIndex((e) => e.type === 'turn:end')).toBeLessThan(
+      h.events.findIndex((e) => e.type === 'agent:permission-request')
+    )
 
     const use = h.of('agent:tool-use').find((e) => e.toolName === 'AskUserQuestion')
     expect(use).toBeDefined()
@@ -1131,5 +1144,202 @@ describe('AgyAcpChat active-tool liveness & turn hooks', () => {
     expect(cleanedUp).toBe(true)
     expect(h.of('agent:warning').some((e) => e.message.includes('12.0 MB'))).toBe(true)
     expect(h.of('turn:end')[0].message).toBe('interrupted')
+  })
+})
+
+describe('AgyAcpChat ask_question settling', () => {
+  const askCall = (status: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: SESSION_ID,
+        update: {
+          sessionUpdate: status === 'in_progress' ? 'tool_call' : 'tool_call_update',
+          toolCallId: 'call_ask_open',
+          name: 'ask_question',
+          kind: 'other',
+          status,
+          title: 'Run ask_question',
+          rawInput: {
+            questions: [
+              { question: 'Tabs or spaces?', options: ['Tabs', 'Spaces'], is_multi_select: false }
+            ]
+          }
+        }
+      }
+    } as WireMessage
+  })
+
+  const askUpdate = (status: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: SESSION_ID,
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call_ask_open',
+          name: 'ask_question',
+          kind: 'other',
+          status,
+          title: 'Run ask_question',
+          rawInput: {
+            questions: [
+              { question: 'Tabs or spaces?', options: ['Tabs', 'Spaces'], is_multi_select: false }
+            ]
+          }
+        }
+      }
+    } as WireMessage
+  })
+
+  const awaitClientCancel: FixtureEntry = {
+    dir: 'client',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/cancel',
+      params: { sessionId: SESSION_ID }
+    } as WireMessage
+  }
+
+  it('quietly cancels an open ask_question prompt and raises the card after turn:end (agy 1.6.1)', async () => {
+    const script: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending'),
+      awaitClientCancel,
+      askUpdate('in_progress'),
+      askUpdate('failed'),
+      result({ stopReason: 'cancelled' }),
+      request('session/prompt'),
+      say('ANSWER=Spaces'),
+      result({ stopReason: 'end_turn' })
+    ]
+    let raisedAfterTurnEnd = false
+    let instantSendOk = false
+    let signal: AbortSignal | undefined
+    const h = (current = harness([script], {
+      questionSettleMs: 25,
+      raiseTurnQuestion: (opts) => {
+        raisedAfterTurnEnd = h.of('turn:end').length === 1
+        signal = opts.signal
+        opts.emit({
+          type: 'agent:permission-request',
+          message: opts.request.message,
+          permission: { requestId: 'q-open', ...opts.request }
+        })
+        // Answering immediately on card appearance succeeds instead of rejecting as turn-in-flight.
+        instantSendOk = h.chat.sendUser('c', 'Spaces')
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+
+    expect(raisedAfterTurnEnd).toBe(true)
+    expect(instantSendOk).toBe(true)
+    expect(signal?.aborted).toBe(true)
+    expect(h.events.findIndex((e) => e.type === 'turn:end')).toBeLessThan(
+      h.events.findIndex((e) => e.type === 'agent:permission-request')
+    )
+    // Quiet cancel must not emit an interrupted notice, warning, or spurious failed tool result.
+    expect(h.of('turn:end').map((e) => e.message)).toEqual(['', ''])
+    expect(h.of('agent:warning')).toEqual([])
+    expect(h.of('agent:tool-result').filter((e) => e.callId === 'call_ask_open')).toEqual([])
+    expect(
+      h
+        .of('agent:reasoning')
+        .map((e) => e.content)
+        .join('')
+    ).toBe('ANSWER=Spaces')
+  })
+
+  it('recovers and accepts the answer when a hung ask_question prompt ignores session/cancel', async () => {
+    const wedgedScript: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending')
+      // Intentionally no result: prompt hangs even after session/cancel.
+    ]
+    const respawnScript: FixtureEntry[] = [
+      request('initialize'),
+      result(INIT),
+      request('authenticate'),
+      result({}),
+      request('session/load'),
+      say('replayed prior turn'),
+      result({ models: MODELS, configOptions: OPTIONS }),
+      request('session/set_config_option'),
+      result({ configOptions: OPTIONS }),
+      request('session/prompt'),
+      say('ANSWER=Spaces'),
+      result({ stopReason: 'end_turn' })
+    ]
+    const raised: unknown[] = []
+    const h = (current = harness([wedgedScript, respawnScript], {
+      questionSettleMs: 25,
+      cancelGraceMs: 25,
+      raiseTurnQuestion: (opts) => {
+        raised.push(opts.request)
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => raised.length === 1)
+
+    expect(h.of('turn:end')).toHaveLength(1)
+    expect(h.of('turn:end')[0].message).toBe('')
+    expect(h.of('agent:warning')).toEqual([])
+
+    expect(h.chat.sendUser('c', 'Spaces')).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+    expect(h.spawned).toHaveLength(2)
+    expect(
+      h
+        .of('agent:reasoning')
+        .map((e) => e.content)
+        .join('')
+    ).toBe('ANSWER=Spaces')
+  })
+
+  it('still reports interrupted and suppresses the card when the user explicitly stops the turn', async () => {
+    const script: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending'),
+      awaitClientCancel,
+      askUpdate('failed'),
+      result({ stopReason: 'cancelled' })
+    ]
+    const raised: unknown[] = []
+    const h = (current = harness([script], {
+      questionSettleMs: 5_000,
+      raiseTurnQuestion: (opts) => {
+        raised.push(opts.request)
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => h.of('agent:tool-use').some((e) => e.toolName === 'AskUserQuestion'))
+    h.chat.interrupt('c')
+    await until(() => h.of('turn:end').length === 1)
+
+    expect(h.of('turn:end')[0].message).toBe('interrupted')
+    expect(raised).toEqual([])
   })
 })
