@@ -193,6 +193,18 @@ export interface RemoteHost {
    * couldn't" rather than "you may not" — runs on the live branch (review).
    */
   worktreeFor(conversationId: string): string | null
+  /**
+   * Provision an isolated worktree inside `spaceId` for a conversation that
+   * does not have one yet (e.g. a brand-new chat started from a phone, or an
+   * existing chat that never cut a worktree). Main picks the root from
+   * `spaceId`'s live roots and persists the binding — the phone never chooses
+   * the path and never runs on the live branch.
+   */
+  ensureWorktreeFor?(
+    spaceId: string,
+    conversationId: string,
+    agentLabel: string
+  ): Promise<string | null>
   /** What `GET /session` reports. */
   describe(): {
     desktopName: string
@@ -509,6 +521,22 @@ export class RemoteGateway {
   }
 
   /**
+   * Resolve the conversation's existing worktree, or ask the desktop host to
+   * cut an isolated one inside `space` when none exists yet.
+   */
+  private async ensureWorktreeForStart(space: string, args: unknown[]): Promise<string | null> {
+    const existing = this.worktreeForStart(args)
+    if (existing) return existing
+    if (!this.host.ensureWorktreeFor) return null
+    const opts = args[0] as { conversationId?: unknown; agentLabel?: unknown } | undefined
+    const conversationId = opts?.conversationId
+    if (typeof conversationId !== 'string' || !conversationId) return null
+    const agentLabel =
+      typeof opts?.agentLabel === 'string' && opts.agentLabel ? opts.agentLabel : 'Remote'
+    return this.host.ensureWorktreeFor(space, conversationId, agentLabel)
+  }
+
+  /**
    * The space a request names, or a refusal fit to send back.
    *
    * Never falls back to the visible space: serving a request quietly from
@@ -814,7 +842,24 @@ export class RemoteGateway {
     try {
       const start = channel === 'claudeStream:start'
       const known = start ? await inSpace(() => this.sessionIdsForStart(callArgs)) : []
-      const worktree = start ? this.worktreeForStart(callArgs) : null
+      let worktree: string | null = null
+      if (start) {
+        try {
+          worktree = await this.ensureWorktreeForStart(space, callArgs)
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          console.error('[remote] could not create worktree for remote start', {
+            space,
+            error: message
+          })
+          this.reply(res, 200, {
+            ok: false,
+            error: `Could not create a worktree for this chat: ${message}`,
+            code: 'failed'
+          })
+          return
+        }
+      }
       safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, known, worktree))
     } catch (err) {
       if (!(err instanceof RemoteGuardError)) throw err
@@ -838,7 +883,11 @@ export class RemoteGateway {
       // answerable, so the phone can retry it (review).
       if (channel === 'claudeStream:respondToPermission') this.retireDecision(safeArgs)
       // `settings:getAll` is overlaid before it leaves (review B1).
-      this.reply(res, 200, { ok: true, result: applyRemoteResultPolicy(channel, result) ?? null })
+      // Preserve `undefined` vs `null`: `chat:updateConversation` returns
+      // `undefined` on success and `null` only when the write was dropped
+      // (closed project), which `runConvWrite` turns into a read-only toast.
+      const mapped = applyRemoteResultPolicy(channel, result)
+      this.reply(res, 200, mapped === undefined ? { ok: true } : { ok: true, result: mapped })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       // The desktop's own IPC failures are recorded centrally by the ipcMain

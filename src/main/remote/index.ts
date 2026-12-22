@@ -10,10 +10,12 @@
  * `initRemoteGateway()` once and never again.
  */
 import { existsSync } from 'fs'
-import { resolve } from 'path'
+import { basename, resolve } from 'path'
 import { app } from 'electron'
+import { LEGACY_WORKTREE_STORE_KEY, worktreeStoreKey } from '@shared/storeKeys'
 import { settingsService } from '../services/SettingsService'
 import { listTaskBindings } from '../services/TaskWorktreeService'
+import { createWorktree, isGitWorkTree } from '../git/WorktreeService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { callInvokeHandler, callMessageHandler } from '../ipc/typedIpc'
 import { getMainWindow } from '../window/mainWindowRef'
@@ -62,11 +64,11 @@ import type { RemoteGatewayStatus, RemotePairingStart, RemoteScope } from '@shar
  * against git only when a project opens, so a stale one can name a directory
  * that has since been removed; that is checked too.
  */
-const WORKTREE_RECORDS_KEY = 'worktrees.records'
-
 interface PersistedWorktree {
   id?: string
   path?: string
+  status?: string
+  agentLabel?: string
   conversationId?: string
 }
 
@@ -98,6 +100,32 @@ function liveRoots(): string[] {
 }
 
 /**
+ * Search one open folder's persisted worktree records for a conversation's
+ * non-card-bound worktree.
+ */
+function matchWorktreeInFolder(
+  folder: string,
+  records: unknown,
+  conversationId: string
+): string | null {
+  if (!Array.isArray(records)) return null
+  let cardBound: Set<string> | null | undefined
+  for (const record of records as PersistedWorktree[]) {
+    if (record?.conversationId !== conversationId) continue
+    if (typeof record.path !== 'string' || record.path === '') continue
+    if (cardBound === undefined) cardBound = cardBoundWorktreeIds(folder)
+    if (!cardBound) return null
+    // Per-folder records omit `id` (it is derived from the worktree directory
+    // basename); keep `record.id` for unmigrated legacy records.
+    const wtId = typeof record.id === 'string' && record.id ? record.id : basename(record.path)
+    if (cardBound.has(wtId)) continue
+    if (!existsSync(record.path)) continue
+    return record.path
+  }
+  return null
+}
+
+/**
  * The worktree bound to a conversation, searched **only in the buckets of
  * folders the desktop currently has open**.
  *
@@ -113,24 +141,81 @@ export function worktreePathFor(
   conversationId: string,
   roots: string[] = liveRoots()
 ): string | null {
-  const byFolder = store.get(WORKTREE_RECORDS_KEY) as
+  // Primary: per-folder keys written by `stores/worktrees.ts` (`worktrees.records.<slug>-<hash>`).
+  for (const folder of roots) {
+    const match = matchWorktreeInFolder(folder, store.get(worktreeStoreKey(folder)), conversationId)
+    if (match) return match
+  }
+
+  // Fallback: legacy whole-map key (`worktrees.records`) for folders not yet migrated.
+  const byFolder = store.get(LEGACY_WORKTREE_STORE_KEY) as
     Record<string, PersistedWorktree[]> | undefined
   if (!byFolder) return null
   const open = new Set(roots.map((root) => resolve(root)))
   for (const [folder, records] of Object.entries(byFolder)) {
     if (!open.has(resolve(folder))) continue
-    if (!Array.isArray(records)) continue
-    for (const record of records) {
-      if (record?.conversationId !== conversationId) continue
-      if (typeof record.path !== 'string' || record.path === '') continue
-      const cardBound = cardBoundWorktreeIds(folder)
-      if (!cardBound) return null
-      if (typeof record.id === 'string' && cardBound.has(record.id)) continue
-      if (!existsSync(record.path)) continue
-      return record.path
-    }
+    const match = matchWorktreeInFolder(folder, records, conversationId)
+    if (match) return match
   }
   return null
+}
+
+/** In-flight worktree creations keyed by conversation id to prevent duplicate cuts. */
+const pendingWorktrees = new Map<string, Promise<string | null>>()
+
+/**
+ * Cut an isolated worktree inside `spaceId`'s git root for a conversation that
+ * does not have one yet, and persist the binding under `worktreeStoreKey(root)`
+ * so future remote starts and desktop hydration both reuse it.
+ */
+export async function ensureRemoteWorktreeFor(
+  spaceId: string,
+  conversationId: string,
+  agentLabel: string,
+  roots: string[] = getSpaceRoots(spaceId)
+): Promise<string | null> {
+  const inflight = pendingWorktrees.get(conversationId)
+  if (inflight) return inflight
+
+  const task = (async (): Promise<string | null> => {
+    const existing = worktreePathFor(conversationId, roots)
+    if (existing) return existing
+
+    let targetRoot: string | null = null
+    for (const root of roots) {
+      if (await isGitWorkTree(root)) {
+        targetRoot = root
+        break
+      }
+    }
+    if (!targetRoot) return null
+
+    const wt = await createWorktree({
+      projectPath: targetRoot,
+      folderPath: targetRoot,
+      agentLabel: agentLabel || 'Remote',
+      terminalId: `stream:${conversationId}`
+    })
+
+    const key = worktreeStoreKey(targetRoot)
+    const prev = store.get(key)
+    const list: PersistedWorktree[] = Array.isArray(prev) ? [...(prev as PersistedWorktree[])] : []
+    list.push({
+      path: wt.path,
+      status: 'running',
+      agentLabel: wt.agentLabel,
+      conversationId
+    })
+    store.set(key, list)
+    return wt.path
+  })()
+
+  pendingWorktrees.set(conversationId, task)
+  try {
+    return await task
+  } finally {
+    pendingWorktrees.delete(conversationId)
+  }
 }
 
 const host: RemoteHost = {
@@ -156,6 +241,8 @@ const host: RemoteHost = {
   // not an input to it. `streamCwd` then confines the result to the request's
   // space through `allowedRoots`.
   worktreeFor: (conversationId) => worktreePathFor(conversationId),
+  ensureWorktreeFor: (spaceId, conversationId, agentLabel) =>
+    ensureRemoteWorktreeFor(spaceId, conversationId, agentLabel),
   describe: () => {
     const pmRoot = getPmRoot()
     const names = new Map(listSpaceEntries().map((entry) => [entry.id, entry.name]))

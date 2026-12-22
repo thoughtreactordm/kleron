@@ -18,14 +18,54 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listTaskBindings = vi.fn<(folder: string) => { worktreeId: string | null }[]>(() => [])
 const storeGet = vi.fn<(key: string) => unknown>(() => undefined)
+const storeSet = vi.fn<(key: string, value: unknown) => void>()
 const existsSync = vi.fn<(path: string) => boolean>(() => true)
+const isGitWorkTree = vi.fn<(dir: string) => Promise<boolean>>(async () => true)
+const createWorktree = vi.fn<
+  (opts: {
+    projectPath: string
+    folderPath?: string
+    agentLabel: string
+    terminalId: string
+  }) => Promise<{
+    id: string
+    branch: string
+    path: string
+    status: 'running'
+    agentLabel: string
+    terminalId: string
+    createdAt: string
+  }>
+>(async (opts) => ({
+  id: 'wt-created',
+  branch: 'wt/created',
+  path: `${opts.projectPath}/.claude/worktrees/wt-created`,
+  status: 'running',
+  agentLabel: opts.agentLabel,
+  terminalId: opts.terminalId,
+  createdAt: '2026-12-21T00:00:00Z'
+}))
 
 vi.mock('electron', () => ({ app: { getName: () => 'Kleron', getVersion: () => '0.0.0-test' } }))
 vi.mock('fs', () => ({ existsSync: (path: string) => existsSync(path) }))
 vi.mock('../../services/TaskWorktreeService', () => ({
   listTaskBindings: (folder: string) => listTaskBindings(folder)
 }))
-vi.mock('../../store', () => ({ store: { get: (key: string) => storeGet(key) } }))
+vi.mock('../../git/WorktreeService', () => ({
+  isGitWorkTree: (dir: string) => isGitWorkTree(dir),
+  createWorktree: (opts: {
+    projectPath: string
+    folderPath?: string
+    agentLabel: string
+    terminalId: string
+  }) => createWorktree(opts)
+}))
+vi.mock('../../store', () => ({
+  store: {
+    get: (key: string) => storeGet(key),
+    set: (key: string, value: unknown) => storeSet(key, value)
+  }
+}))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: { get: () => undefined, onChange: () => () => {} }
 }))
@@ -42,12 +82,20 @@ vi.mock('../../services/projectState', () => ({
 }))
 vi.mock('../audit', () => ({ appendRemoteAudit: vi.fn() }))
 
-import { worktreePathFor } from '../index'
+import { worktreeStoreKey } from '@shared/storeKeys'
+import { ensureRemoteWorktreeFor, worktreePathFor } from '../index'
 
 const OPEN = '/home/dev/project'
 const CLOSED = '/home/dev/other-project'
 
-function records(byFolder: Record<string, unknown[]>): void {
+function folderRecords(byFolder: Record<string, unknown[]>): void {
+  const byKey = new Map(
+    Object.entries(byFolder).map(([folder, list]) => [worktreeStoreKey(folder), list])
+  )
+  storeGet.mockImplementation((key) => byKey.get(key))
+}
+
+function legacyRecords(byFolder: Record<string, unknown[]>): void {
   storeGet.mockImplementation((key) => (key === 'worktrees.records' ? byFolder : undefined))
 }
 
@@ -61,12 +109,29 @@ beforeEach(() => {
 })
 
 describe('the worktree a conversation resolves to', () => {
-  it('finds the one its own chat owns', () => {
-    records({
+  it('finds the one its own chat owns in per-folder records (no id field)', () => {
+    folderRecords({
       [OPEN]: [
-        { id: 'wt-other', path: `${OPEN}/.claude/worktrees/wt-other`, conversationId: 'c2' },
-        { id: 'wt-1', path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }
+        {
+          path: `${OPEN}/.claude/worktrees/wt-other`,
+          status: 'running',
+          agentLabel: '',
+          conversationId: 'c2'
+        },
+        {
+          path: `${OPEN}/.claude/worktrees/wt-1`,
+          status: 'running',
+          agentLabel: '',
+          conversationId: 'c1'
+        }
       ]
+    })
+    expect(worktreePathFor('c1', [OPEN])).toBe(`${OPEN}/.claude/worktrees/wt-1`)
+  })
+
+  it('falls back to legacy worktrees.records when per-folder key is absent', () => {
+    legacyRecords({
+      [OPEN]: [{ id: 'wt-1', path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
     })
     expect(worktreePathFor('c1', [OPEN])).toBe(`${OPEN}/.claude/worktrees/wt-1`)
   })
@@ -76,18 +141,19 @@ describe('the worktree a conversation resolves to', () => {
     // database if it is absent, runs the migrations and caches the handle for
     // the rest of the process. Doing that for a closed project, to answer a
     // lookup D13 refuses one step later, is a write dressed as a read.
-    records({
-      [CLOSED]: [{ id: 'wt-9', path: `${CLOSED}/.claude/worktrees/wt-9`, conversationId: 'c1' }]
+    folderRecords({
+      [CLOSED]: [{ path: `${CLOSED}/.claude/worktrees/wt-9`, conversationId: 'c1' }]
     })
     expect(worktreePathFor('c1', [OPEN])).toBeNull()
     expect(listTaskBindings).not.toHaveBeenCalled()
   })
 
-  it('reads them for an open folder, and skips a card-bound worktree', () => {
+  it('reads them for an open folder, and skips a card-bound worktree by basename', () => {
+    // Per-folder records omit `id` — the worktree id is its directory basename.
     // Those land through Merge, which drives the card to Done, so the desk
     // would never pick one for a chat either.
-    records({
-      [OPEN]: [{ id: 'wt-card', path: `${OPEN}/.claude/worktrees/wt-card`, conversationId: 'c1' }]
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-card`, conversationId: 'c1' }]
     })
     listTaskBindings.mockReturnValue([{ worktreeId: 'wt-card' }])
     expect(worktreePathFor('c1', [OPEN])).toBeNull()
@@ -97,8 +163,8 @@ describe('the worktree a conversation resolves to', () => {
   it('resolves nothing at all when the bindings cannot be read', () => {
     // Fails closed: refusing the start is recoverable (the chat carries on at
     // the desk), and running a phone in a card's worktree is not.
-    records({
-      [OPEN]: [{ id: 'wt-1', path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
     })
     listTaskBindings.mockImplementation(() => {
       throw new Error('database is away')
@@ -109,8 +175,8 @@ describe('the worktree a conversation resolves to', () => {
   it('skips a record whose directory is gone', () => {
     // Records are reconciled against git only when a project opens, so one can
     // outlive the worktree it names.
-    records({
-      [OPEN]: [{ id: 'wt-1', path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
     })
     existsSync.mockReturnValue(false)
     expect(worktreePathFor('c1', [OPEN])).toBeNull()
@@ -118,5 +184,48 @@ describe('the worktree a conversation resolves to', () => {
 
   it('answers nothing when the records are absent', () => {
     expect(worktreePathFor('c1', [OPEN])).toBeNull()
+  })
+})
+
+describe('provisioning an isolated worktree for a remote start', () => {
+  it('cuts a worktree in the space git root and persists the binding', async () => {
+    const wtPath = await ensureRemoteWorktreeFor('space-1', 'c-new', 'Claude', [OPEN])
+
+    expect(wtPath).toBe(`${OPEN}/.claude/worktrees/wt-created`)
+    expect(createWorktree).toHaveBeenCalledWith({
+      projectPath: OPEN,
+      folderPath: OPEN,
+      agentLabel: 'Claude',
+      terminalId: 'stream:c-new'
+    })
+    expect(storeSet).toHaveBeenCalledWith(worktreeStoreKey(OPEN), [
+      {
+        path: `${OPEN}/.claude/worktrees/wt-created`,
+        status: 'running',
+        agentLabel: 'Claude',
+        conversationId: 'c-new'
+      }
+    ])
+  })
+
+  it('reuses an existing persisted worktree without cutting a second one', async () => {
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-existing`, conversationId: 'c1' }]
+    })
+
+    const wtPath = await ensureRemoteWorktreeFor('space-1', 'c1', 'Claude', [OPEN])
+
+    expect(wtPath).toBe(`${OPEN}/.claude/worktrees/wt-existing`)
+    expect(createWorktree).not.toHaveBeenCalled()
+    expect(storeSet).not.toHaveBeenCalled()
+  })
+
+  it('returns null when no space root is a git repository', async () => {
+    isGitWorkTree.mockResolvedValueOnce(false)
+
+    const wtPath = await ensureRemoteWorktreeFor('space-1', 'c-nogit', 'Claude', [OPEN])
+
+    expect(wtPath).toBeNull()
+    expect(createWorktree).not.toHaveBeenCalled()
   })
 })

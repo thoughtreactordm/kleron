@@ -510,6 +510,30 @@ describe('space:open (R1-7)', () => {
   })
 })
 
+describe('optional null args from JSON RPC', () => {
+  it('claudeStream:sendUser omits a null or undefined images arg', () => {
+    expect(REMOTE_ARG_GUARDS['claudeStream:sendUser'](['c1', 'hello', null], ctx())).toEqual([
+      'c1',
+      'hello'
+    ])
+    expect(REMOTE_ARG_GUARDS['claudeStream:sendUser'](['c1', 'hello', undefined], ctx())).toEqual([
+      'c1',
+      'hello'
+    ])
+    expect(
+      REMOTE_ARG_GUARDS['claudeStream:sendUser'](
+        ['c1', 'hello', [{ mediaType: 'image/png' }]],
+        ctx()
+      )
+    ).toEqual(['c1', 'hello', [{ mediaType: 'image/png' }]])
+  })
+
+  it('claudeStream:interrupt omits a null or undefined opts arg', () => {
+    expect(REMOTE_ARG_GUARDS['claudeStream:interrupt'](['c1', null], ctx())).toEqual(['c1'])
+    expect(REMOTE_ARG_GUARDS['claudeStream:interrupt'](['c1', undefined], ctx())).toEqual(['c1'])
+  })
+})
+
 describe('malformed input', () => {
   it.each([...REMOTE_CONTROL_INVOKE])('%s refuses a non-object first argument', (channel) => {
     // sendUser, interrupt and end take a string id first, so they refuse a

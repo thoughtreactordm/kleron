@@ -82,9 +82,13 @@ export interface RemoteRpcRequest {
   args: unknown[]
 }
 
-/** `POST /rpc` response. `ok: false` carries a message fit for a toast. */
+/**
+ * `POST /rpc` response. `ok: false` carries a message fit for a toast.
+ * `result` is omitted when the handler returned `undefined` so callers like
+ * `runConvWrite` can still distinguish `undefined` (ok) from `null` (dropped).
+ */
 export type RemoteRpcResponse =
-  { ok: true; result: unknown } | { ok: false; error: string; code: RemoteRpcErrorCode }
+  { ok: true; result?: unknown } | { ok: false; error: string; code: RemoteRpcErrorCode }
 
 /**
  * Why an RPC failed.

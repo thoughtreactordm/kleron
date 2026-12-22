@@ -235,6 +235,23 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(prompt).toContain('earlier answer')
     expect(prompt.endsWith('next question')).toBe(true)
   })
+
+  it('preserves a live desktop session when preserveLiveSession is set (Kleron Remote)', async () => {
+    h.api.claudeStreamIsAlive = vi.fn(async () => true)
+    h.api.claudeStreamGetAgent = vi.fn(async () => ({
+      brand: 'openai' as const,
+      model: 'gpt-5.4',
+      fafo: true
+    }))
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'from phone'), {
+      preserveLiveSession: true
+    })
+
+    expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamStart).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'from phone', undefined)
+  })
 })
 
 /**

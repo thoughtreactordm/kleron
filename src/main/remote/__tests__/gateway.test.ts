@@ -56,6 +56,7 @@ const OTHER_PROJECT = '/home/dev/other-project'
 const PARKED_PROJECT = '/home/dev/parked-project'
 /** Which space each `runInSpace` ran in, in order. */
 let ranIn: string[]
+let ensureWorktree: RemoteHost['ensureWorktreeFor']
 
 function makeHost(): RemoteHost {
   return {
@@ -78,6 +79,8 @@ function makeHost(): RemoteHost {
       return fn()
     },
     worktreeFor: (conversationId) => worktrees.get(conversationId) ?? null,
+    ensureWorktreeFor: (spaceId, conversationId, agentLabel) =>
+      ensureWorktree ? ensureWorktree(spaceId, conversationId, agentLabel) : Promise.resolve(null),
     describe: () => ({
       desktopName: 'Kleron',
       appVersion: '0.0.0-test',
@@ -96,6 +99,7 @@ beforeEach(async () => {
   calls = { invoke: [], send: [] }
   invokeResult = () => null
   worktrees = new Map()
+  ensureWorktree = undefined
   spaceRoots = new Map([
     [SPACE, [PROJECT]],
     [OTHER_SPACE, [OTHER_PROJECT]]
@@ -1250,5 +1254,81 @@ describe('the space a request names (§3.8)', () => {
       { id: SPACE, name: 'Project', visible: true },
       { id: OTHER_SPACE, name: 'Other', visible: false }
     ])
+  })
+
+  it('provisions an isolated worktree inside the space when a remote chat has none yet', async () => {
+    const token = await pair('control')
+    const created = `${PROJECT}/.claude/worktrees/wt-phone-1`
+    ensureWorktree = vi.fn(async () => created)
+
+    const res = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'claudeStream:start',
+        args: [{ conversationId: 'c-new', cwd: '', brand: 'claude', agentLabel: 'Claude' }]
+      })
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true, result: null })
+    expect(ensureWorktree).toHaveBeenCalledWith(SPACE, 'c-new', 'Claude')
+    const startCall = calls.invoke.find((c) => c.channel === 'claudeStream:start')
+    expect((startCall?.args[0] as { cwd: string }).cwd).toBe(created)
+  })
+
+  it('reports a clean failure when worktree provisioning throws', async () => {
+    const token = await pair('control')
+    ensureWorktree = vi.fn(async () => {
+      throw new Error('git repo has no commits')
+    })
+
+    const res = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'claudeStream:start',
+        args: [{ conversationId: 'c-fail', cwd: '', brand: 'claude', agentLabel: 'Claude' }]
+      })
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: 'Could not create a worktree for this chat: git repo has no commits',
+      code: 'failed'
+    })
+  })
+
+  it('preserves undefined vs null invoke results so void writes do not look dropped', async () => {
+    const token = await pair('control')
+    invokeResult = () => undefined
+
+    const voidRes = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'chat:updateConversation',
+        args: [{ id: 'c1', input: { title: 'Renamed' } }]
+      })
+    })
+    expect(voidRes.status).toBe(200)
+    const voidBody = (await voidRes.json()) as { ok: boolean; result?: unknown }
+    expect(voidBody).toEqual({ ok: true })
+    expect('result' in voidBody).toBe(false)
+
+    invokeResult = () => null
+    const nullRes = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'chat:updateConversation',
+        args: [{ id: 'c1', input: { title: 'Dropped' } }]
+      })
+    })
+    expect(nullRes.status).toBe(200)
+    expect(await nullRes.json()).toEqual({ ok: true, result: null })
   })
 })

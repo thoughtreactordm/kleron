@@ -417,12 +417,14 @@ export const REMOTE_ARG_GUARDS: {
     str(text, 'text'),
     // Images are passed through when present: they are content, and the
     // composer on the phone is where attaching one makes sense.
-    ...(images === undefined ? [] : [images])
+    // Over JSON RPC an omitted 3rd arg (`undefined`) serialises as `null`,
+    // which bypasses default parameters in downstream session handlers.
+    ...(images == null ? [] : [images])
   ],
 
   'claudeStream:interrupt': ([conversationId, opts]) => [
     str(conversationId, 'conversationId'),
-    ...(opts === undefined
+    ...(opts == null
       ? []
       : [{ endCommands: optBool(asObject(opts, 'opts').endCommands, 'opts.endCommands') === true }])
   ],
